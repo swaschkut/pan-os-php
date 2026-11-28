@@ -1134,8 +1134,9 @@
         return (curr && typeof curr === 'object' && !Array.isArray(curr.options)) ? curr : null;
     }
 
-    // embedded in the pan-os-php config viewer (sandboxed frame): the viewer sends the file, Export gives the result back
-    // (the viewer stores it as a new project file) - opened on its own the editor works as before
+    // embedded in the pan-os-php config viewer (sandboxed frame): the viewer sends the file, "Save as new project file"
+    // gives the result back (the viewer stores it as a new project file) - opened on its own the editor works as before
+    // ("Export JSON": a download)
     const inViewer = window.parent !== window;
     window.addEventListener('message', (e) => {
         if (e.source !== window.parent || !e.data || e.data.type !== 'panosphp-editor-load') return;
@@ -1146,7 +1147,13 @@
             setMode(appMode);
         } catch (err) { }
     });
-    if (inViewer) window.parent.postMessage({ type: 'panosphp-editor-ready' }, '*');
+    if (inViewer) {
+        // in the viewer the button does not download: the viewer stores the result as a new project file
+        const btn = document.getElementById('downloadBtn');
+        btn.textContent = 'Save as new project file';
+        btn.title = 'the viewer stores the result as a new project file - the file you opened stays as it is (the runs that used it keep it)';
+        window.parent.postMessage({ type: 'panosphp-editor-ready' }, '*');
+    }
 
     document.getElementById('downloadBtn').onclick = () => {
         markSaved();

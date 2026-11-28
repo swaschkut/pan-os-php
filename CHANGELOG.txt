@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 UTIL:
+* config-viewer | BP JSON editor in the viewer: the button is "Save as new project file" (was "Export JSON", which read like a download); the bar says that the opened file stays as it is - the runs that used it keep it
 * BP JSON editor | a field the template (validation.js) allows but the loaded file does not have yet is shown as "not in the file" with its values - choosing one adds the field (e.g. packet-capture in spyware / dns / visibility of an older BP JSON file)
 * cleanup | older copies removed: utils/develop/ui/html/diagram and html/editor/playbook (the diagram and the playbook editor are in utils/common/html), utils/common/html/js_old, js_new, diagram/temp_diagram_old.html (not used), utils/develop/info_json/*_20211119.* (older states of getCounters.php / pan_max_values.json). The pages of utils/develop/ui link to utils/common/html - their "BP Setting Editor" link went to a file that did not exist
 * config-viewer | result file of a run in a tab: search - marks the matches (text or regular expression, match case), Enter / Shift+Enter from match to match, "only matching lines" with their numbers in the file and lines of context; quick searches of a log (errors & warnings, playbook steps, XPath of a diff); the search in the address (&q=), the run.log of a failed matrix cell opens with the search for errors

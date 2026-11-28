@@ -14,7 +14,7 @@ function openEditor(kind, pid, file, done) {
     const close = () => { window.removeEventListener('message', onMsg); overlay.remove(); };
     const overlay = el('div', { class: 'editoroverlay' },
         el('div', { class: 'editorbar' }, el('strong', { text: (kind === 'bp' ? 'BP JSON' : 'Playbook') + ' editor' }),
-            el('span', { class: 'muted', text: file ? 'a copy of ' + file.name + ' - ' + (kind === 'bp' ? 'Export JSON' : 'SAVE') + ' stores it as a new project file' : 'new file - ' + (kind === 'bp' ? 'starts with the BP JSON shipped with pan-os-php; Export JSON' : 'SAVE') + ' stores it in the project' }),
+            el('span', { class: 'muted', text: file ? 'a copy of ' + file.name + ' - ' + (kind === 'bp' ? '"Save as new project file"' : 'SAVE') + ' stores it as a new project file; ' + file.name + ' stays as it is (the runs that used it keep it)' : 'new file - ' + (kind === 'bp' ? 'starts with the BP JSON shipped with pan-os-php; "Save as new project file"' : 'SAVE') + ' stores it in the project' }),
             el('span', { class: 'spacer' }), el('button', { type: 'button', text: 'Close', onclick: () => { if (confirm('Close the editor? What is not saved is lost.')) close(); } })),
         frame);
     async function onMsg(e) {

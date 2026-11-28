@@ -231,8 +231,8 @@ A run works on a copy of one version in its own folder and container (no network
 
 **Editors.** Under **Project files**: **Edit** opens a copy of a playbook / BP JSON in the editor of pan-os-php;
 **New playbook (editor)** / **New BP JSON (editor)** start a new one (a new BP JSON starts with the one shipped with
-pan-os-php). **SAVE** / **Export JSON** stores the result as a **new** project file (a playbook is checked like an
-upload). The editors run apart from the viewer - they can not reach the viewer, the project or the network.
+pan-os-php). **SAVE** (playbook) / **Save as new project file** (BP JSON) stores the result as a **new** project file (a
+playbook is checked like an upload); the file that was opened stays as it is - the runs that used it keep it. The editors run apart from the viewer - they can not reach the viewer, the project or the network.
 
 **Large configurations** need a lot of memory. Under **Options for large configurations** (playbook runs):
 
