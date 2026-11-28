@@ -187,16 +187,20 @@
                             "pan-dns-sec-parked",
                             "pan-dns-sec-cc"
                         ],
+                        "packet-capture": [
+                            "disable"
+                        ],
                         "log-level": [
                             "!none"
-                        ],
-                        "packet-capture": [ "disable" ]
+                        ]
                     },
                     {
                         "type": [
                             "pan-dns-sec-benign"
                         ],
-                        "packet-capture": [ "disable" ]
+                        "packet-capture": [
+                            "disable"
+                        ]
                     }
                 ]
             }

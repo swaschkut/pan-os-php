@@ -1103,7 +1103,7 @@
                         label.className = 'validation-option';
                         const input = document.createElement('input');
                         input.type = rule.multi ? 'checkbox' : 'radio';
-                        input.onchange = () => { data[key] = rule.multi ? [opt] : opt; refreshUI(); };
+                        input.onchange = () => { data[key] = rule.multi ? [opt] : opt; orderLikeSchema(data, schema); refreshUI(); };
                         label.appendChild(input); label.appendChild(document.createTextNode(opt));
                         optDiv.appendChild(label);
                     });
@@ -1112,6 +1112,15 @@
                 });
             }
         }
+    }
+
+    // the fields of an object in the order of the template (e.g. packet-capture before log-level, as in the other
+    // entries), fields the template does not know stay behind them in their order
+    function orderLikeSchema(data, schema) {
+        const keys = Object.keys(schema).filter(k => data.hasOwnProperty(k)).concat(Object.keys(data).filter(k => !schema.hasOwnProperty(k)));
+        const values = {};
+        keys.forEach(k => { values[k] = data[k]; delete data[k]; });
+        keys.forEach(k => { data[k] = values[k]; });
     }
 
     // the part of BP_VALIDATION for an object of the file (its fields with their options), null: none
