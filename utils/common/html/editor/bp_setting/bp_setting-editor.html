@@ -1028,7 +1028,11 @@
                                     if (input.checked) { if (!selection.includes(opt)) selection.push(opt); }
                                     else selection = selection.filter(v => v !== opt);
                                 }
-                                data[key] = selection;
+                                // no value left: the field goes (an empty list would be a requirement nothing can
+                                // meet - every check of it fails, in every release); it is offered again as "not in the file".
+                                // Not 'type': older releases read it without a guard - an empty one matches nothing
+                                if (selection.length === 0 && key !== 'type') delete data[key];
+                                else data[key] = selection;
                             } else {
                                 data[key] = opt;
                             }
