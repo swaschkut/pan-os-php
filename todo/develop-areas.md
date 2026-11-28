@@ -80,7 +80,7 @@ State:
 - plain download does not contain the values, the page loads them by JavaScript (that is why `html_manual/` exists)
 - data is from 2021: `pan_max_values.json` has no PA-1400, PA-5440 / 5445, PA-7500, PA-400R / 450R-5G – they are already
   in the model list of `hw_request.php` but were never extracted
-- `getCounters_20111119.php` / `pan_max_values_20211119.json` are old copies
+- the old copies `getCounters_20111119.php` / `pan_max_values_20211119.json` were removed 2026-11-28 (git history keeps them)
 
 Use cases for pan-os-php:
 1. **platform check of a config**: count objects / rules of a config (`type=stats`, `type=config-size`) and compare with
