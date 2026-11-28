@@ -240,6 +240,27 @@ async function showProject(pid) {
                 await api('DELETE', base + '/tokens/' + t.tid); await showProject(pid);
             }) }))))));
 
+    // ---- what the project uses on the disk; the stage files of finished runs (a copy of the configuration after every
+    // step of a playbook) can go - the results stay
+    const storageCard = limited ? null : el('div', { class: 'card' }, el('h2', { text: 'Storage' }), el('p', { class: 'muted', text: 'loading…' }));
+    const drawStorage = async () => {
+        if (!storageCard) return;
+        const s = await api('GET', base + '/storage');
+        storageCard.replaceChildren(el('h2', { text: 'Storage' }),
+            el('p', { class: 'muted', text: 'What this project uses on the disk. A playbook run keeps a copy of the configuration after every step (stage files, stage/) - for a large configuration that is most of it. Nothing needs them once the run is finished: its result (out.xml), run.log, set commands, exports and stats stay. "Remove stage files" in the settings of a playbook run (or of a page of a plug-in) keeps them small from the start.' }),
+            table(['', 'Size', ''], [
+                el('tr', {}, el('td', { text: 'Configuration versions (' + s.versions_count + ')' }), el('td', { text: fmtSize(s.versions) }), el('td', {})),
+                el('tr', {}, el('td', { text: 'Project files (' + s.files_count + ')' }), el('td', { text: fmtSize(s.files) }), el('td', {})),
+                el('tr', {}, el('td', { text: 'Runs (' + s.runs_count + ')' }), el('td', { text: fmtSize(s.runs) }), el('td', { class: 'muted', text: 'Delete runs in the list above (a page of a plug-in may offer it for many)' })),
+                el('tr', {}, el('td', { text: '… of that: stage files of finished runs (' + s.stage_runs + ')' }), el('td', { text: fmtSize(s.stage) }),
+                    el('td', {}, canWrite && s.stage_runs ? el('button', { type: 'button', class: 'danger', text: 'Remove stage files', onclick: () => run(async () => {
+                        if (!confirm('Remove the stage files of ' + s.stage_runs + ' finished run(s) (' + fmtSize(s.stage) + ')? The results of the runs stay.')) return;
+                        const r = await api('POST', base + '/storage/stage-files');
+                        message('stage files of ' + r.runs + ' run(s) removed (' + fmtSize(r.bytes) + ')'); await drawStorage();
+                    }) }) : null))]));
+    };
+    if (storageCard) run(drawStorage);
+
     // ---- project files: playbook JSON, BP JSON
     const plug = state.meta.plugins || { runs: {}, kinds: {}, plugins: [] };
     const fKind = el('select', {}, el('option', { value: 'playbook', text: 'playbook JSON' }), el('option', { value: 'bp', text: 'BP JSON' }),
@@ -560,7 +581,7 @@ async function showProject(pid) {
             await api('DELETE', base); await showProjects();
         }) }) : null), projectTabs(pid, [
             ['versions', 'Configuration versions (' + configs.configs.length + ')', [versions, importCard, appidCard]],
-            ['runs', 'Runs and project files', [runsCard, filesCard]],
+            ['runs', 'Runs and project files', [runsCard, filesCard, storageCard]],
             mergerCard ? ['merger', 'Config merger', [mergerCard]] : null,
             scmCard ? ['scm', 'SCM', [scmCard]] : null,
             ldapCard ? ['ldap', 'LDAP', [ldapCard]] : null,

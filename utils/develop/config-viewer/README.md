@@ -521,6 +521,11 @@ of the viewer's pan-os-php, `playbook.json` in the folder of the run) - every re
 of the run) and the id every image has now (data folder `run-images.json`; at its start, after every run and every 5
 minutes) - a page of a plug-in sees from it that an image was pulled again since a run (`ViewerPluginPage::imageIds()`).
 
+**Storage.** "Runs and project files" → Storage: what the project uses on the disk - versions, project files, runs, and
+of the runs the stage files (a copy of the configuration after every step of a playbook, `stage/`). "Remove stage
+files" removes them for the finished runs; the results stay (out.xml, run.log, set commands, exports, stats). API:
+`GET …/projects/<pid>/storage`, `POST …/projects/<pid>/storage/stage-files` (permission write).
+
 **Diff view.** "Diff view" at a finished diff run (list of runs; in a matrix of a plug-in the link "diff view" of a
 cell with a diff run) opens a tab with the differences by object: grouped by location (shared, device group,
 template / vsys, …) and type (address, pre-rulebase/security/rules, …), per object the lines only file2 has (+) and
@@ -665,6 +670,12 @@ project - and the job runner queues it as soon as there is room (a waiting run c
 not started. A run started from the list of runs is refused as before when the queue is full. A cell that has its run
 by now offers nothing (409). While a cell is running the viewer draws the page again every 10 seconds. A cell whose run
 is a finished diff run gets the link "diff view".
+
+An action can **delete** runs instead: `array( 'name' => 'cleanup', 'label' => '…', 'delete' => array( '<jid>', … ) )` -
+the viewer deletes each finished one as "Delete" in the list of runs (the rights of the user; an open run is kept, an id
+of no run of the project is ignored) and asks before. cells() can return `note` - a text shown above the matrix. A
+form field `file` offers the files of its kind with the time of their upload (an upload is always a new file: two
+can have one name).
 
 **What a page reads of the project** (`ViewerPluginPage`, read only): `runs()` - newest first, at most 1000: jid, type,
 cid (the version), image (name; null: the image of the viewer), state, created / started / finished, error, has_stats,

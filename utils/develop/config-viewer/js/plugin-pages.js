@@ -60,8 +60,10 @@ function pluginInput(f, v, inTable) {
     let input;
     if (f.type === 'select' || f.type === 'file') {
         // file: a project file of a kind (the options are the files of the project) - upload one under "Project files"
+        // a file: the time of its upload with the name (two uploads can have one name)
+        const times = f.times || {};
         input = el('select', {}, f.required && f.type === 'select' ? null : el('option', { value: '', text: f.type === 'file' ? '- choose a file -' : '-' }),
-            Object.entries(f.options || {}).map(([o, label]) => { const x = el('option', { value: o, text: label }); x.selected = o === v; return x; }));
+            Object.entries(f.options || {}).map(([o, label]) => { const x = el('option', { value: o, text: label + (times[o] ? ' (' + fmtTime(times[o]) + ')' : '') }); x.selected = o === v; return x; }));
     } else if (f.type === 'images') {
         // pan-os-php images of the installation (VIEWER_RUN_IMAGES) and the one of the viewer: one or more - a check box
         // each (a list with several selected entries is easily read as "one chosen"). The field sits in a <label>: a
@@ -193,6 +195,12 @@ function pluginMatrixBlock(base, key, b, reload) {
     // a run of a cell / the runs of an action: the server computes the matrix again and starts what it offers now
     const start = (body, what) => run(async () => {
         const r = await api('POST', base + '/pages/' + key + '/blocks/' + b.name + '/run', body);
+        if (r.deleted !== undefined) {
+            pluginMatrixNotes[id] = { ok: r.errors.length === 0, text: what + ': ' + r.deleted + ' run(s) deleted' + (r.kept ? ', ' + r.kept + ' kept (still open / not allowed)' : '')
+                + (r.errors.length ? ' - ' + r.errors.join('; ') : '') };
+            reload();
+            return;
+        }
         pluginMatrixNotes[id] = { ok: r.errors.length === 0, text: what + ': ' + r.started.length + ' run(s) started'
             + (r.waiting ? ' (' + r.waiting + ' wait for room in the queue - they start by themselves)' : '')
             + (r.not_started ? ', ' + r.not_started + ' not started' : '') + (r.errors.length ? ' - ' + r.errors.join('; ') : '') };
@@ -214,12 +222,17 @@ function pluginMatrixBlock(base, key, b, reload) {
             onclick: () => start({ row: r.key, column: col.key }, r.label + ' / ' + col.label) })] : null,
         links(c));
     const sub = r => [r.sub, r.at ? pluginMatrixTime(r.at) : ''].filter(x => x).join(' - ');
-    const actions = (b.actions || []).map(a => el('button', { type: 'button', text: a.label + ' (' + a.count + ')', title: a.title || null, disabled: a.count === 0,
-        onclick: () => { if (a.count > 1 && !confirm(a.label + ': start ' + a.count + ' runs?')) return; start({ action: a.name }, a.label); } }));
+    // an action starts runs, or deletes runs (with their result files - always asked)
+    const actions = (b.actions || []).map(a => el('button', { type: 'button', class: a.kind === 'delete' ? 'danger' : null, text: a.label + ' (' + a.count + ')', title: a.title || null, disabled: a.count === 0,
+        onclick: () => {
+            if (a.kind === 'delete' ? !confirm(a.label + ': delete ' + a.count + ' run(s) with their result files?') : (a.count > 1 && !confirm(a.label + ': start ' + a.count + ' runs?'))) return;
+            start({ action: a.name }, a.label);
+        } }));
     const note = pluginMatrixNotes[id];
     delete pluginMatrixNotes[id];
     const node = el('div', { class: 'pblock' }, el('h3', { text: b.title }), b.text ? el('p', { class: 'muted', text: b.text }) : null,
         b.error ? el('div', { class: 'fielderror', text: b.error }) : null,
+        b.note ? el('p', { class: 'notice', text: b.note }) : null,
         note ? el('p', { class: note.ok ? 'notice' : 'fielderror', text: note.text }) : null,
         actions.length ? el('div', { class: 'row' }, actions) : null,
         b.rows.length === 0 ? (b.error ? null : el('p', { class: 'muted', text: 'nothing to show yet' })) :

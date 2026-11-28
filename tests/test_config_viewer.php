@@ -117,6 +117,13 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
                 array( 'name' => 'bad', 'label' => 'Not allowed', 'runs' => array( array( 'type' => 'import', 'cid' => $out['rows'][0]['key'] ?? null, 'values' => array() ),
                     array( 'type' => '../x', 'values' => array() ) ) ),
                 array( 'name' => 'Bad Name', 'runs' => array() ) );
+            // deleting runs: the failed ones (ids of other projects and no ids are left out / kept)
+            $failed = array();
+            foreach( $page->runs() as $r )
+                if( $r['state'] === 'failed' )
+                    $failed[] = $r['jid'];
+            $out['actions'][] = array( 'name' => 'cleanup', 'label' => 'Delete failed runs', 'delete' => array_merge( $failed, array( str_repeat( 'f', 32 ), '../x' ) ) );
+            $out['note'] = 'a note of the plug-in';
             return $out;
         } ),
         // the compares: diff runs (what they compared, PASS / FAIL), stats compare and not 100 % of runs, the ids of the images;
@@ -2043,7 +2050,7 @@ foreach( $grid['rows'] ?? array() as $row )
         if( $open === null && ( $c['action'] ?? null ) === 'start' )
             $open = array( 'row' => $row['key'], 'column' => $grid['columns'][$i]['key'] );
 eq( array( array_keys( $acts ), ( $acts['missing'] ?? 0 ) >= 1, $acts['bad'] ?? null, $open !== null, array_key_exists( 'action', $c0[0] ?? array() ) ? $c0[0]['action'] : 'missing' ),
-    array( array( 'missing', 'stats', 'bad' ), TRUE, 1, TRUE, null ),
+    array( array( 'missing', 'stats', 'bad', 'cleanup' ), TRUE, 1, TRUE, null ),
     'plug-in matrix: actions with the number of runs they start (an invalid run / name left out), a cell without a run has "start"' );
 $r = $alice->call( 'POST', $MX . '/blocks/grid/run', $open ?? array() );
 $started = $r[1]['started'] ?? array();
@@ -2099,6 +2106,31 @@ eq( array( status( $alice->call( 'GET', $PB . '/runs/' . $tr[0] . '/diff-view' )
     'diff view: only of a diff run, not without access' );
 $gridRd = array_column( array_column( $alice->call( 'GET', $MX )[1]['blocks'] ?? array(), null, 'name' )['cmp']['rows'] ?? array(), null, 'key' )[basename( $rd )]['cells'][0]['diff'] ?? null;
 eq( $gridRd, TRUE, 'plug-in matrix: a cell of a finished diff run links to the diff view' );
+// a field "file" has the time of each upload; a note of the plug-in above the matrix
+$ft = array_column( $blk['settings']['fields'] ?? array(), 'times', 'name' );
+eq( array( is_int( $ft['playbook'][$visFid] ?? null ), $grid['note'] ?? null ), array( TRUE, 'a note of the plug-in' ), 'plug-in page: a field "file" has the time of each upload; the note of a matrix' );
+// an action that deletes runs: each finished one as "Delete" in the list of runs; an id of no run of the project is kept
+$pg2 = array_column( $alice->call( 'GET', $MX )[1]['blocks'] ?? array(), null, 'name' )['grid'] ?? array();
+$cl = array_column( $pg2['actions'] ?? array(), null, 'name' )['cleanup'] ?? array();
+$failedNow = array_values( array_filter( $alice->call( 'GET', $PB . '/runs' )[1]['runs'] ?? array(), function( $r ) { return $r['state'] === 'failed'; } ) );
+$rd2 = $alice->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'cleanup' ) );
+$left = array_values( array_filter( $alice->call( 'GET', $PB . '/runs' )[1]['runs'] ?? array(), function( $r ) { return $r['state'] === 'failed'; } ) );
+eq( array( $cl['kind'] ?? null, $cl['count'] ?? null, status( $rd2 ), $rd2[1]['deleted'] ?? null, $rd2[1]['kept'] ?? null, count( $left ), is_dir( $data . '/projects/' . basename( $PB ) . '/jobs/' . ( $failedNow[0]['jid'] ?? 'x' ) ) ),
+    array( 'delete', count( $failedNow ) + 1, 200, count( $failedNow ), 1, 0, FALSE ),
+    'plug-in matrix: an action deletes runs (with their folder); an id of no run of the project is kept, no id is left out' );
+eq( status( $bob->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'cleanup' ) ) ), 404, 'plug-in matrix: deleting runs needs access' );
+// storage of the project: versions, files, runs, stage files of finished runs - removed, the results stay
+$st = $alice->call( 'GET', $PB . '/storage' );
+$stageDir = $data . '/projects/' . basename( $PB ) . '/jobs/' . $tr[0] . '/stage';
+eq( array( status( $st ), ( $st[1]['versions_count'] ?? 0 ) > 0, ( $st[1]['stage'] ?? 0 ) > 0, ( $st[1]['runs'] ?? 0 ) >= ( $st[1]['stage'] ?? 0 ), is_dir( $stageDir ),
+        status( $bob->call( 'POST', $PB . '/storage/stage-files' ) ) ),
+    array( 200, TRUE, TRUE, TRUE, TRUE, 404 ), 'storage: sizes of the project, stage files of finished playbook runs' );
+$rs = $alice->call( 'POST', $PB . '/storage/stage-files' );
+clearstatcache();
+$files0 = array_column( $alice->call( 'GET', $PB . '/runs/' . $tr[0] )[1]['files'] ?? array(), 'name' );
+eq( array( status( $rs ), ( $rs[1]['runs'] ?? 0 ) >= 1, ( $rs[1]['bytes'] ?? 0 ) === ( $st[1]['stage'] ?? -1 ), is_dir( $stageDir ), in_array( 'out.xml', $files0, TRUE ),
+        $alice->call( 'GET', $PB . '/storage' )[1]['stage'] ?? null ),
+    array( 200, TRUE, TRUE, FALSE, TRUE, 0 ), 'storage: the stage files of finished runs removed - the result of a run stays' );
 eq( array( $blk['broken']['error'] ?? null, $blk['broken']['rows'] ?? null, status( $alice->call( 'PUT', $MX . '/blocks/grid', array( 'values' => array() ) ) ) ),
     array( 'cells of the plug-in: plug-in failure', array(), 405 ), 'plug-in matrix: an error of the plug-in is shown in its block; a matrix can not be saved' );
 // a project type without roles: set like any other, no binding needed

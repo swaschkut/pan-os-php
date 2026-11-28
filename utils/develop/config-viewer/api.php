@@ -435,8 +435,14 @@ try
         if( $sub === 'pages' && $n == 7 && $route[4] === 'blocks' && $route[6] === 'run' && $method === 'POST' )
         {
             $r = $app->pluginMatrixRun( $user, $pid, $route[3], $route[5], viewerBody() );
-            viewerOut( $r, count( $r['started'] ) ? 202 : 200 );
+            viewerOut( $r, count( $r['started'] ?? array() ) ? 202 : 200 );
         }
+        // what the project uses on the disk: …/projects/<pid>/storage  GET;  …/storage/stage-files  POST: remove the stage
+        // files of the finished runs
+        if( $sub === 'storage' && $n == 3 && $method === 'GET' )
+            viewerOut( $app->projectStorage( $user, $pid ) );
+        if( $sub === 'storage' && $n == 4 && $route[3] === 'stage-files' && $method === 'POST' )
+            viewerOut( $app->projectStageFilesRemove( $user, $pid ) );
         // scope of the SCM import of the project: PUT {kind, areas, egress, config_scope}
         if( $n == 3 && $sub === 'import-scope' && $method === 'PUT' )
             viewerOut( $app->importScopeSet( $user, $pid, viewerBody() ) );

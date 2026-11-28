@@ -178,7 +178,7 @@ trait ViewerAppPluginPages
      */
     private function matrixBlockPublic( array $p, array $b, ViewerPluginPage $view ): array
     {
-        $out = array( 'name' => $b['name'], 'kind' => 'matrix', 'title' => $b['title'], 'text' => $b['text'], 'columns' => array(), 'rows' => array(), 'actions' => array(), 'error' => null );
+        $out = array( 'name' => $b['name'], 'kind' => 'matrix', 'title' => $b['title'], 'text' => $b['text'], 'note' => null, 'columns' => array(), 'rows' => array(), 'actions' => array(), 'error' => null );
         try
         {
             $m = ( $b['cells'] )( $view );
@@ -186,7 +186,10 @@ trait ViewerAppPluginPages
                 throw new Exception( 'cells: an array with columns, rows, cells' );
             // actions of the block: name, label and how many runs they start now (the runs are not sent to the browser)
             foreach( self::matrixActions( $m ) as $name => $a )
-                $out['actions'][] = array( 'name' => $name, 'label' => $a['label'], 'title' => $a['title'], 'count' => count( $a['runs'] ) );
+                $out['actions'][] = array( 'name' => $name, 'label' => $a['label'], 'title' => $a['title'], 'kind' => $a['kind'],
+                    'count' => count( $a['kind'] === 'delete' ? $a['delete'] : $a['runs'] ) );
+            // a note of the plug-in above the matrix (e.g. a newer file than the one of the settings)
+            $out['note'] = isset( $m['note'] ) && is_scalar( $m['note'] ) && (string)$m['note'] !== '' ? substr( preg_replace( '/[\x00-\x1f]/', ' ', (string)$m['note'] ), 0, 500 ) : null;
             $txt = function( $v, int $max ) { return is_scalar( $v ) ? substr( preg_replace( '/[\x00-\x1f]/', ' ', (string)$v ), 0, $max ) : ''; };
             $key = function( $v ) { if( !is_scalar( $v ) || (string)$v === '' || strlen( (string)$v ) > 200 ) throw new Exception( 'a key: text of 1 to 200 characters' ); return (string)$v; };
             // the runs of the project: jid => a finished diff run (its cell links to the diff view)
@@ -241,6 +244,8 @@ trait ViewerAppPluginPages
 
     /** runs one action may start at most (the queue of a project holds JOB_QUEUE_MAX anyway) */
     const MATRIX_ACTION_RUNS = 500;
+    /** runs one action may delete at most (the list of runs of a page holds the newest 1000) */
+    const MATRIX_ACTION_DELETE = 1000;
 
     /**
      * a run a matrix describes: type (a run type of the viewer), cid (the version; null: a run type without one), values
@@ -272,8 +277,14 @@ trait ViewerAppPluginPages
             foreach( (array)( $a['runs'] ?? array() ) as $r )
                 if( ( $r = self::matrixRun( $r ) ) !== null && count( $runs ) < self::MATRIX_ACTION_RUNS )
                     $runs[] = $r;
+            // an action that deletes runs of the project (e.g. the ones the matrix does not use any more): their ids
+            $delete = array();
+            foreach( (array)( $a['delete'] ?? array() ) as $jid )
+                if( is_string( $jid ) && preg_match( '/^[0-9a-f]{32}$/', $jid ) && count( $delete ) < self::MATRIX_ACTION_DELETE )
+                    $delete[$jid] = TRUE;
             $txt = function( $v, int $max ) { return is_scalar( $v ) ? substr( preg_replace( '/[\x00-\x1f]/', ' ', (string)$v ), 0, $max ) : ''; };
-            $out[$name] = array( 'label' => $txt( $a['label'] ?? $name, 60 ), 'title' => $txt( $a['title'] ?? '', 300 ), 'runs' => $runs );
+            $out[$name] = array( 'label' => $txt( $a['label'] ?? $name, 60 ), 'title' => $txt( $a['title'] ?? '', 300 ), 'kind' => isset( $a['delete'] ) ? 'delete' : 'run',
+                'runs' => isset( $a['delete'] ) ? array() : $runs, 'delete' => array_keys( $delete ) );
         }
         return $out;
     }
@@ -284,7 +295,9 @@ trait ViewerAppPluginPages
      * action / the cell, never a run. Every run is started as from the list of runs (jobCreate: the rights of the user,
      * every check of the run type); when the queue of the project is full a playbook / stats / diff run waits (state
      * 'waiting': the job runner queues it when there is room), any other run type is not started.
-     * @return array started (run ids, the waiting ones too), waiting (count), not_started (count), errors (at most 10 texts)
+     * An action that deletes runs ('delete': run ids) deletes each finished one as "Delete" in the list of runs.
+     * @return array started (run ids, the waiting ones too), waiting (count), not_started (count), errors (at most 10 texts);
+     *               an action that deletes: deleted, kept (count), errors
      */
     public function pluginMatrixRun( array $user, $pid, $key, $block, array $in ): array
     {
@@ -311,6 +324,33 @@ trait ViewerAppPluginPages
             $a = is_string( $in['action'] ) ? ( self::matrixActions( $m )[$in['action']] ?? null ) : null;
             if( $a === null )
                 throw new ViewerException( 'action: not an action of this matrix', 404 );
+            // delete runs: each as "Delete" in the list of runs (the rights of the user); only finished ones - a run that
+            // is still open is left as it is
+            if( $a['kind'] === 'delete' )
+            {
+                $out = array( 'deleted' => 0, 'kept' => 0, 'errors' => array() );
+                foreach( $a['delete'] as $jid )
+                {
+                    try
+                    {
+                        $j = $this->jobRow( $p, $jid );
+                        if( !in_array( $j['state'], array( 'done', 'failed', 'cancelled' ), TRUE ) )
+                        {
+                            $out['kept']++;
+                            continue;
+                        }
+                        $this->jobDelete( $user, $p['pid'], $jid );
+                        $out['deleted']++;
+                    }
+                    catch( ViewerException $e )
+                    {
+                        $out['kept']++;
+                        if( count( $out['errors'] ) < 10 && $e->getCode() !== 404 )
+                            $out['errors'][] = $e->getMessage();
+                    }
+                }
+                return $out;
+            }
             $runs = $a['runs'];
         }
         else
@@ -570,11 +610,17 @@ trait ViewerAppPluginPages
         {
             if( $f['type'] === 'file' && $p !== null )
             {
+                // the files of its kind, the newest first; with the time of the upload (two files can have one name)
                 $fields[$i]['options'] = array();
+                $fields[$i]['times'] = array();
                 foreach( $this->pluginProjectData( $p, 'files' ) as $x )
                     if( $x['kind'] === $f['kind'] )
+                    {
                         $fields[$i]['options'][$x['fid']] = $x['name'];
+                        $fields[$i]['times'][$x['fid']] = $x['created'];
+                    }
                 $fields[$i]['options'] = (object)$fields[$i]['options'];
+                $fields[$i]['times'] = (object)$fields[$i]['times'];
             }
             if( $f['type'] === 'images' )
             {

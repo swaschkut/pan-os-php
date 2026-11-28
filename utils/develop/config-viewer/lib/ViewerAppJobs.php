@@ -878,6 +878,73 @@ trait ViewerAppJobs
         return array( 'result' => $d['final'], 'hash' => $d['hash'] );
     }
 
+    /** bytes of the files below a folder (no link is followed) */
+    private static function treeSize( string $dir ): int
+    {
+        $n = 0;
+        if( !is_dir( $dir ) || is_link( $dir ) )
+            return 0;
+        foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir, FilesystemIterator::SKIP_DOTS ) ) as $f )
+            if( $f->isFile() && !$f->isLink() )
+                $n += $f->getSize();
+        return $n;
+    }
+
+    /**
+     * What the project uses on the disk: versions, project files, runs - and of the runs the stage files (stage/: a copy
+     * of the configuration after every step of a playbook; type=playbook stagename=) that nothing needs once a run is
+     * finished (the result is out.xml). GET …/projects/<pid>/storage
+     */
+    public function projectStorage( array $user, $pid ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        $out = array( 'versions' => 0, 'versions_count' => 0, 'files' => 0, 'files_count' => 0, 'runs' => 0, 'runs_count' => 0, 'stage' => 0, 'stage_runs' => 0 );
+        foreach( $this->q( 'SELECT size FROM configs WHERE project_id = ?', array( $p['id'] ) )->fetchAll() as $c )
+        {
+            $out['versions'] += (int)$c['size'];
+            $out['versions_count']++;
+        }
+        foreach( $this->q( 'SELECT size FROM files WHERE project_id = ?', array( $p['id'] ) )->fetchAll() as $f )
+        {
+            $out['files'] += (int)$f['size'];
+            $out['files_count']++;
+        }
+        foreach( $this->q( 'SELECT jid, state FROM jobs WHERE project_id = ?', array( $p['id'] ) )->fetchAll() as $j )
+        {
+            $dir = $this->jobDir( $p, $j['jid'] );
+            $out['runs'] += self::treeSize( $dir );
+            $out['runs_count']++;
+            $stage = self::treeSize( $dir . '/stage' );
+            if( $stage > 0 && in_array( $j['state'], array( 'done', 'failed', 'cancelled' ), TRUE ) )
+            {
+                $out['stage'] += $stage;
+                $out['stage_runs']++;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Removes the stage files (stage/) of the finished runs of the project - the results stay (out.xml, run.log, set
+     * commands, exports, stats): "Result as new version", "Diff result" and the compares work as before. POST
+     * …/projects/<pid>/storage/stage-files (permission write). @return array runs (count), bytes
+     */
+    public function projectStageFilesRemove( array $user, $pid ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'write' );
+        $out = array( 'runs' => 0, 'bytes' => 0 );
+        foreach( $this->q( "SELECT jid FROM jobs WHERE project_id = ? AND state IN ('done','failed','cancelled')", array( $p['id'] ) )->fetchAll() as $j )
+        {
+            $stage = $this->jobDir( $p, $j['jid'] ) . '/stage';
+            if( !is_dir( $stage ) || is_link( $stage ) )
+                continue;
+            $out['bytes'] += self::treeSize( $stage );
+            $out['runs']++;
+            self::rmTree( $stage );
+        }
+        return $out;
+    }
+
     /** adds keys to the meta of a run (what is there now is kept: two readers may each add their key) */
     private function jobMetaMerge( int $id, array $add ): void
     {
