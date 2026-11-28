@@ -82,6 +82,8 @@
         .validation-option { display: inline-flex; align-items: center; margin-right: 12px; font-size: 0.75rem; cursor: pointer; }
         .validation-option input { margin-right: 4px; }
         .disabled-option { opacity: 0.4; pointer-events: none; }
+        .missing-field { opacity: 0.75; border-left: 3px dashed #cbd5e0; padding-left: 8px; }
+        .missing-note { font-size: 0.7rem; color: #718096; font-style: italic; margin-right: 10px; }
 
         /* Custom Input Styling */
         .custom-add-container { display: flex; align-items: center; gap: 8px; margin-top: 8px; border-top: 1px dashed #cbd5e0; padding-top: 8px; }
@@ -1083,6 +1085,44 @@
             }
             container.appendChild(group);
         }
+
+        // fields the template (validation.js) allows here but the file does not have yet (e.g. packet-capture in
+        // spyware / dns / visibility of an older file): shown as "not in the file" - choosing a value adds the field
+        if (onlyKey === null && !Array.isArray(data)) {
+            const schema = getSchemaNode(path);
+            if (schema) {
+                Object.keys(schema).forEach(key => {
+                    const rule = schema[key];
+                    if (data.hasOwnProperty(key) || !rule || !Array.isArray(rule.options)) return;
+                    const group = document.createElement('div');
+                    group.className = 'settings-group missing-field';
+                    group.innerHTML = `<span class="json-key">${key}:</span><span class="missing-note">not in the file - choose a value to add it</span>`;
+                    const optDiv = document.createElement('div');
+                    rule.options.forEach(opt => {
+                        const label = document.createElement('label');
+                        label.className = 'validation-option';
+                        const input = document.createElement('input');
+                        input.type = rule.multi ? 'checkbox' : 'radio';
+                        input.onchange = () => { data[key] = rule.multi ? [opt] : opt; refreshUI(); };
+                        label.appendChild(input); label.appendChild(document.createTextNode(opt));
+                        optDiv.appendChild(label);
+                    });
+                    group.appendChild(optDiv);
+                    container.appendChild(group);
+                });
+            }
+        }
+    }
+
+    // the part of BP_VALIDATION for an object of the file (its fields with their options), null: none
+    function getSchemaNode(path) {
+        if (typeof BP_VALIDATION === 'undefined') return null;
+        let curr = BP_VALIDATION;
+        for (const seg of path) {
+            if (curr && typeof curr === 'object' && curr[seg]) curr = curr[seg];
+            else return null;
+        }
+        return (curr && typeof curr === 'object' && !Array.isArray(curr.options)) ? curr : null;
     }
 
     // embedded in the pan-os-php config viewer (sandboxed frame): the viewer sends the file, Export gives the result back

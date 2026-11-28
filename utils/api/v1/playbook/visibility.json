@@ -22,6 +22,11 @@
         "since": "2.1.64",
         "what": "BP JSON scm_bp_sp_panw.json: local-deep-learning in the inline-policy-action entry with the action (spyware, vulnerability)",
         "older": "2.1.63 and before ignore local-deep-learning (not checked, not set); an entry without an action stopped 2.1.61 / 2.1.62 (Undefined array key action) - so it sits in the entry with the action."
+      },
+      {
+        "since": "2.1.64",
+        "what": "BP JSON scm_bp_sp_panw.json / bp_sp_panw.json: spyware -> dns -> visibility: packet-capture disable for every DNS security category, a second entry for pan-dns-sec-benign (packet-capture only, no log-level)",
+        "older": "2.1.62 / 2.1.63 check packet-capture of the entry as well (a category with another or no packet-capture is not visible); their alert-only-set writes packet-capture disable by itself, alpha writes what the entry lists. No key an older release does not know. 2.1.62 and before write an empty <packet-capture/> into a category that has neither action nor packet-capture - that category is then not visible there."
       }
     ]
   },

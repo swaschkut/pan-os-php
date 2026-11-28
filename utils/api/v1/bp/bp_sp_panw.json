@@ -187,7 +187,14 @@
                         ],
                         "log-level": [
                             "!none"
-                        ]
+                        ],
+                        "packet-capture": [ "disable" ]
+                    },
+                    {
+                        "type": [
+                            "pan-dns-sec-benign"
+                        ],
+                        "packet-capture": [ "disable" ]
                     }
                 ]
             }
