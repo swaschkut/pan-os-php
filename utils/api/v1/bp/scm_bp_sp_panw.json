@@ -189,7 +189,8 @@
                         ],
                         "log-level": [
                             "!none"
-                        ]
+                        ],
+                        "packet-capture": [ "disable" ]
                     }
                 ]
             }
