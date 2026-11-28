@@ -1689,6 +1689,17 @@ trait StatCollectorTrait
         )
             $is_SCM = true;
 
+        return self::bp_percentageArray( $stdoutarray, $is_SCM );
+    }
+
+    /**
+     * the components of the BP / visibility statistics (adoption, visibility, best-practice) with their percentage
+     * and group, from the figures of a block - the one place that says which figure a component shows
+     * (StatsCompare reads it as well: which "... calc" belongs to a component)
+     * @param array|ArrayAccess $stdoutarray the figures ("... percentage")
+     */
+    public static function bp_percentageArray( $stdoutarray, $is_SCM = false ): array
+    {
         $percentageArray = array();
 
         $percentageArray_adoption = array();

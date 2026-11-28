@@ -68,7 +68,7 @@ async function showStatsCompare(pid, jidA, jidB) {
             el('td', {}, el('span', { class: x.b === 100 ? 'badge ok' : x.b === null || x.b === 'N/A' ? 'badge' : 'badge warn', text: pct(x.b) })))));
         const rest = [...new Set(nf.filter(x => x.block !== first).map(x => x.block))];
         const notFull = el('div', { class: 'card' }, el('h3', { text: 'Visibility not 100 %' }),
-            el('p', { class: 'muted', text: 'Components whose visibility is not 100 % in A or in B. Left out: "N/A" (nothing to check) and ' + (r.not_full_excluded || []).join(', ') + '.' }),
+            el('p', { class: 'muted', text: 'Components whose visibility is not 100 % in A or in B. Left out: "N/A" (nothing to check), 0 % of no rule at a location (0/0, e.g. shared or an empty device group) and ' + (r.not_full_excluded || []).join(', ') + '.' }),
             nf.length === 0 ? el('p', {}, el('span', { class: 'badge ok', text: 'everything is 100 % in A and B' })) :
             [el('p', {}, el('b', { text: first })), nfTable(nf.filter(x => x.block === first)),
                 rest.length ? el('details', { class: 'statsonly' }, el('summary', { text: 'the other statistics blocks (' + rest.length + ')' }),

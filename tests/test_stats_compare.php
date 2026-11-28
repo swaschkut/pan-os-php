@@ -94,6 +94,20 @@ $eq( StatsCompare::notFullBoth( array( $full ), array( $fullB ) ), array(
         array( 'block' => 'whole configuration', 'name' => 'New Component', 'group' => 'New', 'a' => null, 'b' => 50 ) ),
     'not 100 % of two results: every component that is not 100 in one of them, with the value of both' );
 $eq( StatsCompare::notFullBoth( array( $fullB ), array( $fullB ), 'visibility', array() )[0]['name'] ?? null, 'App-ID', 'not 100 % of two results: own list of exclusions' );
+// 0 % of nothing: a location without rules (calc "0/0" - 'shared' of a Panorama, an empty device group) is no statement
+$figures = StatsCompare::percentageFigures( array(), 'visibility' );
+$eq( array( $figures['Antivirus Profiles'] ?? null, $figures['Logging'] ?? null, $figures['Log Forwarding Profiles'] ?? null, isset( $figures['VirusAndWildfire Analysis Profiles'] ),
+        isset( StatsCompare::percentageFigures( array( 'avwf visibility percentage' => 100 ), 'visibility' )['VirusAndWildfire Analysis Profiles'] ) ),
+    array( 'av visibility', 'log at end', 'log prof set', FALSE, TRUE ), 'the figure of a component comes from bp_percentageArray() itself (SCM: the components of SCM too)' );
+$empty = array( 'header' => 'no rules here', 'percentage' => array( 'visibility' => array(
+        'Antivirus Profiles' => array( 'value' => 0, 'group' => 'Threat Prevention' ), 'Logging' => array( 'value' => 0, 'group' => 'Logging' ),
+        'Anti-Spyware Profiles' => array( 'value' => 0, 'group' => 'Threat Prevention' ), 'Vulnerability Profiles' => array( 'value' => 50, 'group' => 'Threat Prevention' ) ) ),
+    'av visibility calc' => '0/0', 'log at end calc' => '0/4', 'vp visibility calc' => '2/4' );
+$eq( array_keys( StatsCompare::notFull( $empty ) ), array( 'Logging', 'Anti-Spyware Profiles', 'Vulnerability Profiles' ),
+    'not 100 %: 0 % of 0/0 is left out as "N/A"; 0 % of 0/4, 0 % without calc and 50 % stay' );
+$eq( StatsCompare::notFullBoth( array( array( 'header' => 'shared', 'percentage' => array( 'visibility' => array( 'Antivirus Profiles' => array( 'value' => 0, 'group' => 'x' ) ) ), 'av visibility calc' => '0/0' ) ),
+        array( array( 'header' => 'shared', 'percentage' => array( 'visibility' => array( 'Antivirus Profiles' => array( 'value' => 0, 'group' => 'x' ) ) ), 'av visibility calc' => '0/0' ) ) ),
+    array(), 'not 100 % of two results: a location without rules in A and B is not listed' );
 
 // ---- type=playbook-validation compare-stats-dev-beta uses it (synthetic working folder)
 $dir = sys_get_temp_dir() . '/statscmp-' . getmypid();

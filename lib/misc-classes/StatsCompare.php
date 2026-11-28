@@ -149,14 +149,52 @@ class StatsCompare
         $list = $block['percentage'][$part] ?? null;
         if( !is_array( $list ) )
             return $out;
+        $figures = null;
         foreach( $list as $name => $details )
         {
             if( in_array( $name, $exclude, TRUE ) || !is_array( $details ) || !array_key_exists( 'value', $details ) )
                 continue;
             if( $details['value'] === 'N/A' || $details['value'] === 100 )
                 continue;
+            // 0 % of nothing (calc "0/0": no rule at this location, e.g. 'shared' of a Panorama or an empty device
+            // group) is no statement - as "N/A"; every release writes the calc, so this holds for old results too
+            if( $details['value'] === 0 )
+            {
+                $figures = $figures ?? self::percentageFigures( $block, $part );
+                $figure = $figures[$name] ?? null;
+                if( $figure !== null && ( $block[$figure . ' calc'] ?? null ) === '0/0' )
+                    continue;
+            }
             $out[$name] = $details;
         }
+        return $out;
+    }
+
+    /**
+     * which figure a component of a part shows ('Antivirus Profiles' => 'av visibility') - read from
+     * StatCollectorTrait::bp_percentageArray() itself, so the mapping exists once
+     * @return array<string,string> component => figure (without " percentage")
+     */
+    public static function percentageFigures( array $block, string $part ): array
+    {
+        // every figure the function asks for answers with its own name
+        $names = new class implements ArrayAccess {
+            public function offsetExists( $offset ): bool { return TRUE; }
+            #[\ReturnTypeWillChange]
+            public function offsetGet( $offset ) { return $offset; }
+            public function offsetSet( $offset, $value ): void {}
+            public function offsetUnset( $offset ): void {}
+        };
+        $isScm = array_key_exists( 'avwf visibility percentage', $block ) || isset( $block['percentage'][$part]['VirusAndWildfire Analysis Profiles'] );
+        // the viewer loads this file without the framework: the trait alone, in a class of its own
+        if( !trait_exists( 'StatCollectorTrait', FALSE ) )
+            require_once dirname( __FILE__ ) . '/trait/StatCollectorTrait.php';
+        static $percentages = null;
+        $percentages = $percentages ?? new class { use StatCollectorTrait; };
+        $out = array();
+        foreach( $percentages::bp_percentageArray( $names, $isScm )[$part] ?? array() as $name => $details )
+            if( is_string( $details['value'] ?? null ) && substr( $details['value'], -11 ) === ' percentage' )
+                $out[$name] = substr( $details['value'], 0, -11 );
         return $out;
     }
 
