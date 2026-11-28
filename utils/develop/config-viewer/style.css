@@ -71,6 +71,9 @@ details.statsonly summary { cursor: pointer; color: var(--accent); }
 .fileview .filenumbers { position: sticky; left: 0; flex: 0 0 auto; text-align: right; color: var(--muted); background: var(--bg); border-right: 1px solid var(--line); user-select: none; }
 .fileview .filetext { flex: 1 1 auto; }
 .fileview.wrap .filetext { white-space: pre-wrap; word-break: break-word; }
+.fileview .filetext mark { background: #fde68a; color: inherit; border-radius: 2px; }
+.fileview .filetext mark.current { background: #f59e0b; outline: 2px solid #b45309; }
+.filesearch { align-items: center; }
 td.wrap { white-space: normal; overflow-wrap: anywhere; }
 
 textarea { width: 100%; box-sizing: border-box; font-family: monospace; font-size: 12px; }

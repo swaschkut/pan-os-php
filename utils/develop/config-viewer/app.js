@@ -778,7 +778,7 @@ document.getElementById('logout').addEventListener('click', () => run(async () =
 async function openFromHash() {
     const h = new URLSearchParams(location.hash.slice(1));
     // a result file of a run in a tab of its own: #p=<project>&run=<run>&file=<name> (js/run-file.js)
-    if (h.get('p') && h.get('run') && h.get('file')) { await showRunFile(h.get('p'), h.get('run'), h.get('file')); return true; }
+    if (h.get('p') && h.get('run') && h.get('file')) { await showRunFile(h.get('p'), h.get('run'), h.get('file'), h.get('q')); return true; }
     // the figures of two stats runs compared: #p=<project>&stats=<run>[&other=<run>] (js/stats-compare.js)
     if (h.get('p') && h.get('stats')) { await showStatsCompare(h.get('p'), h.get('stats'), h.get('other')); return true; }
     // the differences of a diff run by object: #p=<project>&diff=<run> (js/diff-view.js)

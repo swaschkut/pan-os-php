@@ -9,7 +9,8 @@
 #   Users, passwords and API tokens are managed in the browser by an administrator - not here.
 #   ./panosphp-viewer license <file>     install a licence;  license  shows the installed one
 #   ./panosphp-viewer plugin <file.ppp>  add a licensed plug-in;  plugin  lists them
-#   ./panosphp-viewer update             newer images (images.tar.gz next to this script, else from Docker Hub), restart
+#   ./panosphp-viewer update             newer images (images.tar.gz next to this script, else from Docker Hub), restart;
+#                                        an image an update replaced is removed (VIEWER_KEEP_OLD_IMAGES=yes keeps it)
 #
 # The answers are kept in .env next to this script; plug-ins in the folder plugins/ next to it.
 # Data (users, projects, versions, licence) is in the Docker volume panosphp-viewer-data and stays on stop / update.
@@ -40,6 +41,46 @@ setting() {
         else v="${v%%[[:space:]]#*}"; v="${v%"${v##*[![:space:]]}"}"; fi
     fi
     printf '%s' "$v"
+}
+
+# the images of this installation: the viewer, the HTTPS proxy (when it is on), the images of runs (VIEWER_RUN_IMAGES)
+our_images() {
+    local image one
+    image="$(setting VIEWER_IMAGE)"; say "${image:-${VIEWER_IMAGE:-swaschkut/pan-os-php:alpha}}"
+    if [ "$(setting VIEWER_HTTPS)" = yes ]; then say "caddy:2"; fi
+    image="$(setting VIEWER_RUN_IMAGES)"
+    for one in ${image//,/ }; do say "${one#*=}"; done
+    return 0
+}
+
+# "<image> <id>" per image of this installation that is on this computer
+our_image_ids() {
+    local i id
+    while read -r i; do
+        [ -n "$i" ] || continue
+        id="$("$DOCKER" image inspect --format '{{.Id}}' "$i" 2>/dev/null)" || continue
+        [ -n "$id" ] && say "$i $id"
+    done <<< "$(our_images)"
+    return 0
+}
+
+# after an update: the image an update replaced (the same name, another id now) is removed - only that one, never other
+# images of the computer (no "image prune"). An image still in use (e.g. by a run that runs) stays; Docker refuses.
+# VIEWER_KEEP_OLD_IMAGES=yes keeps them all.
+remove_replaced_images() {
+    local i old now
+    if [ "$(setting VIEWER_KEEP_OLD_IMAGES)" = yes ]; then return 0; fi
+    while read -r i old; do
+        [ -n "$old" ] || continue
+        now="$("$DOCKER" image inspect --format '{{.Id}}' "$i" 2>/dev/null)" || continue
+        [ -n "$now" ] && [ "$now" != "$old" ] || continue
+        if "$DOCKER" image rm "$old" >/dev/null 2>&1; then
+            say "removed the old image of $i"
+        else
+            say "the old image of $i is still in use (a run?) - kept; later: $DOCKER image rm $old"
+        fi
+    done <<< "$1"
+    return 0
 }
 
 # the limits of one run as the job runner has them (from docker-compose.yml + .env), compared with .env
@@ -274,6 +315,8 @@ plugin|plugins)
     ;;
 update)
     need_docker
+    # the ids of the images of this installation before - an image an update replaced is removed afterwards
+    before="$(our_image_ids)"
     if [ -f "$HERE/images.tar.gz" ]; then
         say "loading the images from images.tar.gz ..."
         gunzip -c "$HERE/images.tar.gz" | "$DOCKER" load
@@ -288,10 +331,11 @@ update)
     fi
     configured || setup
     compose up -d
+    remove_replaced_images "$before"
     say "config viewer: $(url)"
     ;;
 help|-h|--help)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
 *)
     fail "unknown command: $cmd (./panosphp-viewer help)" ;;
 esac

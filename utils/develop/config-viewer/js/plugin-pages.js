@@ -208,7 +208,9 @@ function pluginMatrixBlock(base, key, b, reload) {
     });
     const text = c => (c.text || c.state) + (c.at ? ' ' + pluginMatrixTime(c.at) : '');
     const links = c => {
-        const a = (c.run ? c.files : []).map(f => el('a', { href: runFileLink(pid, c.run, f), target: '_blank', rel: 'noopener', title: 'open ' + f + ' in a new tab', text: f.split('/').pop() }));
+        // the log of a failed run opens with the search for its errors
+        const a = (c.run ? c.files : []).map(f => el('a', { href: runFileLink(pid, c.run, f, c.state === 'fail' && /\.log$/.test(f) ? RUN_FILE_PRESETS[0][1] : null), target: '_blank', rel: 'noopener',
+            title: 'open ' + f + ' in a new tab', text: f.split('/').pop() }));
         // a finished diff run: its differences by object (in a new tab)
         if (c.diff) a.unshift(el('a', { href: diffViewLink(pid, c.run), target: '_blank', rel: 'noopener', title: 'the differences by object, in a new tab', text: 'diff view' }));
         // the figures of the two runs of the cell compared (the compare of the list of runs, in a new tab)

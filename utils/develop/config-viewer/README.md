@@ -105,7 +105,7 @@ cd utils/develop/config-viewer          # or the unpacked air-gap bundle
 | `user list` / `projects <user>` / `token list <user> <project>` | look only |
 | `license <file>` / `license` | install a licence / show it |
 | `plugin <file.ppp>` / `plugin` | add a licensed plug-in package to `plugins/` / list them |
-| `update` | newer images (`images.tar.gz` next to the script = air gap, else from Docker Hub), restart |
+| `update` | newer images (`images.tar.gz` next to the script = air gap, else from Docker Hub), restart; an image the update replaced (viewer, proxy, `VIEWER_RUN_IMAGES`) is removed by its old id - no other image of the computer, no `image prune`; one still in use stays (the script names the command for later); `VIEWER_KEEP_OLD_IMAGES=yes` in `.env` keeps them |
 
 **First administrator:** a new installation has no user. `start` (and `status`) show a one-time code; the login page offers "create the administrator" with it. Without a browser: `./panosphp-viewer user add <name> admin`. Installations without questions: `VIEWER_ADMIN_USER` + `VIEWER_ADMIN_PASSWORD` at the first start. After that, **users, passwords, projects and API tokens are changed in the browser only** (admin: Account → Users, with **New password**; tokens: project → API tokens): `bin/user.php` (`add`, `password`, `delete`) and `bin/token.php` (`project-add`, `create`, `delete`) refuse once there is an administrator, so whoever can run commands on the computer can not reset a password or make himself an administrator. Done and refused command line changes go into the audit log (method `CLI`) and are shown once to every administrator after the next login. Whoever can use Docker on the computer can still read the volume - that is the real border. Keep two administrators: when the only one forgets the password, only a new start without the data is left. The login page also shows the help pages of `docs/*.md` (Markdown, no login needed - nothing secret belongs there).
 
@@ -539,7 +539,12 @@ one of them has. The lists name each run by its version with the note of the ver
 made it). A card "Visibility not 100 %" lists the components that are not 100 % in one of the two runs, with the value
 of both. The compare is `StatsCompare` of pan-os-php - the same code as `type=playbook-validation compare-stats-…`.
 API: `GET …/projects/<pid>/runs/<jid>/stats-compare?other=<jid>`. A text result file of a run (run.log, JSON, XML,
-set commands) opens in a tab as well instead of a download ("Result files").
+set commands) opens in a tab as well instead of a download ("Result files"), up to 30 MB. Its search marks what it
+finds (text, or a regular expression; match case), Enter / Shift+Enter step from match to match, "only matching lines"
+shows just those lines with their numbers in the file and 0 / 2 / 5 / 20 lines of context. A log has quick searches:
+errors & warnings, playbook steps, XPath (diff). The address can hold the search (`#p=…&run=…&file=run.log&q=ERROR`);
+the run.log of a failed cell of a matrix opens with the search for errors. At most 5000 marks and 20000 lines with
+"only matching lines" - the count goes on.
 
 **A run with another image.** A run can use another pan-os-php image - e.g. the same playbook with an older release,
 to compare the results (playbook run per release, "Result as new version", then a diff run between the two versions).
