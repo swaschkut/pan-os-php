@@ -105,6 +105,19 @@ check( !SecurityProfile2::localDeepLearningSupportedInVersion( 'vulnerability', 
 // BP JSON: the shipped file with explicit local-deep-learning entries ($ldlValue: 'enable' / 'disable' / null = no entry)
 config( '12.2' );   // loading a configuration sets the shipped BP JSON file (SecurityProfileStore)
 $shipped = PH::getBPjsonFile();
+
+// the shipped BP JSON is read by older releases too (release validation: one BP JSON for main / dev / beta / alpha):
+// they read 'action' of every inline-policy-action entry whose type is 'any' - so every entry has an action and
+// local-deep-learning sits in that entry (a release that does not know it ignores the key)
+foreach( array( 'virus', 'spyware', 'vulnerability', 'wildfire' ) as $type )
+    foreach( array( 'bp', 'visibility' ) as $section )
+        foreach( $shipped[$type]['cloud-inline'][$section]['inline-policy-action'] ?? array() as $i => $entry )
+            check( !empty( $entry['action'] ), 'shipped BP JSON ' . $type . ' cloud-inline ' . $section . ' entry ' . $i . ': has an action (older releases read it)' );
+$ldlShipped = array();
+foreach( array( 'spyware', 'vulnerability' ) as $type )
+    foreach( SecurityProfile2::inlineML_localDeepLearningEntries( $shipped[$type]['cloud-inline']['bp'] ) as $e )
+        $ldlShipped[] = $type . ':' . implode( ',', $e['types'] ) . '=' . $e['validate'];
+eq( $ldlShipped, array( 'spyware:any=enable', 'vulnerability:any=enable' ), 'shipped BP JSON: local-deep-learning in the entry with the action is read' );
 function bpJson( $shipped, $ldlValue )
 {
     $j = $shipped;
@@ -112,10 +125,13 @@ function bpJson( $shipped, $ldlValue )
                     'vulnerability' => array( 'SQL Injection', 'Command Injection' ) ) as $type => $models )
         foreach( array( 'bp', 'visibility' ) as $section )
         {
+            // the shipped entries without their local-deep-learning (it sits in the entry with the action - see below)
             $entries = array();
             foreach( $j[$type]['cloud-inline'][$section]['inline-policy-action'] ?? array() as $entry )
-                if( !isset( $entry['local-deep-learning'] ) )
-                    $entries[] = $entry;
+            {
+                unset( $entry['local-deep-learning'] );
+                $entries[] = $entry;
+            }
             if( $ldlValue !== null )
                 $entries[] = array( 'type' => $models, 'local-deep-learning' => array( $ldlValue ) );
             $j[$type]['cloud-inline'][$section]['inline-policy-action'] = $entries;
