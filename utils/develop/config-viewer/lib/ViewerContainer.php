@@ -161,7 +161,10 @@ class ViewerContainer
             '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m',
             '--mount', $this->mount( 'projects/' . $job['pid'], '/project', TRUE ),
             '--mount', $this->mount( 'projects/' . $job['pid'] . '/jobs/' . $job['jid'], '/job', FALSE ),
-            '--workdir', '/job', '--env', 'HOME=/job', '--env', 'TMPDIR=/job', '--env', 'PANOSPHP_LOG_DIR=/job/log' );
+            '--workdir', '/job', '--env', 'HOME=/job', '--env', 'TMPDIR=/job', '--env', 'PANOSPHP_LOG_DIR=/job/log',
+            // the cache of predefined.xml (PH::predefinedCacheDir()) in the tmpfs of the run: shared by the calls of the
+            // run (the steps of a playbook), gone with the container - not in TMPDIR (/job: it would stay in the project)
+            '--env', 'PANOSPHP_CACHE_DIR=/tmp/pan-os-php-cache' );
         if( !empty( $job['network'] ) )
             foreach( $this->dns as $ip )
                 array_push( $cmd, '--dns', $ip );

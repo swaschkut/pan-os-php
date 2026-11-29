@@ -63,6 +63,8 @@ eq( array( array_slice( $dcmd, -3 ), count( preg_grep( '/^in=/', $dcmd ) ), in_a
 $image = array_search( 'swaschkut/pan-os-php:develop', $cmd, TRUE );
 $opts = array_slice( $cmd, 0, $image );
 eq( array_slice( $cmd, 0, 5 ), array( 'docker', 'run', '--rm', '--name', 'panosphp-run-' . $jid ), 'docker run --rm with the name of the run' );
+eq( array( in_array( 'PANOSPHP_CACHE_DIR=/tmp/pan-os-php-cache', $opts, TRUE ), in_array( '/tmp:rw,noexec,nosuid,size=256m', $opts, TRUE ) ), array( TRUE, TRUE ),
+    'the cache of predefined.xml in the tmpfs of the run (not in TMPDIR=/job, which stays in the project)' );
 foreach( array( array( '--network', 'none' ), array( '--cap-drop', 'ALL' ), array( '--security-opt', 'no-new-privileges' ), array( '--pids-limit', '256' ), array( '--memory', '2g' ),
     array( '--cpus', '2' ), array( '--user', '1000:1000' ), array( '--workdir', '/job' ), array( '--entrypoint', 'php' ) ) as $o )
 {

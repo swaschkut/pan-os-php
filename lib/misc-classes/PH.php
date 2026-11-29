@@ -675,7 +675,12 @@ class PH
         if( $filename === null )
             $filename = self::predefinedXmlPath();
 
-        self::$predefinedFilePasses++;
+        // the cache file of the section (application, threats, or the small sections together)
+        $cached = count( $path ) ? self::predefinedCacheFileFor( $filename, array( $path[0] ) ) : null;
+        if( $cached !== null )
+            $filename = $cached;
+        else
+            self::$predefinedFilePasses++;
         $reader = new XMLReader();
         if( !$reader->open($filename, null, LIBXML_PARSEHUGE | XML_PARSE_BIG_LINES) )
             derr( "cannot load predefined file '".$filename."'", null, FALSE );
@@ -745,17 +750,191 @@ class PH
         return FALSE;
     }
 
+    /** version of the format of the cache files of predefined.xml - a change makes new files */
+    const PREDEFINED_CACHE_FORMAT = 1;
+
+    /** @var int how often a cache file of predefined.xml was read in this process (instead of the file itself) */
+    public static $predefinedCacheReads = 0;
+
+    /** @var string|false|null the checked cache folder (null: no cache), FALSE: not checked yet */
+    private static $predefinedCacheDir = FALSE;
+
+    /**
+     * Cache of predefined.xml (31 MB): every call of pan-os-php reads it 3 times - for the apps, their details and the
+     * small sections (~0.6 s of a call). The cache holds its top-level sections in files of their own, made once per
+     * predefined.xml: application (~13 MB), threats (~15 MB), the small sections together (~0.5 MB). A call reads only
+     * what it needs - the same XML, read the same way, so the objects are the same.
+     *
+     * Folder: PANOSPHP_CACHE_DIR, else <temp>/pan-os-php-cache-<user id>; PANOSPHP_PREDEFINED_CACHE=off: no cache.
+     * Used only when the folder belongs to this user and others can not write to it (a cache file is read as the data
+     * of pan-os-php); plain XML, nothing is unserialised. No cache (folder not usable, file not writable, broken
+     * cache): the file itself, as before.
+     * @return string|null the folder, null: no cache
+     */
+    public static function predefinedCacheDir(): ?string
+    {
+        if( self::$predefinedCacheDir !== FALSE )
+            return self::$predefinedCacheDir;
+        self::$predefinedCacheDir = null;
+        if( strtolower( (string)getenv('PANOSPHP_PREDEFINED_CACHE') ) === 'off' )
+            return null;
+        $uid = function_exists('posix_geteuid') ? posix_geteuid() : null;
+        $dir = (string)getenv('PANOSPHP_CACHE_DIR');
+        if( $dir === '' )
+            $dir = rtrim( sys_get_temp_dir(), '/' ) . '/pan-os-php-cache-' . ( $uid !== null ? $uid : preg_replace( '/[^A-Za-z0-9_-]/', '_', get_current_user() ) );
+        $dir = rtrim( $dir, '/' );
+        if( !is_dir( $dir ) )
+        {
+            $old = umask( 0077 );
+            @mkdir( $dir, 0700, TRUE );
+            umask( $old );
+        }
+        clearstatcache( TRUE, $dir );
+        if( !is_dir( $dir ) || is_link( $dir ) || !is_writable( $dir ) )
+            return null;
+        // only a folder of this user that nobody else can write to
+        if( $uid !== null && @fileowner( $dir ) !== $uid )
+            return null;
+        if( ( @fileperms( $dir ) & 0022 ) !== 0 )
+            return null;
+        return self::$predefinedCacheDir = $dir;
+    }
+
+    /**
+     * The cache file holding the top-level $sections of predefined.xml $filename (the default file, or the file of
+     * PANOSPHP_PREDEFINED_XML): one file per large section (application, threats), one for all small sections. Made
+     * on first use (one pass over the file); named by the path, size and time of predefined.xml, the version of
+     * pan-os-php and of the cache format - another or a changed predefined.xml gets files of its own.
+     * @return string|null the cache file, null: no cache (another file, sections of several files, no cache folder)
+     */
+    private static function predefinedCacheFileFor( $filename, array $sections ): ?string
+    {
+        $default = self::predefinedXmlPath();
+        $real = realpath( (string)$filename );
+        if( $real === FALSE || $real !== realpath( $default ) || !count( $sections ) )
+            return null;
+        // which cache file: a large section alone, or the small sections together
+        if( count( $sections ) === 1 && in_array( $sections[0], self::$predefinedLargeSections, TRUE ) )
+        {
+            $part = $sections[0];
+            $holds = $sections;
+        }
+        elseif( count( array_diff( $sections, self::$predefinedSmallSections ) ) === 0 )
+        {
+            $part = 'small';
+            $holds = self::$predefinedSmallSections;
+        }
+        else
+            return null;
+        $dir = self::predefinedCacheDir();
+        if( $dir === null )
+            return null;
+        $st = @stat( $real );
+        if( $st === FALSE )
+            return null;
+        $key = substr( sha1( $real . '|' . $st['size'] . '|' . $st['mtime'] . '|' . self::frameworkVersion() . '|' . self::PREDEFINED_CACHE_FORMAT ), 0, 20 );
+        $file = $dir . '/predefined-' . $key . '-' . $part . '.xml';
+        if( is_file( $file ) && !is_link( $file ) )
+        {
+            // complete (ends as written) - else written again
+            if( self::predefinedCacheComplete( $file ) )
+            {
+                self::$predefinedCacheReads++;
+                return $file;
+            }
+            @unlink( $file );
+        }
+        return self::predefinedCacheWrite( $real, $file, $holds ) ? $file : null;
+    }
+
+    /** a cache file ends with the end of <predefined> as written - a cut off file does not */
+    private static function predefinedCacheComplete( string $file ): bool
+    {
+        $fh = @fopen( $file, 'r' );
+        if( $fh === FALSE )
+            return FALSE;
+        $ok = fseek( $fh, -14, SEEK_END ) === 0 && fread( $fh, 14 ) === "</predefined>\n" && fseek( $fh, 0 ) === 0
+            && substr( (string)fread( $fh, 40 ), 0, 34 ) === "<?xml version=\"1.0\"?>\n<predefined>";
+        fclose( $fh );
+        return $ok;
+    }
+
+    /**
+     * Writes the cache file $file: <predefined> with the top-level $sections of $source, copied as they are (one pass
+     * over $source). Written under another name and renamed - a call never reads a half written file.
+     */
+    private static function predefinedCacheWrite( string $source, string $file, array $sections ): bool
+    {
+        $wanted = array_flip( $sections );
+        $tmp = $file . '.' . getmypid() . '.tmp';
+        $out = @fopen( $tmp, 'x' );
+        if( $out === FALSE )
+            return FALSE;
+        self::$predefinedFilePasses++;
+        $reader = new XMLReader();
+        $ok = $reader->open( $source, null, LIBXML_PARSEHUGE | XML_PARSE_BIG_LINES );
+        if( $ok )
+        {
+            $ok = fwrite( $out, "<?xml version=\"1.0\"?>\n<predefined>" ) !== FALSE;
+            // move to <predefined>, then its sections
+            while( $reader->read() && $reader->nodeType != XMLReader::ELEMENT );
+            if( $reader->read() )
+            {
+                while( TRUE )
+                {
+                    if( $reader->nodeType == XMLReader::ELEMENT && $reader->depth == 1 )
+                    {
+                        if( isset( $wanted[$reader->name] ) )
+                        {
+                            $xml = $reader->readOuterXml();
+                            if( $xml === '' )
+                            {
+                                $ok = FALSE;
+                                break;
+                            }
+                            if( fwrite( $out, $xml ) !== strlen( $xml ) )
+                            {
+                                $ok = FALSE;
+                                break;
+                            }
+                        }
+                        if( !$reader->next() )
+                            break;
+                        continue;
+                    }
+                    if( !$reader->read() )
+                        break;
+                }
+            }
+            $ok = $ok && fwrite( $out, "</predefined>\n" ) !== FALSE;
+            $reader->close();
+        }
+        $ok = fclose( $out ) && $ok;
+        if( !$ok || !@rename( $tmp, $file ) )
+        {
+            @unlink( $tmp );
+            return FALSE;
+        }
+        return TRUE;
+    }
+
     /**
      * Streams $filename and returns a document <predefined> with only the given top-level sections.
      */
     private static function readPredefinedSections( $filename, array $sections ): DOMDocument
     {
+        // the default predefined.xml: the cache file holding these sections (built once) - it holds only them, so
+        // the pass below reads a fraction of the 31 MB
+        $cached = self::predefinedCacheFileFor( $filename, $sections );
+        if( $cached !== null )
+            $filename = $cached;
         $wanted = array_flip($sections);
 
         $xmlDoc = new DOMDocument();
         $root = $xmlDoc->appendChild( $xmlDoc->createElement('predefined') );
 
-        self::$predefinedFilePasses++;
+        if( $cached === null )
+            self::$predefinedFilePasses++;
         $reader = new XMLReader();
         if( !$reader->open($filename, null, LIBXML_PARSEHUGE | XML_PARSE_BIG_LINES) )
             derr( "cannot load predefined file '".$filename."'", null, FALSE );

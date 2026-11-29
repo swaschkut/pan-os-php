@@ -403,6 +403,14 @@ every run (container: `/central` read-only, `/project`) and every worker (the se
 request); the image stays as it is. `type=download-predefined predefined-out=<file>` and `type=maxmind-update
 maxmind-zip=<zip>` (new) make them.
 
+**Cache of `predefined.xml`.** pan-os-php keeps the sections of `predefined.xml` it reads (the apps, the small sections)
+in files of their own, made by the first call - every later call reads only these (about 0.3 s less per call, for every
+type). The folder: `PANOSPHP_CACHE_DIR`, else `<temp>/pan-os-php-cache-<uid>`; it is used only when it belongs to the
+user and nobody else can write to it; `PANOSPHP_PREDEFINED_CACHE=off` switches it off. A cache file belongs to one
+`predefined.xml` (path, size, time, pan-os-php version) - another App-ID database or release has its own; a broken one is
+made again. A run in a container has it in its tmpfs (`PANOSPHP_CACHE_DIR=/tmp/pan-os-php-cache`): shared by the steps
+of a playbook, gone with the container - not in the job folder (`TMPDIR=/job`), so nothing of it stays in the project.
+
 **Why a run failed** (`reason` of a run): `memory` - the run was killed for memory (exit code 137 / signal 9, a killed
 playbook subprocess step, or PHP's `memory_limit` in `run.log`); the page shows **out of memory** with the limit per run;
 `timeout` - longer than `PANOSPHP_VIEWER_JOB_TIMEOUT`; `error` - anything else (see `run.log`).
