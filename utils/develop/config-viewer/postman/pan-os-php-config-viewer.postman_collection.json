@@ -1,0 +1,4093 @@
+{
+  "info": {
+    "_postman_id": "8d6c2f4e-3b1a-4c7d-9e2f-1a2b3c4d5e6f",
+    "name": "pan-os-php config viewer API",
+    "description": "The JSON API of the pan-os-php config viewer (utils/develop/config-viewer/api.php). Every route except setup, login and docs needs a session (folder 01: login → cookie + X-CSRF-Token, done by the collection script) or an API token of a project (variable `token`: Authorization: Bearer pvt_...; limited to its project, never admin, not for keys / LDAP / requests / users / tokens). Errors: {\"error\": \"...\"} with 400, 401, 403, 404, 409, 413, 429. Answers that create something fill the variables pid, cid, jid, fid, tid, kid, qid, rid. Routes and fields: utils/develop/config-viewer/README.md, section API.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Session",
+      "item": [
+        {
+          "name": "setup state (first administrator needed?)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/setup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "setup"
+              ]
+            },
+            "description": "No login. `first_admin`: a new installation has no user yet."
+          },
+          "response": []
+        },
+        {
+          "name": "setup: create the first administrator",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/setup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "setup"
+              ]
+            },
+            "description": "No login. `code` = the one-time code shown by `./panosphp-viewer start` / `status`. Sets `csrf`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{setupCode}}\",\n  \"user\": \"{{user}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login"
+              ]
+            },
+            "description": "Session login (browser way): cookie + `csrf` (stored in the collection variable `csrf` by the test script; sent as `X-CSRF-Token` on every request that is not GET). Leave the variable `token` empty to use the session.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user\": \"{{user}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "me",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "description": "`user`, `admin`, `csrf` (sets `csrf` again)."
+          },
+          "response": []
+        },
+        {
+          "name": "change own password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "password"
+              ]
+            },
+            "description": "Session only (not with an API token).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"old\": \"{{password}}\",\n  \"new\": \"{{newPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "logout"
+              ]
+            },
+            "description": "Ends the session.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 Info",
+      "item": [
+        {
+          "name": "meta (types, actions, filters, plug-ins)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/meta",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "meta"
+              ]
+            },
+            "description": "Offered types with actions (arguments, help) and filters, rule types, profile types, plug-ins (runs, pages, project types, images)."
+          },
+          "response": []
+        },
+        {
+          "name": "bp-default (BP JSON shipped with pan-os-php)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/bp-default",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bp-default"
+              ]
+            },
+            "description": "Start of a new BP JSON in the editor."
+          },
+          "response": []
+        },
+        {
+          "name": "playbooks (predefined, offered for runs)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/playbooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "playbooks"
+              ]
+            },
+            "description": "`name`, `steps`."
+          },
+          "response": []
+        },
+        {
+          "name": "docs (list of help pages)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/docs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "docs"
+              ]
+            },
+            "description": "No login."
+          },
+          "response": []
+        },
+        {
+          "name": "docs/<name> (one help page)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/docs/{{doc}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "docs",
+                "{{doc}}"
+              ]
+            },
+            "description": "No login. Markdown of a help page, e.g. `3-runs-and-scripts`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 Projects",
+      "item": [
+        {
+          "name": "list projects",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects"
+              ]
+            },
+            "description": "Own and shared projects."
+          },
+          "response": []
+        },
+        {
+          "name": "create project",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects"
+              ]
+            },
+            "description": "→ `pid` (stored in `pid`).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{projectName}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "get project",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}"
+              ]
+            },
+            "description": "Project with the own permission."
+          },
+          "response": []
+        },
+        {
+          "name": "delete project",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}"
+              ]
+            },
+            "description": "Owner."
+          },
+          "response": []
+        },
+        {
+          "name": "members: list",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "members"
+              ]
+            },
+            "description": "Read."
+          },
+          "response": []
+        },
+        {
+          "name": "members: add / change",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "members"
+              ]
+            },
+            "description": "Owner. `role` = `read` / `write`; optional `types` (allowed types), `scope`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user\": \"{{member}}\",\n  \"role\": \"read\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "members: remove / leave",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/members/{{member}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "members",
+                "{{member}}"
+              ]
+            },
+            "description": "Owner (or the member itself)."
+          },
+          "response": []
+        },
+        {
+          "name": "API tokens: list",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/tokens",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "tokens"
+              ]
+            },
+            "description": "Own tokens (owner: all). Never the secret."
+          },
+          "response": []
+        },
+        {
+          "name": "API tokens: create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/tokens",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "tokens"
+              ]
+            },
+            "description": "Session only. → `tid`, `token` (shown ONCE - stored in the variable `newToken`; copy it to `token` to work with it). `role` read / write, `days` until it expires.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"postman\",\n  \"role\": \"write\",\n  \"days\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "API tokens: delete",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/tokens/{{tid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "tokens",
+                "{{tid}}"
+              ]
+            },
+            "description": "Own token or owner."
+          },
+          "response": []
+        },
+        {
+          "name": "audit log of the project",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/audit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "audit"
+              ]
+            },
+            "description": "Owner, session only."
+          },
+          "response": []
+        },
+        {
+          "name": "network for the runs of the project",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/network",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "network"
+              ]
+            },
+            "description": "Owner; works only while the administrator allows network.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "storage (disk use of the project)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/storage",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "storage"
+              ]
+            },
+            "description": "What the project uses on the disk (versions, runs, files, stage files)."
+          },
+          "response": []
+        },
+        {
+          "name": "storage: remove the stage files of finished runs",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/storage/stage-files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "storage",
+                "stage-files"
+              ]
+            },
+            "description": "Write.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "project type (plug-in)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/type",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "type"
+              ]
+            },
+            "description": "Owner, before the first import / read. A project type of a plug-in (`meta` → plugins.projectTypes).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"{{projectType}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "approvals of plug-in pages (four eyes)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/approvals",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "approvals"
+              ]
+            },
+            "description": "Owner.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"four_eyes\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "scope of the SCM import",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/import-scope",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "import-scope"
+              ]
+            },
+            "description": "`kind`, `areas`, `egress`, `config_scope` (see docs/6-import-from-devices.md).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"scm\",\n  \"areas\": [],\n  \"egress\": false,\n  \"config_scope\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "binding of the project: remove",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/binding",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "binding"
+              ]
+            },
+            "description": "Administrator. The PAN-OS / SCM tenant the project is bound to."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 Configurations (versions)",
+      "item": [
+        {
+          "name": "list versions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs"
+              ]
+            },
+            "description": "Read."
+          },
+          "response": []
+        },
+        {
+          "name": "upload a version (XML)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs"
+              ]
+            },
+            "description": "Write. Multipart field `config` (Panorama / firewall / SCM XML). → `cid` (stored in `cid`).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "config",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "download a version",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/download",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "download"
+              ]
+            },
+            "description": "Read. The XML file (audit logged)."
+          },
+          "response": []
+        },
+        {
+          "name": "delete a version",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}"
+              ]
+            },
+            "description": "Write."
+          },
+          "response": []
+        },
+        {
+          "name": "locations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/locations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "locations"
+              ]
+            },
+            "description": "Loads the version: `config` (panorama / firewall / scm), `locations`, Panorama `templates`, PAN-OS `version`."
+          },
+          "response": []
+        },
+        {
+          "name": "objects (list of a type)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/objects?type={{type}}&location={{location}}&filter=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "objects"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "{{type}}"
+                },
+                {
+                  "key": "location",
+                  "value": "{{location}}"
+                },
+                {
+                  "key": "filter",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "`total`, `columns`, `rows`, `status` (unsaved changes). Starts the worker of the version if needed."
+          },
+          "response": []
+        },
+        {
+          "name": "object (one, for the object window)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/object?type={{type}}&location={{objectLocation}}&name={{name}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "object"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "{{type}}"
+                },
+                {
+                  "key": "location",
+                  "value": "{{objectLocation}}"
+                },
+                {
+                  "key": "name",
+                  "value": "{{name}}"
+                }
+              ]
+            },
+            "description": "`row`, `model` (scm-v1). `location` of the object (not any)."
+          },
+          "response": []
+        },
+        {
+          "name": "references (who uses an object)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/references?type={{type}}&location={{location}}&name={{name}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "references"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "{{type}}"
+                },
+                {
+                  "key": "location",
+                  "value": "{{location}}"
+                },
+                {
+                  "key": "name",
+                  "value": "{{name}}"
+                }
+              ]
+            },
+            "description": "pan-os-php displayreferences."
+          },
+          "response": []
+        },
+        {
+          "name": "candidates (values a field can take)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/candidates?type={{type}}&location={{location}}&name={{name}}&kind=address",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "candidates"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "{{type}}"
+                },
+                {
+                  "key": "location",
+                  "value": "{{location}}"
+                },
+                {
+                  "key": "name",
+                  "value": "{{name}}"
+                },
+                {
+                  "key": "kind",
+                  "value": "address"
+                }
+              ]
+            },
+            "description": "`kind`: address, service, tag, application, zone, ..."
+          },
+          "response": []
+        },
+        {
+          "name": "natsecurity (NAT rule → security rules)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/natsecurity?location={{location}}&name={{natRule}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "natsecurity"
+              ],
+              "query": [
+                {
+                  "key": "location",
+                  "value": "{{location}}"
+                },
+                {
+                  "key": "name",
+                  "value": "{{natRule}}"
+                }
+              ]
+            },
+            "description": "pan-os-php display-nat-security."
+          },
+          "response": []
+        },
+        {
+          "name": "system settings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/system",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "system"
+              ]
+            },
+            "description": "The system settings of the version."
+          },
+          "response": []
+        },
+        {
+          "name": "system settings: change",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/system/change",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "system",
+                "change"
+              ]
+            },
+            "description": "Write. Body as given by the system page of the viewer.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "status (loaded, unsaved changes)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "status"
+              ]
+            },
+            "description": "`loaded`, `dirty`, `changes`, `saved`, `autosaved`. Does not start a worker."
+          },
+          "response": []
+        },
+        {
+          "name": "change (run actions on the loaded version)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/change",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "change"
+              ]
+            },
+            "description": "Write. pan-os-php actions on the objects of the filter → `processed`, `log`, `status`. The change stays unsaved until `save`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"{{type}}\",\n  \"location\": \"{{location}}\",\n  \"filter\": \"(name eq {{name}})\",\n  \"actions\": \"description-Append:postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "undo a change",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/undo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "undo"
+              ]
+            },
+            "description": "Write. `index` = position of the change in the change list of `status` (the change is reverted with a new change of its own).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"index\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "save (unsaved changes → new version)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/save",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "save"
+              ]
+            },
+            "description": "Write. → the new version (its `cid` is stored in `cid`).",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "discard unsaved changes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/discard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "discard"
+              ]
+            },
+            "description": "Write. Stops the worker.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "change list as playbook",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/playbook?source=unsaved",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "playbook"
+              ],
+              "query": [
+                {
+                  "key": "source",
+                  "value": "unsaved"
+                }
+              ]
+            },
+            "description": "`source=unsaved` (the unsaved changes) or `version` (the changes the version was saved from)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 REST per type (scm-v1 model)",
+      "item": [
+        {
+          "name": "list a resource",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/{{resource}}?location={{location}}&filter=&limit=100&offset=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "{{resource}}"
+              ],
+              "query": [
+                {
+                  "key": "location",
+                  "value": "{{location}}"
+                },
+                {
+                  "key": "filter",
+                  "value": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "REST per type, e.g. `addresses`, `address-groups`, `services`, `tags`, `security-rules`, `nat-rules`, `anti-spyware-profiles` (names: `meta` → resource). Answer in the shape of the SCM API (`model: scm-v1`)."
+          },
+          "response": []
+        },
+        {
+          "name": "objects with a name",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/{{resource}}/{{name}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "{{resource}}",
+                "{{name}}"
+              ]
+            },
+            "description": "All locations, or `?location=`. 404 when there is none."
+          },
+          "response": []
+        },
+        {
+          "name": "actions on a resource",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/{{resource}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "{{resource}}",
+                "actions"
+              ]
+            },
+            "description": "Write. Like `change`; the type comes from the resource.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"location\": \"{{location}}\",\n  \"filter\": \"(name eq {{name}})\",\n  \"actions\": \"description-Append:postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 Runs (jobs)",
+      "item": [
+        {
+          "name": "stats run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/stats/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "stats",
+                "runs"
+              ]
+            },
+            "description": "Read, whole configuration. → 202 `jid` (stored in `jid`), `state`. Optional `bp` = file id of a BP JSON of the project.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"location\": \"any\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "playbook run (predefined)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/playbook/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "playbook",
+                "runs"
+              ]
+            },
+            "description": "`predefined` (e.g. visibility.json) or `playbook` (file id); optional `bp` (file id), `image`, `subprocess`, `memorythreshold`, `debugmemory`, `removestagefiles`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"predefined\": \"visibility.json\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "playbook run (project file)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/playbook/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "playbook",
+                "runs"
+              ]
+            },
+            "description": "`playbook` = file id of a playbook of the project, optional `bp`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"playbook\": \"{{fid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "diff run (two versions)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/diff/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "diff",
+                "runs"
+              ]
+            },
+            "description": "This version = file1, `other` (cid) = file2; optional `setcommands`, `noruleordercheck`, `xpath`. Or `run1` / `run2` (results of two runs).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"other\": \"{{cid2}}\",\n  \"setcommands\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "object merger run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/object-merger/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "object-merger",
+                "runs"
+              ]
+            },
+            "description": "`objecttype` (address, service, tag, addressgroup, ...), `location`, optional `dupalgorithm`, `mergecountlimit`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"objecttype\": \"address\",\n  \"location\": \"any\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "rule merger run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/rule-merger/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "rule-merger",
+                "runs"
+              ]
+            },
+            "description": "`method` (default matchFromToSrcDstApp), `rulebase` (pre / post), `location`, optional `additionalmatch`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"matchFromToSrcDstApp\",\n  \"rulebase\": \"pre\",\n  \"location\": \"any\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "merger possible report run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/merger-possible-report/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "merger-possible-report",
+                "runs"
+              ]
+            },
+            "description": "`objecttype`, `location`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"objecttype\": \"any\",\n  \"location\": \"any\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "support file run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/support-file/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "support-file",
+                "runs"
+              ]
+            },
+            "description": "Optional `anonymize`, `ip` (keep-private), `full`, `rules`, `names`, `note`, `run` (a run to include).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"anonymize\": true,\n  \"note\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "plug-in run (any run type of a plug-in)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/{{runtype}}/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "{{runtype}}",
+                "runs"
+              ]
+            },
+            "description": "Run types of plug-ins: `meta` → plugins.runs (fields per run type).",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "import from a device (own API key)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/import/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "import",
+                "runs"
+              ]
+            },
+            "description": "Write. `kid` (own key), `source` candidate / running (PAN-OS); SCM: optional `scope`. → a new version when done.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kid\": \"{{kid}}\",\n  \"source\": \"candidate\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "App-ID database download for the project",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/appid/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "appid",
+                "runs"
+              ]
+            },
+            "description": "`kid` = own key of a firewall / Panorama.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kid\": \"{{kid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "LDAP query run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/ldap/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "ldap",
+                "runs"
+              ]
+            },
+            "description": "`qid` = own saved LDAP query → ldap.json, ldap.csv.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"qid\": \"{{qid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "LDAP discover run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/ldap-discover/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "ldap-discover",
+                "runs"
+              ]
+            },
+            "description": "Session only. `domain`, `ldaps` (default yes).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"domain\": \"example.com\",\n  \"ldaps\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "LDAP users of the rules run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/ldap-users/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "ldap-users",
+                "runs"
+              ]
+            },
+            "description": "`qid`, `action` show / remove.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"qid\": \"{{qid}}\",\n  \"action\": \"show\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "SCM egress IP run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/egress-ip/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "egress-ip",
+                "runs"
+              ]
+            },
+            "description": "`kid` (own egress IP key), `servicetype`, `addrtype`, `location`, `env`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kid\": \"{{kid}}\",\n  \"servicetype\": \"all\",\n  \"addrtype\": \"all\",\n  \"location\": \"all\",\n  \"env\": \"prod8\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "SCM Prisma Access page run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm-pa/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm-pa",
+                "runs"
+              ]
+            },
+            "description": "`kid` (own SCM key), `page`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kid\": \"{{kid}}\",\n  \"page\": \"{{paPage}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PSK list run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/psk-list/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "psk-list",
+                "runs"
+              ]
+            },
+            "description": "`kid` (own SCM key).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kid\": \"{{kid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "list runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs"
+              ]
+            },
+            "description": "The last 200 runs."
+          },
+          "response": []
+        },
+        {
+          "name": "get run (state, files)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}"
+              ]
+            },
+            "description": "`state`: queued, waiting, running, done, failed, cancelled; `files`."
+          },
+          "response": []
+        },
+        {
+          "name": "download a result file",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}/files/{{fileName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}",
+                "files",
+                "{{fileName}}"
+              ]
+            },
+            "description": "e.g. `run.log`, `out.xml`, `json/debugAPI_string.json`."
+          },
+          "response": []
+        },
+        {
+          "name": "download a sensitive file (once)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}/sensitive/{{fileName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}",
+                "sensitive",
+                "{{fileName}}"
+              ]
+            },
+            "description": "Session only; the file is removed afterwards (e.g. a PSK list)."
+          },
+          "response": []
+        },
+        {
+          "name": "result → new version",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}/save",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}",
+                "save"
+              ]
+            },
+            "description": "Write. `out.xml` of a finished run becomes a new version.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "stats compare of two runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}/stats-compare?other={{jid2}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}",
+                "stats-compare"
+              ],
+              "query": [
+                {
+                  "key": "other",
+                  "value": "{{jid2}}"
+                }
+              ]
+            },
+            "description": "Compared with the run `other`."
+          },
+          "response": []
+        },
+        {
+          "name": "diff view of a diff run",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}/diff-view",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}",
+                "diff-view"
+              ]
+            },
+            "description": "The differences of a diff run, grouped (location, kind, object, field)."
+          },
+          "response": []
+        },
+        {
+          "name": "LDAP servers of a discover run",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}/ldap-servers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}",
+                "ldap-servers"
+              ]
+            },
+            "description": "Write."
+          },
+          "response": []
+        },
+        {
+          "name": "SCM import: convert again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}/convert",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}",
+                "convert"
+              ]
+            },
+            "description": "Session only. A failed SCM import: only the conversion again.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "cancel / delete run",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}"
+              ]
+            },
+            "description": "Cancels an open run, deletes a finished one with its files."
+          },
+          "response": []
+        },
+        {
+          "name": "secret upload for a plug-in run",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/secret-uploads",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "secret-uploads"
+              ]
+            },
+            "description": "Session only. Multipart `file` → a token for a field of kind secret, kept one hour.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07 Project files (playbook / BP JSON)",
+      "item": [
+        {
+          "name": "list files",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/files?kind=playbook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "files"
+              ],
+              "query": [
+                {
+                  "key": "kind",
+                  "value": "playbook"
+                }
+              ]
+            },
+            "description": "Optional `kind` playbook / bp."
+          },
+          "response": []
+        },
+        {
+          "name": "upload a file",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/files?kind=playbook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "files"
+              ],
+              "query": [
+                {
+                  "key": "kind",
+                  "value": "playbook"
+                }
+              ]
+            },
+            "description": "Write. Multipart `file`; `?kind=` playbook / bp (or a file kind of a plug-in). → `fid` (stored in `fid`).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "download a file",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/files/{{fid}}/download",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "files",
+                "{{fid}}",
+                "download"
+              ]
+            },
+            "description": "Read."
+          },
+          "response": []
+        },
+        {
+          "name": "delete a file",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/files/{{fid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "files",
+                "{{fid}}"
+              ]
+            },
+            "description": "Write."
+          },
+          "response": []
+        },
+        {
+          "name": "App-ID database of the project",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/appid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "appid"
+              ]
+            },
+            "description": "`from`: project / installation / image."
+          },
+          "response": []
+        },
+        {
+          "name": "App-ID database: upload own",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/appid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "appid"
+              ]
+            },
+            "description": "Multipart `file` = predefined.xml.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "App-ID database: back to the installation",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/appid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "appid"
+              ]
+            },
+            "description": "Write."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "08 Plug-in pages and SCM tab",
+      "item": [
+        {
+          "name": "page of a plug-in",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/pages/{{page}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "pages",
+                "{{page}}"
+              ]
+            },
+            "description": "`<plugin>-<page>` (meta → plugins.pages)."
+          },
+          "response": []
+        },
+        {
+          "name": "page: save a block",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/pages/{{page}}/blocks/{{block}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "pages",
+                "{{page}}",
+                "blocks",
+                "{{block}}"
+              ]
+            },
+            "description": "`values` of a form block.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"values\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "page: run a matrix action / cell",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/pages/{{page}}/blocks/{{block}}/run",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "pages",
+                "{{page}}",
+                "blocks",
+                "{{block}}",
+                "run"
+              ]
+            },
+            "description": "`action` (e.g. missing, outdated) or `row` + `column`. 202 when runs were started.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"missing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "SCM egress IP lists",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm/egress",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm",
+                "egress"
+              ]
+            },
+            "description": "Stored egress IP lists."
+          },
+          "response": []
+        },
+        {
+          "name": "SCM egress IP list: import file",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm/egress",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm",
+                "egress"
+              ]
+            },
+            "description": "Multipart `file`.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "SCM egress IP list",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm/egress/{{egressId}}?compare=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm",
+                "egress",
+                "{{egressId}}"
+              ],
+              "query": [
+                {
+                  "key": "compare",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Optional `compare` = id of another list."
+          },
+          "response": []
+        },
+        {
+          "name": "SCM egress IP list: delete",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm/egress/{{egressId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm",
+                "egress",
+                "{{egressId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "SCM Prisma Access pages from the imports",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm/pa-from-runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm",
+                "pa-from-runs"
+              ]
+            },
+            "description": "The PA pages / egress IPs from the SCM imports of the project.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "SCM PA page: states",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm/pa/{{paPage}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm",
+                "pa",
+                "{{paPage}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "SCM PA page: one state",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm/pa/{{paPage}}/{{paId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm",
+                "pa",
+                "{{paPage}}",
+                "{{paId}}"
+              ]
+            },
+            "description": "Endpoints (without data)."
+          },
+          "response": []
+        },
+        {
+          "name": "SCM PA page: data of an endpoint",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm/pa/{{paPage}}/{{paId}}/data/{{endpoint}}?offset=0&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm",
+                "pa",
+                "{{paPage}}",
+                "{{paId}}",
+                "data",
+                "{{endpoint}}"
+              ],
+              "query": [
+                {
+                  "key": "offset",
+                  "value": "0"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "description": "Page by page: `offset`, `limit`, `q`, `f` (JSON of column filters), `sort`, `desc`."
+          },
+          "response": []
+        },
+        {
+          "name": "SCM PA page: compare",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm/pa/{{paPage}}/{{paId}}/compare/{{paIdOld}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm",
+                "pa",
+                "{{paPage}}",
+                "{{paId}}",
+                "compare",
+                "{{paIdOld}}"
+              ]
+            },
+            "description": "Optional `ep` = endpoint."
+          },
+          "response": []
+        },
+        {
+          "name": "SCM PA page: delete state",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/scm/pa/{{paPage}}/{{paId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "scm",
+                "pa",
+                "{{paPage}}",
+                "{{paId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "09 Own keys, LDAP queries, requests (session only)",
+      "item": [
+        {
+          "name": "own API keys",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "keys"
+              ]
+            },
+            "description": "`kid`, `kind`, `target`, `label`, `hint` (last 4 characters), `refused`. The secret is never sent back."
+          },
+          "response": []
+        },
+        {
+          "name": "store a PAN-OS key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "keys"
+              ]
+            },
+            "description": "`kind` panos: `target` host, `key`, optional `port`, `label`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"panos\",\n  \"target\": \"{{deviceHost}}\",\n  \"key\": \"{{deviceApiKey}}\",\n  \"label\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "store an SCM key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "keys"
+              ]
+            },
+            "description": "`kind` scm: `target` TSG id, `client_id`, `client_secret`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"scm\",\n  \"target\": \"{{tsg}}\",\n  \"client_id\": \"\",\n  \"client_secret\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "generate a PAN-OS key (user + password)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/keys/generate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "keys",
+                "generate"
+              ]
+            },
+            "description": "The viewer asks the device for an API key; the password is not stored.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"target\": \"{{deviceHost}}\",\n  \"username\": \"\",\n  \"password\": \"\",\n  \"port\": 443\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "import a .panconfkeystore",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/keys/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "keys",
+                "import"
+              ]
+            },
+            "description": "JSON `keystore` = its text (or multipart `keystore`).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"keystore\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "change own key",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/keys/{{kid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "keys",
+                "{{kid}}"
+              ]
+            },
+            "description": "`label`, `port`, optionally a new secret.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "delete own key",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/keys/{{kid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "keys",
+                "{{kid}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "own LDAP queries",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ldap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ldap"
+              ]
+            },
+            "description": "Also `accounts` = own LDAP accounts."
+          },
+          "response": []
+        },
+        {
+          "name": "save LDAP query",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ldap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ldap"
+              ]
+            },
+            "description": "`name`, `domain`, `server`, `ldaps`, `bind_user`, `base_dn`, `attribute`, `mode`, ... (see docs/7-ldap.md).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"domain\": \"example.com\",\n  \"server\": \"\",\n  \"bind_user\": \"\",\n  \"base_dn\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "change LDAP query",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ldap/{{qid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ldap",
+                "{{qid}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "delete LDAP query",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ldap/{{qid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ldap",
+                "{{qid}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "connection test",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/conntest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "conntest"
+              ]
+            },
+            "description": "Who may: administrator, or the user with the permission. `target`, `port`, `kid` / `mode`, `tls`, `verify`, `proxy`, ...",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"target\": \"{{deviceHost}}\",\n  \"port\": 443,\n  \"kid\": \"{{kid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "own requests to the administrators",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requests"
+              ]
+            },
+            "description": "Network to hosts, connection test."
+          },
+          "response": []
+        },
+        {
+          "name": "request network to hosts",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requests"
+              ]
+            },
+            "description": "`kind`, `hosts`, `reason`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"network\",\n  \"hosts\": [\n    \"{{deviceHost}}\"\n  ],\n  \"reason\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "withdraw request",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requests/{{rid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requests",
+                "{{rid}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "10 Administration (admin, session only)",
+      "item": [
+        {
+          "name": "users",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "create user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user\": \"{{member}}\",\n  \"password\": \"{{newPassword}}\",\n  \"admin\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "user permissions (network, conntest, hosts)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{member}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{member}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"network\": false,\n  \"conntest\": false,\n  \"hosts\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "new password for a user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{member}}/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{member}}",
+                "password"
+              ]
+            },
+            "description": "Made by the viewer → `password` (shown once).",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "delete user",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{member}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{member}}"
+              ]
+            },
+            "description": "Deletes the projects the user owns."
+          },
+          "response": []
+        },
+        {
+          "name": "audit log (all)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/audit?limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "audit"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "description": "Newest first; `user`, `before` (id), `limit` (1-1000)."
+          },
+          "response": []
+        },
+        {
+          "name": "network for runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/network",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "network"
+              ]
+            },
+            "description": "`enabled`, `allow`, `deny`, `users`, `conntest`."
+          },
+          "response": []
+        },
+        {
+          "name": "network for runs: set",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/network",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "network"
+              ]
+            },
+            "description": "Lists: host, *.domain, IP, network, tsg:<id>, *; deny wins.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": true,\n  \"allow\": [],\n  \"deny\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "all requests",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requests?all=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "all",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "decide a request",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/requests/{{rid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requests",
+                "{{rid}}"
+              ]
+            },
+            "description": "`decision` approve / reject, optional `note`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"approve\",\n  \"note\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "licence",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/license",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "license"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "licence: install",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/license",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "license"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"license\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "licence: remove",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/license",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "license"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "predefined playbooks (all)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/playbooks?all=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "playbooks"
+              ],
+              "query": [
+                {
+                  "key": "all",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "With `on`, `usable`, `why`."
+          },
+          "response": []
+        },
+        {
+          "name": "predefined playbooks: turn on",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/playbooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "playbooks"
+              ]
+            },
+            "description": "`enabled` = list of names.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": [\n    \"visibility.json\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "App-ID / MaxMind of the installation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/central",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "central"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "App-ID database download (installation)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/central/appid/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "central",
+                "appid",
+                "runs"
+              ]
+            },
+            "description": "`kid` = own firewall key.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kid\": \"{{kid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "MaxMind download (installation)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/central/geoip/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "central",
+                "geoip",
+                "runs"
+              ]
+            },
+            "description": "`kid` = own maxmind-licensekey entry.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kid\": \"{{kid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "App-ID database: upload (installation)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/central/appid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "central",
+                "appid"
+              ]
+            },
+            "description": "Multipart `file` = predefined.xml.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "MaxMind: upload (installation)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/central/geoip",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "central",
+                "geoip"
+              ]
+            },
+            "description": "Multipart `file` = GeoLite2-Country-CSV zip.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "App-ID database: back to the image",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/central/appid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "central",
+                "appid"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "MaxMind: back to the image",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/central/geoip",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "central",
+                "geoip"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// authentication of every request: an API token (variable \"token\") as Bearer, else the session of \"login\"",
+          "// with its CSRF token on every request that is not GET",
+          "const token = pm.collectionVariables.get('token');",
+          "if (token) {",
+          "    pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + token });",
+          "} else {",
+          "    const csrf = pm.collectionVariables.get('csrf');",
+          "    if (csrf && pm.request.method !== 'GET') pm.request.headers.upsert({ key: 'X-CSRF-Token', value: csrf });",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// keeps what an answer creates for the next requests: csrf (login / me / setup), pid, cid, jid, fid, tid, kid,",
+          "// qid, rid; a new API token in \"newToken\" (shown once - copy it to \"token\" to use it)",
+          "let j = null;",
+          "try { j = pm.response.json(); } catch (e) { }",
+          "if (j && typeof j === 'object' && !Array.isArray(j) && pm.response.code < 300) {",
+          "    if (j.csrf) pm.collectionVariables.set('csrf', j.csrf);",
+          "    if (pm.request.method === 'POST') {",
+          "        ['pid', 'cid', 'jid', 'fid', 'tid', 'kid', 'qid', 'rid'].forEach(k => { if (typeof j[k] === 'string' && j[k] !== '') pm.collectionVariables.set(k, j[k]); });",
+          "        if (typeof j.token === 'string' && j.token.indexOf('pvt_') === 0) pm.collectionVariables.set('newToken', j.token);",
+          "    }",
+          "}",
+          "pm.test('no error', () => pm.expect(pm.response.code).to.be.below(400));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://127.0.0.1/api.php",
+      "type": "string",
+      "description": "the api.php of the viewer (self-signed certificate: switch off \"SSL certificate verification\" in the Postman settings)"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string",
+      "description": "API token (pvt_...) of a project: Authorization: Bearer. Empty = session (login, cookie, X-CSRF-Token)"
+    },
+    {
+      "key": "user",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "newPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "setupCode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "csrf",
+      "value": "",
+      "type": "string",
+      "description": "set by login / me / setup"
+    },
+    {
+      "key": "newToken",
+      "value": "",
+      "type": "string",
+      "description": "set by \"API tokens: create\" (shown once)"
+    },
+    {
+      "key": "projectName",
+      "value": "postman",
+      "type": "string"
+    },
+    {
+      "key": "pid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cid2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "jid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "jid2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "kid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "qid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "rid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "member",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "type",
+      "value": "address",
+      "type": "string",
+      "description": "pan-os-php type (meta → types)"
+    },
+    {
+      "key": "resource",
+      "value": "addresses",
+      "type": "string",
+      "description": "REST resource (meta → resource)"
+    },
+    {
+      "key": "location",
+      "value": "any",
+      "type": "string"
+    },
+    {
+      "key": "objectLocation",
+      "value": "shared",
+      "type": "string",
+      "description": "location of one object (shared, a device group, vsys1, an SCM folder)"
+    },
+    {
+      "key": "name",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "natRule",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "runtype",
+      "value": "",
+      "type": "string",
+      "description": "run type of a plug-in"
+    },
+    {
+      "key": "fileName",
+      "value": "run.log",
+      "type": "string"
+    },
+    {
+      "key": "doc",
+      "value": "3-runs-and-scripts",
+      "type": "string"
+    },
+    {
+      "key": "projectType",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "page",
+      "value": "",
+      "type": "string",
+      "description": "<plugin>-<page>"
+    },
+    {
+      "key": "block",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "egressId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paPage",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paIdOld",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "endpoint",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "deviceHost",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "deviceApiKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tsg",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

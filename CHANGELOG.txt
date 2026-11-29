@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 UTIL:
+* config-viewer | Postman collection of the viewer API (utils/develop/config-viewer/postman): every route in folders (session, info, projects, versions, REST per type, runs, project files, plug-in pages / SCM tab, own keys / LDAP / requests, administration), the token or the X-CSRF-Token by the collection script, the ids of an answer (pid, cid, jid, fid, ...) kept for the next requests
 * config-viewer | the "prototype" note removed (title of the page, README, comments)
 
 2.1.63

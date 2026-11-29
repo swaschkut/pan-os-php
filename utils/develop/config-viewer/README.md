@@ -261,6 +261,12 @@ Every route except `login` needs the session cookie or `Authorization: Bearer <A
 route that is not `GET` needs the header `X-CSRF-Token` (value from `login` / `me`). Errors: `{"error": "…"}` with HTTP status 400 (input / pan-os-php error), 401 (login
 required), 403 (permission, CSRF, HTTPS), 404 (unknown or no access), 409, 413, 429, 5xx.
 
+Postman: [postman/pan-os-php-config-viewer.postman_collection.json](postman/pan-os-php-config-viewer.postman_collection.json)
+(Collection v2.1) - every route of this table as a request in folders; set `baseUrl` (`https://<host>/api.php`),
+`user` / `password` and run `login` (or set `token` to an API token of a project). The collection script sends the
+token or the `X-CSRF-Token` and keeps the ids of the answers (`pid`, `cid`, `jid`, `fid`, …) for the next requests.
+A self-signed certificate: switch off "SSL certificate verification" in the Postman settings.
+
 | Route | Method | Permission | Function |
 |---|---|---|---|
 | `login` | POST | – | body `user`, `password` → `user`, `admin`, `csrf`, `notices` (admin: command line use since the last login) |
