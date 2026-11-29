@@ -6,14 +6,47 @@ Scripts can use it as well.
 **Postman collection:** [download the collection](download:postman) (Postman Collection v2.1, every route of the
 API in folders). In Postman: Import → the file. The variable `baseUrl` is already the address of this viewer.
 
-1. Set the variables `user` and `password` of the collection, run `01 Session` → `login`.
-2. Then any request: the collection sends the session and the `X-CSRF-Token` by itself and keeps the ids of the answers (`pid` of a new project, `cid` of an uploaded version, `jid` of a run, `fid` of a project file, …) for the next requests.
-3. A self-signed certificate (HTTPS of the viewer with its own CA): switch off "SSL certificate verification" in the Postman settings, or add the CA there.
+## Quick start: login, projects, address objects
 
-**API token instead of a login** (scripts, CI): on the page of the project, card "API tokens" (shown once), or the
-request `03 Projects` → `API tokens: create`. Put it into the variable `token` - then every request is sent with
-`Authorization: Bearer <token>` instead of the session. A token belongs to one project, has the role `read` or
-`write`, expires, and can not use your own API keys, LDAP queries, requests or the administration.
+The folder `00 Quick start` of the collection does this in four requests - send them one after the other:
+
+1. Collection → tab **Variables**, column **Current value**: `user`, `password`, optional `projectName` (empty = the first project). Save.
+2. `1 login` - the session cookie and the CSRF token are kept for all later requests.
+3. `2 my projects` - sets `pid` (the project `projectName`, else the first one).
+4. `3 versions of the project` - sets `cid` to the newest version.
+5. `4 address objects` - the address objects of that version; `location` (any, shared, a device group, a vsys, an SCM folder) and `filter` (pan-os-php filter, e.g. `(name contains web)`) in the Params tab.
+
+The test results of a request show which project / version was taken. Other object types: folder `05 REST per type`,
+variable `resource` = `address-groups`, `services`, `tags`, `security-rules`, …
+
+The same without Postman (curl, `-k` for a self-signed certificate):
+
+```
+curl -k -c jar -H 'Content-Type: application/json' \
+     -d '{"user":"me","password":"…"}' https://<address>/api.php/login
+curl -k -b jar https://<address>/api.php/projects
+curl -k -b jar https://<address>/api.php/projects/<pid>/configs
+curl -k -b jar 'https://<address>/api.php/projects/<pid>/configs/<cid>/addresses?location=any'
+```
+
+`login` answers with `csrf`: a request that is not `GET` needs it as header `X-CSRF-Token` (the collection does that by itself).
+
+## When it does not work
+
+- `SSL alert number 80` / `TLSV1_ALERT_INTERNAL_ERROR`: the HTTPS proxy of the viewer has no certificate for this address. Use exactly the address that works in the browser (the name, not the IP, when the viewer was set up with a name - `./panosphp-viewer status` shows it), and check the **Current value** of `baseUrl`.
+- `self signed certificate` / `unable to verify`: Postman Settings → General → "SSL certificate verification" off (or add the CA of the viewer there).
+- 403 `HTTPS required`: `baseUrl` starts with `http://` - use `https://`.
+- 401 `login required`: log in again (`1 login`) - the session ended or the viewer was restarted.
+- 403 `CSRF token missing or wrong`: log in again - it renews the CSRF token.
+- 404 `not found`: wrong route, or a project / version of another user or deleted - run `2 my projects` and `3 versions of the project` again.
+
+## API token instead of a login
+
+For scripts and CI: on the page of the project, card "API tokens" (shown once), or the request `03 Projects` →
+`API tokens: create`. Put it into the variable `token` - then every request is sent with `Authorization: Bearer
+<token>` instead of the session (no login, no CSRF token). A token belongs to one project, has the role `read` or
+`write`, expires, and can not use your own API keys, LDAP queries, requests or the administration. With curl:
+`curl -k -H 'Authorization: Bearer pvt_…' https://<address>/api.php/projects/<pid>/configs`.
 
 Errors come as `{"error": "…"}` with the HTTP status (400 input, 401 login needed, 403 permission, 404 unknown or no
 access, 409, 413, 429).

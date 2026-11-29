@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 UTIL:
+* config-viewer | Postman collection: folder "00 Quick start" - login, my projects (sets pid: projectName or the first), versions (sets cid: the newest), address objects; help page "API and Postman": the quick start step by step, the same with curl, and what to do on errors (TLS alert 80, HTTPS required, login required, CSRF, not found)
 * config-viewer | runs at the same time: VIEWER_RUN_PARALLEL in .env (1-16, default 2; docker-compose.yml hands it to the job runner as PANOSPHP_VIEWER_JOBS) - it was always 2, VIEWER_RUN_CPUS is the CPUs of one run; ./panosphp-viewer status shows the value the job runner has
 * config-viewer | help page "API and Postman" (also on the login page): the API in short, API tokens, and the Postman collection to download - its baseUrl is already the address of the viewer (api.php/docs-files/postman, without login, fixed list of files)
 * cleanup | the rest of the old web UI and its API: docker-compose.yml / docker-compose2.yml (MySQL / phpMyAdmin of the old UI), docker/Dockerfile-DEMO, var/docker/uploads.ini, index.php (redirect to utils/develop/ui) removed; the API images (Dockerfile-API*) out of create_all_docker_container.sh, create_docker_manifest.sh and github_backup/workflows; READMEdocker.md without the API / UI part; type=util_get_action_filter writes json_array.js of the playbook editor (utils/common/html/editor/playbook) - it wrote to utils/develop/ui; references in the config-viewer README and the TODO files updated

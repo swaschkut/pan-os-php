@@ -262,7 +262,9 @@ required), 403 (permission, CSRF, HTTPS), 404 (unknown or no access), 409, 413, 
 
 Postman (also on the help page "API and Postman", without login): [postman/pan-os-php-config-viewer.postman_collection.json](postman/pan-os-php-config-viewer.postman_collection.json)
 (Collection v2.1) - every route of this table as a request in folders; set `baseUrl` (`https://<host>/api.php`),
-`user` / `password` and run `login` (or set `token` to an API token of a project). The collection script sends the
+`user` / `password` and start with the folder `00 Quick start` (login → projects → versions → address objects, `pid` /
+`cid` set by its scripts; or set `token` to an API token of a project). Step by step, curl and errors: help page
+[docs/9-api.md](docs/9-api.md). The collection script sends the
 token or the `X-CSRF-Token` and keeps the ids of the answers (`pid`, `cid`, `jid`, `fid`, …) for the next requests.
 A self-signed certificate: switch off "SSL certificate verification" in the Postman settings.
 

@@ -2,10 +2,169 @@
   "info": {
     "_postman_id": "8d6c2f4e-3b1a-4c7d-9e2f-1a2b3c4d5e6f",
     "name": "pan-os-php config viewer API",
-    "description": "The JSON API of the pan-os-php config viewer (utils/develop/config-viewer/api.php). Every route except setup, login and docs needs a session (folder 01: login → cookie + X-CSRF-Token, done by the collection script) or an API token of a project (variable `token`: Authorization: Bearer pvt_...; limited to its project, never admin, not for keys / LDAP / requests / users / tokens). Errors: {\"error\": \"...\"} with 400, 401, 403, 404, 409, 413, 429. Answers that create something fill the variables pid, cid, jid, fid, tid, kid, qid, rid. Routes and fields: utils/develop/config-viewer/README.md, section API.",
+    "description": "The JSON API of the pan-os-php config viewer (utils/develop/config-viewer/api.php). Every route except setup, login and docs needs a session (folder 01: login → cookie + X-CSRF-Token, done by the collection script) or an API token of a project (variable `token`: Authorization: Bearer pvt_...; limited to its project, never admin, not for keys / LDAP / requests / users / tokens). Errors: {\"error\": \"...\"} with 400, 401, 403, 404, 409, 413, 429. Answers that create something fill the variables pid, cid, jid, fid, tid, kid, qid, rid. Start with the folder 00 Quick start (login → projects → versions → address objects, the ids are set by the scripts). Routes and fields: utils/develop/config-viewer/README.md, section API; the help page \"API and Postman\" of the viewer.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
+    {
+      "name": "00 Quick start: login, projects, address objects",
+      "description": "Four requests, one after the other - nothing to copy by hand.\n\nBefore the first time (collection → tab Variables, column \"Current value\", then Save):\n- baseUrl = the address of the viewer as it opens in the browser + /api.php, e.g. https://viewer.example.com/api.php (the collection downloaded from the help page \"API and Postman\" of the viewer has it already)\n- user, password = your login of the viewer\n- projectName = the project to use (empty: the first one of the list)\n- self-signed certificate of the viewer: Postman Settings → General → \"SSL certificate verification\" off\n\n1 login → 2 my projects (sets pid) → 3 versions (sets cid: the newest version) → 4 address objects.\nThe console of Postman (View → Show Postman Console) shows which project / version was taken.\n\nWhen it does not work:\n- \"SSL alert number 80\" / TLSV1_ALERT_INTERNAL_ERROR: the HTTPS proxy of the viewer has no certificate for this address - use exactly the address of the browser (name, not IP, when the viewer was set up with a name; ./panosphp-viewer status shows it)\n- 403 \"HTTPS required\": baseUrl starts with http:// - use https://\n- 401 \"login required\": run 1 login again (session ended or the viewer was restarted)\n- 403 \"CSRF\": run 1 login again - it renews the CSRF token\n- 404 on a project / version: pid / cid of another user or deleted - run 2 and 3 again",
+      "item": [
+        {
+          "name": "1 login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login"
+              ]
+            },
+            "description": "Logs in with the variables user / password. The session cookie is kept by Postman, the CSRF token by the collection script - every later request uses both.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user\": \"{{user}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2 my projects",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects"
+              ]
+            },
+            "description": "The projects of the user (own and shared). Sets the variable pid: the project named in projectName, else the first one."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// takes the project named in \"projectName\" (else the first one) into the variable pid",
+                  "const list = (pm.response.json().projects || []);",
+                  "const want = pm.collectionVariables.get('projectName');",
+                  "const p = list.find(x => want && x.name === want) || list[0];",
+                  "pm.test(p ? 'pid = ' + p.pid + ' (project \"' + p.name + '\", ' + list.length + ' projects)' : 'no project - create one in the viewer (or 03 Projects / create project)', () => pm.expect(p).to.be.ok);",
+                  "if (p) { pm.collectionVariables.set('pid', p.pid); console.log('project', p.name, p.pid); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3 versions of the project",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs"
+              ]
+            },
+            "description": "The versions (configurations) of the project, newest first. Sets the variable cid to the newest one."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// takes the newest version of the project (the list is newest first) into the variable cid",
+                  "const list = (pm.response.json().configs || []);",
+                  "const c = list[0];",
+                  "pm.test(c ? 'cid = ' + c.cid + ' (version \"' + c.name + '\", ' + list.length + ' versions)' : 'no version in this project - upload one (04 / upload a version)', () => pm.expect(c).to.be.ok);",
+                  "if (c) { pm.collectionVariables.set('cid', c.cid); console.log('version', c.name, c.cid); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4 address objects",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/addresses?location=any&filter=&limit=100&offset=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "addresses"
+              ],
+              "query": [
+                {
+                  "key": "location",
+                  "value": "any"
+                },
+                {
+                  "key": "filter",
+                  "value": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "The address objects of the version (model scm-v1, like the SCM API). location: any, shared, a device group, a vsys or an SCM folder. filter: pan-os-php filter, e.g. (name contains web) or (value ip4.included-in 10.0.0.0/8). Other types: the folder 05 (resource: address-groups, services, tags, security-rules, ...)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('address objects: ' + (j.total ?? '?') + ' (shown ' + ((j.items || []).length) + ')', () => pm.expect(pm.response.code).to.equal(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
     {
       "name": "01 Session",
       "item": [
