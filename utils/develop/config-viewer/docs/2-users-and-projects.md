@@ -29,3 +29,7 @@ shows its permission - choose it to change the permission). Under **Members** th
 
 Every upload, every save and every run result that is taken over makes a new **version** - nothing is overwritten.
 Changes in the viewer are kept automatically (autosave) until they are saved or discarded.
+
+**XML** next to a version opens its XML in a new tab: text with a search, and **Tree** - the first 10 levels open and
+close ("open to level" 1 - 10), as a result file of a run. It counts as a download (audit log); not for a member
+limited to types or locations.

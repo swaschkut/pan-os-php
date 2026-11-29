@@ -602,7 +602,8 @@ errors & warnings, playbook steps, XPath (diff). The address can hold the search
 the run.log of a failed cell of a matrix opens with the search for errors. At most 5000 marks and 20000 lines with
 "only matching lines" - the count goes on.
 
-An **XML** result file (e.g. `out.xml`) has "Text" / "Tree": the tree opens and closes the first 10 levels (tag with
+A configuration version opens the same way ("XML" in the list of versions, `#p=<pid>&version=<cid>`: the download of
+the version, as text and tree). An **XML** result file (e.g. `out.xml`) has "Text" / "Tree": the tree opens and closes the first 10 levels (tag with
 its `name`, an element of one value in one line), "open to level 1 - 10"; below level 10 the XML of the element as text;
 an element with many children draws them 500 at a time; "open to level" opens at most 3000 elements at once (the upper
 levels first - the others by a click). An **HTML** result file (`exportToExcel`, `exportSPtoHTML`,

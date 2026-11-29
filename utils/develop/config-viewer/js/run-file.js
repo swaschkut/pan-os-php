@@ -131,6 +131,37 @@ async function showRunFile(pid, jid, name, q0) {
         main.replaceChildren(head);
         return;
     }
+    await runFileText(head, url, f.name, q0);
+}
+
+// a configuration version of a project in a tab of its own: #p=<project>&version=<cid> - the XML with the search, and
+// as a tree (the same view as a result file of a run). Not for a member limited to types / locations (no download)
+function versionFileLink(pid, cid) {
+    return location.pathname + '#' + new URLSearchParams({ p: pid, version: cid }).toString();
+}
+async function showVersionFile(pid, cid, q0) {
+    const base = 'projects/' + encodeURIComponent(pid);
+    const p = await api('GET', base);
+    const c = ((await api('GET', base + '/configs')).configs || []).find(x => x.cid === cid);
+    if (!c) throw new Error('this version does not exist any more');
+    const url = API + '/' + base + '/configs/' + encodeURIComponent(c.cid) + '/download';
+    document.title = c.name + ' - ' + p.name;
+    const head = el('div', { class: 'card' },
+        el('h2', { text: c.name }),
+        el('p', { class: 'muted', text: 'Project ' + p.name + ' - version of ' + fmtTime(c.created) + (c.created_by ? ' by ' + c.created_by : '') + ' - ' + fmtSize(c.size) + (c.note ? ' - ' + c.note : '') }));
+    if (c.size > RUN_FILE_VIEW_MAX) {
+        head.append(el('p', { text: 'The configuration is too large to show it in the page.' }), el('p', {}, el('a', { href: url, text: 'Download ' + c.name })));
+        document.getElementById('main').replaceChildren(head);
+        return;
+    }
+    // the name decides the view: a version is XML (its name may lack .xml)
+    await runFileText(head, url, /\.xml$/i.test(c.name) ? c.name : c.name + '.xml', q0);
+}
+
+// a text file in the page: line numbers, search, presets of a log; XML also as a tree
+async function runFileText(head, url, name, q0) {
+    const f = { name };
+    const main = document.getElementById('main');
     const res = await fetch(url, { credentials: 'same-origin' });
     if (!res.ok) throw new Error('the file could not be read (' + res.status + ')');
     const text = (await res.text()).replace(/\r\n?/g, '\n');

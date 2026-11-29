@@ -70,6 +70,8 @@ async function showProject(pid) {
             el('td', {}, el('button', { class: 'link', type: 'button', text: c.name, onclick: () => run(() => showViewer(c)) })),
             el('td', { text: fmtTime(c.created) }), el('td', { text: c.created_by || '' }), el('td', { text: fmtSize(c.size) }), el('td', { class: 'wrap', text: c.note }),
             el('td', {}, limited ? null : el('a', { href: API + '/' + base + '/configs/' + c.cid + '/download', text: 'Download' }), ' ',
+                // the XML of the version in a new tab: text with search, and as a tree
+                limited ? null : el('a', { href: versionFileLink(pid, c.cid), target: '_blank', rel: 'noopener', title: 'the XML in a new tab: text with a search, and as a tree', text: 'XML' }), ' ',
                 // a version saved from changes of the viewer: its changes as a pan-os-php playbook
                 c.playbook && !limited ? el('button', { type: 'button', text: 'Playbook', title: 'the changes this version was saved from, as a pan-os-php playbook',
                     onclick: () => run(() => exportPlaybook(pid, c.cid, 'version', canWrite)) }) : null, ' ',
