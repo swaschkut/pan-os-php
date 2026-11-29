@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # pan-os-php config viewer: project -> upload a Panorama XML -> run a playbook -> download result XML + set commands
 #
 #   VIEWER_PASSWORD='...' ./viewer-playbook-run.sh panorama.xml visibility.json [bp.json]

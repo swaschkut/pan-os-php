@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # pan-os-php config viewer - installation with one file (computer with internet; Docker is installed when it is missing).
 #
 #   curl -fsSL https://raw.githubusercontent.com/swaschkut/pan-os-php/alpha/utils/develop/config-viewer/install-viewer.sh | bash
@@ -293,7 +293,7 @@ for f in panosphp-viewer docker-compose.yml docker-compose.https.yml docker/Cadd
     mkdir -p "$tmp/$(dirname "$f")"
     curl -fsSL "$BASE/$f" -o "$tmp/$f" || fail "download failed: $BASE/$f"
 done
-head -1 "$tmp/panosphp-viewer" | grep -q '^#!/bin/bash' || fail "the download is not the start script - check the address / proxy"
+head -1 "$tmp/panosphp-viewer" | grep -Eq '^#!(/bin/bash|/usr/bin/env bash)$' || fail "the download is not the start script - check the address / proxy"
 for f in panosphp-viewer docker-compose.yml docker-compose.https.yml docker/Caddyfile; do
     mv "$tmp/$f" "$f"
 done

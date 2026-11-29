@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # pan-os-php config viewer - start and look after it with one command. Needs Docker with "docker compose".
 #
 #   ./panosphp-viewer start              first time: asks a few questions (port, HTTPS), then starts

@@ -354,6 +354,11 @@ foreach( array( 'panosphp-viewer', 'install-viewer.sh', 'airgap/install.sh' ) as
         if( preg_match( '/\[[@*]\]|=\(\s*\)|\+=\(/', $l ) && strpos( $l, 'files' ) === FALSE )
             $arr[] = $f . ':' . ( $i + 1 );
 eq( $arr, array(), 'scripts for macOS too (bash 3.2): no array that can be empty' );
+// the scripts of the computer start the bash of the PATH (macOS: a newer one of Homebrew, when there is one)
+$sb = array();
+foreach( array( 'panosphp-viewer', 'install-viewer.sh', 'airgap/install.sh', 'airgap/make-bundle.sh', 'examples/viewer-playbook-run.sh' ) as $f )
+    $sb[$f] = trim( (string)fgets( fopen( $viewer . '/' . $f, 'r' ) ) );
+eq( array_unique( array_values( $sb ) ), array( '#!/usr/bin/env bash' ), 'scripts of the computer: #!/usr/bin/env bash' );
 
 // ---- install-viewer.sh: one file for a computer with internet (downloads from a file:// address here)
 function inst( string $cwd, array $args, array $env = array() ): array
