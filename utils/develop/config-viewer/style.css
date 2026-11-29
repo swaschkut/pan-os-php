@@ -283,6 +283,12 @@ label.chk { display: inline-flex; flex-direction: row; align-items: center; gap:
 .fielderror:empty { display: none; }
 .pfield input[type=checkbox] { align-self: flex-start; }
 .ptable td { vertical-align: top; }
+.ptable tr.pclick { cursor: pointer; }
+.ptable tr.pshown > td { background: #e8f0fa; }
+div.pdetails { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 8px 12px; margin: 8px 0; }
+div.pdetails dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 6px 0 0; }
+div.pdetails dt { font-weight: 600; }
+div.pdetails dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .ptable td input[type=text], .ptable td input[type=number], .ptable td select { min-width: 120px; }
 td.pchanged { background: color-mix(in srgb, #f5c400 18%, transparent); }
 .badge.ok { background: #e3f4e8; color: #1d6b35; border-color: #b7dfc3; }

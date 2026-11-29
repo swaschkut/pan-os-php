@@ -132,13 +132,28 @@ function pluginApprovalBlock(base, key, b, canWrite, reload) {
 // changed cell; a filter for long tables (every MU IP pool, every tunnel)
 function pluginTableBlock(base, key, b, canWrite, reload) {
     const cells = {}, errs = {}, trs = [];
+    // a long value is cut in its cell: the whole of it in the tooltip, and every column of a row in full in the panel
+    // under the table (a click on the row or on "details"; again: closed)
+    const panel = el('div', { class: 'pdetails', hidden: true });
+    let shown = null;
+    const showRow = (tr, r) => {
+        if (shown) shown.classList.remove('pshown');
+        if (shown === tr) { shown = null; panel.hidden = true; return; }
+        shown = tr; tr.classList.add('pshown');
+        panel.replaceChildren(el('div', { class: 'row' }, el('strong', { text: 'Row in full' }),
+                el('button', { class: 'small', type: 'button', text: 'close', onclick: () => showRow(tr, r) })),
+            el('dl', {}, b.fields.map(f => [el('dt', { text: f.label }), el('dd', { text: pluginShow(r.value[f.name]) || '-' })]).flat()));
+        panel.hidden = false;
+        panel.scrollIntoView({ block: 'nearest' });
+    };
     const formErr = el('div', { class: 'fielderror' });
     const head = el('tr', {}, b.fields.map(f => el('th', { text: f.label + (f.edit ? ' ✎' : ''), title: f.help || '' })), el('th', {}));
     const body = el('tbody', {}, b.rows.map(r => {
         const rowErr = el('div', { class: 'fielderror' });
         errs[r.key] = rowErr;
+        const toggle = el('button', { class: 'small', type: 'button', text: 'details', title: 'every column of the row in full, under the table' });
         const tr = el('tr', {}, b.fields.map(f => {
-            if (!f.edit) return el('td', { text: pluginShow(r.value[f.name]) });
+            if (!f.edit) return el('td', { text: pluginShow(r.value[f.name]), title: pluginShow(r.value[f.name]) });
             const input = pluginInput(f, r.value[f.name], true);
             input.disabled = !canWrite;
             cells[r.key + '/' + f.name] = { f, input };
@@ -146,7 +161,14 @@ function pluginTableBlock(base, key, b, canWrite, reload) {
             const changed = r.changed.includes(f.name);
             return el('td', { class: changed ? 'pchanged' : '' }, input,
                 changed ? el('div', { class: 'muted', text: 'source: ' + (pluginShow(r.source[f.name]) || '-') }) : null, errs[r.key + '/' + f.name]);
-        }), el('td', {}, rowErr));
+        }), el('td', {}, toggle, rowErr));
+        tr.classList.add('pclick');
+        toggle.addEventListener('click', ev => { ev.stopPropagation(); showRow(tr, r); });
+        // a click on the row, not on an input of an editable column (or a selection of text)
+        tr.addEventListener('click', ev => {
+            if (ev.target.closest('input, select, textarea, button, a, label') || String(window.getSelection()) !== '') return;
+            showRow(tr, r);
+        });
         tr.searchText = (r.key + ' ' + b.fields.map(f => pluginShow(r.value[f.name])).join(' ')).toLowerCase();
         trs.push(tr);
         return tr;
@@ -173,7 +195,7 @@ function pluginTableBlock(base, key, b, canWrite, reload) {
     return el('div', { class: 'pblock' }, el('h3', { text: b.title }), b.text ? el('p', { class: 'muted', text: b.text }) : null,
         b.error ? el('div', { class: 'fielderror', text: b.error }) : null,
         el('div', { class: 'row' }, filter, count),
-        el('div', { class: 'scmscroll' }, el('table', { class: 'ptable' }, el('thead', {}, head), body)), formErr,
+        el('div', { class: 'scmscroll' }, el('table', { class: 'ptable' }, el('thead', {}, head), body)), panel, formErr,
         el('div', { class: 'row' }, canWrite && b.rows.length ? el('button', { class: 'primary', type: 'button', text: 'Save', onclick: save }) : null,
             el('span', { class: 'muted', text: b.saved_at ? 'changes saved by ' + (b.saved_by || '?') + ', ' + fmtTime(b.saved_at) : 'no changes yet - the values are the ones of the plug-in' })));
 }
