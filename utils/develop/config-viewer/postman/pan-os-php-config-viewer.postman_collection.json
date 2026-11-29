@@ -1714,6 +1714,43 @@
           "response": []
         },
         {
+          "name": "diff run: two device groups of one version",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/diff/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "diff",
+                "runs"
+              ]
+            },
+            "description": "Two parts of this version by name: `xpath` with {{name}} once, `name1` (file1), `name2` (file2) - type=diff file1=<version> filter=<xpath> name1= name2=. No `other`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"xpath\": \"/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='{{name}}']\",\n  \"name1\": \"DG-old\",\n  \"name2\": \"DG-new\",\n  \"setcommands\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "diff run with a diff filter",
           "request": {
             "method": "POST",

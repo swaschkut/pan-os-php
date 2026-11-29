@@ -2184,6 +2184,20 @@ $r = $alice->call( 'POST', $PBC . '/diff/runs', array( 'other' => $other, 'xpath
 eq( array( status( $r ), array_slice( $r[1]['args'] ?? array(), 2 ) ), array( 202, array( 'noruleordercheck', "filter=/config/devices/entry[@name='localhost.localdomain']/device-group" ) ),
     'diff: only a part (XPath), without the rule order check' );
 waitRun( $alice, $PB . '/runs/' . ( $r[1]['jid'] ?? '' ) );
+// two parts of one version by name ({{name}}, name1 = file1, name2 = file2): two device groups
+$dgX = "/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='{{name}}']";
+$r = $alice->call( 'POST', $PBC . '/diff/runs', array( 'name1' => 'Perimeter-FWs', 'name2' => 'FR Datacenter', 'xpath' => $dgX, 'setcommands' => TRUE ) );
+$a = $r[1]['args'] ?? array();
+eq( array( status( $r ), (bool)preg_match( '#^file1=%PROJECT%/[0-9a-f]{32}\.xml$#', $a[0] ?? '' ), preg_grep( '/^file2=/', $a ), in_array( 'filter=' . $dgX, $a, TRUE ), in_array( 'name1=Perimeter-FWs', $a, TRUE ), in_array( 'name2=FR Datacenter', $a, TRUE ) ),
+    array( 202, TRUE, array(), TRUE, TRUE, TRUE ), 'diff of two device groups of one version: file1 only, filter with {{name}}, name1 / name2' );
+$r2 = waitRun( $alice, $PB . '/runs/' . ( $r[1]['jid'] ?? '' ) );
+$dv = $alice->call( 'GET', $PB . '/runs/' . ( $r[1]['jid'] ?? '' ) . '/diff-view' );
+eq( array( $r2[1]['state'] ?? null, $dv[1]['final'] ?? null, $dv[1]['inputs']['name1'] ?? null, $dv[1]['inputs']['name2'] ?? null, substr( $dv[1]['file1']['label'] ?? '', -16 ), substr( $dv[1]['file2']['label'] ?? '', -16 ) ),
+    array( 'done', 'FAIL', 'Perimeter-FWs', 'FR Datacenter', ' - Perimeter-FWs', ' - FR Datacenter' ), 'the diff view: both sides the version, with their name' );
+foreach( array( array( 'name1' => 'Perimeter-FWs', 'name2' => 'Perimeter-FWs', 'xpath' => $dgX ), array( 'name1' => 'a', 'name2' => 'b', 'xpath' => '/config/shared' ),
+        array( 'name1' => 'a', 'name2' => "b'x", 'xpath' => $dgX ), array( 'name1' => 'a', 'xpath' => $dgX ), array( 'name1' => 'a', 'name2' => 'b', 'xpath' => $dgX, 'other' => $other ),
+        array( 'name1' => 'a', 'name2' => 'b', 'xpath' => '/etc/{{name}}' ) ) as $bad )
+    eq( status( $alice->call( 'POST', $PBC . '/diff/runs', $bad ) ), 400, 'diff of two names refused: ' . json_encode( $bad ) );
 $alice->call( 'DELETE', $PB . '/configs/' . $other );
 
 // App-ID database of the installation (administrator upload): the viewer (worker) uses it - here with one more application

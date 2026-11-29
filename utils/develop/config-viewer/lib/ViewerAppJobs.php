@@ -323,7 +323,24 @@ trait ViewerAppJobs
             // … or the result configurations of two finished runs of the project (run1 = file1, run2 = file2), e.g. the
             // same playbook on the same version with two pan-os-php images - without making versions of the results.
             // The version of the request is the one run1 ran on.
-            if( isset( $in['run1'] ) || isset( $in['run2'] ) )
+            // … or two parts of this one version: the XPath with {{name}} (e.g. …/device-group/entry[@name='{{name}}']),
+            // name1 = file1, name2 = file2 - type=diff file1=<version> filter=<XPath> name1= name2= (e.g. two device groups)
+            $twoNames = isset( $in['name1'] ) || isset( $in['name2'] );
+            if( $twoNames )
+            {
+                if( isset( $in['run1'] ) || isset( $in['run2'] ) || ( $in['other'] ?? null ) !== null || ( $in['filter'] ?? null ) !== null && $in['filter'] !== '' )
+                    throw new ViewerException( 'diff: two names compare two parts of this version - no other version, runs or diff filter', 400 );
+                foreach( array( 'name1', 'name2' ) as $k )
+                    if( !is_string( $in[$k] ?? null ) || !preg_match( '/^[A-Za-z0-9][A-Za-z0-9 _.:\-]{0,62}$/', $in[$k] ) )
+                        throw new ViewerException( 'diff: ' . $k . ' - the name of a device group / vsys / template / … (letters, digits, space . _ : -)', 400 );
+                if( $in['name1'] === $in['name2'] )
+                    throw new ViewerException( 'diff: two different names', 400 );
+                $xt = $in['xpath'] ?? '';
+                if( !is_string( $xt ) || substr_count( $xt, '{{name}}' ) !== 1 )
+                    throw new ViewerException( 'diff: xpath with {{name}} once, e.g. /config/devices/entry[@name=\'localhost.localdomain\']/device-group/entry[@name=\'{{name}}\']', 400 );
+                $args = array( 'file1=%PROJECT%/' . $c['file'] );
+            }
+            elseif( isset( $in['run1'] ) || isset( $in['run2'] ) )
             {
                 $r1 = $this->jobResultArg( $p, $in['run1'] ?? null, 'run1' );
                 $r2 = $this->jobResultArg( $p, $in['run2'] ?? null, 'run2' );
@@ -368,6 +385,11 @@ trait ViewerAppJobs
                     || !preg_match( '#^/(config|policy|template|template-stack|cloud_services|device-group)(/|\[|$)#', $xf ) )
                     throw new ViewerException( 'diff: xpath - an XPath of the configuration, e.g. /config/devices/entry[@name=\'localhost.localdomain\']/device-group', 400 );
                 $args[] = 'filter=' . $xf;
+                if( $twoNames )
+                {
+                    $args[] = 'name1=' . $in['name1'];
+                    $args[] = 'name2=' . $in['name2'];
+                }
             }
         }
         if( $type === 'playbook' )
@@ -994,7 +1016,7 @@ trait ViewerAppJobs
      */
     private function diffInputs( array $p, array $j ): array
     {
-        $out = array( 'run1' => null, 'run2' => null, 'other' => null, 'filter' => null );
+        $out = array( 'run1' => null, 'run2' => null, 'other' => null, 'filter' => null, 'xpath' => null, 'name1' => null, 'name2' => null );
         if( $j['type'] !== 'diff' )
             return $out;
         foreach( (array)json_decode( (string)$j['args'], TRUE ) as $a )
@@ -1003,6 +1025,10 @@ trait ViewerAppJobs
                 continue;
             if( preg_match( '#^file([12])=%PROJECT%/jobs/([0-9a-f]{32})/[A-Za-z0-9._-]+$#', $a, $m ) )
                 $out['run' . $m[1]] = $m[2];
+            elseif( preg_match( '#^(name[12])=(.+)$#', $a, $m ) )
+                $out[$m[1]] = $m[2];
+            elseif( preg_match( '#^filter=(/.+)$#', $a, $m ) )
+                $out['xpath'] = $m[1];
             elseif( preg_match( '#^filter=%FILES%/([0-9a-f]{32})\.json$#', $a, $m ) )
             {
                 $f = $this->q( "SELECT fid FROM files WHERE project_id = ? AND file = ? AND kind = 'difffilter'", array( $p['id'], $m[1] . '.json' ) )->fetch();
@@ -1047,7 +1073,16 @@ trait ViewerAppJobs
             return array( 'run' => null, 'label' => $c ? 'version ' . $c['name'] . ( $c['note'] !== '' && $c['note'] !== null ? ' - ' . $c['note'] : '' ) : '(deleted version)' );
         };
         $in = $this->diffInputs( $p, $j );
-        return array( 'run' => self::jobPublic( $j ), 'file1' => $side( $j['cid'], $in['run1'] ), 'file2' => $side( $in['other'], $in['run2'] ),
+        $f1 = $side( $j['cid'], $in['run1'] );
+        $f2 = $side( $in['other'], $in['run2'] );
+        // two parts of one version ({{name}}): both sides are the version, with their name
+        if( $in['name1'] !== null )
+        {
+            $f2 = $f1;
+            $f1['label'] .= ' - ' . $in['name1'];
+            $f2['label'] .= ' - ' . $in['name2'];
+        }
+        return array( 'run' => self::jobPublic( $j ), 'file1' => $f1, 'file2' => $f2,
             // what the diff compared (to run it again, e.g. with a filter) and the diff filter file it used
             'inputs' => $in, 'filter' => $in['filter'],
             'final' => $d['final'], 'count' => $d['count'], 'truncated' => $d['truncated'], 'entries' => $d['entries'],

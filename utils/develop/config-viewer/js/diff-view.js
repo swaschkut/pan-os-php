@@ -65,7 +65,8 @@ async function showDiffView(pid, jid) {
             el('pre', { class: 'filetext', text: JSON.stringify(r.filter, null, 2) }));
         picked.clear(); out.querySelectorAll('input[data-entry]').forEach(c => { c.checked = false; }); counted();
     });
-    const accept = d.entries.length === 0 ? null : el('div', { class: 'card' }, el('h3', { text: 'Accept changes - a diff filter for type=diff' }),
+    // two parts of one version ({{name}}): the XPaths are below the part itself - no diff filter from them
+    const accept = d.entries.length === 0 || (d.inputs && d.inputs.name1) ? null : el('div', { class: 'card' }, el('h3', { text: 'Accept changes - a diff filter for type=diff' }),
         el('p', { class: 'muted', text: 'Tick the XPaths below that are expected. "Save as diff filter" makes a new project file (kind diff filter: '
             + 'the filter JSON of type=diff - include, exclude, added, deleted, …); the diff can run again with it, then only what is not expected is left. '
             + '"every name (*)": entry[@name=\'…\'] becomes entry[@name=\'*\'] - the same change in every device group / profile / template.' }),

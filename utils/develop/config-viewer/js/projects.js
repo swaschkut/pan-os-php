@@ -325,9 +325,24 @@ async function showProject(pid) {
         const dSet = el('input', { type: 'checkbox', checked: true }), dOrder = el('input', { type: 'checkbox' });
         const dXpath = el('input', { maxlength: 2000, placeholder: "optional, e.g. /config/devices/entry[@name='localhost.localdomain']/device-group" });
         const dFilter = el('select', {}, el('option', { value: '', text: '(none)' }), files.files.filter(f => f.kind === 'difffilter').map(f => el('option', { value: f.fid, text: f.name })));
-        const diffFields = el('span', { class: 'row' }, field('Compare with (file2, the newer one)', dOther), field('Set commands file1 → file2', dSet),
-            field('No rule order check', dOrder), el('label', { class: 'grow' }, 'Only this part (XPath)', dXpath),
+        // … or two parts of this version: device groups / vsys / templates by name ({{name}} in the XPath, name1 = file1, name2 = file2)
+        const D_PARTS = { dg: ['device groups (Panorama)', "/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='{{name}}']"],
+            vsys: ['vsys (firewall)', "/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='{{name}}']"],
+            tpl: ['templates (Panorama)', "/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='{{name}}']"],
+            own: ['own XPath with {{name}}', ''] };
+        const dMode = el('select', {}, el('option', { value: 'versions', text: 'another version' }), el('option', { value: 'names', text: 'two parts of this version (by name)' }));
+        const dPart = el('select', {}, Object.entries(D_PARTS).map(([k, v]) => el('option', { value: k, text: v[0] })));
+        const dName1 = el('input', { maxlength: 63, placeholder: 'e.g. DG-old' }), dName2 = el('input', { maxlength: 63, placeholder: 'e.g. DG-new' });
+        const dTpl = el('input', { maxlength: 2000, value: D_PARTS.dg[1] });
+        dPart.addEventListener('change', () => { if (D_PARTS[dPart.value][1]) dTpl.value = D_PARTS[dPart.value][1]; dTpl.readOnly = dPart.value !== 'own'; });
+        dTpl.readOnly = true;
+        const otherFields = el('span', { class: 'row' }, field('Compare with (file2, the newer one)', dOther), el('label', { class: 'grow' }, 'Only this part (XPath)', dXpath),
             field('Diff filter (JSON)', dFilter));
+        const nameFields = el('span', { class: 'row', hidden: true }, field('Part', dPart), field('Name 1 (file1)', dName1), field('Name 2 (file2)', dName2),
+            el('label', { class: 'grow' }, 'XPath ({{name}} = the name)', dTpl));
+        dMode.addEventListener('change', () => { otherFields.hidden = dMode.value !== 'versions'; nameFields.hidden = dMode.value !== 'names'; });
+        const diffFields = el('span', { class: 'row' }, field('Compare', dMode), otherFields, nameFields, field('Set commands file1 → file2', dSet),
+            field('No rule order check', dOrder));
         const pbField = field('Playbook', rPlaybook), locField = field('Location', rLocation), bpField = field('BP JSON', rBp), versionField = field('Version', rVersion);
         // another pan-os-php image for a stats / playbook run (e.g. the same playbook with an older release): the names
         // the installation lists - no field when it lists none
@@ -494,11 +509,18 @@ async function showProject(pid) {
                 }
                 else if (rType.value === 'diff') {
                     delete body.bp;
-                    if (dOther.value === rVersion.value) throw new Error('choose two different versions');
-                    body.other = dOther.value; body.setcommands = dSet.checked;
+                    body.setcommands = dSet.checked;
                     if (dOrder.checked) body.noruleordercheck = true;
-                    if (dXpath.value.trim()) body.xpath = dXpath.value.trim();
-                    if (dFilter.value) { if (body.xpath) throw new Error('either a diff filter or an XPath'); body.filter = dFilter.value; }
+                    if (dMode.value === 'names') {
+                        if (!dName1.value.trim() || !dName2.value.trim()) throw new Error('two names - e.g. two device groups');
+                        if (!dTpl.value.includes('{{name}}')) throw new Error('the XPath needs {{name}}');
+                        body.name1 = dName1.value.trim(); body.name2 = dName2.value.trim(); body.xpath = dTpl.value.trim();
+                    } else {
+                        if (dOther.value === rVersion.value) throw new Error('choose two different versions');
+                        body.other = dOther.value;
+                        if (dXpath.value.trim()) body.xpath = dXpath.value.trim();
+                        if (dFilter.value) { if (body.xpath) throw new Error('either a diff filter or an XPath'); body.filter = dFilter.value; }
+                    }
                 }
                 else if (rType.value === 'psk-list') {
                     delete body.bp;

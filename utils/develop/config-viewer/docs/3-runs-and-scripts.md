@@ -204,7 +204,7 @@ A run works on a copy of one version in its own folder and container (no network
 |---|---|
 | stats | best practice figures of the configuration |
 | playbook | the steps of a playbook - exports, set commands, changed configuration |
-| diff | compares two versions (file1 = the original, file2 = the newer one): differences in `run.log`, set commands file1 → file2 in `set-commands.txt`; optional only a part (XPath) or a diff filter (JSON of `type=diff`); in the diff view expected changes are ticked and saved as a diff filter - the diff again with it shows only what was not expected |
+| diff | compares two versions (file1 = the original, file2 = the newer one): differences in `run.log`, set commands file1 → file2 in `set-commands.txt`; optional only a part (XPath) or a diff filter (JSON of `type=diff`); or two parts of one version by name ("Compare: two parts of this version" - two device groups / vsys / templates, or an own XPath with `{{name}}`); in the diff view expected changes are ticked and saved as a diff filter - the diff again with it shows only what was not expected |
 | IKE gateways / PSK list | the IKE gateways of the version and their pre-shared keys; optional with one of your SCM keys also the firewalls managed by that SCM tenant (newest configuration SCM keeps of each firewall, read only, network) - then both compared |
 | migration (licence) | a configuration of another vendor (project file) to PAN-OS |
 
