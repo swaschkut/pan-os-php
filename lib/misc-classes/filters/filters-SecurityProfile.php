@@ -1757,6 +1757,17 @@ $bp_na_types = array(
     'url.site-access' => array( 'url-filtering' ),
     'url.mica-engine' => array( 'url-filtering' ),
 );
+// a profile the check of the field is made for: one of the field's types - and for the DNS checks of an anti-spyware
+// profile of SCM: no (its DNS part is the dns-security profile, spyware_dnsPartApplies()), so a rule with only an
+// anti-spyware profile counts as "DNS security not set", not as N/A
+$bp_na_applies = function( $object, string $field, array $types ): bool {
+    if( is_string($object) || !isset($object->secprof_type) || !in_array( $object->secprof_type, $types, TRUE ) )
+        return FALSE;
+    if( in_array( $field, array( 'dns-list', 'dns-security' ), TRUE ) && $object->secprof_type == 'spyware'
+        && method_exists( $object, 'spyware_dnsPartApplies' ) && !$object->spyware_dnsPartApplies() )
+        return FALSE;
+    return TRUE;
+};
 foreach( $bp_na_types as $bp_na_field => $bp_na_secprof_types )
 {
     foreach( array( 'is.visibility', 'is.best-practice' ) as $bp_na_operator )
@@ -1766,11 +1777,9 @@ foreach( $bp_na_types as $bp_na_field => $bp_na_secprof_types )
         $bp_na_function = RQuery::$defaultFilters['securityprofile'][$bp_na_field]['operators'][$bp_na_operator]['Function'];
 
         RQuery::$defaultFilters['securityprofile'][$bp_na_field]['operators'][$bp_na_operator.'.na'] = array(
-            'Function' => function (SecurityProfileRQueryContext $context) use ( $bp_na_function, $bp_na_secprof_types ) {
-                $object = $context->object;
-
+            'Function' => function (SecurityProfileRQueryContext $context) use ( $bp_na_function, $bp_na_secprof_types, $bp_na_applies, $bp_na_field ) {
                 // a profile of another type: the check does not apply to it (that is not N/A)
-                if( is_string($object) || !isset($object->secprof_type) || !in_array( $object->secprof_type, $bp_na_secprof_types, TRUE ) )
+                if( !$bp_na_applies( $context->object, $bp_na_field, $bp_na_secprof_types ) )
                     return FALSE;
 
                 return $bp_na_function( $context ) === null;
@@ -1778,6 +1787,20 @@ foreach( $bp_na_types as $bp_na_field => $bp_na_secprof_types )
             'arg' => false,
             'help' => "N/A: the BP JSON lists nothing to check for this profile ('".$bp_na_operator."' returns null); securityprofiletype=".implode( ",", $bp_na_secprof_types )
         );
+
+        // the opposite for a profile of the field's types: the check says something (TRUE or FALSE). A rule with two
+        // profiles of the field (SCM: anti-spyware with its DNS part N/A + a dns-security profile) is N/A only when no
+        // profile is '.checked' (PH: StatCollectorTrait::bp_na_count())
+        RQuery::$defaultFilters['securityprofile'][$bp_na_field]['operators'][$bp_na_operator.'.checked'] = array(
+            'Function' => function (SecurityProfileRQueryContext $context) use ( $bp_na_function, $bp_na_secprof_types, $bp_na_applies, $bp_na_field ) {
+                if( !$bp_na_applies( $context->object, $bp_na_field, $bp_na_secprof_types ) )
+                    return FALSE;
+
+                return $bp_na_function( $context ) !== null;
+            },
+            'arg' => false,
+            'help' => "checked: the BP JSON lists something to check for this profile ('".$bp_na_operator."' returns TRUE or FALSE); securityprofiletype=".implode( ",", $bp_na_secprof_types )
+        );
     }
 }
-unset( $bp_na_types, $bp_na_field, $bp_na_secprof_types, $bp_na_operator, $bp_na_function );
+unset( $bp_na_types, $bp_na_field, $bp_na_secprof_types, $bp_na_operator, $bp_na_function, $bp_na_applies );

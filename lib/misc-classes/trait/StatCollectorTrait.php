@@ -1383,7 +1383,12 @@ trait StatCollectorTrait
     {
         if( !isset( $filter_array['subquery1'] ) || !preg_match( '/ is\.(visibility|best-practice)$/', $filter_array['subquery1'] ) )
             return 0;
-        $filter_array['subquery1'] .= ".na";
+        // N/A for a rule: a profile of the check's types is N/A and no other profile of the rule says something about
+        // the check (SCM: anti-spyware - DNS part N/A - and a dns-security profile on one rule: not N/A)
+        $check = $filter_array['subquery1'];
+        $filter_array['subquery1'] = $check . ".na";
+        $filter_array['subquery2'] = $check . ".checked";
+        $filter_array['query'] .= " and !(secprof has.from.query subquery2)";
         return count( $sub_ruleStore->rules( $filter_array ) );
     }
 
