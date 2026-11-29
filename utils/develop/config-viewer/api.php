@@ -121,6 +121,21 @@ try
     // ---- without a session: help pages, the first administrator of a new installation, login
     if( $r0 === 'docs' && $method === 'GET' && count( $route ) <= 2 )
         viewerOut( count( $route ) === 1 ? array( 'docs' => ViewerApp::docsList() ) : ViewerApp::docsGet( $route[1] ) );
+    // a file of the help pages to download (fixed list, e.g. the Postman collection of this API)
+    if( $r0 === 'docs-files' && $method === 'GET' && count( $route ) === 2 )
+    {
+        $host = (string)( $_SERVER['HTTP_HOST'] ?? '' );
+        $script = (string)( $_SERVER['SCRIPT_NAME'] ?? '' );
+        $base = preg_match( '/^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$/', $host ) && preg_match( '#^(/[A-Za-z0-9._-]+)*/api\.php$#', $script )
+            ? ( $secure ? 'https://' : 'http://' ) . $host . $script : null;
+        $f = ViewerApp::docsFile( $route[1], $base );
+        header( 'Content-Type: ' . $f['type'] );
+        header( 'Content-Disposition: attachment; filename="' . $f['name'] . '"' );
+        header( 'Cache-Control: no-store' );
+        header( 'X-Content-Type-Options: nosniff' );
+        echo $f['content'];
+        exit;
+    }
     if( $r0 === 'setup' && count( $route ) === 1 )
     {
         if( $method === 'GET' )

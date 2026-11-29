@@ -519,6 +519,33 @@ class ViewerApp
         return $out;
     }
 
+    /** files the help pages offer for download: name in the address => file below the viewer folder */
+    const DOCS_FILES = array( 'postman' => 'postman/pan-os-php-config-viewer.postman_collection.json' );
+
+    /**
+     * A file of DOCS_FILES for download from the help pages. The Postman collection gets the address of this viewer
+     * as baseUrl (when the address of the request is a plain host name / IP), so it works right after the import.
+     */
+    public static function docsFile( $name, ?string $baseUrl = null ): array
+    {
+        if( !is_string( $name ) || !isset( self::DOCS_FILES[$name] ) || !is_file( dirname( __FILE__, 2 ) . '/' . self::DOCS_FILES[$name] ) )
+            throw new ViewerException( 'not found', 404 );
+        $content = (string)file_get_contents( dirname( __FILE__, 2 ) . '/' . self::DOCS_FILES[$name] );
+        if( $name === 'postman' && $baseUrl !== null )
+        {
+            $c = json_decode( $content, TRUE );
+            if( is_array( $c ) && is_array( $c['variable'] ?? null ) )
+            {
+                foreach( $c['variable'] as &$v )
+                    if( is_array( $v ) && ( $v['key'] ?? null ) === 'baseUrl' )
+                        $v['value'] = $baseUrl;
+                unset( $v );
+                $content = json_encode( $c, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n";
+            }
+        }
+        return array( 'name' => basename( self::DOCS_FILES[$name] ), 'type' => 'application/json', 'content' => $content );
+    }
+
     public static function docsGet( $name ): array
     {
         if( !is_string( $name ) || !preg_match( '/^[a-z0-9][a-z0-9-]{0,60}$/', $name ) || !is_file( dirname( __FILE__, 2 ) . '/docs/' . $name . '.md' ) )

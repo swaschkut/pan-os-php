@@ -7,7 +7,8 @@
 
 // ---------------------------------------------------------------- login / account
 // ---------------------------------------------------------------- help pages (Markdown, shipped in docs/)
-// A small Markdown renderer: headings, paragraphs, lists, code blocks, tables, **bold**, `code`, links.
+// A small Markdown renderer: headings, paragraphs, lists, code blocks, tables, **bold**, `code`, links
+// (download:<name> = a file of the help pages, api.php/docs-files/<name>).
 // Everything becomes DOM nodes with textContent - nothing of a page is taken as HTML.
 function mdInline(text) {
     const out = [];
@@ -22,6 +23,7 @@ function mdInline(text) {
             // other help pages open here, web addresses in a new tab, anything else stays text
             if (/^[a-z0-9-]+\.md$/.test(href)) out.push(el('a', { href: '#', text: m[4], onclick: (ev) => { ev.preventDefault(); run(() => showDoc(href.slice(0, -3))); } }));
             else if (/^https:\/\//.test(href)) out.push(el('a', { href, text: m[4], target: '_blank', rel: 'noopener noreferrer' }));
+            else if (/^download:[a-z0-9-]+$/.test(href)) out.push(el('a', { href: API + '/docs-files/' + href.slice(9), text: m[4], download: true }));
             else out.push(document.createTextNode(m[4]));
         }
         last = re.lastIndex;

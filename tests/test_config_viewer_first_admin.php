@@ -80,6 +80,17 @@ $r = call( 'GET', 'docs/1-first-steps' );
 eq( array( $r[0], strpos( $r[1]['markdown'] ?? '', 'one-time code' ) !== FALSE ), array( 200, TRUE ), 'help page: Markdown without login' );
 foreach( array( 'docs/..%2Fapi', 'docs/x', 'docs/1-first-steps/x' ) as $bad )
     eq( call( 'GET', $bad )[0] >= 400, TRUE, 'help page: only the files of docs/ (' . $bad . ')' );
+// a file of the help pages: the Postman collection, with the address of this viewer as baseUrl
+$base = function( $c ) { foreach( (array)( $c['variable'] ?? array() ) as $v ) if( ( $v['key'] ?? '' ) === 'baseUrl' ) return $v['value']; return null; };
+$r = call( 'GET', 'docs-files/postman' );
+eq( array( $r[0], $r[1]['info']['schema'] ?? null, $base( $r[1] ) ), array( 200, 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json', 'http://127.0.0.1:' . $port . '/api.php' ),
+    'help page download: Postman collection without login, baseUrl = this viewer' );
+$r = call( 'GET', 'docs-files/postman', null, array( 'Host: evil"/x' ) );
+eq( array( $r[0], $base( $r[1] ) ), array( 200, 'https://127.0.0.1/api.php' ), 'help page download: a strange Host header is not put into the collection' );
+foreach( array( 'docs-files/x', 'docs-files/..%2FREADME', 'docs-files/postman/x', 'docs-files' ) as $bad )
+    eq( call( 'GET', $bad )[0] >= 400, TRUE, 'help page download: only the files of the list (' . $bad . ')' );
+$r = call( 'GET', 'docs/9-api' );
+eq( array( $r[0], strpos( $r[1]['markdown'] ?? '', '(download:postman)' ) !== FALSE ), array( 200, TRUE ), 'help page API: links the collection' );
 eq( call( 'GET', 'projects' )[0], 401, 'everything else still needs a login' );
 
 // ---- the first administrator
