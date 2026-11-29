@@ -346,6 +346,14 @@ eq( array( $code, in_array( 'image rm ' . $before, $calls, TRUE ), trim( (string
 eq( strpos( (string)file_get_contents( $viewer . '/docker-compose.yml' ), 'PANOSPHP_VIEWER_HOST_DIR: "${VIEWER_HOST_DIR:-}"' ) !== FALSE, TRUE, 'docker-compose.yml: the job runner gets the folder of the installation' );
 
 eq( pv( array( 'start' ), array( 'PATH' => '/usr/bin:/bin', 'DOCKER' => '/nonexistent/docker' ) )[0] !== 0, TRUE, 'no Docker: a clear error' );
+// bash 3.2 (macOS) stops on an empty array with set -u ("out[@]: unbound variable"); the tests run with a newer bash -
+// so: no array in the scripts except the list of compose files (never empty)
+$arr = array();
+foreach( array( 'panosphp-viewer', 'install-viewer.sh', 'airgap/install.sh' ) as $f )
+    foreach( file( $viewer . '/' . $f ) as $i => $l )
+        if( preg_match( '/\[[@*]\]|=\(\s*\)|\+=\(/', $l ) && strpos( $l, 'files' ) === FALSE )
+            $arr[] = $f . ':' . ( $i + 1 );
+eq( $arr, array(), 'scripts for macOS too (bash 3.2): no array that can be empty' );
 
 // ---- install-viewer.sh: one file for a computer with internet (downloads from a file:// address here)
 function inst( string $cwd, array $args, array $env = array() ): array

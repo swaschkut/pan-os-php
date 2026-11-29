@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* config-viewer | ./panosphp-viewer start / update / restart with HTTPS stopped on macOS with "out[@]: unbound variable" (bash 3.2 of macOS: an empty array with set -u) - the list of the HTTPS addresses without an array now
 * config-viewer | result files of a run: the server paths were hidden in every file, also in out.xml / HTML / JSON - with the data folder /data of a container every "/data" (http://host/data/…, a description) became "<data>": the XML was broken (no tree in the tab, the download changed). Now only logs / text, and only a whole path; the tab says why there is no tree (the message of the XML parser)
 * config-viewer | HTTPS proxy: VIEWER_LOCAL_SITES with the name of VIEWER_DOMAIN in it (e.g. written by hand) stopped Caddy ("ambiguous site definition") - nothing was reachable; start / restart / update now give compose the list without the name and doubles, never empty, and a VIEWER_DEFAULT_SNI that is one of the addresses (a change is said)
 * type=diff | filter JSON: "added" checked the old value of a changed element instead of the new one; entry[@name='*'] as the last part of an XPath (an added / removed entry itself) did not work in exclude / added / deleted (exclude replaced it only between two parts, added / deleted needed an entry before it)

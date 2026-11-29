@@ -162,13 +162,14 @@ bad_site() {
     for x in ${1//,/ }; do [[ "$x" =~ ^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$ ]] || { printf '%s' "$x"; return; }; done
 }
 https_sites() {   # https_sites <name> <list>
-    local out=() x y seen
+    # (no array: bash 3.2 of macOS stops on an empty one with "set -u" - "unbound variable")
+    local out="" x
     for x in ${2//,/ }; do
         [ -n "$x" ] && [ "$x" != "$1" ] || continue
-        seen=no; for y in "${out[@]}"; do [ "$y" = "$x" ] && seen=yes; done
-        [ "$seen" = yes ] || out+=( "$x" )
+        case ", $out, " in *", $x, "*) continue ;; esac
+        out="${out:+$out, }$x"
     done
-    local IFS=','; printf '%s' "${out[*]}" | sed 's/,/, /g'
+    printf '%s' "$out"
 }
 
 setup() {
