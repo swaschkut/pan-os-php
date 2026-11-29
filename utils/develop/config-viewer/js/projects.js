@@ -264,6 +264,7 @@ async function showProject(pid) {
     // ---- project files: playbook JSON, BP JSON
     const plug = state.meta.plugins || { runs: {}, kinds: {}, plugins: [] };
     const fKind = el('select', {}, el('option', { value: 'playbook', text: 'playbook JSON' }), el('option', { value: 'bp', text: 'BP JSON' }),
+        el('option', { value: 'difffilter', text: 'diff filter JSON (type=diff)' }),
         Object.entries(plug.kinds).map(([k, title]) => el('option', { value: k, text: title })));
     const fFile = el('input', { type: 'file', required: true });
     const filesCard = el('div', { class: 'card' }, el('h2', { text: 'Project files' }),
@@ -323,8 +324,10 @@ async function showProject(pid) {
         if (configs.configs.length > 1) rVersion.value = configs.configs[1].cid;
         const dSet = el('input', { type: 'checkbox', checked: true }), dOrder = el('input', { type: 'checkbox' });
         const dXpath = el('input', { maxlength: 2000, placeholder: "optional, e.g. /config/devices/entry[@name='localhost.localdomain']/device-group" });
+        const dFilter = el('select', {}, el('option', { value: '', text: '(none)' }), files.files.filter(f => f.kind === 'difffilter').map(f => el('option', { value: f.fid, text: f.name })));
         const diffFields = el('span', { class: 'row' }, field('Compare with (file2, the newer one)', dOther), field('Set commands file1 → file2', dSet),
-            field('No rule order check', dOrder), el('label', { class: 'grow' }, 'Only this part (XPath)', dXpath));
+            field('No rule order check', dOrder), el('label', { class: 'grow' }, 'Only this part (XPath)', dXpath),
+            field('Diff filter (JSON)', dFilter));
         const pbField = field('Playbook', rPlaybook), locField = field('Location', rLocation), bpField = field('BP JSON', rBp), versionField = field('Version', rVersion);
         // another pan-os-php image for a stats / playbook run (e.g. the same playbook with an older release): the names
         // the installation lists - no field when it lists none
@@ -495,6 +498,7 @@ async function showProject(pid) {
                     body.other = dOther.value; body.setcommands = dSet.checked;
                     if (dOrder.checked) body.noruleordercheck = true;
                     if (dXpath.value.trim()) body.xpath = dXpath.value.trim();
+                    if (dFilter.value) { if (body.xpath) throw new Error('either a diff filter or an XPath'); body.filter = dFilter.value; }
                 }
                 else if (rType.value === 'psk-list') {
                     delete body.bp;

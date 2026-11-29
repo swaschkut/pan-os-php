@@ -1906,6 +1906,41 @@ $set = (string)$alice->call( 'GET', $drun . '/files/set-commands.txt' )[1];
 $log = (string)$alice->call( 'GET', $drun . '/files/run.log' )[1];
 eq( array( $r[1]['state'] ?? null, strpos( $set, 'set shared address "shared-host1" ip-netmask 9.9.9.9/32' ) !== FALSE, strpos( $log, 'in=' ) === FALSE, strpos( $log, $data ) ),
     array( 'done', TRUE, TRUE, FALSE ), 'diff: done - set commands from file1 to file2, no in=' );
+// accept the changes of a diff run: a NEW diff filter file (filter JSON of type=diff), the diff again with it is PASS
+$dv = $alice->call( 'GET', $drun . '/diff-view' );
+eq( array( $dv[1]['inputs']['other'] ?? null, array_key_exists( 'filter', (array)$dv[1] ) ? $dv[1]['filter'] : 'x', $dv[1]['final'] ?? null, count( $dv[1]['entries'] ?? array() ) > 0 ), array( $other, null, 'FAIL', TRUE ),
+    'diff view: what was compared (to run it again) and the diff filter it used (none)' );
+$items = array_map( function( $i ) { return array( 'entry' => $i, 'mode' => 'expected', 'anyname' => TRUE ); }, array_keys( $dv[1]['entries'] ?? array() ) );
+$r = $alice->call( 'POST', $drun . '/diff-filter', array( 'items' => $items, 'name' => 'accepted' ) );
+$flt = $r[1]['filter'] ?? array();
+$hasValue = function( $list, $v ) { foreach( (array)$list as $x ) if( strpos( $x, "[@name='*']" ) !== FALSE && strpos( $x, "[text()[contains(.,'" . $v . "')]]" ) !== FALSE ) return TRUE; return FALSE; };
+eq( array( status( $r ), $r[1]['kind'] ?? null, $r[1]['name'] ?? null, isset( $flt['deleted'] ), $hasValue( $flt['added'] ?? array(), '9.9.9.9/32' ) ),
+    array( 201, 'difffilter', 'accepted.json', FALSE, TRUE ), 'diff filter: a changed value is "added" with the new value, every name *' );
+$fltFid = $r[1]['fid'] ?? '';
+$dl = $alice->call( 'GET', $PB . '/files/' . $fltFid . '/download' );
+eq( array( status( $dl ), ( is_array( $dl[1] ) ? $dl[1] : json_decode( (string)$dl[1], TRUE ) ) === $flt ), array( 200, TRUE ), 'diff filter: a project file of the project, as shown' );
+eq( array( status( $alice->call( 'POST', $drun . '/diff-filter', array( 'items' => array() ) ) ), status( $alice->call( 'POST', $drun . '/diff-filter', array( 'items' => array( array( 'entry' => 999, 'mode' => 'expected' ) ) ) ) ),
+        status( $alice->call( 'POST', $drun . '/diff-filter', array( 'items' => array( array( 'entry' => 0, 'mode' => 'maybe' ) ) ) ) ),
+        status( $alice->call( 'POST', $drun . '/diff-filter', array( 'items' => $items, 'base' => str_repeat( 'f', 32 ) ) ) ),
+        status( $alice->call( 'POST', $PB . '/runs/' . ( array_values( array_filter( $alice->call( 'GET', $PB . '/runs' )[1]['runs'] ?? array(), function( $x ) { return $x['type'] !== 'diff'; } ) )[0]['jid'] ?? 'x' ) . '/diff-filter', array( 'items' => $items ) ) ) !== 201,
+        status( $bob->call( 'POST', $drun . '/diff-filter', array( 'items' => $items ) ) ) ),
+    array( 400, 400, 400, 400, TRUE, 404 ), 'diff filter: no items, an entry that is not there, an unknown mode, an unknown base file, a run that is no diff run, no access - refused' );
+$r = $alice->call( 'POST', $drun . '/diff-filter', array( 'items' => array( array( 'entry' => 0, 'mode' => 'ignore', 'anyname' => FALSE ) ), 'base' => $fltFid ) );
+eq( array( status( $r ), $r[1]['name'] ?? null, count( $r[1]['filter']['exclude'] ?? array() ), ( $r[1]['filter']['added'] ?? null ) === ( $flt['added'] ?? 'x' ), $r[1]['fid'] !== $fltFid ),
+    array( 201, 'diff-filter.json', 1, TRUE, TRUE ), 'diff filter: started from another one - a new file with both (the old file stays), ignore = exclude with the names' );
+$r = $alice->call( 'POST', $PBC . '/diff/runs', array( 'other' => $other, 'filter' => $fltFid ) );
+eq( array( status( $r ), (bool)preg_match( '#^filter=%FILES%/[0-9a-f]{32}\.json$#', end( $r[1]['args'] ) ?: '' ) ), array( 202, TRUE ), 'diff with a diff filter file: filter=%FILES%/<file>' );
+$r2 = waitRun( $alice, $PB . '/runs/' . ( $r[1]['jid'] ?? '' ) );
+$dv2 = $alice->call( 'GET', $PB . '/runs/' . ( $r[1]['jid'] ?? '' ) . '/diff-view' );
+eq( array( $r2[1]['state'] ?? null, $dv2[1]['final'] ?? null, $dv2[1]['filter'] ?? null ), array( 'done', 'PASS', $fltFid ),
+    'the diff again with the filter of its accepted changes: PASS, the diff view names the filter' );
+eq( array( status( $alice->call( 'POST', $PBC . '/diff/runs', array( 'other' => $other, 'filter' => $fltFid, 'xpath' => '/config/shared' ) ) ),
+        status( $alice->call( 'POST', $PBC . '/diff/runs', array( 'other' => $other, 'filter' => str_repeat( 'f', 32 ) ) ) ) ), array( 400, 400 ),
+    'diff: a filter file and an XPath at once, an unknown filter file - refused' );
+$upF = function( $content ) use ( $alice, $PB ) { return $alice->call( 'POST', $PB . '/files?kind=difffilter', null, array( 'f.json', $content, 'file' ) ); };
+eq( array( status( $upF( '{"exclude":["/config/shared/address"],"move":[{"from":"/a","to":"/b"}]}' ) ), status( $upF( '{"exclude":["/config/shared"],"other":[]}' ) ),
+        status( $upF( '{"exclude":["config/shared"]}' ) ), status( $upF( '{"move":[{"from":"/a"}]}' ) ), status( $upF( '["/config"]' ) ) ),
+    array( 201, 400, 400, 400, 400 ), 'upload of a diff filter: the keys of type=diff only, XPaths starting with /, move with from / to' );
 // with the set commands the XML differences stay in run.log (type=diff alone prints only the set commands then)
 // stats compare: the figures of two finished stats runs of the project (two versions: one security rule less in the second)
 $xml3 = preg_replace( '#(<security>\s*<rules>\s*)<entry name=.*?</entry>#s', '$1', $xml, 1 );

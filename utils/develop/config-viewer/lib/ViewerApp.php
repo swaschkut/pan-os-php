@@ -1686,7 +1686,8 @@ class ViewerApp
 
     // ------------------------------------------------------------------ project files (playbook JSON, BP JSON)
 
-    const FILE_KINDS = array( 'playbook', 'bp' );
+    /** playbook JSON, BP JSON, filter JSON of type=diff (include / exclude / added / deleted / …, DiffLog::filterCheck()) */
+    const FILE_KINDS = array( 'playbook', 'bp', 'difffilter' );
     const FILE_MAX = 2097152;
 
     /** types a playbook step may run: they work on the configuration file only (no device, no other system) */
@@ -1970,6 +1971,8 @@ class ViewerApp
         }
         if( $kind === 'playbook' )
             $this->playbookCheck( $j );
+        if( $kind === 'difffilter' && ( $why = DiffLog::filterCheck( $j ) ) !== null )
+            throw new ViewerException( 'diff filter: ' . $why, 400 );
         $ext = $raw ? '.dat' : '.json';
         if( isset( $pluginKinds[$kind]['check'] ) )
         {
@@ -1989,6 +1992,23 @@ class ViewerApp
         $this->q( 'INSERT INTO files (fid, project_id, kind, name, file, size, created_by, created) VALUES (?,?,?,?,?,?,?,?)',
             array( $fid, $p['id'], $kind, $label, $fid . $ext, filesize( $dir . '/' . $fid . $ext ), $user['id'], time() ) );
         return array( 'fid' => $fid, 'kind' => $kind, 'name' => $label );
+    }
+
+    /** a project file made by the viewer itself (e.g. a diff filter from the diff view) - stored as an upload is */
+    private function fileCreate( array $p, array $user, string $kind, string $name, string $content ): array
+    {
+        $dir = $this->projectDir( $p['pid'] ) . '/files';
+        if( !is_dir( $dir ) && !@mkdir( $dir, 0700, TRUE ) )
+            throw new ViewerException( 'file can not be stored', 500 );
+        if( strlen( $content ) > self::FILE_MAX )
+            throw new ViewerException( 'file too large', 413 );
+        $fid = self::randomId();
+        if( @file_put_contents( $dir . '/' . $fid . '.json', $content ) === FALSE )
+            throw new ViewerException( 'file can not be stored', 500 );
+        @chmod( $dir . '/' . $fid . '.json', 0600 );
+        $this->q( 'INSERT INTO files (fid, project_id, kind, name, file, size, created_by, created) VALUES (?,?,?,?,?,?,?,?)',
+            array( $fid, $p['id'], $kind, $name, $fid . '.json', strlen( $content ), $user['id'], time() ) );
+        return array( 'fid' => $fid, 'kind' => $kind, 'name' => $name );
     }
 
     public function fileDownload( array $user, $pid, $fid ): array

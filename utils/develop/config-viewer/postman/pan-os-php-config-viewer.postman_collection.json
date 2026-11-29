@@ -1714,6 +1714,79 @@
           "response": []
         },
         {
+          "name": "diff run with a diff filter",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/diff/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "diff",
+                "runs"
+              ]
+            },
+            "description": "`filter` = file id of a diff filter of the project (filter JSON of type=diff: include, exclude, added, deleted, …) instead of `xpath`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"other\": \"{{cid2}}\",\n  \"setcommands\": true,\n  \"filter\": \"{{fid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "diff run: accept changes (new diff filter)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}/diff-filter",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}",
+                "diff-filter"
+              ]
+            },
+            "description": "Write. `items`: `entry` = index of the diff view (`diff-view` → entries), `mode` expected / ignore, `anyname` (every entry name *); optional `base` (a diff filter to start from), `name`. → 201, a NEW project file (fid stored in `fid`), `filter` = the JSON.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"entry\": 0,\n      \"mode\": \"expected\",\n      \"anyname\": true\n    }\n  ],\n  \"name\": \"diff-filter.json\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "object merger run",
           "request": {
             "method": "POST",
@@ -2517,7 +2590,7 @@
                 }
               ]
             },
-            "description": "Write. Multipart `file`; `?kind=` playbook / bp (or a file kind of a plug-in). → `fid` (stored in `fid`).",
+            "description": "Write. Multipart `file`; `?kind=` playbook / bp / difffilter (or a file kind of a plug-in). → `fid` (stored in `fid`).",
             "body": {
               "mode": "formdata",
               "formdata": [

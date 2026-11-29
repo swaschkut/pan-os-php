@@ -599,6 +599,9 @@ try
             // the differences of a finished diff run, by object: …/runs/<jid>/diff-view
             if( $n == 5 && $method === 'GET' && $route[4] === 'diff-view' )
                 viewerOut( $app->jobDiffView( $user, $pid, $route[3] ) );
+            // changes of a finished diff run accepted: a new diff filter file (filter JSON of type=diff) of the project
+            if( $n == 5 && $method === 'POST' && $route[4] === 'diff-filter' )
+                viewerOut( $app->jobDiffFilter( $user, $pid, $route[3], viewerBody() ), 201 );
             // the servers an LDAP search found, with what the network rules allow, and a suggestion for a query
             if( $n == 5 && $method === 'GET' && $route[4] === 'ldap-servers' )
                 viewerOut( $app->ldapDiscoverResult( $user, $pid, $route[3] ) );

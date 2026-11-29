@@ -349,6 +349,17 @@ trait ViewerAppJobs
             }
             if( !empty( $in['noruleordercheck'] ) )
                 $args[] = 'noruleordercheck';
+            // filter: a diff filter file of the project (filter JSON: include, exclude, added, deleted, …) - checked again now
+            $ff = $in['filter'] ?? null;
+            if( $ff !== null && $ff !== '' )
+            {
+                if( ( $in['xpath'] ?? '' ) !== '' && ( $in['xpath'] ?? null ) !== null )
+                    throw new ViewerException( 'diff: either a filter file or an XPath', 400 );
+                $f = $this->fileGet( $p, $ff, 'difffilter' );
+                if( ( $why = DiffLog::filterCheck( json_decode( (string)file_get_contents( $f['path'] ), TRUE ) ) ) !== null )
+                    throw new ViewerException( 'diff filter: ' . $why, 400 );
+                $args[] = 'filter=%FILES%/' . $f['file'];
+            }
             // filter: an XPath of the configuration (never a file - type=diff reads a filter that is a file name)
             $xf = $in['xpath'] ?? '';
             if( $xf !== '' && $xf !== null )
@@ -983,7 +994,7 @@ trait ViewerAppJobs
      */
     private function diffInputs( array $p, array $j ): array
     {
-        $out = array( 'run1' => null, 'run2' => null, 'other' => null );
+        $out = array( 'run1' => null, 'run2' => null, 'other' => null, 'filter' => null );
         if( $j['type'] !== 'diff' )
             return $out;
         foreach( (array)json_decode( (string)$j['args'], TRUE ) as $a )
@@ -992,6 +1003,11 @@ trait ViewerAppJobs
                 continue;
             if( preg_match( '#^file([12])=%PROJECT%/jobs/([0-9a-f]{32})/[A-Za-z0-9._-]+$#', $a, $m ) )
                 $out['run' . $m[1]] = $m[2];
+            elseif( preg_match( '#^filter=%FILES%/([0-9a-f]{32})\.json$#', $a, $m ) )
+            {
+                $f = $this->q( "SELECT fid FROM files WHERE project_id = ? AND file = ? AND kind = 'difffilter'", array( $p['id'], $m[1] . '.json' ) )->fetch();
+                $out['filter'] = $f ? $f['fid'] : null;
+            }
             elseif( preg_match( '#^file2=%PROJECT%/([0-9a-f]{32}\.xml)$#', $a, $m ) )
             {
                 $c = $this->q( 'SELECT cid FROM configs WHERE project_id = ? AND file = ?', array( $p['id'], $m[1] ) )->fetch();
@@ -1032,6 +1048,8 @@ trait ViewerAppJobs
         };
         $in = $this->diffInputs( $p, $j );
         return array( 'run' => self::jobPublic( $j ), 'file1' => $side( $j['cid'], $in['run1'] ), 'file2' => $side( $in['other'], $in['run2'] ),
+            // what the diff compared (to run it again, e.g. with a filter) and the diff filter file it used
+            'inputs' => $in, 'filter' => $in['filter'],
             'final' => $d['final'], 'count' => $d['count'], 'truncated' => $d['truncated'], 'entries' => $d['entries'],
             'setcommands' => is_file( $dir . '/set-commands.txt' ) && !is_link( $dir . '/set-commands.txt' ) );
     }
@@ -1078,6 +1096,67 @@ trait ViewerAppJobs
         {
             return null;
         }
+    }
+
+    /**
+     * Changes of a finished diff run accepted (the diff view): a NEW diff filter file of the project - the filter JSON
+     * of type=diff (include, exclude, added, deleted, …), made from the entries of the run (never from the request):
+     *   items   list of { entry: <index of the entry of the diff view>, mode: ignore | expected, anyname: bool }
+     *             ignore: exclude; expected: added / deleted (a changed value: the old value deleted, the new one added),
+     *             anyname: every entry name * (the same change in every device group / profile / …) - DiffLog::filterRules()
+     *   base    optional: a diff filter file of the project the new one starts from (it stays as it is)
+     *   name    file name (default diff-filter.json)
+     * An entry with cut lines (not every line known) or without elements: exclude of its XPath.
+     */
+    public function jobDiffFilter( array $user, $pid, $jid, array $in ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'write' );
+        self::needUnlimited( $p, 'a diff filter' );
+        $j = $this->jobRow( $p, $jid );
+        $d = $j['type'] === 'diff' ? $this->pageDiffEntries( $p, $j['jid'] ) : null;
+        if( $d === null )
+            throw new ViewerException( 'diff filter: a finished diff run of this project', 409 );
+        $items = $in['items'] ?? null;
+        if( !is_array( $items ) || count( $items ) === 0 || count( $items ) > 5000 )
+            throw new ViewerException( 'items: a list of { entry, mode, anyname } (1 to 5000)', 400 );
+        $filter = array();
+        if( ( $in['base'] ?? null ) !== null && $in['base'] !== '' )
+        {
+            $filter = json_decode( (string)file_get_contents( $this->fileGet( $p, $in['base'], 'difffilter' )['path'] ), TRUE );
+            if( DiffLog::filterCheck( $filter ) !== null )
+                throw new ViewerException( 'base: not a valid diff filter file', 400 );
+        }
+        $byEntry = array();
+        foreach( DiffLog::changes( $d['entries'] ) as $c )
+            $byEntry[$c['entry']][] = $c;
+        $added = 0;
+        foreach( array_values( $items ) as $k => $it )
+        {
+            $i = $it['entry'] ?? null;
+            $mode = $it['mode'] ?? null;
+            if( !is_int( $i ) || !isset( $d['entries'][$i] ) || !in_array( $mode, array( 'ignore', 'expected' ), TRUE ) )
+                throw new ViewerException( 'items[' . $k . ']: entry (an index of the diff view), mode ignore / expected', 400 );
+            $any = !empty( $it['anyname'] );
+            $e = $d['entries'][$i];
+            $changes = $byEntry[$i] ?? array();
+            $rules = array();
+            if( !count( $changes ) || ( $e['lines_cut'] ?? 0 ) > 0 )
+                $rules = array( 'exclude' => array( $any ? DiffLog::generalize( $e['xpath'] ) : $e['xpath'] ) );
+            else
+                foreach( $changes as $c )
+                    $rules = DiffLog::filterMerge( $rules, DiffLog::filterRules( $c, $mode, $any ) );
+            $before = json_encode( $filter );
+            $filter = DiffLog::filterMerge( $filter, $rules );
+            $added += $before !== json_encode( $filter ) ? 1 : 0;
+        }
+        if( ( $why = DiffLog::filterCheck( $filter ) ) !== null )
+            throw new ViewerException( 'diff filter: ' . $why, 400 );
+        $name = $in['name'] ?? '';
+        $name = self::checkLabel( $name === '' || $name === null ? 'diff-filter.json' : $name, 'name', 120 );
+        if( !preg_match( '/\.json$/i', $name ) )
+            $name .= '.json';
+        $f = $this->fileCreate( $p, $user, 'difffilter', $name, json_encode( $filter, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+        return $f + array( 'filter' => $filter, 'changed' => $added );
     }
 
     /**

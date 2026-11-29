@@ -176,4 +176,148 @@ class DiffLog
         $e['kind'] = implode( '/', array_values( array_filter( array_map( function( $s ) { return $s[0] === 'entry' ? null : $s[0]; }, $steps ) ) ) );
         return $e;
     }
+
+    /** every entry name of an XPath variable: [@name='x'] -> [@name='*'] (as the filter JSON of type=diff writes it) */
+    public static function generalize( string $xpath ): string
+    {
+        return (string)preg_replace( "/\[@name='[^']*'\]/", "[@name='*']", $xpath );
+    }
+
+    /**
+     * The changes of the entries of read(): an entry is an XPath with the lines only file1 has ("-") and only file2 has
+     * ("+"); a line without indent opens an element. One change per element below the XPath:
+     *   entry      index of the entry
+     *   path       the XPath (the element is its last part: a changed value) or the XPath + the element (added / removed below it)
+     *   pattern    path with every entry name variable (generalize())
+     *   change     added (+ only), removed (- only), changed (both)
+     *   old, new   the value of an element of one line (<x>value</x>; <x/>: ''), null for a larger element
+     *   lines      lines of the element (old / new: the larger one)
+     *   cut        the entry has lines that were not kept (lines_cut) - its changes are not complete
+     * Used by the config viewer (accept changes of a diff run: filter JSON of type=diff) and the release validation.
+     */
+    public static function changes( array $entries ): array
+    {
+        $out = array();
+        foreach( array_values( $entries ) as $i => $e )
+        {
+            $xpath = (string)( $e['xpath'] ?? '' );
+            $els = array();
+            $cur = null;
+            foreach( (array)( $e['lines'] ?? array() ) as $line )
+            {
+                $sign = $line[0] ?? '';
+                $text = substr( (string)$line, 1 );
+                if( ( $sign === '+' || $sign === '-' ) && preg_match( '/^<([A-Za-z0-9_.:-]+)/', $text, $m ) )
+                {
+                    if( $cur !== null )
+                        $els[] = $cur;
+                    $cur = array( 'sign' => $sign, 'tag' => $m[1], 'lines' => array( $text ) );
+                }
+                elseif( $cur !== null )
+                    $cur['lines'][] = $text;
+            }
+            if( $cur !== null )
+                $els[] = $cur;
+            $byPath = array();
+            foreach( $els as $el )
+            {
+                $seg = $el['tag'] . ( preg_match( '/^<[^>]*\sname="([^"]*)"/', $el['lines'][0], $m ) ? "[@name='" . $m[1] . "']" : '' );
+                $path = substr( $xpath, -strlen( '/' . $seg ) ) === '/' . $seg ? $xpath : $xpath . '/' . $seg;
+                $value = null;
+                if( count( $el['lines'] ) === 1 && preg_match( '#^<' . preg_quote( $el['tag'], '#' ) . '(\s[^>]*)?>([^<]*)</' . preg_quote( $el['tag'], '#' ) . '>$#', $el['lines'][0], $m ) )
+                    $value = html_entity_decode( $m[2], ENT_QUOTES | ENT_XML1 );
+                elseif( count( $el['lines'] ) === 1 && preg_match( '#/>$#', $el['lines'][0] ) )
+                    $value = '';
+                $byPath[$path][$el['sign']][] = array( 'value' => $value, 'lines' => count( $el['lines'] ) );
+            }
+            foreach( $byPath as $path => $sides )
+            {
+                $old = $sides['-'][0] ?? null;
+                $new = $sides['+'][0] ?? null;
+                $out[] = array( 'entry' => $i, 'path' => $path, 'pattern' => self::generalize( $path ),
+                    'change' => $old !== null && $new !== null ? 'changed' : ( $new !== null ? 'added' : 'removed' ),
+                    'old' => $old['value'] ?? null, 'new' => $new['value'] ?? null, 'lines' => max( $old['lines'] ?? 0, $new['lines'] ?? 0 ),
+                    'cut' => ( $e['lines_cut'] ?? 0 ) > 0 );
+            }
+        }
+        return $out;
+    }
+
+    /** the keys of the filter JSON of type=diff (utils/lib/DIFF.php, filter=<file>.json) */
+    const FILTER_LISTS = array( 'include', 'exclude', 'added', 'deleted', 'empty' );
+
+    /**
+     * What the filter JSON of type=diff needs so that a change of changes() is not reported any more:
+     *   ignore     'exclude' of the XPath (the element is left out of both files)
+     *   expected   added: 'added' of the XPath; removed: 'deleted'; a changed value: 'added' with the new value
+     *              (XPath[text()[contains(.,'value')]] - another new value is still reported); a changed larger element: 'exclude'
+     * $anyName: every entry name * (the same change in every device group / profile / …)
+     * @return array key of the filter JSON => list of XPaths
+     */
+    public static function filterRules( array $change, string $mode, bool $anyName ): array
+    {
+        $x = $anyName ? $change['pattern'] : $change['path'];
+        $with = function( $v ) use ( $x ) {
+            // the value of a one-line element, when it can be written (no ' )
+            return is_string( $v ) && $v !== '' && strpos( $v, "'" ) === FALSE && !preg_match( '/[\x00-\x1F]/', $v ) ? $x . "[text()[contains(.,'" . $v . "')]]" : $x;
+        };
+        if( $mode !== 'expected' )
+            return array( 'exclude' => array( $x ) );
+        if( $change['change'] === 'added' )
+            return array( 'added' => array( $with( $change['new'] ) ) );
+        if( $change['change'] === 'removed' )
+            return array( 'deleted' => array( $with( $change['old'] ) ) );
+        // a changed value: "added" with the new value (type=diff: a changed element is not reported when its new value
+        // matches "added" - or its old value "deleted"; the old value is not written: another new value stays reported)
+        if( is_string( $change['new'] ) && $with( $change['new'] ) !== $x )
+            return array( 'added' => array( $with( $change['new'] ) ) );
+        return array( 'exclude' => array( $x ) );
+    }
+
+    /** $rules (filterRules()) added to the filter JSON $filter - every XPath once, the order kept */
+    public static function filterMerge( array $filter, array $rules ): array
+    {
+        foreach( $rules as $k => $list )
+            foreach( $list as $x )
+                if( !in_array( $x, $filter[$k] ?? array(), TRUE ) )
+                    $filter[$k][] = $x;
+        return $filter;
+    }
+
+    /**
+     * What is wrong with a filter JSON of type=diff (null: nothing): only the keys of DIFF.php - include, exclude, added,
+     * deleted, empty (lists of XPaths), move (from / to), combinedruleordercheck (pre / post); an XPath starts with /, at
+     * most 2000 characters, no control character; at most 5000 entries
+     */
+    public static function filterCheck( $j ): ?string
+    {
+        if( !is_array( $j ) || ( count( $j ) && array_keys( $j ) === range( 0, count( $j ) - 1 ) ) )
+            return 'a JSON object with include, exclude, added, deleted, empty, move, combinedruleordercheck';
+        $xp = function( $v ) { return is_string( $v ) && $v !== '' && $v[0] === '/' && strlen( $v ) <= 2000 && !preg_match( '/[\x00-\x1F\x7F]/', $v ); };
+        $n = 0;
+        foreach( $j as $k => $v )
+        {
+            if( !is_array( $v ) || ( count( $v ) && array_keys( $v ) !== range( 0, count( $v ) - 1 ) ) )
+                return '"' . substr( (string)$k, 0, 40 ) . '": a list';
+            $n += count( $v );
+            if( in_array( $k, self::FILTER_LISTS, TRUE ) )
+            {
+                foreach( $v as $x )
+                    if( !$xp( $x ) )
+                        return '"' . $k . '": XPaths of the configuration (starting with /, at most 2000 characters)';
+            }
+            elseif( $k === 'move' || $k === 'combinedruleordercheck' )
+            {
+                $keys = $k === 'move' ? array( 'from', 'to' ) : array( 'pre', 'post' );
+                foreach( $v as $x )
+                    if( !is_array( $x ) || array_keys( $x ) != $keys && array_keys( $x ) != array_reverse( $keys ) || !$xp( $x[$keys[0]] ?? null ) || !$xp( $x[$keys[1]] ?? null ) )
+                        return '"' . $k . '": a list of { "' . $keys[0] . '": XPath, "' . $keys[1] . '": XPath }';
+            }
+            else
+                return 'unknown key "' . substr( (string)$k, 0, 40 ) . '" (include, exclude, added, deleted, empty, move, combinedruleordercheck)';
+        }
+        if( $n > 5000 )
+            return 'at most 5000 entries';
+        return null;
+    }
 }

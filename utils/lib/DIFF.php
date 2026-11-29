@@ -431,7 +431,8 @@ class DIFF extends UTIL
                         if( strpos( $exclude, "*" ) !== FALSE )
                         {
                             $excludeXpath = $exclude;
-                            $excludeXpath = str_replace( "entry[@name='*']/", "entry/", $excludeXpath );
+                            // every entry name: entry[@name='*'] - also as the last part (an added / removed entry itself)
+                            $excludeXpath = str_replace( "entry[@name='*']", "entry", $excludeXpath );
 
                             $domXpath1 = new DOMXPath($doc1);
                             foreach( $domXpath1->query($excludeXpath) as $node )
@@ -752,7 +753,8 @@ class DIFF extends UTIL
                     PH::$JSON_TMP['minus'][] = $tmp;
 
 
-                    $continue = $this->ignoreAddDeleteXpath( $xpath, $el1, $this->added );
+                    // "added" is about the new value (file2) - it checked the old one
+                    $continue = $this->ignoreAddDeleteXpath( $xpath, $el2, $this->added );
                     if( $continue )
                         return;
 
@@ -1360,6 +1362,30 @@ class DIFF extends UTIL
 
     function ignoreAddDeleteXpath( $xpath, &$node, $typeArray )
     {
+        // first: the XPath of the element - the XPath itself (a changed value) or the element below it (an added / removed
+        // element, e.g. an entry) - against each XPath of the filter exactly; entry[@name='*'] = every name, a last part
+        // [text()[contains(.,'value')]] = the element has this value (the config viewer writes them like this)
+        if( $node instanceof DOMElement )
+        {
+            $seg = $node->nodeName . ( $node->hasAttribute( 'name' ) ? "[@name='" . $node->getAttribute( 'name' ) . "']" : '' );
+            $nodePath = substr( $xpath, -strlen( '/' . $seg ) ) === '/' . $seg ? $xpath : $xpath . '/' . $seg;
+            foreach( $typeArray as $add )
+            {
+                if( !is_string( $add ) )
+                    continue;
+                $value = null;
+                $p = $add;
+                if( preg_match( "/^(.*)\\[text\\(\\)\\[contains\\(\\.,'([^']*)'\\)\\]\\]$/", $add, $m ) )
+                {
+                    $p = $m[1];
+                    $value = $m[2];
+                }
+                $re = '#^' . str_replace( preg_quote( "[@name='*']", '#' ), "\\[@name='[^']*'\\]", preg_quote( $p, '#' ) ) . '$#';
+                if( preg_match( $re, $nodePath ) && ( $value === null || strpos( $node->textContent, $value ) !== FALSE ) )
+                    return TRUE;
+            }
+        }
+
         $newdoc = new DOMDocument;
         $node = $newdoc->importNode($node, true);
         $newdoc->appendChild($node);

@@ -330,7 +330,8 @@ A self-signed certificate: switch off "SSL certificate verification" in the Post
 | `…/<cid>/playbook/runs` | POST | read, whole configuration | queues `type=playbook` on this version: body `playbook` (file id) **or** `predefined` (name of an offered predefined playbook, e.g. `visibility.json`), optional `bp` (file id, becomes `shadow-bpjsonfile=`), optional `subprocess`, `memorythreshold`, `debugmemory`, `removestagefiles` |
 | `playbooks` | GET | login | the predefined playbooks offered for runs (`name`, `steps`) |
 | `playbooks?all=1` / `playbooks` | GET / PUT | admin | all predefined playbooks with `on`, `usable`, `why` / turn them on: body `enabled` (list of names; only usable ones) |
-| `…/<cid>/diff/runs` | POST | read, whole configuration | queues `type=diff`: this version = `file1`, body `other` (cid) = `file2`; optional `setcommands` (→ `set-commands.txt`, file1 → file2), `noruleordercheck`, `xpath` (an XPath of the configuration: `/config…`, `/policy…`, `/template…`, `/cloud_services…`; never a file); no `in=` |
+| `…/<cid>/diff/runs` | POST | read, whole configuration | queues `type=diff`: this version = `file1`, body `other` (cid) = `file2`; optional `setcommands` (→ `set-commands.txt`, file1 → file2), `noruleordercheck`, `xpath` (an XPath of the configuration: `/config…`, `/policy…`, `/template…`, `/cloud_services…`; never a file) **or** `filter` (file id of a diff filter of the project → `filter=<file>.json`, checked again); no `in=` |
+| `…/runs/<jid>/diff-filter` | POST | write | changes of a finished diff run accepted: body `items` (list of `entry` = index of the diff view, `mode` `expected` / `ignore`, `anyname`), optional `base` (a diff filter file to start from - it stays), `name` → `201` with a **new** project file (kind `difffilter`: `fid`, `name`, `filter`, `changed`) |
 | `projects/<pid>/runs/<jid>/save` | POST | write | the result configuration (`out.xml`) of a finished playbook run becomes a new version |
 | `projects/<pid>/runs` | GET | read, whole configuration | the last 200 runs |
 | `projects/<pid>/runs/<jid>` | GET / DELETE | read / who started it or write | `state` (`queued`, `running`, `done`, `failed`, `cancelled`), `files` / cancel an open run, delete a finished one with its files |
@@ -559,7 +560,20 @@ cell with a diff run) opens a tab with the differences by object: grouped by loc
 template / vsys, …) and type (address, pre-rulebase/security/rules, …), per object the lines only file2 has (+) and
 only file1 has (-), a filter that marks what it finds, and what was compared (two versions / the results of two runs
 with their image). The server reads run.log of the run (`DiffLog` of pan-os-php, also the FinalResult of the run);
-at most 5000 objects and 300 lines per object are shown, run.log has all. API: `GET …/runs/<jid>/diff-view`.
+at most 5000 objects and 300 lines per object are shown, run.log has all. API: `GET …/runs/<jid>/diff-view` (also `inputs`:
+what was compared, `filter`: the diff filter file of the run).
+
+**Accept changes of a diff (diff filter).** In the diff view every XPath can be ticked; "Save as diff filter" makes a
+new project file of the kind *diff filter* - the filter JSON of `type=diff` (`include`, `exclude`, `added`, `deleted`,
+`empty`, `move`, `combinedruleordercheck`; `DiffLog::filterRules()` of pan-os-php): **expected** - an added element
+`added`, a removed one `deleted`, a changed value `added` with the new value
+(`…/local-deep-learning[text()[contains(.,'enable')]]` - another new value is still reported), a changed larger element
+`exclude`; **ignore** - `exclude` (left out of both files). "every name (*)": `entry[@name='x']` becomes
+`entry[@name='*']` - the same change in every device group / profile / template. A filter can start from another one
+(that file stays as it is). "Run the diff again with it" starts the same diff with `filter=` - what is left is what was
+not expected. The filter can be downloaded and used on the command line
+(`pan-os-php type=diff file1=… file2=… filter=diff-filter.json`); a diff filter written by hand is uploaded as a project
+file (kind "diff filter JSON") and chosen in the form of a diff run.
 
 **Stats compare.** "Compare stats" at a finished run with a stats result (list of runs, when the project has two of them) opens a
 tab that compares the figures of two stats runs: per statistics block what differs (A, B, B - A), and folded what only
