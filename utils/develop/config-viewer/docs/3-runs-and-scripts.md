@@ -241,6 +241,12 @@ playbook is checked like an upload); the file that was opened stays as it is - t
 - **Memory use in run.log** (`debugmemory`) - to see what each step needs.
 - **Remove stage files** (`removestagefiles`) - less disk and memory.
 
+**A failing step does not end the playbook** when the playbook says so: the top-level key `"continue-on-error": true`
+(next to `"command"`). The step is reported in run.log (`PLAYBOOK STEP FAILED: step n …`), the next step goes on with the
+configuration of the step before it, the end lists the failed steps (`PLAYBOOK FAILED STEPS: n of m`) and the result
+files have `playbook-failed-steps.json`. The run is done (not failed). Every step runs as its own process then. On the
+command line the same: argument `continue-on-error`.
+
 A run stopped for memory is shown as **out of memory**, with the limit per run. The limit is set on the computer the
 viewer runs on: `VIEWER_RUN_MEMORY=4g` in `.env` next to `panosphp-viewer` (default `2g`), then
 `./panosphp-viewer restart`. With Docker Desktop, give the VM more memory than that (Settings → Resources).

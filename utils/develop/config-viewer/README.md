@@ -764,6 +764,8 @@ cid (the version), image (name; null: the image of the viewer), state, created /
 has_result, saved, and for a playbook run `playbook` (file id or `predefined:<name>`), `then`, `bp` (file ids);
 `versions()` - cid, name, note, created, size, from_run (the run whose result it is; null: uploaded / imported),
 platform (`panorama`, `firewall`, `scm`, `unknown` - from the XML as pan-os-php tells it, found once per version);
+a finished playbook run with `"continue-on-error": true` has `failed_steps` in `runs()` (step, command, exit code of each
+failed step - from `playbook-failed-steps.json` of the run; empty: none failed);
 `files()` - fid, kind, name, size, created; `images()` - `@viewer` and the names of the installation.
 A run also has `image_id` (the id of the image it ran with; null: not known), a diff run `run1` / `run2` (the two run
 results it compared) or `other` (the other version), `diff`: `PASS` / `FAIL` (the FinalResult of type=diff) and

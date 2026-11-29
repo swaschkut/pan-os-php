@@ -168,8 +168,31 @@ trait ViewerAppPluginPages
                 'created' => (int)$j['created'], 'started' => $j['started'] !== null ? (int)$j['started'] : null, 'finished' => $j['finished'] !== null ? (int)$j['finished'] : null,
                 'error' => $j['error'], 'playbook' => $meta['playbook'] ?? null, 'then' => $meta['then'] ?? null, 'bp' => $meta['bp'] ?? null )
                 + $this->diffInputs( $p, $j ) + array( 'diff' => ( $dr = $this->diffResult( $p, $j ) )['result'], 'diff_hash' => $dr['hash'],
-                    'panosphp' => $this->runPanosphpVersion( $p, $j ) ) + $this->jobHas( $p, $j );
+                    'panosphp' => $this->runPanosphpVersion( $p, $j ), 'failed_steps' => $this->runFailedSteps( $p, $j ) ) + $this->jobHas( $p, $j );
         }
+        return $out;
+    }
+
+    /**
+     * the steps of a finished playbook run with continue-on-error that failed (playbook-failed-steps.json of pan-os-php):
+     * list of step (number), command (type and arguments, without in= / out=), exit (code) - at most 500; null: not a run
+     * with continue-on-error (or not finished)
+     */
+    private function runFailedSteps( array $p, array $j ): ?array
+    {
+        if( $j['type'] !== 'playbook' || $j['state'] !== 'done' )
+            return null;
+        $f = $this->jobDir( $p, $j['jid'] ) . '/playbook-failed-steps.json';
+        if( !is_file( $f ) || is_link( $f ) || filesize( $f ) > 4000000 )
+            return null;
+        $d = json_decode( (string)file_get_contents( $f ), TRUE );
+        if( !is_array( $d ) || !is_array( $d['failed'] ?? null ) )
+            return null;
+        $out = array();
+        foreach( array_slice( $d['failed'], 0, 500 ) as $x )
+            if( is_array( $x ) )
+                $out[] = array( 'step' => (int)( $x['step'] ?? 0 ), 'command' => substr( preg_replace( '/[\x00-\x1F]/', ' ', (string)( $x['command'] ?? '' ) ), 0, 2000 ),
+                    'exit' => (int)( $x['exit'] ?? 0 ) );
         return $out;
     }
 

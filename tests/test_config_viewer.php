@@ -135,6 +135,14 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
         } ),
         // the compares: diff runs (what they compared, PASS / FAIL), stats compare and not 100 % of runs, the ids of the images;
         // times and a link to "Compare stats" in cells
+        // the failed steps of playbook runs with continue-on-error (runs(): failed_steps)
+        array( 'name' => 'steps', 'kind' => 'matrix', 'title' => 'Failed steps', 'cells' => function( ViewerPluginPage $page ) {
+            $out = array( 'columns' => array( array( 'key' => 'x' ) ), 'rows' => array(), 'cells' => array() );
+            foreach( $page->runs() as $r )
+                if( ( $r['failed_steps'] ?? null ) !== null )
+                    $out['rows'][] = array( 'key' => $r['jid'], 'label' => 'playbook', 'sub' => json_encode( $r['failed_steps'] ) );
+            return $out;
+        } ),
         array( 'name' => 'cmp', 'kind' => 'matrix', 'title' => 'Compares', 'cells' => function( ViewerPluginPage $page ) {
             $out = array( 'columns' => array( array( 'key' => 'x' ) ), 'rows' => array(), 'cells' => array() );
             foreach( $page->runs() as $r )
@@ -1823,6 +1831,7 @@ foreach( array( 'the visibility playbook shipped with pan-os-php (with scm varia
     $alice->call( 'DELETE', $PB . '/files/' . ( $r[1]['fid'] ?? 'x' ) );
 }
 eq( status( $up( $alice, $PB, 'playbook', json_encode( array( 'command' => array( array( 'type' => 'address', 'scm' => 'x' ) ) ) ) ) ), 400, 'playbook refused: scm that is neither false nor an object' );
+eq( status( $up( $alice, $PB, 'playbook', json_encode( array( 'continue-on-error' => 'yes', 'command' => array( array( 'type' => 'address' ) ) ) ) ) ), 400, 'playbook refused: continue-on-error that is not true / false' );
 eq( status( $up( $alice, $PB, 'nosuchkind', $good ) ), 400, 'files: kind checked' );
 eq( status( $up( $bob, $PB, 'playbook', $good ) ), 404, 'files: no access' );
 $r = $up( $alice, $PB, 'playbook', $good );
@@ -1854,6 +1863,20 @@ foreach( $names as $nm ) if( strpos( $nm, '..' ) !== FALSE || $nm[0] === '/' ) $
 eq( array( $outside, count( glob( $viewer . '/addresses.html' ) ?: array() ) ), array( FALSE, 0 ), 'playbook run: nothing written outside the folder of the run' );
 $out = $alice->call( 'GET', $prun . '/files/out.xml' );
 eq( array( status( $out ), strpos( (string)$out[1], '-pb' ) !== FALSE ), array( 200, TRUE ), 'playbook run: the result configuration has the change of step 2' );
+// continue-on-error: a failing step does not end the run - the steps after it run on the configuration before it; the
+// failed steps are in playbook-failed-steps.json (pages of plug-ins: runs() 'failed_steps')
+$coe = $up( $alice, $PB, 'playbook', json_encode( array( 'continue-on-error' => TRUE, 'command' => array(
+    array( 'type' => 'address', 'location' => 'location=any', 'filter' => 'filter=(name eq shared-host1)', 'actions' => 'actions=description-append:COE1' ),
+    array( 'type' => 'address', 'location' => 'location=any', 'filter' => 'filter=(name eq shared-host1)', 'actions' => 'actions=tag-add:tag-that-does-not-exist' ),
+    array( 'type' => 'address', 'location' => 'location=any', 'filter' => 'filter=(name eq shared-host1)', 'actions' => 'actions=description-append:COE3' ) ) ) ) );
+$rc = $alice->call( 'POST', $PBC . '/playbook/runs', array( 'playbook' => $coe[1]['fid'] ?? 'x' ) );
+$rc = waitRun( $alice, $PB . '/runs/' . ( $rc[1]['jid'] ?? 'x' ) );
+$coeJid = $rc[1]['jid'] ?? 'x';
+$coeOut = (string)$alice->call( 'GET', $PB . '/runs/' . $coeJid . '/files/out.xml' )[1];
+$coeFile = $alice->call( 'GET', $PB . '/runs/' . $coeJid . '/files/playbook-failed-steps.json' )[1];
+$coeFile = is_array( $coeFile ) ? $coeFile : json_decode( (string)$coeFile, TRUE );
+eq( array( $rc[1]['state'] ?? null, strpos( $coeOut, 'COE1 COE3' ) !== FALSE, $coeFile['steps'] ?? null, array_column( $coeFile['failed'] ?? array(), 'step' ) ),
+    array( 'done', TRUE, 3, array( 2 ) ), 'playbook with continue-on-error: done, the steps after the failed one ran (on the configuration before it), the failed step listed' );
 eq( status( $bob->call( 'POST', $prun . '/save' ) ), 404, 'playbook run: stranger can not save the result' );
 $r = $alice->call( 'POST', $prun . '/save' );
 eq( array( status( $r ), strpos( $r[1]['note'] ?? '', 'playbook run' ) ), array( 201, 0 ), 'playbook run: result saved as a new version' );
@@ -2099,6 +2122,9 @@ eq( array( array_column( $grid['columns'] ?? array(), 'key' ), isset( $rowOf['in
 // the compares: a diff of two run results - the runs it compared, its FinalResult; stats compare / not 100 % of those
 // runs (null for a run that is no stats run of the project); the ids of the images (no container runtime here: unknown)
 $cmp = array_column( $blk['cmp']['rows'] ?? array(), null, 'key' );
+$stp = json_decode( (string)( array_column( $blk['steps']['rows'] ?? array(), null, 'key' )[$coeJid]['sub'] ?? '' ), TRUE );
+eq( array( count( $blk['steps']['rows'] ?? array() ), array_column( (array)$stp, 'step' ), strpos( (string)( $stp[0]['command'] ?? '' ), 'tag-that-does-not-exist' ) !== FALSE, $stp[0]['exit'] ?? null ),
+    array( 1, array( 2 ), TRUE, 1 ), 'plug-in page: runs() has the failed steps of a playbook run with continue-on-error (other runs: none)' );
 $dr = $cmp[basename( $rd )] ?? array();
 $final = preg_match_all( '/^- FinalResult:\s+(PASS|FAIL)\s*$/m', $logR, $fm ) ? end( $fm[1] ) : 'none';
 eq( array( json_decode( $dr['sub'] ?? 'null', TRUE ), json_decode( $dr['cells'][0]['text'] ?? 'null', TRUE ), $dr['at'] === $dr['cells'][0]['at'] && is_int( $dr['at'] ),

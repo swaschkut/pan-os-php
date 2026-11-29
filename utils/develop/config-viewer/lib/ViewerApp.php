@@ -1748,6 +1748,9 @@ class ViewerApp
                 $bad( 'the key "' . $k . '" is not allowed (input, output and folders are set by the run)' );
         if( count( $j['command'] ) > 500 )
             $bad( 'too many steps' );
+        // a failing step does not end the run (pan-os-php: listed at the end and in playbook-failed-steps.json)
+        if( array_key_exists( 'continue-on-error', $j ) && !is_bool( $j['continue-on-error'] ) )
+            $bad( '"continue-on-error": true or false' );
         foreach( array_values( $j['command'] ) as $n => $step )
         {
             $at = 'step ' . ( $n + 1 ) . ': ';

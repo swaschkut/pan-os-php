@@ -28,6 +28,9 @@ class PLAYBOOK__
     public $outputformatset = false;
     public $outputformatscmjsonFile = null;
     public $subprocessMode = false;
+    // continue-on-error (argument or top-level key of the playbook): a failing step is reported, the run goes on with the
+    // stage file of the step before; the failed steps are listed at the end and in playbook-failed-steps.json
+    public $continueOnError = false;
     public $memoryThreshold = 0;
     public $removeStageFiles = false;
 
@@ -54,6 +57,7 @@ class PLAYBOOK__
         $this->supportedArguments['debugapi'] = array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls when they happen');
         $this->supportedArguments['debugmemory'] = array('niceName' => 'DebugMemory', 'shortHelp' => 'prints memory usage information after each playbook step');
         $this->supportedArguments['subprocess'] = array('niceName' => 'subprocess', 'shortHelp' => 'run each playbook step as a separate PHP process (slower but uses less memory)');
+        $this->supportedArguments['continue-on-error'] = array('niceName' => 'continue-on-error', 'shortHelp' => 'a failing step does not end the playbook: it is reported, the next step goes on with the configuration of the step before; the failed steps are listed at the end and in playbook-failed-steps.json (also the top-level key "continue-on-error": true of the playbook). Every step runs as its own process');
         $this->supportedArguments['memorythreshold'] = array('niceName' => 'memorythreshold', 'shortHelp' => 'memory threshold in MB before switching to subprocess mode (e.g., memorythreshold=512)', 'argDesc' => 'memorythreshold=MB');
         $this->supportedArguments['outputformatset'] = array('niceName' => 'outputformatset', 'shortHelp' => 'get all PAN-OS set commands about the task the UTIL script is doing. outputformatset=FILENAME -> store set commands in file', 'argDesc' => 'outputformatset');
         $this->supportedArguments['outputformatscmjson'] = array('niceName' => 'outputformatscmjson', 'shortHelp' => 'SCM only (in= is an SCM XML from in=scm-api://): store one SCM API request per changed object in FILENAME, see type=scm-changes / type=scm-apply', 'argDesc' => 'FILENAME');
@@ -149,6 +153,9 @@ class PLAYBOOK__
 
         if( isset(PH::$args['subprocess']) )
             $this->subprocessMode = TRUE;
+
+        if( isset(PH::$args['continue-on-error']) )
+            $this->continueOnError = TRUE;
 
         if( isset(PH::$args['removestagefiles']) )
             $this->removeStageFiles = TRUE;
@@ -303,6 +310,18 @@ class PLAYBOOK__
         // SCM (Strata Cloud Manager / Prisma Access) input: per step "scm" overrides the step arguments
         // ({"actions": ..., "filter": ..., "securityprofiletype": ...}) or is false (step not run on SCM);
         // "platform": "scm" | "panos" runs a step only on that platform
+        // continue-on-error of the playbook itself (top-level key) - only true switches it on
+        if( isset( $details['continue-on-error'] ) && $details['continue-on-error'] === TRUE )
+            $this->continueOnError = TRUE;
+        if( $this->continueOnError )
+        {
+            PH::print_stdout( "continue-on-error: a failing step does not end the playbook - every step runs as its own process" );
+            // a step in this process that fails ends the process (derr); as its own process it only ends itself
+            $this->subprocessMode = TRUE;
+        }
+        $failedSteps = array();
+        $stepCount = 0;
+
         $this->isSCM = self::inputIsSCM( $input );
         if( $this->isSCM )
             PH::print_stdout( "SCM configuration: SCM variants of the playbook steps are used" );
@@ -531,6 +550,8 @@ class PLAYBOOK__
             PH::print_stdout();
             PH::print_stdout( PH::boldText( "[ ".$tool. " ".implode( " ", PH::$argv )." ]" ) );
             PH::print_stdout();
+            $stepCount++;
+            $stepLine = $tool." ".implode( " ", array_filter( PH::$argv, function( $a ) { return $a !== '' && strpos( $a, 'in=' ) !== 0 && strpos( $a, 'out=' ) !== 0; } ) );
 
             // Check if we should use subprocess mode
             $useSubprocess = $this->subprocessMode;
@@ -568,7 +589,22 @@ class PLAYBOOK__
                 // as a failed in-process step does (derr), instead of running every later step on a missing file
                 // (137 = the process was killed). A step naming its own out=, and every step of an out=/dev/null run,
                 // keep today's warning.
-                if( !$stepOK && $outSupplied )
+                if( !$stepOK && $this->continueOnError )
+                {
+                    // reported, the run goes on: the next step reads what this one read (its stage file may be half
+                    // written - removed)
+                    PH::print_stdout( PH::boldText( "PLAYBOOK STEP FAILED: step ".$stepCount." ".$stepLine." - exit code ".$returnCode
+                        .( $returnCode === 137 ? " (killed, most likely out of memory)" : "" )." - continue-on-error: the next step goes on with the configuration before it" ) );
+                    $failedSteps[] = array( 'step' => $stepCount, 'command' => $stepLine, 'exit' => $returnCode );
+                    if( $outSupplied )
+                    {
+                        if( isset( $stageFiles[$out] ) && file_exists( $out ) )
+                            @unlink( $out );
+                        unset( $stageFiles[$out] );
+                        $out = $in;
+                    }
+                }
+                elseif( !$stepOK && $outSupplied )
                     derr( "playbook step type=".$script." (in=".$in.", out=".$out.") ended with exit code ".$returnCode
                         .( $returnCode === 137 ? " - the process was killed, most likely out of memory" : "" )
                         ." - the playbook stops here", null, FALSE );
@@ -705,6 +741,21 @@ class PLAYBOOK__
             PH::print_stdout();
         }
         */
+
+        // continue-on-error: the failed steps at the end and as JSON (next to the output, else in the project folder / here)
+        if( $this->continueOnError )
+        {
+            PH::print_stdout();
+            PH::print_stdout( PH::boldText( "PLAYBOOK FAILED STEPS: ".count( $failedSteps )." of ".$stepCount ) );
+            foreach( $failedSteps as $f )
+                PH::print_stdout( " - step ".$f['step'].": ".$f['command']." (exit code ".$f['exit'].")" );
+            PH::print_stdout();
+            if( isset( $output ) && $output !== null && $output !== "/dev/null" )
+                $dir = dirname( $output );
+            else
+                $dir = $this->projectFolder !== null ? $this->projectFolder : ".";
+            file_put_contents( $dir."/playbook-failed-steps.json", json_encode( array( 'steps' => $stepCount, 'failed' => $failedSteps ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+        }
 
         if( $finaloutput != null && $finaloutput !== "/dev/null" && !$this->isAPI )
         {

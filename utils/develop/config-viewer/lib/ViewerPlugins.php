@@ -820,7 +820,8 @@ class ViewerPluginPage
      * 'then' (file id), 'bp' (file id); for a diff run 'run1' / 'run2' (the two run results it compared) or 'other' (the
      * other version), 'diff' (PASS / FAIL: the FinalResult of type=diff) and 'diff_hash' (fingerprint of its differences:
      * the same differences, the same hash); every finished run 'panosphp' (the pan-os-php version from its run.log, e.g.
-     * 2.1.62) - null when not set
+     * 2.1.62); a finished playbook run with continue-on-error 'failed_steps' (step, command, exit of each step that
+     * failed; an empty list: none failed) - null when not set
      */
     public function runs(): array
     {
