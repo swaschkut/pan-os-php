@@ -56,7 +56,7 @@ class SprReport
         $dir = dirname( __FILE__ );
         $diagram = $dir . '/../diagram';
 
-        $h = function( $s ) { return htmlspecialchars( (string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ); };
+        $h = function( $s ) { return htmlspecialchars( self::plain( $s ), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ); };
 
         // ---- the page data of the script: figures per location, chips per section
         $page = array( 'locations' => $locations, 'pills' => $data['pills'], 'phases' => self::PHASES );
@@ -179,6 +179,15 @@ const SP2 = <?php echo json_encode( $page, JSON_UNESCAPED_UNICODE | JSON_UNESCAP
         return (string)ob_get_clean();
     }
 
+    /**
+     * a text without the colours / bold of the terminal: the CLI marks names bold (PH::boldText) when TERM is an xterm -
+     * the page shows the name only
+     */
+    private static function plain( $text ): string
+    {
+        return (string)preg_replace( '/\e\[[0-9;]*[A-Za-z]/', '', (string)$text );
+    }
+
     /** the configuration the action runs on: Panorama, firewall or an SCM configuration */
     private static function root( $sub )
     {
@@ -199,7 +208,7 @@ const SP2 = <?php echo json_encode( $page, JSON_UNESCAPED_UNICODE | JSON_UNESCAP
         foreach( $stats as $i => $block )
         {
             $label = 'location ' . ( $i + 1 );
-            if( preg_match( "/'([^']*)'/", (string)( $block['header'] ?? '' ), $m ) )
+            if( preg_match( "/'([^']*)'/", self::plain( $block['header'] ?? '' ), $m ) )
                 $label = $m[1];
             $figures = array();
             foreach( $block as $key => $value )
