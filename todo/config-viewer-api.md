@@ -9,7 +9,7 @@
 ## Decision (2026-11-20)
 
 - The config-viewer **stays next to** `utils/develop/ui/` and `utils/api/v1/tool.php`; it does not replace them for
-  now.
+  now. (2026-11-29: both are removed - the config-viewer API is the only web API.)
 - Its API (`api.php` → `ViewerApp`) is extended so that it can offer the **whole** pan-os-php API in a secured way:
   **all types** of `PH::$supportedUTILTypes` (today 99), not only the 8 of the prototype. CDSS needs among others
   `playbook`, `stats`, `device`, `html-merger`, `securityprofile`, `rule`, `zone`.
@@ -54,7 +54,7 @@
 | 2026-11-21 | **Installation with one file**: `install-viewer.sh` (`curl … | bash`): folder, start script, compose files, start; again = update; channel alpha / beta / dev / main. `panosphp-viewer start` pulls the images the first time (an old local image was used: "start.sh: No such file") | done, tests with `file://` downloads and a stand-in docker (32 checks); not yet with real Docker / GitHub |
 | 2026-11-21 | **First administrator in the browser** with a one-time code (`first-admin.code`, shown by `panosphp-viewer start` / `status`, wrong codes limited) instead of a random password in the log; **help pages** `docs/*.md` on the login page (own small Markdown renderer, DOM only); `bin/token.php` + `panosphp-viewer user add/list/delete`, `projects`, `project add`, `token`. **Fixes:** commands in the container ran in the wrong folder (`password`, `status`: "Could not open input file"); the first password was read from the log with a `sed` that macOS does not understand | done, tests (first admin + tokens 27, start script 42), page checked in headless Chrome |
 | | container per worker (decision 2, second part); licences ([config-viewer-license.md](config-viewer-license.md)); Podman | open |
-| | secrets at rest, `tool.php` behind login, errors as HTTP status | open |
+| | secrets at rest, errors as HTTP status | open |
 
 ## Plan
 
@@ -92,9 +92,10 @@
    request; target hosts / TSGs from an allow list per project (no SSRF).
 5. **Audit log.** Login, failed logins, token use, member changes, uploads, downloads, every action / job with its
    arguments. Today only the version history exists.
-6. **`tool.php` stays** (decision above) but must not be reachable without login: put it behind the same login /
+6. ~~**`tool.php` stays** (decision above) but must not be reachable without login: put it behind the same login /
    tokens or switch it off in deployments; fix the findings of [api-rest.md](api-rest.md) (path traversal, CORS `*`,
-   MD5 passwords and default users of the docker-compose UI).
+   MD5 passwords and default users of the docker-compose UI).~~ 2026-11-29: `tool.php`, the old UI and their
+   docker-compose are removed.
 7. **Core review** of `UTIL::$sharedConfig` in `utils/lib/UTIL.php` (also open in
    [ui-config-in-browser.md](ui-config-in-browser.md)).
 8. **XML.** Keep `LIBXML_NONET` and the DOCTYPE check for every file that comes in (configurations, BP JSON is JSON,

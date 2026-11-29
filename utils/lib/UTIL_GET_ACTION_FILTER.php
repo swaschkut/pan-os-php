@@ -145,7 +145,7 @@ var migrationVendors = {
 }";
 
         $finalString = $startString.$JSON_pretty.$string;
-        file_put_contents(__DIR__ . "/../develop/ui/json_array.js", $finalString);
+        file_put_contents(__DIR__ . "/../common/html/editor/playbook/json_array.js", $finalString);
     }
 
     function endOfScript()

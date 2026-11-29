@@ -3,7 +3,6 @@
 Web UI on top of pan-os-php: upload a PAN-OS / Panorama XML configuration, look at its objects in the browser,
 change them with pan-os-php actions and save the result as a new version – with users, projects and project members.
 
-It is a separate area next to `utils/api/v1/tool.php` (which is unchanged and has no authentication).
 Open points of the viewer, all in one list: [TODO.md](TODO.md). Background: [todo/ui-config-in-browser.md](../../../todo/ui-config-in-browser.md).
 
 ## How it works

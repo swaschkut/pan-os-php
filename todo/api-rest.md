@@ -1,6 +1,7 @@
 # pan-os-php API (`utils/api/v1/`)
 
-**Status:** review / hardening needed (2026-11-17); smoke test and Postman collection review added 2026-11-18
+**Status:** obsolete (2026-11-29) – `utils/api/v1/tool.php`, `Dockerfile-API*`, the docker-compose with DB / users and the old web UI `utils/develop/ui/` are removed; the secured API is the config-viewer API ([config-viewer-api.md](config-viewer-api.md)). Kept as a record of the findings.
+Before: review / hardening needed (2026-11-17); smoke test and Postman collection review added 2026-11-18
 **Code reference:** `alpha` `45bc6d8`
 **Related:** [config-viewer-api.md](config-viewer-api.md) (secured API via the config-viewer), [ui-config-in-browser.md](ui-config-in-browser.md), [util-class-refactoring.md](util-class-refactoring.md)
 (`exit()` in `UTIL`), [shell-autocompletion.md](shell-autocompletion.md) (same data source `util_action_filter.json`)

@@ -46,13 +46,3 @@ jobs:
           platforms: linux/arm64
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/pan-os-php-cli-arm:${{ secrets.DOCKER_HUB_TAG }}
-
-      -
-        name: Build and push pan-os-php-api-arm
-        uses: docker/build-push-action@ac9327eae2b366085ac7f6a2d02df8aa8ead720a # v2
-        with:
-          context: .
-          file: docker/Dockerfile-API_arm64v8
-          platforms: linux/arm64
-          push: true
-          tags: ${{ secrets.DOCKER_HUB_USERNAME }}/pan-os-php-api-arm:${{ secrets.DOCKER_HUB_TAG }}
