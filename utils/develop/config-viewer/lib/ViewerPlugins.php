@@ -450,6 +450,13 @@ class ViewerPlugins
                 throw new Exception( $where . ': field ' . $f['name'] . ': "kind" one of ' . implode( ', ', self::FIELD_FILE_KINDS ) );
             $out['kind'] = $f['kind'];
         }
+        // a column of a table that is shown one entry per line (a list, or a text with line breaks) - not editable
+        if( !empty( $f['lines'] ) )
+        {
+            if( !in_array( $type, array( 'list', 'text' ), TRUE ) || !empty( $f['edit'] ) )
+                throw new Exception( $where . ': field ' . $f['name'] . ': "lines" only for a list or text that is not editable' );
+            $out['lines'] = TRUE;
+        }
         if( $type === 'list' )
         {
             $item = $f['item'] ?? 'text';

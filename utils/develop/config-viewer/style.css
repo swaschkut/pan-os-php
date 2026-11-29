@@ -285,6 +285,10 @@ label.chk { display: inline-flex; flex-direction: row; align-items: center; gap:
 .fielderror:empty { display: none; }
 .pfield input[type=checkbox] { align-self: flex-start; }
 .ptable td { vertical-align: top; }
+/* a column with "lines": one entry per line, long ones broken anywhere (XPaths) */
+.ptable td.plines { min-width: 28em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.ptable td.plines > div { overflow-wrap: anywhere; padding: 1px 0; border-bottom: 1px dotted var(--line); }
+.ptable td.plines > div:last-child { border-bottom: 0; }
 .ptable tr.pclick { cursor: pointer; }
 .ptable tr.pshown > td { background: #e8f0fa; }
 div.pdetails { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 8px 12px; margin: 8px 0; }

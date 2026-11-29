@@ -1,0 +1,19 @@
+diff --git a/todo/validation-plugin-concept.md b/todo/validation-plugin-concept.md
+index bbc9b7d..89fe4ba 100644
+--- a/todo/validation-plugin-concept.md
++++ b/todo/validation-plugin-concept.md
+@@ -398,6 +398,14 @@ older release does not have).
+ 
+ ## 6. Open points
+ 
++* **Type playbooks for SCM configurations** (decided 2026-11-29: later). Today only `vt-panorama-*` and
++  `vt-firewall-*`; an SCM version gets no rows (named above the matrix). To do: the generator with
++  `probe-scm=<pan-os-php>/tests/input/SCM-import.xml` writes a third set `vt-scm-<type>.json` (the locations of SCM:
++  folders, snippets, containers; the steps that fail on the probe are left out), `ValidationMatrix::typePlaybooks()`
++  takes `vt-scm-*` for the platform `scm` (the viewer gives it already).
++* **`type=playbook-validation compare-*` with a diff filter** on the command line (the files of 5b3 work with
++  `type=diff filter=` already) - not asked for yet.
++* **A cache of the stats compares** of the matrix: read from the stats files on every view of the page today.
+ * **Arguments older releases do not know.** `main` can be many versions behind `alpha`. The generate run must use
+   only what all four understand; where a release can not run a step, the cell says so instead of failing unclear.
+   Seen 2026-11-28: the SCM variants of the steps of `visibility.json` (`"scm"`, `"platform"`) - main 2.1.62 passed

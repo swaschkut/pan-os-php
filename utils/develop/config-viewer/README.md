@@ -112,8 +112,9 @@ cd utils/develop/config-viewer          # or the unpacked air-gap bundle
 runs that run (or stops them), pulls the image of the viewer and starts a helper container from it
 (`panosphp-viewer-update`, `docker/update.sh`) that takes the files of the installation from the image
 (`VIEWER_UPDATE_FILES=no` keeps them) and runs `./panosphp-viewer update` in the folder of the installation
-(`VIEWER_HOST_DIR`, set by `./panosphp-viewer`). Help page [docs/12-update.md](docs/12-update.md). **Not checked yet:**
-against a real Docker / Docker Hub (`tests/test_config_viewer_update.php`: stand-in docker and registry).
+(`VIEWER_HOST_DIR`, set by `./panosphp-viewer`). Help page [docs/12-update.md](docs/12-update.md). **Checked**
+2026-11-29 on a real installation (macOS, Docker Hub); tests: `tests/test_config_viewer_update.php` (stand-in docker and
+registry).
 
 **First administrator:** a new installation has no user. `start` (and `status`) show a one-time code; the login page offers "create the administrator" with it. Without a browser: `./panosphp-viewer user add <name> admin`. Installations without questions: `VIEWER_ADMIN_USER` + `VIEWER_ADMIN_PASSWORD` at the first start. After that, **users, passwords, projects and API tokens are changed in the browser only** (admin: Account → Users, with **New password**; tokens: project → API tokens): `bin/user.php` (`add`, `password`, `delete`) and `bin/token.php` (`project-add`, `create`, `delete`) refuse once there is an administrator, so whoever can run commands on the computer can not reset a password or make himself an administrator. Done and refused command line changes go into the audit log (method `CLI`) and are shown once to every administrator after the next login. Whoever can use Docker on the computer can still read the volume - that is the real border. Keep two administrators: when the only one forgets the password, only a new start without the data is left. The login page also shows the help pages of `docs/*.md` (Markdown, no login needed - nothing secret belongs there).
 
@@ -753,6 +754,9 @@ replaces the project files of the same kind and name (a new file id: a run that 
 before. Answer: `saved`, `removed`, `files` (fid, kind, name), `errors`. cells() can return `note` - a text shown above the matrix. A
 form field `file` offers the files of its kind with the time of their upload (an upload is always a new file: two
 can have one name).
+
+**A column shown line by line** (`'lines' => TRUE`, a `list` or `text` column that is not editable): one entry (or line
+of the text) per line - in the table the first 8, every line under "details" (e.g. the XML changes of a configuration).
 
 **A table that keeps its rows** (`'keep' => TRUE`): a saved row is stored with its other (not editable) columns as
 well, and `values( '<block>' )` has them - the plug-in can give the row again when its own source does not have it any

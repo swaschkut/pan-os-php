@@ -203,7 +203,7 @@ file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2,
             array( 'name' => 'notes', 'kind' => 'form', 'fields' => array( array( 'name' => 'text', 'type' => 'text', 'max' => 20 ) ),
                 'check' => function( \$v, \$page ) { return \$page->values( 'infra' ) === array() ? array( '' => 'save Infrastructure first' ) : array(); } ),
             array( 'name' => 'pools', 'kind' => 'table', 'title' => 'MU IP pools', 'key' => 'value', 'keep' => TRUE,
-                'columns' => array( array( 'name' => 'value', 'type' => 'text', 'label' => 'Location' ), array( 'name' => 'region', 'type' => 'text' ),
+                'columns' => array( array( 'name' => 'value', 'type' => 'text', 'label' => 'Location' ), array( 'name' => 'region', 'type' => 'text', 'lines' => TRUE ),
                     array( 'name' => 'pool', 'type' => 'ipv4-cidr', 'edit' => TRUE ), array( 'name' => 'dns', 'type' => 'list', 'item' => 'ipv4', 'edit' => TRUE ),
                     array( 'name' => 'enabled', 'type' => 'bool', 'edit' => TRUE ) ),
                 'rows' => function( \$page ) {
@@ -1249,6 +1249,7 @@ $tInfra = $alice->call( 'PUT', $PGP . '/blocks/pools', array( 'rows' => array( '
 $tOk = $alice->call( 'PUT', $PGP . '/blocks/pools', array( 'rows' => array( 'germany-central' => array( 'pool' => '10.20.0.0/16', 'dns' => array( '10.1.1.1', '10.1.1.2' ), 'enabled' => FALSE ),
     'netherlands-central' => array( 'pool' => '10.21.0.0/16', 'dns' => array(), 'enabled' => TRUE ) ) ) );
 $t1 = $tbl();
+eq( array_column( array_filter( $t1['fields'] ?? array(), function( $f ) { return !empty( $f['lines'] ); } ), 'name' ), array( 'region' ), 'plug-in page, table: a column with "lines" (one entry per line in the page)' );
 $poolsFile = function() use ( $data, $EG ) { return json_decode( (string)@file_get_contents( $data . '/projects/' . basename( $EG ) . '/plugin-pages/pg-settings/pools.json' ), TRUE )['values'] ?? null; };
 $keep1 = $poolsFile();
 $sumHint = null;

@@ -88,6 +88,15 @@ function pluginInput(f, v, inTable) {
         : f.type === 'list' ? input.value.split(inTable ? ',' : '\n').map(x => x.trim()).filter(x => x !== '') : input.value;
     return input;
 }
+// a column with "lines": one entry per line - a list, or a text with line breaks
+const pluginLines = v => v === null || v === undefined || v === '' ? [] : Array.isArray(v) ? v.map(String) : String(v).split('\n');
+// in the table: the first 8 lines, the rest under "details" (a click on the row)
+const PLUGIN_LINES_MAX = 8;
+function pluginLinesCell(v) {
+    const lines = pluginLines(v);
+    return el('td', { class: 'plines', title: lines.join('\n') }, lines.slice(0, PLUGIN_LINES_MAX).map(l => el('div', { text: l })),
+        lines.length > PLUGIN_LINES_MAX ? el('div', { class: 'muted', text: '… ' + (lines.length - PLUGIN_LINES_MAX) + ' more - details' }) : null);
+}
 const pluginShow = v => v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : v === true ? 'yes' : v === false ? 'no' : String(v);
 
 // approval of a plan of a plug-in: the areas of the newest plan (the result of a run), approved / rejected one by one;
@@ -142,7 +151,7 @@ function pluginTableBlock(base, key, b, canWrite, reload) {
         shown = tr; tr.classList.add('pshown');
         panel.replaceChildren(el('div', { class: 'row' }, el('strong', { text: 'Row in full' }),
                 el('button', { class: 'small', type: 'button', text: 'close', onclick: () => showRow(tr, r) })),
-            el('dl', {}, b.fields.map(f => [el('dt', { text: f.label }), el('dd', { text: pluginShow(r.value[f.name]) || '-' })]).flat()));
+            el('dl', {}, b.fields.map(f => [el('dt', { text: f.label }), el('dd', { text: (f.lines ? pluginLines(r.value[f.name]).join('\n') : pluginShow(r.value[f.name])) || '-' })]).flat()));
         panel.hidden = false;
         panel.scrollIntoView({ block: 'nearest' });
     };
@@ -153,6 +162,7 @@ function pluginTableBlock(base, key, b, canWrite, reload) {
         errs[r.key] = rowErr;
         const toggle = el('button', { class: 'small', type: 'button', text: 'details', title: 'every column of the row in full, under the table' });
         const tr = el('tr', {}, b.fields.map(f => {
+            if (!f.edit && f.lines) return pluginLinesCell(r.value[f.name]);
             if (!f.edit) return el('td', { text: pluginShow(r.value[f.name]), title: pluginShow(r.value[f.name]) });
             const input = pluginInput(f, r.value[f.name], true);
             input.disabled = !canWrite;
