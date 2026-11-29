@@ -1119,11 +1119,30 @@ trait StatCollectorTrait
 
         //zone LFP is not needed so that this is visible
         // 'zone protection': 2.1.60 reading (first template-stack) - kept stable, transitional
+        // SCM: Prisma Access has no zone protection profile - its rules are N/A for zone protection (not counted, not
+        // in the base: 'zone protection na'; every rule of a Prisma Access folder N/A: the figure is N/A)
+        $notPrismaAccess = function( array $rules ) use ( $is_SCM ): array {
+            if( !$is_SCM )
+                return $rules;
+            return array_filter( $rules, function( $rule ) { return !PH::scmInPrismaAccess( $rule->owner->owner ); } );
+        };
         $filter_array = array('query' => $generalFilter_allow."!(from is.any) and (from all.has.from.query subquery1)", 'subquery1' => "zpp is.set" );
-        $stdoutarray['zone protection'] = count( $sub_ruleStore->rules( $filter_array ) );
+        $stdoutarray['zone protection'] = count( $notPrismaAccess( $sub_ruleStore->rules( $filter_array ) ) );
         // 'zone protection all-targets': every from-zone protected on every serial/vsys the rule is pushed to (Target honoured)
         $filter_array = array('query' => $generalFilter_allow."!(from is.any) and (from all.targets.has.from.query subquery1)", 'subquery1' => "zpp is.set" );
-        $stdoutarray['zone protection all-targets'] = count( $sub_ruleStore->rules( $filter_array ) );
+        $stdoutarray['zone protection all-targets'] = count( $notPrismaAccess( $sub_ruleStore->rules( $filter_array ) ) );
+        if( $is_SCM )
+        {
+            $allowEnabled = $sub_ruleStore->rules( "(rule is.enabled) and (action is.allow)" );
+            $stdoutarray['zone protection na'] = count( $allowEnabled ) - count( $notPrismaAccess( $allowEnabled ) );
+            $stdoutarray['zone protection all-targets na'] = $stdoutarray['zone protection na'];
+            // a Prisma Access folder itself: N/A also without rules
+            if( PH::scmInPrismaAccess( $sub ) )
+            {
+                $stdoutarray['zone protection'] = "N/A";
+                $stdoutarray['zone protection all-targets'] = "N/A";
+            }
+        }
 
         $stdoutarray['app id'] = count( $sub_ruleStore->rules( $generalFilter_allow."!(app is.any)" ) );
         $stdoutarray['user id'] = count( $sub_ruleStore->rules( $generalFilter."!(user is.any)" ) );
@@ -1653,6 +1672,14 @@ trait StatCollectorTrait
 
             // N/A for the whole scope (the BP JSON lists nothing to check, or the PAN-OS version has no such setting), never 0%
             if( !$this->bp_check_is_set( $entry[0] ) )
+            {
+                $stdoutarray[$entry[0].' calc'] = "N/A";
+                $stdoutarray[$entry[0].' percentage'] = "N/A";
+                continue;
+            }
+
+            // a figure that does not apply to the scope at all (zone protection of a Prisma Access folder)
+            if( ( $stdoutarray[$entry[0]] ?? null ) === "N/A" )
             {
                 $stdoutarray[$entry[0].' calc'] = "N/A";
                 $stdoutarray[$entry[0].' percentage'] = "N/A";

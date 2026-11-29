@@ -2312,6 +2312,27 @@ class PH
      *  DeviceGroup -> the device group, its parent device groups, Shared
      *  PanoramaConf -> Shared;  VirtualSystem -> the vsys, the firewall's shared;  PANConf -> shared
      */
+    /**
+     * SCM: is the location part of Prisma Access - a Prisma Access folder (DeviceCloud: Mobile Users, Remote Networks,
+     * Service Connections, …), or the folder "Prisma Access" / "Mobile Users Container" or a folder below them.
+     * Prisma Access has no zone protection profile (statistics 'zone protection': N/A there).
+     */
+    public static function scmInPrismaAccess( $location ): bool
+    {
+        if( !is_object( $location ) )
+            return FALSE;
+        if( get_class( $location ) == 'DeviceCloud' )
+            return TRUE;
+        for( $c = $location, $i = 0; is_object( $c ) && $i < 50; $c = $c->parentContainer ?? null, $i++ )
+        {
+            if( !in_array( get_class( $c ), array( 'Container', 'DeviceCloud', 'DeviceOnPrem' ), TRUE ) )
+                break;
+            if( get_class( $c ) == 'DeviceCloud' || in_array( strtolower( (string)$c->name() ), array( 'prisma access', 'mobile users container' ), TRUE ) )
+                return TRUE;
+        }
+        return FALSE;
+    }
+
     public static function firewallResolutionLevels($location): array
     {
         $class = get_class($location);

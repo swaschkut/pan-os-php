@@ -1738,18 +1738,6 @@ SecurityProfileCallContext::$commonActionFunctions['SPR-zones']= array(
     'MainFunction' => function (SecurityProfileCallContext $context)
     {
         $nameOf = SecurityProfileCallContext::$commonActionFunctions['SPR-location-name']['MainFunction'];
-        $inPrismaAccess = function( $owner ): bool {
-            if( get_class( $owner ) == 'DeviceCloud' )
-                return TRUE;
-            for( $c = $owner, $i = 0; is_object( $c ) && $i < 50; $c = $c->parentContainer ?? null, $i++ )
-            {
-                if( !is_object( $c ) || !method_exists( $c, 'name' ) )
-                    break;
-                if( in_array( strtolower( (string)$c->name() ), array( 'prisma access', 'mobile users container' ), TRUE ) )
-                    return TRUE;
-            }
-            return FALSE;
-        };
         // the zone protection profile object of a zone: vsys (template / stack aware), SCM folder (and the folders above)
         $profileOf = function( Zone $zone ) {
             $name = $zone->zoneProtectionProfile;
@@ -1771,7 +1759,7 @@ SecurityProfileCallContext::$commonActionFunctions['SPR-zones']= array(
             if( !isset( $owner->securityRules ) || !is_object( $owner->securityRules ) )
                 continue;
             $name = $nameOf( $owner );
-            if( $inPrismaAccess( $owner ) )
+            if( PH::scmInPrismaAccess( $owner ) )
             {
                 $out[$name] = array( 'applies' => FALSE );
                 continue;

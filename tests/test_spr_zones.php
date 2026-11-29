@@ -92,7 +92,13 @@ foreach( SecurityProfileCallContext::$supportedActions as $a )
         SecurityProfileCallContext::$supportedActions["exportspdata"] = $a;
     }
 SecurityProfileCallContext::$exportSPPages["exportspdata"] = function( $context, array $data ): string {
-    return json_encode( array( "zones" => $data["zones"] ?? null, "decryption" => $data["decryption"] ?? null ) );
+    $stats = array();
+    foreach( $data["stats"] as $i => $block )
+    {
+        preg_match( "/\x27([^\x27]*)\x27/", preg_replace( "/\e\[[0-9;]*m/", "", (string)$block["header"] ), $m );
+        $stats[$i === 0 ? "full" : ( $m[1] ?? $i )] = array( $block["zone protection calc"] ?? null, $block["percentage"]["visibility"]["Zone Protection"]["value"] ?? null );
+    }
+    return json_encode( array( "zones" => $data["zones"] ?? null, "decryption" => $data["decryption"] ?? null, "stats" => $stats ) );
 };
 ' );
 $log = (string)shell_exec( 'cd ' . escapeshellarg( $tmp ) . ' && php ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=securityprofile in=scm.xml location=any '
@@ -113,6 +119,12 @@ $eq( array( $p['zones']['trust']['rules'] ?? null, $p['zones']['trust']['profile
 $eq( $p['zones']['dmz']['profiles'] ?? null, array( 'zpp-none' => FALSE ), 'zone dmz: zpp-none, reconnaissance protection not visible' );
 $eq( array( $p['zones']['guest']['missing'] ?? null, $p['zones']['nowhere']['tmp'] ?? null ), array( 1, 1 ), 'zone guest: no profile; zone nowhere: not found (tmp)' );
 $eq( isset( $data['decryption']['rules']['Prisma Access'] ), TRUE, 'decryption rules per location' );
+
+// statistics: zone protection of Prisma Access N/A, the whole configuration without the rules of Prisma Access
+$st = $data['stats'] ?? array();
+$eq( array( $st['Prisma Access'][0] ?? null, $st['Mobile Users Container'][0] ?? null ), array( 'N/A', 'N/A' ), "statistics: 'zone protection calc' of Prisma Access / Mobile Users Container is N/A" );
+$eq( $st['Perimeter-FWs'][0] ?? null, '3/' . $p['rules'], "statistics: 'zone protection calc' of Perimeter-FWs" );
+$eq( preg_match( '#^3/\d+$#', (string)( $st['full'][0] ?? '' ) ) === 1, TRUE, "statistics: 'zone protection calc' of the whole configuration: 3 of the rules outside of Prisma Access" );
 
 foreach( glob( $tmp . '/*' ) ?: array() as $f )
     unlink( $f );
