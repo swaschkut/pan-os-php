@@ -1684,6 +1684,153 @@ SecurityProfileCallContext::$supportedActions[] = array(
 );
 SecurityProfileCallContext::$supportedActions[] = array_merge(SecurityProfileCallContext::$supportedActions[array_key_last(SecurityProfileCallContext::$supportedActions)], array('name' => 'exportToHtml'));
 
+/**
+ * the locations that hold the rules of the configuration (SPR-filter, SPR-zones): Panorama itself and its device
+ * groups, the vsys of a firewall, the folders / Prisma Access folders / firewalls / snippets of SCM
+ */
+SecurityProfileCallContext::$commonActionFunctions['SPR-locations']= array(
+    'name' => 'SPR-locations',
+    'MainFunction' => function (SecurityProfileCallContext $context)
+    {
+        $sub = $context->subSystem;
+        if( $sub->isDeviceGroup() )
+            $sub = $sub->owner;
+        elseif( $sub->isVirtualSystem() )
+            $sub = $sub->owner;
+        elseif( $sub->isContainer() || $sub->isDeviceCloud() || $sub->isDeviceOnPrem() || $sub->isSnippet() )
+            $sub = $sub->owner;
+
+        if( $sub->isPanorama() )
+            return array_merge( array( $sub ), $sub->getDeviceGroups() );
+        if( $sub->isFirewall() )
+            return $sub->getVirtualSystems();
+        if( $sub->isBuckbeak() || $sub->isFawkes() )
+            //Todo - snippets: only if the snippet is used - swaschkut 20260614
+            return array_merge( $sub->getContainers(), $sub->getDeviceClouds(), $sub->getDeviceOnPrems(), $sub->getSnippets() );
+        return array();
+    }
+);
+
+/** the name of a location of SPR-locations as the rows name it: Panorama / firewall itself is 'shared' */
+SecurityProfileCallContext::$commonActionFunctions['SPR-location-name']= array(
+    'name' => 'SPR-location-name',
+    'MainFunction' => function ( $owner )
+    {
+        $name = method_exists( $owner, 'isPanorama' ) && ( $owner->isPanorama() || $owner->isFirewall() ) ? '' : (string)$owner->name();
+        return $name === '' ? 'shared' : $name;
+    }
+);
+
+/**
+ * zone protection per location: the enabled allow security rules and their from-zones. A rule is protected when every
+ * from-zone on every firewall / vsys the rule goes to has a zone protection profile (as 'zone protection all-targets'
+ * of the statistics: Panorama resolves the zone in the template stack of each target). Per zone: rules, targets
+ * without the zone (tmp zone: not in a template / no firewall), targets without a profile, the profiles and whether
+ * their reconnaissance protection is visible (ZoneProtectionProfile::is_visibility()).
+ * SCM: Prisma Access ("Prisma Access", "Mobile Users Container" and the folders below them, the Prisma Access
+ * folders) has no zone protection profile - 'applies' FALSE there.
+ *
+ * @return array location => array( applies, rules, any, protected, unprotected, tmp, zones => name => array( rules,
+ *               tmp, missing, protected, profiles => profile => reconnaissance visible true|false|null ) )
+ */
+SecurityProfileCallContext::$commonActionFunctions['SPR-zones']= array(
+    'name' => 'SPR-zones',
+    'MainFunction' => function (SecurityProfileCallContext $context)
+    {
+        $nameOf = SecurityProfileCallContext::$commonActionFunctions['SPR-location-name']['MainFunction'];
+        $inPrismaAccess = function( $owner ): bool {
+            if( get_class( $owner ) == 'DeviceCloud' )
+                return TRUE;
+            for( $c = $owner, $i = 0; is_object( $c ) && $i < 50; $c = $c->parentContainer ?? null, $i++ )
+            {
+                if( !is_object( $c ) || !method_exists( $c, 'name' ) )
+                    break;
+                if( in_array( strtolower( (string)$c->name() ), array( 'prisma access', 'mobile users container' ), TRUE ) )
+                    return TRUE;
+            }
+            return FALSE;
+        };
+        // the zone protection profile object of a zone: vsys (template / stack aware), SCM folder (and the folders above)
+        $profileOf = function( Zone $zone ) {
+            $name = $zone->zoneProtectionProfile;
+            if( get_class( $zone->owner->owner ) == 'VirtualSystem' )
+                return $zone->findZoneProtectionProfileObject( $name );
+            for( $c = $zone->owner->owner, $i = 0; is_object( $c ) && $i < 50; $c = $c->parentContainer ?? null, $i++ )
+                if( isset( $c->network ) && is_object( $c->network ) && isset( $c->network->zoneProtectionProfileStore ) )
+                {
+                    $zpp = $c->network->zoneProtectionProfileStore->find( $name );
+                    if( $zpp !== null )
+                        return $zpp;
+                }
+            return null;
+        };
+
+        $out = array();
+        foreach( SecurityProfileCallContext::$commonActionFunctions['SPR-locations']['MainFunction']( $context ) as $owner )
+        {
+            if( !isset( $owner->securityRules ) || !is_object( $owner->securityRules ) )
+                continue;
+            $name = $nameOf( $owner );
+            if( $inPrismaAccess( $owner ) )
+            {
+                $out[$name] = array( 'applies' => FALSE );
+                continue;
+            }
+            $loc = array( 'applies' => TRUE, 'rules' => 0, 'any' => 0, 'protected' => 0, 'unprotected' => 0, 'tmp' => 0, 'zones' => array() );
+            foreach( $owner->securityRules->rules( "(rule is.enabled) and (action is.allow)" ) as $rule )
+            {
+                /** @var SecurityRule $rule */
+                $loc['rules']++;
+                if( $rule->from->isAny() )
+                {
+                    $loc['any']++;
+                    $loc['unprotected']++;
+                    continue;
+                }
+                $ok = TRUE;
+                $tmp = FALSE;
+                foreach( $rule->from->getAll() as $zone )
+                {
+                    if( $zone === null )
+                        continue;
+                    $zname = $zone->name();
+                    if( !isset( $loc['zones'][$zname] ) )
+                        $loc['zones'][$zname] = array( 'rules' => 0, 'tmp' => 0, 'missing' => 0, 'protected' => 0, 'profiles' => array() );
+                    $loc['zones'][$zname]['rules']++;
+                    foreach( $rule->from->zonesForAllTargets( $zone ) as $target => $z )
+                    {
+                        if( $z === null || $z->isTmp() )
+                        {
+                            $loc['zones'][$zname]['tmp']++;
+                            $tmp = TRUE;
+                            $ok = FALSE;
+                        }
+                        elseif( $z->zoneProtectionProfile === null || $z->zoneProtectionProfile === '' )
+                        {
+                            $loc['zones'][$zname]['missing']++;
+                            $ok = FALSE;
+                        }
+                        else
+                        {
+                            $loc['zones'][$zname]['protected']++;
+                            $zpp = $profileOf( $z );
+                            $loc['zones'][$zname]['profiles'][$z->zoneProtectionProfile] = $zpp === null ? null : $zpp->is_visibility();
+                        }
+                    }
+                }
+                if( $tmp )
+                    $loc['tmp']++;
+                if( $ok )
+                    $loc['protected']++;
+                else
+                    $loc['unprotected']++;
+            }
+            $out[$name] = $loc;
+        }
+        return $out;
+    }
+);
+
 SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
     'name' => 'SPR-filter',
     'MainFunction' => function (SecurityProfileCallContext $context, $ruleFilter, $perLocation = FALSE, $ruleStore = 'securityRules')
@@ -1692,81 +1839,14 @@ SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
         // $ruleStore: the rules of which type - securityRules (default), decryptionRules, …
         $ruleCount = 0;
         $byLocation = array();
-        $add = function( $owner ) use ( &$ruleCount, &$byLocation, $ruleStore, $ruleFilter ) {
+        $nameOf = SecurityProfileCallContext::$commonActionFunctions['SPR-location-name']['MainFunction'];
+        foreach( SecurityProfileCallContext::$commonActionFunctions['SPR-locations']['MainFunction']( $context ) as $owner )
+        {
             if( !isset( $owner->$ruleStore ) || !is_object( $owner->$ruleStore ) )
-                return;
-            $RuleArray = $owner->$ruleStore->rules( $ruleFilter );
-            $ruleCount += count( $RuleArray );
-            $name = method_exists( $owner, 'isPanorama' ) && ( $owner->isPanorama() || $owner->isFirewall() ) ? '' : (string)$owner->name();
-            $name = $name === '' ? 'shared' : $name;
-            $byLocation[$name] = ( $byLocation[$name] ?? 0 ) + count( $RuleArray );
-        };
-        if( $context->subSystem->isPanorama() )
-        {
-            $add( $context->subSystem );
-            foreach( $context->subSystem->getDeviceGroups() as $dg )
-            {
-                $add( $dg );
-            }
-        }
-        elseif( $context->subSystem->isDeviceGroup() )
-        {
-            $panorama = $context->subSystem->owner;
-
-            $add( $panorama );
-
-            foreach( $panorama->getDeviceGroups() as $dg )
-            {
-                $add( $dg );
-            }
-        }
-        elseif( $context->subSystem->isFirewall() )
-        {
-            foreach( $context->subSystem->getVirtualSystems() as $dg )
-            {
-                $add( $dg );
-            }
-        }
-        elseif( $context->subSystem->isVirtualSystem() )
-        {
-            $firewall = $context->subSystem->owner;
-
-            foreach( $firewall->getVirtualSystems() as $dg )
-            {
-                $add( $dg );
-            }
-        }
-        elseif( $context->subSystem->isBuckbeak()
-            || $context->subSystem->isFawkes()
-            || $context->subSystem->isContainer()
-            || $context->subSystem->isDeviceCloud()
-            || $context->subSystem->isDeviceOnPrem()
-            || $context->subSystem->isSnippet()
-        )
-        {
-            /** @var BuckbeakConf $panorama */
-            $panorama = $context->subSystem->owner;
-
-            foreach( $panorama->getContainers() as $dg )
-            {
-                $add( $dg );
-            }
-
-            foreach( $panorama->getDeviceClouds() as $dg )
-            {
-                $add( $dg );
-            }
-
-            foreach( $panorama->getDeviceOnPrems() as $dg )
-            {
-                $add( $dg );
-            }
-
-            foreach( $panorama->getSnippets() as $dg )
-            {
-                //Todo - only if snippet is used - swaschkut 20260614
-                $add( $dg );
-            }
+                continue;
+            $n = count( $owner->$ruleStore->rules( $ruleFilter ) );
+            $ruleCount += $n;
+            $byLocation[$nameOf( $owner )] = ( $byLocation[$nameOf( $owner )] ?? 0 ) + $n;
         }
 
         return $perLocation ? $byLocation : $ruleCount;
@@ -1971,6 +2051,8 @@ SecurityProfileCallContext::$supportedActions[] = array(
             // $exportSPPages (log forwarding of decryption rules)
             $decryption_at = $f($context, "(rule is.enabled)", TRUE, 'decryptionRules');
             $decryption_lfp_at = $f($context, "(rule is.enabled) and (logprof is.set)", TRUE, 'decryptionRules');
+            // zone protection per location and zone - for the pages of $exportSPPages
+            $zones_at = SecurityProfileCallContext::$commonActionFunctions['SPR-zones']['MainFunction']( $context );
 
             $f = SecurityProfileCallContext::$commonActionFunctions['bp-stats']['MainFunction'];
             $bp_stats_array = $f($context, true );
@@ -3132,6 +3214,8 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 'scope' => $securityRulesScope,
                 // decryption rules (enabled) per location, and those of them with a log forwarding profile
                 'decryption' => array( 'rules' => $decryption_at ?? array(), 'lfp' => $decryption_lfp_at ?? array() ),
+                // zone protection per location and zone (SPR-zones)
+                'zones' => $zones_at ?? array(),
                 'isSCM' => $isSCM,
                 // the diagram of pan-os-php (d3, createCoxcombChart, font Lato) - the BP JSON editor uses it as well
                 'diagram' => dirname( __FILE__ ) . '/html/diagram',
