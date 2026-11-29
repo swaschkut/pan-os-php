@@ -62,6 +62,7 @@ file_put_contents( $bin . '/docker', '#!' . PHP_BINARY . "\n" . <<<'FAKE'
 $a = array_slice( $argv, 1 );
 file_put_contents( getenv( 'FAKE_LOG' ), json_encode( $a ) . "\n", FILE_APPEND );
 if( $a[0] === 'version' ) exit( 0 );
+if( $a[0] === 'compose' ) file_put_contents( getenv( 'FAKE_LOG' ) . '.https', json_encode( array( getenv( 'VIEWER_LOCAL_SITES' ), getenv( 'VIEWER_DEFAULT_SNI' ) ) ) . "\n" );
 if( $a[0] === 'info' ) { if( getenv( 'FAKE_INFO' ) === FALSE ) exit( 1 ); echo getenv( 'FAKE_INFO' ), "\n"; exit( 0 ); }
 // images: FAKE_IMAGES (JSON image => id); a pull gives an image a new id; "image rm" of an id in FAKE_INUSE fails
 $imgFile = (string)getenv( 'FAKE_IMAGES' );
@@ -173,6 +174,18 @@ eq( array( $code, env( 'VIEWER_LOCAL_SITES' ), env( 'VIEWER_DEFAULT_SNI' ) ), ar
     'setup: own list - the name itself and doubles left out; no interface address in it: a client without a server name gets the certificate of the name' );
 list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_HTTPS' => 'yes', 'VIEWER_DOMAIN' => 'viewer.example.com', 'VIEWER_LOCAL_SITES' => 'localhost, a;b' ) );
 eq( array( $code !== 0, strpos( $out, 'is no host name / IP address' ) !== FALSE, env( 'VIEWER_LOCAL_SITES' ) ), array( TRUE, TRUE, '127.0.0.1, localhost' ), 'setup: a wrong address is refused, the settings stay' );
+// written by hand: the name itself in the list (Caddy would stop), doubles, a default SNI that is none of them - compose
+// gets a clean list, said once
+$keep = (string)file_get_contents( $dir . '/.env' );
+file_put_contents( $dir . '/.env', preg_replace( array( '/^VIEWER_LOCAL_SITES=.*$/m', '/^VIEWER_DEFAULT_SNI=.*$/m' ),
+    array( 'VIEWER_LOCAL_SITES="viewer.example.com, localhost, 127.0.0.1, 127.0.0.1, 10.9.9.9"', 'VIEWER_DEFAULT_SNI=10.1.1.1' ), $keep ) );
+@unlink( $log . '.https' );
+list( $code, $out ) = pv( array( 'restart' ) );
+$https = array_map( function( $l ) { return json_decode( $l, TRUE ); }, file( $log . '.https', FILE_IGNORE_NEW_LINES ) ?: array() );
+eq( array( $code, array_unique( array_map( 'json_encode', $https ) ), substr_count( $out, 'used: "localhost, 127.0.0.1, 10.9.9.9"' ) ),
+    array( 0, array( json_encode( array( 'localhost, 127.0.0.1, 10.9.9.9', 'viewer.example.com' ) ) ), 1 ),
+    'restart: VIEWER_LOCAL_SITES of .env without the name and doubles, a default SNI that is none of them -> the name; said once' );
+file_put_contents( $dir . '/.env', $keep );
 $caddy = (string)file_get_contents( $viewer . '/docker/Caddyfile' );
 $https = (string)file_get_contents( $viewer . '/docker-compose.https.yml' );
 eq( array( (bool)preg_match( '/default_sni \{\$VIEWER_DEFAULT_SNI:127\.0\.0\.1\}/', $caddy ), (bool)preg_match( '/\{\$VIEWER_LOCAL_SITES:127\.0\.0\.1\} \{\s*tls internal\s*import viewer/', $caddy ),

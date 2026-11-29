@@ -252,8 +252,33 @@ setup() {
 
 compose() {
     local files=( -f docker-compose.yml )
-    [ "$(setting VIEWER_HTTPS)" = "yes" ] && files+=( -f docker-compose.https.yml )
+    if [ "$(setting VIEWER_HTTPS)" = "yes" ]; then
+        files+=( -f docker-compose.https.yml )
+        https_env
+    fi
     "$DOCKER" compose "${files[@]}" "$@"
+}
+
+# the addresses of the proxy as Caddy needs them, whatever .env says (e.g. written by hand): never the name itself in
+# VIEWER_LOCAL_SITES (Caddy stops: "ambiguous site definition"), no doubles, never empty; VIEWER_DEFAULT_SNI one of
+# them. Given to compose in the environment (it wins over .env); a change is said once.
+https_env() {
+    local domain sites clean sni
+    domain="$(setting VIEWER_DOMAIN)"; domain="${domain:-localhost}"
+    sites="$(setting VIEWER_LOCAL_SITES)"
+    if [ -n "$(bad_site "$sites")" ]; then
+        say "VIEWER_LOCAL_SITES: \"$(bad_site "$sites")\" is no host name / IP address - left out"
+        sites="$(for x in ${sites//,/ }; do [ -z "$(bad_site "$x")" ] && printf '%s ' "$x"; done)"
+    fi
+    clean="$(https_sites "$domain" "${sites:-127.0.0.1}")"
+    [ -n "$clean" ] || clean="$(https_sites "$domain" "127.0.0.1 localhost")"
+    if [ -n "$sites" ] && [ "$clean" != "$(https_sites "" "$sites")" ] && [ -z "${HTTPS_ENV_SAID:-}" ]; then
+        say "VIEWER_LOCAL_SITES in .env: \"$sites\" - used: \"$clean\" (not the name $domain itself, no doubles)"
+        HTTPS_ENV_SAID=1
+    fi
+    sni="$(setting VIEWER_DEFAULT_SNI)"
+    [ -n "$sni" ] && { [ "$sni" = "$domain" ] || [[ ", $clean, " == *", $sni, "* ]]; } || sni="$domain"
+    export VIEWER_LOCAL_SITES="$clean" VIEWER_DEFAULT_SNI="$sni"
 }
 
 url() {

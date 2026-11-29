@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* config-viewer | HTTPS proxy: VIEWER_LOCAL_SITES with the name of VIEWER_DOMAIN in it (e.g. written by hand) stopped Caddy ("ambiguous site definition") - nothing was reachable; start / restart / update now give compose the list without the name and doubles, never empty, and a VIEWER_DEFAULT_SNI that is one of the addresses (a change is said)
 * type=playbook (one process) | a step with filter=(location is.child.of <dg>) / is.parent.of of type=service / type=edl after another step ended with "location ... was not found. Available locations: shared": the predefined services, EDLs and regions were one store per process, owned by the configuration of the first step - now one store per configuration (found by the type playbooks of the release validation; also beta 2.1.63)
 * type=device actions=devicegroup-setparentdg | without a parent (parentdg=null, the default): PHP fatal (DOMDocument::loadXML empty); a second call appended a second <parent-dg> - now no parent = below shared, an existing <parent-dg> is replaced, an unknown parent changes nothing (also main / dev / beta)
 UTIL:
