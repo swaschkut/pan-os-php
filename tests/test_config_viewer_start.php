@@ -185,6 +185,24 @@ eq( array( strpos( $out, 'docker-compose.yml here is older' ) !== FALSE, strpos(
     'status: an old docker-compose.yml without the limits is named' );
 $out = $limits( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '2g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '2', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600' ) );
 eq( strpos( $out, '.env says VIEWER_RUN_MEMORY=6g - not in use yet' ) !== FALSE, TRUE, 'status: .env differs from what runs - restart' );
+// runs at the same time: VIEWER_RUN_PARALLEL (not VIEWER_RUN_CPUS, which is per run)
+eq( array( strpos( $out, 'runs at the same time: 2 (default) - docker-compose.yml here is older than VIEWER_RUN_PARALLEL' ) !== FALSE ), array( TRUE ),
+    'status: a docker-compose.yml without VIEWER_RUN_PARALLEL is named' );
+file_put_contents( $dir . '/.env', "VIEWER_RUN_PARALLEL=4\n", FILE_APPEND );
+list( $code ) = pv( array( 'setup' ) );
+eq( array( $code, env( 'VIEWER_RUN_PARALLEL' ) ), array( 0, '4' ), 'setup: VIEWER_RUN_PARALLEL kept' );
+$out = $limits( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '6g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '2', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600', 'PANOSPHP_VIEWER_JOBS' => '4' ) );
+eq( strpos( $out, 'runs at the same time: 4   (.env: VIEWER_RUN_PARALLEL)' ) !== FALSE, TRUE, 'status: the runs at the same time the job runner has' );
+$out = $limits( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '6g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '2', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600', 'PANOSPHP_VIEWER_JOBS' => '2' ) );
+eq( strpos( $out, '.env says VIEWER_RUN_PARALLEL=4 - not in use yet' ) !== FALSE, TRUE, 'status: VIEWER_RUN_PARALLEL of .env not in use yet - restart' );
+foreach( array( '0', '17', 'many' ) as $bad )
+{
+    list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_RUN_PARALLEL' => $bad ) );
+    eq( array( $code !== 0, strpos( $out, 'VIEWER_RUN_PARALLEL: not a valid value' ) !== FALSE, env( 'VIEWER_RUN_PARALLEL' ) ), array( TRUE, TRUE, '4' ), 'setup: VIEWER_RUN_PARALLEL=' . $bad . ' refused' );
+}
+// the compose file hands it to the job runner
+eq( strpos( (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/docker-compose.yml' ), 'PANOSPHP_VIEWER_JOBS: "${VIEWER_RUN_PARALLEL:-2}"' ) !== FALSE, TRUE,
+    'docker-compose.yml: VIEWER_RUN_PARALLEL -> PANOSPHP_VIEWER_JOBS of the job runner' );
 
 // ---- after the setup: no changes on the command line (users, passwords, projects, tokens: in the browser)
 list( $code, $out, $calls ) = pv( array( 'password', 'admin' ) );

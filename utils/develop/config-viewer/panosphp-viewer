@@ -85,9 +85,9 @@ remove_replaced_images() {
 
 # the limits of one run as the job runner has them (from docker-compose.yml + .env), compared with .env
 run_limits() {
-    local got m c t want
-    got="$(compose exec -T jobs sh -c 'echo "${PANOSPHP_VIEWER_CONTAINER_MEMORY:-}|${PANOSPHP_VIEWER_CONTAINER_CPUS:-}|${PANOSPHP_VIEWER_JOB_TIMEOUT:-}"' 2>/dev/null | tr -d '\r' | tail -1)" || return 0
-    IFS='|' read -r m c t <<< "$got"
+    local got m c t p want
+    got="$(compose exec -T jobs sh -c 'echo "${PANOSPHP_VIEWER_CONTAINER_MEMORY:-}|${PANOSPHP_VIEWER_CONTAINER_CPUS:-}|${PANOSPHP_VIEWER_JOB_TIMEOUT:-}|${PANOSPHP_VIEWER_JOBS:-}"' 2>/dev/null | tr -d '\r' | tail -1)" || return 0
+    IFS='|' read -r m c t p <<< "$got"
     if [ -z "$m" ]; then
         say "limits per run: 2g memory (default) - docker-compose.yml here is older than VIEWER_RUN_MEMORY:"
         say "  run the installer again (it keeps .env and the data), then ./panosphp-viewer restart"
@@ -97,6 +97,16 @@ run_limits() {
     want="$(setting VIEWER_RUN_MEMORY)"
     if [ -n "$want" ] && [ "$want" != "$m" ]; then
         say "  .env says VIEWER_RUN_MEMORY=$want - not in use yet: ./panosphp-viewer restart"
+    fi
+    if [ -z "$p" ]; then
+        say "runs at the same time: 2 (default) - docker-compose.yml here is older than VIEWER_RUN_PARALLEL:"
+        say "  run the installer again (it keeps .env and the data), then ./panosphp-viewer restart"
+    else
+        say "runs at the same time: $p   (.env: VIEWER_RUN_PARALLEL)"
+        want="$(setting VIEWER_RUN_PARALLEL)"
+        if [ -n "$want" ] && [ "$want" != "$p" ]; then
+            say "  .env says VIEWER_RUN_PARALLEL=$want - not in use yet: ./panosphp-viewer restart"
+        fi
     fi
 }
 
@@ -142,13 +152,13 @@ setup() {
         port="$(ask "port" "$(setting VIEWER_PORT)")"; port="${port:-8080}"
         [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "port: a number 1-65535"
     fi
-    for k in VIEWER_RUN_MEMORY VIEWER_RUN_CPUS VIEWER_RUN_TIMEOUT VIEWER_RUN_DNS VIEWER_RUN_IMAGES; do
+    for k in VIEWER_RUN_MEMORY VIEWER_RUN_CPUS VIEWER_RUN_TIMEOUT VIEWER_RUN_PARALLEL VIEWER_RUN_DNS VIEWER_RUN_IMAGES; do
         v="$(setting "$k")"
         case "$k" in
-            VIEWER_RUN_MEMORY) re='^[0-9]+[bkmg]?$' ;; VIEWER_RUN_CPUS) re='^[0-9]+(\.[0-9]+)?$' ;; VIEWER_RUN_DNS) re='^[0-9a-fA-F.:]+(,[0-9a-fA-F.:]+)*$' ;;
+            VIEWER_RUN_MEMORY) re='^[0-9]+[bkmg]?$' ;; VIEWER_RUN_PARALLEL) re='^([1-9]|1[0-6])$' ;; VIEWER_RUN_CPUS) re='^[0-9]+(\.[0-9]+)?$' ;; VIEWER_RUN_DNS) re='^[0-9a-fA-F.:]+(,[0-9a-fA-F.:]+)*$' ;;
             VIEWER_RUN_IMAGES) re='^[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*(,[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*)*$' ;; *) re='^[0-9]+$' ;;
         esac
-        [ -z "$v" ] || [[ "$v" =~ $re ]] || fail "$k: not a valid value ($v) - e.g. VIEWER_RUN_MEMORY=4g, VIEWER_RUN_CPUS=2, VIEWER_RUN_TIMEOUT=7200, VIEWER_RUN_IMAGES=beta=swaschkut/pan-os-php:beta,dev=swaschkut/pan-os-php:develop"
+        [ -z "$v" ] || [[ "$v" =~ $re ]] || fail "$k: not a valid value ($v) - e.g. VIEWER_RUN_MEMORY=4g, VIEWER_RUN_CPUS=2, VIEWER_RUN_TIMEOUT=7200, VIEWER_RUN_PARALLEL=4 (1-16), VIEWER_RUN_IMAGES=beta=swaschkut/pan-os-php:beta,dev=swaschkut/pan-os-php:develop"
         # limits of one run - kept when the questions are answered again (read now: the file is rewritten below)
         if [ -n "$v" ]; then runlimits+="$k=$v"$'\n'; else runlimits+="# $k="$'\n'; fi
     done

@@ -76,6 +76,8 @@ services:
       PANOSPHP_VIEWER_CONTAINER_MEMORY: "${VIEWER_RUN_MEMORY:-2g}"
       PANOSPHP_VIEWER_CONTAINER_CPUS: "${VIEWER_RUN_CPUS:-2}"
       PANOSPHP_VIEWER_JOB_TIMEOUT: "${VIEWER_RUN_TIMEOUT:-3600}"
+      # how many runs at the same time (1-16; each one with the memory / CPUs above - the host needs them all)
+      PANOSPHP_VIEWER_JOBS: "${VIEWER_RUN_PARALLEL:-2}"
       # the network of an import step (download from a firewall / Panorama / SCM - only when an administrator allows it)
       PANOSPHP_VIEWER_CONTAINER_NETWORK: "${VIEWER_RUN_NETWORK:-bridge}"
       # DNS servers of such a step, e.g. the AD domain controllers for internal names (LDAP: find the servers of a domain)
