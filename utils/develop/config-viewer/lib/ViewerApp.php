@@ -18,7 +18,7 @@
  */
 
 /**
- * Prototype: configuration viewer / editor on top of pan-os-php with users, projects and project members.
+ * Configuration viewer / editor on top of pan-os-php with users, projects and project members.
  *
  * Security model (see README.md):
  *  - every request needs a logged in user (session cookie), every changing request the CSRF token of the session
@@ -164,7 +164,7 @@ class ViewerApp
     const PAGE_DEFAULT = 1000;
     const PAGE_MAX = 5000;
 
-    /** actions that read / write other files or reach other systems are not offered by the prototype */
+    /** actions that read / write other files or reach other systems are not offered by the viewer */
     const ACTION_DENY_NAME = '/^export|^upload-|-fastapi$|reverse-dns|^decommission$|from-file|-edl-/';
     /**
      * actions of the class 'network' that are offered when their arguments can not reach the network: type => action =>
@@ -2748,7 +2748,7 @@ class ViewerApp
 
     // ------------------------------------------------------------------ pan-os-php: meta data, read, change
 
-    /** types, actions and filters the prototype offers (from utils/lib/util_action_filter.json) */
+    /** types, actions and filters the viewer offers (from utils/lib/util_action_filter.json) */
     private $actionClasses = null;
 
     /**

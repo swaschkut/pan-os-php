@@ -1,9 +1,9 @@
-# config-viewer (prototype)
+# config-viewer
 
 Web UI on top of pan-os-php: upload a PAN-OS / Panorama XML configuration, look at its objects in the browser,
 change them with pan-os-php actions and save the result as a new version – with users, projects and project members.
 
-**Prototype.** It is a separate area next to `utils/api/v1/tool.php` (which is unchanged and has no authentication).
+It is a separate area next to `utils/api/v1/tool.php` (which is unchanged and has no authentication).
 Open points of the viewer, all in one list: [TODO.md](TODO.md). Background: [todo/ui-config-in-browser.md](../../../todo/ui-config-in-browser.md).
 
 ## How it works
@@ -72,7 +72,7 @@ All members of a project work on the same loaded configuration of a version (one
 * **Browser:** no external scripts, Content-Security-Policy `default-src 'self'`, all text is inserted as text.
 * Errors do not contain server paths.
 
-Known limits of the prototype: no OS level isolation between projects (all workers run as the web server user); the
+Known limits of the viewer: no OS level isolation between projects (all workers run as the web server user); the
 action deny list is a pattern list, not a reviewed allow list per action; an owner can find out whether a user name
 exists (adding a member); sessions are PHP file sessions.
 
@@ -454,7 +454,7 @@ class of every pan-os-php action, from its arguments and its source:
 | `network` | reaches another system or handles keys (DNS lookup, LDAP, `…-fastapi`, `upload-…`, `authkey-…`, `system-…`) | never | never |
 
 An action that is not in the file is never offered. A type can be **changed** only when it is in `"reviewed"` – the 8
-types of the prototype today; add a type there after reading its classes (and correct single actions in `"override"`,
+types of the viewer today; add a type there after reading its classes (and correct single actions in `"override"`,
 which survives a rebuild). All other types stay read only. The classes are generated, not proven: an action can do
 more than its name, arguments and the scanned calls show – that is what the review per type is for.
 

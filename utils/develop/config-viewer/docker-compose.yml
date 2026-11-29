@@ -1,4 +1,4 @@
-# pan-os-php config viewer (prototype) - everything with one command (needs only this file and the image):
+# pan-os-php config viewer - everything with one command (needs only this file and the image):
 #
 #   docker compose -f docker-compose.yml up -d
 #   (or simply: ./panosphp-viewer start - shows the one-time code for the first administrator)

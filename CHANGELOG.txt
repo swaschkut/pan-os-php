@@ -1,7 +1,8 @@
 CHANGELOG
 
 2.1.64
-* (nothing yet - alpha up to 2026-11-29 went into beta, see 2.1.63)
+UTIL:
+* config-viewer | the "prototype" note removed (title of the page, README, comments)
 
 2.1.63
 UTIL:

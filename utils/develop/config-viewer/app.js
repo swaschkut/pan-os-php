@@ -1,5 +1,5 @@
 /*
- * pan-os-php config viewer (prototype) - browser part.
+ * pan-os-php config viewer - browser part.
  * No external scripts. All text goes into the page with textContent (never as HTML).
  * The browser keeps every loaded object list in memory (cache per query) and sorts / pages / quick-filters there;
  * the server keeps the configuration loaded in memory. Nothing is written to a file until "Save".
