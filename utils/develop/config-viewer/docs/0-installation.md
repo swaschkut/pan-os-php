@@ -1,7 +1,23 @@
-# Installation (macOS, Windows)
+# Installation (macOS, Windows, Linux)
 
-The config viewer runs in **Docker**. Docker is the only thing to install yourself; the viewer and everything it
-needs come as Docker images. When Docker works, one command installs and starts the viewer (step 3).
+The config viewer runs in **Docker**; the viewer and everything it needs come as Docker images. One command installs
+and starts the viewer (step 3) - **and installs Docker first when it is missing** (without Docker Desktop, after a
+question):
+
+| System | What the installer does when a part is missing |
+|---|---|
+| Linux (Debian, Ubuntu, Mint, Fedora, RHEL, CentOS, Rocky, AlmaLinux) | Docker Engine, CLI and Compose plugin from the repository of Docker (`sudo`), Docker started with the system, you in the group `docker` |
+| Windows | in the **Ubuntu of WSL 2**: as Linux. In Git Bash it only says how to get WSL (step "Windows" below, 1.) |
+| macOS | Docker CLI, Compose and **Colima** (the engine in a small Linux VM) with Homebrew; Colima with half of the CPUs and memory of the Mac (`VIEWER_COLIMA_CPUS`, `VIEWER_COLIMA_MEMORY` in GB) |
+| other Linux (Arch, SUSE, Amazon Linux, …) | nothing - it names the missing part and the page of Docker |
+
+It checks one part after the other - the `docker` command, the engine running, you may use it, `docker compose` - and
+only does what is missing; a Docker that works (also Docker Desktop) is used as it is. Without a terminal (a script):
+nothing is installed unless `PANOSPHP_INSTALL_DOCKER=yes`; `PANOSPHP_INSTALL_DOCKER=no` never installs. A mirror of
+download.docker.com: `PANOSPHP_DOCKER_REPO=<url>`. Docker Desktop is never installed (licence, see below) - install it
+yourself if you want it (A below).
+
+By hand instead - the steps below.
 
 | | macOS | Windows |
 |---|---|---|
@@ -152,8 +168,9 @@ docker run --rm hello-world
 curl -fsSL https://raw.githubusercontent.com/swaschkut/pan-os-php/alpha/utils/develop/config-viewer/install-viewer.sh | bash
 ```
 
-It makes the folder `panosphp-viewer` in the current folder, downloads the images and starts the viewer; the first
-time it asks: only this computer, or HTTPS for several users. Then open the address it shows (only this computer:
+It names the computer (e.g. `macOS 15.1 (arm64)`, `Linux (Ubuntu 24.04 LTS, x86_64)`), installs what is missing of
+Docker (see the top of this page), makes the folder `panosphp-viewer` in the current folder, downloads the images and
+starts the viewer; the first time it asks: only this computer, or HTTPS for several users. Then open the address it shows (only this computer:
 <http://127.0.0.1:8080/>) - on Windows in the normal Windows browser - and create the administrator with the one-time
 code (see [First steps](1-first-steps.md)).
 HTTPS: the name, the further addresses (localhost, 127.0.0.1, the IP of the computer) and their certificates -
@@ -168,6 +185,7 @@ HTTPS: the name, the further addresses (localhost, 127.0.0.1, the IP of the comp
 
 ---
 
-**Checked:** macOS with Docker Desktop (2026-11-20). **Not checked yet:** macOS with Colima, Windows (WSL 2 with
+**Checked:** macOS with Docker Desktop (2026-11-20). **Not checked yet:** the installation of Docker by the
+installer on a real system (tested with stand-ins: `tests/test_config_viewer_install.php`), macOS with Colima, Windows (WSL 2 with
 Docker Desktop and with Docker Engine), HTTPS for several users on Windows (other computers reach WSL only through
 Windows: firewall / port forwarding, or `networkingMode=mirrored` in `.wslconfig`).
