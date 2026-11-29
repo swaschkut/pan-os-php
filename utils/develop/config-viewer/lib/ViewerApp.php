@@ -323,6 +323,9 @@ class ViewerApp
         // the run a version was made from ("Result as new version" in the same project): offered once per run
         if( !in_array( 'from_run', array_column( $this->db->query( 'PRAGMA table_info(configs)' )->fetchAll(), 'name' ), TRUE ) )
             $this->db->exec( 'ALTER TABLE configs ADD COLUMN from_run TEXT' );
+        // the platform of a version (configPlatform(): panorama, firewall, scm, unknown) - found once, when it is asked for
+        if( !in_array( 'platform', array_column( $this->db->query( 'PRAGMA table_info(configs)' )->fetchAll(), 'name' ), TRUE ) )
+            $this->db->exec( 'ALTER TABLE configs ADD COLUMN platform TEXT' );
         // the server of a query: given, or automatic (server '') - the domain controllers of 'domain' from DNS
         $cols = array_column( $this->db->query( 'PRAGMA table_info(ldap_queries)' )->fetchAll(), 'name' );
         if( !in_array( 'domain', $cols, TRUE ) )
@@ -2755,6 +2758,79 @@ class ViewerApp
         if( !is_file( $c['path'] ) )
             throw new ViewerException( 'not found', 404 );
         return $c;
+    }
+
+    /**
+     * the platform of a configuration file, as pan-os-php tells it (UTIL::determineConfigType): scm (an attribute
+     * buckbeak / fawkes-config-version / fawkes-config of <config>), firewall (/config/devices/entry/vsys), panorama
+     * (else), unknown (no <config>). Read as a stream - only the upper levels, the rest is skipped.
+     */
+    public static function configPlatform( string $file ): string
+    {
+        $r = new XMLReader();
+        if( !@$r->open( $file, null, LIBXML_NONET | LIBXML_COMPACT ) )
+            return 'unknown';
+        try
+        {
+            $path = array();
+            while( @$r->read() )
+            {
+                if( $r->nodeType !== XMLReader::ELEMENT )
+                    continue;
+                $depth = $r->depth;
+                if( $depth === 0 )
+                {
+                    if( $r->name !== 'config' )
+                        return 'unknown';
+                    foreach( array( 'buckbeak', 'fawkes-config-version', 'fawkes-config' ) as $a )
+                        if( $r->getAttribute( $a ) !== null )
+                            return 'scm';
+                    $path = array( 'config' );
+                    continue;
+                }
+                $path = array_slice( $path, 0, $depth );
+                $path[$depth] = $r->name;
+                if( $depth === 3 && $path[1] === 'devices' && $path[2] === 'entry' && $r->name === 'vsys' )
+                    return 'firewall';
+                // only /config/devices/entry/* is of interest: skip every other subtree
+                $want = ( $depth === 1 && $r->name === 'devices' ) || ( $depth === 2 && $path[1] === 'devices' && $r->name === 'entry' );
+                if( !$want && !$r->isEmptyElement )
+                {
+                    if( !@$r->next() )
+                        break;
+                    // next() is on the following sibling now: look at it in the next turn
+                    while( $r->nodeType === XMLReader::ELEMENT )
+                    {
+                        $depth = $r->depth;
+                        $path = array_slice( $path, 0, $depth );
+                        $path[$depth] = $r->name;
+                        if( $depth === 3 && ( $path[1] ?? '' ) === 'devices' && ( $path[2] ?? '' ) === 'entry' && $r->name === 'vsys' )
+                            return 'firewall';
+                        $want = ( $depth === 1 && $r->name === 'devices' ) || ( $depth === 2 && ( $path[1] ?? '' ) === 'devices' && $r->name === 'entry' );
+                        if( $want || $r->isEmptyElement || !@$r->next() )
+                            break;
+                    }
+                }
+            }
+            return 'panorama';
+        }
+        finally
+        {
+            $r->close();
+        }
+    }
+
+    /** the platform of a version (configPlatform(), kept in the row of the version) */
+    private function configPlatformOf( array $p, array $c ): string
+    {
+        if( in_array( $c['platform'] ?? null, array( 'panorama', 'firewall', 'scm', 'unknown' ), TRUE ) )
+            return $c['platform'];
+        $file = $this->projectDir( $p['pid'] ) . '/' . $c['file'];
+        if( !preg_match( '/^[0-9a-f]{32}\.xml$/', (string)$c['file'] ) || !is_file( $file ) )
+            return 'unknown';
+        $platform = self::configPlatform( $file );
+        $this->q( 'UPDATE configs SET platform = ? WHERE id = ?', array( $platform, $c['id'] ) );
+        return $platform;
     }
 
     public static function maxUpload(): int

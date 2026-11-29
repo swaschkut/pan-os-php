@@ -829,7 +829,8 @@ class ViewerPluginPage
 
     /**
      * the versions of the project, newest first: cid, name, note, created, size, from_run (the run whose result it is;
-     * null: uploaded / imported / changed in the viewer)
+     * null: uploaded / imported / changed in the viewer), platform (panorama, firewall, scm, unknown - as pan-os-php
+     * tells it from the XML)
      */
     public function versions(): array
     {

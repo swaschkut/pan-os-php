@@ -153,7 +153,8 @@ trait ViewerAppPluginPages
                     $j = $this->q( 'SELECT jid FROM jobs WHERE project_id = ? AND jid LIKE ?', array( $p['id'], $m[1] . '%' ) )->fetch();
                     $from = $j ? $j['jid'] : substr( $m[1], 0, 8 );
                 }
-                $out[] = array( 'cid' => $c['cid'], 'name' => $c['name'], 'note' => (string)$c['note'], 'created' => (int)$c['created'], 'size' => (int)$c['size'], 'from_run' => $from );
+                $out[] = array( 'cid' => $c['cid'], 'name' => $c['name'], 'note' => (string)$c['note'], 'created' => (int)$c['created'], 'size' => (int)$c['size'], 'from_run' => $from,
+                    'platform' => $this->configPlatformOf( $p, $c ) );
             }
             return $out;
         }

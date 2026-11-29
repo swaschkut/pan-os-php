@@ -366,6 +366,22 @@ $alice = new Client();
 $bob = new Client();
 $carol = new Client();
 
+require_once $viewer . "/lib/ViewerApp.php";
+// ---- 0. the platform of a configuration (as pan-os-php: UTIL::determineConfigType), read as a stream
+$plat = array();
+foreach( array( 'fw-late' => '<config version="11.0.0"><shared><address><entry name="a"><ip-netmask>1.1.1.1</ip-netmask></entry></address></shared><mgt-config/><devices><entry name="localhost.localdomain"><deviceconfig/><network><interface/></network><vsys><entry name="vsys1"/></vsys></entry></devices></config>',
+        'panorama' => '<config version="11.0.0"><mgt-config/><devices><entry name="localhost.localdomain"><device-group><entry name="dg"><vsys>not this one</vsys></entry></device-group></entry></devices><shared/></config>',
+        'scm' => '<config fawkes-config-version="1.0"><devices><entry name="x"><vsys/></entry></devices></config>',
+        'none' => '<other/>', 'broken' => '<config><devices><entry', 'empty-devices' => '<config><devices/><vsys/></config>' ) as $k => $x )
+{
+    $f = tempnam( sys_get_temp_dir(), 'plat' );
+    file_put_contents( $f, $x );
+    $plat[$k] = ViewerApp::configPlatform( $f );
+    unlink( $f );
+}
+eq( $plat, array( 'fw-late' => 'firewall', 'panorama' => 'panorama', 'scm' => 'scm', 'none' => 'unknown', 'broken' => 'panorama', 'empty-devices' => 'panorama' ),
+    'platform of a configuration: firewall (devices/entry/vsys, also late in the file), panorama (vsys deeper does not count), scm (fawkes / buckbeak attribute), unknown (no <config>)' );
+
 // ---- 1. nothing without login
 eq( status( $anon->call( 'GET', 'projects' ) ), 401, 'no login: projects' );
 eq( status( $anon->call( 'GET', 'meta' ) ), 401, 'no login: meta' );
