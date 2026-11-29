@@ -13,6 +13,9 @@ main { padding: 20px; max-width: 1500px; margin: 0 auto; }
 button, input, select { font: inherit; }
 button { padding: 5px 11px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
 button:hover { border-color: var(--accent); }
+/* a link that looks like a button (opens a tab) */
+a.button { display: inline-block; padding: 5px 11px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: inherit; text-decoration: none; }
+a.button:hover { border-color: var(--accent); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger { color: var(--warn); }
 button.link { border: 0; padding: 0; color: var(--accent); background: none; text-decoration: underline; }
@@ -34,6 +37,9 @@ th, td { padding: 5px 9px; border-bottom: 1px solid var(--line); text-align: lef
 thead th { position: sticky; top: 0; background: var(--bg); cursor: pointer; user-select: none; }
 table.plain thead th { cursor: default; position: static; }
 td.wrap { white-space: normal; }
+/* the buttons of a row (list of runs): all of them visible - the cell wraps instead of cutting the last ones off */
+td.runactions { white-space: normal; max-width: none; overflow: visible; text-overflow: clip; }
+td.runactions button, td.runactions a.button { margin: 0 0 4px 0; }
 .muted { color: var(--muted); }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; background: var(--bg); border: 1px solid var(--line); }
 .badge.dirty { background: #fff4ce; border-color: #e0b400; }
@@ -44,6 +50,30 @@ pre.log { max-height: 240px; overflow: auto; background: var(--bg); border: 1px 
 
 .token { width: 100%; font-family: monospace; }
 .filelink { display: inline-block; margin: 2px 14px 2px 0; }
+.filelink .filedl { margin-left: 6px; font-size: 12px; }
+/* matrix of a plug-in: the files of the run of a cell below its state */
+table.matrix td { white-space: normal; max-width: 260px; }
+.imagechecks { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-weight: normal; }
+.imagechecks .imagecheck { cursor: pointer; }
+.difflines { margin: 4px 0 8px; padding: 6px 8px; background: #f7f8fa; border-radius: 4px; overflow-x: auto; font-size: 12px; }
+.difflines .diffadd { color: #1d6b35; }
+.difflines .diffdel { color: #9b2c22; }
+.diffloc > summary, .diffentry > summary { cursor: pointer; }
+.diffentry { margin: 2px 0 2px 12px; }
+.diffkind h3 { font-size: 14px; margin: 10px 0 4px; }
+.matrixfiles a { display: inline-block; margin: 3px 8px 0 0; font-size: 12px; }
+/* stats compare: what exists in one run only, folded */
+details.statsonly { margin-top: 10px; }
+details.statsonly summary { cursor: pointer; color: var(--accent); }
+/* a result file of a run shown in the page: line numbers and text scroll together */
+.fileview { display: flex; align-items: flex-start; overflow: auto; max-height: calc(100vh - 230px); border: 1px solid var(--line); border-radius: 6px; background: #fff; font-size: 12px; }
+.fileview pre { margin: 0; padding: 8px 10px; white-space: pre; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height: 1.45; }
+.fileview .filenumbers { position: sticky; left: 0; flex: 0 0 auto; text-align: right; color: var(--muted); background: var(--bg); border-right: 1px solid var(--line); user-select: none; }
+.fileview .filetext { flex: 1 1 auto; }
+.fileview.wrap .filetext { white-space: pre-wrap; word-break: break-word; }
+.fileview .filetext mark { background: #fde68a; color: inherit; border-radius: 2px; }
+.fileview .filetext mark.current { background: #f59e0b; outline: 2px solid #b45309; }
+.filesearch { align-items: center; }
 td.wrap { white-space: normal; overflow-wrap: anywhere; }
 
 textarea { width: 100%; box-sizing: border-box; font-family: monospace; font-size: 12px; }
@@ -127,6 +157,9 @@ tr.clickable:hover td { background: var(--bg); }
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .chipx { border: 0; background: none; padding: 0 4px; color: var(--muted); }
 .chips input { width: auto; min-width: 140px; flex: 1; }
+/* the objects a list can take (own location and above): drop down before the free field */
+.chips select.pick { width: auto; max-width: 320px; }
+span.pick { display: contents; }
 @media (max-width: 900px) { .viewer { grid-template-columns: 1fr; } .vmenu { position: static; max-height: none; } }
 label.check { display: block; margin: 2px 0; }
 label.check code { font-size: 12px; }
@@ -241,3 +274,30 @@ label.chk { display: inline-flex; flex-direction: row; align-items: center; gap:
 .scmscope .row { align-items: center; }
 .row.wide > .groupfield { flex: 1 1 100%; }
 .row.wide .checks { max-width: none; }
+/* pages of plug-ins (interface 2) */
+.pblock { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+.pfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 16px; margin: 8px 0; }
+.pfield label { display: flex; flex-direction: column; gap: 3px; }
+.pfield textarea { width: 100%; box-sizing: border-box; }
+.fielderror { color: #b3261e; font-size: 13px; }
+.fielderror:empty { display: none; }
+.pfield input[type=checkbox] { align-self: flex-start; }
+.ptable td { vertical-align: top; }
+.ptable td input[type=text], .ptable td input[type=number], .ptable td select { min-width: 120px; }
+td.pchanged { background: color-mix(in srgb, #f5c400 18%, transparent); }
+.badge.ok { background: #e3f4e8; color: #1d6b35; border-color: #b7dfc3; }
+.badge.warn { background: #fdeceb; color: #9b2c22; border-color: #f2c3bf; }
+p.notice { background: #e8f4ec; border: 1px solid #b9dcc5; padding: 6px 10px; border-radius: 6px; }
+.sensitive { background: #fff4ce; border: 1px solid #e0b400; border-radius: 6px; padding: 4px 8px; margin-bottom: 6px; }
+
+/* the XML of an object with more than 20 lines: the first and second level can be folded */
+.xmltree .objxml { margin: 0; }
+.xmltree details.xmlnode > summary { cursor: pointer; list-style: none; white-space: pre; font-family: monospace; }
+.xmltree details.xmlnode > summary::-webkit-details-marker { display: none; }
+.xmltree details.xmlnode:not([open]) > summary::after { content: ' …'; color: var(--muted); }
+.xmltree pre.xmlleaf { white-space: pre; }
+.xmltree { max-height: 480px; overflow: auto; font-size: 12px; background: var(--code-bg, #f5f5f5); padding: .5em; }
+.xmltree pre.objxml, .xmltree summary.objxml { max-height: none; overflow: visible; background: none; padding: 0; font-size: 12px; }
+/* object window - Details of a security profile (lists as tables): names in one line, compact controls */
+.spdetails td:first-child { white-space: nowrap; }
+.spdetails td input, .spdetails td select { width: auto; min-width: 7em; max-width: 14em; }

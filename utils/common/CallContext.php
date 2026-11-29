@@ -104,6 +104,11 @@ class CallContext
             PH::$JSON_TMP['sub']['object'][$key]['template'] = $tpl->name();
         if( $key !== $name )
             PH::$JSON_TMP['sub']['object'][$key]['profile'] = $object->owner->name();
+        // a network object of the firewall / template (interface, router, static route, virtual wire, DHCP): it stays
+        // at the PANConf (location shared) - the vsys that import it are named
+        $importingVsys = $this->actionRef['name'] === 'display' ? PH::importingVsys( $object ) : array();
+        if( $importingVsys !== array() )
+            PH::$JSON_TMP['sub']['object'][$key]['vsys'] = implode( ',', $importingVsys );
         PH::$JSON_TMP['sub']['object'][$key]['actions'][$this->actionRef['name']]['name'] = $this->actionRef['name'];
 
         // API object model (SCM shape, todo/json-object-model.md): with shadow-json, 'display' adds it for every
@@ -129,9 +134,72 @@ class CallContext
             }
         }
 
+        // read-only objects (temporary, predefined, GlobalProtect gateway tunnel): the config viewer shows them read only
+        $readOnly = self::readOnlyReason( $object );
+        if( $readOnly !== null && PH::$shadow_json && $this->actionRef['name'] === 'display' )
+            PH::$JSON_TMP['sub']['object'][$key]['readonly'] = $readOnly;
+
         PH::print_stdout( $tmp_txt );
 
+        // "predefined" is a location to read the predefined objects - never a target (move, clone, create, …)
+        foreach( $this->arguments as $argName => $argValue )
+            if( is_string( $argValue ) && stripos( (string)$argName, 'location' ) !== FALSE && strtolower( trim( $argValue ) ) === 'predefined' )
+            {
+                PH::ACTIONstatus( $this, "SKIPPED", "'predefined' is no target location - predefined objects come with PAN-OS" );
+                return;
+            }
+
+        // an action that changes the object itself is not done on a read-only object (an action for its users - e.g.
+        // removewhereused, replacewithobject of a value used directly in a rule - is)
+        if( $readOnly !== null && empty( $this->actionRef['readonlyObjects'] ) && self::changesObject( $this->actionRef['name'] ) )
+        {
+            PH::ACTIONstatus( $this, "SKIPPED", "read-only object: " . $readOnly );
+            return;
+        }
+
         $this->actionRef['MainFunction']($this);
+
+        if( $importingVsys !== array() )
+            PH::print_stdout( "        vsys: " . implode( ', ', $importingVsys ) );
+
+        // the fields of an object for a window (EDL, schedule, log forwarding, security profile details): values and
+        // what they can be, from the classes of the field actions - the one place for all types
+        if( PH::$shadow_json && $this->actionRef['name'] === 'display' && ( $fieldData = ObjectFieldData::of( $object ) ) !== null )
+            PH::$JSON_TMP['sub']['object'][$key]['fields'] = $fieldData;
+    }
+
+    /**
+     * why an object can not be changed - null: it can. A GlobalProtect gateway tunnel (helper object of a GlobalProtect
+     * gateway), a threat, a threat rule / DNS rule of a security profile, a predefined object, a temporary object (a value used directly in a rule / a name pan-os-php did not
+     * find in the configuration).
+     */
+    static public function readOnlyReason( $object ): ?string
+    {
+        if( !is_object( $object ) )
+            return null;
+        if( $object instanceof GPGatewayTunnel )
+            return "a GlobalProtect gateway tunnel is a helper object of the GlobalProtect gateway";
+        // threats (App-ID / threat database), the threat rules and DNS rules of a security profile: shown, not changed
+        if( $object instanceof Threat )
+            return "a threat of the threat database";
+        if( $object instanceof ThreatPolicy || $object instanceof DNSPolicy )
+            return "a rule of a security profile (threat rule / DNS rule) - change the security profile";
+        // predefined (PAN-OS / SCM) - the same answer as the filter (object is.predefined)
+        if( PH::isPredefinedObject( $object ) )
+            return "predefined";
+        foreach( array( 'isTmpAddr', 'isTmpSrv', 'isTmp' ) as $m )
+            if( method_exists( $object, $m ) && $object->$m() )
+                return "temporary - a value used directly (e.g. in a rule) or a name that is not an object of the configuration";
+        return null;
+    }
+
+    /** an action that changes the object itself (by its name) - not one that only reads or changes the users of the object */
+    static public function changesObject( string $action ): bool
+    {
+        $a = strtolower( $action );
+        return (bool)preg_match( '/^(name-|description-|tag-|value-|color-|comments-|sourceport-|timeout-|protocol-set|dstport-set|add-member|remove-member|'
+            . 'delete|decommission|move|interface-|ip-|mtu-|link-state|zpp-|logsetting-|packetbufferprotection|userid-|local-|peer-|tunnel-|disabled-|upload-|url\.)/', $a )
+            || (bool)preg_match( '/-(set|add|remove|rename|append|prepend|delete|replace)$/', $a );
     }
 
     public function hasGlobalInitAction()
@@ -300,6 +368,62 @@ class CallContext
         }
 
         return $ret;
+    }
+
+    /**
+     * An action with the same definition for several object types (the counterpart of RQuery::registerFilter): written
+     * once in actions-common.php and registered for every listed CallContext class. A type-specific action of the same
+     * name wins - it is kept, the common one is not added for that type.
+     * @param string[] $contextClasses e.g. array( 'AddressCallContext', 'ServiceCallContext' )
+     */
+    static public function registerAction( array $contextClasses, array $definition ): void
+    {
+        $key = strtolower( $definition['name'] );
+        foreach( $contextClasses as $class )
+        {
+            foreach( $class::$supportedActions as $k => $a )
+                if( strtolower( is_string( $k ) ? $k : $a['name'] ) === $key )
+                    continue 2;
+            $class::$supportedActions[$key] = $definition;
+            ksort( $class::$supportedActions );
+        }
+    }
+
+    /**
+     * an action that changes a network object with one of its edit… methods (NetworkObjectEdit): offline only (an XML
+     * file, the config viewer); an invalid value stops with its reason. $fn( $object, $arguments ) returns the log line.
+     */
+    public function runEdit( callable $fn ): void
+    {
+        if( $this->isAPI )
+        {
+            PH::ACTIONstatus( $this, "SKIPPED", "offline only (an XML file / the config viewer) - not with an API connection" );
+            return;
+        }
+        try
+        {
+            $msg = $fn( $this->object, $this->arguments );
+        }
+        catch( Exception $e )
+        {
+            // refused: SKIPPED with the reason - a run over many objects goes on; the config viewer shows a SKIPPED
+            // that changed nothing as an error at the field
+            PH::ACTIONstatus( $this, "SKIPPED", $e->getMessage() );
+            return;
+        }
+        if( is_string( $msg ) && $msg !== '' )
+            PH::ACTIONlog( $this, $msg );
+    }
+
+    /**
+     * exportToExcel / exportToHtml: the cells "template" and "location" of a network / device object that is not in a
+     * firewall or template configuration (PANConf) - SCM (folder, snippet, device): "---" and its name; Panorama: "---"
+     * and "shared". Always both cells, so the columns of the row stay in place.
+     */
+    public function encloseTemplateLocationOther( $object ): string
+    {
+        $loc = PH::getLocationString( $object );
+        return $this->encloseFunction( "---" ) . $this->encloseFunction( is_string( $loc ) && $loc !== '' ? $loc : "---" );
     }
 
     public function encloseFunction( $value, $nowrap = TRUE )

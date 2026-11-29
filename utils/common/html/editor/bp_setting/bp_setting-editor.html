@@ -6,6 +6,9 @@
     <title>BPA Master Configurator & Editor</title>
     <script src="d3.v7.min.js"></script>
     <script src="validation.js"></script>
+    <!-- the diagram: the chart of pan-os-php (utils/common/html/diagram) and its font Lato (licence: fonts/Lato/OFL.txt) -->
+    <link rel="stylesheet" href="../../diagram/fonts/Lato/lato-local.css">
+    <script src="../../diagram/diagram_script.js"></script>
     <style>
         :root {
             --excellent: #25B197; --poor: #E8121C; --bg: #ffffff;
@@ -37,19 +40,181 @@
         .btn-plus { background: #25B197; } .btn-minus { background: #E8121C; }
         .btn-save { background: #25B197; color: white; border: none; padding: 8px 20px; border-radius: 4px; cursor: pointer; font-weight: bold; }
         .item { display: flex; align-items: center; padding: 5px; font-size: 0.75rem; border-bottom: 1px solid #f1f1f1; }
-        .label-text { font-size: 10px; fill: #4a5568; font-weight: 600; pointer-events: none; }
+        /* the list of the components next to the diagram */
+        .list-head { padding: 12px 15px 10px; border-bottom: 1px solid #e2e8f0; background: #f8f9fa; }
+        .list-title { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; font-size: 0.95rem; color: #1a202c; }
+        .list-count { font-weight: 400; font-size: 0.75rem; color: #4a5568; }
+        .list-search { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 6px 8px; border: 1px solid #cbd5e0; border-radius: 4px; font-size: 0.8rem; }
+        .list-search:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(49, 130, 206, 0.15); }
+        .list-all { display: flex; gap: 6px; margin-top: 8px; }
+        .list-btn { border: 1px solid #cbd5e0; background: #fff; color: #2d3748; border-radius: 4px; padding: 2px 8px; font-size: 0.7rem; cursor: pointer; }
+        .list-btn:hover { border-color: var(--accent); color: var(--accent); }
+        .list-group { margin-bottom: 10px; }
+        .list-group-head { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+            letter-spacing: 0.04em; color: #4a5568; border-bottom: 1px solid #e2e8f0; }
+        .list-group-head .list-group-name { flex: 1; }
+        .list-group-head .list-count { text-transform: none; letter-spacing: 0; }
+        .item { align-items: flex-start; border-left: 3px solid transparent; }
+        .item.off { border-left-color: #F8C4C8; }
+        .item.on { border-left-color: #24A385; }
+        .item.hover { background: #edf2f7; }
+        .item input { margin: 2px 6px 0 4px; }
+        .item-name { flex: 1; cursor: pointer; }
+        .item.off .item-name { color: #718096; }
+        .item-hint { display: block; font-size: 0.68rem; color: #718096; margin-top: 1px; }
+        .list-empty { font-size: 0.8rem; color: #718096; padding: 10px 0; }
+        .unsaved { display: none; font-size: 0.7rem; color: #F7A633; font-weight: 700; }
+        .unsaved.shown { display: inline; }
+        .desc-table { border-collapse: collapse; margin-top: 6px; }
+        .desc-table td { padding: 2px 10px 2px 0; font-size: 0.8rem; }
+        .desc-on { color: #24A385; font-weight: 600; } .desc-off { color: #E20019; font-weight: 600; } .desc-none { color: #a0aec0; }
+
+        /* the diagram (utils/common/html/diagram): the chart is drawn into #chart, its tooltip is #tooltip - the two
+           rules of the tooltip are the ones of diagram_styles.css (light mode) */
+        .diagram-pane { overflow: auto; }
+        #chart { display: flex; justify-content: center; align-items: center; }
+        #chart .segment { cursor: pointer; }
+        #chart .segment:focus { outline: none; }
+        #chart .segment:focus-visible path { stroke: #1a202c !important; stroke-width: 2px !important; }
+        .tooltip { position: absolute; background: rgba(0, 0, 0, 0.9); color: white; padding: 12px; border-radius: 6px; font-family: 'Lato', sans-serif;
+            font-size: 13px; font-weight: 400; pointer-events: none; opacity: 0; border: 1px solid #444; box-shadow: 0 4px 8px rgba(0,0,0,0.3); z-index: 1000; }
+        body.light-mode .tooltip { background: rgba(255, 255, 255, 0.95); color: #333; border: 1px solid #ddd; box-shadow: 0 4px 8px rgba(0,0,0,0.15); }
         .validation-option { display: inline-flex; align-items: center; margin-right: 12px; font-size: 0.75rem; cursor: pointer; }
         .validation-option input { margin-right: 4px; }
         .disabled-option { opacity: 0.4; pointer-events: none; }
+        .missing-field { opacity: 0.75; border-left: 3px dashed #cbd5e0; padding-left: 8px; }
+        .missing-note { font-size: 0.7rem; color: #718096; font-style: italic; margin-right: 10px; }
 
         /* Custom Input Styling */
         .custom-add-container { display: flex; align-items: center; gap: 8px; margin-top: 8px; border-top: 1px dashed #cbd5e0; padding-top: 8px; }
         .custom-add-input { padding: 4px 8px; border: 1px solid #cbd5e0; border-radius: 4px; font-size: 0.75rem; width: 150px; }
         .btn-custom-add { background: var(--accent); color: white; border: none; padding: 4px 12px; border-radius: 4px; cursor: pointer; font-size: 0.75rem; font-weight: bold; }
-    </style>
-</head>
-<body>
 
+        /* Sub-Tab Navigation innerhalb der Settings */
+        .sub-tab-container {
+            display: flex;
+            gap: 5px;
+            border-bottom: 2px solid #e2e8f0;
+            margin-bottom: 20px;
+            padding-bottom: 0;
+        }
+        .sub-tab {
+            padding: 10px 20px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #718096;
+            border-bottom: 3px solid transparent;
+            transition: all 0.2s;
+        }
+        .sub-tab:hover {
+            color: var(--accent);
+        }
+        .sub-tab.active {
+            color: var(--accent);
+            border-bottom-color: var(--accent);
+        }
+
+        /* Modernisiertes Settings-Layout */
+        .settings-pane h2 {
+            font-size: 1.4rem;
+            color: #1a202c;
+            margin-top: 0;
+            margin-bottom: 15px;
+        }
+        .json-card {
+            background: white;
+            border: none;
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            max-width: 100%;
+        }
+        .settings-group {
+            margin-bottom: 16px;
+            padding: 12px;
+            background: #f8fafc;
+            border-left: 4px solid #cbd5e0;
+            border-radius: 0 8px 8px 0;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .settings-group:focus-within {
+            border-left-color: var(--accent);
+            background: #f0f7ff;
+        }
+        .json-key {
+            color: #4a5568;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .edit-input {
+            width: 100%;
+            max-width: 500px;
+            padding: 8px 12px;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            box-sizing: border-box;
+        }
+        .edit-input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(49, 130, 206, 0.15);
+        }
+
+        /* Array-Boxen Verschönerung */
+        .array-item-box {
+            background: white;
+            border: 1px solid #e2e8f0;
+            padding: 20px 20px 20px 45px;
+            margin: 12px 0;
+            border-radius: 8px;
+            box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.02);
+        }
+        .array-controls {
+            left: 10px;
+            top: 15px;
+        }
+
+        /* Sub-Sub-Tab Navigation (Visibility vs. BP) */
+        .sub-sub-tab-container {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 15px;
+            background: #edf2f7;
+            padding: 4px;
+            border-radius: 6px;
+            width: fit-content;
+        }
+        .sub-sub-tab {
+            padding: 6px 16px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: #4a5568;
+            border-radius: 4px;
+            transition: all 0.15s ease;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .sub-sub-tab:hover {
+            background: rgba(255, 255, 255, 0.5);
+        }
+        .sub-sub-tab.active {
+            background: white;
+            color: var(--accent);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+    </style>
+    <!-- the look of the config viewer (colours, font, buttons): after the styles above -->
+    <link rel="stylesheet" href="../viewer-look.css">
+</head>
+<body class="light-mode">
+
+<div class="tooltip" id="tooltip"></div>
 <div class="mode-sidebar">
     <div class="sidebar-header">BPA ANALYZER</div>
     <div class="mode-item active" id="mode-diagram" onclick="setMode('diagram')">📊 Diagram View</div>
@@ -61,6 +226,7 @@
         <div class="menu" id="topMenu"></div>
         <div style="display:flex; gap:10px; align-items: center;">
             <input type="file" id="fileInput" accept=".json" style="font-size:0.7rem;">
+            <span id="unsavedMark" class="unsaved" title="the file was changed since it was loaded / exported">● unsaved changes</span>
             <button id="downloadBtn" class="btn-save" style="display:none">Export JSON</button>
         </div>
     </div>
@@ -71,6 +237,9 @@
     let jsonData = null;
     let appMode = 'diagram';
     let currentTab = '';
+
+    let currentSubTab = '';
+    let currentSubSubTab = 'visibility'; // Standardmäßig 'visibility' zuerst
 
     const profileToRules = {
         "Wildfire Analysis Profiles": ["Wildfire Analysis Rules", "Wildfire Analysis InLine ML"],
@@ -84,11 +253,14 @@
         children.forEach(c => rulesToProfile[c] = p);
     }
 
+    window.addEventListener('resize', () => { if (jsonData && appMode === 'diagram') refreshUI(); });
+
     document.getElementById('fileInput').addEventListener('change', (e) => {
         const reader = new FileReader();
         reader.onload = (event) => {
             jsonData = JSON.parse(event.target.result);
             document.getElementById('downloadBtn').style.display = 'block';
+            markSaved();
             setMode(appMode);
         };
         reader.readAsText(e.target.files[0]);
@@ -102,7 +274,7 @@
         const topMenu = document.getElementById('topMenu');
         topMenu.innerHTML = '';
         if (mode === 'diagram') {
-            const tabs = ['adoption', 'visibility', 'best-practice'];
+            const tabs = ['visibility', 'best-practice', 'adoption'];
             currentTab = tabs.includes(currentTab) ? currentTab : tabs[0];
             tabs.forEach(t => createMenuItem(t, t));
             renderDiagramLayout();
@@ -126,14 +298,27 @@
     function renderDiagramLayout() {
         document.getElementById('mainContent').innerHTML = `
             <div class="checkbox-sidebar">
+                <div class="list-head">
+                    <div class="list-title"><span>Components</span><span class="list-count" id="listCount"></span></div>
+                    <input type="search" class="list-search" id="listSearch" placeholder="Search a component or a group" aria-label="Search a component or a group">
+                    <div class="list-all">
+                        <button type="button" class="list-btn" id="listAllOn" title="every component on - where a profile and its rules exclude each other, the profile">all on</button>
+                        <button type="button" class="list-btn" id="listAllOff" title="every component off">all off</button>
+                    </div>
+                </div>
                 <div class="scroll-area" id="checkboxContainer"></div>
                 <div class="description-panel" id="descPanel">
                     <div style="font-weight:bold; padding:10px; border-bottom:1px solid #eee">Details</div>
-                    <div id="descContent" style="padding:10px">Select a rule to see coverage details.</div>
+                    <div id="descContent" style="padding:10px">Point at a component in the list or in the diagram.</div>
                 </div>
             </div>
-            <div class="diagram-pane" id="diagramContainer"></div>
+            <div class="diagram-pane" id="diagramContainer"><div id="chart"></div></div>
         `;
+        const search = document.getElementById('listSearch');
+        search.value = listFilter;
+        search.oninput = () => { listFilter = search.value; renderList(); };
+        document.getElementById('listAllOn').onclick = () => setAll(null, true);
+        document.getElementById('listAllOff').onclick = () => setAll(null, false);
     }
 
     function renderSettingsLayout() {
@@ -143,7 +328,10 @@
     function refreshUI() {
         if (!jsonData) return;
         appMode === 'diagram' ? updateDiagramView() : updateSettingsView();
+        markUnsaved();
     }
+    // a field of the settings changes the file without a redraw
+    document.addEventListener('change', () => setTimeout(() => { if (jsonData) markUnsaved(); }, 0));
 
     function toggleBpa(key, isChecked) {
         const sectionData = jsonData["included-in-bpa"][currentTab];
@@ -159,49 +347,246 @@
     }
 
     function updateDiagramView() {
-        const data = jsonData["included-in-bpa"][currentTab];
-        const container = document.getElementById('checkboxContainer');
-        container.innerHTML = `<h4 style="margin:0 0 10px 0">Active Components</h4>`;
-        Object.entries(data).forEach(([key, val]) => {
-            const div = document.createElement('div');
-            div.className = 'item';
-            div.innerHTML = `<input type="checkbox" id="c-${key}" ${val?'checked':''}><label for="c-${key}" style="flex:1; cursor:pointer">${key}</label>`;
-            div.querySelector('input').onchange = (e) => toggleBpa(key, e.target.checked);
-            container.appendChild(div);
-        });
-        renderD3(Object.entries(data));
+        renderList();
+        renderD3(Object.entries(jsonData["included-in-bpa"][currentTab]));
+        markUnsaved();
     }
 
-    function renderD3(entries) {
-        const pane = d3.select("#diagramContainer");
-        pane.selectAll("*").remove();
-        const w = pane.node().getBoundingClientRect().width, h = pane.node().getBoundingClientRect().height;
-        const radius = Math.min(w, h) / 3.2;
-        const svg = pane.append("svg").attr("width", w).attr("height", h).append("g").attr("transform", `translate(${w/2}, ${h/2})`);
-        const angle = d3.scaleBand().range([0, 2 * Math.PI]).domain(entries.map(d => d[0]));
+    // ---- the list of the components: in the groups and the order of the diagram, with a search, the count, "all on /
+    // off" (all and per group) and what a switch changes besides the component itself
+    let listFilter = '';
 
-        svg.selectAll("path").data(entries).enter().append("path")
-            .attr("fill", d => d[1] ? "#25B197" : "#E8121C")
-            /* OPACITY LOGIC: Faded red (0.3) for disabled, solid (1.0) for active */
-            .attr("fill-opacity", d => d[1] ? 1.0 : 0.3)
-            .attr("stroke", "#fff")
-            .attr("stroke-width", 2)
-            .attr("stroke-opacity", d => d[1] ? 1.0 : 0.5)
-            .attr("d", d3.arc().innerRadius(60).outerRadius(radius).startAngle(d => angle(d[0])).endAngle(d => angle(d[0]) + angle.bandwidth()).padAngle(0.02).padRadius(60))
-            .style("cursor", "pointer")
-            .on("click", (e, d) => toggleBpa(d[0], !d[1]));
-
-        svg.selectAll(".label-text").data(entries).enter().append("text").attr("class", "label-text")
-            .each(function(d) {
-                const a = angle(d[0]) + angle.bandwidth() / 2;
-                const deg = (a * 180 / Math.PI) - 90;
-                const flip = (deg > 90 && deg < 270);
-                d3.select(this).attr("text-anchor", flip ? "end" : "start")
-                    .attr("transform", `rotate(${deg}) translate(${radius + 15}) rotate(${flip ? 180 : 0})`)
-                    /* TEXT OPACITY LOGIC: Dimmed labels for disabled items */
-                    .style("opacity", d[1] ? 1.0 : 0.5)
-                    .text(d[0].length > 20 ? d[0].substring(0, 18) + '...' : d[0]);
+    // how a key of the file is shown ("/" of a name is "_" in the file) and the group it is in
+    function componentName(key) { return key.replace(/_/g, '/'); }
+    function componentGroup(key) { return DIAGRAM_GROUP[componentName(key)] || componentName(key); }
+    // the components of the tab, the ones of a group next to each other (the groups in the order of the file)
+    function componentsByGroup(data) {
+        const groups = [];
+        Object.keys(data).forEach(key => {
+            const name = componentGroup(key);
+            let group = groups.find(g => g.name === name);
+            if (!group) groups.push(group = { name: name, keys: [] });
+            group.keys.push(key);
+        });
+        return groups;
+    }
+    // what switching the component changes besides itself (toggleBpa): a profile and its rules exclude each other
+    function switchesAlso(key, data, turnOn) {
+        const also = [];
+        (profileToRules[key] || []).forEach(child => { if (data.hasOwnProperty(child) && data[child] === turnOn) also.push([child, !turnOn]); });
+        const parent = rulesToProfile[key];
+        if (parent && turnOn && data[parent] === true) also.push([parent, false]);
+        return also;
+    }
+    // every component of the tab (group null) or of a group on / off. On: where a profile and its rules exclude each
+    // other the profile is switched on and its rules off - both on is a state the switches do not allow
+    function setAll(group, on) {
+        const data = jsonData["included-in-bpa"][currentTab];
+        Object.keys(data).forEach(key => { if (group === null || componentGroup(key) === group) data[key] = on; });
+        if (on)
+            Object.keys(data).forEach(key => {
+                if (rulesToProfile[key] && data[rulesToProfile[key]] === true && (group === null || componentGroup(key) === group)) data[key] = false;
             });
+        refreshUI();
+    }
+    function escapeHtml(text) {
+        return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function renderList() {
+        const data = jsonData["included-in-bpa"][currentTab];
+        const container = document.getElementById('checkboxContainer');
+        const keys = Object.keys(data);
+        document.getElementById('listCount').textContent = keys.filter(k => data[k] === true).length + ' of ' + keys.length + ' included';
+        container.innerHTML = '';
+        const filter = listFilter.trim().toLowerCase();
+        let shown = 0;
+        componentsByGroup(data).forEach(group => {
+            const mine = group.keys.filter(key => filter === '' || componentName(key).toLowerCase().includes(filter) || group.name.toLowerCase().includes(filter));
+            if (!mine.length) return;
+            shown += mine.length;
+            const box = document.createElement('div');
+            box.className = 'list-group';
+            const head = document.createElement('div');
+            head.className = 'list-group-head';
+            head.innerHTML = `<span class="list-group-name">${escapeHtml(group.name)}</span>`
+                + `<span class="list-count">${group.keys.filter(k => data[k] === true).length}/${group.keys.length}</span>`;
+            [['on', true], ['off', false]].forEach(([text, on]) => {
+                const button = document.createElement('button');
+                button.type = 'button'; button.className = 'list-btn'; button.textContent = text;
+                button.title = 'group ' + group.name + ': all ' + text;
+                button.onclick = () => setAll(group.name, on);
+                head.appendChild(button);
+            });
+            box.appendChild(head);
+            mine.forEach(key => {
+                const on = data[key] === true;
+                const also = switchesAlso(key, data, !on);
+                const div = document.createElement('div');
+                div.className = 'item ' + (on ? 'on' : 'off');
+                div.dataset.key = key;
+                const input = document.createElement('input');
+                input.type = 'checkbox'; input.id = 'c-' + key; input.checked = on;
+                input.onchange = (e) => { listFocus = key; toggleBpa(key, e.target.checked); };
+                const label = document.createElement('label');
+                label.htmlFor = input.id; label.className = 'item-name';
+                label.innerHTML = escapeHtml(componentName(key))
+                    + (also.length ? `<span class="item-hint">${on ? 'off' : 'on'} also switches: ${also.map(x => escapeHtml(componentName(x[0])) + ' ' + (x[1] ? 'on' : 'off')).join(', ')}</span>` : '');
+                div.appendChild(input); div.appendChild(label);
+                div.onmouseenter = () => { showDetails(key); highlightSector(key, true); };
+                div.onmouseleave = () => highlightSector(key, false);
+                input.onfocus = () => showDetails(key);
+                box.appendChild(div);
+            });
+            container.appendChild(box);
+        });
+        if (!shown) container.innerHTML = `<div class="list-empty">No component matches "${escapeHtml(listFilter)}".</div>`;
+        // the checkbox that was switched keeps the focus (the list is drawn again)
+        if (listFocus !== null) {
+            const again = document.getElementById('c-' + listFocus);
+            listFocus = null;
+            if (again) again.focus();
+        }
+    }
+    let listFocus = null;
+
+    // the sector of the diagram that belongs to a line of the list (and the line that belongs to a sector)
+    function highlightSector(key, on) {
+        d3.selectAll('#chart .segment').filter(d => d.name === key).selectAll('path').style('filter', on ? 'brightness(1.08)' : 'none');
+    }
+    function highlightItem(key, on) {
+        document.querySelectorAll('#checkboxContainer .item').forEach(el => el.classList.toggle('hover', on && el.dataset.key === key));
+    }
+
+    // the panel "Details": the component in the three diagrams and what a switch changes
+    function showDetails(key) {
+        const included = jsonData["included-in-bpa"];
+        const data = included[currentTab];
+        const on = data[key] === true;
+        const also = switchesAlso(key, data, !on);
+        const state = part => !included[part] || !included[part].hasOwnProperty(key) ? '<span class="desc-none">not in this diagram</span>'
+            : (included[part][key] === true ? '<span class="desc-on">included</span>' : '<span class="desc-off">not included</span>');
+        document.getElementById('descContent').innerHTML = `<strong>${escapeHtml(componentName(key))}</strong><br>`
+            + `<span style="color:#718096">group: ${escapeHtml(componentGroup(key))}</span>`
+            + `<table class="desc-table">` + ['visibility', 'best-practice', 'adoption'].map(part =>
+                `<tr><td>${part}${part === currentTab ? ' (shown)' : ''}</td><td>${state(part)}</td></tr>`).join('') + `</table>`
+            + (also.length ? `<div style="margin-top:6px">Switching it ${on ? 'off' : 'on'} also switches: `
+                + also.map(x => escapeHtml(componentName(x[0])) + ' ' + (x[1] ? 'on' : 'off')).join(', ') + `</div>` : '')
+            + (profileToRules[key] || rulesToProfile[key] ? `<div style="margin-top:6px; color:#718096">A profile and its rules / inline ML exclude each other.</div>` : '');
+    }
+
+    // "unsaved changes": the file differs from what was loaded or exported last
+    let savedJson = null;
+    function markSaved() { savedJson = JSON.stringify(jsonData); markUnsaved(); }
+    function markUnsaved() {
+        document.getElementById('unsavedMark').classList.toggle('shown', savedJson !== null && JSON.stringify(jsonData) !== savedJson);
+    }
+
+    // ---- the diagram: the chart of pan-os-php (utils/common/html/diagram/diagram_script.js, createCoxcombChart) - the
+    // same code and look as the BPA diagrams. A component that is included is drawn as 100 %, one that is not included
+    // as 0 %. Only what the chart does on a click is replaced: a click (Enter / Space) on a sector switches the
+    // component, as its checkbox does.
+
+    // diagram_script.js starts its own page on load (sample buttons, first sample): not here
+    window.onload = null;
+    isLightMode = true;
+
+    // the group of a component, as get_bp_percentageArray of pan-os-php names it ("/" of a name is "_" in the file)
+    const DIAGRAM_GROUP = {
+        'Logging': 'Logging', 'Log Forwarding Profiles': 'Logging',
+        'Wildfire Analysis Profiles': 'Wildfire', 'Wildfire Analysis Rules': 'Wildfire', 'Wildfire Analysis InLine ML': 'Wildfire',
+        'VirusAndWildfire Analysis Profiles': 'Wildfire',
+        'Zone Protection': 'Zone Protection',
+        'App-ID': 'Apps, Users, Ports', 'User-ID': 'Apps, Users, Ports', 'Service/Port': 'Apps, Users, Ports',
+        'Antivirus Profiles': 'Threat Prevention', 'Antivirus Actions': 'Threat Prevention', 'Antivirus InLine ML': 'Threat Prevention',
+        'Anti-Spyware Profiles': 'Threat Prevention', 'Anti-Spyware Rules': 'Threat Prevention', 'Anti-Spyware InLine ML': 'Threat Prevention',
+        'Vulnerability Profiles': 'Threat Prevention', 'Vulnerability Rules': 'Threat Prevention', 'Vulnerability InLine ML': 'Threat Prevention',
+        'File Blocking Profiles': 'Data Loss Prevention', 'Data Filtering': 'Data Loss Prevention',
+        'URL Filtering Profiles': 'URL Filtering', 'Credential Theft Prevention': 'URL Filtering', 'URL InLine ML': 'URL Filtering',
+        'DNS Security': 'DNS Security', 'DNS List': 'DNS Security', 'DNSSEC Profiles': 'DNS Security'
+    };
+    // the sector that had the focus when it was switched with the keyboard: it gets the focus again after the redraw
+    let diagramFocus = null;
+    // the list of components the chart was drawn for last (a tab of a file)
+    let diagramShown = null;
+    // the component the panel "Details" shows for the sector under the mouse
+    let diagramDetails = null;
+
+    function renderD3(entries) {
+        const pane = document.getElementById('diagramContainer');
+        if (!entries.length) { d3.select('#chart').selectAll('*').remove(); return; }
+
+        // the data as the diagram of pan-os-php gets it; the components of a group next to each other
+        const groupOrder = [];
+        const categories = entries.map(([key, on]) => {
+            const group = componentGroup(key);
+            if (!groupOrder.includes(group)) groupOrder.push(group);
+            return { name: key, shortName: componentName(key), value: on === true ? 100 : 0, group: group };
+        }).sort((x, y) => groupOrder.indexOf(x.group) - groupOrder.indexOf(y.group));
+
+        // the words of the diagram, as generateChart of diagram_script.js chooses them by the title
+        if (currentTab === 'best-practice') { adoptedText = 'in BP Mode'; notAdoptedText = 'Not in BP Mode'; }
+        else if (currentTab === 'visibility') { adoptedText = 'Visible'; notAdoptedText = 'Not Visible'; }
+        else { adoptedText = 'Adopted'; notAdoptedText = 'Not Adopted'; }
+        currentData = { title: currentTab, categories: categories };
+        createCoxcombChart(categories);
+
+        // the chart fades in (about two seconds): shown when a file or a tab is opened - not again for every switch
+        if (diagramShown === jsonData["included-in-bpa"][currentTab]) {
+            d3.select('#chart').selectAll('*').interrupt().each(function () {
+                if (this.style.opacity === '0') this.style.opacity = this.tagName === 'path' && this.parentNode.classList.contains('segment') ? '0.9' : '1';
+            });
+        }
+        diagramShown = jsonData["included-in-bpa"][currentTab];
+
+        // the chart has a fixed size: it is scaled to the room of the pane
+        const svg = d3.select('#chart svg');
+        const size = +svg.attr('width');
+        const box = pane.getBoundingClientRect();
+        const shownSize = Math.max(360, Math.min(size, Math.min(box.width, box.height) - 16));
+        svg.attr('viewBox', `0 0 ${size} ${+svg.attr('height')}`).attr('width', shownSize).attr('height', shownSize);
+
+        // a click on a sector switches the component (the chart itself only shows a message there)
+        const data = jsonData["included-in-bpa"][currentTab];
+        const tooltip = d3.select('#tooltip');
+        // the sectors are new: the tooltip of the sector that was switched does not stay with the old state
+        tooltip.style('opacity', 0);
+        const segments = d3.selectAll('#chart .segment');
+        segments.selectAll('path').on('click', null).on('mouseover', null).on('mouseout', null);
+        segments.attr('tabindex', 0).attr('role', 'switch')
+            .attr('aria-checked', d => d.value === 100 ? 'true' : 'false').attr('aria-label', d => d.shortName)
+            .on('click', (e, d) => toggleBpa(d.name, d.value !== 100))
+            .on('keydown', (e, d) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                diagramFocus = d.name;
+                toggleBpa(d.name, d.value !== 100);
+            })
+            .on('mousemove', function (e, d) {
+                const on = d.value === 100;
+                const also = switchesAlso(d.name, data, !on).map(x => componentName(x[0]) + (x[1] ? ' on' : ' off'));
+                highlightItem(d.name, true);
+                if (diagramDetails !== d.name) { diagramDetails = d.name; showDetails(d.name); }
+                d3.select(this).selectAll('path').style('filter', 'brightness(1.05)');
+                tooltip.style('opacity', 1)
+                    .html(`<strong>${d.shortName}</strong><br/>
+                               <span style="color: ${on ? '#24A385' : '#E20019'};">${on ? adoptedText : notAdoptedText}</span><br/>
+                               <span style="color: #666;">Click to ${on ? 'exclude' : 'include'}${also.length ? '<br/>also: ' + also.join(', ') : ''}</span>`)
+                    .style('left', (e.pageX + 15) + 'px')
+                    .style('top', (e.pageY - 15) + 'px');
+            })
+            .on('mouseleave', function (e, d) {
+                d3.select(this).selectAll('path').style('filter', 'none');
+                tooltip.style('opacity', 0);
+                highlightItem(d.name, false);
+                diagramDetails = null;
+            })
+            .on('focus', (e, d) => showDetails(d.name));
+        if (diagramFocus !== null) {
+            const again = segments.filter(d => d.name === diagramFocus).node();
+            diagramFocus = null;
+            if (again) again.focus();
+        }
     }
 
     function getRuleByPath(path) {
@@ -214,7 +599,7 @@
         return (curr && curr.options) ? curr : null;
     }
 
-    function updateSettingsView() {
+    function updateSettingsView_old() {
         const container = document.getElementById('settingsContainer');
         container.innerHTML = `<h2>Best Practice Editor: ${currentTab.toUpperCase()}</h2>`;
         const card = document.createElement('div');
@@ -223,7 +608,139 @@
         container.appendChild(card);
     }
 
-    function buildEditor(data, container, path = []) {
+    function updateSettingsView_new1() {
+        const container = document.getElementById('settingsContainer');
+        container.innerHTML = `<h2>Best Practice Editor: ${currentTab.toUpperCase()}</h2>`;
+
+        const sectionData = jsonData[currentTab];
+        if (!sectionData || typeof sectionData !== 'object') return;
+
+        // Sub-Tabs generieren basierend auf den Keys der ersten Ebene
+        const subKeys = Object.keys(sectionData);
+
+        if (subKeys.length > 0) {
+            // Fallback falls der aktuelle Sub-Tab nicht mehr existiert
+            if (!subKeys.includes(currentSubTab)) {
+                currentSubTab = subKeys[0];
+            }
+
+            // Sub-Tab Leere rendern
+            const tabContainer = document.createElement('div');
+            tabContainer.className = 'sub-tab-container';
+
+            subKeys.forEach(key => {
+                const tab = document.createElement('div');
+                tab.className = `sub-tab ${currentSubTab === key ? 'active' : ''}`;
+                tab.textContent = key;
+                tab.onclick = () => {
+                    currentSubTab = key;
+                    refreshUI();
+                };
+                tabContainer.appendChild(tab);
+            });
+            container.appendChild(tabContainer);
+
+            // Content-Card für den aktiven Sub-Tab rendern
+            const card = document.createElement('div');
+            card.className = 'json-card';
+
+            // Starte den Editor eine Ebene tiefer beim ausgewählten Sub-Tab
+            const activeData = sectionData[currentSubTab];
+
+            if (typeof activeData === 'object' && activeData !== null) {
+                buildEditor(activeData, card, [currentTab, currentSubTab]);
+            } else {
+                // Falls der Key direkt einen flachen Wert hält
+                const fallbackObj = {};
+                fallbackObj[currentSubTab] = activeData;
+                buildEditor(fallbackObj, card, [currentTab]);
+            }
+
+            container.appendChild(card);
+        }
+    }
+
+    function updateSettingsView() {
+        const container = document.getElementById('settingsContainer');
+        container.innerHTML = `<h2>Best Practice Editor: ${currentTab.toUpperCase()}</h2>`;
+
+        const sectionData = jsonData[currentTab];
+        if (!sectionData || typeof sectionData !== 'object') return;
+
+        // 1. Ebene: Sub-Tabs generieren (z.B. die einzelnen Profil-Namen)
+        const subKeys = Object.keys(sectionData);
+
+        if (subKeys.length > 0) {
+            if (!subKeys.includes(currentSubTab)) {
+                currentSubTab = subKeys[0];
+            }
+
+            const tabContainer = document.createElement('div');
+            tabContainer.className = 'sub-tab-container';
+
+            subKeys.forEach(key => {
+                const tab = document.createElement('div');
+                tab.className = `sub-tab ${currentSubTab === key ? 'active' : ''}`;
+                tab.textContent = key;
+                tab.onclick = () => {
+                    currentSubTab = key;
+                    // Beim Wechsel des Haupt-Profils setzen wir den Sub-Sub-Tab zurück auf Visibility
+                    currentSubSubTab = 'visibility';
+                    refreshUI();
+                };
+                tabContainer.appendChild(tab);
+            });
+            container.appendChild(tabContainer);
+
+            // Daten des aktuell ausgewählten Profils holen
+            const activeData = sectionData[currentSubTab];
+
+            // the value sits directly below the tab (data-filtering: "visibility": true): one field, no parts
+            if (!activeData || typeof activeData !== 'object' || Array.isArray(activeData)) {
+                const card = document.createElement('div');
+                card.className = 'json-card';
+                buildEditor(sectionData, card, [currentTab], currentSubTab);
+                container.appendChild(card);
+                return;
+            }
+
+            // 2nd level: the parts the file has for this entry - visibility and bp first, then every other part
+            // (spyware / dns: bp_custom, bp_panw), so that nothing of the file is hidden
+            const partLabels = { 'visibility': '👁️ Visibility', 'bp': '🛡️ Best Practice' };
+            const present = Object.keys(activeData);
+            const availableSubSubTabs = ['visibility', 'bp'].filter(k => present.includes(k)).concat(present.filter(k => k !== 'visibility' && k !== 'bp'));
+            if (!availableSubSubTabs.includes(currentSubSubTab)) currentSubSubTab = availableSubSubTabs[0];
+
+            const subSubTabContainer = document.createElement('div');
+            subSubTabContainer.className = 'sub-sub-tab-container';
+            availableSubSubTabs.forEach(type => {
+                const subSubTab = document.createElement('div');
+                subSubTab.className = `sub-sub-tab ${currentSubSubTab === type ? 'active' : ''}`;
+                subSubTab.textContent = partLabels[type] || type;
+                subSubTab.onclick = () => {
+                    currentSubSubTab = type;
+                    refreshUI();
+                };
+                subSubTabContainer.appendChild(subSubTab);
+            });
+            container.appendChild(subSubTabContainer);
+
+            const card = document.createElement('div');
+            card.className = 'json-card';
+            const part = activeData[currentSubSubTab];
+            if (part !== null && typeof part === 'object' && !Array.isArray(part)) {
+                // an object: its fields
+                buildEditor(part, card, [currentTab, currentSubTab, currentSubSubTab]);
+            } else if (part !== undefined) {
+                // a single value (url / site_access: "visibility": "!allow") or a list (url / site_access: bp, wildfire /
+                // rule): the field itself, edited in the entry it belongs to
+                buildEditor(activeData, card, [currentTab, currentSubTab], currentSubSubTab);
+            }
+            container.appendChild(card);
+        }
+    }
+
+    function buildEditor_old(data, container, path = []) {
         for (const key in data) {
             const val = data[key];
             const currentPath = [...path, key];
@@ -333,20 +850,317 @@
         }
     }
 
-    // embedded in the pan-os-php config viewer (sandboxed frame): the viewer sends the file, Export gives the result back
-    // (the viewer stores it as a new project file) - opened on its own the editor works as before
+    function buildEditor_new1(data, container, path = []) {
+        for (const key in data) {
+            const val = data[key];
+            const currentPath = [...path, key];
+            const group = document.createElement('div');
+            group.className = 'settings-group';
+
+            if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'object') {
+                group.innerHTML = `<span class="json-key">${key}</span>`;
+                const arrayContainer = document.createElement('div');
+                val.forEach((item, idx) => {
+                    const itemBox = document.createElement('div');
+                    itemBox.className = 'array-item-box';
+                    const ctrl = document.createElement('div');
+                    ctrl.className = 'array-controls';
+
+                    const plus = document.createElement('button'); plus.className='btn-action btn-plus'; plus.innerText='+';
+                    plus.onclick = () => { data[key].splice(idx+1, 0, JSON.parse(JSON.stringify(item))); refreshUI(); };
+
+                    const minus = document.createElement('button'); minus.className='btn-action btn-minus'; minus.innerText='-';
+                    minus.onclick = () => { if(data[key].length > 1) { data[key].splice(idx, 1); refreshUI(); } };
+
+                    ctrl.appendChild(plus); ctrl.appendChild(minus);
+                    itemBox.appendChild(ctrl);
+                    buildEditor(item, itemBox, currentPath);
+                    arrayContainer.appendChild(itemBox);
+                });
+                group.appendChild(arrayContainer);
+            } else if (typeof val === 'object' && !Array.isArray(val) && val !== null) {
+                group.innerHTML = `<span class="json-key" style="color:var(--accent); font-weight:700;">${key}</span>`;
+                const subGroupContainer = document.createElement('div');
+                subGroupContainer.style.paddingLeft = "15px";
+                subGroupContainer.style.borderLeft = "2px dashed #e2e8f0";
+                buildEditor(val, subGroupContainer, currentPath);
+                group.appendChild(subGroupContainer);
+            } else {
+                group.innerHTML = `<span class="json-key">${key}:</span>`;
+                const rule = getRuleByPath(currentPath);
+                if (rule) {
+                    const optDiv = document.createElement('div');
+                    const curArr = Array.isArray(val) ? val : [val];
+                    const hasAny = curArr.includes("any");
+                    const isInclusive = rule.behavior === "inclusive";
+                    const displayOptions = Array.from(new Set([...rule.options, ...curArr]));
+
+                    displayOptions.forEach(opt => {
+                        const label = document.createElement('label');
+                        label.className = 'validation-option';
+                        if (hasAny && opt !== "any" && !isInclusive) label.classList.add('disabled-option');
+                        const input = document.createElement('input');
+                        input.type = rule.multi ? "checkbox" : "radio";
+                        input.checked = curArr.includes(opt);
+                        if (hasAny && opt !== "any" && !isInclusive) input.disabled = true;
+
+                        input.onchange = () => {
+                            if (rule.multi) {
+                                let selection = Array.isArray(data[key]) ? [...data[key]] : [data[key]];
+                                if (opt === "any") {
+                                    if (input.checked) isInclusive ? selection.push("any") : selection = ["any"];
+                                    else selection = selection.filter(v => v !== "any");
+                                } else {
+                                    if (!isInclusive) selection = selection.filter(v => v !== "any");
+                                    if (input.checked) { if (!selection.includes(opt)) selection.push(opt); }
+                                    else selection = selection.filter(v => v !== opt);
+                                }
+                                data[key] = selection;
+                            } else {
+                                data[key] = opt;
+                            }
+                            refreshUI();
+                        };
+                        label.appendChild(input); label.appendChild(document.createTextNode(opt));
+                        optDiv.appendChild(label);
+                    });
+
+                    if (rule.multi && rule.allowCustom) {
+                        const addContainer = document.createElement('div');
+                        addContainer.className = 'custom-add-container';
+                        const customInput = document.createElement('input');
+                        customInput.type = 'text';
+                        customInput.className = 'custom-add-input';
+                        customInput.placeholder = 'Add custom option...';
+                        const addBtn = document.createElement('button');
+                        addBtn.className = 'btn-custom-add';
+                        addBtn.innerText = 'Add';
+                        addBtn.onclick = () => {
+                            const newVal = customInput.value.trim();
+                            if (newVal && !curArr.includes(newVal)) {
+                                if (Array.isArray(data[key])) data[key].push(newVal);
+                                else data[key] = [data[key], newVal];
+                                refreshUI();
+                            }
+                        };
+                        addContainer.appendChild(customInput); addContainer.appendChild(addBtn);
+                        optDiv.appendChild(addContainer);
+                    }
+                    group.appendChild(optDiv);
+                } else {
+                    const input = document.createElement('input');
+                    input.className = 'edit-input';
+                    input.value = Array.isArray(val) ? val.join(', ') : val;
+                    input.onchange = (e) => { data[key] = Array.isArray(val) ? e.target.value.split(',').map(s => s.trim()) : e.target.value; };
+                    group.appendChild(input);
+                }
+            }
+            container.appendChild(group);
+        }
+    }
+
+    // the fields of an object; onlyKey: only this one field of it
+    function buildEditor(data, container, path = [], onlyKey = null) {
+        if (typeof data !== 'object' || data === null) return;
+
+        for (const key in data) {
+            if (onlyKey !== null && key !== onlyKey) continue;
+            const val = data[key];
+            const currentPath = [...path, key];
+            const group = document.createElement('div');
+            group.className = 'settings-group';
+
+            if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'object') {
+                group.innerHTML = `<span class="json-key">${key}</span>`;
+                const arrayContainer = document.createElement('div');
+                val.forEach((item, idx) => {
+                    const itemBox = document.createElement('div');
+                    itemBox.className = 'array-item-box';
+                    const ctrl = document.createElement('div');
+                    ctrl.className = 'array-controls';
+
+                    const plus = document.createElement('button'); plus.className='btn-action btn-plus'; plus.innerText='+';
+                    plus.onclick = () => { data[key].splice(idx+1, 0, JSON.parse(JSON.stringify(item))); refreshUI(); };
+
+                    const minus = document.createElement('button'); minus.className='btn-action btn-minus'; minus.innerText='-';
+                    minus.onclick = () => { if(data[key].length > 1) { data[key].splice(idx, 1); refreshUI(); } };
+
+                    ctrl.appendChild(plus); ctrl.appendChild(minus);
+                    itemBox.appendChild(ctrl);
+                    buildEditor(item, itemBox, currentPath);
+                    arrayContainer.appendChild(itemBox);
+                });
+                group.appendChild(arrayContainer);
+            } else if (typeof val === 'object' && !Array.isArray(val) && val !== null) {
+                group.innerHTML = `<span class="json-key" style="color:var(--accent); font-weight:700;">${key}</span>`;
+                const subGroupContainer = document.createElement('div');
+                subGroupContainer.style.paddingLeft = "15px";
+                subGroupContainer.style.borderLeft = "2px dashed #e2e8f0";
+                buildEditor(val, subGroupContainer, currentPath);
+                group.appendChild(subGroupContainer);
+            } else {
+                group.innerHTML = `<span class="json-key">${key}:</span>`;
+                const rule = getRuleByPath(currentPath);
+                if (rule) {
+                    const optDiv = document.createElement('div');
+                    const curArr = Array.isArray(val) ? val : [val];
+                    const hasAny = curArr.includes("any");
+                    const isInclusive = rule.behavior === "inclusive";
+                    const displayOptions = Array.from(new Set([...rule.options, ...curArr]));
+
+                    displayOptions.forEach(opt => {
+                        const label = document.createElement('label');
+                        label.className = 'validation-option';
+                        if (hasAny && opt !== "any" && !isInclusive) label.classList.add('disabled-option');
+                        const input = document.createElement('input');
+                        input.type = rule.multi ? "checkbox" : "radio";
+                        input.checked = curArr.includes(opt);
+                        if (hasAny && opt !== "any" && !isInclusive) input.disabled = true;
+
+                        input.onchange = () => {
+                            if (rule.multi) {
+                                let selection = Array.isArray(data[key]) ? [...data[key]] : [data[key]];
+                                if (opt === "any") {
+                                    if (input.checked) isInclusive ? selection.push("any") : selection = ["any"];
+                                    else selection = selection.filter(v => v !== "any");
+                                } else {
+                                    if (!isInclusive) selection = selection.filter(v => v !== "any");
+                                    if (input.checked) { if (!selection.includes(opt)) selection.push(opt); }
+                                    else selection = selection.filter(v => v !== opt);
+                                }
+                                // no value left: the field goes (an empty list would be a requirement nothing can
+                                // meet - every check of it fails, in every release); it is offered again as "not in the file".
+                                // Not 'type': older releases read it without a guard - an empty one matches nothing
+                                if (selection.length === 0 && key !== 'type') delete data[key];
+                                else data[key] = selection;
+                            } else {
+                                data[key] = opt;
+                            }
+                            refreshUI();
+                        };
+                        label.appendChild(input); label.appendChild(document.createTextNode(opt));
+                        optDiv.appendChild(label);
+                    });
+
+                    if (rule.multi && rule.allowCustom) {
+                        const addContainer = document.createElement('div');
+                        addContainer.className = 'custom-add-container';
+                        const customInput = document.createElement('input');
+                        customInput.type = 'text';
+                        customInput.className = 'custom-add-input';
+                        customInput.placeholder = 'Add custom option...';
+                        const addBtn = document.createElement('button');
+                        addBtn.className = 'btn-custom-add';
+                        addBtn.innerText = 'Add';
+                        addBtn.onclick = () => {
+                            const newVal = customInput.value.trim();
+                            if (newVal && !curArr.includes(newVal)) {
+                                if (Array.isArray(data[key])) data[key].push(newVal);
+                                else data[key] = [data[key], newVal];
+                                refreshUI();
+                            }
+                        };
+                        addContainer.appendChild(customInput); addContainer.appendChild(addBtn);
+                        optDiv.appendChild(addContainer);
+                    }
+                    group.appendChild(optDiv);
+                } else if (typeof val === 'boolean') {
+                    // true / false stays true / false in the file (a text field would write the text "true")
+                    const label = document.createElement('label');
+                    label.className = 'validation-option';
+                    const input = document.createElement('input');
+                    input.type = 'checkbox';
+                    input.checked = val;
+                    input.onchange = () => { data[key] = input.checked; refreshUI(); };
+                    label.appendChild(input); label.appendChild(document.createTextNode(val ? 'true' : 'false'));
+                    group.appendChild(label);
+                } else {
+                    const input = document.createElement('input');
+                    input.className = 'edit-input';
+                    input.value = Array.isArray(val) ? val.join(', ') : val;
+                    // a number stays a number in the file
+                    input.onchange = (e) => {
+                        if (Array.isArray(val)) data[key] = e.target.value.split(',').map(s => s.trim());
+                        else if (typeof val === 'number' && e.target.value.trim() !== '' && isFinite(Number(e.target.value))) data[key] = Number(e.target.value);
+                        else data[key] = e.target.value;
+                    };
+                    group.appendChild(input);
+                }
+            }
+            container.appendChild(group);
+        }
+
+        // fields the template (validation.js) allows here but the file does not have yet (e.g. packet-capture in
+        // spyware / dns / visibility of an older file): shown as "not in the file" - choosing a value adds the field
+        if (onlyKey === null && !Array.isArray(data)) {
+            const schema = getSchemaNode(path);
+            if (schema) {
+                Object.keys(schema).forEach(key => {
+                    const rule = schema[key];
+                    if (data.hasOwnProperty(key) || !rule || !Array.isArray(rule.options)) return;
+                    const group = document.createElement('div');
+                    group.className = 'settings-group missing-field';
+                    group.innerHTML = `<span class="json-key">${key}:</span><span class="missing-note">not in the file - choose a value to add it</span>`;
+                    const optDiv = document.createElement('div');
+                    rule.options.forEach(opt => {
+                        const label = document.createElement('label');
+                        label.className = 'validation-option';
+                        const input = document.createElement('input');
+                        input.type = rule.multi ? 'checkbox' : 'radio';
+                        input.onchange = () => { data[key] = rule.multi ? [opt] : opt; orderLikeSchema(data, schema); refreshUI(); };
+                        label.appendChild(input); label.appendChild(document.createTextNode(opt));
+                        optDiv.appendChild(label);
+                    });
+                    group.appendChild(optDiv);
+                    container.appendChild(group);
+                });
+            }
+        }
+    }
+
+    // the fields of an object in the order of the template (e.g. packet-capture before log-level, as in the other
+    // entries), fields the template does not know stay behind them in their order
+    function orderLikeSchema(data, schema) {
+        const keys = Object.keys(schema).filter(k => data.hasOwnProperty(k)).concat(Object.keys(data).filter(k => !schema.hasOwnProperty(k)));
+        const values = {};
+        keys.forEach(k => { values[k] = data[k]; delete data[k]; });
+        keys.forEach(k => { data[k] = values[k]; });
+    }
+
+    // the part of BP_VALIDATION for an object of the file (its fields with their options), null: none
+    function getSchemaNode(path) {
+        if (typeof BP_VALIDATION === 'undefined') return null;
+        let curr = BP_VALIDATION;
+        for (const seg of path) {
+            if (curr && typeof curr === 'object' && curr[seg]) curr = curr[seg];
+            else return null;
+        }
+        return (curr && typeof curr === 'object' && !Array.isArray(curr.options)) ? curr : null;
+    }
+
+    // embedded in the pan-os-php config viewer (sandboxed frame): the viewer sends the file, "Save as new project file"
+    // gives the result back (the viewer stores it as a new project file) - opened on its own the editor works as before
+    // ("Export JSON": a download)
     const inViewer = window.parent !== window;
     window.addEventListener('message', (e) => {
         if (e.source !== window.parent || !e.data || e.data.type !== 'panosphp-editor-load') return;
         try {
             jsonData = typeof e.data.json === 'string' ? JSON.parse(e.data.json) : e.data.json;
             document.getElementById('downloadBtn').style.display = 'block';
+            markSaved();
             setMode(appMode);
         } catch (err) { }
     });
-    if (inViewer) window.parent.postMessage({ type: 'panosphp-editor-ready' }, '*');
+    if (inViewer) {
+        // in the viewer the button does not download: the viewer stores the result as a new project file
+        const btn = document.getElementById('downloadBtn');
+        btn.textContent = 'Save as new project file';
+        btn.title = 'the viewer stores the result as a new project file - the file you opened stays as it is (the runs that used it keep it)';
+        window.parent.postMessage({ type: 'panosphp-editor-ready' }, '*');
+    }
 
     document.getElementById('downloadBtn').onclick = () => {
+        markSaved();
         if (inViewer) { window.parent.postMessage({ type: 'panosphp-editor-save', json: JSON.stringify(jsonData, null, 4) }, '*'); return; }
         const blob = new Blob([JSON.stringify(jsonData, null, 4)], {type: "application/json"});
         const a = document.createElement('a');

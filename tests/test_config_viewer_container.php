@@ -38,7 +38,7 @@ function eq( $actual, $expected, $msg )
 }
 function withEnv( array $env, callable $fn )
 {
-    $all = array( 'PANOSPHP_VIEWER_CONTAINER', 'PANOSPHP_VIEWER_CONTAINER_IMAGE', 'PANOSPHP_VIEWER_CONTAINER_DATA', 'PANOSPHP_VIEWER_CONTAINER_TOOL',
+    $all = array( 'PANOSPHP_VIEWER_CONTAINER', 'PANOSPHP_VIEWER_CONTAINER_IMAGE', 'PANOSPHP_VIEWER_CONTAINER_IMAGES', 'PANOSPHP_VIEWER_CONTAINER_DATA', 'PANOSPHP_VIEWER_CONTAINER_TOOL',
         'PANOSPHP_VIEWER_CONTAINER_MEMORY', 'PANOSPHP_VIEWER_CONTAINER_CPUS', 'PANOSPHP_VIEWER_CONTAINER_USER', 'PANOSPHP_VIEWER_CONTAINER_PLUGINS', 'PANOSPHP_VIEWER_CONTAINER_NETWORK', 'PANOSPHP_VIEWER_CONTAINER_DNS' );
     foreach( $all as $k )
         putenv( isset( $env[$k] ) ? $k . '=' . $env[$k] : $k );
@@ -63,6 +63,8 @@ eq( array( array_slice( $dcmd, -3 ), count( preg_grep( '/^in=/', $dcmd ) ), in_a
 $image = array_search( 'swaschkut/pan-os-php:develop', $cmd, TRUE );
 $opts = array_slice( $cmd, 0, $image );
 eq( array_slice( $cmd, 0, 5 ), array( 'docker', 'run', '--rm', '--name', 'panosphp-run-' . $jid ), 'docker run --rm with the name of the run' );
+eq( array( in_array( 'PANOSPHP_CACHE_DIR=/tmp/pan-os-php-cache', $opts, TRUE ), in_array( '/tmp:rw,noexec,nosuid,size=256m', $opts, TRUE ) ), array( TRUE, TRUE ),
+    'the cache of predefined.xml in the tmpfs of the run (not in TMPDIR=/job, which stays in the project)' );
 foreach( array( array( '--network', 'none' ), array( '--cap-drop', 'ALL' ), array( '--security-opt', 'no-new-privileges' ), array( '--pids-limit', '256' ), array( '--memory', '2g' ),
     array( '--cpus', '2' ), array( '--user', '1000:1000' ), array( '--workdir', '/job' ), array( '--entrypoint', 'php' ) ) as $o )
 {
@@ -91,6 +93,18 @@ $cmd = withEnv( $base + array( 'PANOSPHP_VIEWER_CONTAINER_PLUGINS' => '/srv/plug
 eq( array( in_array( 'type=bind,src=/srv/plugins/migration,dst=/plugin,readonly', $cmd, TRUE ), in_array( 'PANOSPHP_MIGRATION_PARSERS=/plugin/parser', $cmd, TRUE ),
     array_search( 'PANOSPHP_MIGRATION_PARSERS=/plugin/parser', $cmd, TRUE ) < array_search( 'swaschkut/pan-os-php:develop', $cmd, TRUE ) ), array( TRUE, TRUE, TRUE ),
     'plug-in with files: its folder read-only at /plugin, environment before the image' );
+// another image for a run: by its name in the list of the installation (PANOSPHP_VIEWER_CONTAINER_IMAGES) only
+$imgs = $base + array( 'PANOSPHP_VIEWER_CONTAINER_IMAGES' => 'beta=example.test/pan-os-php:beta, main=example.test/pan-os-php:latest' );
+$cmd = withEnv( $imgs, function() use ( $job ) { return ViewerContainer::fromEnv( '/data' )->runCommand( array( 'image' => 'beta' ) + $job ); } );
+$at = array_search( 'example.test/pan-os-php:beta', $cmd, TRUE );
+eq( array( $at !== FALSE, in_array( 'swaschkut/pan-os-php:develop', $cmd, TRUE ), $at !== FALSE ? array_slice( $cmd, $at - 2, 2 ) : null, in_array( 'none', $cmd, TRUE ), in_array( '--read-only', $cmd, TRUE ) ),
+    array( TRUE, FALSE, array( '--entrypoint', 'php' ), TRUE, TRUE ), 'another image: the one the name stands for, in place of the image of the viewer - the run stays without network, read-only' );
+$cmd = withEnv( $imgs, function() use ( $job ) { return ViewerContainer::fromEnv( '/data' )->runCommand( array( 'image' => '' ) + $job ); } );
+eq( in_array( 'swaschkut/pan-os-php:develop', $cmd, TRUE ), TRUE, 'no name: the image of the viewer' );
+foreach( array( 'alpha' => 'a name that is not in the list', 'example.test/pan-os-php:beta' => 'an image reference instead of a name', '--privileged' => 'an option of the runtime' ) as $name => $what )
+    eq( substr( (string)withEnv( $imgs, function() use ( $job, $name ) { return ViewerContainer::fromEnv( '/data' )->runCommand( array( 'image' => $name ) + $job ); } ), 0, 6 ), 'error:', 'another image: ' . $what . ' is refused' );
+foreach( array( 'beta' => 'no image', 'Beta=x/y:1' => 'a name with capitals', 'beta=x/y:1,beta=x/z:2' => 'a name twice', 'beta=--privileged' => 'an option as image', 'beta=x/y:1;rm' => 'other characters' ) as $value => $what )
+    eq( substr( (string)withEnv( $base + array( 'PANOSPHP_VIEWER_CONTAINER_IMAGES' => $value ), function() { return ViewerContainer::fromEnv( '/data' ); } ), 0, 6 ), 'error:', 'PANOSPHP_VIEWER_CONTAINER_IMAGES: ' . $what . ' is refused' );
 // an encrypted plug-in: the package file read-only, the licence (one line) and %PLUGIN% = ppp://<name>
 $pp = array( 'pluginPackage' => '/plugins/migration.ppp', 'licence' => '-----BEGIN PAN-OS-PHP LICENSE-----' . str_repeat( 'QUJD', 20 ) . '-----END PAN-OS-PHP LICENSE-----' ) + $pj;
 $cmd = withEnv( $base + array( 'PANOSPHP_VIEWER_CONTAINER_PLUGINS' => '/srv/plugins' ), function() use ( $pp ) { return ViewerContainer::fromEnv( '/data' )->runCommand( $pp ); } );
@@ -128,6 +142,12 @@ $a = array_slice( $argv, 1 );
 file_put_contents( __DIR__ . '/calls.log', json_encode( $a ) . "\n", FILE_APPEND | LOCK_EX );
 if( $a[0] === 'version' || $a[0] === 'ps' )
     exit( 0 );
+// the id of an image: derived from its reference (a real runtime: sha256 of the image)
+if( $a[0] === 'image' && ( $a[1] ?? '' ) === 'inspect' )
+{
+    print 'sha256:' . hash( 'sha256', end( $a ) ) . "\n";
+    exit( 0 );
+}
 if( $a[0] === 'rm' )
 {
     $f = __DIR__ . '/' . end( $a ) . '.pid';
@@ -145,6 +165,15 @@ foreach( $a as $i => $o )
     if( $o === '--entrypoint' )
         $rest = array_slice( $a, $i + 4 );
 }
+// as a container: only the mounted folders exist - an argument with a folder of the viewer's data ( datadir, written
+// by the test ) is a file the tool does not find ( "Failed to open stream: No such file or directory" )
+$hostData = trim( (string)@file_get_contents( __DIR__ . '/datadir' ) );
+foreach( $rest as $r )
+    if( $hostData !== '' && preg_match( '#(?<==|^|//)' . preg_quote( $hostData, '#' ) . '(?=/|$)#', $r ) )
+    {
+        fwrite( STDERR, "argument with a path of the host, not of the container: " . $r . "\n" );
+        exit( 1 );
+    }
 // longest target first: /project/files before /project
 foreach( $rest as $i => $r )
     $rest[$i] = preg_replace_callback( '#(?<==|^)/(project|job)(?=/|$)#', function( $m ) use ( $map ) { return $map['/' . $m[1]]; }, $r );
@@ -237,12 +266,20 @@ pcntl_exec( PHP_BINARY, array_merge( array( trim( file_get_contents( __DIR__ . '
 FAKE
 );
 chmod( $bin . '/docker', 0755 );
+// for the stand-in: the data folder of the viewer - a path below it does not exist inside of a container
+file_put_contents( $bin . '/datadir', $data );
 file_put_contents( $bin . '/tool', $repo . '/utils/pan-os-php.php' );
 copy( $repo . '/tests/input/panorama-10.0-merger.xml', $bin . '/import-upload.xml' );
 copy( $repo . '/tests/input/SCM-import.xml', $bin . '/import-scm-export-xml.xml' );
 file_put_contents( $bin . '/predefined-device.xml', '<predefined><application-version>9999-9999</application-version><application/></predefined>' );
 
-$env = array( 'PANOSPHP_VIEWER_DATA' => $data, 'PATH' => $bin . ':' . getenv('PATH') );
+// a plug-in with a run type that can use another pan-os-php image, and the images of this installation by name
+mkdir( $bin . '/plugins/img', 0700, TRUE );
+file_put_contents( $bin . '/plugins/img/plugin.php', "<?php return array( 'api' => 1, 'name' => 'img', 'runs' => array( 'show' => array( 'tool' => 'address',
+    'fields' => array( array( 'name' => 'release', 'kind' => 'image' ) ),
+    'args' => function( \$run ) { return array( 'location=shared', 'actions=exportToExcel:addresses.html' ); } ) ) );" );
+$env = array( 'PANOSPHP_VIEWER_DATA' => $data, 'PATH' => $bin . ':' . getenv('PATH'), 'PANOSPHP_VIEWER_PLUGINS' => $bin . '/plugins',
+    'PANOSPHP_VIEWER_CONTAINER_IMAGES' => 'beta=example.test/pan-os-php:beta' );
 $p = proc_open( array( PHP_BINARY, $viewer . '/bin/user.php', 'add', 'alice' ), array( 1 => array( 'pipe', 'w' ), 2 => array( 'pipe', 'w' ) ), $pipes, null, $env + array( 'VIEWER_PASSWORD' => 'alice-secret-1' ) );
 stream_get_contents( $pipes[1] );
 proc_close( $p );
@@ -342,6 +379,32 @@ eq( array( in_array( 'none', $c, TRUE ), in_array( '--read-only', $c, TRUE ), in
 eq( count( array_filter( array_slice( $c, (int)$i + 1 ), function( $a ) use ( $data ) { return strpos( $a, $data ) !== FALSE; } ) ), 0, 'stats run: no path of the server in the arguments of pan-os-php' );
 eq( preg_match( '#^in=/project/[0-9a-f]{32}\.xml$#', $c[(int)$i + 3] ?? '' ), 1, 'stats run: in= is the version file in the container' );
 
+// a run of a plug-in with another image: the container is started with the image the name stands for
+$r = call( 'POST', $P . '/configs/' . $cid . '/img-show/runs', array( 'release' => 'beta' ) );
+$jidI = $r[1]['jid'] ?? '';
+$r = waitRun( $P . '/runs/' . $jidI );
+$c = array_values( array_filter( calls(), function( $c ) use ( $jidI ) { return $c[0] === 'run' && in_array( 'panosphp-run-' . $jidI, $c, TRUE ); } ) )[0] ?? array();
+eq( array( $r[1]['state'] ?? null, $r[1]['image'] ?? null, in_array( 'example.test/pan-os-php:beta', $c, TRUE ), in_array( 'pan-os-php:test', $c, TRUE ), in_array( 'none', $c, TRUE ) ),
+    array( 'done', 'beta', TRUE, FALSE, TRUE ), 'run with another image: done, started with the image of the name (not the one of the viewer), no network' );
+$r = call( 'POST', $P . '/configs/' . $cid . '/img-show/runs', array() );
+$jidV = $r[1]['jid'] ?? '';
+waitRun( $P . '/runs/' . $jidV );
+$c = array_values( array_filter( calls(), function( $c ) use ( $jidV ) { return $c[0] === 'run' && in_array( 'panosphp-run-' . $jidV, $c, TRUE ); } ) )[0] ?? array();
+eq( array( in_array( 'pan-os-php:test', $c, TRUE ), in_array( 'example.test/pan-os-php:beta', $c, TRUE ) ), array( TRUE, FALSE ), 'the same run type without a name: the image of the viewer' );
+
+// the built-in stats run with another image
+$r = call( 'POST', $P . '/configs/' . $cid . '/stats/runs', array( 'image' => 'beta' ) );
+$jidS = $r[1]['jid'] ?? '';
+$r = waitRun( $P . '/runs/' . $jidS );
+$c = array_values( array_filter( calls(), function( $c ) use ( $jidS ) { return $c[0] === 'run' && in_array( 'panosphp-run-' . $jidS, $c, TRUE ); } ) )[0] ?? array();
+eq( array( $r[1]['state'] ?? null, $r[1]['image'] ?? null, in_array( 'example.test/pan-os-php:beta', $c, TRUE ), in_array( 'pan-os-php:test', $c, TRUE ) ),
+    array( 'done', 'beta', TRUE, FALSE ), 'built-in stats run with another image: started with the image of the name' );
+// the id of the image the run ran with, and the ids of all images now (for "outdated" on pages of plug-ins)
+$ids = json_decode( (string)@file_get_contents( $data . '/run-images.json' ), TRUE );
+eq( array( $r[1]['image_id'] ?? null, $ids['ids'] ?? null ),
+    array( 'sha256:' . hash( 'sha256', 'example.test/pan-os-php:beta' ), array( '@viewer' => 'sha256:' . hash( 'sha256', 'pan-os-php:test' ), 'beta' => 'sha256:' . hash( 'sha256', 'example.test/pan-os-php:beta' ) ) ),
+    'run with another image: the id of its image is kept with the run; the job runner keeps the ids of all images' );
+
 // playbook with a BP JSON, result as version
 $r = call( 'POST', $P . '/files?kind=playbook', null, array( 'pb.json', json_encode( array( 'command' => array(
     array( 'type' => 'address', 'actions' => 'actions=exportToExcel:addresses.html', 'location' => 'location=any' ),
@@ -349,6 +412,16 @@ $r = call( 'POST', $P . '/files?kind=playbook', null, array( 'pb.json', json_enc
 $pb = $r[1]['fid'] ?? '';
 $r = call( 'POST', $P . '/files?kind=bp', null, array( 'bp.json', file_get_contents( $repo . '/utils/api/v1/bp/scm_bp_sp_panw.json' ), 'file' ) );
 $bp = $r[1]['fid'] ?? '';
+$r = call( 'POST', $P . '/configs/' . $cid . '/playbook/runs', array( 'playbook' => $pb, 'bp' => $bp, 'image' => 'beta' ) );
+$jidP = $r[1]['jid'] ?? '';
+$r = waitRun( $P . '/runs/' . $jidP );
+$c = array_values( array_filter( calls(), function( $c ) use ( $jidP ) { return $c[0] === 'run' && in_array( 'panosphp-run-' . $jidP, $c, TRUE ); } ) )[0] ?? array();
+eq( array( $r[1]['state'] ?? null, in_array( 'example.test/pan-os-php:beta', $c, TRUE ), in_array( 'out.xml', array_column( $r[1]['files'] ?? array(), 'name' ), TRUE ) ), array( 'done', TRUE, TRUE ),
+    'built-in playbook run with another image: started with that image, result configuration in the folder of the run' );
+// the result as a new version: its note names the image - two results of the same playbook can be told apart
+$r = call( 'POST', $P . '/runs/' . $jidP . '/save' );
+$noteBeta = current( array_filter( call( 'GET', $P . '/configs' )[1]['configs'] ?? array(), function( $x ) use ( $r ) { return $x['cid'] === ( $r[1]['cid'] ?? '' ); } ) )['note'] ?? null;
+eq( array( $r[0], $noteBeta ), array( 201, 'playbook run ' . substr( $jidP, 0, 8 ) . ', image beta' ), 'result as new version: the note names the run and the image' );
 $r = call( 'POST', $P . '/configs/' . $cid . '/playbook/runs', array( 'playbook' => $pb, 'bp' => $bp ) );
 $jid2 = $r[1]['jid'] ?? '';
 $r = waitRun( $P . '/runs/' . $jid2 );
@@ -359,7 +432,18 @@ $c = array_values( array_filter( calls(), function( $c ) use ( $jid2 ) { return 
 $tail = array_slice( $c, (int)array_search( 'pan-os-php:test', $c, TRUE ) + 1 );
 eq( count( preg_grep( '#=/project/files/[0-9a-f]{32}\.json$#', $tail ) ), 2, 'playbook run: playbook and BP JSON from /project/files (' . implode( ' ', $tail ) . ')' );
 eq( count( preg_grep( '#=/job/#', $tail ) ) >= 1, TRUE, 'playbook run: result goes to /job' );
-eq( call( 'POST', $P . '/runs/' . $jid2 . '/save' )[0], 201, 'playbook run: result taken as a new version' );
+$r2 = call( 'POST', $P . '/runs/' . $jid2 . '/save' );
+eq( $r2[0], 201, 'playbook run: result taken as a new version' );
+$noteViewer = current( array_filter( call( 'GET', $P . '/configs' )[1]['configs'] ?? array(), function( $x ) use ( $r2 ) { return $x['cid'] === ( $r2[1]['cid'] ?? '' ); } ) )['note'] ?? null;
+eq( $noteViewer, 'playbook run ' . substr( $jid2, 0, 8 ) . ', image of the viewer', 'result as new version, run without a name: "image of the viewer" (the installation lists images)' );
+// diff between the result configurations of the two playbook runs (beta / image of the viewer): in the container the
+// results are files of the read-only project folder ( /project/jobs/<run>/out.xml )
+$r = call( 'POST', $P . '/configs/' . $cid . '/diff/runs', array( 'run1' => $jidP, 'run2' => $jid2 ) );
+$jidD = $r[1]['jid'] ?? '';
+$r = waitRun( $P . '/runs/' . $jidD );
+$c = array_values( array_filter( calls(), function( $c ) use ( $jidD ) { return $c[0] === 'run' && in_array( 'panosphp-run-' . $jidD, $c, TRUE ); } ) )[0] ?? array();
+eq( array( $r[1]['state'] ?? null, in_array( 'file1=/project/jobs/' . $jidP . '/out.xml', $c, TRUE ), in_array( 'file2=/project/jobs/' . $jid2 . '/out.xml', $c, TRUE ), count( preg_grep( '/^in=/', $c ) ) ),
+    array( 'done', TRUE, TRUE, 0 ), 'diff of two run results in the "container": done, file1 / file2 are the results under /project/jobs, no in=' );
 
 // playbook options for large configurations go to type=playbook; a run killed for memory is told apart
 $r = call( 'POST', $P . '/configs/' . $cid . '/playbook/runs', array( 'playbook' => $pb, 'subprocess' => TRUE, 'memorythreshold' => '512', 'debugmemory' => TRUE, 'removestagefiles' => TRUE ) );
@@ -611,8 +695,8 @@ $r = waitRun( $P . '/runs/' . ( $imp( array( 'kid' => $skid ) )[1]['jid'] ?? '' 
 $fjid = $r[1]['jid'] ?? '';
 $nVers = count( call( 'GET', $P . '/configs' )[1]['configs'] ?? array() );
 eq( array( $r[1]['state'] ?? null, is_dir( $data . '/projects/' . $pid . '/jobs/' . $fjid . '/scm-export/1234567890' ) ), array( 'failed', TRUE ), 'import SCM: conversion failed, the export stays with the run' );
-eq( array( call( 'POST', $P . '/runs/' . $doneJid . '/convert' )[0], call( 'POST', $P . '/runs/' . $ijid . '/convert' )[0], call( 'POST', $P . '/runs/' . str_repeat( '0', 32 ) . '/convert' )[0] ),
-    array( 409, 400, 404 ), 'convert again: only a failed SCM import' );
+eq( array( call( 'POST', $P . '/runs/' . $ijid . '/convert' )[0], call( 'POST', $P . '/runs/' . str_repeat( '0', 32 ) . '/convert' )[0] ),
+    array( 400, 404 ), 'convert again: only an SCM import' );
 unlink( $bin . '/fail-scm-xml' );
 @unlink( $bin . '/import.log' );
 $r = call( 'POST', $P . '/runs/' . $fjid . '/convert' );
@@ -623,7 +707,12 @@ $names = array_column( $r[1]['files'] ?? array(), 'name' );
 eq( array( $r[1]['state'] ?? null, array_column( $il, 0 ), array_column( $il, 1 ), $il[0][2] ?? null, in_array( 'run-1.log', $names, TRUE ), in_array( 'run.log', $names, TRUE ),
     count( call( 'GET', $P . '/configs' )[1]['configs'] ?? array() ) ),
     array( 'done', array( 'scm-export-xml' ), array( 'none' ), '', TRUE, TRUE, $nVers + 1 ), 'convert again: only scm-export-xml, no network, no key store, the old log as run-1.log, a new version' );
-eq( call( 'POST', $P . '/runs/' . $fjid . '/convert' )[0], 409, 'convert again: not a second time once it is done' );
+// a done SCM import again (a newer pan-os-php converts more, e.g. the IKE / IPsec objects): a new version; one import at a time
+$again = call( 'POST', $P . '/runs/' . $fjid . '/convert' );
+$busy = call( 'POST', $P . '/runs/' . $doneJid . '/convert' )[0];
+$r = waitRun( $P . '/runs/' . $fjid );
+eq( array( $again[0], $busy, $r[1]['state'] ?? null, count( call( 'GET', $P . '/configs' )[1]['configs'] ?? array() ), in_array( 'x-import-again=yes', $r[1]['args'] ?? array(), TRUE ) ),
+    array( 202, 409, 'done', $nVers + 2, TRUE ), 'convert again: also a done SCM import - a new version; not while another import is queued' );
 $bnd = call( 'GET', $P )[1]['binding'] ?? null;
 $r = $imp( array( 'kid' => $kid ) );
 eq( array( $bnd, $r[0] ), array( array( 'kind' => 'scm', 'target' => '1234567890' ), 403 ), 'binding: the SCM tenant by its import, a firewall refused' );

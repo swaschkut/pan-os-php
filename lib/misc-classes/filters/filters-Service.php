@@ -59,6 +59,29 @@ RQuery::$defaultFilters['service']['object']['operators']['is.udp'] = array(
         'input' => 'input/panorama-8.0.xml'
     )
 );
+// a service whose name says the other protocol: /udp/i in the name but protocol tcp, /tcp/i but protocol udp (a name
+// that names both is not checked)
+$serviceMisconfigured = array(
+    'Function' => function (ServiceRQueryContext $context) {
+        $object = $context->object;
+        if( $object->isTmpSrv() || $object->isGroup() )
+            return FALSE;
+        $name = $object->name();
+        $tcp = preg_match( '/tcp/i', $name ) === 1;
+        $udp = preg_match( '/udp/i', $name ) === 1;
+        if( $tcp === $udp )
+            return FALSE;
+        return ( $udp && $object->isTcp() ) || ( $tcp && $object->isUdp() );
+    },
+    'arg' => FALSE,
+    'help' => 'the name says another protocol: /udp/i in the name but protocol tcp, /tcp/i but protocol udp',
+    'ci' => array(
+        'fString' => '(%PROP%)',
+        'input' => 'input/panorama-8.0.xml'
+    )
+);
+RQuery::$defaultFilters['service']['object']['operators']['is.missconfigured'] = $serviceMisconfigured;
+
 RQuery::$defaultFilters['service']['object']['operators']['is.tmp'] = array(
     'Function' => function (ServiceRQueryContext $context) {
         return $context->object->isTmpSrv();
@@ -156,7 +179,9 @@ RQuery::$defaultFilters['service']['name']['operators']['regex'] = array(
     )
 );
 RQuery::$defaultFilters['service']['members.count']['operators']['>,<,=,!'] = array(
-    'eval' => "\$object->isGroup() && \$object->count() !operator! !value!",
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return $object->isGroup() && RQuery::compare( $object->count(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -234,7 +259,9 @@ RQuery::$defaultFilters['service']['value']['operators']['string.eq'] = array(
     )
 );
 RQuery::$defaultFilters['service']['value']['operators']['>,<,=,!'] = array(
-    'eval' => '!$object->isGroup() && $object->getDestPort() !operator! !value!',
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return !$object->isGroup() && RQuery::compare( $object->getDestPort(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -352,7 +379,9 @@ RQuery::$defaultFilters['service']['sourceport.value']['operators']['string.eq']
     )
 );
 RQuery::$defaultFilters['service']['sourceport.value']['operators']['>,<,=,!'] = array(
-    'eval' => '!$object->isGroup() && $object->getSourcePort() !operator! !value!',
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return !$object->isGroup() && RQuery::compare( $object->getSourcePort(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -449,7 +478,9 @@ RQuery::$defaultFilters['service']['sourceport.value']['operators']['regex'] = a
 );
 #################
 RQuery::$defaultFilters['service']['value.length']['operators']['>,<,=,!'] = array(
-    'eval' => '!$object->isGroup() && strlen($object->getDestPort()) !operator! !value!',
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return !$object->isGroup() && RQuery::compare( strlen($object->getDestPort()), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -474,7 +505,9 @@ RQuery::$defaultFilters['service']['timeout']['operators']['is.set'] = array(
     'arg' => FALSE
 );
 RQuery::$defaultFilters['service']['timeout.value']['operators']['>,<,=,!'] = array(
-    'eval' => '!$object->isGroup() && $object->getTimeout() !operator! !value!',
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return !$object->isGroup() && RQuery::compare( $object->getTimeout(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -498,7 +531,9 @@ RQuery::$defaultFilters['service']['timeout-halfclose']['operators']['is.set'] =
     'arg' => FALSE
 );
 RQuery::$defaultFilters['service']['timeout-halfclose.value']['operators']['>,<,=,!'] = array(
-    'eval' => '!$object->isGroup() && $object->getHalfcloseTimeout() !operator! !value!',
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return !$object->isGroup() && RQuery::compare( $object->getHalfcloseTimeout(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -522,7 +557,9 @@ RQuery::$defaultFilters['service']['timeout-timewait']['operators']['is.set'] = 
     'arg' => FALSE
 );
 RQuery::$defaultFilters['service']['timeout-timewait.value']['operators']['>,<,=,!'] = array(
-    'eval' => '!$object->isGroup() && $object->getTimewaitTimeout() !operator! !value!',
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return !$object->isGroup() && RQuery::compare( $object->getTimewaitTimeout(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -542,8 +579,7 @@ RQuery::$defaultFilters['service']['port.count']['operators']['>,<,=,!'] = array
         if( $operator == '=' )
             $operator = '==';
 
-        $operator_string = $calculatedCounter." ".$operator." ".$counter;
-        if( eval("return $operator_string;" ) )
+        if( RQuery::mathCompare( $calculatedCounter, $operator, $counter ) )
             return TRUE;
 
         return FALSE;
@@ -565,8 +601,7 @@ RQuery::$defaultFilters['service']['port.tcp.count']['operators']['>,<,=,!'] = a
         if( $operator == '=' )
             $operator = '==';
 
-        $operator_string = $calculatedCounter." ".$operator." ".$counter;
-        if( eval("return $operator_string;" ) )
+        if( RQuery::mathCompare( $calculatedCounter, $operator, $counter ) )
             return TRUE;
 
         return FALSE;
@@ -588,8 +623,7 @@ RQuery::$defaultFilters['service']['port.udp.count']['operators']['>,<,=,!'] = a
         if( $operator == '=' )
             $operator = '==';
 
-        $operator_string = $calculatedCounter." ".$operator." ".$counter;
-        if( eval("return $operator_string;" ) )
+        if( RQuery::mathCompare( $calculatedCounter, $operator, $counter ) )
             return TRUE;
 
         return FALSE;

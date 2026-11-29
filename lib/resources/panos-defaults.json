@@ -1,0 +1,197 @@
+{
+    "comment": [
+        "PAN-OS default values of Security Profile settings: the value PAN-OS uses when the element is missing in the XML.",
+        "Not a best practice / visibility requirement (that is the BP JSON) - a fact of PAN-OS, the same for every BP JSON.",
+        "Paths are relative to the profile entry (<entry name=\"...\"> of the profile); 'entry' stands for every <entry> of that list.",
+        "since / until: first / last PAN-OS version with the element (major.minor); missing = every version pan-os-php supports.",
+        "source: 'pan-os-php' = pan-os-php writes this value today when the element is missing (load, or the template of a new profile);",
+        "        'unverified' = stated, not yet checked against a firewall configuration / the PAN-OS schema.",
+        "Users of this file (planned): BP JSON editor (suggest the default of a missing field), the checks (read a missing element",
+        "as its default), the minimum versions (today SecurityProfile2::$bpFeatureMinVersion / $localDeepLearningMinVersion)."
+    ],
+    "format": 1,
+
+    "features": {
+        "comment": "first PAN-OS version of a setting (SecurityProfile2::$bpFeatureMinVersion) - below it the check is N/A and nothing is set",
+        "virus-mica":                        { "since": "10.0", "path": "virus: mlav-engine-filebased-enabled" },
+        "mlav-action":                       { "since": "10.0", "path": "virus: decoder/entry/mlav-action" },
+        "spyware-dns":                       { "since": "10.0", "path": "spyware: botnet-domains/dns-security-categories" },
+        "spyware-mica":                      { "since": "10.2", "path": "spyware: mica-engine-spyware-enabled" },
+        "url-mica":                          { "since": "10.2", "path": "url-filtering: local-inline-cat / cloud-inline-cat" },
+        "vulnerability-mica":                { "since": "11.0", "path": "vulnerability: mica-engine-vulnerability-enabled" },
+        "wildfire-mica":                     { "since": "11.2", "path": "wildfire-analysis: mica-engine-wildfire-rules" },
+        "spyware-advanced-dns":              { "since": "11.2", "path": "spyware: botnet-domains/advanced-dns-security-categories" },
+        "spyware-local-deep-learning":       { "since": "11.2", "path": "spyware: mica-engine-spyware-enabled/entry/local-deep-learning" },
+        "vulnerability-local-deep-learning": { "since": "12.2", "path": "vulnerability: mica-engine-vulnerability-enabled/entry/local-deep-learning" }
+    },
+
+    "virus": {
+        "decoder/entry/action": {
+            "default": "default", "source": "unverified",
+            "note": "pan-os-php does not set it when missing"
+        },
+        "decoder/entry/wildfire-action": {
+            "default": "default", "source": "unverified",
+            "note": "pan-os-php does not set it when missing"
+        },
+        "decoder/entry/mlav-action": {
+            "default": "default", "since": "10.0", "source": "unverified",
+            "note": "TO CHECK: pan-os-php writes 'allow' when missing (sp_action_virus.php, its comment says 'from 11.1 set it to default'), also in the http2 decoder it adds"
+        },
+        "decoder/entry[http2]": {
+            "default": { "action": "allow", "wildfire-action": "allow", "mlav-action": "allow" }, "since": "9.0", "source": "pan-os-php",
+            "note": "TO CHECK: pan-os-php adds a missing http2 decoder with 'allow' - PAN-OS itself would be 'default'?"
+        },
+        "mlav-engine-filebased-enabled/entry/mlav-policy-action": {
+            "default": "disable", "since": "10.0", "source": "pan-os-php",
+            "models": {
+                "Windows Executables": { "since": "10.0" },
+                "PowerShell Script 1": { "since": "10.0" },
+                "PowerShell Script 2": { "since": "10.0" },
+                "Executable Linked Format": { "since": "10.0" },
+                "MSOffice": { "since": "10.0" },
+                "Shell": { "since": "10.0" },
+                "OOXML": { "since": "11.1" },
+                "MachO": { "since": "11.1" }
+            }
+        }
+    },
+
+    "spyware": {
+        "rules/entry/action": {
+            "default": "default", "source": "unverified",
+            "note": "the display of ThreatPolicy does not assume a value; pan-os-php does not set it"
+        },
+        "rules/entry/packet-capture": {
+            "default": "disable", "source": "unverified",
+            "note": "the display of ThreatPolicy already reads a missing value as 'disable'"
+        },
+        "rules/entry/category":    { "default": "any", "source": "unverified", "note": "the display of ThreatPolicy already reads it as 'any'" },
+        "rules/entry/threat-name": { "default": "any", "source": "unverified", "note": "the display of ThreatPolicy already reads it as 'any'" },
+        "rules/entry/severity":    { "default": null, "note": "required, no default" },
+
+        "botnet-domains/lists/entry/action": {
+            "default": "default", "source": "unverified",
+            "note": "pan-os-php adds the list default-paloalto-dns with action 'alert' (and sinkhole in the template of a new profile) - that is the template, not the PAN-OS default of a missing action"
+        },
+        "botnet-domains/lists/entry/packet-capture": {
+            "default": "disable", "source": "pan-os-php",
+            "note": "pan-os-php writes it only in the entries it adds, not in an existing entry without it"
+        },
+        "botnet-domains/sinkhole/ipv4-address": { "default": "pan-sinkhole-default-ip", "source": "pan-os-php" },
+        "botnet-domains/sinkhole/ipv6-address": { "default": "2600:5200::1", "source": "pan-os-php", "note": "TO CHECK: the template of a new profile (AntiSpywareProfile::$templatexml_100) has '::1'" },
+
+        "botnet-domains/dns-security-categories/entry/action": {
+            "default": "default", "since": "10.0", "source": "pan-os-php",
+            "note": "pan-os-php writes it only in the categories it adds (a missing category), not in an existing entry without it"
+        },
+        "botnet-domains/dns-security-categories/entry/log-level": {
+            "default": "default", "since": "10.0", "source": "pan-os-php",
+            "note": "as action"
+        },
+        "botnet-domains/dns-security-categories/entry/packet-capture": {
+            "default": "disable", "since": "10.0", "source": "pan-os-php",
+            "note": "as action; 2.1.63 (beta from 2026-11-29) writes it in every category without it at alert-only-set / best-practice-set, as 2.1.62 did"
+        },
+        "botnet-domains/dns-security-categories/entry": {
+            "comment": "the categories pan-os-php adds when missing (DNSPolicyStore::tmp_dns_prof_array), each with action / log-level default, packet-capture disable",
+            "categories": {
+                "pan-dns-sec-adtracking": { "since": "10.0" },
+                "pan-dns-sec-cc": { "since": "10.0" },
+                "pan-dns-sec-ddns": { "since": "10.0" },
+                "pan-dns-sec-grayware": { "since": "10.0" },
+                "pan-dns-sec-malware": { "since": "10.0" },
+                "pan-dns-sec-parked": { "since": "10.0" },
+                "pan-dns-sec-phishing": { "since": "10.0" },
+                "pan-dns-sec-proxy": { "since": "10.0" },
+                "pan-dns-sec-recent": { "since": "10.0" },
+                "pan-dns-sec-benign": { "since": "unverified", "note": "in predefined.xml (default / strict), not added by pan-os-php" }
+            }
+        },
+
+        "botnet-domains/advanced-dns-security-categories/entry/action":    { "default": "default", "since": "11.2", "source": "pan-os-php" },
+        "botnet-domains/advanced-dns-security-categories/entry/log-level": { "default": "default", "since": "11.2", "source": "pan-os-php" },
+        "botnet-domains/advanced-dns-security-categories/entry/packet-capture": { "default": null, "note": "the element does not exist for advanced DNS categories" },
+        "botnet-domains/advanced-dns-security-categories/entry": {
+            "categories": {
+                "pan-adns-sec-dnsmisconfig": { "since": "11.2" },
+                "pan-adns-sec-hijacking": { "since": "11.2" }
+            }
+        },
+
+        "cloud-inline-analysis": { "default": "no", "since": "10.2", "source": "pan-os-php" },
+        "mica-engine-spyware-enabled/entry/inline-policy-action": {
+            "default": "alert", "since": "10.2", "source": "pan-os-php",
+            "note": "as the firewall writes a new profile",
+            "models": {
+                "HTTP Command and Control detector": { "since": "10.2" },
+                "HTTP2 Command and Control detector": { "since": "10.2" },
+                "SSL Command and Control detector": { "since": "10.2" },
+                "Unknown-TCP Command and Control detector": { "since": "10.2" },
+                "Unknown-UDP Command and Control detector": { "since": "10.2" }
+            }
+        },
+        "mica-engine-spyware-enabled/entry/local-deep-learning": {
+            "default": null, "since": "11.2", "source": "pan-os-php",
+            "note": "the firewall writes no local-deep-learning element in a new profile; only these models have it",
+            "models": {
+                "HTTP Command and Control detector": { "since": "11.2" },
+                "HTTP2 Command and Control detector": { "since": "11.2" }
+            }
+        }
+    },
+
+    "vulnerability": {
+        "rules/entry/action":         { "default": "default", "source": "unverified" },
+        "rules/entry/packet-capture": { "default": "disable", "source": "unverified", "note": "the display of ThreatPolicy already reads it as 'disable'" },
+        "rules/entry/category":       { "default": "any", "source": "unverified", "note": "the display of ThreatPolicy already reads it as 'any'" },
+        "rules/entry/threat-name":    { "default": "any", "source": "unverified", "note": "the display of ThreatPolicy already reads it as 'any'" },
+        "rules/entry/host":           { "default": "any", "source": "unverified", "note": "the display of ThreatPolicy already reads it as 'any'" },
+        "rules/entry/cve":            { "default": "any", "source": "unverified", "note": "the display of ThreatPolicy already reads it as 'any'" },
+        "rules/entry/vendor-id":      { "default": "any", "source": "unverified", "note": "the display of ThreatPolicy already reads it as 'any'" },
+        "rules/entry/severity":       { "default": null, "note": "required, no default" },
+
+        "cloud-inline-analysis": { "default": "no", "since": "11.0", "source": "pan-os-php" },
+        "mica-engine-vulnerability-enabled/entry/inline-policy-action": {
+            "default": "alert", "since": "11.0", "source": "pan-os-php",
+            "models": {
+                "SQL Injection": { "since": "11.0" },
+                "Command Injection": { "since": "11.0" }
+            }
+        },
+        "mica-engine-vulnerability-enabled/entry/local-deep-learning": {
+            "default": null, "since": "12.2", "source": "pan-os-php",
+            "note": "verified with a 12.2.2 firewall configuration (SecurityProfile2::$localDeepLearningMinVersion)",
+            "models": {
+                "SQL Injection": { "since": "12.2" },
+                "Command Injection": { "since": "12.2" }
+            }
+        }
+    },
+
+    "url-filtering": {
+        "local-inline-cat": { "default": "no", "since": "10.2", "source": "pan-os-php" },
+        "cloud-inline-cat": { "default": "no", "since": "10.2", "source": "pan-os-php" },
+        "credential-enforcement/mode": { "default": "disabled", "source": "unverified" },
+        "credential-enforcement/log-severity": { "default": "medium", "source": "unverified" },
+        "categories not listed in allow / alert / block / continue / override": {
+            "default": "allow", "source": "unverified",
+            "note": "a category in no list of the profile is allowed (no log); credential-enforcement: a category in no list is allow as well"
+        }
+    },
+
+    "file-blocking": {
+        "rules/entry/application": { "default": "any", "source": "unverified" },
+        "rules/entry/direction":   { "default": "both", "source": "unverified" },
+        "rules/entry/action":      { "default": "alert", "source": "unverified" },
+        "rules/entry/file-type":   { "default": null, "note": "required, no default" }
+    },
+
+    "wildfire-analysis": {
+        "rules/entry/application": { "default": "any", "source": "unverified" },
+        "rules/entry/direction":   { "default": "both", "source": "unverified" },
+        "rules/entry/analysis":    { "default": "public-cloud", "source": "unverified" },
+        "rules/entry/file-type":   { "default": null, "note": "required, no default" },
+        "cloud-inline-analysis":   { "default": "no", "since": "11.2", "source": "pan-os-php" }
+    }
+}

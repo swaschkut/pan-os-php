@@ -417,6 +417,32 @@ try
             viewerOut( ViewerApp::projectPublic( $app->projectCreate( $user, viewerBody()['name'] ?? null ) ), 201 );
         if( $n == 2 && $method === 'GET' )
             viewerOut( ViewerApp::projectPublic( $app->projectGet( $user, $pid ) ) + array( 'network_global' => $app->networkGet()['enabled'] ) );
+        // a file for a field 'secret' of a plug-in run (multipart, file): token, kept hidden for an hour
+        if( $n == 3 && $sub === 'secret-uploads' && $method === 'POST' )
+            viewerOut( $app->secretUpload( $user, $pid, $_FILES['file'] ?? null ), 201 );
+        // project type of a plug-in (roles, each bound): PUT {type} (owner, before the first import / read)
+        if( $n == 3 && $sub === 'type' && $method === 'PUT' )
+            viewerOut( $app->projectTypeSet( $user, $pid, viewerBody() ) );
+        // approvals of plug-in pages: PUT {four_eyes} (owner)
+        if( $n == 3 && $sub === 'approvals' && $method === 'PUT' )
+            viewerOut( $app->approvalSettingSet( $user, $pid, viewerBody() ) );
+        // pages of plug-ins (interface 2): …/projects/<pid>/pages/<plugin>-<page>  GET;  …/blocks/<block>  PUT {values}
+        if( $sub === 'pages' && $n == 4 && $method === 'GET' )
+            viewerOut( $app->pluginPageGet( $user, $pid, $route[3] ) );
+        if( $sub === 'pages' && $n == 6 && $route[4] === 'blocks' && $method === 'PUT' )
+            viewerOut( $app->pluginPageSave( $user, $pid, $route[3], $route[5], viewerBody() ) );
+        // a matrix of a page: …/blocks/<block>/run  POST {action} | {row, column} - the runs of an action / of a cell
+        if( $sub === 'pages' && $n == 7 && $route[4] === 'blocks' && $route[6] === 'run' && $method === 'POST' )
+        {
+            $r = $app->pluginMatrixRun( $user, $pid, $route[3], $route[5], viewerBody() );
+            viewerOut( $r, count( $r['started'] ?? array() ) ? 202 : 200 );
+        }
+        // what the project uses on the disk: …/projects/<pid>/storage  GET;  …/storage/stage-files  POST: remove the stage
+        // files of the finished runs
+        if( $sub === 'storage' && $n == 3 && $method === 'GET' )
+            viewerOut( $app->projectStorage( $user, $pid ) );
+        if( $sub === 'storage' && $n == 4 && $route[3] === 'stage-files' && $method === 'POST' )
+            viewerOut( $app->projectStageFilesRemove( $user, $pid ) );
         // scope of the SCM import of the project: PUT {kind, areas, egress, config_scope}
         if( $n == 3 && $sub === 'import-scope' && $method === 'PUT' )
             viewerOut( $app->importScopeSet( $user, $pid, viewerBody() ) );
@@ -533,6 +559,8 @@ try
         // runs (jobs): …/projects/<pid>/runs                      GET  list
         //              …/projects/<pid>/runs/<jid>                GET  state + result files, DELETE cancel / delete
         //              …/projects/<pid>/runs/<jid>/files/<name…>  GET  one result file
+        //              …/projects/<pid>/runs/<jid>/stats-compare?other=<jid>  GET  two stats runs compared
+        //              …/projects/<pid>/runs/<jid>/diff-view  GET  the differences of a diff run, by object
         // a run without a version (run type of a plug-in with 'input' => 'none'): …/projects/<pid>/<type>/runs  POST
         if( $n == 4 && $method === 'POST' && $route[3] === 'runs' && in_array( $sub, $app->jobTypes(), TRUE ) )
             viewerOut( $app->jobCreate( $user, $pid, null, $sub, viewerBody() ), 202 );
@@ -550,12 +578,30 @@ try
             // the result configuration of a playbook run as a new version of the project
             if( $n == 5 && $method === 'POST' && $route[4] === 'save' )
                 viewerOut( $app->jobSaveConfig( $user, $pid, $route[3], viewerBody()['project'] ?? null ), 201 );
+            // the figures of two finished stats runs compared: …/runs/<jid>/stats-compare?other=<jid>
+            if( $n == 5 && $method === 'GET' && $route[4] === 'stats-compare' )
+                viewerOut( $app->jobStatsCompare( $user, $pid, $route[3], $_GET['other'] ?? null ) );
+            // the differences of a finished diff run, by object: …/runs/<jid>/diff-view
+            if( $n == 5 && $method === 'GET' && $route[4] === 'diff-view' )
+                viewerOut( $app->jobDiffView( $user, $pid, $route[3] ) );
             // the servers an LDAP search found, with what the network rules allow, and a suggestion for a query
             if( $n == 5 && $method === 'GET' && $route[4] === 'ldap-servers' )
                 viewerOut( $app->ldapDiscoverResult( $user, $pid, $route[3] ) );
             // a failed SCM import: only the conversion again, from the export the run has downloaded
             if( $n == 5 && $method === 'POST' && $route[4] === 'convert' )
                 viewerOut( $app->jobConvert( $user, $pid, $route[3] ), 202 );
+            // a sensitive result of a run (…/runs/<jid>/sensitive/<name>): once, then it is removed
+            if( $n == 6 && $method === 'GET' && $route[4] === 'sensitive' )
+            {
+                $f = $app->sensitiveTake( $user, $pid, $route[3], rawurldecode( $route[5] ) );
+                $viewerAudit['download'] = TRUE;
+                viewerAudit( 200 );
+                header( 'Content-Type: application/octet-stream' );
+                header( 'Content-Disposition: attachment; filename="' . preg_replace( '/[^A-Za-z0-9._-]/', '_', $f['name'] ) . '"' );
+                header( 'Cache-Control: no-store' );
+                echo $f['content'];
+                exit;
+            }
             if( $n >= 6 && $method === 'GET' && $route[4] === 'files' )
             {
                 $f = $app->jobFile( $user, $pid, $route[3], implode( '/', array_map( 'rawurldecode', array_slice( $route, 5 ) ) ) );
@@ -595,6 +641,10 @@ try
                 viewerOut( $app->objects( $user, $pid, $cid, $_GET ) );
             if( $n == 5 && $method === 'GET' && $op === 'references' )
                 viewerOut( $app->references( $user, $pid, $cid, $_GET ) );
+            if( $n == 5 && $method === 'GET' && $op === 'natsecurity' )
+                viewerOut( $app->natSecurity( $user, $pid, $cid, $_GET ) );
+            if( $n == 5 && $method === 'GET' && $op === 'candidates' )
+                viewerOut( $app->candidates( $user, $pid, $cid, $_GET ) );
             // the change list as a pan-os-php playbook (?source=unsaved / version)
             if( $n == 5 && $method === 'GET' && $op === 'playbook' )
                 viewerOut( $app->playbook( $user, $pid, $cid, (string)( $_GET['source'] ?? 'unsaved' ) ) );
@@ -648,9 +698,10 @@ catch( ViewerException $e )
 {
     $code = $e->getCode();
     // a refused download is logged as well
-    if( $viewerAudit['method'] === 'GET' && preg_match( '#/download$|/runs/[0-9a-f]+/files/#', $viewerAudit['route'] ) )
+    if( $viewerAudit['method'] === 'GET' && preg_match( '#/download$|/runs/[0-9a-f]+/(files|sensitive)/#', $viewerAudit['route'] ) )
         $viewerAudit['download'] = TRUE;
-    viewerOut( array( 'error' => $e->getMessage() ) + ( $e instanceof ViewerDetailException ? array( 'details' => $e->details ) : array() ), $code >= 400 && $code < 600 ? $code : 400 );
+    viewerOut( array( 'error' => $e->getMessage() ) + ( $e instanceof ViewerDetailException ? array( 'details' => $e->details ) : array() )
+        + ( $e instanceof ViewerFieldException ? array( 'fields' => (object)$e->fields ) : array() ), $code >= 400 && $code < 600 ? $code : 400 );
 }
 catch( Throwable $e )
 {

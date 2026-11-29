@@ -53,6 +53,50 @@ class NETWORKUTIL extends UTIL
     }
 
 
+    /** the names a vsys imports (import/network/<tag>/member) - PH::vsysImportedNames */
+    static public function vsysImportedNames( $vsys, string $tag ): array
+    {
+        return PH::vsysImportedNames( $vsys, $tag );
+    }
+
+    /**
+     * a vsys (firewall / template / template stack): the objects of the PANConf it imports - routers (virtual / logical)
+     * and their static routes, virtual wires, DHCP of the imported interfaces. The objects stay at the PANConf
+     * (location shared), a vsys only names them.
+     */
+    public function vsysImportSets( $vsys, $network ): array
+    {
+        $sets = array();
+        if( !is_object( $network ) )
+            return $sets;
+        $routerNames = array_merge( self::vsysImportedNames( $vsys, 'virtual-router' ), self::vsysImportedNames( $vsys, 'logical-router' ) );
+        $routers = array();
+        foreach( array( $network->virtualRouterStore, $network->logicalRouterStore ) as $store )
+            if( is_object( $store ) )
+                foreach( $store->getAll() as $r )
+                    if( in_array( $r->name(), $routerNames, TRUE ) )
+                        $routers[] = array( $store, $r );
+        if( $this->utilType == 'routing' )
+            foreach( $routers as $sr )
+                $sets[] = array( 'store' => $sr[0], 'objects' => array( $sr[1] ) );
+        elseif( $this->utilType == 'static-route' )
+            foreach( $routers as $sr )
+                $sets[] = array( 'store' => $sr[1], 'objects' => $sr[1]->staticRoutes() );
+        elseif( $this->utilType == 'virtualwire' )
+        {
+            $names = self::vsysImportedNames( $vsys, 'virtual-wire' );
+            $sets[] = array( 'store' => $network->virtualWireStore, 'objects' => array_values( array_filter( $network->virtualWireStore->virtualWires(),
+                function( $o ) use ( $names ) { return in_array( $o->name(), $names, TRUE ); } ) ) );
+        }
+        elseif( $this->utilType == 'dhcp' )
+        {
+            $names = self::vsysImportedNames( $vsys, 'interface' );
+            $sets[] = array( 'store' => $network->dhcpStore, 'objects' => array_values( array_filter( $network->dhcpStore->getAll(),
+                function( $o ) use ( $names ) { return in_array( $o->name(), $names, TRUE ); } ) ) );
+        }
+        return $sets;
+    }
+
     public function location_filter_object()
     {
         $sub = null;
@@ -70,8 +114,8 @@ class NETWORKUTIL extends UTIL
                         $this->objectsToProcess[] = Array('store' => $this->pan->network->virtualWireStore, 'objects' => $this->pan->network->virtualWireStore->virtualWires());
                     elseif( $this->utilType == 'interface' )
                     {
-                        #$this->objectsToProcess[] = Array('store' => $this->pan->network, 'objects' => $this->pan->network->getAllInterfaces());
-                        $this->objectsToProcess[] = Array('store' => $this->pan->network, 'objects' => $this->pan->network->getNoneVsysUsedInterfaces());
+                        // every interface of the PANConf (also the ones imported into a vsys - the vsys is named)
+                        $this->objectsToProcess[] = Array('store' => $this->pan->network, 'objects' => $this->pan->network->getAllInterfaces());
                     }
                     elseif( $this->utilType == 'routing' && !$this->pan->_advance_routing_enabled )
                         $this->objectsToProcess[] = Array('store' => $this->pan->network->virtualRouterStore, 'objects' => $this->pan->network->virtualRouterStore->getAll());
@@ -197,10 +241,20 @@ class NETWORKUTIL extends UTIL
                     {
                         if( ($location == 'any' || $location == $sub->name() && !isset($ruleStoresToProcess[$sub->name()])) )
                         {
+                            // imported from the PANConf: routers, their static routes, virtual wires, DHCP (location=any
+                            // lists them once, at the PANConf)
+                            if( $location != 'any' )
+                                foreach( $this->vsysImportSets( $sub, $this->pan->network ) as $set )
+                                    $this->objectsToProcess[] = $set;
+
                             if( $this->utilType == 'virtualwire' )
                             {}
                             elseif( $this->utilType == 'interface' )
-                                $this->objectsToProcess[] = Array('store' => $sub->importedInterfaces, 'objects' => $sub->importedInterfaces->getAll());
+                            {
+                                // location=any: every interface once, at the PANConf (location shared)
+                                if( $location != 'any' )
+                                    $this->objectsToProcess[] = Array('store' => $sub->importedInterfaces, 'objects' => $sub->importedInterfaces->getAll());
+                            }
                             elseif( $this->utilType == 'routing' )
                             {}
                             elseif( $this->utilType == 'zone' )
@@ -244,7 +298,10 @@ class NETWORKUTIL extends UTIL
                         if( $this->utilType == 'virtualwire' )
                         {}
                         elseif( $this->utilType == 'interface' )
-                            $this->objectsToProcess[] = Array('store' => $sub->importedInterfaces, 'objects' => $sub->importedInterfaces->getAll());
+                        {
+                            if( $location != 'any' )
+                                $this->objectsToProcess[] = Array('store' => $sub->importedInterfaces, 'objects' => $sub->importedInterfaces->getAll());
+                        }
                         elseif( $this->utilType == 'routing' )
                         {}
                         elseif( $this->utilType == 'zone' )
@@ -312,8 +369,8 @@ class NETWORKUTIL extends UTIL
                                     $this->objectsToProcess[] = Array('store' => $template->deviceConfiguration->network->virtualWireStore, 'objects' => $template->deviceConfiguration->network->virtualWireStore->virtualWires());
                                 elseif( $this->utilType == 'interface' )
                                 {
-                                    #$this->objectsToProcess[] = Array('store' => $template->deviceConfiguration->network, 'objects' => $template->deviceConfiguration->network->getAllInterfaces());
-                                    $this->objectsToProcess[] = Array('store' => $template->deviceConfiguration->network, 'objects' => $template->deviceConfiguration->network->getNoneVsysUsedInterfaces());
+                                    // every interface of the PANConf of the template (also the imported ones - the vsys is named)
+                                    $this->objectsToProcess[] = Array('store' => $template->deviceConfiguration->network, 'objects' => $template->deviceConfiguration->network->getAllInterfaces());
                                 }
                                 elseif( $this->utilType == 'routing' )
                                     $this->objectsToProcess[] = Array('store' => $template->deviceConfiguration->network->virtualRouterStore, 'objects' => $template->deviceConfiguration->network->virtualRouterStore->getAll());
@@ -388,10 +445,19 @@ class NETWORKUTIL extends UTIL
                             {
                                 if( ($location == 'any' || $location == $sub->name()) && !isset($util->objectsToProcess[$sub->name() . '%pre']) )
                                 {
+                                    // imported from the PANConf of the template: routers, their static routes, virtual wires,
+                                    // DHCP (location=any lists them once, at the PANConf of the template)
+                                    if( $location != 'any' )
+                                        foreach( $this->vsysImportSets( $sub, $template->deviceConfiguration->network ) as $set )
+                                            $this->objectsToProcess[] = $set;
+
                                     if( $this->utilType == 'virtualwire' )
                                     {}
                                     elseif( $this->utilType == 'interface' )
-                                        $this->objectsToProcess[] = array('store' => $sub->importedInterfaces, 'objects' => $sub->importedInterfaces->getAll());
+                                    {
+                                        if( $location != 'any' )
+                                            $this->objectsToProcess[] = array('store' => $sub->importedInterfaces, 'objects' => $sub->importedInterfaces->getAll());
+                                    }
                                     elseif( $this->utilType == 'routing' )
                                     {}
                                     elseif( $this->utilType == 'zone' )
@@ -416,17 +482,7 @@ class NETWORKUTIL extends UTIL
 
                     }
 
-                    foreach( $this->pan->templatestacks as $templatestack )
-                    {
-                        if( $this->templateName == 'any' || $this->templateName == $templatestack->name() )
-                        {
-                            if( $location == 'shared' || $location == 'any' )
-                            {
-                                if( $this->utilType == 'certificate' )
-                                    $this->objectsToProcess[] = Array('store' => $templatestack->certificateStore, 'objects' => $templatestack->certificateStore->getAll());
-                            }
-                        }
-                    }
+                    // the template stacks are in the loop above (templates and template stacks) - their certificates too
                 }
                 else
                 {

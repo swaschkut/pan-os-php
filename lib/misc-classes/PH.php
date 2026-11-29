@@ -283,9 +283,23 @@ class PH
     private static $library_version_major = 2;
     private static $library_version_sub = 1;
 
+    /**
+     * The version of each branch: the SAME table in every branch - a merge (alpha -> beta, beta -> alpha, ...) changes
+     * nothing here and never conflicts. A new release state is entered once, in any branch. Which branch a copy of
+     * pan-os-php is, comes from outside (frameworkRelease()): never from a file of the repository.
+     * branch => array( version, release label )
+     */
+    public static $releaseVersions = array(
+        'main'  => array( '2.1.62', '' ),
+        'dev'   => array( '2.1.62', '' ),
+        'beta'  => array( '2.1.63', 'beta' ),
+        'alpha' => array( '2.1.64', 'alpha' ),
+    );
 
-    private static $library_version_bugfix = 63;
-    private static $library_version_release = "beta";
+    /** set from $releaseVersions by frameworkRelease() */
+    private static $library_version_bugfix = null;
+    private static $library_version_release = null;
+    private static $frameworkRelease = null;
 
 
 
@@ -412,8 +426,72 @@ class PH
         return $use;
     }
 
+    /**
+     * The branch of this copy of pan-os-php (a key of $releaseVersions) and where it was found:
+     *   1. PANOSPHP_RELEASE (environment) - e.g. set for a test
+     *   2. lib/RELEASE - written when the Docker image is built (docker/Dockerfile: the branch of the build), not in git
+     *   3. .git/HEAD of the repository (also of a git worktree) - the branch that is checked out
+     *   4. the name of the folder of a GitHub ZIP download (pan-os-php-<branch>)
+     * A branch name like 'beta-fix' counts as 'beta'. Not found: the newest version of the table, release label
+     * 'unknown'. Read once per process.
+     * @return array( branch or null, source )
+     */
+    static public function frameworkRelease(): array
+    {
+        if( self::$frameworkRelease !== null )
+            return self::$frameworkRelease;
+        $root = dirname( __FILE__, 3 );
+        $known = function( $name ) {
+            $name = strtolower( trim( (string)$name ) );
+            if( isset( self::$releaseVersions[$name] ) )
+                return $name;
+            $prefix = preg_split( '#[-_/.]#', $name )[0];
+            return isset( self::$releaseVersions[$prefix] ) ? $prefix : null;
+        };
+        $branch = null;
+        $source = 'unknown';
+        $env = getenv( 'PANOSPHP_RELEASE' );
+        if( $env !== FALSE && $env !== '' && ( $branch = $known( $env ) ) !== null )
+            $source = 'PANOSPHP_RELEASE';
+        elseif( is_file( $root . '/lib/RELEASE' ) && ( $branch = $known( @file_get_contents( $root . '/lib/RELEASE' ) ) ) !== null )
+            $source = 'lib/RELEASE';
+        else
+        {
+            $head = null;
+            $git = $root . '/.git';
+            if( is_dir( $git ) )
+                $head = @file_get_contents( $git . '/HEAD' );
+            elseif( is_file( $git ) && preg_match( '/^gitdir:\s*(.+)$/m', (string)@file_get_contents( $git ), $m ) )
+            {
+                // a git worktree: .git is a file that names the git folder of the worktree
+                $dir = trim( $m[1] );
+                if( $dir !== '' && $dir[0] !== '/' )
+                    $dir = $root . '/' . $dir;
+                $head = @file_get_contents( $dir . '/HEAD' );
+            }
+            if( is_string( $head ) && preg_match( '#^ref:\s*refs/heads/(\S+)#', $head, $m ) && ( $branch = $known( $m[1] ) ) !== null )
+                $source = '.git/HEAD';
+            elseif( preg_match( '/^pan-os-php-(.+)$/', basename( $root ), $m ) && ( $branch = $known( $m[1] ) ) !== null )
+                $source = 'folder name';
+        }
+        if( $branch !== null )
+            list( $version, $label ) = self::$releaseVersions[$branch];
+        else
+        {
+            // the newest version of the table
+            $versions = array_column( self::$releaseVersions, 0 );
+            usort( $versions, 'version_compare' );
+            $version = end( $versions );
+            $label = 'unknown';
+        }
+        self::$library_version_bugfix = intval( explode( '.', $version )[2] ?? 0 );
+        self::$library_version_release = $label;
+        return self::$frameworkRelease = array( $branch, $source );
+    }
+
     static public function frameworkVersion( $format = "all")
     {
+        self::frameworkRelease();
         if( $format == "all" )
             return self::$library_version_major . '.' . self::$library_version_sub . '.' . self::$library_version_bugfix. '.' . self::$library_version_release;
         else
@@ -458,6 +536,7 @@ class PH
         $frameWorkValue += self::$library_version_sub * 1000;
         $localValue += intval($numbers[1]) * 1000;
 
+        self::frameworkRelease();
         $frameWorkValue += self::$library_version_bugfix;
 
         if( count($numbers) == 3 )
@@ -498,6 +577,7 @@ class PH
         $frameWorkValue += self::$library_version_sub * 1000;
         $localValue += intval($numbers[1]) * 1000;
 
+        self::frameworkRelease();
         $frameWorkValue += self::$library_version_bugfix;
 
         if( count($numbers) == 3 )
@@ -591,10 +671,17 @@ class PH
      * ~240 MB as DOM). They are parsed on request only, not cached; the stores build their objects from them and then
      * drop their node pointers, so the DOM is freed again.
      */
-    private static $predefinedLargeSections = array('application', 'application-container', 'application-version', 'threats');
+    private static $predefinedLargeSections = array('application', 'threats');
 
-    /** sections of predefined.xml read by pan-os-php besides the large ones (together < 0.1 MB) */
-    private static $predefinedSmallSections = array('profiles', 'pan-url-categories', 'log-settings', 'region');
+    /** @var int how often predefined.xml was read from its start in this process (each time ~0.25 s) - see tests/test_predefined_load.php */
+    public static $predefinedFilePasses = 0;
+
+    /**
+     * sections of predefined.xml read by pan-os-php besides the large ones (together ~0.5 MB): read in ONE pass over
+     * the file and shared by every store - each pass over the 31 MB costs ~0.25 s, whatever is read from it
+     */
+    private static $predefinedSmallSections = array('profiles', 'pan-url-categories', 'log-settings', 'region',
+        'application-container', 'application-version', 'ip-block-list-v2', 'url-predefined');
 
     /**
      * Returns predefined.xml as DOM, limited to the top-level $sections (e.g. array('threats')). Paths stay the same
@@ -640,6 +727,7 @@ class PH
 
         if( !$isDefault || $sections === null )
         {
+            self::$predefinedFilePasses++;
             $xmlDoc = new DOMDocument();
             if( $xmlDoc->load($filename, XML_PARSE_BIG_LINES) !== TRUE )
                 derr( "cannot load predefined file '".$filename."'", null, FALSE );
@@ -667,6 +755,12 @@ class PH
         if( $filename === null )
             $filename = self::predefinedXmlPath();
 
+        // the cache file of the section (application, threats, or the small sections together)
+        $cached = count( $path ) ? self::predefinedCacheFileFor( $filename, array( $path[0] ) ) : null;
+        if( $cached !== null )
+            $filename = $cached;
+        else
+            self::$predefinedFilePasses++;
         $reader = new XMLReader();
         if( !$reader->open($filename, null, LIBXML_PARSEHUGE | XML_PARSE_BIG_LINES) )
             derr( "cannot load predefined file '".$filename."'", null, FALSE );
@@ -736,16 +830,245 @@ class PH
         return FALSE;
     }
 
+    /** version of the format of the cache files of predefined.xml - a change makes new files */
+    const PREDEFINED_CACHE_FORMAT = 1;
+
+    /** @var int how often a cache file of predefined.xml was read in this process (instead of the file itself) */
+    public static $predefinedCacheReads = 0;
+
+    /** @var string|false|null the checked cache folder (null: no cache), FALSE: not checked yet */
+    private static $predefinedCacheDir = FALSE;
+
+    /**
+     * Cache of predefined.xml (31 MB): every call of pan-os-php reads it 3 times - for the apps, their details and the
+     * small sections (~0.6 s of a call). The cache holds its top-level sections in files of their own, made once per
+     * predefined.xml: application (~13 MB), threats (~15 MB), the small sections together (~0.5 MB). A call reads only
+     * what it needs - the same XML, read the same way, so the objects are the same.
+     *
+     * Folder: PANOSPHP_CACHE_DIR, else <temp>/pan-os-php-cache-<user id>; PANOSPHP_PREDEFINED_CACHE=off: no cache.
+     * Used only when the folder belongs to this user and others can not write to it (a cache file is read as the data
+     * of pan-os-php); plain XML, nothing is unserialised. No cache (folder not usable, file not writable, broken
+     * cache): the file itself, as before.
+     * @return string|null the folder, null: no cache
+     */
+    public static function predefinedCacheDir(): ?string
+    {
+        if( self::$predefinedCacheDir !== FALSE )
+            return self::$predefinedCacheDir;
+        self::$predefinedCacheDir = null;
+        if( strtolower( (string)getenv('PANOSPHP_PREDEFINED_CACHE') ) === 'off' )
+            return null;
+        $uid = function_exists('posix_geteuid') ? posix_geteuid() : null;
+        $dir = (string)getenv('PANOSPHP_CACHE_DIR');
+        if( $dir === '' )
+            $dir = rtrim( sys_get_temp_dir(), '/' ) . '/pan-os-php-cache-' . ( $uid !== null ? $uid : preg_replace( '/[^A-Za-z0-9_-]/', '_', get_current_user() ) );
+        $dir = rtrim( $dir, '/' );
+        if( !is_dir( $dir ) )
+        {
+            $old = umask( 0077 );
+            @mkdir( $dir, 0700, TRUE );
+            umask( $old );
+        }
+        clearstatcache( TRUE, $dir );
+        if( !is_dir( $dir ) || is_link( $dir ) || !is_writable( $dir ) )
+            return null;
+        // only a folder of this user that nobody else can write to
+        if( $uid !== null && @fileowner( $dir ) !== $uid )
+            return null;
+        if( ( @fileperms( $dir ) & 0022 ) !== 0 )
+            return null;
+        return self::$predefinedCacheDir = $dir;
+    }
+
+    /**
+     * The cache file holding the top-level $sections of predefined.xml $filename (the default file, or the file of
+     * PANOSPHP_PREDEFINED_XML): one file per large section (application, threats), one for all small sections. Made
+     * on first use (one pass over the file); named by the path, size and time of predefined.xml, the version of
+     * pan-os-php and of the cache format - another or a changed predefined.xml gets files of its own.
+     * @return string|null the cache file, null: no cache (another file, sections of several files, no cache folder)
+     */
+    private static function predefinedCacheFileFor( $filename, array $sections ): ?string
+    {
+        $default = self::predefinedXmlPath();
+        $real = realpath( (string)$filename );
+        if( $real === FALSE || $real !== realpath( $default ) || !count( $sections ) )
+            return null;
+        // which cache file: a large section alone, or the small sections together
+        if( count( $sections ) === 1 && in_array( $sections[0], self::$predefinedLargeSections, TRUE ) )
+        {
+            $part = $sections[0];
+            $holds = $sections;
+        }
+        elseif( count( array_diff( $sections, self::$predefinedSmallSections ) ) === 0 )
+        {
+            $part = 'small';
+            $holds = self::$predefinedSmallSections;
+        }
+        else
+            return null;
+        $dir = self::predefinedCacheDir();
+        if( $dir === null )
+            return null;
+        $st = @stat( $real );
+        if( $st === FALSE )
+            return null;
+        $key = substr( sha1( $real . '|' . $st['size'] . '|' . $st['mtime'] . '|' . self::frameworkVersion() . '|' . self::PREDEFINED_CACHE_FORMAT ), 0, 20 );
+        $file = $dir . '/predefined-' . $key . '-' . $part . '.xml';
+        if( is_file( $file ) && !is_link( $file ) )
+        {
+            // complete (ends as written) - else written again
+            if( self::predefinedCacheComplete( $file ) )
+            {
+                self::$predefinedCacheReads++;
+                return $file;
+            }
+            @unlink( $file );
+        }
+        return self::predefinedCacheWrite( $real, $file, $holds ) ? $file : null;
+    }
+
+    /**
+     * the cache file of data derived from the default predefined.xml (stage B: e.g. the predefined apps as plain data):
+     * the same folder, key and checks as the XML cache files (predefinedCacheFileFor()); null: no cache (switched off,
+     * another predefined.xml, no folder that may be used). The file may not exist yet.
+     */
+    public static function predefinedCacheDataFile( string $part, ?string $filename = null ): ?string
+    {
+        if( !preg_match( '/^[a-z0-9-]{1,30}$/', $part ) )
+            return null;
+        $default = self::predefinedXmlPath();
+        $real = realpath( (string)( $filename ?? $default ) );
+        if( $real === FALSE || $real !== realpath( $default ) )
+            return null;
+        $dir = self::predefinedCacheDir();
+        if( $dir === null )
+            return null;
+        $st = @stat( $real );
+        if( $st === FALSE )
+            return null;
+        $key = substr( sha1( $real . '|' . $st['size'] . '|' . $st['mtime'] . '|' . self::frameworkVersion() . '|' . self::PREDEFINED_CACHE_FORMAT ), 0, 20 );
+        return $dir . '/predefined-' . $key . '-' . $part . '.json';
+    }
+
+    /** the content of a data cache file, null: none / not a regular file (a link is never read) */
+    public static function predefinedCacheDataRead( ?string $file ): ?string
+    {
+        if( $file === null || !is_file( $file ) || is_link( $file ) )
+            return null;
+        $s = @file_get_contents( $file );
+        if( $s === FALSE )
+            return null;
+        self::$predefinedCacheReads++;
+        return $s;
+    }
+
+    /** writes a data cache file under another name and renames it - a call never reads a half written file */
+    public static function predefinedCacheDataWrite( ?string $file, string $content ): bool
+    {
+        if( $file === null )
+            return FALSE;
+        $tmp = $file . '.' . getmypid() . '.tmp';
+        $fh = @fopen( $tmp, 'x' );
+        if( $fh === FALSE )
+            return FALSE;
+        $ok = fwrite( $fh, $content ) === strlen( $content );
+        $ok = fclose( $fh ) && $ok;
+        if( !$ok || !@rename( $tmp, $file ) )
+        {
+            @unlink( $tmp );
+            return FALSE;
+        }
+        return TRUE;
+    }
+
+    /** a cache file ends with the end of <predefined> as written - a cut off file does not */
+    private static function predefinedCacheComplete( string $file ): bool
+    {
+        $fh = @fopen( $file, 'r' );
+        if( $fh === FALSE )
+            return FALSE;
+        $ok = fseek( $fh, -14, SEEK_END ) === 0 && fread( $fh, 14 ) === "</predefined>\n" && fseek( $fh, 0 ) === 0
+            && substr( (string)fread( $fh, 40 ), 0, 34 ) === "<?xml version=\"1.0\"?>\n<predefined>";
+        fclose( $fh );
+        return $ok;
+    }
+
+    /**
+     * Writes the cache file $file: <predefined> with the top-level $sections of $source, copied as they are (one pass
+     * over $source). Written under another name and renamed - a call never reads a half written file.
+     */
+    private static function predefinedCacheWrite( string $source, string $file, array $sections ): bool
+    {
+        $wanted = array_flip( $sections );
+        $tmp = $file . '.' . getmypid() . '.tmp';
+        $out = @fopen( $tmp, 'x' );
+        if( $out === FALSE )
+            return FALSE;
+        self::$predefinedFilePasses++;
+        $reader = new XMLReader();
+        $ok = $reader->open( $source, null, LIBXML_PARSEHUGE | XML_PARSE_BIG_LINES );
+        if( $ok )
+        {
+            $ok = fwrite( $out, "<?xml version=\"1.0\"?>\n<predefined>" ) !== FALSE;
+            // move to <predefined>, then its sections
+            while( $reader->read() && $reader->nodeType != XMLReader::ELEMENT );
+            if( $reader->read() )
+            {
+                while( TRUE )
+                {
+                    if( $reader->nodeType == XMLReader::ELEMENT && $reader->depth == 1 )
+                    {
+                        if( isset( $wanted[$reader->name] ) )
+                        {
+                            $xml = $reader->readOuterXml();
+                            if( $xml === '' )
+                            {
+                                $ok = FALSE;
+                                break;
+                            }
+                            if( fwrite( $out, $xml ) !== strlen( $xml ) )
+                            {
+                                $ok = FALSE;
+                                break;
+                            }
+                        }
+                        if( !$reader->next() )
+                            break;
+                        continue;
+                    }
+                    if( !$reader->read() )
+                        break;
+                }
+            }
+            $ok = $ok && fwrite( $out, "</predefined>\n" ) !== FALSE;
+            $reader->close();
+        }
+        $ok = fclose( $out ) && $ok;
+        if( !$ok || !@rename( $tmp, $file ) )
+        {
+            @unlink( $tmp );
+            return FALSE;
+        }
+        return TRUE;
+    }
+
     /**
      * Streams $filename and returns a document <predefined> with only the given top-level sections.
      */
     private static function readPredefinedSections( $filename, array $sections ): DOMDocument
     {
+        // the default predefined.xml: the cache file holding these sections (built once) - it holds only them, so
+        // the pass below reads a fraction of the 31 MB
+        $cached = self::predefinedCacheFileFor( $filename, $sections );
+        if( $cached !== null )
+            $filename = $cached;
         $wanted = array_flip($sections);
 
         $xmlDoc = new DOMDocument();
         $root = $xmlDoc->appendChild( $xmlDoc->createElement('predefined') );
 
+        if( $cached === null )
+            self::$predefinedFilePasses++;
         $reader = new XMLReader();
         if( !$reader->open($filename, null, LIBXML_PARSEHUGE | XML_PARSE_BIG_LINES) )
             derr( "cannot load predefined file '".$filename."'", null, FALSE );
@@ -2130,6 +2453,51 @@ class PH
     }
 
     /**
+     * the network configurations a name used by a network object of $location (the owner of its store: PANConf,
+     * SCM folder / snippet / device) is looked up in, highest priority first: its own; a Panorama template / template
+     * stack: then as templateScopeNetworks(); SCM: then the levels of scmObjectLevels() (parent folders, attached
+     * snippets, All).
+     * @return NetworkPropertiesContainer[]
+     */
+    public static function networkScope( $location ): array
+    {
+        $networks = array();
+        $add = function( $n ) use ( &$networks ) {
+            if( is_object( $n ) && !in_array( $n, $networks, TRUE ) )
+                $networks[] = $n;
+        };
+        if( isset($location->network) )
+            $add( $location->network );
+        foreach( self::templateScopeNetworks( $location ) as $n )
+            $add( $n );
+        if( $location instanceof Container || $location instanceof Snippet || $location instanceof DeviceCloud || $location instanceof DeviceOnPrem )
+            foreach( self::scmObjectLevels( $location ) as $level )
+                if( isset($level->network) )
+                    $add( $level->network );
+        return $networks;
+    }
+
+    /**
+     * first object named $name in the network store $storeProperty (e.g. 'ikeCryptoProfileStore') of networkScope():
+     * $findMethod of that store; $storeProperty null: $findMethod of the network configuration (e.g. findInterface)
+     */
+    public static function findInNetworkScope( $location, ?string $storeProperty, $name, string $findMethod = 'find' )
+    {
+        if( $name === null || $name === '' || $name === FALSE )
+            return null;
+        foreach( self::networkScope( $location ) as $network )
+        {
+            $store = $storeProperty === null ? $network : ( $network->$storeProperty ?? null );
+            if( !is_object( $store ) || !method_exists( $store, $findMethod ) )
+                continue;
+            $found = $store->$findMethod( $name );
+            if( is_object( $found ) )
+                return $found;
+        }
+        return null;
+    }
+
+    /**
      * SCM: locations a name used by an object stored in $location is looked up in.
      * Folder / device: as scmResolutionLevels(). Snippet: the snippet itself, then 'All' - the view of a
      * snippet ends there (no other snippet, also not the ones attached to 'All'; no predefined-snippet).
@@ -2359,6 +2727,73 @@ class PH
      * or null when the object is not inside a template / template-stack.
      * @return Template|TemplateStack|null
      */
+    /** the names a vsys imports (import/network/<tag>/member): interface, virtual-router, logical-router, virtual-wire */
+    public static function vsysImportedNames( $vsys, string $tag ): array
+    {
+        $out = array();
+        if( !is_object( $vsys ) || !isset( $vsys->xmlroot ) || !( $vsys->xmlroot instanceof DOMElement ) )
+            return $out;
+        $import = DH::findFirstElement( 'import', $vsys->xmlroot );
+        $network = $import !== FALSE ? DH::findFirstElement( 'network', $import ) : FALSE;
+        $node = $network !== FALSE ? DH::findFirstElement( $tag, $network ) : FALSE;
+        if( $node !== FALSE )
+            foreach( $node->childNodes as $m )
+                if( $m->nodeType == XML_ELEMENT_NODE )
+                    $out[] = trim( $m->textContent );
+        return $out;
+    }
+
+    /**
+     * a network object of a firewall / template (PANConf): the vsys / shared gateways that import it - interface (also DHCP of the
+     * interface), virtual / logical router (also its static routes), virtual wire. The object itself stays at the
+     * PANConf; empty: not imported / not such an object.
+     */
+    public static function importingVsys( $object ): array
+    {
+        if( !is_object( $object ) || !method_exists( $object, 'name' ) )
+            return array();
+        $name = $object->name();
+        if( $object instanceof StaticRoute )
+        {
+            $router = isset( $object->owner ) ? $object->owner : null;
+            return ( $router instanceof VirtualRouter || $router instanceof LogicalRouter ) ? self::importingVsys( $router ) : array();
+        }
+        if( $object instanceof VirtualRouter )
+            $tag = 'virtual-router';
+        elseif( $object instanceof LogicalRouter )
+            $tag = 'logical-router';
+        elseif( $object instanceof VirtualWire )
+            $tag = 'virtual-wire';
+        elseif( $object instanceof DHCP )
+            $tag = 'interface';
+        elseif( $object instanceof EthernetInterface || $object instanceof LoopbackInterface || $object instanceof TunnelInterface
+            || $object instanceof VlanInterface || $object instanceof IPsecTunnel || $object instanceof GreTunnel || $object instanceof GPGatewayTunnel )
+            $tag = null;    // an interface: checked below (the object of that name in the PANConf)
+        else
+            return array();
+
+        // the PANConf of the object (firewall or template / template stack)
+        $conf = isset( $object->owner ) ? $object->owner : null;
+        for( $i = 0; $i < 25 && is_object( $conf ) && !( $conf instanceof PANConf ); $i++ )
+            $conf = isset( $conf->owner ) ? $conf->owner : null;
+        if( !( $conf instanceof PANConf ) )
+            return array();
+
+        // an interface: the object of that name in the interface stores of the PANConf
+        if( $tag === null )
+        {
+            if( !isset( $conf->network ) || !is_object( $conf->network ) || !is_string( $name ) || $conf->network->findInterface( $name ) !== $object )
+                return array();
+            $tag = 'interface';
+        }
+
+        $out = array();
+        foreach( array_merge( $conf->getVirtualSystems(), $conf->getSharedGateways() ) as $vsys )
+            if( in_array( $name, self::vsysImportedNames( $vsys, $tag ), TRUE ) )
+                $out[] = $vsys->name();
+        return $out;
+    }
+
     public static function findTemplateOwner($object)
     {
         $cur = isset($object->owner) ? $object->owner : null;
@@ -2417,6 +2852,43 @@ class PH
             unset( self::$JSON_TMP['sub']['object'][$owner]['rule'] );
         if( empty( self::$JSON_TMP['sub']['object'][$owner] ) )
             unset( self::$JSON_TMP['sub']['object'][$owner] );
+    }
+
+    /**
+     * Is an object predefined (comes with PAN-OS / SCM, not part of the configuration)? The one answer for the filter
+     * (object is.predefined) and the config viewer (read only, CallContext::readOnlyReason):
+     *  - the class knows it (isPredefined(): service-http / -https, App-ID applications, predefined regions, SCM snippet)
+     *  - it lives in a predefined store (security profiles / URL categories, log forwarding profiles, applications)
+     *  - a threat of the threat database (ThreatStore)
+     *  - SCM: an object of the predefined snippet
+     *  - a threat rule / DNS rule of a predefined security profile
+     */
+    public static function isPredefinedObject( $object ): bool
+    {
+        if( !is_object( $object ) )
+            return FALSE;
+        if( method_exists( $object, 'isPredefined' ) && $object->isPredefined() )
+            return TRUE;
+        if( $object instanceof ThreatPolicy || $object instanceof DNSPolicy )
+            return is_object( $object->owner ?? null ) && self::isPredefinedObject( $object->owner );
+        $store = $object->owner ?? null;
+        if( !is_object( $store ) )
+            return FALSE;
+        // a store of predefined.xml by its type - not only the current static one: a predefined store is made again for
+        // another configuration (SecurityProfileStore::getURLPredefinedStore()), the one before stays predefined
+        if( $store instanceof SecurityProfileStore && ( strpos( (string)$store->type, 'Predefined' ) === 0 || in_array( $store, SecurityProfileStore::predefinedStores(), TRUE ) ) )
+            return TRUE;
+        if( $store instanceof LogProfileStore && ( !empty( $store->isPredefinedStore ) || $store === LogProfileStore::$predefinedLogProfStore ) )
+            return TRUE;
+        if( $store instanceof AppStore && $store === AppStore::$predefinedStore )
+            return TRUE;
+        if( $store instanceof ThreatStore )
+            return TRUE;
+        // SCM: the location of the store is the predefined snippet
+        $location = $store->owner ?? null;
+        if( $location instanceof Snippet && $location->isPredefined() )
+            return TRUE;
+        return FALSE;
     }
 
     public static function jsonObjectKey( $object ): string
@@ -2512,7 +2984,7 @@ class PH
 
     public static $supportedUTILTypes = array(
         "stats",
-        "address", "service", "tag", "schedule", "application", "threat", "edl", "threat-rule", "dns-rule",
+        "address", "service", "tag", "schedule", "application", "threat", "edl", "region", "threat-rule", "dns-rule",
         "rule",
         "device", "securityprofile", "securityprofilegroup", "profile",
         "zone",  "interface", "virtualwire", "routing", "dhcp", "certificate", "static-route", "ssl-tls-service-profile", "certificate-profile",
@@ -2530,7 +3002,7 @@ class PH
         "scm-changes",
         "scm-apply",
         "scm-export-xml",
-        "scm-export", "scm-egress-ip", "scm-xml-to-change", "scm-change", "scm-panorama-to-change", "scm-compare", "scm-sync", "scm-report", "panorama-move",
+        "scm-export", "scm-egress-ip", "scm-local-config-probe", "scm-ngfw-psk-list", "scm-xml-to-change", "scm-change", "scm-panorama-to-change", "scm-compare", "scm-sync", "scm-report", "panorama-move",
         "scm-import",
         "upload",
         "xml-issue",
@@ -2636,17 +3108,150 @@ class PH
         'scm-sync' => 'scm_pa_sync.php',
         'scm-report' => 'scm_pa_report.php',
         'scm-egress-ip' => 'scm_egress_ip.php',
+        'scm-local-config-probe' => 'scm_local_config_probe.php',
+        'scm-ngfw-psk-list' => 'scm_ngfw_psk_list.php',
         // path relative to utils/develop/ when it contains a '/'
         'panorama-move' => 'panorama_move/panorama_to_panorama_move.php',
     );
 
+    /** types of the SCM migration (plug-in scm-migration): not in every installation */
+    const SCM_MIGRATION_TYPES = array( 'scm-import', 'scm-panorama-to-change', 'scm-sync' );
+    const SCM_MIGRATION_HINT = " - it belongs to the plug-in scm-migration (PANOSPHP_SCM_MIGRATION=<folder of the plug-in>)";
+
+    /**
+     * a file of the plug-in scm-migration: PANOSPHP_SCM_MIGRATION=<folder of the plug-in> (a folder, or ppp://scmmigration
+     * of the encrypted package) - set by the config viewer for its runs, or by hand on the command line
+     * @return string|null the path, null: not there
+     */
+    /** the root folder of pan-os-php (lib/, utils/, …) - for plug-ins that use its files */
+    public static function rootDir(): string
+    {
+        return realpath( dirname(__FILE__) . "/../.." );
+    }
+
+    /**
+     * type=vendor-migration: the parser roots of the installed migration plug-ins. A parser root is a folder with
+     * vendors.php (vendor => file, class, title) and the parsers it names; the root of a complete plug-in also holds
+     * the migration base (lib/CONVERTER.php, lib/PARSER.php, lib/SHAREDNEW.php).
+     *   PANOSPHP_MIGRATION_PARSERS=<folder>[,<folder>…]   folders, or ppp://<name>/parser of a mounted package
+     *   not set: the folder parser/ of every mounted plug-in package that holds parser/vendors.php
+     *            (PANOSPHP_PLUGIN_PACKAGES + PANOSPHP_LICENSE, PluginPackage::bootFromEnv)
+     * @return string[]
+     */
+    public static function migrationRoots(): array
+    {
+        $roots = array();
+        $env = getenv( 'PANOSPHP_MIGRATION_PARSERS' );
+        if( is_string( $env ) && trim( $env ) !== '' )
+        {
+            foreach( explode( ',', $env ) as $root )
+            {
+                $root = rtrim( trim( $root ), '/' );
+                // ppp://<name> without a mounted package (no licence / PANOSPHP_PLUGIN_PACKAGES): not there
+                if( $root === '' || ( preg_match( '#^([A-Za-z][A-Za-z0-9+.-]*)://#', $root, $m ) && !in_array( $m[1], stream_get_wrappers(), TRUE ) ) )
+                    continue;
+                $roots[] = $root;
+            }
+        }
+        else
+        {
+            foreach( PluginPackage::$files as $name => $files )
+                if( isset( $files['parser/vendors.php'] ) )
+                    $roots[] = 'ppp://' . $name . '/parser';
+        }
+        return array_values( array_unique( $roots ) );
+    }
+
+    /** a file of the migration plug-ins: the first parser root that holds it, null: not there */
+    public static function migrationFile( string $relative ): ?string
+    {
+        foreach( self::migrationRoots() as $root )
+            if( is_file( $root . '/' . $relative ) )
+                return $root . '/' . $relative;
+        return null;
+    }
+
+    /**
+     * the vendors of the installed migration plug-ins
+     * @return array vendor => array( 'file' => relative to the root, 'class', 'title', 'root' )
+     */
+    public static function migrationVendors(): array
+    {
+        $out = array();
+        foreach( self::migrationRoots() as $root )
+        {
+            $file = $root . '/vendors.php';
+            if( !is_file( $file ) )
+                continue;
+            $list = ( static function() use ( $file ) { return require $file; } )();
+            foreach( is_array( $list ) ? $list : array() as $vendor => $v )
+            {
+                if( !is_string( $vendor ) || isset( $out[$vendor] ) || !is_array( $v ) || !is_string( $v['file'] ?? null ) || !is_string( $v['class'] ?? null )
+                    || strpos( $v['file'], '..' ) !== FALSE || !is_file( $root . '/' . $v['file'] ) )
+                    continue;
+                $out[$vendor] = array( 'file' => $v['file'], 'class' => $v['class'], 'title' => is_string( $v['title'] ?? null ) ? $v['title'] : $vendor, 'root' => $root );
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * loads the migration base (classes CONVERTER, PARSER, SHAREDNEW) - from the plug-in that brings $vendor, else from
+     * the first parser root that holds it
+     * @return string|null null: loaded; else why not
+     */
+    public static function migrationLoad( ?string $vendor = null ): ?string
+    {
+        if( class_exists( 'CONVERTER', FALSE ) )
+            return null;
+        $roots = self::migrationRoots();
+        $vendors = self::migrationVendors();
+        if( $vendor !== null && isset( $vendors[$vendor] ) )
+            $roots = array_values( array_unique( array_merge( array( $vendors[$vendor]['root'] ), $roots ) ) );
+        foreach( $roots as $root )
+        {
+            if( !is_file( $root . '/lib/CONVERTER.php' ) || !is_file( $root . '/lib/PARSER.php' ) || !is_file( $root . '/lib/SHAREDNEW.php' ) )
+                continue;
+            PH::print_stdout( " - migration plug-in: " . $root );
+            require_once $root . '/lib/CONVERTER.php';
+            require_once $root . '/lib/PARSER.php';
+            require_once $root . '/lib/SHAREDNEW.php';
+            return null;
+        }
+        return "type=vendor-migration needs a migration plug-in - the 3rd party parsers are not part of pan-os-php. "
+            . "Licensed package: PANOSPHP_PLUGIN_PACKAGES=<file>.ppp[:<file>.ppp] and PANOSPHP_LICENSE=<licence text>; "
+            . "or a folder: PANOSPHP_MIGRATION_PARSERS=<parser folder of the plug-in>[,<folder>]"
+            . ( count( $roots ) ? " (no migration base in: " . implode( ', ', $roots ) . ")" : "" );
+    }
+
+    public static function scmMigrationFile( string $relative ): ?string
+    {
+        $dir = getenv( 'PANOSPHP_SCM_MIGRATION' );
+        if( !is_string( $dir ) || $dir === '' )
+            return null;
+        // ppp://<name> without a mounted package (no licence / PANOSPHP_PLUGIN_PACKAGES): not there
+        if( preg_match( '#^([A-Za-z][A-Za-z0-9+.-]*)://#', $dir, $m ) && !in_array( $m[1], stream_get_wrappers(), TRUE ) )
+            return null;
+        $file = rtrim( $dir, '/' ) . '/' . $relative;
+        return is_file( $file ) ? $file : null;
+    }
+
     public static function runSCMScript( $type, $argv )
     {
-        $root = realpath( dirname(__FILE__) . "/../.." );
+        $root = self::rootDir();
         $file = self::SCM_SCRIPT_TYPES[$type];
         $script = $root . ( strpos($file, '/') !== FALSE ? "/utils/develop/" : "/utils/develop/sase/scm/" ) . $file;
+        // the scripts of the SCM migration: from the plug-in (folder scm/), if it is there
+        if( in_array($type, self::SCM_MIGRATION_TYPES, TRUE) && ($pluginScript = self::scmMigrationFile( 'scm/' . $file )) !== null )
+            $script = $pluginScript;
+        if( !is_file($script) )
+            derr( "type=" . $type . " is not part of this installation" . ( in_array($type, self::SCM_MIGRATION_TYPES, TRUE) ? self::SCM_MIGRATION_HINT : "" ), null, FALSE );
         // the repository root on the include path: some scripts require "lib/pan_php_framework.php" relative to it
-        $cmd = escapeshellarg(PHP_BINARY) . " -d " . escapeshellarg("include_path=" . $root . PATH_SEPARATOR . get_include_path()) . " " . escapeshellarg($script);
+        $cmd = escapeshellarg(PHP_BINARY) . " -d " . escapeshellarg("include_path=" . $root . PATH_SEPARATOR . get_include_path()) . " ";
+        // a script of an encrypted plug-in package (ppp://…): the new process mounts the package first
+        if( strpos($script, 'ppp://') === 0 )
+            $cmd .= escapeshellarg($root . "/utils/lib/plugin_script.php") . " ";
+        $cmd .= escapeshellarg($script);
         foreach( array_slice($argv, 1) as $a )
             $cmd .= " " . escapeshellarg($a);
         passthru( $cmd, $rc );
@@ -2729,6 +3334,8 @@ class PH
             $util = new SCMEXPORTXML($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
         elseif( $type == "scm-apply" )
             $util = new SCMAPPLY($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+        elseif( $type == "scm-import" && !class_exists('SCMIMPORT', FALSE) )
+            derr( "type=scm-import is not part of this installation" . self::SCM_MIGRATION_HINT, null, FALSE );
         elseif( $type == "scm-import" )
             $util = new SCMIMPORT($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
         elseif( $type == "upload" )
@@ -2864,6 +3471,7 @@ class PH
             || $type == 'tag'
             || $type == 'schedule'
             || $type == 'edl'
+            || $type == 'region'
             || $type == 'securityprofilegroup'
             || $type == 'application'
             || $type == 'threat'
@@ -2874,7 +3482,17 @@ class PH
             $util = new UTIL($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
 
         elseif( $type == "vendor-migration" )
+        {
+            // the 3rd party parsers come from a migration plug-in (a folder, or a licensed package)
+            $vendor = null;
+            foreach( $argv as $a )
+                if( is_string( $a ) && stripos( $a, 'vendor=' ) === 0 )
+                    $vendor = strtolower( substr( $a, 7 ) );
+            $why = self::migrationLoad( $vendor );
+            if( $why !== null )
+                derr( $why, null, FALSE );
             $util = new CONVERTER($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+        }
 
         elseif( $type == "appid-toolbox" )
             $util = new AppIDToolbox($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
@@ -2972,6 +3590,10 @@ class PH
         return $ret;
     }
 
+    /**
+     * Removes the components of the BPA diagram ( $stdoutarray['percentage'][adoption|visibility|best-practice] ) that
+     * the BP JSON does not include: 'included-in-bpa' false, or not named there at all.
+     */
     public static function validateIncludedInBPA( &$stdoutarray )
     {
         PH::getBPjsonFile();

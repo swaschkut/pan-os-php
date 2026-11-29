@@ -274,53 +274,7 @@ AddressCallContext::$supportedActions[] = array(
         'skipNatRules' => array('type' => 'bool', 'default' => FALSE))
 );
 
-AddressCallContext::$supportedActions[] = array(
-    'name' => 'add-member',
-    'MainFunction' => function (AddressCallContext $context) {
-        $object = $context->object;
-        $addressObjectName = $context->arguments['addressobjectname'];
-
-        if( !$object->isGroup() )
-        {
-            $string = "because object is not an address group";
-            PH::ACTIONstatus( $context, "SKIPPED", $string );
-            return;
-        }
-
-        $address0bjectToAdd = $object->owner->find($addressObjectName);
-        if( $address0bjectToAdd === null )
-        {
-            $string = "because address object name: " . $addressObjectName . " not found";
-            PH::ACTIONstatus( $context, "SKIPPED", $string );
-            return;
-        }
-
-        if( $object->has($address0bjectToAdd) )
-        {
-            $string = "because address object is already a member of this address group";
-            PH::ACTIONstatus( $context, "SKIPPED", $string );
-            return;
-        }
-
-        if( $address0bjectToAdd->isType_ipWildcard() )
-        {
-            $string = "because wildcard address object can not be added as a member to a address group";
-            PH::ACTIONstatus( $context, "SKIPPED", $string );
-            return;
-        }
-
-        if( $context->isAPI )
-            $object->API_addMember($address0bjectToAdd);
-        else
-            $object->addMember($address0bjectToAdd);
-
-        return;
-
-    },
-    'args' => array(
-        'addressobjectname' => array('type' => 'string', 'default' => '*nodefault*')
-    )
-);
+// add-member / remove-member: actions-common.php (address and service groups)
 
 AddressCallContext::$supportedActions[] = array(
     'name' => 'AddToGroup',
@@ -1847,7 +1801,9 @@ AddressCallContext::$supportedActions[] = array(
             PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = get_class($object);
             foreach( $object->members() as $member )
             {
-                PH::$JSON_TMP['sub']['object'][$object->name()][$member]['value'] = $member;
+                // under 'members' (as an address group) - before, every member was a key of the object: in a list each
+                // network became a column of its own (config viewer: empty columns "192.168.10.0/24", …)
+                PH::$JSON_TMP['sub']['object'][$object->name()]['members'][$member]['value'] = $member;
                 PH::print_stdout( "          - '{$member}'" );
             }
 
@@ -2241,6 +2197,61 @@ AddressCallContext::$supportedActions[] = array(
         PH::ACTIONlog( $context, $text );
     }
 );
+AddressCallContext::$supportedActions[] = array(
+    'name' => 'value-set',
+    'MainFunction' => function (AddressCallContext $context) {
+        $address = $context->object;
+        if( !$address->isAddress() || $address->isTmpAddr() || ( method_exists( $address, 'isRegion' ) && $address->isRegion() ) || ( method_exists( $address, 'isEDL' ) && $address->isEDL() ) )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "because object is no address of type ip-netmask / ip-range / ip-wildcard / fqdn" );
+            return;
+        }
+        // the aliases ($$colon$$ for an IPv6 address, $$forwardslash$$, ...) - "," and ":" separate the arguments
+        $value = trim( PH::textAliases( $context->arguments['value'] ) );
+        $type = strtolower( trim( $context->arguments['type'] ) );
+        if( $type === '' || $type === '*nodefault*' )
+            $type = $address->type();
+        $problem = Address::valueProblem( $type, $value );
+        if( $problem !== null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "because the value '" . $value . "' does not fit - " . $problem );
+            return;
+        }
+        if( $type === $address->type() && $value === $address->value() )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "because the value is the same" );
+            return;
+        }
+        if( $type === 'ip-wildcard' )
+            foreach( $address->getReferences() as $ref )
+                if( $ref instanceof AddressGroup )
+                {
+                    PH::ACTIONstatus( $context, "SKIPPED", "because it is a member of address group '" . $ref->name() . "' - a wildcard address can not be one" );
+                    return;
+                }
+        $old = $address->type() . ' ' . $address->value();
+        if( $context->isAPI )
+        {
+            $address->API_setType( $type );
+            $address->API_setValue( $value );
+        }
+        else
+        {
+            $address->setType( $type );
+            $address->setValue( $value );
+        }
+        PH::ACTIONlog( $context, "value '" . $old . "' -> '" . $type . " " . $value . "'" );
+    },
+    'args' => array(
+        'value' => array( 'type' => 'string', 'default' => '*nodefault*',
+            'help' => "the new value; '/' written as '//' or \$\$forwardslash\$\$, ':' (IPv6) as \$\$colon\$\$" ),
+        'type' => array( 'type' => 'string', 'default' => '',
+            'help' => "ip-netmask, ip-range, ip-wildcard or fqdn; empty: the type stays" )
+    ),
+    'help' => "sets the value (and the type) of an address object. Examples: 'actions=value-set:10.0.0.0//24', " .
+        "'actions=value-set:www.example.com,fqdn', 'actions=value-set:2001\$\$colon\$\$db8\$\$colon\$\$\$\$colon\$\$1,ip-netmask'"
+);
+
 AddressCallContext::$supportedActions[] = array(
     'name' => 'value-replace',
     'MainFunction' => function (AddressCallContext $context) {

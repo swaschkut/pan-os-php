@@ -11,17 +11,31 @@ Todo: [todo/config-viewer-panos-style-edit.md](../../../todo/config-viewer-panos
 
 ### 1.1 Fields that can not be changed - a pan-os-php action is missing
 
+State 2026-11-25 (`alpha` up to `405cac7a`).
+
 | Type / field | Missing in pan-os-php |
 |---|---|
-| address: type, value of ip-range / fqdn / ip-wildcard | `value-set` / change of type (only `value-replace` for ip-netmask) |
-| address, service, rule: description | `description-set` (today `description-delete` + `description-append`: two actions) |
-| address group: remove a member, dynamic filter | `remove-member`, an action for the filter |
-| service: protocol / port | `protocol-set`, `dstport-set` |
-| service group: members | `add-member` / `remove-member` (none for service groups) |
-| rule: URL category | `category-add` / `category-remove` |
-| NAT: persistent dynamic IP, DNAT distribution, interface IP as an object | not in `snat-set` / `dnat-set` yet |
-| zone: remove the zone protection profile | an action for it; yes / no fields show no current value |
-| every field except descriptions and tag comments | `,` and `:` not possible (no aliases there) |
+| NAT: persistent dynamic IP, DNAT distribution, interface IP as an object, service, destination interface, NAT type | not in `snat-set` / `dnat-set` yet |
+| zone: remove the zone protection profile, user-ID ACLs (include / exclude) | an action for them; yes / no fields show no current value |
+| security profiles: data filtering, DNS security (SCM), virus-and-wildfire-analysis (SCM), action block-ip (track by / duration) | not in `detail-entry-*` yet |
+| other rule types: PBF, decryption, application override, authentication, DoS, QoS, tunnel inspection, SD-WAN | their own fields (actions of type=rule for the common fields only) |
+| interface: mode (layer3 / layer2 / virtual wire / tap), IPv6 | an action for them |
+| routing protocols (BGP, OSPF, RIP, multicast, redistribution) | none |
+| every field except descriptions and tag comments | `,` and `:` not possible (no aliases there; central textAliases for every action, IPv6) |
+
+Built 2026-11-24 (common actions `utils/common/actions-common.php`): ~~address `value-set` (every type, also the change
+of type)~~, ~~`description-set` (address, service, rule, tag, …)~~, ~~address group / service group `add-member` /
+`remove-member`~~, ~~service `protocol-set` / `dstport-set`~~, ~~rule `category-add` / `category-remove` /
+`category-set-any`~~, ~~zone `interface-add` / `interface-remove`~~, ~~`name-rename` of the network types (references
+renamed)~~, ~~network types: interface, zone protection, interface management profile, IKE / IPSec, GRE, DHCP, virtual
+wire, routing, static route, GlobalProtect portal / gateway (field actions)~~; read only for good: tmp objects,
+predefined objects (location `predefined`), GlobalProtect gateway tunnels, threats, threat rules, DNS rules.
+Built 2026-11-25: ~~EDL `type-set`, `source-set`, `recurring-set`, `description-set`, `certificate-profile-set`,
+`exception-add` / `-remove`, `expand-domain-set`, `name-rename`~~, ~~schedule `range-add` / `range-remove` / `type-set`,
+`name-rename`~~, ~~log forwarding `match-add` / `-remove` / `-set`, `match-send-add` / `-remove`, `description-set`,
+`enhanced-application-logging-set`, `name-rename` (rules / zones)~~, ~~security profiles `detail-entry-add` / `-remove` /
+`-set` (antivirus decoders / exceptions, anti-spyware and vulnerability rules / threat exceptions / DNS categories,
+file blocking and WildFire rules), `detail-option-set`, `url.credential-action-set`~~ (`SecurityProfileFields`).
 
 ### 1.1b References pan-os-php does not count yet
 
@@ -37,14 +51,15 @@ Todo: [todo/config-viewer-panos-style-edit.md](../../../todo/config-viewer-panos
 
 | pan-os-php has change actions - only the window is missing | pan-os-php has no change action |
 |---|---|
-| EDL, schedule (name actions) | threats, threat rules, DNS rules |
-| security profiles (61 actions, e.g. `alert-only-set`, `best-practice-set`) | virtual wires, routing |
-| security profile groups (`securityprofile-set` / `-remove`) | IKE gateways, IPSec / GRE tunnels |
-| log forwarding, application (create / delete / move) | GlobalProtect portals / gateways / tunnels |
-| interfaces (`name-rename`, AE group) | interface management profiles |
-| zone protection profiles (`alert-only-set`) | certificates, certificate profiles |
-| device (38 actions) | SSL/TLS service profiles |
-| static routes, IKE / IPSec crypto (delete only), DHCP (reservation) | |
+| ~~EDL, schedule~~ windows built 2026-11-25 | certificates, certificate profiles |
+| ~~security profiles~~ window built 2026-11-25 (Details) | SSL/TLS service profiles |
+| ~~security profile groups~~ window built 2026-11-25 (Details: one profile per type) | |
+| ~~log forwarding~~, ~~application~~ windows built 2026-11-25 (application: create of a custom app / group / filter still open) | |
+| device (41 actions) | |
+
+Built 2026-11-24: windows of the network types (interfaces, zone protection / interface management profiles, IKE /
+IPSec, GRE, DHCP, virtual wires, routing, static routes, GlobalProtect). Read only for good (no window to change):
+threats, threat rules, DNS rules, GlobalProtect gateway tunnels.
 
 Counted from [action-classes.json](action-classes.json), class `change`.
 
@@ -56,7 +71,19 @@ Counted from [action-classes.json](action-classes.json), class `change`.
 * **run.log in a window** - shown in the page (as the LDAP results), not only as a download
 * **search text in the whole XML** (as `type=xpath`): exact / contains / regex; element names, values or attributes
   (`name=`); limited to a location / template; the hits with their XPath and a link to the object window
-* more network / device types editable as soon as their actions are reviewed (`action-classes.json` `reviewed`)
+* more types editable as soon as their actions are reviewed (`action-classes.json` `reviewed`)
+* NAT -> security (built 2026-11-25, `NatSecurityMatch`, NAT rule window): open - SCM (containers / snippets), IPv6
+  NAT rule types (nat64, nptv6), the vendor knowledge of the migration (private plug-in `pan-os-php_migration`)
+* **XML view in general: fold every large part** (wish 2026-11-25) - today an XML of more than 20 lines can be folded
+  down to the 2nd level only; wanted: every element whose content is larger than about 30-40 lines can be folded, on
+  every level (e.g. one interface, one router, one static-route list), with expand / collapse all
+* **Virtual / logical router window: static routes** (wish 2026-11-25)
+  - show the existing static routes of the router clearly: one table (name, destination, next hop type / value,
+    interface, metric, admin distance, route table, BFD / path monitor), for a logical router per VRF
+  - per static route a link to its own window (type=static-route) to change it
+  - remove a static route from the router window (per row)
+  - "add static route": the fields are shown, but there is no button to add more - today only one route per change;
+    wanted: a button "+ static route" for several new routes in one change (each row checked before it is sent)
 
 ### 1.3b Menu areas of PAN-OS still missing in the viewer (checked 2026-11-22)
 
@@ -66,7 +93,7 @@ Compared with the PAN-OS menus Objects / Policies / Network / Device (screenshot
 
 | Area | pan-os-php today | Viewer: what is needed |
 |---|---|---|
-| Regions | in the AddressStore (`Region`, filter `object is.region`); only custom regions (with `<address>`) | menu entry type=address with `(object is.region)`; Addresses also with `!(object is.region)` |
+| ~~Regions~~ | built 2026-11-25: type=region (custom and predefined), menu entry "Regions" with a window | - |
 | HIP Objects / HIP Profiles | loaded (`HipObjectsProfileStore` / `HipProfilesProfileStore`); `type=profile profiletype=hip-objects / hip-profiles` | menu entries type=profile + profiletype (as securityprofiletype) |
 | Decryption Profile | loaded (`DecryptionProfileStore`); `type=profile profiletype=decryption` | as above |
 | Custom Objects > Data Patterns | loaded (`DataObjectsProfileStore`, `<profiles><data-objects>`), not in `PROFILEUTIL::$profileTypeStores` | pan-os-php: profiletype `data-objects`; then menu entry |
@@ -246,6 +273,91 @@ Todo: [todo/config-viewer-panw-data-and-live.md](../../../todo/config-viewer-pan
 
 ---
 
+## 8c. Administration: certificate, login with LDAP / Entra ID (wish 2026-11-25)
+
+* **Install a certificate in the admin area** - today the HTTPS certificate is set only with `setup` / `.env`
+  (Caddy's own CA, `VIEWER_CERTS` with `cert.pem` + `key.pem`, Let's Encrypt). Wanted: Account → Administration →
+  Certificate (administrator only):
+  - upload PEM (certificate + chain, private key - also encrypted with a passphrase) or PKCS#12 (`.p12` / `.pfx`)
+  - checks before it is used: key matches the certificate, chain complete, not expired / not yet valid, the DNS name
+    of the viewer in the SAN, key size / algorithm; show subject, issuer, SAN, validity, fingerprint
+  - the proxy (Caddy) takes it over without a restart (reload); the previous certificate is kept for a roll back
+  - also a CSR from the viewer (key created on the server, never leaves it) for a company CA
+  - the private key is stored encrypted, never returned to the browser, never in the audit log; the audit log names
+    the change (who, when, fingerprint); a warning to the administrators some days before it expires
+  - air gap: no internet needed; Let's Encrypt stays a `setup` choice
+* **Login with LDAP / Active Directory** (users of the viewer - not the LDAP tab of a project, which asks the
+  customer's directory with the personal account):
+  - server(s), LDAPS / StartTLS (CA certificate to trust, uploaded as above), base DN, bind (service account, stored
+    encrypted) or direct bind with the user's UPN, user filter
+  - group → role mapping (administrator / user; project membership stays in the viewer), nested AD groups
+  - the user is created at the first login (just in time); disabled / removed in the directory: no login; the
+    password is never stored in the viewer
+  - a local administrator always stays (break glass), also when LDAP is not reachable; login lock (5 failures) and
+    audit log as for local users
+* **Login with Microsoft Entra ID** (OpenID Connect, authorization code flow with PKCE):
+  - tenant ID, client ID, client secret or certificate (stored encrypted; the certificate from the admin area),
+    redirect URI of the viewer
+  - group / app-role claims → role mapping as for LDAP; MFA / conditional access stay with Entra ID
+  - same rules: local break-glass administrator, users created at the first login, audit log
+  - later maybe generic OIDC / SAML (Okta, ADFS, …)
+* API tokens and the personal API keys (key store) stay as they are - they are not replaced by the directory login.
+
+## 8d. Entra ID queries of a user, as the LDAP queries (wish 2026-11-27)
+
+The LDAP tab asks the customer's directory with the personal LDAP account of the user. The same is wanted for
+**Microsoft Entra ID** (Microsoft Graph) - many customers have their users and groups only there. Not built.
+
+* **What the user can do - as with LDAP:**
+  - saved queries per user, project tab next to LDAP, result in the page and as JSON / CSV
+  - the modes of `type=ldap-query`: validation (do these users exist, are they enabled), user-groups, common-groups,
+    group-members (also nested: `transitiveMemberOf` / `transitiveMembers`)
+  - the check of the users of the rules (as `user-check-ldap`): users / groups of the security rules that do not
+    exist or are disabled in Entra ID, with the optional remove into a new version
+* **pan-os-php:** one implementation for CLI and viewer - `type=entra-query` (and a rule action as
+  `user-check-ldap`), read only (GET): `/users/<upn>`, `/users/<id>/memberOf`, `/users/<id>/transitiveMemberOf`,
+  `/groups/<id>/members`, `/groups/<id>/transitiveMembers`, `accountEnabled`; paging (`@odata.nextLink`), throttling
+  (HTTP 429, `Retry-After`); values in `$filter` escaped
+* **Login: device code flow, with the user's own account** - no password of the user in the viewer, MFA and
+  conditional access stay with Entra ID:
+  1. the run asks `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/devicecode` for a code
+  2. the page shows the code and the address `https://microsoft.com/devicelogin` to the user who started the run
+     (only to him); he signs in in his browser
+  3. the run polls `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token` (interval and expiry as the answer
+     says, about 15 minutes) and then asks `https://graph.microsoft.com/v1.0/…`
+  - `<tenant>`: the tenant ID / domain of the customer, or `organizations`
+* **Which client ID:**
+  - without an app registration: the public client of Microsoft "Microsoft Graph Command Line Tools"
+    (`14d82eec-204b-4c2f-b7e8-296a70dab67e`, the one of the Graph PowerShell SDK) - works in a tenant as long as the
+    administrator has not blocked it; good for a first test
+  - with an app registration of the customer (public client, device code flow allowed): client ID per installation
+    or per project - the way for regular use, the Entra administrator can limit and review it
+  - both selectable; the viewer says in the page which one a query uses
+* **Permissions (delegated, least privilege - to check on a real tenant, e.g. with the Graph Explorer):**
+  - own groups: `User.Read` (`/me/memberOf`)
+  - other users and group members: `User.ReadBasic.All` / `User.Read.All`, `GroupMember.Read.All` - these usually
+    need the consent of an administrator; the page must say clearly "consent of the administrator is missing"
+    (error `AADSTS65001` and friends) instead of a plain failure
+  - never a write permission
+* **Secrets:** the refresh token (`offline_access`) is a personal key of the user (new key kind, e.g. `entra`, target
+  = tenant), stored encrypted, never returned to the browser, never in the audit log or in run.log; the access token
+  lives only in the run; "sign out" deletes the stored token; without a stored token every query starts with the
+  device code
+* **Network:** a run with network, as the LDAP runs - admin switch, project switch, allow list; the targets are
+  `login.microsoftonline.com` and `graph.microsoft.com` (national clouds: `login.microsoftonline.us` /
+  `graph.microsoft.us`, `login.partner.microsoftonline.cn` / `microsoftgraph.chinacloudapi.cn`) and nothing else
+* **Names:** the rules of a firewall name users and groups as the group mapping / Cloud Identity Engine writes them
+  (`domain\user`, UPN, group DN or CIE group name) - which Entra attribute fits (`userPrincipalName`,
+  `onPremisesSamAccountName`, `onPremisesDistinguishedName`, `displayName`) is a choice of the query, as the
+  attribute of an LDAP query
+* **Not the same as the login to the viewer** with Entra ID (8c, OpenID Connect): that one signs the user in to the
+  viewer; this one asks the customer's directory, which can be another tenant. An app registration can serve both.
+* **Tests:** a stand-in for the two Microsoft servers with synthetic answers (device code, token, Graph pages,
+  429, missing consent); no data of a real tenant in the repository
+* **Open:** how long a stored refresh token may be used (Entra: 90 days sliding by default, the customer's policy
+  can be shorter); whether the device code flow is blocked by conditional access at customers (Microsoft recommends
+  to restrict it) - then only the customer's own app registration with another flow helps
+
 ## 9. Other
 
 * **IronSkillet 12.2** ([todo/ironskillet-url-http-header-logging-12.2.md](../../../todo/ironskillet-url-http-header-logging-12.2.md)):
@@ -305,8 +417,6 @@ Todo: [todo/config-viewer-panw-data-and-live.md](../../../todo/config-viewer-pan
   SCM API into the key store of the user; the egress IPs with the import (egressip, env auto); binding of a project
   (PAN-OS / one SCM TSG), "From the SCM imports", "Read all live". Open: ui-api-host
   per project (region of the internal UI API), CIE, config versions, deployment, tenant, monitoring, BPA.
-* **project types** (concept 2026-11-22: PROJECT_TYPES.md) - ~~scope of the SCM import~~ built 2026-11-22; project types with roles of the binding: tenant migration (A → B:
-  migration settings - new subnet / AS / portal host name -, transform, SC / RN / MU / proxy new with the old tunnel
-  names, tunnel check old ↔ new egress IPs by name, PSK handling - new PSKs, per tunnel by script -, migration report),
-  tenant sync (A ↔ B objects / policies + further areas), Panorama → SCM (device-group / template-stack / template →
-  folder / snippet mapping, views, import / sync / onboarding runs).
+* ~~scope of the SCM import~~ built 2026-11-22. Project types between two systems (tenant migration, tenant sync,
+  Panorama → SCM): plug-in scm-migration (private) - here only the plug-in interface v2 (data driven forms / tables /
+  approval steps) they need.

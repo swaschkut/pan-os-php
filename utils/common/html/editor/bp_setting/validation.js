@@ -55,7 +55,7 @@ const BP_VALIDATION = {
         "dns": {
             "bp": {
                 "action": {
-                    "type": { "multi": true, "options": ["pan-dns-sec-adtracking", "pan-dns-sec-ddns", "pan-dns-sec-grayware", "pan-dns-sec-malware", "pan-dns-sec-phishing", "pan-dns-sec-proxy", "pan-dns-sec-recent", "pan-dns-sec-cc", "pan-dns-sec-parked"], "allowCustom": true },
+                    "type": { "multi": true, "options": ["pan-dns-sec-adtracking", "pan-dns-sec-ddns", "pan-dns-sec-grayware", "pan-dns-sec-malware", "pan-dns-sec-phishing", "pan-dns-sec-proxy", "pan-dns-sec-recent", "pan-dns-sec-cc", "pan-dns-sec-parked", "pan-dns-sec-benign"], "allowCustom": true },
                     "action": { "multi": true, "options": ["sinkhole", "alert", "block"] },
                     "packet-capture": { "multi": true, "options": ["disable", "single-packet", "extended-capture"] },
                     "log-level": { "multi": false, "options": ["!none"] }
@@ -63,7 +63,7 @@ const BP_VALIDATION = {
             },
             "visibility": {
                 "action": {
-                    "type": { "multi": true, "options": ["pan-dns-sec-adtracking", "pan-dns-sec-ddns", "pan-dns-sec-grayware", "pan-dns-sec-malware", "pan-dns-sec-phishing", "pan-dns-sec-proxy", "pan-dns-sec-recent", "pan-dns-sec-cc", "pan-dns-sec-parked"], "allowCustom": true },
+                    "type": { "multi": true, "options": ["pan-dns-sec-adtracking", "pan-dns-sec-ddns", "pan-dns-sec-grayware", "pan-dns-sec-malware", "pan-dns-sec-phishing", "pan-dns-sec-proxy", "pan-dns-sec-recent", "pan-dns-sec-cc", "pan-dns-sec-parked", "pan-dns-sec-benign"], "allowCustom": true },
                     "log-level": { "multi": false, "options": ["!none"] }
                 }
             }

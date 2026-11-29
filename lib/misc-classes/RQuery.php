@@ -110,6 +110,8 @@ class RQuery
             $this->contextObject = new ScheduleRQueryContext($this);
         elseif( $this->objectType == 'edl' )
             $this->contextObject = new EDLRQueryContext($this);
+        elseif( $this->objectType == 'region' )
+            $this->contextObject = new RegionRQueryContext($this);
         elseif( $this->objectType == 'application' )
             $this->contextObject = new ApplicationRQueryContext($this);
         elseif( $this->objectType == 'device' )
@@ -122,6 +124,8 @@ class RQuery
             $this->contextObject = new RoutingRQueryContext($this);
         elseif( $this->objectType == 'dhcp' )
             $this->contextObject = new DHCPRQueryContext($this);
+        elseif( $this->objectType == 'virtualwire' )
+            $this->contextObject = new VirtualWireRQueryContext($this);
         elseif( $this->objectType == 'certificate' )
             $this->contextObject = new CertificateRQueryContext($this);
         elseif( $this->objectType == 'certificate-profile' )
@@ -210,139 +214,52 @@ class RQuery
             }
             else
             {
-                #PH::print_stdout("2");
+                // a filter is a function ( 'eval' / 'argObjectFinder' as closure ): nothing is evaluated as text
+                $evalFunction = isset($this->refOperator['eval']) ? $this->refOperator['eval'] : null;
+                if( !($evalFunction instanceof Closure) )
+                    derr("filter '" . $this->field . ' ' . $this->operator . "': 'eval' has to be a function - a filter written as text ( '... !operator! !value!' ) is not supported any more", null, FALSE);
+
+                $boolReturn = FALSE;
                 if( $this->refOperator['arg'] == TRUE )
                 {
                     if( isset($this->refOperator['argObjectFinder']) )
                     {
-                        if( is_string($this->refOperator['argObjectFinder']) )
-                        {
-                            $eval = str_replace('!value!', $this->argument, $this->refOperator['argObjectFinder']);
-                            if( eval($eval) === FALSE )
-                            {
-                                derr("\neval code was : $eval\n");
-                            }
+                        $finderFunction = $this->refOperator['argObjectFinder'];
+                        if( !($finderFunction instanceof Closure) )
+                            derr("filter '" . $this->field . ' ' . $this->operator . "': 'argObjectFinder' has to be a function - written as text it is not supported any more", null, FALSE);
 
-                            if( $objectFind === null )
-                            {
-                                $locationStr = PH::getLocationString($object);
-                                //derr("\n\n**ERROR** cannot find object with name '{$this->argument}' in location '{$locationStr}' or its parents. If you didn't write a typo then try a REGEX based filter instead\n\n");
-                                return false;
-                            }
-                            if( !is_string($this->refOperator['eval']) )
-                            {
-                                $boolReturn = $this->refOperator['eval']($object, $nestedQueries, $objectFind);
-                            }
-                            else
-                            {
-                                $eval = '$boolReturn = (' . str_replace('!value!', '$objectFind', $this->refOperator['eval']) . ');';
+                        $objectFind = $finderFunction($object, $this->argument);
+                        // FALSE: the filter is not for this object; null: no object of that name in the location
+                        // or above it ( a typo, or try a REGEX based filter instead )
+                        if( $objectFind === FALSE || $objectFind === null )
+                            return FALSE;
 
-                                if( eval($eval) === FALSE )
-                                {
-                                    derr("\neval code was : $eval\n");
-                                }
-                            }
-                        }
-                        else
-                        {
-                            $objectFind = $this->refOperator['argObjectFinder']($object, $this->argument);
-                            if( $objectFind === FALSE )
-                                return FALSE;
-                            else
-                            {
-                                if( $objectFind === null )
-                                {
-                                    $locationStr = PH::getLocationString($object);
-                                    //derr("\n\n**ERROR** cannot find object with name '{$this->argument}' in location '{$locationStr}' or its parents. If you didn't write a typo then try a REGEX based filter instead\n\n");
-                                    return false;
-                                }
-                                if( !is_string($this->refOperator['eval']) )
-                                {
-                                    $boolReturn = $this->refOperator['eval']($object, $nestedQueries, $objectFind);
-                                }
-                                else
-                                {
-                                    $eval = '$boolReturn = (' . str_replace('!value!', '$objectFind', $this->refOperator['eval']) . ');';
-
-                                    if( eval($eval) === FALSE )
-                                    {
-                                        derr("\neval code was : $eval\n");
-                                    }
-                                }
-                            }
-
-                        }
-
-                        if( $boolReturn === null )
-                            if( $this->level == 0 )
-                                return FALSE;
-                            else return null;
-
-                        if( $this->inverted )
-                            return !$boolReturn;
-                        return $boolReturn;
+                        $boolReturn = $evalFunction($object, $nestedQueries, $objectFind);
                     }
-                    else
+                    elseif( isset(self::$mathOps[$this->operator]) )
                     {
-                        $boolReturn = FALSE;
-                        if( !is_string($this->refOperator['eval']) )
-                        {
-                            if( $this->argumentList !== null )
-                                $boolReturn = $this->refOperator['eval']($object, $nestedQueries, $this->argumentList);
-                            else
-                                $boolReturn = $this->refOperator['eval']($object, $nestedQueries, $this->argument);
-                        }
-                        else
-                        {
-                            $eval = '$boolReturn = (' . str_replace('!value!', $this->argument, $this->refOperator['eval']) . ');';
+                        // a math operator ( > < = != >= <= ) takes a number
+                        if( !is_numeric($this->argument) )
+                            derr("filter '" . $this->field . ' ' . $this->operator . "': the value has to be a number", null, FALSE);
 
-                            if( isset(self::$mathOps[$this->operator]) )
-                            {
-                                $eval = str_replace('!operator!', self::$mathOps[$this->operator], $eval);
-                            }
-
-                            if( eval($eval) === FALSE )
-                            {
-                                derr("\neval code was : $eval\n");
-                            }
-                        }
-
-                        if( $boolReturn === null )
-                            if( $this->level == 0 )
-                                return FALSE;
-                            else return null;
-
-                        if( $this->inverted )
-                            return !$boolReturn;
-                        return $boolReturn;
+                        $boolReturn = $evalFunction($object, $nestedQueries, $this->argument + 0, $this->operator);
                     }
+                    elseif( $this->argumentList !== null )
+                        $boolReturn = $evalFunction($object, $nestedQueries, $this->argumentList);
+                    else
+                        $boolReturn = $evalFunction($object, $nestedQueries, $this->argument);
                 }
                 else
-                {
-                    $boolReturn = FALSE;
-                    if( !is_string($this->refOperator['eval']) )
-                    {
-                        $boolReturn = $this->refOperator['eval']($object, $nestedQueries, null);
-                    }
-                    else
-                    {
-                        $eval = '$boolReturn = (' . $this->refOperator['eval'] . ');';
+                    $boolReturn = $evalFunction($object, $nestedQueries, null);
 
-                        if( eval($eval) === FALSE )
-                        {
-                            derr("\neval code was : $eval\n");
-                        }
+                if( $boolReturn === null )
+                    if( $this->level == 0 )
+                        return FALSE;
+                    else return null;
 
-                    }
-                    if( $boolReturn === null )
-                        if( $this->level == 0 )
-                            return FALSE;
-                        else return null;
-
-                    if( $this->inverted )
-                        return !$boolReturn;
-                    return $boolReturn;
-                }
+                if( $this->inverted )
+                    return !$boolReturn;
+                return $boolReturn;
             }
         }
 
@@ -618,6 +535,14 @@ class RQuery
 
         $this->argument = $subtext;
 
+        // 'eval' filters with a math operator ( refcount > 1 ): the value has to be a number - said here, when the
+        // filter is read, and not for every object
+        if( $isMathOp && isset($this->refOperator['eval']) && !isset($this->refOperator['argObjectFinder']) && !is_numeric($subtext) )
+        {
+            $errorMessage = "the value of '" . $this->field . ' ' . $this->operator . "' has to be a number in expression '$text'";
+            return FALSE;
+        }
+
         if( isset($this->refOperator['argType']) && $this->refOperator['argType'] == 'commaSeparatedList' )
         {
             $this->argumentList = explode(',', $subtext);
@@ -663,6 +588,82 @@ class RQuery
 
         return TRUE;
 
+    }
+
+    /**
+     * left <operator> right for an 'eval' filter with a math operator ( > < = == != >= <= ): the comparison PHP does
+     * for the two values - left is what the object has ( a number, or a text like a port list ), right the number of
+     * the filter.
+     */
+    static public function compare($left, string $operator, $right): bool
+    {
+        if( !isset(self::$mathOps[$operator]) )
+            derr("unsupported math operator '" . $operator . "'", null, FALSE);
+        if( !is_int($right) && !is_float($right) )
+        {
+            if( !is_numeric($right) )
+                derr("filter with operator '" . $operator . "': the value has to be a number", null, FALSE);
+            $right = $right + 0;
+        }
+
+        switch( self::$mathOps[$operator] )
+        {
+            case '>':
+                return $left > $right;
+            case '<':
+                return $left < $right;
+            case '==':
+                return $left == $right;
+            case '!=':
+                return $left != $right;
+            case '<=':
+                return $left <= $right;
+            case '>=':
+                return $left >= $right;
+        }
+        return FALSE;
+    }
+
+    /**
+     * left <operator> right for the math operators of a filter ( > < = == != >= <= ), without eval. left is the
+     * number of the object, right the value of the filter.
+     */
+    static public function mathCompare($left, string $operator, $right): bool
+    {
+        if( !isset(self::$mathOps[$operator]) )
+            derr("unsupported math operator '" . $operator . "'", null, FALSE);
+        if( is_bool($left) )
+            $left = (int)$left;
+        if( is_bool($right) )
+            $right = (int)$right;
+        if( is_string($left) )
+            $left = trim($left);
+        if( is_string($right) )
+            $right = trim($right);
+        // right: the value of the filter; left: what the object has ( nothing to compare: no match )
+        if( !is_numeric($right) )
+            derr("filter with operator '" . $operator . "': the value has to be a number", null, FALSE);
+        if( !is_numeric($left) )
+            return FALSE;
+        $left = $left + 0;
+        $right = $right + 0;
+
+        switch( self::$mathOps[$operator] )
+        {
+            case '>':
+                return $left > $right;
+            case '<':
+                return $left < $right;
+            case '==':
+                return $left == $right;
+            case '!=':
+                return $left != $right;
+            case '<=':
+                return $left <= $right;
+            case '>=':
+                return $left >= $right;
+        }
+        return FALSE;
     }
 
     static private function extractOperatorFromString($text, &$errorMessage)
@@ -777,6 +778,7 @@ require_once 'filters/filters-GREtunnel.php';
 require_once 'filters/filters-ZoneProtectionProfile.php';
 require_once 'filters/filters-InterfaceManagementProfile.php';
 require_once 'filters/filters-LogProfile.php';
+require_once 'filters/filters-Region.php';
 
 require_once 'filters/filters-Profile.php';
 

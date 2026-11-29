@@ -18,7 +18,9 @@ RQuery::$defaultFilters['rule']['from']['operators']['has'] = array(
         return $object->from->hasZone($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->from->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->from->parentCentralStore->find( $value );
+    }
 
 
 );
@@ -33,7 +35,9 @@ RQuery::$defaultFilters['rule']['from']['operators']['has.only'] = array(
         return $object->from->count() == 1 && $object->from->hasZone($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->from->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->from->parentCentralStore->find( $value );
+    }
 );
 RQuery::$defaultFilters['rule']['from']['operators']['has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
@@ -275,7 +279,9 @@ RQuery::$defaultFilters['rule']['to']['operators']['has.only'] = array(
         return $object->to->count() == 1 && $object->to->hasZone($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->to->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->to->parentCentralStore->find( $value );
+    }
 );
 RQuery::$defaultFilters['rule']['to']['operators']['has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
@@ -388,7 +394,9 @@ RQuery::$defaultFilters['rule']['to']['operators']['has.regex'] = array(
 );
 
 RQuery::$defaultFilters['rule']['from.count']['operators']['>,<,=,!'] = array(
-    'eval' => "!\$object->isPbfRule() && \$object->from->count() !operator! !value!",
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return !$object->isPbfRule() && RQuery::compare( $object->from->count(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -396,7 +404,9 @@ RQuery::$defaultFilters['rule']['from.count']['operators']['>,<,=,!'] = array(
     )
 );
 RQuery::$defaultFilters['rule']['to.count']['operators']['>,<,=,!'] = array(
-    'eval' => "!\$object->isPbfRule() && \$object->to->count() !operator! !value!",
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return !$object->isPbfRule() && RQuery::compare( $object->to->count(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -622,7 +632,9 @@ RQuery::$defaultFilters['rule']['snathost']['operators']['has'] = array(
         return $object->snathosts->has($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->owner->owner->addressStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->owner->owner->addressStore->find( $value );
+    }
 
 );
 RQuery::$defaultFilters['rule']['snathost']['operators']['has.from.query'] = array(
@@ -662,7 +674,9 @@ RQuery::$defaultFilters['rule']['snathost']['operators']['has.from.query'] = arr
     'help' => 'example: \'filter=(snathost has.from.query subquery1)\' \'subquery1=(netmask < 32)\'',
 );
 RQuery::$defaultFilters['rule']['snathost.count']['operators']['>,<,=,!'] = array(
-    'eval' => "\$object->isNatRule() && \$object->snathosts->count() !operator! !value!",
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return $object->isNatRule() && RQuery::compare( $object->snathosts->count(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -678,7 +692,9 @@ RQuery::$defaultFilters['rule']['dnathost']['operators']['has'] = array(
         return $object->dnathost === $value;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->owner->owner->addressStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->owner->owner->addressStore->find( $value );
+    }
 );
 
 RQuery::$defaultFilters['rule']['dnathost']['operators']['included-in.full'] = array(
@@ -1065,7 +1081,9 @@ RQuery::$defaultFilters['rule']['src']['operators']['has'] = array(
         return $object->source->has($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->source->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->source->parentCentralStore->find( $value );
+    }
 
 );
 RQuery::$defaultFilters['rule']['src']['operators']['has.edl'] = array(
@@ -1081,7 +1099,9 @@ RQuery::$defaultFilters['rule']['src']['operators']['has.only'] = array(
         return $object->source->count() == 1 && $object->source->has($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->source->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->source->parentCentralStore->find( $value );
+    }
 );
 RQuery::$defaultFilters['rule']['src']['operators']['has.recursive'] = array(
     'eval' => function ($object, &$nestedQueries, $value) {
@@ -1089,7 +1109,9 @@ RQuery::$defaultFilters['rule']['src']['operators']['has.recursive'] = array(
         return $object->source->hasObjectRecursive($value, FALSE) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->source->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->source->parentCentralStore->find( $value );
+    }
 );
 RQuery::$defaultFilters['rule']['src']['operators']['has.recursive.regex'] = array(
     'Function' => function (RuleRQueryContext $context) {
@@ -1126,9 +1148,8 @@ RQuery::$defaultFilters['rule']['src.ip.count']['operators']['>,<,=,!'] = array(
         if( $overallCounter == FALSE )
             return FALSE;
 
-        $operator_string = $overallCounter." ".$operator." ".$arg;
 
-        if( eval("return $operator_string;" ) )
+        if( RQuery::mathCompare( $overallCounter, $operator, $arg ) )
             return true;
 
         return FALSE;
@@ -1154,9 +1175,8 @@ RQuery::$defaultFilters['rule']['dst.ip.count']['operators']['>,<,=,!'] = array(
         if( $overallCounter == FALSE )
             return FALSE;
 
-        $operator_string = $overallCounter." ".$operator." ".$arg;
 
-        if( eval("return $operator_string;" ) )
+        if( RQuery::mathCompare( $overallCounter, $operator, $arg ) )
             return true;
 
         return FALSE;
@@ -1169,7 +1189,9 @@ RQuery::$defaultFilters['rule']['dst']['operators']['has'] = array(
         return $object->destination->has($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->destination->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->destination->parentCentralStore->find( $value );
+    }
 
 );
 RQuery::$defaultFilters['rule']['dst']['operators']['has.edl'] = array(
@@ -1185,12 +1207,18 @@ RQuery::$defaultFilters['rule']['dst']['operators']['has.only'] = array(
         return $object->destination->count() == 1 && $object->destination->has($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->destination->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->destination->parentCentralStore->find( $value );
+    }
 );
 RQuery::$defaultFilters['rule']['dst']['operators']['has.recursive'] = array(
-    'eval' => '$object->destination->hasObjectRecursive(!value!, false) === true',
+    'eval' => function( $object, &$nestedQueries, $value ) {
+        return $object->destination->hasObjectRecursive($value, false) === true;
+    },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->destination->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->destination->parentCentralStore->find( $value );
+    }
 );
 RQuery::$defaultFilters['rule']['dst']['operators']['has.recursive.regex'] = array(
     'Function' => function (RuleRQueryContext $context) {
@@ -1666,7 +1694,9 @@ RQuery::$defaultFilters['rule']['tag']['operators']['has'] = array(
         return $object->tags->hasTag($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->tags->parentCentralStore->find('!value!');",
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->tags->parentCentralStore->find( $value );
+    },
     'ci' => array(
         'fString' => '(%PROP% test.tag)',
         'input' => 'input/panorama-8.0.xml'
@@ -1715,7 +1745,9 @@ RQuery::$defaultFilters['rule']['group-tag']['operators']['is'] = array(
         return $object->grouptag->hasTag( $value ) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->tags->parentCentralStore->find('!value!');",
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->tags->parentCentralStore->find( $value );
+    },
     'ci' => array(
         'fString' => '(%PROP% test.tag)',
         'input' => 'input/panorama-8.0.xml'
@@ -1788,7 +1820,9 @@ RQuery::$defaultFilters['rule']['app']['operators']['has'] = array(
         return $object->apps->hasApp($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->apps->parentCentralStore->find('!value!');",
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->apps->parentCentralStore->find( $value );
+    },
 );
 RQuery::$defaultFilters['rule']['app']['operators']['has.nocase'] = array(
     'Function' => function (RuleRQueryContext $context) {
@@ -2055,7 +2089,9 @@ RQuery::$defaultFilters['rule']['service']['operators']['has'] = array(
         return $object->isSecurityRule() && $object->services->has($value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->services->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->services->parentCentralStore->find( $value );
+    }
 );
 RQuery::$defaultFilters['rule']['service']['operators']['has.only'] = array(
     'eval' => function ($object, &$nestedQueries, $value) {
@@ -2075,7 +2111,9 @@ RQuery::$defaultFilters['rule']['service']['operators']['has.only'] = array(
         return TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->services->parentCentralStore->find('!value!');"
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->services->parentCentralStore->find( $value );
+    }
 );
 RQuery::$defaultFilters['rule']['service']['operators']['has.regex'] = array(
     'Function' => function (RuleRQueryContext $context) {
@@ -2435,8 +2473,7 @@ RQuery::$defaultFilters['rule']['service.port.count']['operators']['>,<,=,!'] = 
         if( $operator == '=' )
             $operator = '==';
 
-        $operator_string = $calculatedCounter." ".$operator." ".$counter;
-        if( eval("return $operator_string;" ) )
+        if( RQuery::mathCompare( $calculatedCounter, $operator, $counter ) )
             return TRUE;
 
         return FALSE;
@@ -2464,8 +2501,7 @@ RQuery::$defaultFilters['rule']['service.port.tcp.count']['operators']['>,<,=,!'
         if( $operator == '=' )
             $operator = '==';
 
-        $operator_string = $calculatedCounter." ".$operator." ".$counter;
-        if( eval("return $operator_string;" ) )
+        if( RQuery::mathCompare( $calculatedCounter, $operator, $counter ) )
             return TRUE;
 
         return FALSE;
@@ -2493,8 +2529,7 @@ RQuery::$defaultFilters['rule']['service.port.udp.count']['operators']['>,<,=,!'
         if( $operator == '=' )
             $operator = '==';
 
-        $operator_string = $calculatedCounter." ".$operator." ".$counter;
-        if( eval("return $operator_string;" ) )
+        if( RQuery::mathCompare( $calculatedCounter, $operator, $counter ) )
             return TRUE;
 
         return FALSE;
@@ -2530,8 +2565,7 @@ RQuery::$defaultFilters['rule']['service.object.count']['operators']['>,<,=,!'] 
         if( $operator == '=' )
             $operator = '==';
 
-        $operator_string = $calculatedCounter." ".$operator." ".$counter;
-        if( eval("return $operator_string;" ) )
+        if( RQuery::mathCompare( $calculatedCounter, $operator, $counter ) )
             return TRUE;
 
         return FALSE;
@@ -3216,7 +3250,7 @@ RQuery::$defaultFilters['rule']['secprof']['operators']['has.predefined'] = arra
     },
     'arg' => FALSE,
     'ci' => array(
-        'fString' => '(%PROP% av-production)',
+        'fString' => '(%PROP%)',
         'input' => 'input/panorama-8.0.xml'
     )
 );
@@ -3927,7 +3961,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.in.file'] = array(
     'help' => 'returns TRUE if rule name matches one of the names found in text file provided in argument'
 );
 RQuery::$defaultFilters['rule']['user.count']['operators']['>,<,=,!'] = array(
-    'eval' => "\$object->isSecurityRule() && \$object->userID_count() !operator! !value!",
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return $object->isSecurityRule() && RQuery::compare( $object->userID_count(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -3968,7 +4004,9 @@ RQuery::$defaultFilters['rule']['url.category']['operators']['has'] = array(
     )
 );
 RQuery::$defaultFilters['rule']['url.category.count']['operators']['>,<,=,!'] = array(
-    'eval' => "\$object->isSecurityRule() && \$object->urlCategoriescount() !operator! !value!",
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return $object->isSecurityRule() && RQuery::compare( $object->urlCategoriescount(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -4078,7 +4116,9 @@ RQuery::$defaultFilters['rule']['description']['operators']['regex'] = array(
     )
 );
 RQuery::$defaultFilters['rule']['description.length']['operators']['>,<,=,!'] = array(
-    'eval' => "strlen(\$object->description() ) !operator! !value!",
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return RQuery::compare( strlen($object->description() ), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -4751,3 +4791,99 @@ RQuery::$defaultFilters['rule']['decryption-certificate']['operators']['has.rege
 
 // </editor-fold>
 
+
+// NAT rule -> security rules (NatSecurityMatch): the summary over all directions and contexts
+foreach( array( 'full' => 'every direction / firewall has a security rule that covers the traffic fully',
+                'partial' => 'only security rules that cover a part of the traffic (somewhere)',
+                'missing' => 'no security rule for the traffic (somewhere)',
+                'blocked' => 'the traffic is blocked by a deny / drop / reset rule before any allow rule (somewhere)',
+                'unknown' => 'not determined (zones unknown, IPv6 NAT rule types, …)' ) as $natSecState => $natSecHelp )
+    RQuery::$defaultFilters['rule']['nat.security']['operators']['is.' . $natSecState] = array(
+        'Function' => function (RuleRQueryContext $context) use ( $natSecState ) {
+            if( !$context->object->isNatRule() )
+                return FALSE;
+            $a = NatSecurityMatch::cachedAnalyse( $context->object );
+            $list = array_column( $a['directions'], 'summary' );
+            $worst = 'unknown';
+            if( count( $list ) )
+            {
+                $worst = 'full';
+                foreach( array( 'missing', 'blocked', 'unknown', 'partial' ) as $s )
+                    if( in_array( $s, $list, TRUE ) )
+                    {
+                        $worst = $s;
+                        break;
+                    }
+            }
+            return $worst === $natSecState;
+        },
+        'arg' => FALSE,
+        'help' => 'NAT rule: ' . $natSecHelp . ' (the worst of all directions and firewalls; display-nat-security shows the details)',
+        'ci' => array(
+            'fString' => '(%PROP%)',
+            'input' => 'input/panorama-8.0.xml'
+        )
+    );
+
+RQuery::$defaultFilters['rule']['nat.security']['operators']['has'] = array(
+    'Function' => function (RuleRQueryContext $context) {
+        if( !$context->object->isNatRule() )
+            return FALSE;
+        $a = NatSecurityMatch::cachedAnalyse( $context->object );
+        foreach( $a['directions'] as $d )
+            foreach( $d['contexts'] as $c )
+                foreach( $c['matches'] as $m )
+                    if( $m['rule'] === $context->value && $m['state'] === 'match' )
+                        return TRUE;
+        return FALSE;
+    },
+    'arg' => TRUE,
+    'help' => 'NAT rule: its traffic meets the security rule (name) - not shadowed by an earlier one',
+    'ci' => array(
+        'fString' => '(%PROP% allow-web)',
+        'input' => 'input/panorama-8.0.xml'
+    )
+);
+
+// destination NAT: allow rules written the way of other vendors (post-NAT address, pre-NAT zone, translated port)
+$natSecMismatches = function( NatRule $nat ): array {
+    $out = array();
+    $a = NatSecurityMatch::cachedAnalyse( $nat );
+    foreach( $a['directions'] as $d )
+        foreach( $d['contexts'] as $c )
+            foreach( $c['mismatches'] as $m )
+                $out[] = $m;
+    return $out;
+};
+foreach( array( 'is.set' => 'has allow security rules to adapt (post-NAT address, pre-NAT zone or translated port)',
+                'is.full' => 'has allow security rules to adapt that can be corrected exactly (nat-security-fix)',
+                'is.partial' => 'has allow security rules to adapt that cover only a part - a correction would allow more, needs approval' ) as $natMmOp => $natMmHelp )
+    RQuery::$defaultFilters['rule']['nat.security.mismatch']['operators'][$natMmOp] = array(
+        'Function' => function (RuleRQueryContext $context) use ( $natMmOp, $natSecMismatches ) {
+            if( !$context->object->isNatRule() )
+                return FALSE;
+            $list = $natSecMismatches( $context->object );
+            if( $natMmOp === 'is.set' )
+                return count( $list ) > 0;
+            return in_array( substr( $natMmOp, 3 ), array_column( $list, 'scope' ), TRUE );
+        },
+        'arg' => FALSE,
+        'help' => 'destination NAT rule: ' . $natMmHelp,
+        'ci' => array(
+            'fString' => '(%PROP%)',
+            'input' => 'input/panorama-8.0.xml'
+        )
+    );
+RQuery::$defaultFilters['rule']['nat.security.mismatch']['operators']['has'] = array(
+    'Function' => function (RuleRQueryContext $context) use ( $natSecMismatches ) {
+        if( !$context->object->isNatRule() )
+            return FALSE;
+        return in_array( $context->value, array_column( $natSecMismatches( $context->object ), 'rule' ), TRUE );
+    },
+    'arg' => TRUE,
+    'help' => 'destination NAT rule: the allow security rule (name) is written for it the way of another vendor and needs to be adapted',
+    'ci' => array(
+        'fString' => '(%PROP% allow-web)',
+        'input' => 'input/panorama-8.0.xml'
+    )
+);

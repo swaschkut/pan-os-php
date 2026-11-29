@@ -22,6 +22,7 @@
  * bin/service.php on request of ViewerApp::session(), never by a user. Requests arrive on a unix socket inside the project folder, one JSON line
  * per connection:
  *   references type, args, name -> who uses the objects of that name (in a forked child)
+ *   natsecurity type, args, name -> NAT rule: the security rules its traffic meets (in a forked child)
  *   locations                 -> the locations of the loaded configuration (device groups / vsys / containers, snippets)
  *   read    type, args        -> runs in a forked child (a failing run / exit() can not hurt the loaded configuration)
  *   change  type, args, note  -> tried in a forked child first; only when that worked it runs on the real memory
@@ -102,7 +103,9 @@ function viewerStatus()
 
 /**
  * the locations of the loaded configuration, for the location choice of the page: Panorama - shared and every device
- * group; firewall - shared and every vsys (and shared gateway); SCM - every container (folder) and snippet
+ * group (network types: the templates / template stacks with their vsys); 'version': PAN-OS version as pan-os-php
+ * keeps it (e.g. 101 = 10.1); firewall - shared and every vsys (and shared
+ * gateway); SCM - every container (folder), cloud (Prisma Access folder), on-prem device and snippet
  */
 function viewerLocations()
 {
@@ -118,20 +121,92 @@ function viewerLocations()
     {
         $out[] = array( 'name' => 'shared', 'kind' => 'shared', 'levels' => array( 'shared' ) );
         $add( 'device-group', $pan->getDeviceGroups() );
-        return array( 'config' => 'panorama', 'locations' => $out, 'ancestor' => $pan->ancestorObjectsTakePrecedence() );
+        // network types: template / template-stack (argument template=), each a PANConf (location shared) with its vsys
+        $templates = array();
+        foreach( array( 'template' => $pan->templates, 'template-stack' => $pan->templatestacks ) as $kind => $list )
+            foreach( is_array( $list ) ? $list : array() as $t )
+            {
+                $vsys = array();
+                if( isset( $t->deviceConfiguration ) && is_object( $t->deviceConfiguration ) )
+                    foreach( $t->deviceConfiguration->getVirtualSystems() as $v )
+                        $vsys[] = $v->name();
+                $templates[] = array( 'name' => $t->name(), 'kind' => $kind, 'vsys' => $vsys );
+            }
+        return array( 'config' => 'panorama', 'version' => is_numeric( $pan->version ?? null ) ? (int)$pan->version : null, 'locations' => viewerLocationTree( $out ), 'templates' => $templates,
+            'ancestor' => $pan->ancestorObjectsTakePrecedence(), 'predefined' => UTIL::predefinedTypes( $pan ) );
     }
     if( $pan instanceof PANConf )
     {
         $out[] = array( 'name' => 'shared', 'kind' => 'shared', 'levels' => array( 'shared' ) );
         $add( 'vsys', $pan->getVirtualSystems() );
         $add( 'shared-gateway', $pan->getSharedGateways() );
-        return array( 'config' => 'firewall', 'locations' => $out, 'ancestor' => FALSE );
+        return array( 'config' => 'firewall', 'version' => is_numeric( $pan->version ?? null ) ? (int)$pan->version : null, 'locations' => $out, 'ancestor' => FALSE,
+            'predefined' => UTIL::predefinedTypes( $pan ) );
     }
     if( $pan instanceof BuckbeakConf || $pan instanceof FawkesConf )
     {
         $add( 'container', $pan->getContainers() );
+        // the Prisma Access folders (Mobile Users, Mobile Users Explicit Proxy, Remote Networks, Service Connections,
+        // Colo Connect, …) are clouds of the configuration, NGFWs on-prem devices - folders of SCM too
+        if( method_exists( $pan, 'getDeviceClouds' ) )
+            $add( 'cloud', $pan->getDeviceClouds() );
+        if( method_exists( $pan, 'getDeviceOnPrems' ) )
+            $add( 'on-prem', $pan->getDeviceOnPrems() );
         $add( 'snippet', $pan->getSnippets() );
-        return array( 'config' => 'scm', 'locations' => $out, 'ancestor' => FALSE );
+
+        // 'group': how the page groups and orders the choice - "All" on its own first (the global folder, as shared
+        // of Panorama), then the Prisma Access folders (the folder Prisma Access, the folders below it and the
+        // clouds), then the other containers with their firewalls, and the snippets. 'kind' stays what the location
+        // is. Inside a group: the hierarchy (viewerLocationTree).
+        $prismaNames = array( 'prisma access', 'mobile users container', 'context-collectors', 'context collectors' );
+        $inPrisma = array();
+        foreach( $pan->getContainers() as $container )
+        {
+            $c = $container;
+            for( $i = 0; $i < 50 && is_object( $c ); $i++ )
+            {
+                if( in_array( strtolower( $c->name() ), $prismaNames, TRUE ) )
+                {
+                    $inPrisma[$container->name()] = TRUE;
+                    break;
+                }
+                $c = isset( $c->parentContainer ) ? $c->parentContainer : null;
+            }
+        }
+        $order = array( 'all' => 0, 'prisma-access' => 1, 'container' => 2, 'on-prem' => 3, 'snippet' => 4 );
+        $groupOf = array();
+        foreach( $out as $i => $l )
+        {
+            if( $l['kind'] == 'container' && strtolower( $l['name'] ) == 'all' )
+                $group = 'all';
+            elseif( $l['kind'] == 'cloud' || ( $l['kind'] == 'container' && isset( $inPrisma[$l['name']] ) ) )
+                $group = 'prisma-access';
+            else
+                $group = $l['kind'];
+            $out[$i]['group'] = $group;
+            if( $l['kind'] == 'container' )
+                $groupOf[$l['name']] = $group;
+        }
+        // a firewall is listed below its folder: in the group of the nearest folder above it ( directly below All:
+        // with the containers ); without a folder it stays in the group of the firewalls
+        foreach( $out as $i => $l )
+        {
+            if( $l['kind'] != 'on-prem' )
+                continue;
+            foreach( array_slice( $l['levels'], 1 ) as $above )
+                if( isset( $groupOf[$above] ) )
+                {
+                    $out[$i]['group'] = $groupOf[$above] == 'all' ? 'container' : $groupOf[$above];
+                    break;
+                }
+        }
+        foreach( $out as $i => $l )
+            $out[$i]['_sort'] = ( $order[$out[$i]['group']] ?? 9 ) * 100000 + $i;
+        usort( $out, function( $a, $b ) { return $a['_sort'] <=> $b['_sort']; } );
+        foreach( $out as $i => $l )
+            unset( $out[$i]['_sort'] );
+        $out = viewerLocationTree( $out );
+        return array( 'config' => 'scm', 'locations' => $out, 'ancestor' => FALSE, 'predefined' => UTIL::predefinedTypes( $pan ) );
     }
     return array( 'config' => 'unknown', 'locations' => $out, 'ancestor' => FALSE );
 }
@@ -273,6 +348,60 @@ function viewerEffective( $util, string $at ): array
  *   SCM:      the folder, its snippets (the first attached wins), the parent folder, its snippets, … up to All (and its
  *             snippets: predefined ones too) - the nearest wins (SCM has no ancestor precedence)
  */
+/**
+ * The locations in the order of their hierarchy, for the location choice: a child device group / folder / firewall
+ * right below its parent, with 'depth' ( 0 = top of its group ) and 'parent'. The parent is the nearest location
+ * above ( 'levels' ) that is in the same group of the choice ( 'group', else 'kind' ); the groups keep their order,
+ * and the locations of one level the order they came in.
+ */
+function viewerLocationTree( array $out ): array
+{
+    $groupKey = function( $l ) { return isset( $l['group'] ) ? $l['group'] : $l['kind']; };
+    $groups = array();
+    foreach( $out as $l )
+        $groups[$groupKey( $l )][$l['name']] = $l;
+
+    $sorted = array();
+    foreach( $groups as $members )
+    {
+        $children = array();
+        $roots = array();
+        foreach( $members as $name => $l )
+        {
+            $parent = null;
+            foreach( array_slice( is_array( $l['levels'] ?? null ) ? $l['levels'] : array(), 1 ) as $above )
+                if( $above !== $name && isset( $members[$above] ) )
+                {
+                    $parent = $above;
+                    break;
+                }
+            if( $parent === null )
+                $roots[] = $name;
+            else
+                $children[$parent][] = $name;
+        }
+        $done = array();
+        $walk = function( $name, $depth, $parent ) use ( &$walk, &$sorted, &$done, $members, $children ) {
+            if( isset( $done[$name] ) || $depth > 50 )
+                return;
+            $done[$name] = TRUE;
+            $l = $members[$name];
+            $l['depth'] = $depth;
+            if( $parent !== null )
+                $l['parent'] = $parent;
+            $sorted[] = $l;
+            foreach( isset( $children[$name] ) ? $children[$name] : array() as $child )
+                $walk( $child, $depth + 1, $name );
+        };
+        foreach( $roots as $name )
+            $walk( $name, 0, null );
+        // nothing is lost ( a loop in the parents ): the rest at the top level
+        foreach( $members as $name => $l )
+            $walk( $name, 0, null );
+    }
+    return $sorted;
+}
+
 function viewerLevels( $pan, $o ): array
 {
     // the levels of pan-os-php itself (PH::firewallResolutionLevels - the same as the filters is.overriden.for and the
@@ -290,11 +419,9 @@ function viewerTypeOf( $o )
         'CaptivePortalRule' => 'captiveportal', 'AuthenticationRule' => 'authentication', 'PbfRule' => 'pbf', 'QoSRule' => 'qos', 'DoSRule' => 'dos',
         'TunnelInspectionRule' => 'tunnelinspection', 'DefaultSecurityRule' => 'defaultsecurity', 'NetworkPacketBrokerRule' => 'networkpacketbroker',
         'SDWanRule' => 'sdwan' );
-    static $profiles = array( 'URLProfile' => 'url-filtering', 'AntiVirusProfile' => 'virus', 'VirusAndWildfireProfile' => 'virus',
-        'VulnerabilityProfile' => 'vulnerability', 'AntiSpywareProfile' => 'spyware', 'FileBlockingProfile' => 'file-blocking',
-        'DataFilteringProfile' => 'data-filtering', 'WildfireProfile' => 'wildfire-analysis', 'customURLProfile' => 'custom-url-category',
-        'DNSSecurityProfile' => 'dns-security', 'SaasSecurityProfile' => 'saas-security' );
-    static $plain = array( 'Address' => 'address', 'AddressGroup' => 'address', 'Region' => 'address', 'Service' => 'service', 'ServiceGroup' => 'service',
+    // profiles: the types of the page (ViewerApp::SPCLASSES - SCM: virus-and-wildfire-analysis, before 'virus')
+    $profiles = ViewerApp::SPCLASSES;
+    static $plain = array( 'Address' => 'address', 'AddressGroup' => 'address', 'Region' => 'region', 'Service' => 'service', 'ServiceGroup' => 'service',
         'Tag' => 'tag', 'Zone' => 'zone', 'Schedule' => 'schedule', 'SecurityProfileGroup' => 'securityprofilegroup', 'App' => 'application',
         'AppGroup' => 'application', 'AppFilter' => 'application', 'AppCustom' => 'application', 'EDL' => 'edl', 'LogProfile' => 'log-profile',
         // network / device objects that use other objects (certificates, profiles, interfaces, …) - so a reference names
@@ -437,10 +564,10 @@ function viewerSetObjects( $set ): array
  * who uses the objects named $name of a type (in the location of $args): every object found, with its references -
  * the referencing object (type, rule type, location, name, pre / post) and the field (source, destination, member, …)
  */
-function viewerReferences( $type, array $args, $name, $profile = null )
+/** the objects of a read with this name (location / template / rule type as in $args) - references, candidates */
+function viewerFindObjects( $type, array $args, $name, $profile = null ): array
 {
     global $configFile;
-    // the run only selects the objects of the location (no object has this name, so nothing is shown)
     $argv = array_merge( array( 'config-viewer', 'in=' . $configFile, 'shadow-json' ), $args, array( 'actions=display', 'filter=(name eq config-viewer-load)' ) );
     PH::resetCliArgs( $argv );
     PH::$JSON_OUT = array();
@@ -457,10 +584,40 @@ function viewerReferences( $type, array $args, $name, $profile = null )
                 continue;
             if( $profile !== null && PH::jsonObjectKey( $o ) !== $profile . '/' . $name )
                 continue;
-            $refs = viewerUsers( $o );
-            $loc = PH::getLocationString( $o );
-            $out[] = array( 'location' => is_string( $loc ) ? $loc : null, 'class' => get_class( $o ), 'references' => $refs );
+            $out[] = $o;
         }
+    return $out;
+}
+
+/**
+ * what a field of an object can take (drop down of the page): ObjectCandidates of pan-os-php for the first object of
+ * this name - its location and the locations above it (vsys / device group / SCM folder hierarchy, template)
+ */
+function viewerCandidates( $type, array $args, $name, $profile, string $kind ): array
+{
+    $objects = viewerFindObjects( $type, $args, $name, $profile );
+    if( $objects === array() )
+        throw new Exception( 'object not found' );
+    return ObjectCandidates::forObject( $objects[0], $kind );
+}
+
+/** NAT rule -> the security rules its traffic meets (NatSecurityMatch, as actions=display-nat-security) */
+function viewerNatSecurity( $type, array $args, $name ): array
+{
+    foreach( viewerFindObjects( $type, $args, $name ) as $o )
+        if( $o instanceof NatRule )
+            return NatSecurityMatch::analyse( $o );
+    throw new Exception( 'NAT rule not found' );
+}
+
+function viewerReferences( $type, array $args, $name, $profile = null )
+{
+    $out = array();
+    foreach( viewerFindObjects( $type, $args, $name, $profile ) as $o )
+    {
+        $loc = PH::getLocationString( $o );
+        $out[] = array( 'location' => is_string( $loc ) ? $loc : null, 'class' => get_class( $o ), 'references' => viewerUsers( $o ) );
+    }
     return $out;
 }
 
@@ -750,7 +907,7 @@ function viewerRun( $type, array $args )
                 if( is_object( $o ) && isset( $o->xmlroot ) && $o->xmlroot instanceof DOMElement && method_exists( $o, 'name' )
                     && ( $xmlName === null ? count( $GLOBALS['viewerXml'] ) < 20 : $o->name() === $xmlName ) && count( $GLOBALS['viewerXml'] ) < 50 )
                 {
-                    $GLOBALS['viewerXml'][viewerRowKey( $o )] = array( 'path' => viewerHistoryPath( $o ),
+                    $GLOBALS['viewerXml'][viewerRowKey( $o )] = array( 'path' => ( class_exists( 'CallContext' ) && CallContext::readOnlyReason( $o ) === 'predefined' ) ? null : viewerHistoryPath( $o ),
                         'xml' => substr( ConfigObjectSplit::canonical( $o->xmlroot ), 0, 200000 ) );
                 }
     }
@@ -776,6 +933,29 @@ function viewerDecode( $out )
     elseif( preg_match( '/\*\*ERROR\*\*\s*(.+)/', $out, $m ) )
         $msg = $m[1];
     return array( 'ok' => FALSE, 'error' => trim( $msg ) !== '' ? trim( $msg ) : 'pan-os-php stopped with an error - check the syntax of filter / actions' );
+}
+
+/** the loaded configuration as a hash (did a change change anything?); null: not loaded */
+function viewerConfigHash()
+{
+    $pan = UTIL::$sharedConfig['pan'] ?? null;
+    if( !is_object( $pan ) || !isset( $pan->xmldoc ) || !( $pan->xmldoc instanceof DOMDocument ) )
+        return null;
+    return md5( $pan->xmldoc->saveXML() );
+}
+
+/** the messages of the objects an action SKIPPED (PH::ACTIONstatus: status type SKIPPED) in the JSON of a run */
+function viewerSkipped( $json ): array
+{
+    $out = array();
+    if( !is_array( $json ) )
+        return $out;
+    if( isset( $json['status']['type'] ) && $json['status']['type'] === 'SKIPPED' )
+        $out[] = preg_replace( '/^because /', '', (string)( $json['status']['message'] ?? 'skipped' ) );
+    foreach( $json as $v )
+        if( is_array( $v ) )
+            $out = array_merge( $out, viewerSkipped( $v ) );
+    return $out;
 }
 
 function viewerSend( $conn, array $answer )
@@ -813,10 +993,21 @@ function viewerChild( $conn, $type, array $args, $send )
             $r['xml'] = $GLOBALS['viewerXml'];
         if( !$done && $r['ok'] )
             $r = array( 'ok' => FALSE, 'error' => 'the run stopped' );
+        // the trial of a change: an action SKIPPED (refused) and the configuration is the same as before - an error of
+        // the change with the reason, else the field looks applied. A SKIPPED next to a real change (e.g.
+        // description-delete on an object without description before description-append, or some objects of a wider
+        // filter) is no error.
+        if( !$send && $r['ok'] )
+        {
+            $skipped = viewerSkipped( $r['json'] );
+            if( $skipped !== array() && $GLOBALS['viewerTrialHash'] !== null && viewerConfigHash() === $GLOBALS['viewerTrialHash'] )
+                $r = array( 'ok' => FALSE, 'error' => 'not changed: ' . implode( '; ', array_unique( $skipped ) ) );
+        }
         if( $send || !$r['ok'] )
             viewerSend( $conn, $r + array( 'status' => viewerStatus() ) );
         posix_kill( getmypid(), $r['ok'] ? SIGUSR1 : SIGKILL );
     } );
+    $GLOBALS['viewerTrialHash'] = $send ? null : viewerConfigHash();
     try
     {
         ob_start();
@@ -928,7 +1119,7 @@ while( TRUE )
 
     if( $cmd['cmd'] === 'status' )
         viewerSend( $conn, array( 'ok' => TRUE, 'status' => viewerStatus() ) );
-    elseif( $cmd['cmd'] === 'references' )
+    elseif( $cmd['cmd'] === 'references' || $cmd['cmd'] === 'candidates' || $cmd['cmd'] === 'natsecurity' )
     {
         // in a child, like a read: whatever pan-os-php does on the way can not hurt the loaded configuration
         $name = isset( $cmd['name'] ) && is_string( $cmd['name'] ) ? $cmd['name'] : '';
@@ -945,11 +1136,19 @@ while( TRUE )
                 while( ob_get_level() > 0 )
                     ob_end_clean();
                 if( !$sent )
-                    viewerSend( $conn, array( 'ok' => FALSE, 'error' => 'the references could not be read' ) );
+                    viewerSend( $conn, array( 'ok' => FALSE, 'error' => 'the ' . $cmd['cmd'] . ' could not be read' ) );
                 posix_kill( getmypid(), SIGKILL );
             } );
-            try { $r = array( 'ok' => TRUE, 'objects' => viewerReferences( $type, $args, $name, $profile ) ); }
-            catch( Throwable $e ) { $r = array( 'ok' => FALSE, 'error' => 'references: ' . $e->getMessage() ); }
+            try
+            {
+                if( $cmd['cmd'] === 'candidates' )
+                    $r = array( 'ok' => TRUE, 'groups' => viewerCandidates( $type, $args, $name, $profile, (string)( $cmd['kind'] ?? '' ) ) );
+                elseif( $cmd['cmd'] === 'natsecurity' )
+                    $r = array( 'ok' => TRUE, 'result' => viewerNatSecurity( $type, $args, $name ) );
+                else
+                    $r = array( 'ok' => TRUE, 'objects' => viewerReferences( $type, $args, $name, $profile ) );
+            }
+            catch( Throwable $e ) { $r = array( 'ok' => FALSE, 'error' => $cmd['cmd'] . ': ' . $e->getMessage() ); }
             while( ob_get_level() > 0 )
                 ob_end_clean();
             viewerSend( $conn, $r );

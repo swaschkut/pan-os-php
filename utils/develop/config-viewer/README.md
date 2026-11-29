@@ -10,8 +10,8 @@ Open points of the viewer, all in one list: [TODO.md](TODO.md). Background: [tod
 
 | Part | File | Function |
 |---|---|---|
-| browser | `index.html`, `app.js`, `style.css` | login, projects, members, versions, object table, change box. Every loaded list is kept in the browser (cache per query); sort, paging and the quick filter run there |
-| API | `api.php` → `lib/ViewerApp.php` | JSON API; users / projects / members / versions in SQLite; every request is checked against the project permission |
+| browser | `index.html`, `app.js` (helpers, viewer / editor, start), `js/*.js` (the other pages: declarations only, loaded before `app.js`), `style.css` | login, projects, members, versions, object table, change box. Every loaded list is kept in the browser (cache per query); sort, paging and the quick filter run there |
+| API | `api.php` → `lib/ViewerApp.php` (parts of the class in `lib/ViewerApp<Part>.php`, traits) | JSON API; users / projects / members / versions in SQLite; every request is checked against the project permission |
 | service | `bin/service.php` | the one long running process; starts a worker when a version is opened |
 | worker | `bin/worker.php` | one per opened version: loads the configuration **once** and keeps it in memory (`UTIL::$sharedConfig`); reads and changes run on that memory |
 | jobs | `bin/jobs.php` | second long running process: executes the queued runs (`stats`, `playbook`), result files in the folder of the run; optional one container per run |
@@ -78,6 +78,8 @@ exists (adding a member); sessions are PHP file sessions.
 
 ## Start it: ./panosphp-viewer
 
+**Installing Docker on macOS / Windows (Docker Desktop or without it):** [docs/0-installation.md](docs/0-installation.md).
+
 **For customers - one command** (computer with internet and Docker; nothing else to download):
 
 ```bash
@@ -103,7 +105,7 @@ cd utils/develop/config-viewer          # or the unpacked air-gap bundle
 | `user list` / `projects <user>` / `token list <user> <project>` | look only |
 | `license <file>` / `license` | install a licence / show it |
 | `plugin <file.ppp>` / `plugin` | add a licensed plug-in package to `plugins/` / list them |
-| `update` | newer images (`images.tar.gz` next to the script = air gap, else from Docker Hub), restart |
+| `update` | newer images (`images.tar.gz` next to the script = air gap, else from Docker Hub), restart; an image the update replaced (viewer, proxy, `VIEWER_RUN_IMAGES`) is removed by its old id - no other image of the computer, no `image prune`; one still in use stays (the script names the command for later); `VIEWER_KEEP_OLD_IMAGES=yes` in `.env` keeps them |
 
 **First administrator:** a new installation has no user. `start` (and `status`) show a one-time code; the login page offers "create the administrator" with it. Without a browser: `./panosphp-viewer user add <name> admin`. Installations without questions: `VIEWER_ADMIN_USER` + `VIEWER_ADMIN_PASSWORD` at the first start. After that, **users, passwords, projects and API tokens are changed in the browser only** (admin: Account → Users, with **New password**; tokens: project → API tokens): `bin/user.php` (`add`, `password`, `delete`) and `bin/token.php` (`project-add`, `create`, `delete`) refuse once there is an administrator, so whoever can run commands on the computer can not reset a password or make himself an administrator. Done and refused command line changes go into the audit log (method `CLI`) and are shown once to every administrator after the next login. Whoever can use Docker on the computer can still read the volume - that is the real border. Keep two administrators: when the only one forgets the password, only a new start without the data is left. The login page also shows the help pages of `docs/*.md` (Markdown, no login needed - nothing secret belongs there).
 
@@ -299,7 +301,9 @@ required), 403 (permission, CSRF, HTTPS), 404 (unknown or no access), 409, 413, 
 | `projects/<pid>/configs/<cid>` | DELETE | write | delete a version |
 | `…/<cid>/download` | GET | read | the XML file |
 | `…/<cid>/references` | GET | read | who uses an object (pan-os-php `displayreferences`): query `type` (one with `references` in `meta`), `location`, `name` (+ `ruletype` / `securityprofiletype`) ; the list of the page (`…/<cid>/objects`) has a `refcount` column after `name` for these types (the same users, counted; not in REST items) → `objects` (every object of that name: `location`, `class`, `references`: `type`, `ruletype`, `securityprofiletype`, `location`, `name`, `class`, `rulebase`, `fields`, `open`; `hidden`: users outside the types / locations of a limited member) |
-| `…/<cid>/locations` | GET | read | locations of the version (loads it): `config` (`panorama` / `firewall` / `scm`), `any`, `locations` (`name`, `kind`: `shared`, `device-group`, `vsys`, `shared-gateway`, `container`, `snippet`); limited members: only theirs, `any` false |
+| `…/<cid>/natsecurity` | GET | read | NAT rule → the security rules its traffic meets (pan-os-php `display-nat-security`, `NatSecurityMatch`): query `location`, `name` of the NAT rule → `nat`, `kind`, `notes`, `directions` (`direction` forward / reverse, `summary`, `hiddenContexts`, `contexts`: `context`, `deviceGroup`, `devices`, `postNatZones`, `zoneNotes`, `summary` (full / partial / missing / blocked / unknown), `matches`: `rule`, `location`, `locationName`, `position`, `state`, `coverage`, `details`, `action`, `notes`; `blockedBy`; `mismatches` (allow rules to adapt: `rule`, `location`, `locationName`, `position`, `patterns`, `scope`, `fix`, `target`, `notes`, `covered`); `hidden`) - a member limited to types / locations: the others counted only |
+| `…/<cid>/candidates` | GET | read | what a field of an object can take (drop down of the object window; pan-os-php `ObjectCandidates`): query `type`, `location`, `name`, `kind` (address, service, tag, schedule, application, url-category, securityprofilegroup, log-profile, zone, interface, tunnel-interface, ike-crypto-profile, ipsec-crypto-profile, ike-gateway, interface-management-profile, zone-protection-profile, virtual-router) (+ `template` / `ruletype` / `securityprofiletype` / `profile`) → `groups`: `location`, `names` - the location of the object and the ones above it, nearest first, without what its action would refuse; a member limited to locations gets only those |
+| `…/<cid>/locations` | GET | read | locations of the version (loads it): `config` (`panorama` / `firewall` / `scm`), `any`, `locations` (`name`, `kind`: `shared`, `device-group`, `vsys`, `shared-gateway`, `container`, `snippet`), Panorama also `templates` (`name`, `kind`: `template` / `template-stack`, `vsys`) for the network types; Panorama / firewall `version` (PAN-OS, e.g. `101` = 10.1); limited members: only theirs, `any` false, no `templates` |
 | `…/<cid>/<resource>` | GET | read | REST per type, e.g. `addresses`, `rules`, `security-profiles` (names: `meta` → `resource`). Query `location`, `filter`, `ruletype`, `securityprofiletype`, `limit` (1–5000, default 1000), `offset` → `type`, `model`, `total`, `offset`, `limit`, `items` |
 | `…/<cid>/<resource>/<name>` | GET | read | the object(s) with this name (all locations, or `?location=`); `404` when there is none |
 | `…/<cid>/<resource>/actions` | POST | write | body `location`, `filter`, `actions` → like `change`; the type comes from the resource |
@@ -399,6 +403,14 @@ every run (container: `/central` read-only, `/project`) and every worker (the se
 request); the image stays as it is. `type=download-predefined predefined-out=<file>` and `type=maxmind-update
 maxmind-zip=<zip>` (new) make them.
 
+**Cache of `predefined.xml`.** pan-os-php keeps the sections of `predefined.xml` it reads (the apps, the small sections)
+in files of their own, made by the first call - every later call reads only these; the predefined apps are kept as
+plain data (JSON) and built from it (a call on a small firewall: 0.69 s without the cache, 0.23 s with it). The folder: `PANOSPHP_CACHE_DIR`, else `<temp>/pan-os-php-cache-<uid>`; it is used only when it belongs to the
+user and nobody else can write to it; `PANOSPHP_PREDEFINED_CACHE=off` switches it off. A cache file belongs to one
+`predefined.xml` (path, size, time, pan-os-php version) - another App-ID database or release has its own; a broken one is
+made again. A run in a container has it in its tmpfs (`PANOSPHP_CACHE_DIR=/tmp/pan-os-php-cache`): shared by the steps
+of a playbook, gone with the container - not in the job folder (`TMPDIR=/job`), so nothing of it stays in the project.
+
 **Why a run failed** (`reason` of a run): `memory` - the run was killed for memory (exit code 137 / signal 9, a killed
 playbook subprocess step, or PHP's `memory_limit` in `run.log`); the page shows **out of memory** with the limit per run;
 `timeout` - longer than `PANOSPHP_VIEWER_JOB_TIMEOUT`; `error` - anything else (see `run.log`).
@@ -494,11 +506,72 @@ docker run --rm --name panosphp-run-<jid> --label panosphp-viewer=<installation>
 |---|---|
 | `PANOSPHP_VIEWER_CONTAINER` | `docker` or `podman`; empty: no container |
 | `PANOSPHP_VIEWER_CONTAINER_IMAGE` | image with pan-os-php, same version as the viewer (needed) |
+| `PANOSPHP_VIEWER_CONTAINER_IMAGES` | further images a run may use, by name: `main=swaschkut/pan-os-php:latest,beta=swaschkut/pan-os-php:beta` (compose: `VIEWER_RUN_IMAGES` in `.env`; set for the web part too - it reads only the names). See "A run with another image" |
 | `PANOSPHP_VIEWER_CONTAINER_DATA` | where the **runtime** finds the data directory: absolute path on its host, or the name of the volume that holds it. Default: `PANOSPHP_VIEWER_DATA` (job runner directly on the host) |
 | `PANOSPHP_VIEWER_CONTAINER_TOOL` | `pan-os-php.php` in the image (default `/tools/pan-os-php/utils/pan-os-php.php`) |
 | `PANOSPHP_VIEWER_CONTAINER_MEMORY`, `_CPUS` | limits per run (default `2g`, `2`; compose: `VIEWER_RUN_MEMORY`, `VIEWER_RUN_CPUS` in `.env`) |
 | `PANOSPHP_VIEWER_CONTAINER_DNS` | DNS servers (IP addresses, `,` separated) of a run step with network - for internal names (AD domain controllers, firewalls); compose: `VIEWER_RUN_DNS` in `.env`; empty: the runtime decides (Docker: the resolver of the host, or public ones when the host has only a local one) |
 | `PANOSPHP_VIEWER_CONTAINER_USER` | `uid:gid` in the container (default: the one of the job runner, so that it can read the result files) |
+
+**One run per configuration and image.** A playbook run can take a second playbook ("Then"): its steps run after the
+first in the same run - e.g. `visibility.json`, then a playbook with a stats step (`json-to-folder`, `debugapi`) and
+the security profile exports. The run then has the result configuration, the figures of the result and the overviews.
+"Diff result" at two runs of the list compares their result configurations (no versions needed); "Compare stats"
+compares their figures.
+
+**A playbook with SCM variants and another image.** Steps of a playbook can have SCM variants (`"scm": false` /
+`{ … }`, `"platform": "scm" | "panos"`, e.g. `visibility.json`). A release before them does not know these keys: it
+passes their values on as arguments ("unsupported argument provided") and runs the steps of both platforms. A playbook
+run with another image therefore gets the steps resolved by the viewer for its version (`PLAYBOOK__::platformCommands`
+of the viewer's pan-os-php, `playbook.json` in the folder of the run) - every release runs the same plain steps.
+
+**The image id of a run.** With a container runtime the job runner keeps the id of the image a run ran with (`image_id`
+of the run) and the id every image has now (data folder `run-images.json`; at its start, after every run and every 5
+minutes) - a page of a plug-in sees from it that an image was pulled again since a run (`ViewerPluginPage::imageIds()`).
+
+**Storage.** "Runs and project files" → Storage: what the project uses on the disk - versions, project files, runs, and
+of the runs the stage files (a copy of the configuration after every step of a playbook, `stage/`). "Remove stage
+files" removes them for the finished runs; the results stay (out.xml, run.log, set commands, exports, stats). API:
+`GET …/projects/<pid>/storage`, `POST …/projects/<pid>/storage/stage-files` (permission write).
+
+**Diff view.** "Diff view" at a finished diff run (list of runs; in a matrix of a plug-in the link "diff view" of a
+cell with a diff run) opens a tab with the differences by object: grouped by location (shared, device group,
+template / vsys, …) and type (address, pre-rulebase/security/rules, …), per object the lines only file2 has (+) and
+only file1 has (-), a filter that marks what it finds, and what was compared (two versions / the results of two runs
+with their image). The server reads run.log of the run (`DiffLog` of pan-os-php, also the FinalResult of the run);
+at most 5000 objects and 300 lines per object are shown, run.log has all. API: `GET …/runs/<jid>/diff-view`.
+
+**Stats compare.** "Compare stats" at a finished run with a stats result (list of runs, when the project has two of them) opens a
+tab that compares the figures of two stats runs: per statistics block what differs (A, B, B - A), and folded what only
+one of them has. The lists name each run by its version with the note of the version (which run / pan-os-php image
+made it). A card "Visibility not 100 %" lists the components that are not 100 % in one of the two runs, with the value
+of both. The compare is `StatsCompare` of pan-os-php - the same code as `type=playbook-validation compare-stats-…`.
+API: `GET …/projects/<pid>/runs/<jid>/stats-compare?other=<jid>`. A text result file of a run (run.log, JSON, XML,
+set commands) opens in a tab as well instead of a download ("Result files"), up to 30 MB. Its search marks what it
+finds (text, or a regular expression; match case), Enter / Shift+Enter step from match to match, "only matching lines"
+shows just those lines with their numbers in the file and 0 / 2 / 5 / 20 lines of context. A log has quick searches:
+errors & warnings, playbook steps, XPath (diff). The address can hold the search (`#p=…&run=…&file=run.log&q=ERROR`);
+the run.log of a failed cell of a matrix opens with the search for errors. At most 5000 marks and 20000 lines with
+"only matching lines" - the count goes on.
+
+**A run with another image.** A run can use another pan-os-php image - e.g. the same playbook with an older release,
+to compare the results (playbook run per release, "Result as new version", then a diff run between the two versions).
+The user chooses a **name** from the list of the installation (`PANOSPHP_VIEWER_CONTAINER_IMAGES`); empty = the image
+of the viewer. Where:
+
+* the built-in run types **stats** and **playbook**: field "pan-os-php image" of the Runs card (shown when the
+  installation lists images; API: `image` in the request of the run)
+* a run type of a plug-in with one field of kind `image`
+  (`array( 'name' => 'release', 'kind' => 'image', 'label' => 'Release' )`)
+
+* A request, a job and a plug-in only ever hold the name (`ViewerPluginRun::image()` gives it to the plug-in, e.g.
+  for the name of a result file). The image behind a name is known to the job runner alone and comes from the setting
+  of the administrator - nobody can start an image that is not in the list.
+* Everything else of the run stays as it is: no network, read-only project, own folder, limits, the same arguments.
+* The run does not pull: the image must be on the computer (`./panosphp-viewer update` pulls the listed images).
+* The other image is another pan-os-php version: it may not know an argument or an action the viewer of today
+  builds. The run then fails with the message of that pan-os-php - the plug-in decides which arguments it sends.
+* Without one container per run there is only one pan-os-php: a run that names an image fails and says so.
 
 **Viewer itself in containers (Docker).** Three services with the same data volume: web (`api.php`), service (`bin/service.php`), job runner (`bin/jobs.php`). Only the job runner gets the Docker socket (`/var/run/docker.sock`) and the `docker` client; web and service get neither. Who controls the socket controls the host - that is why it stays in the one process that builds the call from fixed parts and takes no request from the network. The run containers are started by the Docker of the host, so `PANOSPHP_VIEWER_CONTAINER_DATA` must be the volume name (as `docker volume ls` shows it, with the compose project prefix) or the host path of the data directory, not the path inside the job runner.
 
@@ -518,13 +591,13 @@ VIEWER_PASSWORD='...' utils/develop/config-viewer/examples/viewer-playbook-run.s
 
 Without the third argument the BP JSON shipped with pan-os-php is used (CLI: no `shadow-bpjsonfile=`). The set commands file is always written (CLI: `outputformatset=`); its name is fixed. Settings: `VIEWER_URL`, `VIEWER_USER`, `VIEWER_PROJECT`, `VIEWER_OUT`. It logs in with user and password because an API token belongs to one existing project; for repeated runs in one project use a token (`Authorization: Bearer`, no CSRF header).
 
-## Plug-ins (interface version 1)
+## Plug-ins (interface version 1 and 2)
 
 A plug-in adds to the viewer without changing its code (`lib/ViewerPlugins.php`):
 
 | What | How it shows |
 |---|---|
-| run types | `POST …/configs/<cid>/<plugin>-<run>/runs`; in the page: the "Runs" card with the fields the plug-in declares (`text`, `location`, `select`, `multi`, `file:<kind>`) |
+| run types | `POST …/configs/<cid>/<plugin>-<run>/runs`; in the page: the "Runs" card with the fields the plug-in declares (`text`, `location`, `select`, `multi`, `file:<kind>`, `image`: another pan-os-php image by name - see "A run with another image") |
 | run types without a version (`'input' => 'none'`) | `POST …/projects/<pid>/<plugin>-<run>/runs` - the input is a project file, the result becomes a version (e.g. a migration) |
 | file kinds | files of a project for its runs: `…/files?kind=<plugin>-<kind>`, with a check by the plug-in at upload. JSON, or `'format' => 'raw'` for any file (a 3rd party configuration) with its own size limit (`'max'`, up to 200 MB) |
 | result into another project | `POST …/runs/<jid>/save` with `{"project": "<pid>"}` (write permission there): the version's note names the run and the project it comes from |
@@ -543,7 +616,7 @@ A plug-in is PHP code inside the web part and the job runner - install only what
 
 **Files of a plug-in in its runs:** a run type can set environment variables for pan-os-php (`'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/parser' )`; names `PANOSPHP_…`, not `PANOSPHP_VIEWER_…`; `%PLUGIN%` is the folder of the plug-in). With one container per run that folder is mounted read-only at `/plugin`.
 
-**Install a plug-in that is not in the image (Docker):** put its folder (e.g. `migration/` with `plugin.php`) into a folder on the host and start with that folder:
+**Install a plug-in that is not in the image (Docker):** put its folder (e.g. `migrationcisco/` with `plugin.php`) into a folder on the host and start with that folder:
 
 ```bash
 VIEWER_PLUGINS_DIR=/path/to/plugins docker compose -f docker-compose.yml up -d
@@ -551,7 +624,166 @@ VIEWER_PLUGINS_DIR=/path/to/plugins docker compose -f docker-compose.yml up -d
 
 The compose file mounts it read-only into web, service and job runner (`/plugins`) and tells the job runner the host path (`PANOSPHP_VIEWER_CONTAINER_PLUGINS`), so that a run of the plug-in gets its folder. Without Docker: `PANOSPHP_VIEWER_PLUGINS=/path/to/plugins` for web part, service and job runner. Account → Plug-ins shows whether it was loaded.
 
-A raw file is not given to members limited to types / locations. **Not yet:** own PHP code of a plug-in inside the run (today a run is one pan-os-php call), own API routes and own pages, a result page from a JSON of the run (estimate of a migration), a link between projects that offers a newer import, encrypted plug-ins. In Docker a plug-in folder must be mounted into `web`, `service` and `jobs` (not in the compose file yet).
+### Interface 2: pages (data driven)
+
+A plug-in with `'api' => 2` can describe **pages**: a card per page in a project tab of its own (the title of the
+plug-in, e.g. "Release validation"; the setting "four eyes" of approvals is in the tab of the members). The viewer draws
+them from the description - a plug-in brings no script for the page. Plug-ins of interface 1 keep working.
+
+```php
+'pages' => array( 'settings' => array( 'title' => 'Migration settings', 'text' => '…',
+    'blocks' => array(
+        array( 'name' => 'infra', 'kind' => 'form', 'title' => 'Infrastructure of tenant B',
+            'fields' => array(
+                array( 'name' => 'subnet', 'type' => 'ipv4-cidr', 'label' => 'Infrastructure subnet', 'required' => TRUE ),
+                array( 'name' => 'pools', 'type' => 'list', 'item' => 'ipv4-cidr', 'help' => 'one per line' ) ),
+            // value and hint per field; ViewerPluginPage: values( <block> ), scmPa( <SCM tab page>, <endpoint> )
+            'defaults' => function( ViewerPluginPage $page ) { … return array( 'subnet' => array( 'value' => null, 'hint' => 'tenant A: …' ) ); },
+            // field => message ('' : the form as a whole); runs after the type checks, sees the other blocks of the page
+            'check' => function( array $values, ViewerPluginPage $page ) { return array(); } ) ) ) ),
+```
+
+| Field type | Stored as |
+|---|---|
+| `text` (`max` up to 2000), `hostname` (lower case) | string |
+| `int` (`min`, `max`), `asn` (1 - 4294967295) | number |
+| `ipv4`, `ipv4-cidr` (network address), `ipv6-cidr` (network address, short form) | string |
+| `select` (`options` value => label), `bool` | string / true, false |
+| `list` (`item`: text, ipv4, ipv4-cidr, ipv6-cidr, hostname; at most 500) | list of strings |
+| `file` (`kind`: playbook, bp) - a project file of that kind; the form offers the files of the project | file id |
+| `images` - pan-os-php images of the installation (`PANOSPHP_VIEWER_CONTAINER_IMAGES`) and `@viewer` (the image of the viewer), a check box each | list of names |
+
+**Matrix blocks** - read only: rows x columns, a state per cell, drawn by the viewer (e.g. configurations x pan-os-php
+images of a release validation):
+
+```php
+array( 'name' => 'grid', 'kind' => 'matrix', 'title' => 'Runs', 'cells' => function( ViewerPluginPage $page ) {
+    return array( 'columns' => array( array( 'key' => '@viewer', 'label' => 'alpha' ) ),
+        'rows' => array( array( 'key' => '<cid>', 'label' => 'fw.xml', 'sub' => 'upload' ) ),
+        'cells' => array( '<cid>' => array( '@viewer' => array( 'state' => 'ok', 'text' => 'done', 'title' => '…',
+            'run' => '<jid>', 'files' => array( 'run.log', 'json/debugAPI_string.json' ) ) ) ) );
+} ),
+```
+
+`state`: none, ok, warn, fail, running, old. `run` must be a run of the project, `files` plain names of its result files
+(they open in a tab); at most 30 columns, 2000 rows. A row or column the plug-in does not list is not shown. A cell and
+a row can have `at` (a time, seconds since 1970): the viewer shows it in the time of the browser. A cell can have
+`compare` (two runs of the project with a stats result): a link "stats" opens "Compare stats" of the two in a tab.
+
+**Starting runs from a matrix.** A cell can have `action` - `array( 'label' => 'start', 'run' => array( 'type' =>
+'playbook', 'cid' => '<cid>', 'values' => array( … ) ) )` - and cells() can return `actions` for the block -
+`array( array( 'name' => 'missing', 'label' => 'Generate what is missing', 'title' => '…', 'runs' => array( <run>, … ) ) )`.
+A run is a run type of the viewer with the version and the values its form sends (playbook: playbook, then, bp, image;
+diff: run1, run2, setcommands; …). The browser gets the labels and how many runs an action starts, never the runs:
+`POST …/pages/<plugin>-<page>/blocks/<block>/run {action}` or `{row, column}` - the viewer computes the matrix again and
+starts what it offers now, each run as from the list of runs (the rights of the user, every check of the run type).
+Answer: `started` (run ids), `waiting`, `not_started`, `errors`. When the queue of the project is full (20 queued /
+running runs), a playbook, stats or diff run waits - state `waiting`, checked like any other run, at most 2000 per
+project - and the job runner queues it as soon as there is room (a waiting run can be cancelled); another run type is
+not started. A run started from the list of runs is refused as before when the queue is full. A cell that has its run
+by now offers nothing (409). While a cell is running the viewer draws the page again every 10 seconds. A cell whose run
+is a finished diff run gets the link "diff view".
+
+An action can **delete** runs instead: `array( 'name' => 'cleanup', 'label' => '…', 'delete' => array( '<jid>', … ) )` -
+the viewer deletes each finished one as "Delete" in the list of runs (the rights of the user; an open run is kept, an id
+of no run of the project is ignored) and asks before. cells() can return `note` - a text shown above the matrix. A
+form field `file` offers the files of its kind with the time of their upload (an upload is always a new file: two
+can have one name).
+
+**What a page reads of the project** (`ViewerPluginPage`, read only): `runs()` - newest first, at most 1000: jid, type,
+cid (the version), image (name; null: the image of the viewer), state, created / started / finished, error, has_stats,
+has_result, saved, and for a playbook run `playbook` (file id or `predefined:<name>`), `then`, `bp` (file ids);
+`versions()` - cid, name, note, created, size, from_run (the run whose result it is; null: uploaded / imported);
+`files()` - fid, kind, name, size, created; `images()` - `@viewer` and the names of the installation.
+A run also has `image_id` (the id of the image it ran with; null: not known), a diff run `run1` / `run2` (the two run
+results it compared) or `other` (the other version), `diff`: `PASS` / `FAIL` (the FinalResult of type=diff) and
+`diff_hash` (fingerprint of its differences - the same differences in another diff run, the same hash); every finished
+run `panosphp` (the pan-os-php version from its run.log, e.g. `2.1.62`). These are read once and kept with the run.
+`imageIds()` - name => the id of the image now (null: not known); `statsCompare( <jid>, <jid> )` - the figures of two
+runs with a stats result compared (`StatsCompare::compare()`: equal, same, changed, only_a, only_b, blocks, …);
+`notFull( <jid> )` - the visibility not 100 % of a run (block, name, group, value; the exclusions of
+compare-stats-not-100). Both null for a run that is no stats run of the project. Both are kept in the hidden folder
+of the run (`.cache/`, not a result file): the stats result of a finished run does not change, a page computes them once.
+
+**Table blocks** - rows of the plug-in (e.g. every MU IP pool, every tunnel), some columns editable; stored are the
+changes per row, the value of the plug-in stays visible below a changed cell:
+
+```php
+array( 'name' => 'pools', 'kind' => 'table', 'title' => 'MU IP pools', 'key' => 'location',
+    'columns' => array( array( 'name' => 'location', 'type' => 'text' ),
+        array( 'name' => 'pool', 'type' => 'ipv4-cidr', 'edit' => TRUE ), array( 'name' => 'dns', 'type' => 'list', 'item' => 'ipv4', 'edit' => TRUE ) ),
+    'rows' => function( ViewerPluginPage $page ) { return array( array( 'location' => 'germany-central', 'pool' => '10.20.0.0/16', 'dns' => array() ) ); },
+    // the rows with the changes: key => column => message (or key => message, '' => message)
+    'check' => function( array $rows, ViewerPluginPage $page ) { return array(); } ),
+```
+
+`key` names the column that identifies a row (not editable); at most 5000 rows, 50 columns. `ViewerPluginPage::rows(
+<block> )` gives another block the table with its changes.
+
+API: `GET …/projects/<pid>/pages/<plugin>-<page>` (blocks, stored values, defaults, table rows - never the callables),
+`PUT …/projects/<pid>/pages/<plugin>-<page>/blocks/<block>` `{values}` for a form, `{rows: {<key>: {<column>: value}}}`
+for a table (only rows sent change; the value of the plug-in again removes the change) - write; 400 with `fields` =
+field (form) / `<key>/<column>` (table) → message. Values are stored with the project
+(`plugin-pages/<plugin>-<page>/<block>.json`, with user and time); the audit log gets the route, not the values.
+
+**Approval blocks** - the areas of a plan (the result file of a run type of the plug-in) approved or rejected one by
+one; a run type with `'approval' => '<page>/<block>'` starts only when every area of the newest plan is approved:
+
+```php
+'runs' => array(
+    'plan'  => array( 'tool' => '…', 'args' => function( $run ) { return array( …, 'out=' . $run->out( 'plan.json' ) ); } ),
+    'apply' => array( 'tool' => '…', 'approval' => 'review/plan',
+        'args' => function( $run ) { return array( 'plan=' . $run->approved(), … ); } ) ),     // a copy of the approved plan
+'pages' => array( 'review' => array( 'blocks' => array(
+    array( 'name' => 'plan', 'kind' => 'approval', 'run' => 'plan', 'file' => 'plan.json',
+        // the areas of the plan: id, title, summary, count
+        'areas' => function( $plan, ViewerPluginPage $page ) { return array( array( 'id' => 'infra', 'title' => 'Infrastructure', 'count' => 2 ) ); } ) ) ) ),
+```
+
+* The plan is the result file of the newest finished run of `run`; decisions are bound to that run **and** its content
+  (sha256) - a new plan starts without decisions.
+* `PUT …/blocks/<block>` `{decisions: {<area>: {decision: approve|reject|clear, note}}}` (write members).
+* **Four eyes** per project (owner: `PUT …/projects/<pid>/approvals {four_eyes}`, in the page: tab Plug-ins): the person
+  who started the plan run can reject, not approve.
+* The run that needs the approval gets a copy of exactly the approved plan (`ViewerPluginRun::approved()`,
+  `plugin-pages/<page>/approved/<sha256>.json`); without all areas approved: 409.
+
+
+**Project types** - a project with roles, each bound to its own device / tenant (e.g. a tenant migration: source and
+target SCM tenant in one project); pages can belong to project types:
+
+```php
+'projectTypes' => array( 'tenant-migration' => array( 'title' => 'SCM tenant migration', 'roles' => array(
+    'source' => array( 'title' => 'Tenant A (source)', 'kind' => 'scm' ),
+    'target' => array( 'title' => 'Tenant B (target)', 'kind' => 'scm', 'write' => TRUE ) ) ) ),
+'pages' => array( 'settings' => array( 'projectTypes' => array( 'tenant-migration' ), 'blocks' => … ) ),
+```
+
+* A project type can have no roles (`'roles' => array()`): its projects read from no device / tenant of their own (e.g.
+  a release validation on uploaded configurations) and are bound as a project without a type.
+* The owner sets the type (`PUT …/projects/<pid>/type {type: <plugin>-<type> | null}`, in the page: project header)
+  while the project has read nothing from a device / tenant yet; it stays once a role is bound.
+* Import, SCM tab read live and egress IPs take the role bound to the tenant / device of the key; a free role is
+  chosen for a new one (`role` in the request, "Role" in the page) and bound when the run is done. One tenant for one
+  role only. Keys and egress files are offered / taken only for the tenants of the roles (or a free role).
+* Writing (e.g. an upload into an SCM tenant): only into a role with `'write' => TRUE` (`ViewerApp::writeAllowed()`).
+* The plug-in reads the roles: `ViewerPluginPage::role( <role> )` (name, title, kind, write, target),
+  `scmPa( <page>, <endpoint>, <role> )` (the newest state of the tenant of that role).
+* The administrator releases the binding of all roles (Release binding), as for a project without a type.
+
+**Sensitive files** (e.g. the PSK list of a customer):
+
+* A run field `'kind' => 'secret'`: the file is uploaded for this run only - `POST …/projects/<pid>/secret-uploads`
+  (multipart `file`, write members, not with an API token) gives a token (kept for the user who uploaded it, one hour),
+  the token is the value of the field. When the run is queued the file moves into the hidden folder of the run
+  (`%JOB%/.secret/<field>`, `ViewerPluginRun::secret( <field> )`); it is removed when the run ends. Never a project
+  file, never in the result files / support file, never in the audit log.
+* Sensitive results: a run writes them into `%JOB%/.sensitive/`. `GET …/runs/<jid>` lists them under `sensitive`
+  (write members, not with a token); `GET …/runs/<jid>/sensitive/<name>` downloads one **once** - it is removed then
+  (the download is in the audit log). Not downloaded: removed after `PANOSPHP_VIEWER_SENSITIVE_DAYS` (default 7).
+* The plug-in writes no secret into run.log or a normal result file.
+
+A raw file is not given to members limited to types / locations. **Not yet:** own PHP code of a plug-in inside the run (today a run is one pan-os-php call), own API routes, a result page from a JSON of the run (estimate of a migration), a link between projects that offers a newer import, encrypted plug-ins. In Docker a plug-in folder must be mounted into `web`, `service` and `jobs` (not in the compose file yet).
 
 ## Licence and licensed plug-ins
 

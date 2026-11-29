@@ -9,6 +9,10 @@
         "schedule",
         "securityprofile",
         "securityprofilegroup",
+        "edl",
+        "log-profile",
+        "region",
+        "application",
         "device:devicegroup-addserial",
         "device:devicegroup-removeserial",
         "device:devicegroup-setparentdg",
@@ -36,7 +40,114 @@
         "config-section:scm-session-timeouts-settings",
         "config-section:scm-tcp-settings",
         "config-section:scm-content-id-settings",
-        "config-section:scm-update-schedule-settings"
+        "config-section:scm-update-schedule-settings",
+        "ike-gateway:disabled-set",
+        "ike-gateway:dpd-set",
+        "ike-gateway:exchange-mode-set",
+        "ike-gateway:fragmentation-set",
+        "ike-gateway:ike-crypto-profile-set",
+        "ike-gateway:local-id-set",
+        "ike-gateway:local-interface-set",
+        "ike-gateway:local-ip-set",
+        "ike-gateway:nat-traversal-set",
+        "ike-gateway:passive-mode-set",
+        "ike-gateway:peer-address-set",
+        "ike-gateway:peer-id-set",
+        "ike-gateway:version-set",
+        "ike-profile:authentication-multiple-set",
+        "ike-profile:dh-group-set",
+        "ike-profile:encryption-set",
+        "ike-profile:hash-set",
+        "ike-profile:lifetime-set",
+        "ipsec-profile:dh-group-set",
+        "ipsec-profile:esp-authentication-set",
+        "ipsec-profile:esp-encryption-set",
+        "ipsec-profile:lifesize-set",
+        "ipsec-profile:lifetime-set",
+        "ipsec-tunnel:anti-replay-set",
+        "ipsec-tunnel:copy-tos-set",
+        "ipsec-tunnel:disabled-set",
+        "ipsec-tunnel:ike-gateway-set",
+        "ipsec-tunnel:ipsec-crypto-profile-set",
+        "ipsec-tunnel:proxy-id-add",
+        "ipsec-tunnel:proxy-id-remove",
+        "ipsec-tunnel:tunnel-interface-set",
+        "ipsec-tunnel:tunnel-monitor-set",
+        "interface:comment-set",
+        "interface:ip-add",
+        "interface:ip-remove",
+        "interface:mtu-set",
+        "interface:interface-management-profile-set",
+        "interface:adjust-tcp-mss-set",
+        "interface:link-state-set",
+        "interface:tag-set",
+        "interface-management-profile:service-set",
+        "interface-management-profile:permitted-ip-add",
+        "interface-management-profile:permitted-ip-remove",
+        "zone-protection-profile:description-set",
+        "zone-protection-profile:flood-set",
+        "zone-protection-profile:scan-set",
+        "zone-protection-profile:packet-set",
+        "routing:interface-add",
+        "routing:interface-remove",
+        "routing:ecmp-set",
+        "routing:admin-distance-set",
+        "routing:static-route-add",
+        "static-route:destination-set",
+        "static-route:nexthop-set",
+        "static-route:interface-set",
+        "static-route:metric-set",
+        "static-route:admin-distance-set",
+        "static-route:route-table-set",
+        "gre-tunnel:local-interface-set",
+        "gre-tunnel:local-ip-set",
+        "gre-tunnel:peer-address-set",
+        "gre-tunnel:tunnel-interface-set",
+        "gre-tunnel:ttl-set",
+        "gre-tunnel:copy-tos-set",
+        "gre-tunnel:disabled-set",
+        "gre-tunnel:keep-alive-set",
+        "dhcp:mode-set",
+        "dhcp:ip-pool-add",
+        "dhcp:ip-pool-remove",
+        "dhcp:gateway-set",
+        "dhcp:subnet-mask-set",
+        "dhcp:dns-set",
+        "dhcp:lease-set",
+        "dhcp:reservation-add",
+        "dhcp:reservation-remove",
+        "dhcp:relay-set",
+        "dhcp:relay-server-add",
+        "dhcp:relay-server-remove",
+        "virtualwire:interface-set",
+        "virtualwire:tag-allowed-set",
+        "virtualwire:multicast-firewalling-set",
+        "virtualwire:link-state-pass-through-set",
+        "gp-portal:local-interface-set",
+        "gp-portal:local-ip-set",
+        "gp-portal:ssl-tls-profile-set",
+        "gp-gateway:local-interface-set",
+        "gp-gateway:local-ip-set",
+        "gp-gateway:ssl-tls-profile-set",
+        "gp-gateway:tunnel-interface-set",
+        "gp-gateway:client-ip-pool-add",
+        "gp-gateway:client-ip-pool-remove",
+        "gp-gateway:client-access-route-add",
+        "gp-gateway:client-access-route-remove",
+        "gp-gateway:client-exclude-access-route-add",
+        "gp-gateway:client-exclude-access-route-remove",
+        "ike-gateway:name-rename",
+        "ike-profile:name-rename",
+        "ipsec-profile:name-rename",
+        "ipsec-tunnel:name-rename",
+        "routing:name-rename",
+        "static-route:name-rename",
+        "gre-tunnel:name-rename",
+        "interface-management-profile:name-rename",
+        "zone-protection-profile:name-rename",
+        "virtualwire:name-rename",
+        "gp-portal:name-rename",
+        "gp-gateway:name-rename"
     ],
     "override": {},
     "types": {
@@ -84,6 +195,9 @@
                 "class": "change"
             },
             "description-replace-character": {
+                "class": "change"
+            },
+            "description-set": {
                 "class": "change"
             },
             "display": {
@@ -154,6 +268,9 @@
             "name-touppercase": {
                 "class": "change"
             },
+            "remove-member": {
+                "class": "change"
+            },
             "removewhereused": {
                 "class": "change"
             },
@@ -208,6 +325,9 @@
             "value-replace": {
                 "class": "change"
             },
+            "value-set": {
+                "class": "change"
+            },
             "value-set-ip-for-fqdn": {
                 "class": "network"
             },
@@ -225,6 +345,15 @@
             "delete-force": {
                 "class": "change"
             },
+            "detail-entry-add": {
+                "class": "change"
+            },
+            "detail-entry-remove": {
+                "class": "change"
+            },
+            "detail-option-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
             },
@@ -240,6 +369,9 @@
                 "file_arg": 0
             },
             "move": {
+                "class": "change"
+            },
+            "name-rename": {
                 "class": "change"
             }
         },
@@ -465,6 +597,9 @@
             "display": {
                 "class": "read"
             },
+            "dns-set": {
+                "class": "change"
+            },
             "exporttoexcel": {
                 "class": "writes-file",
                 "file_arg": 0
@@ -472,6 +607,39 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            },
+            "gateway-set": {
+                "class": "change"
+            },
+            "ip-pool-add": {
+                "class": "change"
+            },
+            "ip-pool-remove": {
+                "class": "change"
+            },
+            "lease-set": {
+                "class": "change"
+            },
+            "mode-set": {
+                "class": "change"
+            },
+            "relay-server-add": {
+                "class": "change"
+            },
+            "relay-server-remove": {
+                "class": "change"
+            },
+            "relay-set": {
+                "class": "change"
+            },
+            "reservation-add": {
+                "class": "change"
+            },
+            "reservation-remove": {
+                "class": "change"
+            },
+            "subnet-mask-set": {
+                "class": "change"
             }
         },
         "dns-rule": {
@@ -494,6 +662,9 @@
             }
         },
         "edl": {
+            "certificate-profile-set": {
+                "class": "change"
+            },
             "delete": {
                 "class": "change"
             },
@@ -503,11 +674,23 @@
             "deleteforce": {
                 "class": "change"
             },
+            "description-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
             },
             "displayreferences": {
                 "class": "read"
+            },
+            "exception-add": {
+                "class": "change"
+            },
+            "exception-remove": {
+                "class": "change"
+            },
+            "expand-domain-set": {
+                "class": "change"
             },
             "exporttoexcel": {
                 "class": "writes-file",
@@ -532,6 +715,9 @@
             "name-removesuffix": {
                 "class": "change"
             },
+            "name-rename": {
+                "class": "change"
+            },
             "name-tolowercase": {
                 "class": "change"
             },
@@ -540,16 +726,70 @@
             },
             "name-touppercase": {
                 "class": "change"
+            },
+            "recurring-set": {
+                "class": "change"
+            },
+            "source-set": {
+                "class": "change"
+            },
+            "type-set": {
+                "class": "change"
             }
         },
         "gp-gateway": {
+            "client-access-route-add": {
+                "class": "change"
+            },
+            "client-access-route-remove": {
+                "class": "change"
+            },
+            "client-exclude-access-route-add": {
+                "class": "change"
+            },
+            "client-exclude-access-route-remove": {
+                "class": "change"
+            },
+            "client-ip-pool-add": {
+                "class": "change"
+            },
+            "client-ip-pool-remove": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
+            },
+            "local-interface-set": {
+                "class": "change"
+            },
+            "local-ip-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
+            },
+            "ssl-tls-profile-set": {
+                "class": "change"
+            },
+            "tunnel-interface-set": {
+                "class": "change"
             }
         },
         "gp-portal": {
             "display": {
                 "class": "read"
+            },
+            "local-interface-set": {
+                "class": "change"
+            },
+            "local-ip-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
+            },
+            "ssl-tls-profile-set": {
+                "class": "change"
             }
         },
         "gpgateway-tunnel": {
@@ -558,16 +798,52 @@
             }
         },
         "gre-tunnel": {
+            "copy-tos-set": {
+                "class": "change"
+            },
+            "disabled-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
+            },
+            "keep-alive-set": {
+                "class": "change"
+            },
+            "local-interface-set": {
+                "class": "change"
+            },
+            "local-ip-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
+            },
+            "peer-address-set": {
+                "class": "change"
+            },
+            "ttl-set": {
+                "class": "change"
+            },
+            "tunnel-interface-set": {
+                "class": "change"
             }
         },
         "ike-gateway": {
+            "disabled-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "network"
             },
             "displayreferences": {
                 "class": "read"
+            },
+            "dpd-set": {
+                "class": "change"
+            },
+            "exchange-mode-set": {
+                "class": "change"
             },
             "exporttoexcel": {
                 "class": "writes-file",
@@ -576,9 +852,45 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            },
+            "fragmentation-set": {
+                "class": "change"
+            },
+            "ike-crypto-profile-set": {
+                "class": "change"
+            },
+            "local-id-set": {
+                "class": "change"
+            },
+            "local-interface-set": {
+                "class": "change"
+            },
+            "local-ip-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
+            },
+            "nat-traversal-set": {
+                "class": "change"
+            },
+            "passive-mode-set": {
+                "class": "change"
+            },
+            "peer-address-set": {
+                "class": "change"
+            },
+            "peer-id-set": {
+                "class": "change"
+            },
+            "version-set": {
+                "class": "change"
             }
         },
         "ike-profile": {
+            "authentication-multiple-set": {
+                "class": "change"
+            },
             "delete": {
                 "class": "change"
             },
@@ -588,11 +900,17 @@
             "deleteforce": {
                 "class": "change"
             },
+            "dh-group-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
             },
             "displayreferences": {
                 "class": "read"
+            },
+            "encryption-set": {
+                "class": "change"
             },
             "exporttoexcel": {
                 "class": "writes-file",
@@ -601,10 +919,25 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            },
+            "hash-set": {
+                "class": "change"
+            },
+            "lifetime-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
             }
         },
         "interface": {
+            "adjust-tcp-mss-set": {
+                "class": "change"
+            },
             "ae-group-set": {
+                "class": "change"
+            },
+            "comment-set": {
                 "class": "change"
             },
             "display": {
@@ -624,6 +957,21 @@
                 "class": "writes-file",
                 "file_arg": 0
             },
+            "interface-management-profile-set": {
+                "class": "change"
+            },
+            "ip-add": {
+                "class": "change"
+            },
+            "ip-remove": {
+                "class": "change"
+            },
+            "link-state-set": {
+                "class": "change"
+            },
+            "mtu-set": {
+                "class": "change"
+            },
             "name-rename": {
                 "class": "change"
             },
@@ -634,6 +982,9 @@
                 "class": "change"
             },
             "replace_ipv6_objects_by_value": {
+                "class": "change"
+            },
+            "tag-set": {
                 "class": "change"
             },
             "type-aggregate-ethernet-set": {
@@ -654,6 +1005,18 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            },
+            "name-rename": {
+                "class": "change"
+            },
+            "permitted-ip-add": {
+                "class": "change"
+            },
+            "permitted-ip-remove": {
+                "class": "change"
+            },
+            "service-set": {
+                "class": "change"
             }
         },
         "ipsec-profile": {
@@ -666,12 +1029,21 @@
             "deleteforce": {
                 "class": "change"
             },
+            "dh-group-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
             },
             "displayreferences": {
                 "class": "read"
             },
+            "esp-authentication-set": {
+                "class": "change"
+            },
+            "esp-encryption-set": {
+                "class": "change"
+            },
             "exporttoexcel": {
                 "class": "writes-file",
                 "file_arg": 0
@@ -679,9 +1051,27 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            },
+            "lifesize-set": {
+                "class": "change"
+            },
+            "lifetime-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
             }
         },
         "ipsec-tunnel": {
+            "anti-replay-set": {
+                "class": "change"
+            },
+            "copy-tos-set": {
+                "class": "change"
+            },
+            "disabled-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
             },
@@ -692,6 +1082,27 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            },
+            "ike-gateway-set": {
+                "class": "change"
+            },
+            "ipsec-crypto-profile-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
+            },
+            "proxy-id-add": {
+                "class": "change"
+            },
+            "proxy-id-remove": {
+                "class": "change"
+            },
+            "tunnel-interface-set": {
+                "class": "change"
+            },
+            "tunnel-monitor-set": {
+                "class": "change"
             }
         },
         "log-profile": {
@@ -701,11 +1112,17 @@
             "delete": {
                 "class": "change"
             },
+            "description-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
             },
             "displayreferences": {
                 "class": "read"
+            },
+            "enhanced-application-logging-set": {
+                "class": "change"
             },
             "exporttoexcel": {
                 "class": "writes-file",
@@ -715,7 +1132,25 @@
                 "class": "writes-file",
                 "file_arg": 0
             },
+            "match-add": {
+                "class": "change"
+            },
+            "match-remove": {
+                "class": "change"
+            },
+            "match-send-add": {
+                "class": "change"
+            },
+            "match-send-remove": {
+                "class": "change"
+            },
+            "match-set": {
+                "class": "change"
+            },
             "move": {
+                "class": "change"
+            },
+            "name-rename": {
                 "class": "change"
             }
         },
@@ -765,12 +1200,44 @@
                 "class": "change"
             }
         },
+        "region": {
+            "address-add": {
+                "class": "change"
+            },
+            "address-remove": {
+                "class": "change"
+            },
+            "delete": {
+                "class": "change"
+            },
+            "display": {
+                "class": "read"
+            },
+            "displayreferences": {
+                "class": "read"
+            },
+            "geo-location-remove": {
+                "class": "change"
+            },
+            "geo-location-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
+            }
+        },
         "routing": {
+            "admin-distance-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
             },
             "display-route-table-fast": {
                 "class": "read"
+            },
+            "ecmp-set": {
+                "class": "change"
             },
             "exporttoexcel": {
                 "class": "writes-file",
@@ -779,6 +1246,18 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            },
+            "interface-add": {
+                "class": "change"
+            },
+            "interface-remove": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
+            },
+            "static-route-add": {
+                "class": "change"
             }
         },
         "rule": {
@@ -815,6 +1294,15 @@
             "bidirnat-split": {
                 "class": "change"
             },
+            "category-add": {
+                "class": "change"
+            },
+            "category-remove": {
+                "class": "change"
+            },
+            "category-set-any": {
+                "class": "change"
+            },
             "clone": {
                 "class": "change"
             },
@@ -839,6 +1327,9 @@
             "description-replace-character": {
                 "class": "change"
             },
+            "description-set": {
+                "class": "change"
+            },
             "disabled-set": {
                 "class": "change"
             },
@@ -852,6 +1343,9 @@
                 "class": "read"
             },
             "display-app-seen": {
+                "class": "read"
+            },
+            "display-nat-security": {
                 "class": "read"
             },
             "dnat-remove": {
@@ -1013,6 +1507,9 @@
                 "class": "change"
             },
             "name-touppercase": {
+                "class": "change"
+            },
+            "nat-security-fix": {
                 "class": "change"
             },
             "position-move-after": {
@@ -1248,6 +1745,9 @@
             "name-removesuffix": {
                 "class": "change"
             },
+            "name-rename": {
+                "class": "change"
+            },
             "name-tolowercase": {
                 "class": "change"
             },
@@ -1257,7 +1757,16 @@
             "name-touppercase": {
                 "class": "change"
             },
+            "range-add": {
+                "class": "change"
+            },
+            "range-remove": {
+                "class": "change"
+            },
             "replacewithobject": {
+                "class": "change"
+            },
+            "type-set": {
                 "class": "change"
             }
         },
@@ -1287,6 +1796,21 @@
                 "class": "change"
             },
             "deleteforce": {
+                "class": "change"
+            },
+            "description-set": {
+                "class": "change"
+            },
+            "detail-entry-add": {
+                "class": "change"
+            },
+            "detail-entry-remove": {
+                "class": "change"
+            },
+            "detail-entry-set": {
+                "class": "change"
+            },
+            "detail-option-set": {
                 "class": "change"
             },
             "display": {
@@ -1391,6 +1915,12 @@
             "url.best-practice-set": {
                 "class": "change"
             },
+            "url.category-action-set": {
+                "class": "change"
+            },
+            "url.credential-action-set": {
+                "class": "change"
+            },
             "url.credential-enforcement.alert-only-set": {
                 "class": "change"
             },
@@ -1407,6 +1937,9 @@
                 "class": "change"
             },
             "url.siteaccess.alert-only-set": {
+                "class": "change"
+            },
+            "url.user-credential-detection.action-set": {
                 "class": "change"
             },
             "virus-and-wildfire.alert-only-set": {
@@ -1503,6 +2036,9 @@
             "name-removesuffix": {
                 "class": "change"
             },
+            "name-rename": {
+                "class": "change"
+            },
             "securityprofile-remove": {
                 "class": "change"
             },
@@ -1511,6 +2047,9 @@
             }
         },
         "service": {
+            "add-member": {
+                "class": "change"
+            },
             "addobjectwhereused": {
                 "class": "change"
             },
@@ -1535,11 +2074,17 @@
             "description-delete": {
                 "class": "change"
             },
+            "description-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
             },
             "displayreferences": {
                 "class": "read"
+            },
+            "dstport-set": {
+                "class": "change"
             },
             "exporttoexcel": {
                 "class": "writes-file",
@@ -1583,6 +2128,12 @@
                 "class": "change"
             },
             "name-touppercase": {
+                "class": "change"
+            },
+            "protocol-set": {
+                "class": "change"
+            },
+            "remove-member": {
                 "class": "change"
             },
             "removewhereused": {
@@ -1654,7 +2205,13 @@
             }
         },
         "static-route": {
+            "admin-distance-set": {
+                "class": "change"
+            },
             "delete": {
+                "class": "change"
+            },
+            "destination-set": {
                 "class": "change"
             },
             "display": {
@@ -1670,6 +2227,21 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            },
+            "interface-set": {
+                "class": "change"
+            },
+            "metric-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
+            },
+            "nexthop-set": {
+                "class": "change"
+            },
+            "route-table-set": {
+                "class": "change"
             }
         },
         "tag": {
@@ -1780,6 +2352,21 @@
         "virtualwire": {
             "display": {
                 "class": "read"
+            },
+            "interface-set": {
+                "class": "change"
+            },
+            "link-state-pass-through-set": {
+                "class": "change"
+            },
+            "multicast-firewalling-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
+            },
+            "tag-allowed-set": {
+                "class": "change"
             }
         },
         "zone": {
@@ -1805,6 +2392,12 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            },
+            "interface-add": {
+                "class": "change"
+            },
+            "interface-remove": {
+                "class": "change"
             },
             "logsetting-set": {
                 "class": "change"
@@ -1853,6 +2446,9 @@
             "alert-only-set": {
                 "class": "change"
             },
+            "description-set": {
+                "class": "change"
+            },
             "display": {
                 "class": "read"
             },
@@ -1866,6 +2462,18 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            },
+            "flood-set": {
+                "class": "change"
+            },
+            "name-rename": {
+                "class": "change"
+            },
+            "packet-set": {
+                "class": "change"
+            },
+            "scan-set": {
+                "class": "change"
             },
             "scan.alert-only-set": {
                 "class": "change"

@@ -35,6 +35,9 @@ class LogProfileStore extends ObjStore
 
     public static $predefinedLogProfStore = null;
 
+    /** @var bool a store of predefined.xml (getLogProfPredefinedStore()) */
+    public $isPredefinedStore = FALSE;
+
     public function __construct($owner)
     {
         $this->classn = &self::$childn;
@@ -423,12 +426,14 @@ class LogProfileStore extends ObjStore
 
     public static function getLogProfPredefinedStore( $owner )
     {
-        if( self::$predefinedLogProfStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedLogProfStore !== null && self::$predefinedLogProfStore->owner === $owner )
             return self::$predefinedLogProfStore;
 
 
         self::$predefinedLogProfStore = new LogProfileStore( $owner);
         self::$predefinedLogProfStore->setName('predefined LogProfile');
+        self::$predefinedLogProfStore->isPredefinedStore = TRUE;
         self::$predefinedLogProfStore->load_logprof_from_predefinedfile();
 
         return self::$predefinedLogProfStore;
@@ -438,7 +443,7 @@ class LogProfileStore extends ObjStore
     {
         if( $filename === null )
         {
-            $filename = dirname(__FILE__) . '/predefined.xml';
+            $filename = PH::predefinedXmlPath();
         }
 
         //predefined.xml is parsed once per process and shared by all predefined stores (~280 MB per parse)

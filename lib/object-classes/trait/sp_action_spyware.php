@@ -1146,6 +1146,11 @@ trait sp_action_spyware
                 continue;
             }
 
+            // the PAN-OS default of a category without packet-capture (or an empty one): written as 'disable' - every
+            // category, whatever the BP JSON lists (as 2.1.62 and before); the JSON entry may set another value then
+            if( !$rule->advanced && (string)$rule->packetCapture() === '' )
+                $this->dnsPolicy_setValue( $rule, 'packet-capture', 'disable' );
+
             $entries = PH::getBPjsonFile()['spyware'][$rule->advanced ? 'advanced-dns' : 'dns'][$section]['action'] ?? array();
             $this->dnsPolicy_setFromJSONEntries( $rule, $entries, $fallbacks );
         }

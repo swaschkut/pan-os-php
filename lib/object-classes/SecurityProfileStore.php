@@ -90,6 +90,14 @@ class SecurityProfileStore extends ObjStore
         return $this->name;
     }
 
+    /** the stores of the predefined security profiles / URL categories (predefined.xml) - read only */
+    public static function predefinedStores(): array
+    {
+        return array_values( array_filter( array( self::$predefinedURLStore, self::$predefinedVirusStore, self::$predefinedSpywareStore,
+            self::$predefinedVulnerabilityStore, self::$predefinedFileblockingStore, self::$predefinedWildfireStore, self::$predefinedUrlFitleringStore,
+            self::$predefinedDataFilteringStore, self::$predefinedVirusAndWildfireStore ), 'is_object' ) );
+    }
+
     public function __construct($owner, $profileType)
     {
         $this->bp_json_file = dirname(__FILE__)."/../../utils/api/v1/bp/scm_bp_sp_panw.json";
@@ -139,7 +147,10 @@ class SecurityProfileStore extends ObjStore
      */
     public static function getURLPredefinedStore( $owner )
     {
-        if( self::$predefinedURLStore !== null )
+        // a static store belongs to the configuration it was made for: another one (the next step of a playbook in the
+        // same process, the second configuration of a merger) gets its own - with its PAN-OS version, and the old one
+        // may be cleaned up already (its stores null: clone-predefined-and-change-references failed)
+        if( self::$predefinedURLStore !== null && self::$predefinedURLStore->owner === $owner )
             return self::$predefinedURLStore;
 
 
@@ -152,7 +163,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getUrlFilteringPredefinedStore( $owner )
     {
-        if( self::$predefinedUrlFitleringStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedUrlFitleringStore !== null && self::$predefinedUrlFitleringStore->owner === $owner )
             return self::$predefinedUrlFitleringStore;
 
 
@@ -166,7 +178,8 @@ class SecurityProfileStore extends ObjStore
     public static function getDataFilteringPredefinedStore( $owner )
     {
         /** @VAR PanoramaConf $owner **/
-        if( self::$predefinedDataFilteringStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedDataFilteringStore !== null && self::$predefinedDataFilteringStore->owner === $owner )
             return self::$predefinedDataFilteringStore;
 
 
@@ -216,6 +229,9 @@ class SecurityProfileStore extends ObjStore
             return null;
 
         $predefinedStoreName = self::$predefinedStoreByStoreName[$storeName];
+        // a firewall loads them with its version (PANConf::load_from_domxml()); one built without loading: now
+        if( $sub instanceof PANConf && !isset($sub->$predefinedStoreName) )
+            $sub->loadPredefinedSecurityProfileStores();
         if( !is_object($sub) || !isset($sub->$predefinedStoreName) )
             return null;
 
@@ -224,7 +240,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getVirusPredefinedStore( $owner )
     {
-        if( self::$predefinedVirusStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedVirusStore !== null && self::$predefinedVirusStore->owner === $owner )
             return self::$predefinedVirusStore;
 
 
@@ -237,7 +254,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getVirusAndWildfirePredefinedStore( $owner )
     {
-        if( self::$predefinedVirusAndWildfireStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedVirusAndWildfireStore !== null && self::$predefinedVirusAndWildfireStore->owner === $owner )
             return self::$predefinedVirusAndWildfireStore;
 
 
@@ -250,7 +268,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getSpywarePredefinedStore( $owner )
     {
-        if( self::$predefinedSpywareStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedSpywareStore !== null && self::$predefinedSpywareStore->owner === $owner )
             return self::$predefinedSpywareStore;
 
 
@@ -263,7 +282,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getVulnerabilityPredefinedStore( $owner )
     {
-        if( self::$predefinedVulnerabilityStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedVulnerabilityStore !== null && self::$predefinedVulnerabilityStore->owner === $owner )
             return self::$predefinedVulnerabilityStore;
 
 
@@ -276,7 +296,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getFileBlockingPredefinedStore( $owner )
     {
-        if( self::$predefinedFileblockingStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedFileblockingStore !== null && self::$predefinedFileblockingStore->owner === $owner )
             return self::$predefinedFileblockingStore;
 
 
@@ -289,7 +310,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getWildfirePredefinedStore( $owner )
     {
-        if( self::$predefinedWildfireStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedWildfireStore !== null && self::$predefinedWildfireStore->owner === $owner )
             return self::$predefinedWildfireStore;
 
 
@@ -356,7 +378,7 @@ class SecurityProfileStore extends ObjStore
     {
         if( $filename === null )
         {
-            $filename = dirname(__FILE__) . '/predefined.xml';
+            $filename = PH::predefinedXmlPath();
         }
 
         //predefined.xml is parsed once per process and shared by all predefined stores (~280 MB per parse)
@@ -372,7 +394,7 @@ class SecurityProfileStore extends ObjStore
     {
         if( $filename === null )
         {
-            $filename = dirname(__FILE__) . '/predefined.xml';
+            $filename = PH::predefinedXmlPath();
         }
 
         //predefined.xml is parsed once per process and shared by all predefined stores (~280 MB per parse)
@@ -413,7 +435,7 @@ class SecurityProfileStore extends ObjStore
     {
         if( $filename === null )
         {
-            $filename = dirname(__FILE__) . '/predefined.xml';
+            $filename = PH::predefinedXmlPath();
         }
 
         //predefined.xml is parsed once per process and shared by all predefined stores (~280 MB per parse)
@@ -429,7 +451,7 @@ class SecurityProfileStore extends ObjStore
     {
         if( $filename === null )
         {
-            $filename = dirname(__FILE__) . '/predefined.xml';
+            $filename = PH::predefinedXmlPath();
         }
 
         //predefined.xml is parsed once per process and shared by all predefined stores (~280 MB per parse)
@@ -445,7 +467,7 @@ class SecurityProfileStore extends ObjStore
     {
         if( $filename === null )
         {
-            $filename = dirname(__FILE__) . '/predefined.xml';
+            $filename = PH::predefinedXmlPath();
         }
 
         //predefined.xml is parsed once per process and shared by all predefined stores (~280 MB per parse)
@@ -461,7 +483,7 @@ class SecurityProfileStore extends ObjStore
     {
         if( $filename === null )
         {
-            $filename = dirname(__FILE__) . '/predefined.xml';
+            $filename = PH::predefinedXmlPath();
         }
 
         //predefined.xml is parsed once per process and shared by all predefined stores (~280 MB per parse)
@@ -477,7 +499,7 @@ class SecurityProfileStore extends ObjStore
     {
         if( $filename === null )
         {
-            $filename = dirname(__FILE__) . '/predefined.xml';
+            $filename = PH::predefinedXmlPath();
         }
 
         //predefined.xml is parsed once per process and shared by all predefined stores (~280 MB per parse)
@@ -493,7 +515,7 @@ class SecurityProfileStore extends ObjStore
     {
         if( $filename === null )
         {
-            $filename = dirname(__FILE__) . '/predefined.xml';
+            $filename = PH::predefinedXmlPath();
         }
 
         //predefined.xml is parsed once per process and shared by all predefined stores (~280 MB per parse)

@@ -33,7 +33,7 @@ function eq( $actual, $expected, $msg )
 
 // ---- plug-ins: the example plug-in and three that must be refused
 $plugins = $data . '-plugins';
-foreach( array( 'example', 'wrongapi', 'othername', 'badargs', 'mig' ) as $d )
+foreach( array( 'example', 'wrongapi', 'othername', 'badargs', 'mig', 'pg', 'badpage', 'badtable', 'ap', 'badappr', 'sec', 'img', 'badimg', 'mx' ) as $d )
     mkdir( $plugins . '/' . $d, 0700, TRUE );
 copy( $viewer . '/examples/plugins/example/plugin.php', $plugins . '/example/plugin.php' );
 file_put_contents( $plugins . '/wrongapi/plugin.php', "<?php return array( 'api' => 99, 'name' => 'wrongapi' );" );
@@ -44,10 +44,25 @@ foreach( array( 'badenv' => "'PANOSPHP_VIEWER_DATA' => '/tmp'", 'badenv2' => "'P
     file_put_contents( $plugins . '/' . $d . '/plugin.php', "<?php return array( 'api' => 1, 'name' => '" . $d . "', 'runs' => array( 'r' => array( 'tool' => 'address', 'env' => array( " . $e . " ),
         'args' => function( \$run ) { return array(); } ) ) );" );
 }
+// a run type that can use another pan-os-php image (field of kind "image"); two such fields are refused
+file_put_contents( $plugins . '/img/plugin.php', "<?php return array( 'api' => 1, 'name' => 'img', 'runs' => array( 'show' => array( 'tool' => 'address',
+    'fields' => array( array( 'name' => 'release', 'kind' => 'image', 'label' => 'Release' ) ),
+    'args' => function( \$run ) { return array( 'location=shared', 'actions=exportToExcel:addresses-' . ( \$run->image() !== '' ? \$run->image() : 'viewer' ) . '.html' ); } ) ) );" );
+file_put_contents( $plugins . '/badimg/plugin.php', "<?php return array( 'api' => 1, 'name' => 'badimg', 'runs' => array( 'r' => array( 'tool' => 'address',
+    'fields' => array( array( 'name' => 'a', 'kind' => 'image' ), array( 'name' => 'b', 'kind' => 'image' ) ), 'args' => function( \$run ) { return array(); } ) ) );" );
 file_put_contents( $plugins . '/badargs/plugin.php', "<?php return array( 'api' => 1, 'name' => 'badargs', 'runs' => array(
     'in' => array( 'tool' => 'address', 'args' => function( \$run ) { return array( 'in=/etc/passwd' ); } ),
     'out' => array( 'tool' => 'address', 'args' => function( \$run ) { return array( 'actions=display', 'out=/tmp/x.xml' ); } ) ) );" );
-// a run type without a version: its input is a raw project file (a small Cisco switch configuration, migrated)
+// a run type without a version: its input is a raw project file (a small switch configuration, migrated). The 3rd party
+// parsers are not part of pan-os-php: the plug-in brings a parser root - here the stand-in tests/input/migration-stub
+$stubFiles = array();
+foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $here . '/input/migration-stub', FilesystemIterator::SKIP_DOTS ) ) as $f )
+    $stubFiles[substr( $f->getPathname(), strlen( $here . '/input/migration-stub/' ) )] = file_get_contents( $f->getPathname() );
+foreach( $stubFiles as $rel => $content )
+{
+    @mkdir( dirname( $plugins . '/mig/' . $rel ), 0700, TRUE );
+    file_put_contents( $plugins . '/mig/' . $rel, $content );
+}
 file_put_contents( $plugins . '/mig/plugin.php', "<?php return array( 'api' => 1, 'name' => 'mig',
     'kinds' => array( 'source' => array( 'title' => 'source', 'format' => 'raw', 'max' => 2000,
         'check' => function( \$path ) { if( strpos( file_get_contents( \$path ), 'access-list' ) === FALSE ) return 'no access-list in the file'; } ) ),
@@ -55,11 +70,173 @@ file_put_contents( $plugins . '/mig/plugin.php', "<?php return array( 'api' => 1
         'fields' => array( array( 'name' => 'vendor', 'kind' => 'select', 'required' => TRUE, 'options' => array( 'ciscoswitch' => 'Cisco switch', 'ciscoisr' => 'Cisco router' ) ),
             array( 'name' => 'kinds', 'kind' => 'multi', 'options' => array( 'address' => 'addresses', 'rule' => 'rules' ) ),
             array( 'name' => 'source', 'kind' => 'file:source', 'required' => TRUE ) ),
-        'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/none' ),
+        'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/parser' ),
         'args' => function( \$run ) { return array( 'vendor=' . \$run->choice( 'vendor' ), 'file=' . \$run->file( 'source', 'mig-source' ), 'out=' . \$run->out( 'out.xml' ),
             'shadow-ignoreinvalidaddressobjects', '#kinds=' . implode( '+', \$run->choices( 'kinds' ) ) ); } ) ) );" );
 
-// an encrypted plug-in package (licensed feature "test-pack"): its run uses a vendor parser from the package
+// interface 2: a page with form blocks - defaults from the SCM tab (newest state), check of the plug-in (no overlap)
+// a page with a matrix (read only) that reads runs, versions, files and images of the project; a project type without
+// roles; form fields "file" (a project file of a kind) and "images" (images of the installation)
+file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
+<?php return array( 'api' => 2, 'name' => 'mx', 'title' => 'Matrix',
+    'projectTypes' => array( 'check' => array( 'title' => 'Check without devices', 'roles' => array() ) ),
+    'pages' => array( 'overview' => array( 'title' => 'Overview', 'blocks' => array(
+        array( 'name' => 'settings', 'kind' => 'form', 'title' => 'Settings', 'fields' => array(
+            array( 'name' => 'playbook', 'type' => 'file', 'kind' => 'playbook', 'label' => 'Playbook', 'required' => TRUE ),
+            array( 'name' => 'then', 'type' => 'file', 'kind' => 'playbook', 'label' => 'Then' ),
+            array( 'name' => 'bp', 'type' => 'file', 'kind' => 'bp', 'label' => 'BP JSON' ),
+            array( 'name' => 'images', 'type' => 'images', 'label' => 'Images', 'required' => TRUE ) ) ),
+        array( 'name' => 'grid', 'kind' => 'matrix', 'title' => 'Runs', 'cells' => function( ViewerPluginPage $page ) {
+            $s = $page->values( 'settings' );
+            $out = array( 'columns' => array(), 'rows' => array(), 'cells' => array() );
+            foreach( (array)( $s['images'] ?? array() ) as $i )
+                $out['columns'][] = array( 'key' => $i, 'label' => $i === '@viewer' ? 'viewer' : $i );
+            foreach( $page->versions() as $v )
+                if( $v['from_run'] === null )
+                    $out['rows'][] = array( 'key' => $v['cid'], 'label' => $v['name'], 'sub' => $v['note'] );
+            foreach( array_reverse( $page->runs() ) as $r )
+                if( $r['type'] === 'playbook' && $r['playbook'] === ( $s['playbook'] ?? null ) && $r['then'] === ( $s['then'] ?? null ) && $r['bp'] === ( $s['bp'] ?? null ) )
+                    $out['cells'][$r['cid']][$r['image'] ?? '@viewer'] = array( 'state' => $r['state'] === 'done' ? 'ok' : ( $r['state'] === 'failed' ? 'fail' : 'running' ),
+                        'text' => $r['state'], 'run' => $r['jid'], 'files' => array( 'run.log', '../x', 'json/debugAPI_string.json' ) );
+            $out['cells']['injected'] = array( 'x' => array( 'state' => 'ok', 'run' => str_repeat( 'f', 32 ) ) );
+            // a cell without a run: the run to start (the viewer starts it as from the list of runs); the same as an action
+            $missing = array();
+            foreach( $out['rows'] as $row )
+                foreach( $out['columns'] as $col )
+                    if( !isset( $out['cells'][$row['key']][$col['key']] ) )
+                    {
+                        $run = array( 'type' => 'playbook', 'cid' => $row['key'], 'values' => array( 'playbook' => $s['playbook'], 'then' => $s['then'] ?? null, 'bp' => $s['bp'] ?? null,
+                            'image' => $col['key'] === '@viewer' ? '' : $col['key'] ) );
+                        $out['cells'][$row['key']][$col['key']] = array( 'state' => 'none', 'action' => array( 'label' => 'start', 'run' => $run ) );
+                        $missing[] = $run;
+                    }
+            $all = array();
+            foreach( $out['rows'] as $row )
+                $all[] = array( 'type' => 'stats', 'cid' => $row['key'], 'values' => array() );
+            $out['actions'] = array( array( 'name' => 'missing', 'label' => 'Start what is missing', 'runs' => $missing ), array( 'name' => 'stats', 'label' => 'Stats of all', 'runs' => $all ),
+                array( 'name' => 'bad', 'label' => 'Not allowed', 'runs' => array( array( 'type' => 'import', 'cid' => $out['rows'][0]['key'] ?? null, 'values' => array() ),
+                    array( 'type' => '../x', 'values' => array() ) ) ),
+                array( 'name' => 'Bad Name', 'runs' => array() ) );
+            // deleting runs: the failed ones (ids of other projects and no ids are left out / kept)
+            $failed = array();
+            foreach( $page->runs() as $r )
+                if( $r['state'] === 'failed' )
+                    $failed[] = $r['jid'];
+            $out['actions'][] = array( 'name' => 'cleanup', 'label' => 'Delete failed runs', 'delete' => array_merge( $failed, array( str_repeat( 'f', 32 ), '../x' ) ) );
+            $out['note'] = 'a note of the plug-in';
+            return $out;
+        } ),
+        // the compares: diff runs (what they compared, PASS / FAIL), stats compare and not 100 % of runs, the ids of the images;
+        // times and a link to "Compare stats" in cells
+        array( 'name' => 'cmp', 'kind' => 'matrix', 'title' => 'Compares', 'cells' => function( ViewerPluginPage $page ) {
+            $out = array( 'columns' => array( array( 'key' => 'x' ) ), 'rows' => array(), 'cells' => array() );
+            foreach( $page->runs() as $r )
+            {
+                if( $r['type'] !== 'diff' || $r['state'] !== 'done' )
+                    continue;
+                $out['rows'][] = array( 'key' => $r['jid'], 'label' => 'diff', 'at' => $r['finished'], 'sub' => json_encode( array( $r['run1'], $r['run2'], $r['other'] !== null, $r['diff'] ) ) );
+                $sc = $r['run1'] !== null ? $page->statsCompare( $r['run1'], $r['run2'] ) : null;
+                $nf = $r['run1'] !== null ? $page->notFull( $r['run1'] ) : null;
+                $out['cells'][$r['jid']]['x'] = array( 'state' => 'ok', 'run' => $r['jid'], 'at' => $r['finished'], 'compare' => $r['run1'] !== null ? array( $r['run1'], $r['run2'] ) : null,
+                    'text' => json_encode( array( $sc === null ? null : array( is_bool( $sc['equal'] ), is_int( $sc['changed'] ) ), is_array( $nf ),
+                        $page->statsCompare( (string)$r['run1'], str_repeat( 'f', 32 ) ), $page->notFull( str_repeat( 'f', 32 ) ), $page->notFull( $r['jid'] ) ) ) );
+            }
+            $out['rows'][] = array( 'key' => 'ids', 'label' => json_encode( $page->imageIds() ), 'at' => 'yesterday' );
+            $out['cells']['ids']['x'] = array( 'state' => 'ok', 'compare' => array( str_repeat( 'f', 32 ), str_repeat( 'e', 32 ) ), 'at' => -5 );
+            return $out;
+        } ),
+        array( 'name' => 'broken', 'kind' => 'matrix', 'title' => 'Broken', 'cells' => function( ViewerPluginPage $page ) { throw new Exception( 'plug-in failure' ); } ) ) ) ) );
+MX
+);
+file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2, 'name' => 'pg', 'title' => 'Pages',
+    'projectTypes' => array( 'tmig' => array( 'title' => 'Tenant migration', 'roles' => array(
+        'source' => array( 'title' => 'Tenant A', 'kind' => 'scm' ), 'target' => array( 'title' => 'Tenant B', 'kind' => 'scm', 'write' => TRUE ) ) ) ),
+    'pages' => array( 'mig' => array( 'title' => 'Migration', 'projectTypes' => array( 'tmig' ), 'blocks' => array(
+            array( 'name' => 'tenants', 'kind' => 'form', 'fields' => array( array( 'name' => 'note', 'type' => 'text' ) ),
+                'defaults' => function( \$page ) {
+                    \$a = \$page->role( 'source' ); \$b = \$page->role( 'target' );
+                    return array( 'note' => array( 'value' => '', 'hint' => 'A: ' . ( \$a['target'] ?? '-' ) . ', B: ' . ( \$b['target'] ?? '-' ) . ', write B: ' . ( !empty( \$b['write'] ) ? 'yes' : 'no' )
+                        . ', infra of A: ' . json_encode( \$page->scmPa( 'infra', 'shared-infrastructure-settings', 'source' ) ) ) );
+                } ) ) ),
+        'settings' => array( 'title' => 'Settings of tenant B', 'text' => 'new values',
+        'blocks' => array(
+            array( 'name' => 'infra', 'kind' => 'form', 'title' => 'Infrastructure',
+                'fields' => array(
+                    array( 'name' => 'subnet', 'type' => 'ipv4-cidr', 'label' => 'Infrastructure subnet', 'required' => TRUE ),
+                    array( 'name' => 'subnet6', 'type' => 'ipv6-cidr' ),
+                    array( 'name' => 'as', 'type' => 'asn', 'label' => 'Infra BGP AS', 'required' => TRUE ),
+                    array( 'name' => 'portal', 'type' => 'hostname' ),
+                    array( 'name' => 'pools', 'type' => 'list', 'item' => 'ipv4-cidr' ),
+                    array( 'name' => 'mode', 'type' => 'select', 'options' => array( 'same' => 'as tenant A', 'new' => 'new' ) ),
+                    array( 'name' => 'flag', 'type' => 'bool' ),
+                    array( 'name' => 'count', 'type' => 'int', 'min' => 1, 'max' => 10 ) ),
+                'defaults' => function( \$page ) {
+                    \$s = \$page->scmPa( 'infra', 'shared-infrastructure-settings' );
+                    return array( 'subnet' => array( 'value' => null, 'hint' => 'tenant A: ' . ( \$s['infrastructure_subnet'] ?? '-' ) ),
+                        'as' => array( 'value' => isset( \$s['infra_bgp_as'] ) ? (int)\$s['infra_bgp_as'] : null, 'hint' => 'tenant A: ' . ( \$s['infra_bgp_as'] ?? '-' ) ),
+                        'nosuch' => 1 );
+                },
+                'check' => function( \$v, \$page ) {
+                    foreach( \$v['pools'] ?? array() as \$pool )
+                        if( \$pool === \$v['subnet'] )
+                            return array( 'pools' => 'a pool must not be the infrastructure subnet' );
+                    return array();
+                } ),
+            array( 'name' => 'notes', 'kind' => 'form', 'fields' => array( array( 'name' => 'text', 'type' => 'text', 'max' => 20 ) ),
+                'check' => function( \$v, \$page ) { return \$page->values( 'infra' ) === array() ? array( '' => 'save Infrastructure first' ) : array(); } ),
+            array( 'name' => 'pools', 'kind' => 'table', 'title' => 'MU IP pools', 'key' => 'value',
+                'columns' => array( array( 'name' => 'value', 'type' => 'text', 'label' => 'Location' ), array( 'name' => 'region', 'type' => 'text' ),
+                    array( 'name' => 'pool', 'type' => 'ipv4-cidr', 'edit' => TRUE ), array( 'name' => 'dns', 'type' => 'list', 'item' => 'ipv4', 'edit' => TRUE ),
+                    array( 'name' => 'enabled', 'type' => 'bool', 'edit' => TRUE ) ),
+                'rows' => function( \$page ) {
+                    \$out = array();
+                    foreach( (array)\$page->scmPa( 'infra', 'locations' ) as \$l )
+                        \$out[] = array( 'value' => \$l['value'], 'region' => \$l['region'], 'pool' => null, 'dns' => array(), 'enabled' => TRUE );
+                    return \$out;
+                },
+                'check' => function( \$rows, \$page ) {
+                    \$seen = array(); \$err = array();
+                    foreach( \$rows as \$k => \$r )
+                    {
+                        if( \$r['pool'] !== null && \$r['pool'] === ( \$page->values( 'infra' )['subnet'] ?? null ) )
+                            \$err[\$k] = array( 'pool' => 'the infrastructure subnet' );
+                        elseif( \$r['pool'] !== null && isset( \$seen[\$r['pool']] ) )
+                            \$err[\$k] = array( 'pool' => 'used by ' . \$seen[\$r['pool']] );
+                        \$seen[\$r['pool']] = \$k;
+                    }
+                    return \$err;
+                } ),
+            array( 'name' => 'sum', 'kind' => 'form', 'fields' => array( array( 'name' => 'ok', 'type' => 'bool' ) ),
+                'defaults' => function( \$page ) { return array( 'ok' => array( 'value' => FALSE, 'hint' => count( array_filter( (array)\$page->rows( 'pools' ), function( \$r ) { return \$r['pool'] !== null; } ) ) . ' pools set' ) ); } ) ) ) ) );" );
+file_put_contents( $plugins . '/badtable/plugin.php', "<?php return array( 'api' => 2, 'name' => 'badtable', 'pages' => array( 'x' => array( 'blocks' => array(
+    array( 'name' => 't', 'kind' => 'table', 'key' => 'a', 'rows' => function( \$p ) { return array(); }, 'columns' => array( array( 'name' => 'a', 'type' => 'text', 'edit' => TRUE ) ) ) ) ) ) );" );
+file_put_contents( $plugins . '/badpage/plugin.php', "<?php return array( 'api' => 1, 'name' => 'badpage', 'pages' => array( 'x' => array() ) );" );
+
+// approval: the areas of the plan of the run "plan" (plan.json); the run "apply" needs every area approved
+file_put_contents( $plugins . '/ap/plugin.php', "<?php return array( 'api' => 2, 'name' => 'ap', 'title' => 'Approvals',
+    'runs' => array(
+        'plan' => array( 'title' => 'Make the plan', 'tool' => 'address', 'args' => function( \$run ) { return array( 'actions=display' ); } ),
+        'apply' => array( 'title' => 'Apply the plan', 'tool' => 'address', 'approval' => 'review/plan',
+            'args' => function( \$run ) { return array( 'actions=display', 'shadow-bpjsonfile=' . \$run->approved() ); } ) ),
+    'pages' => array( 'review' => array( 'title' => 'Review', 'blocks' => array(
+        array( 'name' => 'plan', 'kind' => 'approval', 'title' => 'Plan', 'run' => 'plan', 'file' => 'plan.json',
+            'areas' => function( \$plan, \$page ) {
+                \$out = array();
+                foreach( (array)( \$plan['areas'] ?? array() ) as \$a )
+                    \$out[] = array( 'id' => \$a['id'], 'title' => \$a['title'], 'summary' => 'create ' . \$a['n'], 'count' => \$a['n'] );
+                return \$out;
+            } ) ) ) ) );" );
+file_put_contents( $plugins . '/badappr/plugin.php', "<?php return array( 'api' => 2, 'name' => 'badappr',
+    'runs' => array( 'r' => array( 'tool' => 'address', 'approval' => 'p/f', 'args' => function( \$run ) { return array(); } ) ),
+    'pages' => array( 'p' => array( 'blocks' => array( array( 'name' => 'f', 'kind' => 'form', 'fields' => array( array( 'name' => 'x', 'type' => 'text' ) ) ) ) ) ) );" );
+
+// sensitive: a field 'secret' (file only for this run, removed when it ends)
+file_put_contents( $plugins . '/sec/plugin.php', "<?php return array( 'api' => 2, 'name' => 'sec', 'title' => 'Sensitive',
+    'runs' => array( 'use' => array( 'title' => 'Use the PSK list', 'tool' => 'address',
+        'fields' => array( array( 'name' => 'psk', 'kind' => 'secret', 'label' => 'PSK list', 'required' => TRUE ) ),
+        'args' => function( \$run ) { return array( 'actions=display', 'x-psk=' . \$run->secret( 'psk' ) ); } ) ) );" );
+
+// an encrypted plug-in package (licensed feature "test-pack"): its run uses the migration base and a vendor parser from the package
 require_once $here . '/../lib/misc-classes/PluginLicense.php';
 require_once $here . '/../lib/misc-classes/PluginPackage.php';
 require_once $here . '/../lib/misc-classes/SupportFile.php';
@@ -71,12 +248,13 @@ $pkFiles = array( 'plugin.php' => "<?php return array( 'api' => 1, 'name' => 'pa
         'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/parser' ),
         'fields' => array( array( 'name' => 'source', 'kind' => 'file:cfg', 'required' => TRUE ) ),
         'args' => function( \$run ) { return array( 'vendor=ciscoisr', 'file=' . \$run->file( 'source', 'pack-cfg' ), 'out=' . \$run->out( 'out.xml' ) ); } ) ) );" );
-foreach( glob( $here . '/../migration/parser/CISCOISR/*.php' ) as $f )
-    $pkFiles['parser/CISCOISR/' . basename( $f )] = file_get_contents( $f );
+$pkFiles += $stubFiles;
 $pkRel = testPack( $plugins, 'pack', '1.0', 'test-pack', $pkFiles );
 
 // ---- users, server
 $env = array( 'PANOSPHP_VIEWER_DATA' => $data, 'PATH' => getenv('PATH'), 'PANOSPHP_VIEWER_AUTOSAVE_MIN' => '1', 'PANOSPHP_VIEWER_PLUGINS' => $plugins,
+    // further images a run may name (web part: the names; this test runs without containers)
+    'PANOSPHP_VIEWER_CONTAINER_IMAGES' => 'beta=example.test/pan-os-php:beta,main=example.test/pan-os-php:latest',
     'PANOSPHP_LICENSE_TEST_KEYS' => testTrustedJson( $licKeys ) );
 // the support key of the test: support files of the runs are encrypted for it (SupportFile)
 $supportKey = SupportFile::keygen( 'test-support' );
@@ -229,6 +407,11 @@ eq( status( $alice->call( 'GET', $P . '/configs/' . basename( $stored[0], '.xml'
 eq( status( $alice->call( 'GET', $C . '/objects?type=upload' ) ), 400, 'type outside the whitelist' );
 eq( status( $alice->call( 'GET', $C . '/objects?type=address&location=' . urlencode( '../../x' ) ) ), 400, 'location with path characters' );
 eq( status( $alice->call( 'GET', $C . '/objects?type=address&filter=' . urlencode( '(name is.in.file /etc/passwd)' ) ) ), 400, 'filter that reads a file' );
+eq( status( $alice->call( 'GET', $C . '/objects?type=address&filter=' . urlencode( '(refcount > `id`)' ) ) ), 400, 'filter with a backtick' );
+eq( array( status( $alice->call( 'GET', $C . '/objects?type=rule&filter=' . urlencode( '(src is.fully.included.in.list @/etc/hosts)' ) ) ),
+    status( $alice->call( 'GET', $C . '/objects?type=rule&filter=' . urlencode( '(name is.in.csv-report-file /etc/hosts)' ) ) ),
+    status( $alice->call( 'GET', $C . '/objects?type=rule&filter=' . urlencode( '(nat find.dnat.sec.pair.beta)' ) ) ) ),
+    array( 400, 400, 400 ), 'filter: a list read from a file (@file), the csv report file, the filter that writes a file' );
 eq( status( $alice->call( 'POST', $C . '/change', array( 'type' => 'address', 'actions' => 'exporttoexcel:/tmp/x.xls' ) ) ), 400, 'action that writes a file' );
 eq( status( $alice->call( 'POST', $C . '/change', array( 'type' => 'address', 'actions' => 'display/create-address-from-file:/etc/passwd' ) ) ), 400, 'second action not offered' );
 
@@ -268,6 +451,54 @@ eq( status( $alice->call( 'PUT', $P . '/members', array( 'user' => 'bob', 'role'
 $r = $bob->call( 'POST', $C . '/change', array( 'type' => 'address', 'location' => 'shared', 'actions' => 'tag-add:tag-that-does-not-exist' ) );
 eq( status( $r ), 400, 'failing action is an error' );
 eq( $bob->call( 'GET', $C . '/status' )[1]['dirty'] ?? null, FALSE, 'a failing action changes nothing' );
+// an action that SKIPPED the object (refused, nothing done) is an error of the change, with the reason - not "applied"
+$r = $bob->call( 'POST', $C . '/change', array( 'type' => 'address', 'location' => 'shared', 'filter' => '(name eq test-group2)', 'actions' => 'remove-member:shared-host2' ) );
+eq( array( status( $r ), strpos( json_encode( $r[1] ), 'last member' ) !== FALSE, $bob->call( 'GET', $C . '/status' )[1]['dirty'] ?? null ),
+    array( 400, TRUE, FALSE ), 'a SKIPPED action is an error with its reason (remove-member: last member) and changes nothing' );
+// what a field can take (drop down): pan-os-php ObjectCandidates - the location of the object and the ones above it
+$r = $bob->call( 'GET', $C . '/candidates?type=address&location=testDG&name=grp-test-1&kind=address' );
+$cg = array(); foreach( $r[1]['groups'] ?? array() as $g ) $cg[$g['location']] = $g['names'];
+eq( array( status( $r ), array_keys( $cg ), in_array( 'test-addr1', $cg['testDG'] ?? array(), TRUE ), in_array( 'shared-host1', $cg['shared'] ?? array(), TRUE ) ),
+    array( 200, array( 'testDG', 'shared' ), TRUE, TRUE ), 'candidates: addresses for a group of a device group - the device group, then shared' );
+$r = $bob->call( 'GET', $C . '/candidates?type=rule&ruletype=security&location=testDG&name=' . rawurlencode( 'local dg' ) . '&kind=zone' );
+eq( array( status( $r ), count( $r[1]['groups'] ?? array() ) > 0 ), array( 200, TRUE ), 'candidates: zones for a rule of a device group (templates)' );
+eq( array( status( $bob->call( 'GET', $C . '/candidates?type=address&location=testDG&name=grp-test-1&kind=nope' ) ),
+        status( $bob->call( 'GET', $C . '/candidates?type=address&location=testDG&kind=address' ) ),
+        status( $bob->call( 'GET', $C . '/candidates?type=address&location=testDG&name=no-such-object&kind=address' ) ) ),
+    array( 400, 400, 400 ), 'candidates: unknown kind, no name, unknown object - 400' );
+// read-only objects (pan-os-php CallContext::readOnlyReason): a value used directly in a rule - the row says so, a change
+// of the object itself is refused with the reason
+$roXml = str_replace( '</service-group>', '</service-group><rulebase><security><rules><entry name="r-ip"><from><member>any</member></from><to><member>any</member></to>'
+    . '<source><member>10.9.9.9</member></source><destination><member>any</member></destination><application><member>any</member></application>'
+    . '<service><member>any</member></service><action>allow</action></entry></rules></security></rulebase>', file_get_contents( $here . '/input/group-members.xml' ) );
+$roP = 'projects/' . ( $alice->call( 'POST', 'projects', array( 'name' => 'read only test' ) )[1]['pid'] ?? '' );
+$r = $alice->call( 'POST', $roP . '/configs', null, array( 'readonly.xml', $roXml ) );
+$RO = $roP . '/configs/' . ( $r[1]['cid'] ?? '' );
+$r = $alice->call( 'GET', $RO . '/object?type=address&location=vsys1&name=10.9.9.9' );
+$r2 = $alice->call( 'GET', $RO . '/object?type=address&location=vsys1&name=h-1' );
+eq( array( status( $r ), strpos( (string)( $r[1]['row']['readonly'] ?? '' ), 'temporary' ) === 0, array_key_exists( 'readonly', $r2[1]['row'] ?? array() ) ), array( 200, TRUE, FALSE ),
+    'read only: the row of a value used directly in a rule says why, an object has no mark' );
+$r = $alice->call( 'POST', $RO . '/change', array( 'type' => 'address', 'location' => 'vsys1', 'filter' => '(name eq 10.9.9.9)', 'actions' => 'description-set:x' ) );
+eq( array( status( $r ), strpos( json_encode( $r[1] ), 'read-only object' ) !== FALSE ), array( 400, TRUE ), 'read only: a change of the object itself is refused with the reason' );
+// an interface: listed in the vsys it is imported into, its XML belongs to the firewall - the window has it
+$r = $alice->call( 'POST', $roP . '/configs', null, array( 'network.xml', file_get_contents( $here . '/input/network-edit.xml' ) ) );
+$NW = $roP . '/configs/' . ( $r[1]['cid'] ?? '' );
+$r = $alice->call( 'GET', $NW . '/object?type=interface&location=vsys1&name=' . rawurlencode( 'ethernet1/1' ) );
+eq( array( status( $r ), strpos( (string)( $r[1]['xml'] ?? '' ), '<entry name="ethernet1/1">' ) === 0 ), array( 200, TRUE ), 'interface window: the XML of the interface (listed in vsys1)' );
+// a predefined object: listed with location "predefined", its window read only with the XML of predefined.xml
+$locsAt = function( string $loc ) use ( $alice, $RO ) {
+    $r = $alice->call( 'GET', $RO . '/objects?type=service&location=' . $loc );
+    $locs = array(); foreach( $r[1]['rows'] ?? array() as $x ) $locs[$x['name']] = $x['location'] ?? null;
+    return array( $locs['service-http'] ?? null, $locs['tcp-shared'] ?? null );
+};
+eq( array( $locsAt( 'shared' ), $locsAt( 'any' ), $locsAt( 'predefined' ) ), array( array( null, 'shared' ), array( 'predefined', 'shared' ), array( 'predefined', null ) ),
+    'predefined: service-http listed with location predefined at any and predefined - not at shared (the CLI lists it there too)' );
+$r = $alice->call( 'GET', $RO . '/object?type=securityprofile&securityprofiletype=virus&location=predefined&name=default' );
+eq( array( status( $r ), $r[1]['row']['readonly'] ?? null, strpos( (string)( $r[1]['xml'] ?? '' ), '<entry name="default"' ) === 0, array_key_exists( 'history', $r[1] ?? array() ) ? $r[1]['history'] : 'x' ),
+    array( 200, 'predefined', TRUE, null ), 'predefined: the window of a predefined virus profile - read only, XML of predefined.xml, no history' );
+eq( status( $alice->call( 'DELETE', $roP ) ), 200, 'read only: the test project removed (its worker stops)' );
+for( $i = 0; $i < 50 && count( glob( $data . '/projects/*/work/*.pid' ) ) > 1; $i++ )
+    usleep( 100000 );
 $r = $bob->call( 'POST', $C . '/change', $change );
 eq( status( $r ), 200, 'bob (write) changes an object' );
 eq( $r[1]['status']['dirty'] ?? null, TRUE, 'unsaved change is reported' );
@@ -503,6 +734,10 @@ $av = $alice->call( 'GET', $SPC . '/object?type=securityprofile&location=shared&
 eq( array( $rows['AV-shared']['refcount'] ?? null, $rows['AS-dg']['refcount'] ?? null, status( $refs ), count( $refs[1]['objects'][0]['references'] ?? $refs[1]['references'] ?? array() ),
     strpos( (string)( $av['xml'] ?? '' ), '<entry name="AV-shared">' ) === 0, is_array( $av['history'] ?? null ) ),
     array( 2, 1, 200, 2, TRUE, TRUE ), 'security profiles: count of references, references (profile group, rule), XML and history' );
+// the fields of the window (pan-os-php 'fields' of display): in the object, not in the list
+eq( array( $av['fields']['kind'] ?? null, $av['fields']['type'] ?? null, array_keys( $av['fields']['lists'] ?? array() ), array_key_exists( 'fields', $rows['AV-shared'] ?? array() ) ),
+    array( 'securityprofile', 'virus', array( 'decoder', 'application-exception', 'threat-exception', 'mlav-engine' ), FALSE ),
+    'security profiles: the fields of the window (lists of the type, values, choices) in the object, not in the list' );
 // an object after the first 20 of its location (before: only the first 20 objects of a location had their XML - an
 // address group after 30 addresses had none); the first commit of a version is its start (subject "version …")
 $r = $alice->call( 'POST', $SP . '/configs', null, array( 'many.xml', file_get_contents( $here . '/input/many-objects-panorama.xml' ) ) );
@@ -517,6 +752,21 @@ eq( array( $edl['EDL1']['edl-type'] ?? null, $edl['EDL1']['recurring'] ?? null, 
 // DNS rules: one per entry of a security profile - the same name in several profiles (default-paloalto-dns) is one row
 // per profile, with its own count, references and XML (before: one row, "used by" of all of them)
 $up = function( string $f ) use ( $alice, $SP, $here ) { $r = $alice->call( 'POST', $SP . '/configs', null, array( $f, file_get_contents( $here . '/input/' . $f ) ) ); return $SP . '/configs/' . ( $r[1]['cid'] ?? '' ); };
+// NAT rule -> security rules (NatSecurityMatch): one context per device group / template stack / vsys
+$NC = $up( 'nat-security-panorama.xml' );
+$ns = $alice->call( 'GET', $NC . '/natsecurity?location=DG1&name=dnat-app' );
+$nctx = array();
+foreach( $ns[1]['directions'][0]['contexts'] ?? array() as $c )
+    $nctx[$c['context']] = array_column( $c['matches'], 'rule' );
+eq( array( status( $ns ), $ns[1]['kind'] ?? null, $nctx, $ns[1]['directions'][0]['contexts'][0]['matches'][0]['locationName'] ?? null,
+        status( $alice->call( 'GET', $NC . '/natsecurity?location=DG1' ) ) ),
+    array( 200, 'destination', array( 'device-group DG1 / template TS-A / vsys1' => array( 'allow-app' ), 'device-group DG1 / template TS-B / vsys1' => array(),
+        'device-group DG1-child / template TS-A / vsys1' => array() ), 'DG1', 400 ),
+    'natsecurity: the security rules of a NAT rule per firewall context; no name: 400' );
+$ns = $alice->call( 'GET', $NC . '/natsecurity?location=DG1&name=dnat-port' )[1];
+eq( array( array_column( $ns['directions'][0]['contexts'][0]['mismatches'] ?? array(), 'rule' ), $ns['directions'][0]['contexts'][0]['mismatches'][0]['patterns'] ?? null,
+        array_key_exists( '_rule', $ns['directions'][0]['contexts'][0]['mismatches'][0] ?? array() ) ),
+    array( array( 'asa-port' ), array( 'post-nat-address', 'translated-port' ), FALSE ), 'natsecurity: the allow rules to adapt (written for the traffic after the NAT), no objects in the answer' );
 $DC = $up( 'dns-rules-panorama.xml' );
 $dr = $alice->call( 'GET', $DC . '/objects?type=dns-rule&location=any&' . http_build_query( array( 'filter' => '(name eq default-paloalto-dns)' ) ) )[1]['rows'] ?? array();
 $byP = array_column( $dr, null, 'profile' );
@@ -643,6 +893,24 @@ eq( array( $h['path'] ?? null, trim( (string)( $h['commits'][0]['text'] ?? '' ) 
     array( 'devices/localhost.localdomain/device-group/DG3/devices/_order', '001122334466', TRUE ), 'devices: history of a device group (its firewalls) and of a template stack' );
 // SCM: containers (folders) with parent, children, devices and snippets; a snippet: where it is attached
 $SC = $up( 'SCM-import.xml' );
+// SCM: the predefined regions (country codes) are listed at "any" and at "predefined" - not at a folder
+$regionsAt = function( string $loc ) use ( $alice, $SC ) {
+    $locs = array();
+    foreach( $alice->call( 'GET', $SC . '/objects?type=region&location=' . rawurlencode( $loc ) )[1]['rows'] ?? array() as $x )
+        $locs[$x['name']] = $x['location'] ?? null;
+    return array( $locs['DE'] ?? null, count( $locs ) );
+};
+// SCM: location predefined as on firewall / Panorama - services, applications, …; a type without predefined objects: an empty list
+$preAt = function( string $type ) use ( $alice, $SC ) {
+    $r = $alice->call( 'GET', $SC . '/objects?type=' . $type . '&location=predefined' );
+    $rows = $r[1]['rows'] ?? array();
+    return array( status( $r ), count( $rows ), array_values( array_unique( array_column( $rows, 'location' ) ) ) );
+};
+eq( array( $preAt( 'service' ), $preAt( 'address' ), in_array( 'service', $alice->call( 'GET', $SC . '/locations' )[1]['predefined'] ?? array(), TRUE ) ),
+    array( array( 200, 2, array( 'predefined' ) ), array( 200, 0, array() ), TRUE ),
+    'SCM: location predefined lists the predefined services; for addresses an empty list, no error' );
+eq( array( $regionsAt( 'any' ), $regionsAt( 'predefined' ), $regionsAt( 'All' ) ), array( array( 'predefined', 260 ), array( 'predefined', 260 ), array( null, 0 ) ),
+    'SCM: predefined regions listed with location predefined at any and at predefined, not at a folder' );
 $c = array();
 foreach( $alice->call( 'GET', $SC . '/objects?type=device&devicetype=container&location=any' )[1]['rows'] ?? array() as $x )
     $c[$x['name']] = $x;
@@ -659,6 +927,58 @@ $se = $alice->call( 'GET', $SC . '/objects?type=address&location=' . urlencode( 
 $lv = array_values( array_unique( array_map( function( $x ) { return $x['location']; }, $se[1]['rows'] ?? array() ) ) );
 eq( array( status( $se ), $lv[0] ?? null, end( $lv ) ), array( 200, 'Panorama-Shared', 'DE-Berlin Office' ),
     'SCM effective view: from the snippets of All down to the folder' );
+// SCM: a virus-and-wildfire-analysis profile and an URL profile of the same name in one folder (synthetic) - the list
+// offers virus-and-wildfire-analysis (not virus / wildfire-analysis), the window, the references and a change of a row
+// read / change exactly that profile (before: securityprofiletype "any" - the URL profile of the same name)
+$sx = str_replace( "        <entry name=\"Mobile Users Container\">\n          <parent>Prisma Access</parent>\n",
+    "        <entry name=\"Mobile Users Container\">\n          <parent>Prisma Access</parent>\n          <profiles>\n"
+    . "            <virus-and-wildfire-analysis><entry name=\"Same-Name\"/></virus-and-wildfire-analysis>\n"
+    . "            <url-filtering><entry name=\"Same-Name\"/></url-filtering>\n          </profiles>\n",
+    file_get_contents( $here . '/input/SCM-import.xml' ) );
+$SN = $SP . '/configs/' . ( $alice->call( 'POST', $SP . '/configs', null, array( 'SCM-same-name.xml', $sx ) )[1]['cid'] ?? '' );
+$mu = urlencode( 'Mobile Users Container' );
+$snObj = function( $st ) use ( $alice, $SN, $mu ) {
+    $r = $alice->call( 'GET', $SN . '/object?type=securityprofile&securityprofiletype=' . $st . '&location=' . $mu . '&name=Same-Name' );
+    return status( $r ) . ' ' . ( $r[1]['row']['type'] ?? '-' );
+};
+$snRef = $alice->call( 'GET', $SN . '/references?type=securityprofile&securityprofiletype=virus-and-wildfire-analysis&location=' . $mu . '&name=Same-Name' )[1]['objects'] ?? array();
+$meta = $alice->call( 'GET', 'meta' )[1] ?? array();
+eq( array( count( $alice->call( 'GET', $SN . '/objects?type=securityprofile&securityprofiletype=any&location=' . $mu . '&filter=' . urlencode( '(name eq Same-Name)' ) )[1]['rows'] ?? array() ),
+        $snObj( 'virus-and-wildfire-analysis' ), $snObj( 'url-filtering' ), $snObj( 'virus' ), $snObj( 'wildfire-analysis' ),
+        array_map( function( $o ) { return $o['class'] ?? null; }, $snRef ),
+        in_array( 'virus-and-wildfire-analysis', $meta['securityprofiletypes_scm'] ?? array(), TRUE ), in_array( 'virus', $meta['securityprofiletypes_scm'] ?? array(), TRUE ),
+        in_array( 'virus-and-wildfire-analysis', $meta['securityprofiletypes'] ?? array(), TRUE ), $meta['securityprofileclasses']['VirusAndWildfireProfile'] ?? null ),
+    array( 2, '200 VirusAndWildfireProfile', '200 URLProfile', '200 VirusAndWildfireProfile', '200 VirusAndWildfireProfile', array( 'VirusAndWildfireProfile' ),
+        TRUE, FALSE, FALSE, 'virus-and-wildfire-analysis' ),
+    'SCM: virus-and-wildfire-analysis and URL profile of the same name - window and references of exactly the profile type' );
+$snc = $alice->call( 'POST', $SN . '/change', array( 'type' => 'securityprofile', 'securityprofiletype' => 'virus-and-wildfire-analysis', 'location' => 'Mobile Users Container',
+    'filter' => '(name eq Same-Name)', 'actions' => 'name-addprefix:x-' ) );
+$snNames = array_map( function( $x ) { return $x['type'] . ':' . $x['name']; }, $alice->call( 'GET', $SN . '/objects?type=securityprofile&securityprofiletype=any&location=' . $mu
+    . '&filter=' . urlencode( '(name contains Same-Name)' ) )[1]['rows'] ?? array() );
+sort( $snNames );
+eq( array( status( $snc ), $snNames ), array( 200, array( 'URLProfile:Same-Name', 'VirusAndWildfireProfile:x-Same-Name' ) ),
+    'SCM: a change of the virus-and-wildfire-analysis profile leaves the URL profile of the same name' );
+// security profile details: a change from the window (detail-entry-set / url.category-action-set) and the fields after it
+$SD = $up( 'securityprofile-details.xml' );
+$sdc = $alice->call( 'POST', $SD . '/change', array( 'type' => 'securityprofile', 'securityprofiletype' => 'spyware', 'location' => 'vsys1',
+    'filter' => '(name eq as-1)', 'actions' => 'detail-entry-set:rule,r-critical,severity,critical+high' ) );
+$sdu = $alice->call( 'POST', $SD . '/change', array( 'type' => 'securityprofile', 'securityprofiletype' => 'url-filtering', 'location' => 'vsys1',
+    'filter' => '(name eq url-1)', 'actions' => 'url.category-action-set:news,block' ) );
+$as = $alice->call( 'GET', $SD . '/object?type=securityprofile&securityprofiletype=spyware&location=vsys1&name=as-1' )[1];
+$uf = $alice->call( 'GET', $SD . '/object?type=securityprofile&securityprofiletype=url-filtering&location=vsys1&name=url-1' )[1];
+eq( array( status( $sdc ), status( $sdu ), $as['fields']['lists']['rule']['entries']['r-critical']['severity'] ?? null, $uf['fields']['categories']['news'] ?? null ),
+    array( 200, 200, array( 'critical', 'high' ), 'block' ), 'security profile details: changed from the window, the fields after it' );
+// EDL / schedule / log forwarding: changes as from their windows, the fields after it
+$ES = $up( 'edl-schedule-logprofile.xml' );
+$c1 = $alice->call( 'POST', $ES . '/change', array( 'type' => 'edl', 'location' => 'vsys1', 'filter' => '(name eq edl-domain)', 'actions' => 'recurring-set:weekly,3,monday' ) );
+$c2 = $alice->call( 'POST', $ES . '/change', array( 'type' => 'schedule', 'location' => 'vsys1', 'filter' => '(name eq weekend)', 'actions' => 'range-add:weekly,sunday,08$$colon$$00-12$$colon$$00' ) );
+$c3 = $alice->call( 'POST', $ES . '/change', array( 'type' => 'log-profile', 'location' => 'vsys1', 'filter' => '(name eq lf-default)', 'actions' => 'match-add:threat-high,threat,(severity geq high)' ) );
+$e1 = $alice->call( 'GET', $ES . '/object?type=edl&location=vsys1&name=edl-domain' )[1]['fields'] ?? array();
+$e2 = $alice->call( 'GET', $ES . '/object?type=schedule&location=vsys1&name=weekend' )[1]['fields'] ?? array();
+$e3 = $alice->call( 'GET', $ES . '/object?type=log-profile&location=vsys1&name=lf-default' )[1]['fields'] ?? array();
+eq( array( status( $c1 ), status( $c2 ), status( $c3 ), $e1['recurring'] ?? null, array_column( $e2['ranges'] ?? array(), 'range' ), $e3['matchList']['threat-high']['filter'] ?? null ),
+    array( 200, 200, 200, array( 'interval' => 'weekly', 'at' => '03', 'day' => 'monday' ), array( '08:00-12:00', '00:00-23:59' ), '(severity geq high)' ),
+    'EDL / schedule / log forwarding: changed as from their windows, the fields after it' );
 // variables: the window of a firewall - the value and where it comes from; an override set from there
 $VV = $up( 'variables-panorama.xml' );
 $vo = $alice->call( 'GET', $VV . '/object?type=device&devicetype=manageddevice&location=shared&name=001122334455' )[1]['row'] ?? array();
@@ -707,6 +1027,51 @@ eq( $eff( $ED, 'DG2:effective' )[1][2] ?? null, 'DG1:A2:overridden by shared (ED
 $locs = $alice->call( 'GET', $AN . '/locations' )[1] ?? array();
 eq( array( $locs['ancestor'] ?? null, $eff( $AN, 'DG2:effective' )[1][1] ?? null, $eff( $AN, 'DG2:effective' )[1][5] ?? null ),
     array( TRUE, 'shared:dup:used:1', 'DG2:dup:overridden by shared:3' ), 'effective view: with ancestor precedence the highest copy wins' );
+// effective view + predefined (<location>:effective-predefined): the same, with the predefined objects of the type as the
+// level above all - each once, 'used' unless a level of the configuration has the name (also with ancestor precedence)
+$effp = function( $base, $loc, $type ) use ( $alice ) {
+    $r = $alice->call( 'GET', $base . '/objects?type=' . $type . '&location=' . urlencode( $loc ) );
+    return array( status( $r ), array_map( function( $x ) { return $x['location'] . ':' . $x['name'] . ':' . $x['effective'] . ':' . $x['level']; }, $r[1]['rows'] ?? array() ) );
+};
+eq( array( $eff( $EF, 'DG2:effective-predefined' ), $effp( $EF, 'DG2:effective-predefined', 'service' ), $effp( $EF, 'DG2:effective', 'service' ),
+        $effp( $AN, 'DG2:effective-predefined', 'service' )[1], $effp( $EF, 'shared:effective-predefined', 'service' )[1] ),
+    array( array( 200, array( 'shared:A1:used:2', 'shared:dup:overridden by DG2:2', 'DG1:A2:used:3', 'DG1:dup:overridden by DG2:3', 'DG2:A3:used:4', 'DG2:dup:used:4' ) ),
+        array( 200, array( 'predefined:service-http:used:1', 'predefined:service-https:used:1' ) ), array( 200, array() ),
+        array( 'predefined:service-http:used:1', 'predefined:service-https:used:1' ), array( 'predefined:service-http:used:1', 'predefined:service-https:used:1' ) ),
+    'effective view + predefined: addresses as in the effective view (no predefined ones), services with the predefined ones on top, each once; also at shared' );
+$r = $alice->call( 'GET', $SC . '/objects?type=service&location=' . urlencode( 'DE-Berlin Office:effective-predefined' ) );
+$pre = array_values( array_filter( $r[1]['rows'] ?? array(), function( $x ) { return ( $x['location'] ?? '' ) === 'predefined'; } ) );
+eq( array( status( $r ), array_column( $pre, 'name' ), array_values( array_unique( array_column( $pre, 'effective' ) ) ),
+        status( $alice->call( 'GET', $SC . '/objects?type=rule&ruletype=security&location=' . urlencode( 'DE-Berlin Office:effective-predefined' ) ) ) >= 400 ),
+    array( 200, array( 'service-http', 'service-https' ), array( 'used' ), TRUE ),
+    'effective view + predefined on SCM: the predefined services on top of the folders; not for rules' );
+// the effective view also from a cloud folder of Prisma Access, from a firewall and (with predefined) from a snippet - the
+// page offers the choice for every location of SCM, not only for the containers
+$got = array();
+foreach( array( 'Mobile Users', 'Remote Networks', '000007777', 'Panorama-Shared' ) as $loc )
+    foreach( array( 'effective', 'effective-predefined' ) as $view )
+    {
+        $r = $alice->call( 'GET', $SC . '/objects?type=service&location=' . urlencode( $loc . ':' . $view ) );
+        $rows = $r[1]['rows'] ?? array();
+        $got[$loc][$view] = array( status( $r ), count( array_filter( $rows, function( $x ) { return ( $x['location'] ?? '' ) === 'predefined'; } ) ),
+            count( array_filter( $rows, function( $x ) { return !isset( $x['level'] ) || !isset( $x['effective'] ); } ) ) );
+    }
+$both = array( 'effective' => array( 200, 0, 0 ), 'effective-predefined' => array( 200, 2, 0 ) );
+eq( array( $got, status( $alice->call( 'GET', $SC . '/objects?type=rule&ruletype=security&location=' . urlencode( 'Mobile Users:effective' ) ) ) ),
+    array( array( 'Mobile Users' => $both, 'Remote Networks' => $both, '000007777' => $both, 'Panorama-Shared' => $both ), 200 ),
+    'effective view (+ predefined) on SCM from a cloud folder, a firewall and a snippet: every row with its level, the predefined services only with "+ predefined"' );
+// … for every object type of SCM, also the regions (the name lookup of a folder reaches the predefined regions of the
+// configuration, which have no EDL store next to them)
+$got = array();
+foreach( array( 'region', 'edl', 'application', 'securityprofile', 'log-profile', 'address', 'tag', 'schedule', 'securityprofilegroup' ) as $t )
+{
+    $r = $alice->call( 'GET', $SC . '/objects?type=' . $t . '&location=' . urlencode( 'DE-Berlin Office:effective-predefined' ) . ( $t === 'securityprofile' ? '&securityprofiletype=any' : '' ) );
+    $pre = array_values( array_filter( $r[1]['rows'] ?? array(), function( $x ) { return ( $x['location'] ?? '' ) === 'predefined'; } ) );
+    $got[$t] = array( status( $r ), count( $pre ) > 0, array_values( array_unique( array_column( $pre, 'effective' ) ) ) );
+}
+$with = array( 200, TRUE, array( 'used' ) ); $none = array( 200, FALSE, array() );
+eq( $got, array( 'region' => $with, 'edl' => $with, 'application' => $with, 'securityprofile' => $with, 'log-profile' => $with, 'address' => $none, 'tag' => $none,
+    'schedule' => $none, 'securityprofilegroup' => $none ), 'effective view + predefined on SCM: every object type, the predefined ones "used"' );
 // SCM tab, Prisma Access egress IP: import (92_egress-ip.json of an export, a zip of the export, a snapshot), states,
 // compare, delete; live only with an egress-IP key of the user
 $EG = 'projects/' . $pid;
@@ -788,6 +1153,126 @@ eq( array( $made, array_column( $pl[1]['states'] ?? array(), 'id' ), array_colum
     array( array( 1, 1, 0 ), array( 'bbbb2222', 'aaaa1111' ), array( 'live', 'import' ), 'as-the-api-gave-it', '65534', '2/2', FALSE,
         'infra_bgp_as', array( 'lab' ), 'corp', array( 'france-north' ), array( 'netherlands-central' ), 1, 400, 404, 200, 1 ),
     'SCM tab Prisma Access infrastructure: states of the export of a run (as the API gave them, only the infra endpoints), compare as scm_pa_compare.php, delete; live only with an SCM key' );
+// pages of plug-ins (interface 2): form blocks with defaults from the newest state of the SCM tab (bbbb2222: AS 65535)
+$PGP = $EG . '/pages/pg-settings';
+$pgv = $alice->call( 'GET', $PGP );
+$pgInfra = $pgv[1]['blocks'][0] ?? array();
+$pgBad = $alice->call( 'PUT', $PGP . '/blocks/infra', array( 'values' => array( 'subnet' => '10.0.0.1/24', 'subnet6' => 'zz', 'as' => '0', 'portal' => 'a_b',
+    'pools' => array( '10.9.0.0/16', 'x' ), 'mode' => 'other', 'flag' => 'maybe', 'count' => 11, 'unknown' => 1 ) ) );
+$pgOverlap = $alice->call( 'PUT', $PGP . '/blocks/infra', array( 'values' => array( 'subnet' => '10.0.0.0/24', 'as' => 65000, 'pools' => array( '10.0.0.0/24' ) ) ) );
+$pgNotesFirst = $alice->call( 'PUT', $PGP . '/blocks/notes', array( 'values' => array( 'text' => 'x' ) ) );
+$pgOk = $alice->call( 'PUT', $PGP . '/blocks/infra', array( 'values' => array( 'subnet' => '10.0.0.0/24', 'subnet6' => '2001:DB8::/32', 'as' => '65000',
+    'portal' => 'GP.Example.com', 'pools' => array( '10.9.0.0/16', '', '10.8.0.0/16' ), 'mode' => 'new', 'flag' => TRUE, 'count' => '3' ) ) );
+$pgNotes = $alice->call( 'PUT', $PGP . '/blocks/notes', array( 'values' => array( 'text' => 'cut-over on friday' ) ) );
+$pgAfter = $alice->call( 'GET', $PGP );
+$pgAudit = $alice->call( 'GET', $EG . '/audit' );
+// another member: may read the page; saves only with write (bob's role in this project decides)
+$bobRole = $bob->call( 'GET', $EG )[1]['role'] ?? 'none';
+$bobPut = status( $bob->call( 'PUT', $PGP . '/blocks/notes', array( 'values' => array( 'text' => 'bob' ) ) ) );
+// carol as a read member: reads the page, can not save
+$alice->call( 'PUT', $EG . '/members', array( 'user' => 'carol', 'role' => 'read' ) );
+$carolRw = array( status( $carol->call( 'GET', $PGP ) ), status( $carol->call( 'PUT', $PGP . '/blocks/notes', array( 'values' => array( 'text' => 'carol' ) ) ) ) );
+$alice->call( 'DELETE', $EG . '/members/carol' );
+$pgAuditHasValue = strpos( json_encode( $pgAudit[1] ?? array() ), 'cut-over on friday' ) !== FALSE || strpos( json_encode( $pgAudit[1] ?? array() ), '10.9.0.0' ) !== FALSE;
+eq( array( status( $pgv ), $pgv[1]['title'] ?? null, array_slice( array_column( $pgv[1]['blocks'] ?? array(), 'name' ), 0, 2 ), array_column( $pgInfra['fields'] ?? array(), 'type' ),
+        $pgInfra['defaults']['as']['value'] ?? null, $pgInfra['defaults']['subnet']['hint'] ?? null, isset( $pgInfra['defaults']['nosuch'] ), array_key_exists( 'saved_at', $pgInfra ) ? $pgInfra['saved_at'] : 'x',
+        isset( $pgInfra['fields'][0]['check'] ) || isset( $pgInfra['check'] ) ),
+    array( 200, 'Settings of tenant B', array( 'infra', 'notes' ), array( 'ipv4-cidr', 'ipv6-cidr', 'asn', 'hostname', 'list', 'select', 'bool', 'int' ),
+        65535, 'tenant A: 192.0.2.0/24', FALSE, null, FALSE ),
+    'plug-in page (interface 2): blocks, field types, defaults / hints of the plug-in from the newest state of the SCM tab, no callables to the browser' );
+eq( array( status( $pgBad ), array_keys( (array)( $pgBad[1]['fields'] ?? array() ) ), $pgBad[1]['fields']['subnet'] ?? null, $pgBad[1]['fields']['pools'] ?? null ),
+    array( 400, array( 'unknown', 'subnet', 'subnet6', 'as', 'portal', 'pools', 'mode', 'flag', 'count' ), 'not the network address of the subnet (10.0.0.0/24)', 'entry 2: an IPv4 network (a.b.c.d/n)' ),
+    'plug-in page: every field checked by its type, unknown fields refused, the messages per field' );
+eq( array( status( $pgOverlap ), $pgOverlap[1]['fields']['pools'] ?? null, status( $pgNotesFirst ), $pgNotesFirst[1]['fields'][''] ?? null ),
+    array( 400, 'a pool must not be the infrastructure subnet', 400, 'save Infrastructure first' ), 'plug-in page: the check of the plug-in (field / whole form, with the other blocks of the page)' );
+eq( array( status( $pgOk ), $pgOk[1]['values'] ?? null, status( $pgNotes ), $pgAfter[1]['blocks'][1]['values']['text'] ?? null, $pgAfter[1]['blocks'][0]['saved_by'] ?? null,
+        $pgAuditHasValue, $bobPut === ( $bobRole === 'none' ? 404 : ( in_array( $bobRole, array( 'owner', 'write' ), TRUE ) ? 200 : 403 ) ), $bobRole, $carolRw, status( $alice->call( 'GET', $EG . '/pages/pg-nosuch' ) ), status( $alice->call( 'PUT', $PGP . '/blocks/nosuch', array( 'values' => array() ) ) ) ),
+    array( 200, array( 'subnet' => '10.0.0.0/24', 'subnet6' => '2001:db8::/32', 'as' => 65000, 'portal' => 'gp.example.com', 'pools' => array( '10.9.0.0/16', '10.8.0.0/16' ),
+        'mode' => 'new', 'flag' => TRUE, 'count' => 3 ), 200, 'cut-over on friday', 'alice', FALSE, TRUE, 'write', array( 200, 403 ), 404, 404 ),
+    'plug-in page: saved in normalised form, with user; the audit log has no values; a read member can not save; unknown page / block' );
+// table block: rows of the plug-in (locations of the newest SCM tab state), editable columns, stored = the changes per row
+$tbl = function() use ( $alice, $PGP ) { foreach( $alice->call( 'GET', $PGP )[1]['blocks'] ?? array() as $b ) if( $b['name'] === 'pools' ) return $b; return array(); };
+$t0 = $tbl();
+$tBad = $alice->call( 'PUT', $PGP . '/blocks/pools', array( 'rows' => array( 'mars' => array( 'pool' => '10.1.0.0/16' ),
+    'germany-central' => array( 'region' => 'x', 'pool' => '10.1.0.1/16' ), 'netherlands-central' => array( 'dns' => array( '10.1.1.1', 'nope' ) ) ) ) );
+$tDup = $alice->call( 'PUT', $PGP . '/blocks/pools', array( 'rows' => array( 'germany-central' => array( 'pool' => '10.20.0.0/16' ), 'netherlands-central' => array( 'pool' => '10.20.0.0/16' ) ) ) );
+$tInfra = $alice->call( 'PUT', $PGP . '/blocks/pools', array( 'rows' => array( 'germany-central' => array( 'pool' => '10.0.0.0/24' ) ) ) );
+$tOk = $alice->call( 'PUT', $PGP . '/blocks/pools', array( 'rows' => array( 'germany-central' => array( 'pool' => '10.20.0.0/16', 'dns' => array( '10.1.1.1', '10.1.1.2' ), 'enabled' => FALSE ),
+    'netherlands-central' => array( 'pool' => '10.21.0.0/16', 'dns' => array(), 'enabled' => TRUE ) ) ) );
+$t1 = $tbl();
+$sumHint = null;
+foreach( $alice->call( 'GET', $PGP )[1]['blocks'] ?? array() as $b ) if( $b['name'] === 'sum' ) $sumHint = $b['defaults']['ok']['hint'] ?? null;
+$tBack = $alice->call( 'PUT', $PGP . '/blocks/pools', array( 'rows' => array( 'germany-central' => array( 'pool' => '', 'enabled' => TRUE ) ) ) );
+$t2 = $tbl();
+eq( array( $t0['key'] ?? null, array_column( $t0['rows'] ?? array(), 'key' ), $t0['rows'][1]['value']['region'] ?? null, array_column( array_filter( $t0['fields'] ?? array(), function( $f ) { return $f['edit']; } ), 'name' ),
+        status( $tBad ), array_keys( (array)( $tBad[1]['fields'] ?? array() ) ) ),
+    array( 'value', array( 'germany-central', 'netherlands-central' ), 'europe-west4', array( 'pool', 'dns', 'enabled' ),
+        400, array( 'mars', 'germany-central/region', 'germany-central/pool', 'netherlands-central/dns' ) ),
+    'plug-in page, table: rows of the plug-in (SCM tab), editable columns; unknown row / not editable column / type errors per cell' );
+eq( array( $tDup[1]['fields']['netherlands-central/pool'] ?? null, $tInfra[1]['fields']['germany-central/pool'] ?? null, status( $tOk ),
+        $t1['rows'][0]['value'] ?? null, $t1['rows'][0]['changed'] ?? null, array_key_exists( 'pool', $t1['rows'][0]['source'] ?? array() ) ? $t1['rows'][0]['source']['pool'] : 'x', $t1['rows'][1]['changed'] ?? null, $sumHint ),
+    array( 'used by germany-central', 'the infrastructure subnet', 200,
+        array( 'value' => 'germany-central', 'region' => 'europe-west3', 'pool' => '10.20.0.0/16', 'dns' => array( '10.1.1.1', '10.1.1.2' ), 'enabled' => FALSE ),
+        array( 'pool', 'dns', 'enabled' ), null, array( 'pool' ), '2 pools set' ),
+    'plug-in page, table: check of the plug-in per cell (with another block), stored are the changes only, value of the plug-in kept, rows() for other blocks' );
+eq( array( status( $tBack ), $t2['rows'][0]['changed'] ?? null, array_key_exists( 'pool', $t2['rows'][0]['value'] ?? array() ) ? $t2['rows'][0]['value']['pool'] : 'x', $t2['rows'][1]['value']['pool'] ?? null ),
+    array( 200, array( 'dns' ), null, '10.21.0.0/16' ), 'plug-in page, table: the value of the plug-in again removes the change; rows not sent keep theirs' );
+// project type of a plug-in (interface 2): roles, each bound by its first import / read; writing only into a role
+// with "write"; pages of a project type only in such a project
+$r = $alice->call( 'POST', 'projects', array( 'name' => 'Tenant migration' ) );
+$TM = 'projects/' . $r[1]['pid'];
+$tmPid = $r[1]['pid'];
+$alice->call( 'PUT', $TM . '/members', array( 'user' => 'bob', 'role' => 'write' ) );
+$tmMeta = $alice->call( 'GET', 'meta' )[1]['plugins'] ?? array();
+$tmNoType = status( $alice->call( 'GET', $TM . '/pages/pg-mig' ) );
+$tmBob = status( $bob->call( 'PUT', $TM . '/type', array( 'type' => 'pg-tmig' ) ) );
+$tmBad = status( $alice->call( 'PUT', $TM . '/type', array( 'type' => 'pg-nosuch' ) ) );
+$tmSet = $alice->call( 'PUT', $TM . '/type', array( 'type' => 'pg-tmig' ) );
+$tmPage = $alice->call( 'GET', $TM . '/pages/pg-mig' );
+$tmOther = status( $alice->call( 'GET', $EG . '/pages/pg-mig' ) );
+// the binding of the roles (as the runs of the import / SCM tab / egress use it)
+$vaR = new ViewerApp( $data );
+$m = array();
+foreach( array( 'bindRole', 'bindSet', 'writeAllowed', 'bindFits' ) as $fn )
+{
+    $m[$fn] = new ReflectionMethod( 'ViewerApp', $fn );
+    $m[$fn]->setAccessible( TRUE );
+}
+$tmRow = function() use ( $data, $tmPid ) { $db = new PDO( 'sqlite:' . $data . '/viewer.sqlite' ); $st = $db->prepare( 'SELECT * FROM projects WHERE pid = ?' ); $st->execute( array( $tmPid ) ); return $st->fetch( PDO::FETCH_ASSOC ); };
+$role = function( $kind, $target, $role ) use ( $m, $tmRow ) {
+    try { return $m['bindRole']->invoke( null, $tmRow(), $kind, $target, $role ); }
+    catch( ViewerException $e ) { return 'refused: ' . substr( $e->getMessage(), 0, 30 ); }
+};
+$b1 = array( $role( 'scm', '111', null ), $role( 'scm', '111', 'source' ), $role( 'panos', 'fw1', 'source' ), $role( 'scm', '111', 'nosuch' ) );
+$m['bindSet']->invoke( $vaR, $tmPid, 'scm', '111', 'source' );
+$b2 = array( $role( 'scm', '111', null ), $role( 'scm', '111', 'target' ), $role( 'scm', '222', null ), $role( 'scm', '222', 'source' ), $role( 'scm', '222', 'target' ) );
+$m['bindSet']->invoke( $vaR, $tmPid, 'scm', '111', 'target' );          // the tenant of another role: not bound twice
+$m['bindSet']->invoke( $vaR, $tmPid, 'scm', '222', null );              // no role: nothing
+$b3r = json_decode( $tmRow()['roles'], TRUE )['target'] ?? array();
+$b3 = array_key_exists( 'target', $b3r ) ? $b3r['target'] : 'x';
+$m['bindSet']->invoke( $vaR, $tmPid, 'scm', '222', 'target' );
+$p3 = $tmRow();
+$b4 = array( $role( 'scm', '222', null ), $role( 'scm', '333', 'source' ), $role( 'scm', '333', null ),
+    $m['writeAllowed']->invoke( null, $p3, 'scm', '222' ), $m['writeAllowed']->invoke( null, $p3, 'scm', '111' ), $m['writeAllowed']->invoke( null, $p3, 'scm', '333' ),
+    $m['bindFits']->invoke( null, $p3, 'scm', '111' ), $m['bindFits']->invoke( null, $p3, 'scm', '333' ) );
+$tmProj = $alice->call( 'GET', $TM );
+$tmHint = $alice->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'][0]['defaults']['note']['hint'] ?? null;
+$tmAgain = status( $alice->call( 'PUT', $TM . '/type', array( 'type' => null ) ) );
+$tmReset = status( $alice->call( 'DELETE', $TM . '/binding' ) );
+$tmAfter = array_column( $alice->call( 'GET', $TM )[1]['type']['roles'] ?? array(), 'target' );
+$alice->call( 'DELETE', $TM . '/members/bob' );
+eq( array( array_keys( $tmMeta['projectTypes'] ?? array() ), array_column( $tmMeta['projectTypes']['pg-tmig']['roles'] ?? array(), 'name' ), $tmMeta['pages']['pg-mig']['types'] ?? null,
+        $tmNoType, $tmBob, $tmBad, status( $tmSet ), $tmSet[1]['type']['key'] ?? null, array_column( $tmSet[1]['type']['roles'] ?? array(), 'target' ), status( $tmPage ), $tmOther ),
+    array( array( 'mx-check', 'pg-tmig' ), array( 'source', 'target' ), array( 'pg-tmig' ), 404, 403, 400, 200, 'pg-tmig', array( null, null ), 200, 404 ),
+    'project type: in meta; set by the owner (not by a write member, only a known type); its page only in such a project' );
+eq( array( $b1, $b2, $b3 ),
+    array( array( 'refused: role: this project has the rol', 'source', 'refused: the role source is for an SCM ', 'refused: role: one of source, target' ),
+        array( 'source', 'refused: this tenant TSG 111 is bound t', 'refused: role: this project has the rol', 'refused: the role source is bound to 11', 'target' ), null ),
+    'project type: a run takes the role bound to its tenant, or a free role chosen for it; one tenant for one role only' );
+eq( array( $b4, array_column( $tmProj[1]['type']['roles'] ?? array(), 'target' ), array_column( $tmProj[1]['type']['roles'] ?? array(), 'write' ), $tmHint, $tmAgain, $tmReset, $tmAfter ),
+    array( array( 'target', 'refused: the role source is bound to 11', 'refused: this project has no free role ', TRUE, FALSE, FALSE, TRUE, FALSE ),
+        array( '111', '222' ), array( FALSE, TRUE ), 'A: 111, B: 222, write B: yes, infra of A: null', 409, 200, array( null, null ) ),
+    'project type: writing only into the role with write; keys / files only of the tenants of the roles; the plug-in reads the roles; the type stays once bound; the administrator releases the roles' );
 // one area, several pages (mobile-users: Gateway / GlobalProtect / PAA): each page gets the endpoints it shows
 $muDir = $data . '/pa-job3/scm-export/1234567890/20261122-120000';
 @mkdir( $muDir . '/mobile-users', 0700, TRUE );
@@ -983,26 +1468,61 @@ $R = 'projects/' . $r[1]['pid'];
 $r = $alice->call( 'POST', $R . '/configs', null, array( 'r.xml', $xml ) );
 $RC = $R . '/configs/' . $r[1]['cid'];
 $meta = $alice->call( 'GET', 'meta' )[1]['types'];
-eq( array( $meta['address']['resource'], $meta['securityprofile']['resource'], $meta['address']['readonly'], $meta['application']['readonly'] ?? null ),
+eq( array( $meta['address']['resource'], $meta['securityprofile']['resource'], $meta['address']['readonly'], $meta['profile']['readonly'] ?? null ),
     array( 'addresses', 'security-profiles', FALSE, TRUE ), 'REST: meta lists resource names; other display types are read only' );
 eq( count( $meta ) > 25, TRUE, 'REST: all types with objects are offered (' . count( $meta ) . ')' );
 // locations of a version (choice in the page) and the filters with operators (suggestions in the page)
 $r = $alice->call( 'GET', $RC . '/locations' );
 eq( array( status( $r ), $r[1]['config'] ?? null, $r[1]['any'] ?? null, array_column( $r[1]['locations'] ?? array(), 'name' ), array_values( array_unique( array_column( $r[1]['locations'] ?? array(), 'kind' ) ) ) ),
-    array( 200, 'panorama', TRUE, array( 'shared', 'Perimeter-FWs', 'Datacenter-Firewalls', 'testDG', 'DE-Berlin Office', 'FR Datacenter' ), array( 'shared', 'device-group' ) ),
-    'locations: Panorama - shared and every device group' );
+    array( 200, 'panorama', TRUE, array( 'shared', 'Perimeter-FWs', 'DE-Berlin Office', 'Datacenter-Firewalls', 'FR Datacenter', 'testDG' ), array( 'shared', 'device-group' ) ),
+    'locations: Panorama - shared and every device group, a child device group right below its parent' );
+eq( array_map( function( $l ) { return str_repeat( '>', $l['depth'] ?? 0 ) . $l['name'] . ( isset( $l['parent'] ) ? '<' . $l['parent'] : '' ); }, $r[1]['locations'] ?? array() ),
+    array( 'shared', 'Perimeter-FWs', '>DE-Berlin Office<Perimeter-FWs', 'Datacenter-Firewalls', '>FR Datacenter<Datacenter-Firewalls', 'testDG' ),
+    'locations: Panorama - the hierarchy of the device groups (depth, parent)' );
+$tk = array_values( array_unique( array_column( $r[1]['templates'] ?? array(), 'kind' ) ) );
+eq( array( is_array( $r[1]['templates'] ?? null ), array_diff( $tk, array( 'template', 'template-stack' ) ),
+        count( array_filter( $r[1]['templates'] ?? array(), function( $t ) { return !is_array( $t['vsys'] ?? null ); } ) ) ),
+    array( TRUE, array(), 0 ), 'locations: Panorama - templates / template stacks with their vsys (network types, template=)' );
 $fw = '<?xml version="1.0"?><config version="10.1.0" urldb="paloaltonetworks"><mgt-config/><shared><address><entry name="h1"><ip-netmask>1.1.1.1</ip-netmask></entry></address></shared>'
     . '<devices><entry name="localhost.localdomain"><deviceconfig><system><hostname>fw1</hostname></system></deviceconfig><vsys><entry name="vsys1"/><entry name="vsys2"/></vsys></entry></devices></config>';
 $fwc = $alice->call( 'POST', $R . '/configs', null, array( 'fw.xml', $fw ) )[1]['cid'] ?? '';
 $r = $alice->call( 'GET', $R . '/configs/' . $fwc . '/locations' );
-eq( array( $r[1]['config'] ?? null, array_column( $r[1]['locations'] ?? array(), 'name' ) ), array( 'firewall', array( 'shared', 'vsys1', 'vsys2' ) ), 'locations: firewall - shared and every vsys' );
+eq( array( $r[1]['config'] ?? null, array_column( $r[1]['locations'] ?? array(), 'name' ), $r[1]['templates'] ?? null, $r[1]['version'] ?? null ), array( 'firewall', array( 'shared', 'vsys1', 'vsys2' ), array(), 101 ),
+    'locations: firewall - shared and every vsys, no templates, PAN-OS version (authentication / captive portal rules in the menu)' );
 $scmc = $alice->call( 'POST', $R . '/configs', null, array( 'scm.xml', file_get_contents( $here . '/input/SCM-import.xml' ) ) )[1]['cid'] ?? '';
 $r = $alice->call( 'GET', $R . '/configs/' . $scmc . '/locations' );
 if( ( $r[1]['config'] ?? '' ) !== 'scm' ) print "SCM locations: " . json_encode( $r ) . " cid " . json_encode( $scmc ) . "\n";
 $kinds = array_values( array_unique( array_column( $r[1]['locations'] ?? array(), 'kind' ) ) );
 sort( $kinds );
-eq( array( $r[1]['config'] ?? null, $kinds, in_array( 'All', array_column( $r[1]['locations'] ?? array(), 'name' ), TRUE ) ), array( 'scm', array( 'container', 'snippet' ), TRUE ),
-    'locations: SCM - containers (folders) and snippets' );
+$scmNames = array_column( $r[1]['locations'] ?? array(), 'name' );
+eq( array( $r[1]['config'] ?? null, $kinds, in_array( 'All', $scmNames, TRUE ),
+        count( array_intersect( array( 'Mobile Users', 'Mobile Users Explicit Proxy', 'Remote Networks', 'Service Connections' ), $scmNames ) ) ),
+    array( 'scm', array( 'cloud', 'container', 'on-prem', 'snippet' ), TRUE, 4 ),
+    'locations: SCM - containers (folders), Prisma Access folders (clouds: Mobile Users, Remote Networks, …), on-prem firewalls and snippets' );
+// the order and the groups of the location choice: All on its own, the Prisma Access folders (the folder Prisma Access, the
+// folders below it, the clouds), then the other containers with their firewalls, the snippets - 'kind' stays what the
+// location is. Inside a group the hierarchy: a child right below its parent, with depth and parent
+$byGroup = array(); $kindOf = array(); $tree = array();
+foreach( $r[1]['locations'] ?? array() as $l )
+{
+    $byGroup[$l['group'] ?? '-'][] = $l['name'];
+    $kindOf[$l['name']] = $l['kind'];
+    $tree[$l['group'] ?? '-'][] = str_repeat( '>', $l['depth'] ?? 0 ) . $l['name'] . ( isset( $l['parent'] ) ? '<' . $l['parent'] : '' );
+}
+eq( array( array_keys( $byGroup ), $byGroup['all'] ?? null,
+        count( array_intersect( array( 'Prisma Access', 'Mobile Users Container', 'All' ), $byGroup['container'] ?? array() ) ),
+        array( $kindOf['All'] ?? null, $kindOf['Prisma Access'] ?? null, $kindOf['Mobile Users Container'] ?? null, $kindOf['Mobile Users'] ?? null, $kindOf['000007777'] ?? null ) ),
+    array( array( 'all', 'prisma-access', 'container', 'snippet' ), array( 'All' ), 0,
+        array( 'container', 'container', 'container', 'cloud', 'on-prem' ) ),
+    'locations: SCM - order All, Prisma Access folders, containers with their firewalls, snippets' );
+eq( array( $tree['prisma-access'] ?? null, $tree['container'] ?? null ),
+    array( array( 'Prisma Access', '>Mobile Users Container<Prisma Access', '>>Mobile Users Explicit Proxy<Mobile Users Container', '>>Mobile Users<Mobile Users Container',
+            '>Service Connections<Prisma Access', '>Remote Networks<Prisma Access' ),
+        array( 'ngfw-shared', '>Perimeter-FWs<ngfw-shared', '>>DE-Berlin Office<Perimeter-FWs', '>Datacenter-Firewalls<ngfw-shared', '>>FR Datacenter<Datacenter-Firewalls',
+            '>>>000007777<FR Datacenter', '>testDG<ngfw-shared', '>>007100000290<testDG', '>007200006721<ngfw-shared' ) ),
+    'locations: SCM - the hierarchy inside a group: child folders, clouds and firewalls below their parent (depth, parent)' );
+$rn = $alice->call( 'GET', $R . '/configs/' . $scmc . '/objects?type=address&location=' . rawurlencode( 'Remote Networks' ) );
+eq( status( $rn ), 200, 'SCM: objects of a Prisma Access folder (Remote Networks)' );
 foreach( array( $fwc, $scmc ) as $x )
     $alice->call( 'DELETE', $R . '/configs/' . $x );
 $nf = $meta['address']['filters'] ?? array();
@@ -1054,7 +1574,8 @@ foreach( $g[1]['items'] ?? array() as $x ) if( isset( $x['dynamic'] ) ) { $dyn =
 eq( isset( $dyn['dynamic']['filter'] ), TRUE, 'scm-v1: dynamic address group with filter' );
 $sv = $alice->call( 'GET', $RC . '/services' );
 $sg = $alice->call( 'GET', $RC . '/service-groups' );
-eq( ( $sv[1]['total'] ?? 0 ) + ( $sg[1]['total'] ?? 0 ), 17, 'scm-v1: services + service-groups = the 17 objects of type service' );
+// 17 of the configuration + the predefined service-http / service-https (they belong to shared, read only)
+eq( ( $sv[1]['total'] ?? 0 ) + ( $sg[1]['total'] ?? 0 ), 19, 'scm-v1: services + service-groups = the 19 objects of type service (17 + 2 predefined)' );
 eq( isset( $sv[1]['items'][0]['protocol'] ), TRUE, 'scm-v1: service with protocol' );
 eq( is_array( $sg[1]['items'][0]['members'] ?? null ), TRUE, 'scm-v1: service group with members' );
 $tg = $alice->call( 'GET', $RC . '/tags' );
@@ -1138,7 +1659,8 @@ eq( status( $bob->call( 'GET', $RC . '/addresses' ) ), 404, 'REST: no access' );
 eq( status( $alice->call( 'PUT', $R . '/members', array( 'user' => 'bob', 'role' => 'read', 'types' => array( 'address', 'application' ), 'scope' => array( 'shared' ) ) ) ), 200, 'REST: bob limited' );
 eq( status( $bob->call( 'GET', $RC . '/addresses?location=shared' ) ), 200, 'REST limited: granted' );
 $r = $bob->call( 'GET', $RC . '/locations' );
-eq( array( status( $r ), $r[1]['any'] ?? null, array_column( $r[1]['locations'] ?? array(), 'name' ) ), array( 200, FALSE, array( 'shared' ) ), 'locations limited: only the granted ones, no any' );
+eq( array( status( $r ), $r[1]['any'] ?? null, array_column( $r[1]['locations'] ?? array(), 'name' ), $r[1]['templates'] ?? null ), array( 200, FALSE, array( 'shared' ), array() ),
+    'locations limited: only the granted ones, no any, no templates' );
 $r = $bob->call( 'GET', $RC . '/references?type=address&location=shared&name=' . rawurlencode( 'new test 2' ) );
 $o = $r[1]['objects'][0] ?? array();
 eq( array( status( $r ), array_column( $o['references'] ?? array(), 'name' ), $o['hidden'] ?? null ), array( 200, array( 'group-with-duplicate-child' ), 5 ),
@@ -1157,7 +1679,7 @@ function waitRun( $client, $path )
     for( $i = 0; $i < 600; $i++ )
     {
         $r = $client->call( 'GET', $path );
-        if( !in_array( $r[1]['state'] ?? '', array( 'queued', 'running' ), TRUE ) )
+        if( !in_array( $r[1]['state'] ?? '', array( 'waiting', 'queued', 'running' ), TRUE ) )
             return $r;
         usleep( 200000 );
     }
@@ -1373,7 +1895,7 @@ eq( status( $bob->call( 'POST', $PBC . '/diff/runs', array( 'other' => $other ) 
 $r = $alice->call( 'POST', $PBC . '/diff/runs', array( 'other' => $other, 'setcommands' => TRUE ) );
 $a = $r[1]['args'] ?? array();
 eq( array( status( $r ), count( $a ), (bool)preg_match( '#^file1=%PROJECT%/[0-9a-f]{32}\.xml$#', $a[0] ?? '' ), (bool)preg_match( '#^file2=%PROJECT%/[0-9a-f]{32}\.xml$#', $a[1] ?? '' ),
-    ( $a[0] ?? '' ) !== 'file1' . substr( $a[1] ?? '', 5 ), $a[2] ?? null ), array( 202, 3, TRUE, TRUE, TRUE, 'outputformatset=set-commands.txt' ),
+    ( $a[0] ?? '' ) !== 'file1' . substr( $a[1] ?? '', 5 ), array_slice( $a, 2 ) ), array( 202, 4, TRUE, TRUE, TRUE, array( 'outputformatset=set-commands.txt', 'display-xpath-and-xmlnode' ) ),
     'diff: queued with file1 / file2 (two versions of the project) and the set commands' );
 $drun = $PB . '/runs/' . ( $r[1]['jid'] ?? '' );
 $r = waitRun( $alice, $drun );
@@ -1381,6 +1903,244 @@ $set = (string)$alice->call( 'GET', $drun . '/files/set-commands.txt' )[1];
 $log = (string)$alice->call( 'GET', $drun . '/files/run.log' )[1];
 eq( array( $r[1]['state'] ?? null, strpos( $set, 'set shared address "shared-host1" ip-netmask 9.9.9.9/32' ) !== FALSE, strpos( $log, 'in=' ) === FALSE, strpos( $log, $data ) ),
     array( 'done', TRUE, TRUE, FALSE ), 'diff: done - set commands from file1 to file2, no in=' );
+// with the set commands the XML differences stay in run.log (type=diff alone prints only the set commands then)
+// stats compare: the figures of two finished stats runs of the project (two versions: one security rule less in the second)
+$xml3 = preg_replace( '#(<security>\s*<rules>\s*)<entry name=.*?</entry>#s', '$1', $xml, 1 );
+$more = $alice->call( 'POST', $PB . '/configs', null, array( 'p-less.xml', $xml3 ) )[1]['cid'] ?? '';
+$sA = $alice->call( 'POST', $PBC . '/stats/runs', array() )[1]['jid'] ?? '';
+$sB = $alice->call( 'POST', $PB . '/configs/' . $more . '/stats/runs', array() )[1]['jid'] ?? '';
+waitRun( $alice, $PB . '/runs/' . $sA ); waitRun( $alice, $PB . '/runs/' . $sB );
+$r = $alice->call( 'GET', $PB . '/runs/' . $sA . '/stats-compare?other=' . $sB );
+$chg = array();
+foreach( (array)( $r[1]['blocks'] ?? array() ) as $header => $d )
+    foreach( (array)$d['changed'] as $name => $ft )
+        if( $name === 'security rules' )
+            $chg[] = $ft['to'] - $ft['from'];
+eq( array( status( $r ), $xml3 !== $xml, $r[1]['equal'] ?? null, ( $r[1]['changed'] ?? 0 ) > 0, count( $chg ) > 0 && min( $chg ) === -1 && max( $chg ) === -1, $r[1]['a']['jid'] ?? null, $r[1]['b']['version'] ?? null ),
+    array( 200, TRUE, FALSE, TRUE, TRUE, $sA, 'p-less.xml' ), 'stats compare: two stats runs - the figure "security rules" is one lower in the second, both runs named with their version' );
+$nf = $r[1]['not_full'] ?? null;
+eq( array( is_array( $nf ) && count( $nf ) > 0, array_keys( $nf[0] ?? array() ), count( array_intersect( array_column( (array)$nf, 'name' ), (array)( $r[1]['not_full_excluded'] ?? array( 'x' ) ) ) ), in_array( 'App-ID', $r[1]['not_full_excluded'] ?? array(), TRUE ) ),
+    array( TRUE, array( 'block', 'name', 'group', 'a', 'b' ), 0, TRUE ), 'stats compare: visibility not 100 % of both runs (component, value in A and B), without the components left out' );
+$r = $alice->call( 'GET', $PB . '/runs/' . $sA . '/stats-compare?other=' . $sA );
+eq( status( $r ), 400, 'stats compare: the same run twice is refused' );
+eq( array( status( $alice->call( 'GET', $PB . '/runs/' . $sA . '/stats-compare?other=' . basename( $drun ) ) ), status( $alice->call( 'GET', $PB . '/runs/' . $sA . '/stats-compare?other=' . str_repeat( 'f', 32 ) ) ),
+        status( $alice->call( 'GET', $PB . '/runs/' . $sA . '/stats-compare' ) ), status( $bob->call( 'GET', $PB . '/runs/' . $sA . '/stats-compare?other=' . $sB ) ) ),
+    array( 409, 404, 404, 404 ), 'stats compare: a run that is not a stats run / unknown / missing / without access to the project' );
+// a playbook run with "then": the steps of a second playbook after the first, in the same run - here the stats and a
+// security profile overview of the result. One run gives the result configuration, its figures and the overview.
+$visFid = $up( $alice, $PB, 'playbook', file_get_contents( $here . '/../utils/api/v1/playbook/visibility.json' ) )[1]['fid'] ?? '';
+$after = $up( $alice, $PB, 'playbook', json_encode( array( 'command' => array(
+    array( 'type' => 'stats', 'location' => 'location=any', 'actions' => 'actions=display-bpa', 'json-to-folder' => 'json-to-folder', 'debugapi' => 'debugapi' ),
+    array( 'type' => 'securityprofile', 'location' => 'location=any', 'actions' => 'actions=exportSPtoHTML:sp.html' ) ) ) ) )[1]['fid'] ?? '';
+eq( array( status( $alice->call( 'POST', $PBC . '/playbook/runs', array( 'playbook' => $visFid, 'then' => $bpFid ) ) ), status( $alice->call( 'POST', $PBC . '/playbook/runs', array( 'playbook' => $visFid, 'then' => str_repeat( 'f', 32 ) ) ) ) ),
+    array( 400, 400 ), 'playbook run with "then": a file that is no playbook / an unknown file is refused' );
+$tr = array();
+foreach( array( basename( $PBC ), $more ) as $i => $cidT )
+{
+    $r = $alice->call( 'POST', $PB . '/configs/' . $cidT . '/playbook/runs', array( 'playbook' => $visFid, 'then' => $after, 'bp' => $bpFid ) );
+    if( $i === 0 )
+        eq( array( status( $r ), $r[1]['args'][0] ?? null ), array( 202, 'json=%JOB%/playbook.json' ), 'playbook run with "then": queued with the joined playbook of the run' );
+    $tr[] = $r[1]['jid'] ?? '';
+}
+$r = waitRun( $alice, $PB . '/runs/' . $tr[0] ); waitRun( $alice, $PB . '/runs/' . $tr[1] );
+$names = array_column( $r[1]['files'] ?? array(), 'name' );
+$joined = $alice->call( 'GET', $PB . '/runs/' . $tr[0] . '/files/playbook.json' )[1];
+if( is_string( $joined ) )
+    $joined = json_decode( $joined, TRUE );
+$visSteps = count( json_decode( file_get_contents( $here . '/../utils/api/v1/playbook/visibility.json' ), TRUE )['command'] );
+eq( array( $r[1]['state'] ?? null, in_array( 'out.xml', $names, TRUE ), in_array( 'json/debugAPI_string.json', $names, TRUE ), in_array( 'sp.html', $names, TRUE ),
+        count( $joined['command'] ?? array() ), $joined['command'][$visSteps]['type'] ?? null, $r[1]['has_stats'] ?? null, $r[1]['has_result'] ?? null ),
+    array( 'done', TRUE, TRUE, TRUE, $visSteps + 2, 'stats', TRUE, TRUE ), 'playbook run with "then": one run - result configuration, stats of the result, overview; playbook.json = first + second' );
+// the stats compare takes these runs too (a run with a stats result, not only a stats run)
+$r = $alice->call( 'GET', $PB . '/runs/' . $tr[0] . '/stats-compare?other=' . $tr[1] );
+eq( array( status( $r ), $r[1]['a']['type'] ?? null, $r[1]['equal'] ?? null ), array( 200, 'playbook', FALSE ), 'stats compare of two playbook runs with a stats step' );
+$list = array_column( $alice->call( 'GET', $PB . '/runs' )[1]['runs'] ?? array(), null, 'jid' );
+eq( array( $list[$tr[0]]['has_stats'] ?? null, $list[$tr[0]]['has_result'] ?? null, $list[$sA]['has_stats'] ?? null, $list[$sA]['has_result'] ?? null, $list[basename( $drun )]['has_stats'] ?? null ),
+    array( TRUE, TRUE, TRUE, FALSE, FALSE ), 'list of runs: which run has figures (stats compare) / a result configuration (diff of results)' );
+// "Result as new version": once per run in a project - the list says which version it is; deleted: possible again
+$r = $alice->call( 'POST', $PB . '/runs/' . $tr[1] . '/save' );
+$savedCid = $r[1]['cid'] ?? '';
+$list = array_column( $alice->call( 'GET', $PB . '/runs' )[1]['runs'] ?? array(), null, 'jid' );
+$again = $alice->call( 'POST', $PB . '/runs/' . $tr[1] . '/save' );
+eq( array( status( $r ), $list[$tr[1]]['saved'] ?? null, array_key_exists( 'saved', $list[$tr[0]] ?? array() ) ? $list[$tr[0]]['saved'] : 'missing', status( $again ), strpos( (string)( $again[1]['error'] ?? '' ), 'is a version of the project already' ) !== FALSE ),
+    array( 201, $savedCid, null, 409, TRUE ), 'result as new version: the run names its version (saved), a second time is refused' );
+eq( status( $alice->call( 'DELETE', $PB . '/configs/' . $savedCid ) ), 200, 'result as new version: that version deleted' );
+$list = array_column( $alice->call( 'GET', $PB . '/runs' )[1]['runs'] ?? array(), null, 'jid' );
+$r = $alice->call( 'POST', $PB . '/runs/' . $tr[1] . '/save' );
+eq( array( array_key_exists( 'saved', $list[$tr[1]] ?? array() ) ? $list[$tr[1]]['saved'] : 'missing', status( $r ) ), array( null, 201 ), 'result as new version: possible again when the version is gone' );
+$alice->call( 'DELETE', $PB . '/configs/' . ( $r[1]['cid'] ?? '' ) );
+// diff between the result configurations of two runs - no versions are made of them
+$r = $alice->call( 'POST', $PBC . '/diff/runs', array( 'run1' => $tr[0], 'run2' => $tr[1], 'setcommands' => TRUE ) );
+eq( array( status( $r ), array_slice( $r[1]['args'] ?? array(), 0, 2 ) ), array( 202, array( 'file1=%PROJECT%/jobs/' . $tr[0] . '/out.xml', 'file2=%PROJECT%/jobs/' . $tr[1] . '/out.xml' ) ),
+    'diff of two run results: queued with the result configurations of the two runs' );
+$rd = $PB . '/runs/' . ( $r[1]['jid'] ?? '' );
+$r = waitRun( $alice, $rd );
+$logR = (string)$alice->call( 'GET', $rd . '/files/run.log' )[1];
+eq( array( $r[1]['state'] ?? null, strpos( $logR, 'XPATH: ' ) !== FALSE, strpos( $logR, $data ) ), array( 'done', TRUE, FALSE ), 'diff of two run results: done, the differences in run.log, no path of the server' );
+eq( array( status( $alice->call( 'POST', $PBC . '/diff/runs', array( 'run1' => $tr[0], 'run2' => $tr[0] ) ) ), status( $alice->call( 'POST', $PBC . '/diff/runs', array( 'run1' => $tr[0], 'run2' => $sA ) ) ),
+        status( $alice->call( 'POST', $PBC . '/diff/runs', array( 'run1' => $tr[0] ) ) ), status( $alice->call( 'POST', $PBC . '/diff/runs', array( 'run1' => $tr[1], 'run2' => $tr[0] ) ) ),
+        status( $alice->call( 'POST', $PBC . '/diff/runs', array( 'run1' => $tr[0], 'run2' => '../../' . $tr[1] ) ) ) ),
+    array( 400, 409, 404, 400, 404 ), 'diff of two run results: the same run twice / a run without a result configuration / one run missing / the version of the request is not the one of run1 / not a run id' );
+// a page of a plug-in reads runs, versions, files, images; form fields "file" and "images"; a matrix
+$MX = $PB . '/pages/mx-overview';
+$bad = $alice->call( 'PUT', $MX . '/blocks/settings', array( 'values' => array( 'playbook' => $bpFid, 'then' => str_repeat( 'a', 32 ), 'bp' => $visFid, 'images' => array( '@viewer', 'alpha' ) ) ) );
+eq( array( status( $bad ), array_keys( (array)( $bad[1]['fields'] ?? array() ) ) ), array( 400, array( 'playbook', 'then', 'bp', 'images' ) ),
+    'plug-in page: field "file" - a file of another kind / unknown is refused; field "images" - an image the installation does not have is refused' );
+$r = $alice->call( 'PUT', $MX . '/blocks/settings', array( 'values' => array( 'playbook' => $visFid, 'then' => $after, 'bp' => $bpFid, 'images' => array( '@viewer', 'beta', 'beta' ) ) ) );
+eq( array( status( $r ), $r[1]['values']['images'] ?? null ), array( 200, array( '@viewer', 'beta' ) ), 'plug-in page: settings saved (images once each)' );
+$rb = $alice->call( 'POST', $PBC . '/playbook/runs', array( 'playbook' => $visFid, 'then' => $after, 'bp' => $bpFid, 'image' => 'beta' ) );
+waitRun( $alice, $PB . '/runs/' . ( $rb[1]['jid'] ?? '' ) );
+// another release: the SCM variants of visibility.json ("scm", "platform") are resolved by the viewer for the version (a
+// PAN-OS configuration here) - an older release would pass them on as arguments
+$rbj = $alice->call( 'GET', $PB . '/runs/' . ( $rb[1]['jid'] ?? '' ) . '/files/playbook.json' )[1];
+$rbj = is_string( $rbj ) ? json_decode( $rbj, TRUE ) : $rbj;
+$visCmd = json_decode( file_get_contents( $here . '/../utils/api/v1/playbook/visibility.json' ), TRUE )['command'];
+$withKeys = count( array_filter( (array)( $rbj['command'] ?? array() ), function( $st ) { return array_key_exists( 'scm', $st ) || array_key_exists( 'platform', $st ); } ) );
+$scmOnly = count( array_filter( $visCmd, function( $st ) { return strtolower( $st['platform'] ?? '' ) === 'scm'; } ) );
+eq( array( $rb[1]['args'][0] ?? null, $withKeys, count( $rbj['command'] ?? array() ), $scmOnly > 0 ),
+    array( 'json=%JOB%/playbook.json', 0, $visSteps + 2 - $scmOnly, TRUE ),
+    'playbook run with another image: SCM variants resolved for the version - no "scm" / "platform" left, the SCM-only steps left out' );
+$pgm = $alice->call( 'GET', $MX );
+$blk = array_column( $pgm[1]['blocks'] ?? array(), null, 'name' );
+$opt = array_column( $blk['settings']['fields'] ?? array(), 'options', 'name' );
+$grid = $blk['grid'] ?? array();
+$rowOf = array_column( $grid['rows'] ?? array(), null, 'key' );
+$c0 = $rowOf[basename( $PBC )]['cells'] ?? array();
+$c1 = $rowOf[$more]['cells'] ?? array();
+eq( array( isset( $opt['playbook'][$visFid] ), isset( $opt['playbook'][$bpFid] ), isset( $opt['bp'][$bpFid] ), array_keys( (array)( $opt['images'] ?? array() ) ) ),
+    array( TRUE, FALSE, TRUE, array( '@viewer', 'beta', 'main' ) ), 'plug-in page: a field "file" offers the files of its kind, "images" the images of the installation and the one of the viewer' );
+eq( array( array_column( $grid['columns'] ?? array(), 'key' ), isset( $rowOf['injected'] ), count( $grid['rows'] ?? array() ) >= 2,
+        $c0[0]['state'] ?? null, $c0[0]['run'] ?? null, $c0[0]['files'] ?? null, $c1[0]['run'] ?? null, $c0[1]['state'] ?? null, $c0[1]['run'] ?? null ),
+    array( array( '@viewer', 'beta' ), FALSE, TRUE, 'ok', $tr[0], array( 'run.log', 'json/debugAPI_string.json' ), $tr[1], 'fail', $rb[1]['jid'] ?? 'x' ),
+    'plug-in matrix: rows = uploaded versions, columns = images, a cell = the newest run of the settings (run of this project, plain file names; a row the plug-in did not list is not shown)' );
+// the compares: a diff of two run results - the runs it compared, its FinalResult; stats compare / not 100 % of those
+// runs (null for a run that is no stats run of the project); the ids of the images (no container runtime here: unknown)
+$cmp = array_column( $blk['cmp']['rows'] ?? array(), null, 'key' );
+$dr = $cmp[basename( $rd )] ?? array();
+$final = preg_match_all( '/^- FinalResult:\s+(PASS|FAIL)\s*$/m', $logR, $fm ) ? end( $fm[1] ) : 'none';
+eq( array( json_decode( $dr['sub'] ?? 'null', TRUE ), json_decode( $dr['cells'][0]['text'] ?? 'null', TRUE ), $dr['at'] === $dr['cells'][0]['at'] && is_int( $dr['at'] ),
+        $dr['cells'][0]['compare'] ?? null, $dr['cells'][0]['run'] ?? null ),
+    array( array( $tr[0], $tr[1], FALSE, $final ), array( array( TRUE, TRUE ), TRUE, null, null, null ), TRUE, array( $tr[0], $tr[1] ), basename( $rd ) ),
+    'plug-in page: a diff run of two run results - run1 / run2 and its FinalResult (' . $final . '); stats compare and not 100 % of those runs; a time and a link to the stats compare in the cell' );
+$meta = json_decode( (string)( new PDO( 'sqlite:' . $data . '/viewer.sqlite' ) )->query( "SELECT meta FROM jobs WHERE jid = '" . basename( $rd ) . "'" )->fetchColumn(), TRUE );
+eq( array( $meta['result'] ?? null, (bool)preg_match( '/^[0-9a-f]{32}$/', $meta['hash'] ?? '' ) ), array( $final, TRUE ),
+    'diff run: the FinalResult and the fingerprint of its differences are kept with the run once read' );
+// the pan-os-php version of a run (from run.log), kept with the run; the stats compares of a page are kept in the hidden
+// folder of the run (not a result file) and give the same
+$logT = (string)$alice->call( 'GET', $PB . '/runs/' . $tr[0] . '/files/run.log' )[1];
+$metaT = json_decode( (string)( new PDO( 'sqlite:' . $data . '/viewer.sqlite' ) )->query( "SELECT meta FROM jobs WHERE jid = '" . $tr[0] . "'" )->fetchColumn(), TRUE );
+preg_match( '/PAN-OS-PHP version: ([0-9][0-9A-Za-z._-]*?)\.?\s/', $logT, $vm );
+$cdir = $data . '/projects/' . basename( $PB ) . '/jobs/' . $tr[0] . '/.cache';
+$again = array_column( $alice->call( 'GET', $MX )[1]['blocks'] ?? array(), null, 'name' )['cmp'] ?? array();
+eq( array( $metaT['panosphp'] ?? 'missing', is_file( $cdir . '/stats-compare-' . $tr[1] . '.json' ), is_file( $cdir . '/not-full.json' ),
+        in_array( '.cache/not-full.json', array_column( $alice->call( 'GET', $PB . '/runs/' . $tr[0] )[1]['files'] ?? array(), 'name' ), TRUE ),
+        $again['rows'] ?? null ),
+    array( $vm[1] ?? 'none', TRUE, TRUE, FALSE, $blk['cmp']['rows'] ?? 'x' ),
+    'page readers: the pan-os-php version of a run; stats compare / not 100 % kept in .cache of the run (not a result file), the same on the next view' );
+$has = function( $a, $k ) { return is_array( $a ) && array_key_exists( $k, $a ) ? $a[$k] : 'missing'; };
+eq( array( json_decode( $cmp['ids']['label'] ?? 'null', TRUE ), $has( $cmp['ids'] ?? null, 'at' ), $has( $cmp['ids']['cells'][0] ?? null, 'compare' ), $has( $cmp['ids']['cells'][0] ?? null, 'at' ) ),
+    array( array( '@viewer' => null, 'beta' => null, 'main' => null ), null, null, null ),
+    'plug-in page: the ids of the images (unknown without a container runtime); a time that is no number and a compare of runs that are not of the project are dropped' );
+// start from the matrix: the browser names the cell / the action, the viewer computes the matrix again and starts the
+// runs as from the list of runs (every check of the run type)
+$acts = array_column( $grid['actions'] ?? array(), 'count', 'name' );
+$open = null;
+foreach( $grid['rows'] ?? array() as $row )
+    foreach( $row['cells'] as $i => $c )
+        if( $open === null && ( $c['action'] ?? null ) === 'start' )
+            $open = array( 'row' => $row['key'], 'column' => $grid['columns'][$i]['key'] );
+eq( array( array_keys( $acts ), ( $acts['missing'] ?? 0 ) >= 1, $acts['bad'] ?? null, $open !== null, array_key_exists( 'action', $c0[0] ?? array() ) ? $c0[0]['action'] : 'missing' ),
+    array( array( 'missing', 'stats', 'bad', 'cleanup' ), TRUE, 1, TRUE, null ),
+    'plug-in matrix: actions with the number of runs they start (an invalid run / name left out), a cell without a run has "start"' );
+$r = $alice->call( 'POST', $MX . '/blocks/grid/run', $open ?? array() );
+$started = $r[1]['started'] ?? array();
+$job = $alice->call( 'GET', $PB . '/runs/' . ( $started[0] ?? 'x' ) );
+eq( array( status( $r ), count( $started ), $job[1]['type'] ?? null, $job[1]['cid'] ?? null, $job[1]['image'] ?? null, $r[1]['not_started'] ?? null ),
+    array( 202, 1, 'playbook', $open['row'] ?? 'x', $open['column'] === '@viewer' ? null : ( $open['column'] ?? 'x' ), 0 ),
+    'plug-in matrix: the run of a cell started (type, version and image of the cell)' );
+waitRun( $alice, $PB . '/runs/' . ( $started[0] ?? 'x' ) );
+$r2 = $alice->call( 'POST', $MX . '/blocks/grid/run', $open ?? array() );
+$rb2 = $alice->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'bad' ) );
+eq( array( status( $r2 ), status( $rb2 ), $rb2[1]['started'] ?? null, $rb2[1]['not_started'] ?? null, count( $rb2[1]['errors'] ?? array() ),
+        status( $alice->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'nope' ) ) ), status( $alice->call( 'POST', $MX . '/blocks/settings/run', array( 'action' => 'missing' ) ) ),
+        status( $alice->call( 'POST', $MX . '/blocks/grid/run', array( 'row' => 'injected', 'column' => 'x' ) ) ), status( $bob->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'missing' ) ) ) ),
+    array( 409, 200, array(), 1, 1, 404, 404, 409, 404 ),
+    'plug-in matrix: a cell that has its run now offers nothing (409); a run the viewer refuses is reported, not started; unknown action / no matrix / a cell the plug-in did not list / no access are refused' );
+// a full queue: the runs of a matrix wait (checked now) and start by themselves when there is room; a run from the list
+// of runs is still refused
+$pdo = new PDO( 'sqlite:' . $data . '/viewer.sqlite' );
+$prow = $pdo->query( "SELECT id FROM projects WHERE pid = '" . basename( $PB ) . "'" )->fetch();
+$fill = array();
+for( $i = 0; $i < 20; $i++ )
+{
+    $fill[] = $fj = bin2hex( random_bytes( 16 ) );
+    $pdo->prepare( "INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created) VALUES (?, ?, 0, 1, 'stats', '[]', 'running', ?)" )->execute( array( $fj, $prow['id'], time() ) );
+}
+$rw = $alice->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'stats' ) );
+$w = $rw[1]['started'] ?? array();
+$ws = array_map( function( $j ) use ( $alice, $PB ) { return $alice->call( 'GET', $PB . '/runs/' . $j )[1]['state'] ?? null; }, $w );
+eq( array( status( $rw ), count( $w ) >= 2, $rw[1]['waiting'] ?? null, array_unique( $ws ), status( $alice->call( 'POST', $PBC . '/stats/runs', array() ) ) ),
+    array( 202, TRUE, count( $w ), array( 'waiting' ), 429 ),
+    'full queue: the runs of a matrix action wait (state waiting); a run from the list of runs is refused (429)' );
+$pdo->exec( "UPDATE jobs SET state = 'failed', finished = " . time() . " WHERE jid IN ('" . implode( "','", $fill ) . "')" );
+$done = array_map( function( $j ) use ( $alice, $PB ) { return waitRun( $alice, $PB . '/runs/' . $j )[1]['state'] ?? null; }, $w );
+eq( array_unique( $done ), array( 'done' ), 'full queue: the waiting runs are queued by the job runner when there is room, and run' );
+$r = $alice->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'stats' ) );
+$cw = $r[1]['started'][0] ?? 'x';
+$pdo->exec( "UPDATE jobs SET state = 'waiting' WHERE jid = '" . $cw . "' AND state = 'queued'" );
+$alice->call( 'DELETE', $PB . '/runs/' . $cw );
+eq( $alice->call( 'GET', $PB . '/runs/' . $cw )[1]['state'] ?? null, 'cancelled', 'a waiting run can be cancelled' );
+foreach( $r[1]['started'] ?? array() as $j )
+    waitRun( $alice, $PB . '/runs/' . $j );
+// the diff view of a diff run: the differences of run.log by object (DiffLog)
+$dv = $alice->call( 'GET', $PB . '/runs/' . basename( $rd ) . '/diff-view' );
+$xp = preg_match_all( '/^XPATH: /m', $logR );
+eq( array( status( $dv ), $dv[1]['final'] ?? null, $dv[1]['count'] ?? null, count( $dv[1]['entries'] ?? array() ), strpos( $dv[1]['file1']['label'] ?? '', $tr[0] === ( $dv[1]['file1']['run'] ?? '' ) ? 'result of the playbook run' : 'x' ) === 0,
+        $dv[1]['file2']['run'] ?? null, $dv[1]['setcommands'] ?? null ),
+    array( 200, $final, $xp, min( $xp, 5000 ), TRUE, $tr[1], TRUE ),
+    'diff view: one entry per XPath of run.log, the FinalResult, file1 / file2 = the results of the two runs, set commands there' );
+$e0 = $dv[1]['entries'][0] ?? array();
+eq( array( is_string( $e0['location'] ?? null ), $e0['added'] + $e0['removed'] === count( $e0['lines'] ) + $e0['lines_cut'], strpos( $e0['xpath'] ?? '', '/config/' ) === 0 ),
+    array( TRUE, TRUE, TRUE ), 'diff view: an entry has where / what / which and its + / - lines' );
+eq( array( status( $alice->call( 'GET', $PB . '/runs/' . $tr[0] . '/diff-view' ) ), status( $bob->call( 'GET', $PB . '/runs/' . basename( $rd ) . '/diff-view' ) ) ), array( 404, 404 ),
+    'diff view: only of a diff run, not without access' );
+$gridRd = array_column( array_column( $alice->call( 'GET', $MX )[1]['blocks'] ?? array(), null, 'name' )['cmp']['rows'] ?? array(), null, 'key' )[basename( $rd )]['cells'][0]['diff'] ?? null;
+eq( $gridRd, TRUE, 'plug-in matrix: a cell of a finished diff run links to the diff view' );
+// a field "file" has the time of each upload; a note of the plug-in above the matrix
+$ft = array_column( $blk['settings']['fields'] ?? array(), 'times', 'name' );
+eq( array( is_int( $ft['playbook'][$visFid] ?? null ), $grid['note'] ?? null ), array( TRUE, 'a note of the plug-in' ), 'plug-in page: a field "file" has the time of each upload; the note of a matrix' );
+// an action that deletes runs: each finished one as "Delete" in the list of runs; an id of no run of the project is kept
+$pg2 = array_column( $alice->call( 'GET', $MX )[1]['blocks'] ?? array(), null, 'name' )['grid'] ?? array();
+$cl = array_column( $pg2['actions'] ?? array(), null, 'name' )['cleanup'] ?? array();
+$failedNow = array_values( array_filter( $alice->call( 'GET', $PB . '/runs' )[1]['runs'] ?? array(), function( $r ) { return $r['state'] === 'failed'; } ) );
+$rd2 = $alice->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'cleanup' ) );
+$left = array_values( array_filter( $alice->call( 'GET', $PB . '/runs' )[1]['runs'] ?? array(), function( $r ) { return $r['state'] === 'failed'; } ) );
+eq( array( $cl['kind'] ?? null, $cl['count'] ?? null, status( $rd2 ), $rd2[1]['deleted'] ?? null, $rd2[1]['kept'] ?? null, count( $left ), is_dir( $data . '/projects/' . basename( $PB ) . '/jobs/' . ( $failedNow[0]['jid'] ?? 'x' ) ) ),
+    array( 'delete', count( $failedNow ) + 1, 200, count( $failedNow ), 1, 0, FALSE ),
+    'plug-in matrix: an action deletes runs (with their folder); an id of no run of the project is kept, no id is left out' );
+eq( status( $bob->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'cleanup' ) ) ), 404, 'plug-in matrix: deleting runs needs access' );
+// storage of the project: versions, files, runs, stage files of finished runs - removed, the results stay
+$st = $alice->call( 'GET', $PB . '/storage' );
+$stageDir = $data . '/projects/' . basename( $PB ) . '/jobs/' . $tr[0] . '/stage';
+eq( array( status( $st ), ( $st[1]['versions_count'] ?? 0 ) > 0, ( $st[1]['stage'] ?? 0 ) > 0, ( $st[1]['runs'] ?? 0 ) >= ( $st[1]['stage'] ?? 0 ), is_dir( $stageDir ),
+        status( $bob->call( 'POST', $PB . '/storage/stage-files' ) ) ),
+    array( 200, TRUE, TRUE, TRUE, TRUE, 404 ), 'storage: sizes of the project, stage files of finished playbook runs' );
+$rs = $alice->call( 'POST', $PB . '/storage/stage-files' );
+clearstatcache();
+$files0 = array_column( $alice->call( 'GET', $PB . '/runs/' . $tr[0] )[1]['files'] ?? array(), 'name' );
+eq( array( status( $rs ), ( $rs[1]['runs'] ?? 0 ) >= 1, ( $rs[1]['bytes'] ?? 0 ) === ( $st[1]['stage'] ?? -1 ), is_dir( $stageDir ), in_array( 'out.xml', $files0, TRUE ),
+        $alice->call( 'GET', $PB . '/storage' )[1]['stage'] ?? null ),
+    array( 200, TRUE, TRUE, FALSE, TRUE, 0 ), 'storage: the stage files of finished runs removed - the result of a run stays' );
+eq( array( $blk['broken']['error'] ?? null, $blk['broken']['rows'] ?? null, status( $alice->call( 'PUT', $MX . '/blocks/grid', array( 'values' => array() ) ) ) ),
+    array( 'cells of the plug-in: plug-in failure', array(), 405 ), 'plug-in matrix: an error of the plug-in is shown in its block; a matrix can not be saved' );
+// a project type without roles: set like any other, no binding needed
+$r = $alice->call( 'POST', 'projects', array( 'name' => 'Check project' ) );
+$CK = 'projects/' . $r[1]['pid'];
+$r = $alice->call( 'PUT', $CK . '/type', array( 'type' => 'mx-check' ) );
+eq( array( status( $r ), $r[1]['type']['key'] ?? null, $r[1]['type']['roles'] ?? null, status( $alice->call( 'GET', $CK . '/pages/mx-overview' ) ) ), array( 200, 'mx-check', array(), 200 ),
+    'project type without roles: set by the owner, no roles' );
+$alice->call( 'DELETE', $CK );
+eq( array( strpos( $log, 'XPATH: ' ) !== FALSE, (bool)preg_match( '/^\+<ip-netmask>9\.9\.9\.9\/32<\/ip-netmask>/m', $log ) ), array( TRUE, TRUE ), 'diff with set commands: run.log shows the XML differences ( XPATH, + / - ) too' );
 $r = $alice->call( 'POST', $PBC . '/diff/runs', array( 'other' => $other, 'xpath' => "/config/devices/entry[@name='localhost.localdomain']/device-group", 'noruleordercheck' => TRUE ) );
 eq( array( status( $r ), array_slice( $r[1]['args'] ?? array(), 2 ) ), array( 202, array( 'noruleordercheck', "filter=/config/devices/entry[@name='localhost.localdomain']/device-group" ) ),
     'diff: only a part (XPath), without the rule order check' );
@@ -1405,7 +2165,7 @@ eq( array( status( $r ), $r[1]['version'] ?? null, $alice->call( 'GET', 'central
 $r = $alice->call( 'POST', 'projects', array( 'name' => 'AppID' ) );
 $AP = 'projects/' . $r[1]['pid'];
 $APC = $AP . '/configs/' . ( $alice->call( 'POST', $AP . '/configs', null, array( 'a.xml', $xml ) )[1]['cid'] ?? '' );
-$r = $alice->call( 'GET', $APC . '/objects?type=application&location=shared&filter=' . rawurlencode( '(name eq zz-viewer-test-app)' ) );
+$r = $alice->call( 'GET', $APC . '/objects?type=application&location=predefined&filter=' . rawurlencode( '(name eq zz-viewer-test-app)' ) );
 eq( array( status( $r ), $r[1]['total'] ?? null, $alice->call( 'GET', $AP . '/appid' )[1]['from'] ?? null ), array( 200, 1, 'installation' ), 'installation App-ID: the viewer uses it (an application only it has)' );
 $alice->call( 'DELETE', 'central/appid' );
 $alice->call( 'DELETE', $AP );
@@ -1419,6 +2179,67 @@ eq( array( strpos( $hdr, ' 200' ) !== FALSE, strpos( $hdr, "sandbox allow-script
     array( TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE ), 'playbook editor: sandboxed, no network, actions / filters of util_action_filter.json inline, save goes to the viewer' );
 $raw = @file_get_contents( $base . 'editor.php?e=bp', FALSE, stream_context_create( array( 'http' => array( 'ignore_errors' => TRUE ) ) ) );
 eq( array( strpos( (string)$raw, '<script src=' ), strpos( (string)$raw, 'BP_VALIDATION' ) !== FALSE, strpos( (string)$raw, 'panosphp-editor-load' ) !== FALSE ), array( FALSE, TRUE, TRUE ), 'BP JSON editor: d3 and validation inline, load / save through the viewer' );
+// its diagram is the chart of pan-os-php (utils/common/html/diagram) with the font Lato: script, stylesheet and font files inline
+eq( array( strpos( (string)$raw, '<link rel="stylesheet"' ), strpos( (string)$raw, 'function createCoxcombChart(' ) !== FALSE,
+        preg_match_all( "~font-family: 'Lato';[^}]*url\\(data:font/ttf;base64,[A-Za-z0-9+/=]{20000,}\\)~", (string)$raw ), (bool)preg_match( '/url\\(\\s*Lato-/', (string)$raw ),
+        strpos( (string)$raw, 'createCoxcombChart(categories)' ) !== FALSE ),
+    array( FALSE, TRUE, 5, FALSE, TRUE ), 'BP JSON editor: the chart of pan-os-php and the five Lato fonts inline (no file is loaded)' );
+eq( array( strpos( (string)$raw, 'id="listSearch"' ) !== FALSE, strpos( (string)$raw, 'function setAll(' ) !== FALSE, strpos( (string)$raw, 'id="unsavedMark"' ) !== FALSE ),
+    array( TRUE, TRUE, TRUE ), 'BP JSON editor: the list of the components with search, all on / off and the mark of unsaved changes' );
+// both editors in the look of the viewer: the stylesheet viewer-look.css inline, with the colours of style.css
+$look = array();
+foreach( array( 'playbook', 'bp' ) as $which )
+{
+    $page = (string)@file_get_contents( $base . 'editor.php?e=' . $which, FALSE, stream_context_create( array( 'http' => array( 'ignore_errors' => TRUE ) ) ) );
+    $look[$which] = array( strpos( $page, '<link rel="stylesheet"' ), strpos( $page, '--accent: #0b62a8' ) !== FALSE );
+}
+preg_match( '/:root \{([^}]*)\}/', (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/style.css' ), $viewerRoot );
+preg_match( '/:root \{([^}]*)\}/', (string)file_get_contents( dirname( __DIR__ ) . '/utils/common/html/editor/viewer-look.css' ), $editorRoot );
+eq( array( $look, strpos( preg_replace( '/\s+/', ' ', $editorRoot[1] ?? '' ), trim( preg_replace( '/\s+/', ' ', $viewerRoot[1] ?? 'x' ) ) ) !== FALSE ),
+    array( array( 'playbook' => array( FALSE, TRUE ), 'bp' => array( FALSE, TRUE ) ), TRUE ),
+    'editors: the look of the viewer inline; viewer-look.css has the colours of style.css' );
+// ViewerApp in several files: every part lib/ViewerApp<Part>.php is a trait of the same name, loaded and used by
+// ViewerApp (a part that is not used would be methods nobody can call)
+$parts = array();
+foreach( glob( $viewer . '/lib/ViewerApp?*.php' ) as $file )
+    $parts[] = basename( $file, '.php' );
+sort( $parts );
+$usedParts = array_values( class_uses( 'ViewerApp' ) );
+sort( $usedParts );
+eq( array( count( $parts ) > 0, $usedParts ), array( TRUE, $parts ), 'ViewerApp: every part lib/ViewerApp<Part>.php is a trait used by ViewerApp' );
+// app.js in several files: every part js/<part>.js is loaded by index.html before app.js (the parts hold declarations
+// only, app.js starts the page), each in strict mode
+$html = (string)file_get_contents( $viewer . '/index.html' );
+preg_match_all( '#<script src="([^"]+)"></script>#', $html, $m );
+$jsParts = array();
+foreach( glob( $viewer . '/js/*.js' ) as $file )
+    $jsParts[] = 'js/' . basename( $file );
+$loaded = $m[1];
+$last = array_pop( $loaded );
+sort( $jsParts ); $sortedLoaded = $loaded; sort( $sortedLoaded );
+$strict = TRUE;
+foreach( $jsParts as $file )
+    $strict = $strict && preg_match( "#^/\\*.*?\\*/\\s*'use strict';#s", (string)file_get_contents( $viewer . '/' . $file ) ) === 1;
+eq( array( $last, $sortedLoaded, count( $jsParts ) > 0, $strict ), array( 'app.js', $jsParts, TRUE, TRUE ),
+    'app.js: every part js/<part>.js is loaded by index.html before app.js, in strict mode' );
+// a reload stays where the user is: the address names the place (setPlace) and the start reads it
+$appJs = (string)file_get_contents( $viewer . '/app.js' );
+eq( array( strpos( $appJs, 'function setPlace(' ) !== FALSE, strpos( $appJs, "if (h.get('project'))" ) !== FALSE, strpos( $appJs, "h.get('page') === 'account'" ) !== FALSE,
+        strpos( (string)file_get_contents( $viewer . '/js/projects.js' ), 'setPlace(Object.assign({ project: p.pid }' ) !== FALSE, strpos( (string)file_get_contents( $viewer . '/js/project-tools.js' ), 'setPlace({ project: pid, tab: t[0] })' ) !== FALSE ),
+    array( TRUE, TRUE, TRUE, TRUE, TRUE ), 'reload: the address keeps project + tab / account / version, the start opens it again' );
+// list of runs: the cell with the buttons of a run is not cut off (table cells are at most 420px wide and hide what does
+// not fit - with more buttons "Delete", the last one, was not reachable)
+$css = (string)file_get_contents( $viewer . '/style.css' );
+eq( array( (bool)preg_match( '/td\.runactions \{[^}]*white-space: normal;[^}]*max-width: none;[^}]*overflow: visible;/', $css ), strpos( (string)file_get_contents( $viewer . '/js/projects.js' ), "el('td', { class: 'runactions' }" ) !== FALSE ),
+    array( TRUE, TRUE ), 'list of runs: the buttons of a run wrap and are never cut off' );
+// playbook editor: steps collapse, action / filter field are searched, checks at the fields, a step is moved by dragging;
+// what is only for the page is not written to the file
+$raw = (string)file_get_contents( dirname( __DIR__ ) . '/utils/common/html/editor/playbook/playbook-editor.html' );
+eq( array( strpos( $raw, 'function toggleCollapse(' ) !== FALSE, strpos( $raw, 'function stepSummary(' ) !== FALSE, strpos( $raw, 'list="dl-action-' ) !== FALSE,
+        strpos( $raw, 'list="dl-field-' ) !== FALSE, strpos( $raw, 'function checkCard(' ) !== FALSE, strpos( $raw, 'function dropStep(' ) !== FALSE,
+        strpos( $raw, 'delete out._collapsed; delete out._problems;' ) !== FALSE ),
+    array( TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE ),
+    'playbook editor: collapse with the line of a step, search for action and filter field, checks, move by dragging' );
 @file_get_contents( $base . 'editor.php?e=../../etc', FALSE, stream_context_create( array( 'http' => array( 'ignore_errors' => TRUE ) ) ) );
 eq( strpos( implode( "\n", $http_response_header ?? array() ), ' 404' ) !== FALSE, TRUE, 'editor: only the two editors' );
 $r = $alice->call( 'GET', 'bp-default' );
@@ -1520,7 +2341,13 @@ $meta = $alice->call( 'GET', 'meta' )[1]['types'];
 eq( array( isset( $meta['address']['actions']['description-append'] ), isset( $meta['address']['actions']['value-set-reverse-dns'] ), isset( $meta['address']['actions']['exporttoexcel'] ),
     isset( $meta['address']['actions']['create-address-from-file'] ), isset( $meta['rule']['actions']['logend-enable'] ), isset( $meta['rule']['actions']['logend-enable-fastapi'] ) ),
     array( TRUE, FALSE, FALSE, FALSE, TRUE, FALSE ), 'allow list: change actions offered; network / file actions not' );
-eq( array( $meta['edl']['readonly'] ?? null, count( $meta['edl']['actions'] ?? array( 1 ) ) ), array( TRUE, 0 ), 'allow list: a type that is not reviewed stays read only' );
+eq( array( $meta['profile']['readonly'] ?? null, count( $meta['profile']['actions'] ?? array( 1 ) ) ), array( TRUE, 0 ), 'allow list: a type that is not reviewed stays read only' );
+eq( array( $meta['application']['readonly'] ?? null, isset( $meta['application']['actions']['detail-option-set'] ), isset( $meta['application']['actions']['move'] ),
+    isset( $meta['region']['actions']['address-add'] ), isset( $meta['securityprofilegroup']['actions']['name-rename'] ) ),
+    array( FALSE, TRUE, TRUE, TRUE, TRUE ), 'allow list: application (fields and the old actions), region and profile groups reviewed' );
+eq( array( $meta['edl']['readonly'] ?? null, isset( $meta['edl']['actions']['type-set'] ), isset( $meta['edl']['actions']['name-addprefix'] ),
+        isset( $meta['log-profile']['actions']['match-add'] ), isset( $meta['log-profile']['actions']['delete'] ) ),
+    array( FALSE, TRUE, TRUE, TRUE, TRUE ), 'allow list: EDL and log forwarding reviewed - the new field actions and the old ones' );
 
 // ---- 12l. audit log
 $r = $alice->call( 'POST', 'projects', array( 'name' => 'Audit' ) );
@@ -1646,11 +2473,11 @@ eq( status( $alice->call( 'DELETE', $G ) ), 200, 'grants project deleted' );
 
 // ---- 12p. plug-ins: run types, file kinds
 $m = $alice->call( 'GET', 'meta' )[1]['plugins'] ?? array();
-eq( array_keys( $m['runs'] ?? array() ), array( 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'mig-import' ), 'plug-ins: run types in meta' );
+eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'sec-use' ), 'plug-ins: run types in meta' );
 eq( array( $m['kinds'] ?? null, $m['runs']['example-tag-rules']['fields'][0]['kind'] ?? null, $m['runs']['example-tag-rules']['result'] ?? null ),
     array( array( 'example-taglist' => 'tag list (JSON)', 'mig-source' => 'source' ), 'file:example-taglist', TRUE ), 'plug-ins: file kind and fields in meta' );
 eq( array( $m['rawKinds'] ?? null, $m['runs']['mig-import']['input'] ?? null, $m['runs']['mig-import']['fields'][0]['options'] ?? null ), array( array( 'mig-source' ), 'none', array( 'ciscoswitch' => 'Cisco switch', 'ciscoisr' => 'Cisco router' ) ), 'plug-ins: raw kind, run without a version, options in meta' );
-eq( array( array_keys( $m['errors'] ?? array() ), strpos( $m['errors']['wrongapi'] ?? '', '"api"' ) !== FALSE ), array( array( 'badenv', 'badenv2', 'othername', 'wrongapi' ), TRUE ), 'plug-ins: refused ones are named to the admin with the reason (also: env of the viewer, path with ..)' );
+eq( array( array_keys( $m['errors'] ?? array() ), strpos( $m['errors']['wrongapi'] ?? '', '"api"' ) !== FALSE ), array( array( 'badappr', 'badenv', 'badenv2', 'badimg', 'badpage', 'badtable', 'othername', 'wrongapi' ), TRUE ), 'plug-ins: refused ones are named to the admin with the reason (also: env of the viewer, path with ..)' );
 eq( array_key_exists( 'errors', $bob->call( 'GET', 'meta' )[1]['plugins'] ?? array( 'errors' => 1 ) ), FALSE, 'plug-ins: no reasons for other users' );
 $r = $alice->call( 'POST', 'projects', array( 'name' => 'Plug-ins' ) );
 $PL = 'projects/' . $r[1]['pid'];
@@ -1669,6 +2496,24 @@ $r = waitRun( $alice, $PL . '/runs/' . $r[1]['jid'] );
 eq( array( $r[1]['state'] ?? null, in_array( 'addresses.html', array_column( $r[1]['files'] ?? array(), 'name' ), TRUE ) ), array( 'done', TRUE ), 'plug-ins: run done, result file' );
 eq( status( $alice->call( 'POST', $PL . '/runs/' . $r[1]['jid'] . '/save' ) ), 409, 'plug-ins: a run type without a result configuration can not become a version' );
 eq( status( $alice->call( 'POST', $PLC . '/example-export/runs', array( 'location' => 'a;b' ) ) ), 400, 'plug-ins: field checked' );
+// a run with another pan-os-php image: chosen by name from the list of the installation, never an image reference
+eq( array( $m['images'] ?? null, $m['runs']['img-show']['fields'][0]['kind'] ?? null ), array( array( 'beta', 'main' ), 'image' ), 'another image: the names of the installation and the field in meta (no image reference)' );
+foreach( array( array( 'alpha', 'a name that is not in the list' ), array( 'example.test/pan-os-php:beta', 'an image reference' ), array( array( 'beta' ), 'a list' ) ) as $bad )
+    eq( status( $alice->call( 'POST', $PLC . '/img-show/runs', array( 'release' => $bad[0] ) ) ), 400, 'another image: ' . $bad[1] . ' is refused' );
+// the built-in run types stats and playbook take a name too; other run types ignore it
+eq( array( status( $alice->call( 'POST', $PLC . '/stats/runs', array( 'image' => 'alpha' ) ) ), status( $alice->call( 'POST', $PLC . '/stats/runs', array( 'image' => 'example.test/pan-os-php:beta' ) ) ) ),
+    array( 400, 400 ), 'another image, built-in stats run: a name that is not in the list / an image reference is refused' );
+$r = $alice->call( 'POST', $PLC . '/stats/runs', array( 'image' => 'beta' ) );
+eq( array( status( $r ), $r[1]['image'] ?? null ), array( 202, 'beta' ), 'another image, built-in stats run: queued with the name' );
+eq( waitRun( $alice, $PL . '/runs/' . $r[1]['jid'] )[1]['state'] ?? null, 'failed', 'another image, built-in stats run without containers: fails (not run with the pan-os-php of the viewer)' );
+$r = $alice->call( 'POST', $PLC . '/img-show/runs', array() );
+eq( array( status( $r ), array_key_exists( 'image', $r[1] ) ? $r[1]['image'] : 'missing', $r[1]['args'][1] ?? null ), array( 202, null, 'actions=exportToExcel:addresses-viewer.html' ), 'another image: not chosen - the image of the viewer' );
+eq( waitRun( $alice, $PL . '/runs/' . $r[1]['jid'] )[1]['state'] ?? null, 'done', 'another image: the run without a name runs as every run' );
+$r = $alice->call( 'POST', $PLC . '/img-show/runs', array( 'release' => 'beta' ) );
+eq( array( status( $r ), $r[1]['image'] ?? null, $r[1]['args'][1] ?? null ), array( 202, 'beta', 'actions=exportToExcel:addresses-beta.html' ), 'another image: queued with the name; the plug-in knows the name (ViewerPluginRun::image)' );
+$r = waitRun( $alice, $PL . '/runs/' . $r[1]['jid'] );
+eq( array( $r[1]['state'] ?? null, strpos( (string)( $r[1]['error'] ?? '' ), 'one container per run' ) !== FALSE ), array( 'failed', TRUE ),
+    'another image without containers: the run fails and says why (it does not run with the pan-os-php of the viewer)' );
 eq( status( $alice->call( 'POST', $PLC . '/example-tag-rules/runs', array() ) ), 400, 'plug-ins: needed field missing' );
 eq( status( $alice->call( 'POST', $PLC . '/example-tag-rules/runs', array( 'tags' => $plBp ) ) ), 400, 'plug-ins: a file of another kind is refused' );
 eq( status( $alice->call( 'POST', $PLC . '/example-tag-rules/runs', array( 'tags' => $bpFid ) ) ), 400, 'plug-ins: a file of another project is refused' );
@@ -1685,6 +2530,173 @@ eq( status( $alice->call( 'POST', $PLC . '/badargs-out/runs', array() ) ), 500, 
 eq( status( $alice->call( 'POST', $PLC . '/wrongapi-x/runs', array() ) ), 404, 'plug-ins: no run type of a refused plug-in' );
 eq( status( $alice->call( 'PUT', $PL . '/members', array( 'user' => 'bob', 'role' => 'write', 'scope' => array( 'shared' ) ) ) ), 200, 'plug-ins: bob limited' );
 eq( status( $bob->call( 'POST', $PLC . '/example-export/runs', array() ) ), 403, 'plug-ins: no run for a limited member' );
+// sensitive (interface 2): a file for a field 'secret' only for its run - never a project file, never downloadable,
+// removed when the run ends; sensitive results (.sensitive/ of the run): downloadable once by write members
+$r = $alice->call( 'POST', 'projects', array( 'name' => 'Sensitive' ) );
+$SE = 'projects/' . $r[1]['pid'];
+$sePid = $r[1]['pid'];
+$r = $alice->call( 'POST', $SE . '/configs', null, array( 'p.xml', $xml ) );
+$SEC = $SE . '/configs/' . $r[1]['cid'];
+$alice->call( 'PUT', $SE . '/members', array( 'user' => 'bob', 'role' => 'write' ) );
+$alice->call( 'PUT', $SE . '/members', array( 'user' => 'carol', 'role' => 'read' ) );
+$pskCsv = "tunnel,psk\nrn-1,synthetic-secret-psk\n";
+$seNoFile = status( $alice->call( 'POST', $SE . '/secret-uploads', array() ) );
+$seCarol = status( $carol->call( 'POST', $SE . '/secret-uploads', null, array( 'psk.csv', $pskCsv, 'file' ) ) );
+$up1 = $alice->call( 'POST', $SE . '/secret-uploads', null, array( 'psk.csv', $pskCsv, 'file' ) );
+$tok = $up1[1]['token'] ?? '';
+$seBob = status( $bob->call( 'POST', $SEC . '/sec-use/runs', array( 'psk' => $tok ) ) );
+$seBad = status( $alice->call( 'POST', $SEC . '/sec-use/runs', array( 'psk' => str_repeat( 'a', 32 ) ) ) );
+$seMissing = status( $alice->call( 'POST', $SEC . '/sec-use/runs', array() ) );
+$seRun = $alice->call( 'POST', $SEC . '/sec-use/runs', array( 'psk' => $tok ) );
+$seAgain = status( $alice->call( 'POST', $SEC . '/sec-use/runs', array( 'psk' => $tok ) ) );
+$seDone = waitRun( $alice, $SE . '/runs/' . ( $seRun[1]['jid'] ?? 'x' ) );
+$seJobDir = $data . '/projects/' . $sePid . '/jobs/' . ( $seRun[1]['jid'] ?? 'x' );
+$seFileGet = status( $alice->call( 'GET', $SE . '/runs/' . ( $seRun[1]['jid'] ?? 'x' ) . '/files/.secret/psk' ) );
+$seProjectFiles = count( $alice->call( 'GET', $SE . '/files' )[1]['files'] ?? array( 1 ) );
+// an upload no run takes in time
+$up2 = $alice->call( 'POST', $SE . '/secret-uploads', null, array( 'psk.csv', $pskCsv, 'file' ) );
+$metaF = $data . '/projects/' . $sePid . '/.secret-uploads/' . ( $up2[1]['token'] ?? 'x' ) . '.json';
+file_put_contents( $metaF, json_encode( array( 'user' => json_decode( (string)file_get_contents( $metaF ), TRUE )['user'] ?? 0, 'created' => time() - 7200 ) ) );
+$seExpired = status( $alice->call( 'POST', $SEC . '/sec-use/runs', array( 'psk' => $up2[1]['token'] ?? '' ) ) );
+// a sensitive result, as a plug-in run writes it
+@mkdir( $seJobDir . '/.sensitive', 0700, TRUE );
+file_put_contents( $seJobDir . '/.sensitive/psk-for-customer.csv', $pskCsv );
+file_put_contents( $seJobDir . '/.sensitive/old.csv', 'x' );
+touch( $seJobDir . '/.sensitive/old.csv', time() - 8 * 86400 );
+$seRunView = $alice->call( 'GET', $SE . '/runs/' . ( $seRun[1]['jid'] ?? 'x' ) );
+$seCarolView = $carol->call( 'GET', $SE . '/runs/' . ( $seRun[1]['jid'] ?? 'x' ) );
+$seCarolTake = status( $carol->call( 'GET', $SE . '/runs/' . ( $seRun[1]['jid'] ?? 'x' ) . '/sensitive/psk-for-customer.csv' ) );
+$seTake = $alice->call( 'GET', $SE . '/runs/' . ( $seRun[1]['jid'] ?? 'x' ) . '/sensitive/psk-for-customer.csv' );
+$seTake2 = status( $alice->call( 'GET', $SE . '/runs/' . ( $seRun[1]['jid'] ?? 'x' ) . '/sensitive/psk-for-customer.csv' ) );
+$seAudit = json_encode( $alice->call( 'GET', $SE . '/audit' )[1] ?? array() );
+$alice->call( 'DELETE', $SE . '/members/bob' );
+$alice->call( 'DELETE', $SE . '/members/carol' );
+eq( array( $seNoFile, $seCarol, status( $up1 ), strlen( $tok ), $seBob, $seBad, $seMissing, status( $seRun ), $seRun[1]['args'][1] ?? null, $seAgain ),
+    array( 400, 403, 201, 32, 400, 400, 400, 202, 'x-psk=%JOB%/.secret/psk', 400 ),
+    'sensitive upload: write members only, a token for one run of the same user; the run gets the file in its hidden folder' );
+eq( array( in_array( $seDone[1]['state'] ?? '', array( 'done', 'failed' ), TRUE ), is_dir( $seJobDir . '/.secret' ), in_array( '.secret/psk', array_column( $seDone[1]['files'] ?? array(), 'name' ), TRUE ),
+        $seFileGet, $seProjectFiles, $seExpired, strpos( $seAudit, 'synthetic-secret-psk' ) ),
+    array( TRUE, FALSE, FALSE, 404, 0, 400, FALSE ),
+    'sensitive upload: removed when the run ends, never a result / project file; an upload expires after an hour; not in the audit log' );
+eq( array( array_column( $seRunView[1]['sensitive'] ?? array(), 'name' ), is_file( $seJobDir . '/.sensitive/old.csv' ), $seCarolView[1]['sensitive'] ?? null, $seCarolTake,
+        status( $seTake ), ( $seTake[1] ?? null ) === $pskCsv || ( $seTake[2] ?? null ) === $pskCsv || strpos( json_encode( $seTake ), 'synthetic-secret-psk' ) !== FALSE,
+        $seTake2, is_file( $seJobDir . '/.sensitive/psk-for-customer.csv' ), strpos( $seAudit, 'sensitive\\/psk-for-customer.csv' ) !== FALSE,
+        in_array( 'psk-for-customer.csv', array_column( $seRunView[1]['files'] ?? array(), 'name' ), TRUE ) ),
+    array( array( 'psk-for-customer.csv' ), FALSE, array(), 403, 200, TRUE, 404, FALSE, TRUE, FALSE ),
+    'sensitive result: listed for write members only, expired ones removed, downloaded once (then gone), the download in the audit log' );
+// PSK list (run psk-list, type=scm-ngfw-psk-list): the IKE gateways of a version - the PSK list with the clear text
+// is a sensitive result (download once), the SHA-1 list a result file; never a secret in run.log; with an SCM key the
+// firewalls managed by SCM as well (network - not in this test); neither version nor key: refused
+require_once $here . '/../lib/helper-classes/PanosCrypto.php';
+$pskCrypto = new PanosCrypto();
+$pskXml = '<config version="11.1.0" urldb="paloaltonetworks"><mgt-config><users/></mgt-config><shared/><devices><entry name="localhost.localdomain"><network><ike><gateway>'
+    . '<entry name="gw-branch"><peer-address><ip>203.0.113.10</ip></peer-address><local-address><interface>ethernet1/1</interface></local-address>'
+    . '<authentication><pre-shared-key><key>' . $pskCrypto->encrypt( 'synthetic-viewer-psk' ) . '</key></pre-shared-key></authentication></entry>'
+    . '<entry name="gw-other"><peer-address><dynamic/></peer-address><authentication><pre-shared-key><key>' . $pskCrypto->encrypt( 'synthetic-other-psk', 'abcdefghijklmnop' ) . '</key></pre-shared-key></authentication></entry>'
+    . '</gateway></ike></network><vsys><entry name="vsys1"/></vsys></entry></devices></config>';
+$r = $alice->call( 'POST', 'projects', array( 'name' => 'PSK list' ) );
+$PK = 'projects/' . $r[1]['pid'];
+$pkPid = $r[1]['pid'];
+$r = $alice->call( 'POST', $PK . '/configs', null, array( 'fw.xml', $pskXml ) );
+$PKC = $PK . '/configs/' . ( $r[1]['cid'] ?? 'x' );
+$alice->call( 'PUT', $PK . '/members', array( 'user' => 'carol', 'role' => 'read' ) );
+$pkNothing = status( $alice->call( 'POST', $PK . '/psk-list/runs', array() ) );
+$pkCarol = status( $carol->call( 'POST', $PKC . '/psk-list/runs', array() ) );
+$pkBadKey = status( $alice->call( 'POST', $PKC . '/psk-list/runs', array( 'kid' => str_repeat( 'a', 32 ) ) ) );
+$pkRun = $alice->call( 'POST', $PKC . '/psk-list/runs', array() );
+$pkDone = waitRun( $alice, $PK . '/runs/' . ( $pkRun[1]['jid'] ?? 'x' ) );
+$pkJobDir = $data . '/projects/' . $pkPid . '/jobs/' . ( $pkRun[1]['jid'] ?? 'x' );
+$pkLog = is_file( $pkJobDir . '/run.log' ) ? (string)file_get_contents( $pkJobDir . '/run.log' ) : '';
+$pkSha1 = is_file( $pkJobDir . '/psk-sha1-version.csv' ) ? (string)file_get_contents( $pkJobDir . '/psk-sha1-version.csv' ) : '';
+$pkCarolView = $carol->call( 'GET', $PK . '/runs/' . ( $pkRun[1]['jid'] ?? 'x' ) );
+$pkPerm = decoct( @fileperms( $pkJobDir . '/.sensitive/psk-list-version.csv' ) & 0777 );
+$pkTake = $alice->call( 'GET', $PK . '/runs/' . ( $pkRun[1]['jid'] ?? 'x' ) . '/sensitive/psk-list-version.csv' );
+$pkTake2 = status( $alice->call( 'GET', $PK . '/runs/' . ( $pkRun[1]['jid'] ?? 'x' ) . '/sensitive/psk-list-version.csv' ) );
+$alice->call( 'DELETE', $PK . '/members/carol' );
+// network objects in the object window: all values (model) and their change actions (IKE gateway); a value the
+// action refuses comes back as an error; the delete of a crypto profile is not offered
+$nm = $alice->call( 'GET', 'meta' )[1]['types'] ?? array();
+$nwBefore = $alice->call( 'GET', $PKC . '/object?' . http_build_query( array( 'type' => 'ike-gateway', 'location' => 'shared', 'name' => 'gw-branch' ) ) );
+$nwChange = $alice->call( 'POST', $PKC . '/change', array( 'type' => 'ike-gateway', 'location' => 'shared', 'filter' => '(name eq gw-branch)', 'actions' => 'peer-address-set:fqdn,vpn.example.net/version-set:ikev2-preferred' ) );
+$nwAfter = $alice->call( 'GET', $PKC . '/object?' . http_build_query( array( 'type' => 'ike-gateway', 'location' => 'shared', 'name' => 'gw-branch' ) ) );
+$nwBad = $alice->call( 'POST', $PKC . '/change', array( 'type' => 'ike-gateway', 'location' => 'shared', 'filter' => '(name eq gw-branch)', 'actions' => 'ike-crypto-profile-set:nope,ikev2' ) );
+$alice->call( 'POST', $PKC . '/discard', array() );
+eq( array( isset( $nm['ike-gateway']['actions']['peer-address-set'], $nm['ike-gateway']['actions']['version-set'], $nm['ipsec-tunnel']['actions']['proxy-id-add'], $nm['ike-profile']['actions']['lifetime-set'] ),
+        isset( $nm['ike-profile']['actions']['delete'] ), $nwBefore[1]['model']['peer_address']['ip'] ?? null, $nwBefore[1]['model']['local_address']['interface'] ?? null,
+        status( $nwChange ), $nwAfter[1]['model']['peer_address'] ?? null, $nwAfter[1]['model']['protocol']['version'] ?? null,
+        status( $nwBad ) >= 400, strpos( json_encode( $nwBad[1] ?? '' ), 'not found' ) !== FALSE ),
+    array( TRUE, FALSE, '203.0.113.10', 'ethernet1/1', 200, array( 'fqdn' => 'vpn.example.net' ), 'ikev2-preferred', TRUE, TRUE ),
+    'network objects: the window gets every value (model), the change actions are offered and applied, a refused value comes back as error' );
+eq( array( $pkNothing, $pkCarol, $pkBadKey, status( $pkRun ), $pkDone[1]['state'] ?? null ),
+    array( 400, 403, 400, 202, 'done' ), 'PSK list: a version and / or an SCM key of the user; write members only; the run of a version is done' );
+eq( array( array_column( $pkDone[1]['sensitive'] ?? array(), 'name' ), in_array( 'psk-sha1-version.csv', array_column( $pkDone[1]['files'] ?? array(), 'name' ), TRUE ),
+        in_array( '.sensitive/psk-list-version.csv', array_column( $pkDone[1]['files'] ?? array(), 'name' ), TRUE ), $pkCarolView[1]['sensitive'] ?? null,
+        $pkPerm ),
+    array( array( 'psk-list-version.csv' ), TRUE, FALSE, array(), '600' ), 'PSK list: the clear text list a sensitive result (chmod 600, not a result file, not for read members), the SHA-1 list a result file' );
+eq( array( strpos( $pkLog, 'synthetic-' ), strpos( $pkSha1, 'synthetic-' ) || strpos( $pkSha1, '-AQ==' ), strpos( $pkLog, 'gw-branch' ) !== FALSE, strpos( $pkLog, 'NOT decryptable' ) !== FALSE,
+        status( $pkTake ), strpos( json_encode( $pkTake ), 'synthetic-viewer-psk' ) !== FALSE, strpos( json_encode( $pkTake ), 'synthetic-other-psk' ), $pkTake2 ),
+    array( FALSE, FALSE, TRUE, TRUE, 200, TRUE, FALSE, 404 ),
+    'PSK list: run.log / SHA-1 list without a secret; the download holds the clear text that could be decrypted, once' );
+// approvals (interface 2): the areas of the newest plan (result of the run ap-plan), bound to that run and its content;
+// ap-apply only with every area approved, it gets a copy of exactly that plan; four eyes (owner): not by the planner
+$r = $alice->call( 'POST', 'projects', array( 'name' => 'Approvals' ) );
+$AP = 'projects/' . $r[1]['pid'];
+$apPid = $r[1]['pid'];
+$r = $alice->call( 'POST', $AP . '/configs', null, array( 'p.xml', $xml ) );
+$APC = $AP . '/configs/' . $r[1]['cid'];
+$alice->call( 'PUT', $AP . '/members', array( 'user' => 'bob', 'role' => 'write' ) );
+$alice->call( 'PUT', $AP . '/members', array( 'user' => 'carol', 'role' => 'read' ) );
+$APG = $AP . '/pages/ap-review';
+$apBlock = function( $c ) use ( $APG ) { return $c->call( 'GET', $APG )[1]['blocks'][0] ?? array(); };
+$a0 = $apBlock( $alice );
+$apNoPlan = status( $alice->call( 'POST', $APC . '/ap-apply/runs', array() ) );
+// the plan run (done, by alice) with its plan.json - as the job runner leaves it
+$db = new PDO( 'sqlite:' . $data . '/viewer.sqlite' );
+$apProjectId = (int)$db->query( "SELECT id FROM projects WHERE pid = '" . $apPid . "'" )->fetchColumn();
+$aliceId = (int)$db->query( "SELECT id FROM users WHERE name = 'alice'" )->fetchColumn();
+$planJid = bin2hex( random_bytes( 16 ) );
+$db->prepare( "INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created, started, finished) VALUES (?,?,?,?,?,?,?,?,?,?)" )
+    ->execute( array( $planJid, $apProjectId, 0, $aliceId, 'ap-plan', '[]', 'done', time(), time(), time() ) );
+$planDir = $data . '/projects/' . $apPid . '/jobs/' . $planJid;
+mkdir( $planDir, 0700, TRUE );
+$plan1 = json_encode( array( 'areas' => array( array( 'id' => 'infra', 'title' => 'Infrastructure', 'n' => 2 ), array( 'id' => 'rn', 'title' => 'Remote networks', 'n' => 5 ) ) ) );
+file_put_contents( $planDir . '/plan.json', $plan1 );
+$a1 = $apBlock( $alice );
+$apHalf = $alice->call( 'PUT', $APG . '/blocks/plan', array( 'decisions' => array( 'infra' => array( 'decision' => 'approve', 'note' => 'ok' ) ) ) );
+$apHalfRun = status( $alice->call( 'POST', $APC . '/ap-apply/runs', array() ) );
+$apBad = $alice->call( 'PUT', $APG . '/blocks/plan', array( 'decisions' => array( 'mars' => array( 'decision' => 'approve' ), 'rn' => array( 'decision' => 'maybe' ) ) ) );
+$apCarol = status( $carol->call( 'PUT', $APG . '/blocks/plan', array( 'decisions' => array( 'rn' => array( 'decision' => 'approve' ) ) ) ) );
+$apFeBob = status( $bob->call( 'PUT', $AP . '/approvals', array( 'four_eyes' => TRUE ) ) );
+$apFe = $alice->call( 'PUT', $AP . '/approvals', array( 'four_eyes' => TRUE ) );
+$apSelf = $alice->call( 'PUT', $APG . '/blocks/plan', array( 'decisions' => array( 'rn' => array( 'decision' => 'approve' ) ) ) );
+$apReject = $alice->call( 'PUT', $APG . '/blocks/plan', array( 'decisions' => array( 'rn' => array( 'decision' => 'reject', 'note' => 'check the tunnels' ) ) ) );
+$apBob = $bob->call( 'PUT', $APG . '/blocks/plan', array( 'decisions' => array( 'rn' => array( 'decision' => 'approve' ) ) ) );
+$a2 = $apBlock( $alice );
+$apRun = $alice->call( 'POST', $APC . '/ap-apply/runs', array() );
+$apArg = $apRun[1]['args'][1] ?? '';
+$apCopy = preg_match( '#^shadow-bpjsonfile=%PROJECT%/(plugin-pages/ap-review/approved/[0-9a-f]{32}\.json)$#', $apArg, $mm ) ? (string)@file_get_contents( $data . '/projects/' . $apPid . '/' . $mm[1] ) : null;
+$apDone = waitRun( $alice, $AP . '/runs/' . ( $apRun[1]['jid'] ?? 'x' ) );
+// a new plan (other content): the decisions were for the old one
+file_put_contents( $planDir . '/plan.json', json_encode( array( 'areas' => array( array( 'id' => 'infra', 'title' => 'Infrastructure', 'n' => 3 ) ) ) ) );
+$a3 = $apBlock( $alice );
+$apNewRun = status( $alice->call( 'POST', $APC . '/ap-apply/runs', array() ) );
+$alice->call( 'DELETE', $AP . '/members/carol' );
+eq( array( array_key_exists( 'plan', $a0 ) ? $a0['plan'] : 'x', $a0['complete'] ?? null, $a0['run_title'] ?? null, $apNoPlan,
+        $a1['plan']['jid'] ?? null, $a1['plan']['by'] ?? null, array_column( $a1['areas'] ?? array(), 'id' ), array_column( $a1['areas'] ?? array(), 'decision' ), $a1['areas'][1]['count'] ?? null ),
+    array( null, FALSE, 'Make the plan', 409, $planJid, 'alice', array( 'infra', 'rn' ), array( null, null ), 5 ),
+    'plug-in approval: no plan - the run that needs it is refused; the areas of the newest plan (from the plug-in), open' );
+eq( array( status( $apHalf ), $apHalf[1]['areas'][0]['decision'] ?? null, $apHalf[1]['areas'][0]['by'] ?? null, $apHalf[1]['complete'] ?? null, $apHalfRun,
+        status( $apBad ), array_keys( (array)( $apBad[1]['fields'] ?? array() ) ), $apCarol, $apFeBob, $apFe[1]['four_eyes'] ?? null ),
+    array( 200, 'approve', 'alice', FALSE, 409, 400, array( 'mars', 'rn' ), 403, 403, TRUE ),
+    'plug-in approval: one area approved - still refused; unknown area / decision; read member; four eyes only by the owner' );
+eq( array( status( $apSelf ), $apSelf[1]['fields']['rn'] ?? null, status( $apReject ), status( $apBob ), $a2['complete'] ?? null,
+        array_column( $a2['areas'] ?? array(), 'by' ), $a2['areas'][1]['note'] ?? null ),
+    array( 400, 'four eyes: approved by another person than the one who made the plan', 200, 200, TRUE, array( 'alice', 'bob' ), '' ),
+    'plug-in approval: four eyes - the planner can reject, not approve; another member approves' );
+eq( array( status( $apRun ), $apCopy === $plan1, strpos( (string)( $apDone[1]['error'] ?? '' ), 'does not exist any more' ) === FALSE,
+        array_column( $a3['areas'] ?? array(), 'decision' ), $a3['complete'] ?? null, $apNewRun ),
+    array( 202, TRUE, TRUE, array( null ), FALSE, 409 ),
+    'plug-in approval: the run gets a copy of exactly the approved plan; a new plan starts without decisions and the run is refused again' );
 // a raw file kind, a run without a version, the result into this and into another project
 $sw = "hostname SW1\nip access-list extended ACL-IN\n permit tcp any host 10.1.1.10 eq 443\n deny ip any any\n";
 eq( status( $up( $alice, $PL, 'mig-source', "hostname only\n" ) ), 400, 'plug-ins: raw file - the check of the plug-in refuses it' );
@@ -1746,7 +2758,8 @@ $lrun = $LP . '/runs/' . ( $r[1]['jid'] ?? 'x' );
 $r = waitRun( $alice, $lrun );
 eq( array( $r[1]['state'] ?? null, $r[1]['error'] ?? null ), array( 'done', null ), 'licence: run of the package done' );
 $log = (string)( $alice->call( 'GET', $lrun . '/files/run.log' )[1] ?? '' );
-eq( strpos( $log, 'vendor parser from PANOSPHP_MIGRATION_PARSERS: CISCOISR/CISCOISR.php' ) !== FALSE, TRUE, 'licence: the run used the parser from the package (decrypted in memory)' );
+eq( array( strpos( $log, 'migration plug-in: ppp://pack/parser' ) !== FALSE, strpos( $log, 'vendor parser: STUB/STUB.php [ppp://pack/parser]' ) !== FALSE ), array( TRUE, TRUE ),
+    'licence: the run used the migration base and the parser from the package (decrypted in memory)' );
 eq( preg_grep( '/BEGIN PAN-OS-PHP LICENSE|LICENSE-----/', array_column( $r[1]['files'] ?? array(), 'name' ) ), array(), 'licence: no licence among the result files' );
 $au = json_encode( $alice->call( 'GET', 'audit?limit=50' )[1] ?? array() );
 eq( array( strpos( $au, 'PUT' ) !== FALSE, strpos( $au, 'BEGIN PAN-OS-PHP' ) ), array( TRUE, FALSE ), 'licence: installing is in the audit log, the licence text is not' );

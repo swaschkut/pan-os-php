@@ -8,7 +8,8 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
 *Other*. An entry shows its objects at once.
 
 - **Location**: *any* or one location of this configuration - Panorama: *shared* and every device group; firewall:
-  *shared* and every vsys; SCM: every folder (container) and snippet. A member limited to locations sees only those.
+  *shared* and every vsys; SCM: every folder (container), the Prisma Access folders (Mobile Users, Mobile Users
+  Explicit Proxy, Remote Networks, Service Connections, Colo Connect, …), every on-prem firewall and snippet. A member limited to locations sees only those.
 - **pan-os-php filter**: type and the page suggests - first the fields of the type (`name`, `object`, `value`, …),
   then their operators (`eq`, `regex`, `contains`, `is.unused`, …) with an example and whether a value is needed;
   after a term `and (` / `or (`. Arrow keys + Enter (or Tab) take a suggestion.
@@ -22,10 +23,88 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
 - **Object window**: click an address, address group, service, service group or tag - it opens over the list (as the
   edit dialog of PAN-OS) with its fields. A field is applied **when you leave it after a change** (or press Enter) -
   as **one pan-os-php action on exactly this object** (its location, filter `(name eq …)`): e.g. the description →
-  `description-delete/description-append:…`, a tag → `tag-add:…` / ✕ `tag-remove:…`, the value of an ip-netmask →
-  `value-replace:…`, the name → `name-rename:…` (tags too), a member → `add-member:…`, the color of a tag →
+  `description-set:…`, a tag → `tag-add:…` / ✕ `tag-remove:…`, type and value of an address →
+  `value-set:…` (also IPv6), protocol / destination port of a service → `protocol-set:…` / `dstport-set:…`, the name → `name-rename:…` (tags too), a member of an address / service group → `add-member:…` / ✕ `remove-member:…`, the color of a tag →
   `color-set:…`, its comments → `comments-delete/comments-add:…`. Under the field the action is shown (✓). A field
-  without a pan-os-php action for it is read only (and says why). Descriptions and tag comments may contain `,` `:`
+  without a pan-os-php action for it is read only (and says why). A **read-only object** - a value used directly in a rule
+  (temporary), a predefined object (e.g. service-http / service-https, listed at *shared*), a GlobalProtect gateway
+  tunnel, a threat, a threat rule / DNS rule - is shown read only with the reason. The location **predefined** lists the
+  predefined objects (services, applications, log forwarding profiles, threats, security profiles); a predefined object
+  is listed with this location, its XML comes from predefined.xml; *predefined* is never a target; pan-os-php does not change it (an action for its users, e.g.
+  `replacewithobject`, still works). A field that names other objects (members, tags,
+  zones, addresses, services, applications, URL categories, interfaces, profiles, …) offers them as a drop down: the
+  objects of its own location and of the locations above it (vsys → shared; device group → parent device groups →
+  shared; SCM folder → its snippets → parent folders → All; template), grouped by location, without the ones it has
+  already and without the ones the action would refuse (the group itself, an interface of another zone, …); a rule of
+  a Panorama device group gets the zones of the templates. A name can still be typed.
+- **Network types** (zones, interfaces, routers, static routes, virtual wires, DHCP, IKE / IPsec, profiles, …): the
+  objects live on the firewall itself (location *shared*, all of them) - a vsys imports interfaces, virtual / logical
+  routers and virtual wires and lists what it imports (routers with their static routes, DHCP of its interfaces); the
+  column / field *vsys* names the vsys that import an object. Panorama: a
+  **Template** choice (any, templates, template stacks; pan-os-php `template=`) instead of the device groups; location
+  *shared* is the template itself, a vsys of the template lists what it imports. SCM: containers and snippets as before.
+- **NAT rule window - Security rules** (closed until opened): the allow security rules the traffic of the NAT rule
+  really reaches, in their order (pan-os-php `actions=display-nat-security`): pre-NAT addresses and service, post-NAT
+  zones - for destination NAT the zone of the translated address by the route lookup in the virtual / logical router of
+  the ingress interface (connected networks, static routes; a zone found only by the default route is marked
+  *uncertain*, dynamic routes are not in the configuration). Per rule: zones, source, destination, service *full* /
+  *partial*, until the first rule that covers the traffic fully; a deny / drop / reset rule that blocks the traffic
+  before is named. Panorama: one block per device group / template stack / vsys of the firewalls of the device group
+  (the template stack merged, variables with the values of the firewall; rule targets); without firewalls the template
+  stacks. Bi-directional static NAT: also the reverse direction.
+  **Allow rules to adapt** (destination NAT): rules written the way of other vendors - the security rule after the NAT,
+  with the translated (post-NAT) address, the pre-NAT zone or the translated port. The corrected rule is shown;
+  *Adapt* changes an exact one in place (it carries only this NAT traffic) or clones it before the rule (the rule stays
+  for its other traffic), *Clone only* always clones - never more traffic than the rule names. A *partial* one (a part
+  of a translated pool, more ports, other post-NAT zones on other firewalls) would allow more: only after the review
+  checkbox. Rules whose traffic is allowed already are shown greyed, not changed. pan-os-php:
+  `actions=nat-security-fix:fix|clone|report,approvePartial,suffix`. Filters: `(nat.security is.full|is.partial|
+  is.missing|is.blocked|is.unknown)`, `(nat.security has <rule>)`, `(nat.security.mismatch is.set|is.full|is.partial)`,
+  `(nat.security.mismatch has <rule>)`.
+- **EDL / schedule / log forwarding window - Details**: EDL - name, type, source (URL or the predefined list), update
+  interval with hour and day, description, certificate profile, expand domain (type domain), exception list (add / ✕);
+  schedule - the ranges of its type (✕, the last one stays), *Add range* (weekly: with the day), *Set type* (daily /
+  weekly / non-recurring with one range - every other range goes); log forwarding - description, enhanced
+  application logging, the match list: log type, filter, send to Panorama, quarantine, server profiles (syslog /
+  email / http / snmptrap, add / ✕), *Add entry*, ✕. Every change one action (`type-set`, `recurring-set`,
+  `range-add`, `match-set`, …).
+- **Location "predefined (read only)"**: for every type with predefined objects (services, applications, log
+  forwarding, threats, security profiles / URL categories, regions; SCM: regions) - pan-os-php names the types
+  (`UTIL::predefinedTypes`), the page offers exactly these. Predefined objects belong to no location, so also with
+  access limited to locations. They are listed at *predefined* and *any* - *shared* shows only the objects of the
+  configuration (the command line lists them at `location=shared` too).
+- **Application window - Details** (custom application, application group, application filter; predefined
+  applications read only): custom - category / subcategory / technology (those of the App-ID database), risk,
+  description, timeouts, characteristics, content scanning, parent application, IP protocol, the default ports
+  (tcp/… or udp/…, add / ✕; ports or IP protocol); group - the members (add / ✕, the last one stays); filter - the
+  characteristics, category, subcategory, technology, risk, tags, excluded applications. Every change one action
+  (`detail-option-set`, `detail-entry-add`, `detail-entry-remove`, `name-rename`).
+- **Security profile group window - Details**: the name and one field per profile type of the configuration
+  (PAN-OS: virus, spyware, vulnerability, file-blocking, wildfire-analysis, url-filtering, data-filtering; SCM:
+  virus-and-wildfire-analysis, dns-security, saas-security, …). The profiles of the location, above it and the
+  predefined ones (default, strict, …) are suggested; empty or ✕ removes the profile of the type, *Remove all profiles*
+  every one. Every change one action (`securityProfile-Set:<type>,<profile>`, `securityProfile-Remove:<type>|any`,
+  `name-rename` - the rules follow).
+- **Regions** (*Objects*, type=region): the custom regions of the location and, at *any* / *shared* / *predefined*, the
+  predefined regions of PAN-OS (country codes, location *predefined*, read only). A rule or address group that names a
+  country (`DE`, `FR`, …) uses the predefined region - before it was a temporary address. *Addresses* lists no regions.
+  Window - Details: custom region - name, geo-location (latitude / longitude, *Set*, ✕), addresses (ip-netmask /
+  ip-range, IPv4 / IPv6, *Add address*, ✕); predefined region - the country, its addresses are only known on the
+  firewall. Every change one action (`address-add`, `address-remove`, `geo-location-set`, `geo-location-remove`,
+  `name-rename`); `delete` only for an unused region.
+- **Security profile window - Details**: the lists of the profile type as tables - antivirus: decoders (protocol ×
+  action / WildFire / ML action), application and threat exceptions; anti-spyware: rules, threat exceptions (exempt
+  IPs), DNS security categories, sinkhole; vulnerability: rules (host, CVE, vendor ID), threat exceptions; file blocking
+  and WildFire analysis: rules; inline ML / inline cloud analysis - antivirus models (mlav-engine), anti-spyware and
+  vulnerability detectors and WildFire inline rules (mica-engine), cloud-inline-analysis; DNS - signature lists,
+  categories and exceptions (also the SCM DNS security profile); URL filtering: site access and user credential submission per category and the logging
+  options. A select per field with the values pan-os-php allows (several values of a list field joined with +), a new
+  entry gets the PAN-OS defaults, ✕ removes one; every change is one action (`detail-entry-add` / `-remove` / `-set`,
+  `detail-option-set`, `url.category-action-set`, `url.credential-action-set`). Predefined profiles: read only.
+- **Rule window** (security rules): the security profiles one by one (each with the profiles of its type; a profile
+  replaces a profile group and the other way round), rule type, source HIP profile, QoS marking, disable server response
+  inspection; Panorama: target firewalls (serial or serial and vsys), target negate, all firewalls. An action that refuses the change (pan-os-php
+  SKIPPED, e.g. the last member of a group) leaves the version as it was and shows its reason at the field. Descriptions, tag comments and address values may contain `,` `:`
   `/` `|` (written as the pan-os-php aliases `$$comma$$`, `$$colon$$`, `$$forwardslash$$`, `$$pipe$$`); in every other
   value `,` and `:` can not be used (they separate the arguments of an action).
 - **Rule window** (every entry under *Policies*: Security, NAT, QoS, PBF, Decryption, …): the fields the rule has -
@@ -40,8 +119,28 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
   can not be renamed or moved.
 - *Other*: Threat Rules and DNS Rules (comparable, no policies), and every type without an own entry.
 - **Network / Device and every other entry**: a click opens the object too. Zones can be changed (name, zone
-  protection profile, log setting, user identification, packet buffer protection); every other type shows all its
-  fields, read only (its actions are not reviewed for the viewer yet). Panorama: zones, interfaces, … of a template
+  protection profile, log setting, user identification, packet buffer protection). **IKE gateways**: IKE version,
+  IKE crypto profile of IKEv2 / IKEv1, peer address (IP, FQDN, dynamic), local interface / IP, local / peer
+  identification, NAT traversal, fragmentation, passive mode, dead peer detection, exchange mode, disabled - the
+  pre-shared key is shown (encrypted, as the configuration has it), not changed. **IKE crypto profiles**: encryption,
+  hash, DH groups, key lifetime, authentication multiple. **IPsec crypto profiles**: ESP encryption / authentication,
+  DH group, lifetime, lifesize. **IPsec tunnels**: IKE gateway, IPsec crypto profile, tunnel interface, proxy IDs (add:
+  `name local remote`, ✕ remove), anti replay, copy TOS, tunnel monitor, disabled. A profile / gateway must exist in
+  the location or above it (template stack, SCM parent folder / snippet / All), else the change is refused.
+  **Interfaces** (layer3 ethernet / aggregate, sub-interface, loopback, tunnel, VLAN): comment, IPv4 addresses, MTU,
+  interface management profile, adjust TCP MSS, link state, VLAN tag - another mode is shown read only. **Interface
+  management profiles**: services, permitted IPs. **Zone protection profiles**: description, flood protection,
+  reconnaissance scans, packet based options. **Virtual / logical routers** (logical: vrf default): interfaces, ECMP,
+  administrative distance, add a static route. **Static routes**: destination, next hop, interface, metric,
+  administrative distance, route table. **GRE tunnels**: local interface / IP, peer, tunnel interface, TTL, copy TOS,
+  keep alive, disabled. **DHCP**: server (mode, IP pools, gateway, subnet mask, DNS, lease, reserved addresses) or
+  relay (on / off, servers). **Virtual wires**: interfaces, allowed tags, multicast firewalling, link state pass
+  through. **GlobalProtect portals / gateways**: local interface / IPv4, SSL/TLS service profile; gateway also tunnel
+  interface and the IP pool / access route lists of each client setting. **GlobalProtect gateway tunnels**: read only
+  (a helper object of the GlobalProtect gateway). The **name** of these network objects (not of an interface / DHCP) can be
+  changed: `name-rename` changes it also in every object that uses it. IPv6 values can not be entered (":" separates the arguments of an
+  action); a change works on the version (offline), not through an API connection. Every other value of these
+  objects - and every other network / device type - is shown read only (all values of the object). Panorama: zones, interfaces, … of a template
   show the template (column and window); a change names it.
 - **Unsaved changes**: every change as one line - when, who, type, location, filter → action (and the field of the
   window). Nothing is written until **Save as new version**; **Discard changes** drops them all.
@@ -91,8 +190,9 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
   location + filter) - type part of the name; the suggestions show the arguments of each action.
 - **refcount** (address, service, tag, zone, schedule, security profile (group), …): how many objects use this one.
   Click the number to see them right below the object (0: not used, nothing to click): the rules (with rule type, pre / post and the field, e.g. `source`), groups and
-  profile groups, with their location. **Open ↗** shows the user in a new window - same version, its type, location
-  and `(name eq …)` already set. A member limited to types / locations sees only the users inside them.
+  profile groups, with their location. **Open ↗** shows the user in a new window - same version, the entry of its
+  class (an address group under *Address Groups*, a service group under *Service Groups*), location and `(name eq …)`
+  already set. A member limited to types / locations sees only the users inside them.
 
 
 ## Runs
@@ -105,7 +205,22 @@ A run works on a copy of one version in its own folder and container (no network
 | stats | best practice figures of the configuration |
 | playbook | the steps of a playbook - exports, set commands, changed configuration |
 | diff | compares two versions (file1 = the original, file2 = the newer one): differences in `run.log`, set commands file1 → file2 in `set-commands.txt`; optional only a part (XPath) |
+| IKE gateways / PSK list | the IKE gateways of the version and their pre-shared keys; optional with one of your SCM keys also the firewalls managed by that SCM tenant (newest configuration SCM keeps of each firewall, read only, network) - then both compared |
 | migration (licence) | a configuration of another vendor (project file) to PAN-OS |
+
+**IKE gateways / PSK list** (`type=scm-ngfw-psk-list`, write permission): a version, an SCM key, or both.
+
+- `run.log`: per gateway its place, peer and whether the pre-shared key can be decrypted (PAN-OS default master
+  key) - never a secret.
+- **Sensitive - download once**: `psk-list-version.csv` / `psk-list-firewalls.csv` - one row per gateway with the clear
+  text of the keys that could be decrypted (`psk_current`) and the whole encrypted value as the configuration has it
+  (`psk_encrypted`, e.g. `-AQ==…`; `psk_sha1` is only the SHA-1 kept in that value, not the key). Only members with write permission see them; the download removes the file
+  on the server (a second download is not possible - start the run again); not downloaded: removed after 7 days
+  (`PANOSPHP_VIEWER_SENSITIVE_DAYS`). The download is in the audit log, its content never.
+- Result files without clear text: `psk-sha1-version.csv` / `psk-sha1-firewalls.csv` (the SHA-1 of each key, as PAN-OS
+  keeps it in the encrypted value) and, with both, `psk-compare.csv` - per gateway name: `same`, `different`,
+  `only-a` (only in the version), `only-b` (only on the firewalls), `unknown` (no pre-shared key / other format).
+  The comparison works without decrypting: also for keys of another master key.
 
 **Playbooks** come from two places, like the BP JSON:
 
@@ -116,8 +231,8 @@ A run works on a copy of one version in its own folder and container (no network
 
 **Editors.** Under **Project files**: **Edit** opens a copy of a playbook / BP JSON in the editor of pan-os-php;
 **New playbook (editor)** / **New BP JSON (editor)** start a new one (a new BP JSON starts with the one shipped with
-pan-os-php). **SAVE** / **Export JSON** stores the result as a **new** project file (a playbook is checked like an
-upload). The editors run apart from the viewer - they can not reach the viewer, the project or the network.
+pan-os-php). **SAVE** (playbook) / **Save as new project file** (BP JSON) stores the result as a **new** project file (a
+playbook is checked like an upload); the file that was opened stays as it is - the runs that used it keep it. The editors run apart from the viewer - they can not reach the viewer, the project or the network.
 
 **Large configurations** need a lot of memory. Under **Options for large configurations** (playbook runs):
 

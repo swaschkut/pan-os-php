@@ -46,7 +46,11 @@ require_once(dirname(__FILE__)."/DIFF.php");
 require_once(dirname(__FILE__)."/SCMCHANGES.php");
 require_once(dirname(__FILE__)."/SCMAPPLY.php");
 require_once(dirname(__FILE__)."/SCMEXPORTXML.php");
-require_once(dirname(__FILE__)."/SCMIMPORT.php");
+// type=scm-import: part of the SCM migration - from the plug-in scm-migration (PANOSPHP_SCM_MIGRATION), else from here
+$scmImportFile = PH::scmMigrationFile( 'lib/SCMIMPORT.php' ) ?? ( is_file(dirname(__FILE__)."/SCMIMPORT.php") ? dirname(__FILE__)."/SCMIMPORT.php" : null );
+if( $scmImportFile !== null && class_exists('SCMImporter', FALSE) )
+    require_once($scmImportFile);
+unset( $scmImportFile );
 require_once(dirname(__FILE__)."/OVERRIDEFINDER.php");
 require_once(dirname(__FILE__)."/APPIDENABLER.php");
 require_once(dirname(__FILE__)."/CONFIGSIZE.php");
@@ -99,9 +103,8 @@ require_once(dirname(__FILE__)."/SSH_CONNECTOR__.php");
 
 require_once(dirname(__FILE__)."/GCP.php");
 
-require_once dirname(__FILE__)."/../../migration/parser/lib/CONVERTER.php";
-require_once dirname(__FILE__)."/../../migration/parser/lib/PARSER.php";
-require_once dirname(__FILE__)."/../../migration/parser/lib/SHAREDNEW.php";
+// type=vendor-migration: the 3rd party parsers (CONVERTER, PARSER, SHAREDNEW, vendor parsers) are not part of pan-os-php -
+// they come from a migration plug-in and are loaded when the type is used (PH::migrationLoad)
 
 require_once dirname(__FILE__)."/APPIDTOOLBOX.php";
 
@@ -428,86 +431,69 @@ class UTIL
         }
     }
 
+    /**
+     * the types with actions and filters ( type=<name> actions=… filter=… ): type => class of its actions
+     * (utils/common/<class>.php, the actions in utils/common/actions/). THE one place for it - supportedActions(),
+     * extracting_actions() and loadplugin() read it; a new type is one line here (plus PH::$supportedUTILTypes and its
+     * UTIL class)
+     */
+    public static $typeCallContext = array(
+        'tag'                          => 'TagCallContext',
+        'address'                      => 'AddressCallContext',
+        'service'                      => 'ServiceCallContext',
+        'rule'                         => 'RuleCallContext',
+        'zone'                         => 'ZoneCallContext',
+        'securityprofile'              => 'SecurityProfileCallContext',
+        'securityprofilegroup'         => 'SecurityProfileGroupCallContext',
+        'schedule'                     => 'ScheduleCallContext',
+        'edl'                          => 'EDLCallContext',
+        'region'                       => 'RegionCallContext',
+        'application'                  => 'ApplicationCallContext',
+        'threat'                       => 'ThreatCallContext',
+        'threat-rule'                  => 'ThreatRuleCallContext',
+        'dns-rule'                     => 'DNSRuleCallContext',
+        'device'                       => 'DeviceCallContext',
+        'vsys'                         => 'VsysCallContext',
+        'virtualwire'                  => 'VirtualWireCallContext',
+        'routing'                      => 'RoutingCallContext',
+        'interface'                    => 'InterfaceCallContext',
+        'dhcp'                         => 'DHCPCallContext',
+        'certificate'                  => 'CertificateCallContext',
+        'ssl-tls-service-profile'      => 'SSL_TLSServiceProfileCallContext',
+        'certificate-profile'          => 'CertificateProfileCallContext',
+        'static-route'                 => 'StaticRouteCallContext',
+        'gp-gateway'                   => 'GPGatewayCallContext',
+        'gp-portal'                    => 'GPPortalCallContext',
+        'ike-profile'                  => 'IKEprofileCallContext',
+        'ike-gateway'                  => 'IKEgatewayCallContext',
+        'ipsec-profile'                => 'IPsecprofileCallContext',
+        'ipsec-tunnel'                 => 'IPsectunnelCallContext',
+        'gre-tunnel'                   => 'GREtunnelCallContext',
+        'gpgateway-tunnel'             => 'GPGatewaytunnelCallContext',
+        'zone-protection-profile'      => 'ZoneProtectionProfileCallContext',
+        'interface-management-profile' => 'InterfaceManagementProfileCallContext',
+        'log-profile'                  => 'LogProfileCallContext',
+        'profile'                      => 'ProfileCallContext',
+    );
+
+    /**
+     * @param string|null $utilType
+     * @return string|null the class of the actions of a type, null: the type has no actions
+     */
+    public static function callContextClass( $utilType )
+    {
+        if( !is_string( $utilType ) || !isset( self::$typeCallContext[$utilType] ) )
+            return null;
+        return self::$typeCallContext[$utilType];
+    }
+
     public function supportedActions()
     {
-        $tmp_array = array();
+        $class = self::callContextClass( $this->utilType );
+        if( $class === null )
+            return array();
 
-        if( $this->utilType == 'tag' )
-            $tmp_array = &TagCallContext::$supportedActions;
-        elseif( $this->utilType == 'address' )
-            $tmp_array = &AddressCallContext::$supportedActions;
-        elseif( $this->utilType == 'service' )
-            $tmp_array = &ServiceCallContext::$supportedActions;
-        elseif( $this->utilType == 'rule' )
-            $tmp_array = &RuleCallContext::$supportedActions;
-        elseif( $this->utilType == 'zone' )
-            $tmp_array = &ZoneCallContext::$supportedActions;
-        elseif( $this->utilType == 'securityprofile' )
-            $tmp_array = &SecurityProfileCallContext::$supportedActions;
-        elseif( $this->utilType == 'securityprofilegroup' )
-            $tmp_array = &SecurityProfileGroupCallContext::$supportedActions;
-        elseif( $this->utilType == 'schedule' )
-            $tmp_array = &ScheduleCallContext::$supportedActions;
-        elseif( $this->utilType == 'edl' )
-            $tmp_array = &EDLCallContext::$supportedActions;
-        elseif( $this->utilType == 'application' )
-            $tmp_array = &ApplicationCallContext::$supportedActions;
-        elseif( $this->utilType == 'threat' )
-            $tmp_array = &ThreatCallContext::$supportedActions;
-        elseif( $this->utilType == 'threat-rule' )
-            $tmp_array = &ThreatRuleCallContext::$supportedActions;
-        elseif( $this->utilType == 'dns-rule' )
-            $tmp_array = &DNSRuleCallContext::$supportedActions;
-
-        elseif( $this->utilType == 'device' )
-            $tmp_array = &DeviceCallContext::$supportedActions;
-        elseif( $this->utilType == 'vsys' )
-            $tmp_array = &VsysCallContext::$supportedActions;
-
-        elseif( $this->utilType == 'virtualwire' )
-            $tmp_array = &VirtualWireCallContext::$supportedActions;
-        elseif( $this->utilType == 'routing' )
-            $tmp_array = &RoutingCallContext::$supportedActions;
-        elseif( $this->utilType == 'interface' )
-            $tmp_array = &InterfaceCallContext::$supportedActions;
-        elseif( $this->utilType == 'dhcp' )
-            $tmp_array = &DHCPCallContext::$supportedActions;
-        elseif( $this->utilType == 'certificate' )
-            $tmp_array = &CertificateCallContext::$supportedActions;
-        elseif( $this->utilType == 'ssl-tls-service-profile' )
-            $tmp_array = &SSL_TLSServiceProfileCallContext::$supportedActions;
-        elseif( $this->utilType == 'certificate-profile' )
-            $tmp_array = &CertificateProfileCallContext::$supportedActions;
-        elseif( $this->utilType == 'static-route' )
-            $tmp_array = &StaticRouteCallContext::$supportedActions;
-
-        elseif( $this->utilType == 'gp-gateway' )
-            $tmp_array = &GPGatewayCallContext::$supportedActions;
-        elseif( $this->utilType == 'gp-portal' )
-            $tmp_array = &GPPortalCallContext::$supportedActions;
-
-        elseif( $this->utilType == 'ike-profile' )
-            $tmp_array = &IKEprofileCallContext::$supportedActions;
-        elseif( $this->utilType == 'ike-gateway' )
-            $tmp_array = &IKEgatewayCallContext::$supportedActions;
-        elseif( $this->utilType == 'ipsec-profile' )
-            $tmp_array = &IPsecprofileCallContext::$supportedActions;
-        elseif( $this->utilType == 'ipsec-tunnel' )
-            $tmp_array = &IPsectunnelCallContext::$supportedActions;
-        elseif( $this->utilType == 'gre-tunnel' )
-            $tmp_array = &GREtunnelCallContext::$supportedActions;
-        elseif( $this->utilType == 'gpgateway-tunnel' )
-            $tmp_array = &GPGatewaytunnelCallContext::$supportedActions;
-        elseif( $this->utilType == 'zone-protection-profile' )
-            $tmp_array = &ZoneProtectionProfileCallContext::$supportedActions;
-        elseif( $this->utilType == 'interface-management-profile' )
-            $tmp_array = &InterfaceManagementProfileCallContext::$supportedActions;
-        elseif( $this->utilType == 'log-profile' )
-            $tmp_array = &LogProfileCallContext::$supportedActions;
-        elseif( $this->utilType == 'profile' )
-            $tmp_array = &ProfileCallContext::$supportedActions;
-
-        return $tmp_array;
+        return $class::$supportedActions;
     }
 
     public function listactions()
@@ -590,44 +576,11 @@ class UTIL
 
             require_once $pluginFile;
 
-            if( $this->utilType == 'tag' )
-                TagCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'address' )
-                AddressCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'service' )
-                ServiceCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'rule' )
-                RuleCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'zone' )
-                ZoneCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'vsys' )
-                VsysCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'securityprofile' )
-                SecurityProfileCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'securityprofilegroup' )
-                SecurityProfileGroupCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'schedule' )
-                ScheduleCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'edl' )
-                EDLCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'application' )
-                ApplicationCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'threat' )
-                ThreatCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'threat-rule' )
-                ThreatRuleCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'dns-rule' )
-                DNSRuleCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'device' )
-                DeviceCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'certificate' )
-                CertificateCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'ssl-tls-service-profile' )
-                SSL_TLSServiceProfileCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'certificate-profile' )
-                CertificateProfileCallContext::prepareSupportedActions();
-            elseif( $this->utilType == 'log-profile' )
-                LogProfileCallContext::prepareSupportedActions();
+            // every type with actions (before: 20 of the 36 types - a plugin with actions of another type was loaded
+            // but its actions were not prepared)
+            $class = self::callContextClass( $this->utilType );
+            if( $class !== null && method_exists( $class, 'prepareSupportedActions' ) )
+                $class::prepareSupportedActions();
 
         }
     }
@@ -1048,7 +1001,7 @@ class UTIL
             if( $this->utilType == "threat" || $this->utilType == "application" )
             {
                 PH::$args['location'] = "shared";
-                PH::$args['in'] = dirname(__FILE__)."/../../migration/parser/panos_baseconfig.xml";
+                PH::$args['in'] = dirname(__FILE__)."/../../lib/resources/baseconfig/panos_baseconfig.xml";
             }
             else
                 $this->display_error_usage_exit('"in" is missing from arguments');
@@ -1443,80 +1396,11 @@ class UTIL
             if( count($explodedAction) == 1 )
                 $explodedAction[1] = '';
 
-            //variable based on which util script is calling the method
-            if( $this->utilType == 'tag' )
-                $context = new TagCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'address' )
-                $context = new AddressCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'service' )
-                $context = new ServiceCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'rule' )
-                $context = new RuleCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-
-            elseif( $this->utilType == 'securityprofile' )
-                $context = new SecurityProfileCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'securityprofilegroup' )
-                $context = new SecurityProfileGroupCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'schedule' )
-                $context = new ScheduleCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'edl' )
-                $context = new EDLCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'application' )
-                $context = new ApplicationCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'threat' )
-                $context = new ThreatCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'threat-rule' )
-                $context = new ThreatRuleCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'dns-rule' )
-                $context = new DNSRuleCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-
-            elseif( $this->utilType == 'device' )
-                $context = new DeviceCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'vsys' )
-                $context = new VsysCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-
-            elseif( $this->utilType == 'zone' )
-                $context = new ZoneCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'virtualwire' )
-                $context = new VirtualWireCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'routing' )
-                $context = new RoutingCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'interface' )
-                $context = new InterfaceCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'dhcp' )
-                $context = new DHCPCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'certificate' )
-                $context = new CertificateCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'ssl-tls-service-profile' )
-                $context = new SSL_TLSServiceProfileCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'certificate-profile' )
-                $context = new CertificateProfileCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'static-route' )
-                $context = new StaticRouteCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'gp-gateway' )
-                $context = new GPGatewayCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'gp-portal' )
-                $context = new GPPortalCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'ike-profile' )
-                $context = new IKEprofileCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'ike-gateway' )
-                $context = new IKEgatewayCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'ipsec-profile' )
-                $context = new IPsecprofileCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'ipsec-tunnel' )
-                $context = new IPsectunnelCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'gre-tunnel' )
-                $context = new GREtunnelCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'gpgateway-tunnel' )
-                $context = new GPGatewaytunnelCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'zone-protection-profile' )
-                $context = new ZoneProtectionProfileCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'interface-management-profile' )
-                $context = new InterfaceManagementProfileCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'log-profile' )
-                $context = new LogProfileCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
-            elseif( $this->utilType == 'profile' )
-                $context = new ProfileCallContext($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
+            // the class of the actions of this type: UTIL::$typeCallContext
+            $class = self::callContextClass( $this->utilType );
+            if( $class === null )
+                derr( "type '" . $this->utilType . "' has no actions", null, FALSE );
+            $context = new $class($supportedAction_array[$actionName], $explodedAction[1], $this->nestedQueries, $this);
 
             if( $this->debugAPI )
                 $context->debug = true;
@@ -1832,13 +1716,16 @@ class UTIL
             {
                 $this->sub = $this->pan;
             }
-            elseif( $this->location == 'any' )
+            elseif( $this->location == 'any' || ( $this->location == 'predefined' && $this->utilType != 'rule' ) )
             {
-                #
+                # predefined: the predefined objects of the type (location_filter_object) - a type without predefined
+                # objects lists nothing
             }
             else
             {
                 $this->sub = $this->pan->findSubSystemByName($this->location);
+                if( $this->sub === null )
+                    $this->sub = $this->templateVirtualSystem($this->location);
                 if( $this->sub === null )
                 {
                     $this->locationNotFound($this->location);
@@ -2017,6 +1904,76 @@ class UTIL
         PH::print_stdout();
     }
 
+    /**
+     * the predefined objects of the type (they belong to shared, listed before it; read only - CallContext::readOnlyReason):
+     * services (service-http, service-https), applications, log forwarding profiles, threats, security profiles / URL
+     * categories (securityprofiletype). Also location=predefined.
+     */
+    /**
+     * the types with predefined objects in a configuration (location=predefined, predefinedObjectSets()) - the one list
+     * the config viewer marks. Firewall, Panorama and SCM alike: what pan-os-php knows as predefined (predefined.xml) -
+     * this is not the predefined snippet of SCM, which is a location of its own. location=predefined of another type
+     * ( address, tag, … ) lists nothing.
+     * @param object|null $pan
+     * @return string[]
+     */
+    public static function predefinedTypes( $pan ): array
+    {
+        if( !is_object( $pan ) )
+            return array();
+        return array( 'service', 'application', 'log-profile', 'threat', 'securityprofile', 'region', 'edl' );
+    }
+
+    public function predefinedObjectSets(): array
+    {
+        if( !in_array( $this->utilType, self::predefinedTypes( $this->pan ), TRUE ) )
+            return array();
+
+        // the predefined regions (country codes) - read only; SCM knows them as well
+        if( $this->utilType == 'region' )
+        {
+            $pre = AddressStore::getPredefinedRegionStore( $this->pan );
+            return array( array( 'store' => $pre, 'objects' => $pre->regions() ) );
+        }
+        if( !is_object( $this->pan ) )
+            return array();
+        if( $this->utilType == 'edl' )
+        {
+            // the predefined lists of Palo Alto Networks (panw-…)
+            $pre = EDLStore::getPredefinedStore( $this->pan );
+            return array( array( 'store' => $pre, 'objects' => $pre->getAll() ) );
+        }
+        if( $this->utilType == 'service' )
+        {
+            $pre = ServiceStore::getPredefinedStore( $this->pan );
+            return array( array( 'store' => $pre, 'objects' => $pre->all( null, TRUE ) ) );
+        }
+        if( $this->utilType == 'application' && isset( $this->pan->predefinedappStore ) )
+            return array( array( 'store' => $this->pan->predefinedappStore, 'objects' => $this->pan->predefinedappStore->apps() ) );
+        if( $this->utilType == 'log-profile' && isset( $this->pan->LogProfilePredefinedStore ) )
+            return array( array( 'store' => $this->pan->LogProfilePredefinedStore, 'objects' => $this->pan->LogProfilePredefinedStore->getAll() ) );
+        if( $this->utilType == 'threat' && isset( $this->pan->threatStore ) )
+            return array( array( 'store' => $this->pan->threatStore, 'objects' => $this->pan->threatStore->getAll() ) );
+        if( $this->utilType == 'securityprofile' )
+        {
+            // securityprofiletype=<type> (the old predefined-<type> are the same) - custom-url-category / predefined-url:
+            // the predefined URL categories
+            $map = array( 'url-filtering' => 'UrlFilteringPredefinedStore', 'virus' => 'AntiVirusPredefinedStore', 'vulnerability' => 'VulnerabilityPredefinedStore',
+                'spyware' => 'AntiSpywarePredefinedStore', 'file-blocking' => 'FileBlockingPredefinedStore', 'wildfire-analysis' => 'WildfirePredefinedStore',
+                'data-filtering' => 'DataFilteringPredefinedStore', 'custom-url-category' => 'urlStore' );
+            $types = isset( $this->securityProfileTypes ) && is_array( $this->securityProfileTypes ) ? $this->securityProfileTypes : array( 'any' );
+            $out = array();
+            foreach( $map as $t => $prop )
+            {
+                $alias = $t === 'custom-url-category' ? 'predefined-url' : 'predefined-' . $t;
+                if( ( in_array( 'any', $types, TRUE ) || in_array( $t, $types, TRUE ) || in_array( $alias, $types, TRUE ) ) && isset( $this->pan->$prop ) && is_object( $this->pan->$prop ) )
+                    $out[] = array( 'store' => $this->pan->$prop, 'objects' => $this->pan->$prop->securityProfiles() );
+            }
+            return $out;
+        }
+        return array();
+    }
+
     public function location_filter_object()
     {
         $sub = null;
@@ -2025,6 +1982,28 @@ class UTIL
         foreach( $this->objectsLocation as $location )
         {
             $locationFound = FALSE;
+
+            // location=predefined: only the predefined objects of the type (never a target - CallContext)
+            if( $location == 'predefined' )
+            {
+                $sets = $this->predefinedObjectSets();
+                foreach( $sets as $set )
+                    $this->objectsToProcess[] = $set;
+                if( $sets === array() )
+                    // a type without predefined objects ( address, tag, … ): nothing to list - no error, the config
+                    // viewer offers location "predefined" for every object type
+                    PH::print_stdout( " - type=" . $this->utilType . " has no predefined objects" );
+                else
+                    // the global init of the actions (e.g. application display: its counters) - as for every location
+                    self::GlobalInitAction( $this->pan );
+                continue;
+            }
+
+            // SCM has no shared the predefined objects could be listed with: location=any lists them first ( the
+            // types of predefinedTypes(); firewall / Panorama: with shared, below )
+            if( $location == 'any' && ( $this->pan instanceof BuckbeakConf || $this->pan instanceof FawkesConf ) )
+                foreach( $this->predefinedObjectSets() as $set )
+                    $this->objectsToProcess[] = $set;
 
             if( $this->configType == 'panos' )
             {
@@ -2035,7 +2014,12 @@ class UTIL
                         $this->objectsToProcess[] = array('store' => $this->pan->addressStore, 'objects' => $this->pan->addressStore->all(null, TRUE));
                     }
                     elseif( $this->utilType == 'service' )
+                    {
+                        // the predefined services (service-http, service-https) belong to shared - before it, read only
+                        foreach( $this->predefinedObjectSets() as $set )
+                            $this->objectsToProcess[] = $set;
                         $this->objectsToProcess[] = array('store' => $this->pan->serviceStore, 'objects' => $this->pan->serviceStore->all(null, TRUE));
+                    }
                     elseif( $this->utilType == 'tag' )
                         $this->objectsToProcess[] = array('store' => $this->pan->tagStore, 'objects' => $this->pan->tagStore->getall());
                     elseif( $this->utilType == 'vsys' )
@@ -2045,7 +2029,18 @@ class UTIL
                     elseif( $this->utilType == 'schedule' )
                         $this->objectsToProcess[] = array('store' => $this->pan->scheduleStore, 'objects' => $this->pan->scheduleStore->getall());
                     elseif( $this->utilType == 'edl' )
+                    {
+                        // the predefined lists belong to shared - before it, read only
+                        foreach( $this->predefinedObjectSets() as $set )
+                            $this->objectsToProcess[] = $set;
                         $this->objectsToProcess[] = array('store' => $this->pan->EDLStore, 'objects' => $this->pan->EDLStore->getall());
+                    }
+                    elseif( $this->utilType == 'region' )
+                    {
+                        foreach( $this->predefinedObjectSets() as $set )
+                            $this->objectsToProcess[] = $set;
+                        $this->objectsToProcess[] = array('store' => $this->pan->addressStore, 'objects' => $this->pan->addressStore->regions());
+                    }
                     elseif( $this->utilType == 'application' )
                     {
                         $this->objectsToProcess[] = array('store' => $this->pan->predefinedappStore, 'objects' => $this->pan->predefinedappStore->apps());
@@ -2084,6 +2079,8 @@ class UTIL
                             $this->objectsToProcess[] = array('store' => $sub->scheduleStore, 'objects' => $sub->scheduleStore->resultingObjectSet());
                         elseif( $this->utilType == 'edl' )
                             $this->objectsToProcess[] = array('store' => $sub->EDLStore, 'objects' => $sub->EDLStore->resultingObjectSet());
+                        elseif( $this->utilType == 'region' )
+                            $this->objectsToProcess[] = array('store' => $sub->addressStore, 'objects' => array_values( array_filter( $sub->addressStore->resultingObjectSet(), function( $o ) { return $o instanceof Region; } ) ));
                         elseif( $this->utilType == 'application' )
                             $this->objectsToProcess[] = array('store' => $sub->appStore, 'objects' => $sub->appStore->resultingObjectSet());
                         elseif( $this->utilType == 'threat-rule' )
@@ -2110,6 +2107,8 @@ class UTIL
                             $this->objectsToProcess[] = array('store' => $sub->scheduleStore, 'objects' => $sub->scheduleStore->getall());
                         elseif( $this->utilType == 'edl' )
                             $this->objectsToProcess[] = array('store' => $sub->EDLStore, 'objects' => $sub->EDLStore->getall());
+                        elseif( $this->utilType == 'region' )
+                            $this->objectsToProcess[] = array('store' => $sub->addressStore, 'objects' => $sub->addressStore->regions());
                         elseif( $this->utilType == 'application' )
                             $this->objectsToProcess[] = array('store' => $sub->appStore, 'objects' => $sub->appStore->apps());
                         elseif( $this->utilType == 'threat-rule' )
@@ -2140,6 +2139,8 @@ class UTIL
                             $this->objectsToProcess[] = array('store' => $sub->scheduleStore, 'objects' => $sub->scheduleStore->getall());
                         elseif( $this->utilType == 'edl' )
                             $this->objectsToProcess[] = array('store' => $sub->EDLStore, 'objects' => $sub->EDLStore->getall());
+                        elseif( $this->utilType == 'region' )
+                            $this->objectsToProcess[] = array('store' => $sub->addressStore, 'objects' => $sub->addressStore->regions());
                         elseif( $this->utilType == 'application' )
                             $this->objectsToProcess[] = array('store' => $sub->appStore, 'objects' => $sub->appStore->apps());
                         elseif( $this->utilType == 'threat-rule' )
@@ -2162,7 +2163,12 @@ class UTIL
                     if( $this->utilType == 'address' )
                         $this->objectsToProcess[] = array('store' => $this->pan->addressStore, 'objects' => $this->pan->addressStore->all(null, TRUE));
                     elseif( $this->utilType == 'service' )
+                    {
+                        // the predefined services (service-http, service-https) belong to shared - before it, read only
+                        foreach( $this->predefinedObjectSets() as $set )
+                            $this->objectsToProcess[] = $set;
                         $this->objectsToProcess[] = array('store' => $this->pan->serviceStore, 'objects' => $this->pan->serviceStore->all(null, TRUE));
+                    }
 
                     elseif( $this->utilType == 'tag' )
                         $this->objectsToProcess[] = array('store' => $this->pan->tagStore, 'objects' => $this->pan->tagStore->getall());
@@ -2171,7 +2177,18 @@ class UTIL
                     elseif( $this->utilType == 'schedule' )
                         $this->objectsToProcess[] = array('store' => $this->pan->scheduleStore, 'objects' => $this->pan->scheduleStore->getall());
                     elseif( $this->utilType == 'edl' )
+                    {
+                        // the predefined lists belong to shared - before it, read only
+                        foreach( $this->predefinedObjectSets() as $set )
+                            $this->objectsToProcess[] = $set;
                         $this->objectsToProcess[] = array('store' => $this->pan->EDLStore, 'objects' => $this->pan->EDLStore->getall());
+                    }
+                    elseif( $this->utilType == 'region' )
+                    {
+                        foreach( $this->predefinedObjectSets() as $set )
+                            $this->objectsToProcess[] = $set;
+                        $this->objectsToProcess[] = array('store' => $this->pan->addressStore, 'objects' => $this->pan->addressStore->regions());
+                    }
                     elseif( $this->utilType == 'application' )
                     {
                         $this->objectsToProcess[] = array('store' => $this->pan->predefinedappStore, 'objects' => $this->pan->predefinedappStore->apps());
@@ -2251,6 +2268,8 @@ class UTIL
                             $this->objectsToProcess[] = array('store' => $sub->scheduleStore, 'objects' => $sub->scheduleStore->getall());
                         elseif( $this->utilType == 'edl' )
                             $this->objectsToProcess[] = array('store' => $sub->EDLStore, 'objects' => $sub->EDLStore->getall());
+                        elseif( $this->utilType == 'region' )
+                            $this->objectsToProcess[] = array('store' => $sub->addressStore, 'objects' => $sub->addressStore->regions());
                         elseif( $this->utilType == 'application' )
                             $this->objectsToProcess[] = array('store' => $sub->appStore, 'objects' => $sub->appStore->apps());
                         elseif( $this->utilType == 'threat-rule' )
@@ -2271,6 +2290,51 @@ class UTIL
                 $this->locationNotFound($location);
             }
         }
+
+        // a list of locations with "predefined" next to shared ( location=<DG>,shared,predefined ): shared of a
+        // firewall / Panorama lists the predefined objects as well - each object only once, where it is listed first
+        if( count( $this->objectsLocation ) > 1 && in_array( 'predefined', $this->objectsLocation, TRUE ) )
+        {
+            $seen = array();
+            foreach( $this->objectsToProcess as $index => $set )
+            {
+                if( !isset( $set['objects'] ) || !is_array( $set['objects'] ) )
+                    continue;
+                foreach( $set['objects'] as $key => $object )
+                {
+                    if( !is_object( $object ) )
+                        continue;
+                    $id = spl_object_id( $object );
+                    if( isset( $seen[$id] ) )
+                        unset( $this->objectsToProcess[$index]['objects'][$key] );
+                    $seen[$id] = TRUE;
+                }
+            }
+        }
+    }
+
+    /**
+     * Panorama: a vsys of a template / template-stack (network types, argument template=).
+     * Templates are filtered by template= ('any' = all). Returns the first match or null.
+     */
+    public function templateVirtualSystem( $name )
+    {
+        if( $this->configType != 'panorama' || !is_object($this->pan) || !isset($this->pan->templates) )
+            return null;
+
+        $wanted = array_map( 'trim', explode(',', is_array($this->objectsTemplate) ? implode(',', $this->objectsTemplate) : (string)$this->objectsTemplate) );
+        $all = in_array( 'any', array_map('strtolower', $wanted) ) || in_array( 'all', array_map('strtolower', $wanted) );
+
+        foreach( array_merge( $this->pan->templates, $this->pan->templatestacks ) as $template )
+        {
+            if( !$all && !in_array( $template->name(), $wanted ) )
+                continue;
+            $vsys = $template->deviceConfiguration->findVirtualSystem( $name );
+            if( $vsys !== null )
+                return $vsys;
+        }
+
+        return null;
     }
 
     public function locationNotFound($location, $configType = null, $pan = null)

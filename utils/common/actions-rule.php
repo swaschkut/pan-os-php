@@ -3027,83 +3027,16 @@ RuleCallContext::$supportedActions[] = array(
             return;
         }
 
-        $ret = TRUE;
-
-        if( $type == 'virus' )
-        {
-            $profName_obj = $rule->owner->owner->AntiVirusProfileStore->find($profName);
-            if( $profName_obj !== null )
-                $ret = $rule->setSecProf_AV($profName_obj);
-            else
-                $ret = $rule->setSecProf_AV($profName);
-        }
-        elseif( $type == 'vulnerability' )
-        {
-            $profName_obj = $rule->owner->owner->VulnerabilityProfileStore->find($profName);
-            if( $profName_obj !== null )
-                $ret = $rule->setSecProf_Vuln($profName_obj);
-            else
-                $ret = $rule->setSecProf_Vuln($profName);
-        }
-        elseif( $type == 'url-filtering' )
-        {
-            $profName_obj = $rule->owner->owner->URLProfileStore->find($profName);
-            if( $profName_obj !== null )
-                $ret = $rule->setSecProf_URL($profName_obj);
-            else
-                $ret = $rule->setSecProf_URL($profName);
-        }
-        elseif( $type == 'data-filtering' )
-        {
-            $profName_obj = $rule->owner->owner->DataObjectsProfileStore->find($profName);
-            if( $profName_obj !== null )
-                $ret = $rule->setSecProf_DataFilt($profName_obj);
-            else
-                $ret = $rule->setSecProf_DataFilt($profName);
-        }
-        elseif( $type == 'file-blocking' )
-        {
-            $profName_obj = $rule->owner->owner->FileBlockingProfileStore->find($profName);
-            if( $profName_obj !== null )
-                $ret = $rule->setSecProf_FileBlock($profName_obj);
-            else
-                $ret = $rule->setSecProf_FileBlock($profName);
-        }
-        elseif( $type == 'spyware' )
-        {
-            $profName_obj = $rule->owner->owner->AntiSpywareProfileStore->find($profName);
-            if( $profName_obj !== null )
-                $ret = $rule->setSecProf_Spyware($profName_obj);
-            else
-                $ret = $rule->setSecProf_Spyware($profName);
-        }
-        elseif( $type == 'wildfire' )
-        {
-            $profName_obj = $rule->owner->owner->WildfireProfileStore->find($profName);
-            if( $profName_obj !== null )
-                $ret = $rule->setSecProf_Wildfire($profName_obj);
-            else
-                $ret = $rule->setSecProf_Wildfire($profName);
-        }
-        elseif( $type == 'virus-and-wildfire' )
-        {
-            $profName_obj = $rule->owner->owner->VirusAndWildfireProfileStore->find($profName);
-            if( $profName_obj !== null )
-                $ret = $rule->setSecProf_AVWF($profName_obj);
-            else
-                $ret = $rule->setSecProf_AVWF($profName);
-        }
-        elseif( $type == 'dns-security' )
-        {
-            $profName_obj = $rule->owner->owner->DNSSecurityProfileStore->find($profName);
-            if( $profName_obj !== null )
-                $ret = $rule->setSecProf_DNSSEC($profName_obj);
-            else
-                $ret = $rule->setSecProf_DNSSEC($profName);
-        }
-        else
-            derr("unsupported profile type '{$type}'");
-
+        // SecurityRule::SECPROF_TYPES: the store of the type (this location or above) and the setter of the rule
+        if( !isset( SecurityRule::SECPROF_TYPES[$type] ) )
+            derr( "unsupported profile type '{$type}'" );
+        $def = SecurityRule::SECPROF_TYPES[$type];
+        $store = $def['store'];
+        $profName_obj = isset( $rule->owner->owner->$store ) ? $rule->owner->owner->$store->find( $profName ) : null;
+        if( $profName_obj === null && !in_array( $profName, $def['predefined'], TRUE ) )
+            PH::ACTIONlog( $context, "profile '" . $profName . "' (" . $type . ") not found in the location or above - written as name" );
+        $setter = $def['set'];
+        $ret = $rule->$setter( $profName_obj !== null ? $profName_obj : $profName );
         if( !$ret )
         {
             $string = "no change detected" ;
@@ -3149,24 +3082,12 @@ RuleCallContext::$supportedActions[] = array(
             else
                 $rule->removeSecurityProfile();
         }
-        elseif( $type == 'virus' )
-            $ret = $rule->setSecProf_AV($profName);
-        elseif( $type == 'vulnerability' )
-            $ret = $rule->setSecProf_Vuln($profName);
-        elseif( $type == 'url-filtering' )
-            $ret = $rule->setSecProf_URL($profName);
-        elseif( $type == 'data-filtering' )
-            $ret = $rule->setSecProf_DataFilt($profName);
-        elseif( $type == 'file-blocking' )
-            $ret = $rule->setSecProf_FileBlock($profName);
-        elseif( $type == 'spyware' )
-            $ret = $rule->setSecProf_Spyware($profName);
-        elseif( $type == 'wildfire' )
-            $ret = $rule->setSecProf_Wildfire($profName);
-        elseif( $type == 'virus-and-wildfire' )
-            $ret = $rule->setSecProf_AVWF($profName);
-        elseif( $type == 'dns-security' )
-            $ret = $rule->setSecProf_DNSSEC($profName);
+        // SecurityRule::SECPROF_TYPES: the setter of the type (null: none of this type)
+        elseif( isset( SecurityRule::SECPROF_TYPES[$type] ) )
+        {
+            $setter = SecurityRule::SECPROF_TYPES[$type]['set'];
+            $ret = $rule->$setter( $profName );
+        }
         else
             derr("unsupported profile type '{$type}'");
 
@@ -6910,6 +6831,108 @@ RuleCallContext::$supportedActions[] = Array(
 //                                                   //
 //                HIP Based Actions     //
 //                                                   //
+/** the URL categories of a security / decryption rule - null (SKIPPED) when the rule has none or pan-os-php does not
+ *  know all of them (a change would drop the unknown ones) */
+function ruleUrlCategories( RuleCallContext $context ): ?UrlCategoryRuleContainer
+{
+    $rule = $context->object;
+    if( !( $rule->isSecurityRule() || $rule->isDecryptionRule() ) || !isset( $rule->urlCategories ) || !( $rule->urlCategories instanceof UrlCategoryRuleContainer ) )
+    {
+        PH::ACTIONstatus( $context, "SKIPPED", "because only a security / decryption rule has URL categories" );
+        return null;
+    }
+    $c = $rule->urlCategories;
+    $known = array_map( function( $o ) { return $o->name(); }, $c->members() );
+    $unknown = array_values( array_diff( $c->memberNames(), $known ) );
+    if( $unknown !== array() )
+    {
+        PH::ACTIONstatus( $context, "SKIPPED", "because the rule has URL categories pan-os-php does not know (" . implode( ', ', $unknown ) . ") - a change would drop them" );
+        return null;
+    }
+    if( $c->xmlroot === null )
+        $c->xmlroot = DH::findFirstElementOrCreate( 'category', $rule->xmlroot );
+    return $c;
+}
+
+RuleCallContext::$supportedActions[] = array(
+    'name' => 'category-add',
+    'MainFunction' => function (RuleCallContext $context) {
+        $c = ruleUrlCategories( $context );
+        if( $c === null )
+            return;
+        $name = trim( $context->arguments['category'] );
+        $cat = $c->findCategory( $name );
+        if( $cat === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "because URL category '" . $name . "' not found (custom URL category of the location or above, EDL, predefined)" );
+            return;
+        }
+        if( $c->has( $cat ) )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "because '" . $name . "' is a URL category of the rule already" );
+            return;
+        }
+        if( $context->isAPI )
+            $c->API_add( $cat );
+        else
+            $c->add( $cat );
+        PH::ACTIONlog( $context, "URL category '" . $name . "' added" );
+    },
+    'args' => array( 'category' => array( 'type' => 'string', 'default' => '*nodefault*' ) ),
+    'help' => "adds a URL category (custom URL category, EDL of type URL, predefined category) to a security / decryption rule. Example: 'actions=category-add:social-networking'"
+);
+
+RuleCallContext::$supportedActions[] = array(
+    'name' => 'category-remove',
+    'MainFunction' => function (RuleCallContext $context) {
+        $c = ruleUrlCategories( $context );
+        if( $c === null )
+            return;
+        $name = trim( $context->arguments['category'] );
+        $cat = null;
+        foreach( $c->members() as $m )
+            if( $m->name() === $name )
+                $cat = $m;
+        if( $cat === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "because '" . $name . "' is not a URL category of the rule" );
+            return;
+        }
+        if( count( $c->members() ) === 1 )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "because '" . $name . "' is the last URL category - the rule would match any category (use category-set-any)" );
+            return;
+        }
+        if( $context->isAPI )
+            $c->API_remove( $cat, TRUE, TRUE );
+        else
+            $c->remove( $cat, TRUE, TRUE );
+        PH::ACTIONlog( $context, "URL category '" . $name . "' removed" );
+    },
+    'args' => array( 'category' => array( 'type' => 'string', 'default' => '*nodefault*' ) ),
+    'help' => "removes a URL category of a security / decryption rule (not the last one - see category-set-any). Example: 'actions=category-remove:social-networking'"
+);
+
+RuleCallContext::$supportedActions[] = array(
+    'name' => 'category-set-any',
+    'MainFunction' => function (RuleCallContext $context) {
+        $c = ruleUrlCategories( $context );
+        if( $c === null )
+            return;
+        if( $c->isAny() )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "because the URL category is any already" );
+            return;
+        }
+        if( $context->isAPI )
+            $c->API_setAny();
+        else
+            $c->setAny();
+        PH::ACTIONlog( $context, "URL category any" );
+    },
+    'help' => "sets the URL category of a security / decryption rule to any"
+);
+
 RuleCallContext::$supportedActions[] = array(
     'name' => 'hip-Set',
     'MainFunction' => function (RuleCallContext $context) {
@@ -7075,8 +7098,8 @@ RuleCallContext::$supportedActions[] = array(
             $rule->setQoSMarking($context->arguments['arg1'], $context->arguments['arg2']);
     },
     'args' => array(
-        'arg1' => array('type' => 'string', 'default' => '*nodefault*'),
-        'arg2' => array('type' => 'string', 'default' => '*nodefault*')
+        'arg1' => array('type' => 'string', 'default' => '*nodefault*', 'help' => 'ip-dscp, ip-precedence or follow-c2s-flow'),
+        'arg2' => array('type' => 'string', 'default' => '', 'help' => 'ip-dscp: af11 … ef, cs0 … cs7; ip-precedence: cs0 … cs7; follow-c2s-flow: none')
     )
 );
 
@@ -7744,4 +7767,72 @@ RuleCallContext::$supportedActions[] = array(
         $context->doBundled_API_Call();
     },
     'args' => array('fileName' => array('type' => 'string', 'default' => '*nodefault*')),
+);
+RuleCallContext::$supportedActions[] = array(
+    'name' => 'display-nat-security',
+    'MainFunction' => function (RuleCallContext $context) {
+        $rule = $context->object;
+        if( !$rule->isNatRule() )
+        {
+            $string = "this is not a NAT rule";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
+
+        $a = NatSecurityMatch::analyse( $rule );
+        foreach( NatSecurityMatch::toText( $a, $context->padding ) as $line )
+            PH::print_stdout( $line );
+        PH::$JSON_TMP['sub']['object'][PH::jsonObjectKey( $rule )]['nat-security'] = $a;
+    },
+    'help' => "NAT rule: the allow security rules its traffic really reaches, in their order (a deny rule that blocks it before is named) - pre-NAT addresses and service, post-NAT zones " .
+        "(destination NAT: the zone of the translated address by the route lookup in the virtual / logical router of the ingress " .
+        "interface). Per rule zones / source / destination / service full or partial, until the first rule that covers the traffic " .
+        "fully. Destination NAT: also the allow rules to adapt (written the way of other vendors - see nat-security-fix). Panorama: per firewall of the device group (template stack merged, variables of the " .
+        "firewall); bi-directional static NAT also the reverse direction. Limits: dynamic routes are not in the configuration " .
+        "(default route: uncertain), IPv4 NAT rules only."
+);
+
+RuleCallContext::$supportedActions[] = array(
+    'name' => 'nat-security-fix',
+    'MainFunction' => function (RuleCallContext $context) {
+        $rule = $context->object;
+        if( !$rule->isNatRule() || !$rule->destinationNatIsEnabled() )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "this is not a destination NAT rule" );
+            return;
+        }
+        if( $context->isAPI )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "not supported in API mode" );
+            return;
+        }
+
+        $mode = $context->arguments['mode'];
+        if( $mode === 'report' )
+        {
+            $a = NatSecurityMatch::analyse( $rule );
+            foreach( NatSecurityMatch::toText( $a, $context->padding ) as $line )
+                PH::print_stdout( $line );
+            PH::$JSON_TMP['sub']['object'][PH::jsonObjectKey( $rule )]['nat-security'] = $a;
+            return;
+        }
+
+        $lines = NatSecurityMatch::applyFix( $rule, $mode, $context->arguments['approvePartial'], $context->arguments['suffix'] );
+        foreach( $lines as $line )
+            PH::print_stdout( $context->padding . $line );
+        PH::$JSON_TMP['sub']['object'][PH::jsonObjectKey( $rule )]['nat-security-fix'] = $lines;
+        if( count( preg_grep( '/^SKIPPED /', $lines ) ) > 0 && count( preg_grep( '/^(CHANGED|CLONED) /', $lines ) ) == 0 )
+            PH::ACTIONstatus( $context, "SKIPPED", implode( '; ', $lines ) );
+    },
+    'args' => array(
+        'mode' => array('type' => 'string', 'default' => 'report', 'choices' => array('report', 'fix', 'clone'),
+            'help' => "report: only show; fix: adapt the security rule in place where it carries only this NAT traffic, else a clone before it; clone: always a clone before it (the rule stays)"),
+        'approvePartial' => array('type' => 'bool', 'default' => 'false',
+            'help' => "also adapt rules that cover only a part (the corrected rule would allow more than the rule names) - only after a review"),
+        'suffix' => array('type' => 'string', 'default' => '-nat', 'help' => 'name of a clone: the name of the rule + suffix'),
+    ),
+    'help' => "destination NAT rule: allow security rules written the way of other vendors - the translated (post-NAT) address instead " .
+        "of the original one, the pre-NAT zone instead of the post-NAT zone, the translated port instead of the original one - " .
+        "adapted to PAN-OS (pre-NAT addresses / service, post-NAT zones). A full match is adapted (in place or as a clone) so that it allows exactly " .
+        "the NAT traffic the rule names; a partial one only with approvePartial. Panorama: other post-NAT zones on other firewalls = partial."
 );

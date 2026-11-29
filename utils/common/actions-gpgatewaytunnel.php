@@ -49,3 +49,5 @@ GPGatewaytunnelCallContext::$supportedActions['display'] = Array(
     },
 
 );
+
+// a GlobalProtect gateway tunnel is a helper object of the GlobalProtect gateway: read only - no change actions

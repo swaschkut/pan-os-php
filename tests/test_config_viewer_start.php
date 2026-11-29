@@ -62,6 +62,19 @@ file_put_contents( $bin . '/docker', '#!' . PHP_BINARY . "\n" . <<<'FAKE'
 $a = array_slice( $argv, 1 );
 file_put_contents( getenv( 'FAKE_LOG' ), json_encode( $a ) . "\n", FILE_APPEND );
 if( $a[0] === 'version' ) exit( 0 );
+// images: FAKE_IMAGES (JSON image => id); a pull gives an image a new id; "image rm" of an id in FAKE_INUSE fails
+$imgFile = (string)getenv( 'FAKE_IMAGES' );
+$imgs = $imgFile !== '' && is_file( $imgFile ) ? json_decode( file_get_contents( $imgFile ), TRUE ) : array();
+$newId = function( $i ) { return 'sha256:' . hash( 'sha256', $i . microtime( TRUE ) . mt_rand() ); };
+if( $a[0] === 'image' && ( $a[1] ?? '' ) === 'inspect' ) { $i = end( $a ); if( !isset( $imgs[$i] ) ) exit( 1 ); echo $imgs[$i], "\n"; exit( 0 ); }
+if( $a[0] === 'image' && ( $a[1] ?? '' ) === 'rm' ) exit( in_array( $a[2], explode( ',', (string)getenv( 'FAKE_INUSE' ) ), TRUE ) ? 1 : 0 );
+if( $a[0] === 'pull' ) { if( $imgFile !== '' && isset( $imgs[$a[1]] ) ) { $imgs[$a[1]] = $newId( $a[1] ); file_put_contents( $imgFile, json_encode( $imgs ) ); } exit( 0 ); }
+if( $a[0] === 'compose' && in_array( 'pull', $a, TRUE ) && $imgFile !== '' )
+{
+    foreach( array_keys( $imgs ) as $i )
+        if( strpos( $i, 'pan-os-php:' ) !== FALSE && strpos( $i, 'runs' ) === FALSE ) $imgs[$i] = $newId( $i );
+    file_put_contents( $imgFile, json_encode( $imgs ) );
+}
 if( $a[0] === 'load' ) { stream_get_contents( STDIN ); echo "Loaded image\n"; exit( 0 ); }
 if( $a[0] !== 'compose' ) exit( 1 );
 if( ( $a[1] ?? '' ) === 'version' ) exit( 0 );
@@ -230,6 +243,29 @@ eq( array( in_array( 'compose -f docker-compose.yml pull', $calls, TRUE ), in_ar
 file_put_contents( $dir . '/images.tar.gz', gzencode( 'images' ) );
 list( , , $calls ) = pv( array( 'update' ) );
 eq( array( in_array( 'load', $calls, TRUE ), preg_grep( '/ pull$/', $calls ) ), array( TRUE, array() ), 'update with images.tar.gz (air gap): load, no pull' );
+// update: an image the update replaced is removed - by its old id, only images of this installation; one still in use
+// stays; VIEWER_KEEP_OLD_IMAGES=yes keeps them all
+@unlink( $dir . '/images.tar.gz' );
+$imgFile = $tmp . '/images.json';
+$viewerImage = env( 'VIEWER_IMAGE' );
+$setImages = function() use ( $imgFile, $viewerImage ) {
+    $ids = array( $viewerImage => 'sha256:' . str_repeat( 'a', 64 ), 'example/pan-os-php-runs:beta' => 'sha256:' . str_repeat( 'b', 64 ),
+        'example/pan-os-php-runs:main' => 'sha256:' . str_repeat( 'c', 64 ), 'other/thing:1' => 'sha256:' . str_repeat( 'd', 64 ) );
+    file_put_contents( $imgFile, json_encode( $ids ) );
+    return $ids;
+};
+$ids = $setImages();
+list( $code, $out, $calls ) = pv( array( 'update' ), array( 'FAKE_IMAGES' => $imgFile, 'FAKE_INUSE' => $ids['example/pan-os-php-runs:main'],
+    'VIEWER_RUN_IMAGES' => 'beta=example/pan-os-php-runs:beta,main=example/pan-os-php-runs:main' ) );
+$rm = array_values( preg_grep( '/^image rm /', $calls ) );
+eq( array( $code, $rm, strpos( $out, 'removed the old image of ' . $viewerImage ) !== FALSE, strpos( $out, 'removed the old image of example/pan-os-php-runs:beta' ) !== FALSE,
+        strpos( $out, 'old image of example/pan-os-php-runs:main is still in use' ) !== FALSE ),
+    array( 0, array( 'image rm ' . $ids[$viewerImage], 'image rm ' . $ids['example/pan-os-php-runs:beta'], 'image rm ' . $ids['example/pan-os-php-runs:main'] ), TRUE, TRUE, TRUE ),
+    'update: the images it replaced are removed by their old id (viewer, images of runs); one in use stays; no other image, no prune' );
+$setImages();
+list( $code, $out, $calls ) = pv( array( 'update' ), array( 'FAKE_IMAGES' => $imgFile, 'VIEWER_KEEP_OLD_IMAGES' => 'yes' ) );
+eq( array( $code, preg_grep( '/^image rm /', $calls ), preg_grep( '/prune/', $calls ) ), array( 0, array(), array() ), 'update with VIEWER_KEEP_OLD_IMAGES=yes: nothing removed' );
+
 eq( pv( array( 'start' ), array( 'PATH' => '/usr/bin:/bin', 'DOCKER' => '/nonexistent/docker' ) )[0] !== 0, TRUE, 'no Docker: a clear error' );
 
 // ---- install-viewer.sh: one file for a computer with internet (downloads from a file:// address here)

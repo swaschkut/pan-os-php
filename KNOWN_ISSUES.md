@@ -1,6 +1,6 @@
 # Known issues – pan-os-php
 
-**Status:** 2026-11-17, code reference `alpha` `63fa7da`
+**Status:** 2026-11-17, code reference `alpha` `63fa7da` (section 3: 2026-11-29)
 **Related:** [TODO.md](TODO.md) (planned work), GitHub issues: https://github.com/swaschkut/pan-os-php/issues
 
 Bugs, limitations and open feature requests of pan-os-php itself. Two sources:
@@ -24,6 +24,8 @@ one release); limitation fixed → remove the row and mention it in the release 
 | [#55](https://github.com/swaschkut/pan-os-php/issues/55) | `type=upload` | Panorama shared → Panorama shared not working | "should be fixed, validation needed" (2025-11-21) – **close candidate** after a test |
 
 ### Vendor migration (`type=vendor-migration`)
+
+The 3rd party parsers are not part of this repository any more (migration plug-in, private repository `pan-os-php_migration`); the issues stay listed here until they are closed.
 
 | Issue | Vendor | Problem | State / workaround |
 |---|---|---|---|
@@ -51,6 +53,18 @@ one release); limitation fixed → remove the row and mention it in the release 
 | `type=rule-compare` | value comparison only for a subset of fields, no IPv6 / EDL, security rules only | [todo/rule-compare-ruleresolver.md](todo/rule-compare-ruleresolver.md) |
 | `type=panorama-move` | limits of the move (e.g. secrets: same master key or re-enter) | [todo/panorama-move-concept.md](todo/panorama-move-concept.md) |
 | data in the repo | PAN-OS release notes cache (newest 11.2.5) and platform max values (2021) outdated | [todo/develop-areas.md](todo/develop-areas.md) 1.1, 1.4 |
+
+## 3. Known issues of the releases
+
+Problems of a published release (main, dev, beta) that are found by the release validation or in tests. Fixed in the release
+the last column names; the older releases are not fixed - this table says what to expect and how to get around it.
+
+| Release | Area | Problem | Workaround | fixed in |
+|---|---|---|---|---|
+| main 2.1.62, dev 2.1.62 | `type=securityprofile actions=virus.best-practice-set` | dies with a TypeError (`DH::findFirstElementByNameAttr()`, `sp_action_virus.php`) at an antivirus profile without `decoder` (e.g. an empty profile) | give the profile its decoders first (open and save it on the firewall / Panorama), or use 2.1.63 or newer | fine (2.1.63 and newer) |
+| main 2.1.62, dev 2.1.62 | `actions=spyware.alert-only-set` | a DNS security category without `action` and without `packet-capture` gets an empty `<packet-capture/>`; with a BP JSON that checks `packet-capture` that category is not visible | none needed for PAN-OS (empty = default); in the release validation an expected difference | writes the PAN-OS default `disable` in every category without it (2.1.63, beta from 2026-11-29) |
+| main 2.1.62, dev 2.1.62, beta 2.1.63 before 2026-11-29 | `type=playbook` (one process) with `actions=clone-predefined-and-change-references` | dies (`Call to a member function cloneSecurityProfile() on null`) when a rule uses a predefined URL filtering profile and a step before loaded the configuration: the static predefined stores still belong to the configuration of that step, which is cleaned up | run the playbook with `subprocess` (config viewer: options for large configurations / plug-in validation: subprocess) - every step its own process | fixed (2.1.63, beta from 2026-11-29): a predefined store of another configuration is made again for the new one |
+| beta 2.1.63 before 2026-11-29 | `actions=clone-predefined-and-change-references` on a **firewall** below 11.2 | the clone of a predefined profile gets elements of newer versions (advanced DNS security categories from 11.2, VP inline cloud analysis from 11.0): the predefined profiles were loaded before the PAN-OS version was known - a commit fails | remove the elements from the clone, or use main / dev for these configurations | fixed (2.1.63, beta from 2026-11-29): loaded with the version, as on Panorama |
 
 ## Open decisions
 

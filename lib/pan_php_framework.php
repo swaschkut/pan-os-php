@@ -158,9 +158,16 @@ require_once $basedir . '/misc-classes/trait/ReferenceableObject.php';
 require_once $basedir . '/misc-classes/trait/XmlConvertible.php';
 require_once $basedir . '/misc-classes/trait/ObjectWithDescription.php';
 require_once $basedir . '/misc-classes/trait/PathableName.php';
+require_once $basedir . '/misc-classes/trait/NetworkObjectEdit.php';
+require_once $basedir . '/misc-classes/trait/InterfaceObjectEdit.php';
+require_once $basedir . '/misc-classes/trait/RouterObjectEdit.php';
+require_once $basedir . '/misc-classes/trait/TunnelObjectEdit.php';
+require_once $basedir . '/misc-classes/trait/GlobalProtectObjectEdit.php';
 require_once $basedir . '/misc-classes/DH.php';
 require_once $basedir . '/misc-classes/PH.php';
 require_once $basedir . '/misc-classes/ConfigObjectSplit.php';
+require_once $basedir . '/misc-classes/StatsCompare.php';
+require_once $basedir . '/misc-classes/DiffLog.php';
 
 require_once $basedir . '/misc-classes/RQuery.php';
 require_once $basedir . '/misc-classes/RQueryContext.php';
@@ -205,6 +212,7 @@ require_once $basedir . '/misc-classes/GREtunnelRQueryContext.php';
 require_once $basedir . '/misc-classes/ZoneProtectionProfileRQueryContext.php';
 require_once $basedir . '/misc-classes/InterfaceManagementProfileRQueryContext.php';
 require_once $basedir . '/misc-classes/LogProfileRQueryContext.php';
+require_once $basedir . '/misc-classes/RegionRQueryContext.php';
 require_once $basedir . '/misc-classes/ProfileRQueryContext.php';
 
 require_once $basedir . '/misc-classes/CsvParser.php';
@@ -215,12 +223,20 @@ require_once $basedir . '/misc-classes/PanSCMAPIConnector.php';
 require_once $basedir . '/misc-classes/PanSCMExportConnector.php';
 require_once $basedir . '/misc-classes/SCMChangeGenerator.php';
 require_once $basedir . '/misc-classes/ApiObjectModel.php';
+require_once $basedir . '/misc-classes/ObjectCandidates.php';
 require_once $basedir . '/misc-classes/PluginLicense.php';
 require_once $basedir . '/misc-classes/SupportFile.php';
 require_once $basedir . '/misc-classes/PluginPackage.php';
 // encrypted plug-in packages of a run (PANOSPHP_PLUGIN_PACKAGES + PANOSPHP_LICENSE): mounted as ppp://<name>/…
 PluginPackage::bootFromEnv();
-require_once $basedir . '/misc-classes/SCMImporter.php';
+require_once $basedir . '/misc-classes/SCMCommon.php';
+require_once $basedir . '/misc-classes/IKEPSKList.php';
+// Panorama / firewall -> SCM import: part of the SCM migration - from the plug-in scm-migration (PANOSPHP_SCM_MIGRATION),
+// else from here as long as it is part of this installation
+$scmImporterFile = PH::scmMigrationFile( 'lib/SCMImporter.php' ) ?? ( is_file( $basedir . '/misc-classes/SCMImporter.php' ) ? $basedir . '/misc-classes/SCMImporter.php' : null );
+if( $scmImporterFile !== null )
+    require_once $scmImporterFile;
+unset( $scmImporterFile );
 require_once $basedir . '/misc-classes/trait/StatCollectorTrait.php';
 
 
@@ -286,6 +302,9 @@ require_once $basedir . '/object-classes/trait/sp_action_virus.php';
 require_once $basedir . '/object-classes/trait/sp_action_spyware.php';
 
 require_once $basedir . '/object-classes/SecurityProfileStore.php';
+require_once $basedir . '/object-classes/SecurityProfileFields.php';
+require_once $basedir . '/object-classes/ApplicationFields.php';
+require_once $basedir . '/misc-classes/ObjectFieldData.php';
 require_once $basedir . '/object-classes/SecurityProfileGroupStore.php';
 require_once $basedir . '/object-classes/SecurityProfileGroup.php';
 require_once $basedir . '/object-classes/SecurityProfile.php';
@@ -429,6 +448,7 @@ require_once $basedir . '/rule-classes/RuleWithSchedule.php';
 
 require_once $basedir . '/rule-classes/SecurityRule.php';
 require_once $basedir . '/rule-classes/NatRule.php';
+require_once $basedir . '/rule-classes/NatSecurityMatch.php';
 require_once $basedir . '/rule-classes/DecryptionRule.php';
 require_once $basedir . '/rule-classes/AppOverrideRule.php';
 require_once $basedir . '/rule-classes/CaptivePortalRule.php';

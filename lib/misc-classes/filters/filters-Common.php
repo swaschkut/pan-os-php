@@ -99,25 +99,15 @@ RQuery::registerFilter( array(
     'threat-rule'
 ), 'location', 'is', array(
     'Function' => function (RQueryContext $context) {
-        if( is_object($context->object->owner->owner) )
-            $owner = $context->object->owner->owner;
-        else
+        // a security profile sits in a store of its location; a DNS / threat rule in a profile of such a store:
+        // the location is the first device group / vsys / Panorama / firewall ( SCM: folder, snippet, device ) above
+        if( !is_object($context->object) || !isset($context->object->owner) || !is_object($context->object->owner) )
             return FALSE;
 
-        if( strtolower($context->value) == 'shared' )
-        {
-            if( $owner->isPanorama() )
-                return TRUE;
-            if( $owner->isFirewall() )
-                return TRUE;
-            return FALSE;
-        }
-        if( strtolower($context->value) == strtolower($owner->name()) )
-            return TRUE;
-
-        return FALSE;
+        return strtolower($context->value) == strtolower(PH::getLocationString($context->object));
     },
     'arg' => TRUE,
+    'help' => 'returns TRUE if object location (shared/device-group/vsys name) matches the one specified in argument',
     'ci' => array(
         'fString' => '(%PROP% shared )',
         'input' => 'input/panorama-8.0.xml'
@@ -126,6 +116,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'edl',
+    'region',
     'gp-gateway',
     'gp-portal',
     'interface-management-profile',
@@ -161,6 +152,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'rule',
+    'region',
     'address',
     'dns-rule',
     'edl',
@@ -295,6 +287,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'dns-rule',
+    'region',
     'edl',
     'gp-gateway',
     'gp-portal',
@@ -356,6 +349,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'dns-rule',
+    'region',
     'device',
     'edl',
     'gp-gateway',
@@ -407,6 +401,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'dns-rule',
+    'region',
     'edl',
     'gp-gateway',
     'gp-portal',
@@ -457,6 +452,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'rule',
+    'region',
     'address',
     'dns-rule',
     'device',
@@ -510,6 +506,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'application',
+    'region',
     'interface',
     'dns-rule',
     'device',
@@ -559,7 +556,9 @@ RQuery::registerFilter( array(
     'address',
     'securityprofile'
 ), 'name.length', '>,<,=,!', array(
-    'eval' => "strlen(\$object->name()) !operator! !value!",
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return RQuery::compare( strlen($object->name()), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 63)',
@@ -709,6 +708,9 @@ RQuery::registerFilter( array(
     'zone-protection-profile'
 ), 'object', 'is.tmp', array(
     'Function' => function (RQueryContext $context) {
+        // objects that are never temporary ( DNS / threat rule of a profile, security profile group ) have no isTmp()
+        if( !is_object($context->object) || !method_exists($context->object, 'isTmp') )
+            return FALSE;
         return $context->object->isTmp();
     },
     'arg' => FALSE,
@@ -753,6 +755,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'edl',
+    'region',
     'log-profile',
     'profile',
     'schedule',
@@ -888,6 +891,7 @@ RQuery::registerFilter( array(
 // (no countReferences) never matches
 RQuery::registerFilter( array(
     'address',
+    'region',
     'application',
     'certificate',
     'certificate-profile',
@@ -913,7 +917,9 @@ RQuery::registerFilter( array(
     'zone',
     'zone-protection-profile'
 ), 'refcount', '>,<,=,!', array(
-    'eval' => 'method_exists( $object, "countReferences" ) && $object->countReferences() !operator! !value!',
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return method_exists( $object, "countReferences" ) && RQuery::compare( $object->countReferences(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -923,6 +929,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'address',
+    'region',
     'service',
     'dns-rule',
     'edl',
@@ -979,7 +986,9 @@ RQuery::registerFilter( array(
     'address',
     'service'
 ), 'reflocationcount', '>,<,=,!', array(
-    'eval' => '$object->countLocationReferences() !operator! !value!',
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return RQuery::compare( $object->countLocationReferences(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -989,6 +998,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'address',
+    'region',
     'edl',
     'gp-gateway',
     'gp-portal',
@@ -1078,6 +1088,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'address',
+    'region',
     'edl',
     'gp-gateway',
     'gp-portal',
@@ -1142,7 +1153,9 @@ RQuery::registerFilter( array(
     'rule',
     'service'
 ), 'tag.count', '>,<,=,!', array(
-    'eval' => "\$object->tags->count() !operator! !value!",
+    'eval' => function( $object, &$nestedQueries, $value, $operator ) {
+        return RQuery::compare( $object->tags->count(), $operator, $value );
+    },
     'arg' => TRUE,
     'ci' => array(
         'fString' => '(%PROP% 1)',
@@ -1153,6 +1166,7 @@ RQuery::registerFilter( array(
 // location hierarchy: one definition for every type with a location; logic in PH::locationIsChildOf() / PH::locationIsParentOf()
 RQuery::registerFilter( array(
     'profile',
+    'region',
     'address',
     'dns-rule',
     'edl',
@@ -1183,6 +1197,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'profile',
+    'region',
     'address',
     'dns-rule',
     'edl',
@@ -1229,6 +1244,7 @@ RQuery::registerFilter( array(
 
 RQuery::registerFilter( array(
     'address',
+    'region',
     'certificate',
     'dns-rule',
     'edl',
@@ -1286,6 +1302,7 @@ RQuery::registerFilter( array(
 // reflocation is.only: referenced at least once, and only from the location specified (one definition for all types)
 RQuery::registerFilter( array(
     'address',
+    'region',
     'dns-rule',
     'edl',
     'gp-gateway',
@@ -1520,7 +1537,9 @@ RQuery::registerFilter( array(
         return $context->object->tags->hasTag($context->value) === TRUE;
     },
     'arg' => TRUE,
-    'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->tags->parentCentralStore->find('!value!');",
+    'argObjectFinder' => function( $object, $value ) {
+        return $object->tags->parentCentralStore->find( $value );
+    },
     'ci' => array(
         'fString' => '(%PROP% grp.shared-group1)',
         'input' => 'input/panorama-8.0.xml'
@@ -1607,24 +1626,34 @@ RQuery::registerFilter( array(
     )
 ) );
 
-// is.predefined: application / log-profile / securityprofile
+// is.predefined: every type with predefined objects (PAN-OS: services, applications, log forwarding profiles, threats,
+// security profiles / URL categories, regions; SCM: also the objects of the predefined snippet) - PH::isPredefinedObject,
+// the same answer the config viewer uses for read only
 RQuery::registerFilter( array(
+    'address',
+    'service',
+    'tag',
+    'schedule',
+    'edl',
+    'region',
     'application',
     'log-profile',
-    'securityprofile'
+    'threat',
+    'threat-rule',
+    'dns-rule',
+    'securityprofile',
+    'securityprofilegroup',
+    'device'
 ), 'object', 'is.predefined', array(
     'Function' => function (RQueryContext $context) {
         $object = $context->object;
         if( is_string($object) )
             return null;
 
-        // application: own type information; log-profile / security profile: object lives in a predefined store
-        if( method_exists($object, 'isPredefined') )
-            return $object->isPredefined() == TRUE;
-
-        return str_contains($object->owner->name(), "predefined");
+        return PH::isPredefinedObject( $object );
     },
     'arg' => FALSE,
+    'help' => 'a predefined object (PAN-OS / SCM: predefined store, threat database, predefined snippet), read only',
     'ci' => array(
         'fString' => '(%PROP%)',
         'input' => 'input/panorama-8.0.xml'

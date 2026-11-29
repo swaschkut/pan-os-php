@@ -76,7 +76,7 @@ if( function_exists( 'pcntl_async_signals' ) )
     foreach( array( SIGTERM, SIGINT ) as $sig )
         pcntl_signal( $sig, function() use ( &$stop ) { $stop = TRUE; } );
 }
-print "config-viewer jobs: running (" . $parallel . " parallel, data " . $app->dataDir . ", " . ( $container !== null ? "one " . $container->program . " container per run, image " . $container->image : "no container" ) . ")\n";
+print "config-viewer jobs: running (" . $parallel . " parallel, data " . $app->dataDir . ", " . ( $container !== null ? "one " . $container->program . " container per run, image " . $container->image . ( count( $container->images ) ? ", further images: " . implode( ", ", array_keys( $container->images ) ) : "" ) : "no container" ) . ")\n";
 
 function jobsKill( $proc, ?string $jid = null ): void
 {
@@ -145,6 +145,15 @@ function jobsStart( array $job, int $n )
                 $env[$k] = (string)getenv( $k );
         $env['HOME'] = (string)( getenv( 'HOME' ) ?: '/' );
         unset( $env['TMPDIR'], $env['PANOSPHP_LOG_DIR'] );
+        // which image the run runs with (an image not pulled yet: looked up again when the run ends)
+        if( $n === 0 )
+            $app->runnerImageId( $job['id'], $container->imageId( (string)( $job['image'] ?? '' ) ) );
+    }
+    elseif( ( $job['image'] ?? '' ) !== '' )
+    {
+        // another image needs a container per run - a run without one would silently use this pan-os-php
+        $app->runnerFinish( $job['id'], 'failed', 'the run asks for the image "' . $job['image'] . '": that needs one container per run (PANOSPHP_VIEWER_CONTAINER)' );
+        return null;
     }
     else
         $cmd = array_merge( array( PHP_BINARY, $tool, 'type=' . $job['tool'] ), $job['config'] !== null ? array( 'in=' . $job['config'] ) : array(), $job['args'] );
@@ -157,8 +166,15 @@ function jobsStart( array $job, int $n )
     return $proc;
 }
 
+// the ids of the images now (for "outdated" on pages of plug-ins): at the start, after a run and every 5 minutes
+$imageIdsAt = 0;
 while( !$stop )
 {
+    if( $container !== null && time() - $imageIdsAt >= 300 )
+    {
+        $app->runnerImageIds( $container->imageIds() );
+        $imageIdsAt = time();
+    }
     // finished, cancelled, deleted or too long
     foreach( $running as $id => $r )
     {
@@ -182,6 +198,12 @@ while( !$stop )
                 else
                     unset( $running[$id] );
                 continue;
+            }
+            if( $container !== null )
+            {
+                $app->runnerImageId( $id, $container->imageId( (string)( $r['job']['image'] ?? '' ) ) );
+                // a run may have pulled its image: the ids of the images again
+                $imageIdsAt = 0;
             }
             if( $exit === 0 && empty( $st['signaled'] ) )
                 $app->runnerFinish( $id, 'done' );

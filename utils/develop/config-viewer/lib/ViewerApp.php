@@ -37,10 +37,33 @@ require_once dirname(__FILE__) . '/../../../../lib/misc-classes/PluginLicense.ph
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/PluginPackage.php';
 require_once dirname(__FILE__) . '/ViewerPlugins.php';
 require_once dirname(__FILE__) . '/ViewerGit.php';
+// parts of ViewerApp in files of their own (traits: the same class, the same methods)
+require_once dirname(__FILE__) . '/ViewerAppScmTab.php';
+require_once dirname(__FILE__) . '/ViewerAppWorker.php';
+require_once dirname(__FILE__) . '/ViewerAppPluginPages.php';
+require_once dirname(__FILE__) . '/ViewerAppJobs.php';
+require_once dirname(__FILE__) . '/ViewerAppKeys.php';
+require_once dirname(__FILE__) . '/ViewerAppContentData.php';
+require_once dirname(__FILE__) . '/ViewerAppLdap.php';
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/ConfigObjectSplit.php';
+// compare of two stats results: the same code as type=playbook-validation compare-stats-…
+require_once dirname(__FILE__) . '/../../../../lib/misc-classes/StatsCompare.php';
+require_once dirname(__FILE__) . '/../../../../lib/misc-classes/DiffLog.php';
 
 class ViewerException extends Exception
 {
+}
+
+/** an error of a form: field => what is wrong with it ('' : the form as a whole) */
+class ViewerFieldException extends ViewerException
+{
+    public $fields;
+
+    public function __construct( string $message, array $fields )
+    {
+        parent::__construct( $message, 400 );
+        $this->fields = $fields;
+    }
 }
 
 /** an error with a debug text for the user (e.g. the key generation: the call, TLS, the answer - never a secret) */
@@ -57,6 +80,14 @@ class ViewerDetailException extends ViewerException
 
 class ViewerApp
 {
+    use ViewerAppScmTab;
+    use ViewerAppWorker;
+    use ViewerAppPluginPages;
+    use ViewerAppJobs;
+    use ViewerAppKeys;
+    use ViewerAppContentData;
+    use ViewerAppLdap;
+
     const ROLES = array( 'read', 'write' );
     const TYPES = array( 'address', 'service', 'tag', 'rule', 'zone', 'schedule', 'securityprofile', 'securityprofilegroup' );
     const RULETYPES = array( 'any', 'security', 'nat', 'decryption', 'appoverride', 'captiveportal', 'authentication', 'pbf', 'qos', 'dos',
@@ -65,10 +96,34 @@ class ViewerApp
     const DEVICETYPES = array( 'any', 'devicegroup', 'template', 'templatestack', 'manageddevice', 'logcollector', 'logcollectorgroup', 'vsys',
         'container', 'devicecloud', 'deviceonprem', 'snippet' );
     const SPTYPES = array( 'any', 'url-filtering', 'virus', 'vulnerability', 'spyware', 'file-blocking', 'data-filtering', 'wildfire-analysis',
+        'custom-url-category', 'dns-security', 'saas-security', 'virus-and-wildfire-analysis' );
+    /** the profile types of the list (Profile type): Panorama / firewall keep antivirus and WildFire analysis apart, SCM has
+     * one virus-and-wildfire-analysis profile instead (SecurityProfileStore::$secprof_fawkes_array) */
+    const SPTYPES_PANOS = array( 'any', 'url-filtering', 'virus', 'vulnerability', 'spyware', 'file-blocking', 'data-filtering', 'wildfire-analysis',
         'custom-url-category', 'dns-security', 'saas-security' );
+    const SPTYPES_SCM = array( 'any', 'url-filtering', 'virus-and-wildfire-analysis', 'vulnerability', 'spyware', 'file-blocking', 'dns-security',
+        'custom-url-category', 'saas-security' );
+    /** the securityprofiletype of a profile by its class (the 'type' of a row): the window and the references of a row
+     * read exactly this profile - not the first profile of the same name of another type (an URL profile, …) */
+    const SPCLASSES = array( 'URLProfile' => 'url-filtering', 'AntiVirusProfile' => 'virus', 'VirusAndWildfireProfile' => 'virus-and-wildfire-analysis',
+        'VulnerabilityProfile' => 'vulnerability', 'AntiSpywareProfile' => 'spyware', 'FileBlockingProfile' => 'file-blocking',
+        'DataFilteringProfile' => 'data-filtering', 'WildfireProfile' => 'wildfire-analysis', 'customURLProfile' => 'custom-url-category',
+        'DNSSecurityProfile' => 'dns-security', 'SaasSecurityProfile' => 'saas-security' );
+
+    /** does a row (its class) belong to the profile type asked for - SCM: virus / wildfire-analysis select the
+     * virus-and-wildfire-analysis profiles (as SECURITYPROFILEUTIL) */
+    public static function spTypeMatches( $class, $st ): bool
+    {
+        if( !is_string( $st ) || $st === '' || $st === 'any' )
+            return TRUE;
+        $own = is_string( $class ) ? ( self::SPCLASSES[$class] ?? null ) : null;
+        if( $own === null )
+            return TRUE;
+        return $own === $st || ( $own === 'virus-and-wildfire-analysis' && in_array( $st, array( 'virus', 'wildfire-analysis' ), TRUE ) );
+    }
 
     /** types a grant limited to locations (scope) can use: their objects live in a location (device group, vsys, shared, SCM folder) */
-    const SCOPE_TYPES = array( 'address', 'service', 'tag', 'rule', 'schedule', 'securityprofile', 'securityprofilegroup', 'edl', 'log-profile' );
+    const SCOPE_TYPES = array( 'address', 'service', 'tag', 'rule', 'schedule', 'securityprofile', 'securityprofilegroup', 'edl', 'log-profile', 'region' );
     /** REST resource name of a type, where "<type>s" does not fit */
     const RESOURCES = array( 'address' => 'addresses', 'securityprofile' => 'security-profiles', 'securityprofilegroup' => 'security-profile-groups',
         'routing' => 'routing', 'dhcp' => 'dhcp', 'virtualwire' => 'virtual-wires' );
@@ -224,6 +279,16 @@ class ViewerApp
         // the scope of the SCM import of the project (JSON: kind, areas, egress, config scope; null = all)
         if( !in_array( 'import_scope', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE projects ADD COLUMN import_scope TEXT' );
+        // approvals of plug-in pages: 1 = an area is approved by another person than the one who made the plan
+        if( !in_array( 'approval_four_eyes', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE projects ADD COLUMN approval_four_eyes INTEGER NOT NULL DEFAULT 0' );
+        // project type of a plug-in (<plugin>-<type>) and its roles, each with its own binding (JSON role => title, kind,
+        // write, target) - a project without a type has the one binding of bind_kind / bind_target
+        if( !in_array( 'ptype', $cols, TRUE ) )
+        {
+            $this->db->exec( 'ALTER TABLE projects ADD COLUMN ptype TEXT' );
+            $this->db->exec( 'ALTER TABLE projects ADD COLUMN roles TEXT' );
+        }
         $bindNew = !in_array( 'bind_kind', $cols, TRUE );
         if( $bindNew )
         {
@@ -248,6 +313,9 @@ class ViewerApp
         $cols = array_column( $this->db->query( 'PRAGMA table_info(configs)' )->fetchAll(), 'name' );
         if( !in_array( 'changes', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE configs ADD COLUMN changes TEXT' );
+        // the run a version was made from ("Result as new version" in the same project): offered once per run
+        if( !in_array( 'from_run', array_column( $this->db->query( 'PRAGMA table_info(configs)' )->fetchAll(), 'name' ), TRUE ) )
+            $this->db->exec( 'ALTER TABLE configs ADD COLUMN from_run TEXT' );
         // the server of a query: given, or automatic (server '') - the domain controllers of 'domain' from DNS
         $cols = array_column( $this->db->query( 'PRAGMA table_info(ldap_queries)' )->fetchAll(), 'name' );
         if( !in_array( 'domain', $cols, TRUE ) )
@@ -261,6 +329,16 @@ class ViewerApp
         $cols = array_column( $this->db->query( 'PRAGMA table_info(jobs)' )->fetchAll(), 'name' );
         if( !in_array( 'reason', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE jobs ADD COLUMN reason TEXT' );
+        // the image a run asked for by name (a run type of a plug-in with a field of kind "image"); NULL: the image of the viewer
+        if( !in_array( 'image', array_column( $this->db->query( 'PRAGMA table_info(jobs)' )->fetchAll(), 'name' ), TRUE ) )
+            $this->db->exec( 'ALTER TABLE jobs ADD COLUMN image TEXT' );
+        // what a run was started with, for the pages of plug-ins (JSON; a playbook run: playbook, then, bp - file ids)
+        if( !in_array( 'meta', array_column( $this->db->query( 'PRAGMA table_info(jobs)' )->fetchAll(), 'name' ), TRUE ) )
+            $this->db->exec( 'ALTER TABLE jobs ADD COLUMN meta TEXT' );
+        // the id of the image a run ran with (docker / podman: sha256:…; set by the job runner) - "outdated" when the
+        // image of that name is another one now (runImageIds)
+        if( !in_array( 'image_id', array_column( $this->db->query( 'PRAGMA table_info(jobs)' )->fetchAll(), 'name' ), TRUE ) )
+            $this->db->exec( 'ALTER TABLE jobs ADD COLUMN image_id TEXT' );
         // command line use an administrator has seen (shown once after the login: cliNotices)
         $cols = array_column( $this->db->query( 'PRAGMA table_info(users)' )->fetchAll(), 'name' );
         if( !in_array( 'cli_seen', $cols, TRUE ) )
@@ -803,10 +881,131 @@ class ViewerApp
         return array( 'pid' => $p['pid'], 'name' => $p['name'], 'owner' => $p['owner'], 'role' => $p['role'], 'created' => (int)$p['created'],
             'types' => $p['types'] ?? null, 'scope' => $p['scope'] ?? null, 'network' => !empty( $p['network'] ),
             'binding' => !empty( $p['bind_kind'] ) ? array( 'kind' => $p['bind_kind'], 'target' => $p['bind_target'] ?? null ) : null,
-            'import_scope' => self::scopeOf( $p ), 'scm_areas' => self::scmPaAreas(), 'scm_config_groups' => self::SCM_CONFIG_GROUPS );
+            'import_scope' => self::scopeOf( $p ), 'scm_areas' => self::scmPaAreas(), 'scm_config_groups' => self::SCM_CONFIG_GROUPS,
+            'four_eyes' => !empty( $p['approval_four_eyes'] ),
+            'type' => !empty( $p['ptype'] ) ? array( 'key' => $p['ptype'], 'roles' => array_values( self::rolesOf( $p ) ) ) : null );
     }
 
-    // ------------------------------------------------------------------ scope of the SCM import (PROJECT_TYPES.md 1)
+    // ------------------------------------------------------------------ project types of plug-ins: roles, each bound
+
+    /** the roles of a project with a project type: name => [name, title, kind, write, target] (empty: no type) */
+    private static function rolesOf( array $p ): array
+    {
+        $r = !empty( $p['ptype'] ) && is_string( $p['roles'] ?? null ) ? json_decode( $p['roles'], TRUE ) : null;
+        return is_array( $r ) ? $r : array();
+    }
+
+    /**
+     * PUT …/projects/<pid>/type {type: <plugin>-<type> | null} - the owner, while the project has read nothing from an
+     * API yet (no binding, no import / SCM read / egress run): its roles come from the plug-in, each bound later by its
+     * first import / read
+     */
+    public function projectTypeSet( array $user, $pid, array $in ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'owner' );
+        $type = $in['type'] ?? null;
+        foreach( self::rolesOf( $p ) as $r )
+            if( $r['target'] !== null )
+                throw new ViewerException( 'the role ' . $r['name'] . ' is bound already - the project type stays (a new project for another one)', 409 );
+        if( !empty( $p['bind_kind'] ) || $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type IN ('import', 'scm-pa', 'egress-ip') AND state = 'done' LIMIT 1", array( $p['id'] ) )->fetch() )
+            throw new ViewerException( 'this project has read from a device / tenant already - a project type is set for a new project', 409 );
+        if( $type === null )
+        {
+            $this->q( 'UPDATE projects SET ptype = NULL, roles = NULL WHERE id = ?', array( $p['id'] ) );
+            return self::projectPublic( $this->projectGet( $user, $pid, 'read' ) );
+        }
+        $t = is_string( $type ) ? ( $this->plugins->projectTypes()[$type] ?? null ) : null;
+        if( $t === null )
+            throw new ViewerException( 'type: a project type of a plug-in (meta: plugins.projectTypes)', 400 );
+        $plugin = $this->plugins->plugins[$t['plugin']] ?? array();
+        if( isset( $plugin['package'] ) && !$this->featureOn( $t['feature'] ) )
+            throw new ViewerException( 'not licensed (any more): ' . $t['feature'], 403 );
+        $roles = array();
+        foreach( $t['roles'] as $name => $r )
+            $roles[$name] = $r + array( 'target' => null );
+        $this->q( 'UPDATE projects SET ptype = ?, roles = ? WHERE id = ?', array( $type, json_encode( $roles ), $p['id'] ) );
+        return self::projectPublic( $this->projectGet( $user, $pid, 'read' ) );
+    }
+
+    /** the role of a run (x-role=<role> in its arguments) */
+    private static function runRole( array $j ): ?string
+    {
+        foreach( (array)json_decode( (string)$j['args'], TRUE ) as $a )
+            if( is_string( $a ) && preg_match( '/^x-role=([a-z][a-z0-9-]{0,20})$/', $a, $m ) )
+                return $m[1];
+        return null;
+    }
+
+    /**
+     * a run that reads from $kind / $target: a project without a type - its one binding (bindCheck); with a type - the
+     * role bound to this target, or the free role $role of this kind (bound when the run is done). Returns the role.
+     */
+    private static function bindRole( array $p, string $kind, ?string $target, $role ): ?string
+    {
+        $roles = self::rolesOf( $p );
+        if( count( $roles ) === 0 )
+        {
+            self::bindCheck( $p, $kind, $target );
+            return null;
+        }
+        foreach( $roles as $r )
+            if( $r['kind'] === $kind && $r['target'] !== null && (string)$r['target'] === (string)$target )
+            {
+                if( $role !== null && $role !== '' && $role !== $r['name'] )
+                    throw new ViewerException( 'this ' . ( $kind === 'scm' ? 'tenant TSG ' : 'device ' ) . $target . ' is bound to the role ' . $r['name'] . ' of this project', 403 );
+                return $r['name'];
+            }
+        $free = array_keys( array_filter( $roles, function( $r ) use ( $kind ) { return $r['kind'] === $kind && $r['target'] === null; } ) );
+        if( $role === null || $role === '' )
+            throw new ViewerException( count( $free ) > 0 ? 'role: this project has the roles ' . implode( ', ', array_keys( $roles ) ) . ' - choose the role of ' . $target . ' (free: ' . implode( ', ', $free ) . ')'
+                : 'this project has no free role for ' . ( $kind === 'scm' ? 'an SCM tenant' : 'a firewall / Panorama' ) . ' - ' . $target . ' needs a project of its own', 403 );
+        if( !is_string( $role ) || !isset( $roles[$role] ) )
+            throw new ViewerException( 'role: one of ' . implode( ', ', array_keys( $roles ) ), 400 );
+        if( $roles[$role]['kind'] !== $kind )
+            throw new ViewerException( 'the role ' . $role . ' is for ' . ( $roles[$role]['kind'] === 'scm' ? 'an SCM tenant' : 'a firewall / Panorama' ), 403 );
+        if( $roles[$role]['target'] !== null )
+            throw new ViewerException( 'the role ' . $role . ' is bound to ' . $roles[$role]['target'] . ' - ' . $target . ' needs another role / project', 403 );
+        return $role;
+    }
+
+    /** a key / a file of $kind / $target fits the project: its binding (no type), a role bound to it or a free role of that kind */
+    private static function bindFits( array $p, string $kind, ?string $target ): bool
+    {
+        $roles = self::rolesOf( $p );
+        if( count( $roles ) === 0 )
+            return empty( $p['bind_kind'] ) || ( $p['bind_kind'] === $kind && ( $kind !== 'scm' || (string)$target === (string)$p['bind_target'] ) );
+        foreach( $roles as $r )
+            if( $r['kind'] === $kind && ( $r['target'] === null || (string)$r['target'] === (string)$target ) )
+                return TRUE;
+        return FALSE;
+    }
+
+    /**
+     * writing into $kind / $target (e.g. an upload into an SCM tenant): a project without a type - its binding; with a
+     * type - only into a role marked 'write' that is bound to this target
+     */
+    public static function writeAllowed( array $p, string $kind, ?string $target ): bool
+    {
+        $roles = self::rolesOf( $p );
+        if( count( $roles ) === 0 )
+            return self::bindFits( $p, $kind, $target );
+        foreach( $roles as $r )
+            if( $r['kind'] === $kind && $r['target'] !== null && (string)$r['target'] === (string)$target )
+                return $r['write'];
+        return FALSE;
+    }
+
+    /** PUT …/projects/<pid>/approvals {four_eyes}: the owner - approvals of plug-in pages by another person than the one who made the plan */
+    public function approvalSettingSet( array $user, $pid, array $in ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'owner' );
+        if( !is_bool( $in['four_eyes'] ?? null ) )
+            throw new ViewerException( 'four_eyes: true or false', 400 );
+        $this->q( 'UPDATE projects SET approval_four_eyes = ? WHERE id = ?', array( $in['four_eyes'] ? 1 : 0, $p['id'] ) );
+        return self::projectPublic( $this->projectGet( $user, $pid, 'read' ) );
+    }
+
+    // ------------------------------------------------------------------ scope of the SCM import
 
     /** groups of the config area (scm_pa_export.php config-scope=, SCMPrismaAccessExport::CONFIG_GROUPS) */
     const SCM_CONFIG_GROUPS = array( 'objects', 'policies', 'network', 'identity', 'device' );
@@ -917,9 +1116,22 @@ class ViewerApp
             throw new ViewerException( 'this project is bound to the SCM tenant TSG ' . $p['bind_target'] . ' - TSG ' . $target . ' needs a project of its own', 403 );
     }
 
-    /** the first run that read from an API binds the project */
-    private function bindSet( string $pid, string $kind, ?string $target ): void
+    /** the first run that read from an API binds the project - with a project type: the role of the run */
+    private function bindSet( string $pid, string $kind, ?string $target, ?string $role = null ): void
     {
+        $p = $this->q( 'SELECT id, ptype, roles FROM projects WHERE pid = ?', array( $pid ) )->fetch();
+        if( $p && !empty( $p['ptype'] ) )
+        {
+            $roles = self::rolesOf( $p );
+            if( $role === null || !isset( $roles[$role] ) || $roles[$role]['kind'] !== $kind || $roles[$role]['target'] !== null || $target === null )
+                return;
+            foreach( $roles as $r )
+                if( $r['target'] !== null && (string)$r['target'] === (string)$target )
+                    return;
+            $roles[$role]['target'] = (string)$target;
+            $this->q( 'UPDATE projects SET roles = ? WHERE id = ? AND roles = ?', array( json_encode( $roles ), $p['id'], $p['roles'] ) );
+            return;
+        }
         $this->q( 'UPDATE projects SET bind_kind = ?, bind_target = ? WHERE pid = ? AND bind_kind IS NULL', array( $kind, $kind === 'scm' ? $target : null, $pid ) );
     }
 
@@ -931,6 +1143,15 @@ class ViewerApp
         if( !is_string( $pid ) || !preg_match( '/^[0-9a-f]{32}$/', $pid ) || $pid === self::SYSTEM_PID
             || $this->q( 'UPDATE projects SET bind_kind = NULL, bind_target = NULL WHERE pid = ?', array( $pid ) )->rowCount() === 0 )
             throw new ViewerException( 'not found', 404 );
+        // a project with a project type: the bindings of its roles as well
+        $p = $this->q( 'SELECT id, ptype, roles FROM projects WHERE pid = ?', array( $pid ) )->fetch();
+        if( $p && !empty( $p['ptype'] ) )
+        {
+            $roles = self::rolesOf( $p );
+            foreach( $roles as $k => $r )
+                $roles[$k]['target'] = null;
+            $this->q( 'UPDATE projects SET roles = ? WHERE id = ?', array( json_encode( $roles ), $p['id'] ) );
+        }
         return array( 'ok' => TRUE );
     }
 
@@ -942,6 +1163,7 @@ class ViewerApp
     }
 
     // ------------------------------------------------------------------ network for runs, API keys of a user, import
+    // the methods: trait ViewerAppKeys (lib/ViewerAppKeys.php); its constants (a trait holds none before PHP 8.2):
 
     /**
      * the kinds of entries of the pan-os-php key store (.panconfkeystore) a user can keep: devices / tenants an import can
@@ -952,954 +1174,15 @@ class ViewerApp
         'egressip' => 'Prisma Access egress-IP API key (tenant)', 'ldap' => 'LDAP account (bind user + password)',
         'named' => 'named entry (BPA / licence / MaxMind key, GCP MySQL password, old ldap-password)',
         'other' => 'other entry (name as in .panconfkeystore)' );
+
     /** named entries pan-os-php knows (PanAPIConnector::findOrCreateConnectorFromHost) */
     const KEY_NAMED = array( 'ldap-password', 'bpa-apikey', 'license-apikey', 'maxmind-licensekey', 'gcp-mysql-password' );
 
-    /**
-     * Network for runs (administrator): off by default. 'allow' / 'deny': one entry per line - a host name, *.domain,
-     * an IP address, a network (10.0.0.0/8), tsg:<id> / tsg:* for SCM tenants, * for everything. A target is allowed
-     * when it matches 'allow' and does not match 'deny' (deny wins; an empty allow list allows nothing).
-     */
-    public function networkGet(): array
-    {
-        $row = $this->q( "SELECT value FROM settings WHERE name = 'network'" )->fetch();
-        $n = $row ? json_decode( $row['value'], TRUE ) : null;
-        return array( 'enabled' => !empty( $n['enabled'] ), 'allow' => array_values( (array)( $n['allow'] ?? array() ) ), 'deny' => array_values( (array)( $n['deny'] ?? array() ) ),
-            // who: 'all' users or the 'selected' ones (Account, Users; administrators always) - before: all
-            'users' => in_array( $n['users'] ?? 'all', array( 'all', 'selected' ), TRUE ) ? ( $n['users'] ?? 'all' ) : 'all',
-            // the connection test: 'all' users or the 'selected' ones (administrators and the users allowed per user)
-            'conntest' => ( $n['conntest'] ?? 'selected' ) === 'all' ? 'all' : 'selected' );
-    }
-
-    public function networkSet( array $in ): array
-    {
-        $lists = array();
-        foreach( array( 'allow', 'deny' ) as $k )
-        {
-            $v = $in[$k] ?? array();
-            if( is_string( $v ) )
-                $v = preg_split( '/[\r\n,]+/', $v );
-            if( !is_array( $v ) )
-                throw new ViewerException( $k . ': a list of hosts / networks', 400 );
-            $lists[$k] = array();
-            foreach( $v as $e )
-            {
-                $e = strtolower( trim( (string)$e ) );
-                if( $e === '' )
-                    continue;
-                if( !self::networkPattern( $e ) )
-                    throw new ViewerException( $k . ': "' . substr( $e, 0, 80 ) . '" is no host, *.domain, IP address, network (a.b.c.d/n), tsg:<id> or *', 400 );
-                $lists[$k][] = $e;
-            }
-            $lists[$k] = array_values( array_unique( $lists[$k] ) );
-        }
-        $old = $this->networkGet();
-        $users = $in['users'] ?? $old['users'];
-        if( !in_array( $users, array( 'all', 'selected' ), TRUE ) )
-            throw new ViewerException( 'users: all or selected', 400 );
-        $ct = $in['conntest'] ?? $old['conntest'];
-        if( !in_array( $ct, array( 'all', 'selected' ), TRUE ) )
-            throw new ViewerException( 'conntest: all or selected', 400 );
-        $n = array( 'enabled' => !empty( $in['enabled'] ) && $in['enabled'] !== 'false', 'allow' => $lists['allow'], 'deny' => $lists['deny'], 'users' => $users, 'conntest' => $ct );
-        $this->q( "INSERT INTO settings (name, value) VALUES ('network', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", array( json_encode( $n ) ) );
-        return $n;
-    }
-
-    private static function networkPattern( string $e ): bool
-    {
-        return $e === '*' || $e === 'tsg:*' || preg_match( '/^tsg:[0-9]{1,20}$/', $e ) || filter_var( $e, FILTER_VALIDATE_IP ) !== FALSE
-            || ( preg_match( '#^([0-9a-f:.]+)/([0-9]{1,3})$#', $e, $m ) && filter_var( $m[1], FILTER_VALIDATE_IP ) !== FALSE )
-            || preg_match( '/^(\*\.)?[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$/', $e );
-    }
-
-    private static function ipInNet( string $ip, string $net ): bool
-    {
-        list( $base, $bits ) = explode( '/', $net );
-        $a = @inet_pton( $ip );
-        $b = @inet_pton( $base );
-        if( $a === FALSE || $b === FALSE || strlen( $a ) !== strlen( $b ) )
-            return FALSE;
-        $bits = (int)$bits;
-        if( $bits > strlen( $a ) * 8 )
-            return FALSE;
-        $bytes = intdiv( $bits, 8 );
-        if( substr( $a, 0, $bytes ) !== substr( $b, 0, $bytes ) )
-            return FALSE;
-        if( $bits % 8 === 0 )
-            return TRUE;
-        $mask = chr( ( 0xff << ( 8 - $bits % 8 ) ) & 0xff );
-        return ( $a[$bytes] & $mask ) === ( $b[$bytes] & $mask );
-    }
-
-    /** does one entry of a list match the target (kind panos: host / IP; scm: TSG id)? $ips: the addresses of a host name */
-    private static function networkMatch( string $e, string $kind, string $target, array $ips ): bool
-    {
-        if( $e === '*' )
-            return TRUE;
-        if( $kind === 'scm' )
-            return $e === 'tsg:*' || $e === 'tsg:' . $target;
-        if( strpos( $e, 'tsg:' ) === 0 )
-            return FALSE;
-        if( strpos( $e, '/' ) !== FALSE )
-        {
-            $cand = filter_var( $target, FILTER_VALIDATE_IP ) !== FALSE ? array( $target ) : $ips;
-            foreach( $cand as $ip )
-                if( self::ipInNet( $ip, $e ) )
-                    return TRUE;
-            return FALSE;
-        }
-        if( strpos( $e, '*.' ) === 0 )
-            return substr( $target, -strlen( $e ) + 1 ) === substr( $e, 1 ) && strlen( $target ) > strlen( $e ) - 1;
-        if( $e === $target )
-            return TRUE;
-        // an IP entry and a host name that resolves to it
-        return filter_var( $e, FILTER_VALIDATE_IP ) !== FALSE && in_array( $e, $ips, TRUE );
-    }
-
-    /**
-     * may runs reach this target? null = yes, else the reason why not. With $user (whoever starts it): the deny list of
-     * the administrator wins; allowed is what the user's own entries cover (granted by the administrator, e.g. on a
-     * request) and - when the user may use the network at all (all users, or this one selected) - the allow list
-     */
-    public function networkRefusal( string $kind, string $target, ?array $user = null ): ?string
-    {
-        $n = $this->networkGet();
-        if( !$n['enabled'] )
-            return 'network for runs is off (an administrator turns it on: Account, Network for runs)';
-        $target = strtolower( $target );
-        $ips = array();
-        if( $kind === 'panos' && filter_var( $target, FILTER_VALIDATE_IP ) === FALSE )
-        {
-            $needIps = FALSE;
-            foreach( array_merge( $n['allow'], $n['deny'] ) as $e )
-                $needIps = $needIps || strpos( $e, '/' ) !== FALSE || filter_var( $e, FILTER_VALIDATE_IP ) !== FALSE;
-            if( $needIps )
-                $ips = @gethostbynamel( $target ) ?: array();
-        }
-        $own = $user !== null ? $this->userHosts( $user ) : array();
-        if( $kind === 'panos' && $ips === array() && filter_var( $target, FILTER_VALIDATE_IP ) === FALSE )
-            foreach( $own as $e )
-                if( strpos( $e, '/' ) !== FALSE || filter_var( $e, FILTER_VALIDATE_IP ) !== FALSE )
-                    $ips = @gethostbynamel( $target ) ?: array();
-        foreach( $n['deny'] as $e )
-            if( self::networkMatch( $e, $kind, $target, $ips ) )
-                return $target . ' is on the deny list of the administrator';
-        foreach( $own as $e )
-            if( self::networkMatch( $e, $kind, $target, $ips ) )
-                return null;
-        $userWhy = $user !== null ? $this->networkUserRefusal( $user ) : null;
-        if( $userWhy === null )
-            foreach( $n['allow'] as $e )
-                if( self::networkMatch( $e, $kind, $target, $ips ) )
-                    return null;
-        return $userWhy !== null ? $target . ': ' . $userWhy . ' - or request this host: Account, Requests'
-            : $target . ' is not on the allow list of the administrator' . ( $user !== null ? ' - request it: Account, Requests' : '' );
-    }
-
-    /** the owner turns network for the runs of the project on / off (works only while the administrator allows it) */
-    public function projectNetworkSet( array $user, $pid, $enabled ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'owner' );
-        $this->q( 'UPDATE projects SET network = ? WHERE id = ?', array( !empty( $enabled ) && $enabled !== 'false' ? 1 : 0, $p['id'] ) );
-        return self::projectPublic( $this->projectGet( $user, $pid, 'owner' ) );
-    }
-
-    /** the key of the installation for the secrets of the API keys (data directory, readable only by the viewer) */
-    private function secretKey(): string
-    {
-        $f = $this->dataDir . '/keys.secret';
-        $k = @file_get_contents( $f );
-        if( !is_string( $k ) || strlen( $k ) !== SODIUM_CRYPTO_SECRETBOX_KEYBYTES )
-        {
-            $k = random_bytes( SODIUM_CRYPTO_SECRETBOX_KEYBYTES );
-            $old = umask( 0177 );
-            $tmp = $f . '.' . getmypid();
-            file_put_contents( $tmp, $k );
-            umask( $old );
-            // two requests at the same time: the first file wins
-            if( !@link( $tmp, $f ) )
-                $k = (string)file_get_contents( $f );
-            @unlink( $tmp );
-        }
-        return $k;
-    }
-
-    private function seal( string $plain ): string
-    {
-        $nonce = random_bytes( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES );
-        return base64_encode( $nonce . sodium_crypto_secretbox( $plain, $nonce, $this->secretKey() ) );
-    }
-
-    private function unseal( string $sealed ): ?string
-    {
-        $raw = base64_decode( $sealed, TRUE );
-        if( $raw === FALSE || strlen( $raw ) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES )
-            return null;
-        $p = sodium_crypto_secretbox_open( substr( $raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), substr( $raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), $this->secretKey() );
-        return $p === FALSE ? null : $p;
-    }
-
-    /** the target of an entry: host name / IP (panos), TSG id (scm, egressip), the entry name (named, other) */
-    private static function keyTarget( string $kind, $target ): string
-    {
-        $t = is_string( $target ) ? trim( $target ) : '';
-        if( $kind === 'scm' || $kind === 'egressip' )
-        {
-            if( !preg_match( '/^[0-9]{1,20}$/', $t ) )
-                throw new ViewerException( 'target: the TSG id of the tenant (digits)', 400 );
-            return $t;
-        }
-        if( $kind === 'ldap' )
-        {
-            // the bind user of the key store entry ldap_user<user>: UPN or DOMAIN\user; pan-os-php reads the entry names in
-            // lower case and ':' / '%' / '/' have a meaning there; ',' separates the arguments of user-check-ldap
-            if( $t === '' || strlen( $t ) > 200 || preg_match( '#[\x00-\x20\x7F:%/,]#', $t ) )
-                throw new ViewerException( 'target: the LDAP bind user (UPN or DOMAIN\\user; no spaces, ":", "%", "/", ",")', 400 );
-            return strtolower( $t );
-        }
-        if( $kind === 'named' )
-        {
-            if( !in_array( strtolower( $t ), self::KEY_NAMED, TRUE ) )
-                throw new ViewerException( 'target: one of ' . implode( ', ', self::KEY_NAMED ), 400 );
-            return strtolower( $t );
-        }
-        if( $kind === 'other' )
-        {
-            if( !preg_match( '/^[A-Za-z0-9][A-Za-z0-9._@-]{0,99}$/', $t ) || self::keyKindOf( $t ) !== 'other' )
-                throw new ViewerException( 'target: an entry name (letters, digits, . _ @ -) that is no host, TSG or named entry', 400 );
-            return $t;
-        }
-        $t = strtolower( $t );
-        if( filter_var( $t, FILTER_VALIDATE_IP ) === FALSE && !preg_match( '/^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$/', $t ) )
-            throw new ViewerException( 'target: host name or IP address of the firewall / Panorama', 400 );
-        return $t;
-    }
-
-    /** the kind of a key store entry name (without the port) */
-    private static function keyKindOf( string $name ): string
-    {
-        if( preg_match( '/^tsg_id[0-9]{1,20}$/', $name ) )
-            return 'scm';
-        if( preg_match( '/^egressip_tsg_id[0-9]{1,20}$/', $name ) )
-            return 'egressip';
-        if( stripos( $name, 'ldap_user' ) === 0 && strlen( $name ) > 9 )
-            return 'ldap';
-        if( in_array( strtolower( $name ), self::KEY_NAMED, TRUE ) )
-            return 'named';
-        $l = strtolower( $name );
-        if( filter_var( $l, FILTER_VALIDATE_IP ) !== FALSE || ( strpos( $l, '.' ) !== FALSE && preg_match( '/^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$/', $l ) ) )
-            return 'panos';
-        return 'other';
-    }
-
-    /** the line of the key store of pan-os-php for an entry */
-    private static function keystoreLine( string $kind, string $target, ?int $port, string $secret ): string
-    {
-        if( $kind === 'scm' )
-            return 'tsg_id' . $target . ':' . $secret;
-        if( $kind === 'egressip' )
-            return 'egressip_tsg_id' . $target . ':' . $secret;
-        if( $kind === 'ldap' )
-            return 'ldap_user' . $target . ':' . $secret;
-        if( $kind === 'panos' && $port !== null && $port !== 443 )
-            return $target . '%' . $port . ':' . $secret;
-        return $target . ':' . $secret;
-    }
-
-    /**
-     * the secret of an entry, as the key store loader of pan-os-php reads it: after the first ":" of the line, with at
-     * most one more ":" (PAN-OS keys of the newer algorithm); no line breaks. Keys: no spaces; passwords may have them.
-     */
-    private static function keySecret( $v, string $what, bool $spaces ): string
-    {
-        if( !is_string( $v ) || $v === '' || strlen( $v ) > 4000 || preg_match( '/[\x00-\x1F\x7F]/', $v ) || substr_count( $v, ':' ) > 1
-            || ( !$spaces && strpos( $v, ' ' ) !== FALSE ) )
-            throw new ViewerException( $what . ': 1-4000 characters, at most one ":", no line breaks' . ( $spaces ? '' : ', no spaces' ), 400 );
-        return $v;
-    }
-
-    /** the API keys / entries of the user - never the secret, only its last 4 characters; 'refused': why an import can not use it now */
-    public function keyList( array $user ): array
-    {
-        if( isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        $out = array();
-        foreach( $this->q( 'SELECT kid, kind, target, port, label, hint, created, last_used FROM user_keys WHERE user_id = ? ORDER BY kind, target', array( $user['id'] ) )->fetchAll() as $k )
-            $out[] = array( 'kid' => $k['kid'], 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $k['port'] !== null ? (int)$k['port'] : null, 'label' => $k['label'],
-                'hint' => '…' . $k['hint'], 'created' => (int)$k['created'], 'last_used' => $k['last_used'] !== null ? (int)$k['last_used'] : null,
-                'import' => in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ),
-                'refused' => in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) ? $this->networkRefusal( $k['kind'], $k['target'], $user ) : null );
-        return $out;
-    }
-
-    private function keyStore( array $user, string $kind, string $target, ?int $port, string $label, string $secret ): void
-    {
-        $label = trim( $label );
-        $label = $label === '' ? $target : self::checkLabel( $label, 'label' );
-        $this->q( 'INSERT INTO user_keys (kid, user_id, kind, target, port, label, secret, hint, created) VALUES (?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(user_id, kind, target) DO UPDATE SET secret = excluded.secret, hint = excluded.hint, label = excluded.label, port = excluded.port, created = excluded.created',
-            array( self::randomId( 8 ), $user['id'], $kind, $target, $port, $label, $this->seal( $secret ), substr( $secret, -4 ), time() ) );
-    }
-
-    /**
-     * a new entry of the user (or a new secret for the same one): panos - target, port (optional), key; scm - target
-     * (TSG), client_id, client_secret; egressip - target (TSG), key; named / other - target (the entry name), key
-     */
-    public function keyAdd( array $user, array $in ): array
-    {
-        if( isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        $kind = $in['kind'] ?? '';
-        if( !is_string( $kind ) || !isset( self::KEY_KINDS[$kind] ) )
-            throw new ViewerException( 'kind: ' . implode( ', ', array_keys( self::KEY_KINDS ) ), 400 );
-        $target = self::keyTarget( $kind, $in['target'] ?? null );
-        $port = null;
-        if( $kind === 'panos' && isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
-        {
-            if( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
-                throw new ViewerException( 'port: 1-65535', 400 );
-            $port = (int)$in['port'];
-        }
-        if( $kind === 'scm' )
-        {
-            $id = self::keySecret( $in['client_id'] ?? null, 'client_id', FALSE );
-            $sec = self::keySecret( $in['client_secret'] ?? null, 'client_secret', FALSE );
-            if( strpos( $id . $sec, '%' ) !== FALSE || strpos( $id . $sec, ':' ) !== FALSE )
-                throw new ViewerException( 'client_id / client_secret: no "%" or ":"', 400 );
-            $secret = $id . '%' . $sec;
-        }
-        else
-            $secret = self::keySecret( $in['key'] ?? null, 'key', in_array( $kind, array( 'named', 'other', 'ldap' ), TRUE ) );
-        if( !in_array( $kind, array( 'named', 'other', 'ldap' ), TRUE ) && strlen( $secret ) < 8 )
-            throw new ViewerException( 'key: at least 8 characters', 400 );
-        $this->keyStore( $user, $kind, $target, $port, (string)( $in['label'] ?? '' ), $secret );
-        foreach( $this->keyList( $user ) as $k )
-            if( $k['kind'] === $kind && $k['target'] === $target )
-                return $k;
-        throw new ViewerException( 'key not stored', 500 );
-    }
-
-    /**
-     * one HTTP(S) call to a device with a trace for the user (key from a device, connection test): the connection
-     * (IP, time, HTTP status), TLS (verify result, the certificates: subject, issuer, validity, SAN, SHA-256), the
-     * curl log (TLS handshake, request / answer headers - keys, cookies and authorization masked; the request body is
-     * never in it) and a hint for the usual errors. $o: post (body), headers, verify, tls ('1.2' / '1.3' / ''), proxy
-     * (FALSE: no proxy of the environment), connect (IP to connect to while the URL keeps the name: TLS name / SNI).
-     * Only http(s), no redirects, at most 1 MB.
-     */
-    private function curlTraced( string $url, array $o, array &$trace ): array
-    {
-        $verify = !empty( $o['verify'] );
-        $verbose = fopen( 'php://temp', 'w+' );
-        $ch = curl_init( $url );
-        $opt = array(
-            CURLOPT_RETURNTRANSFER => TRUE, CURLOPT_FOLLOWLOCATION => FALSE, CURLOPT_CONNECTTIMEOUT => 7, CURLOPT_TIMEOUT => 30,
-            CURLOPT_SSL_VERIFYPEER => $verify, CURLOPT_SSL_VERIFYHOST => $verify ? 2 : 0,
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP, CURLOPT_MAXFILESIZE => 1000000,
-            CURLOPT_HEADER => TRUE, CURLOPT_CERTINFO => TRUE, CURLOPT_VERBOSE => TRUE, CURLOPT_STDERR => $verbose,
-        );
-        if( isset( $o['post'] ) )
-        {
-            $opt[CURLOPT_POST] = TRUE;
-            $opt[CURLOPT_POSTFIELDS] = $o['post'];
-        }
-        if( !empty( $o['headers'] ) )
-            $opt[CURLOPT_HTTPHEADER] = $o['headers'];
-        if( ( $o['tls'] ?? '' ) === '1.2' )
-            $opt[CURLOPT_SSLVERSION] = CURL_SSLVERSION_TLSv1_2 | ( defined( 'CURL_SSLVERSION_MAX_TLSv1_2' ) ? CURL_SSLVERSION_MAX_TLSv1_2 : 0 );
-        elseif( ( $o['tls'] ?? '' ) === '1.3' )
-            $opt[CURLOPT_SSLVERSION] = CURL_SSLVERSION_TLSv1_3;
-        if( array_key_exists( 'proxy', $o ) && $o['proxy'] === FALSE )
-            $opt[CURLOPT_PROXY] = '';
-        if( !empty( $o['connect'] ) )
-            $opt[CURLOPT_CONNECT_TO] = array( $o['connect'] );
-        curl_setopt_array( $ch, $opt );
-        $raw = curl_exec( $ch );
-        $r = array( 'raw' => $raw, 'err' => curl_error( $ch ), 'errno' => curl_errno( $ch ), 'code' => (int)curl_getinfo( $ch, CURLINFO_RESPONSE_CODE ) );
-        $hsize = (int)curl_getinfo( $ch, CURLINFO_HEADER_SIZE );
-        $ip = (string)curl_getinfo( $ch, CURLINFO_PRIMARY_IP );
-        $time = (float)curl_getinfo( $ch, CURLINFO_TOTAL_TIME );
-        $sslv = curl_getinfo( $ch, CURLINFO_SSL_VERIFYRESULT );
-        $certs = curl_getinfo( $ch, CURLINFO_CERTINFO );
-        $https = stripos( $url, 'https:' ) === 0;
-        curl_close( $ch );
-        rewind( $verbose );
-        $vlog = (string)stream_get_contents( $verbose, 64000 );
-        fclose( $verbose );
-        // the connection as curl saw it - secrets masked (the request body is not in it)
-        $vlog = preg_replace( array( '/(password=)[^&\s]*/i', '/(key=)[^&\s]*/i', '/^([<>]? *(x-pan-key|authorization|cookie|set-cookie|x-auth-token): *).*$/mi' ),
-            array( '$1********', '$1********', '$1********' ), $vlog );
-        $trace[] = 'connection: ' . ( $ip !== '' ? $ip : '-' ) . ', ' . sprintf( '%.2f', $time ) . 's, HTTP ' . ( $r['code'] ?: '-' )
-            . ( $https && $sslv !== FALSE ? ', certificate verify result ' . (int)$sslv . ( (int)$sslv === 0 ? ' (ok)' : ( $verify ? ' (not trusted)' : ' (not trusted - ignored, check off)' ) ) : '' );
-        foreach( is_array( $certs ) ? $certs : array() as $i => $c )
-            if( is_array( $c ) )
-            {
-                $fp = '';
-                if( isset( $c['Cert'] ) && function_exists( 'openssl_x509_fingerprint' ) )
-                    $fp = (string)@openssl_x509_fingerprint( $c['Cert'], 'sha256' );
-                $trace[] = 'certificate ' . $i . ': subject ' . ( $c['Subject'] ?? '?' ) . ' | issuer ' . ( $c['Issuer'] ?? '?' )
-                    . ' | valid ' . ( $c['Start date'] ?? '?' ) . ' - ' . ( $c['Expire date'] ?? '?' )
-                    . ( isset( $c['X509v3 Subject Alternative Name'] ) ? ' | SAN ' . $c['X509v3 Subject Alternative Name'] : '' )
-                    . ( $fp !== '' ? ' | SHA-256 ' . strtoupper( implode( ':', str_split( $fp, 2 ) ) ) : '' );
-            }
-        $trace[] = '--- curl ---';
-        foreach( preg_split( '/\r?\n/', trim( $vlog ) ) as $l )
-            if( $l !== '' && !preg_match( '/^[<>] *$/', $l ) )
-                // the list of hosts without proxy is long and says little: only that it is set
-                $trace[] = substr( preg_replace( "/^(\* Uses proxy env variable no_proxy) == .*/i", '$1 (set)', $l ), 0, 300 );
-        $trace[] = '---';
-        // what usually helps with the error of curl
-        $hint = array( 6 => 'the name does not resolve on the server of the viewer (DNS) - try the IP address',
-            7 => 'connection refused / no route - management IP, port, the interface management profile (HTTPS) and permitted IPs of the device, firewalls between',
-            28 => 'timeout - the device does not answer: routing, a firewall between, the permitted IPs of the management interface',
-            35 => 'TLS handshake failed - TLS version / ciphers of the device (SSL/TLS service profile of the management) and of the server, or not HTTPS on that port',
-            51 => 'the certificate does not match the name / IP - use the name of the certificate or turn the certificate check off',
-            60 => 'the certificate is not trusted by the server of the viewer (self-signed / own CA) - turn the certificate check off or add the CA on the server',
-            56 => 'the connection was closed - proxy, TLS inspection between, or the device', 52 => 'empty answer - not the XML API on that port?' )[$r['errno']] ?? null;
-        if( $hint !== null )
-            $trace[] = 'hint: ' . $hint;
-        $r['headers'] = $raw === FALSE ? '' : substr( (string)$raw, 0, $hsize );
-        $r['body'] = $raw === FALSE ? '' : substr( (string)$raw, $hsize );
-        return $r;
-    }
-
-    /**
-     * the connection test (Account): one call to a firewall / Panorama as curl -v would show it - DNS, TCP, TLS
-     * (version, cipher, certificate chain, verify result), HTTP status / headers / answer - for the hosts this user may
-     * reach (network rules), by the users the administrator allows (conntest). Fixed fields instead of a command line:
-     * only http(s), no files, no other options. mode 'reach': GET <path>; 'api': with an own API key (kid) the XML API
-     * call show system info (the key in the header X-PAN-KEY, never shown). Returns ok, a summary, the trace and the
-     * curl command line to do the same elsewhere.
-     */
-    public function connTest( array $user, array $in ): array
-    {
-        if( ( $why = $this->conntestRefusal( $user ) ) !== null )
-            throw new ViewerException( $why, 403 );
-        $target = self::keyTarget( 'panos', $in['target'] ?? null );
-        $port = null;
-        if( isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
-        {
-            if( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
-                throw new ViewerException( 'port: 1-65535', 400 );
-            $port = (int)$in['port'];
-        }
-        $mode = $in['mode'] ?? 'reach';
-        if( !in_array( $mode, array( 'reach', 'api' ), TRUE ) )
-            throw new ViewerException( 'mode: reach or api', 400 );
-        $path = $in['path'] ?? '/api/';
-        if( !in_array( $path, array( '/api/', '/', '/php/login.php' ), TRUE ) )
-            throw new ViewerException( 'path: /api/, / or /php/login.php', 400 );
-        $tls = (string)( $in['tls'] ?? '' );
-        if( !in_array( $tls, array( '', '1.2', '1.3' ), TRUE ) )
-            throw new ViewerException( 'tls: empty (auto), 1.2 or 1.3', 400 );
-        $verify = !empty( $in['verify'] ) && $in['verify'] !== 'false';
-        $proxy = !( isset( $in['proxy'] ) && ( $in['proxy'] === FALSE || $in['proxy'] === 'false' ) );
-        $sni = trim( strtolower( (string)( $in['servername'] ?? '' ) ) );
-        if( $sni !== '' && ( strlen( $sni ) > 253 || !preg_match( '/^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$/', $sni ) ) )
-            throw new ViewerException( 'servername: the host name of the certificate (only the name is sent, the connection goes to the target)', 400 );
-        if( ( $why = $this->networkRefusal( 'panos', $target, $user ) ) !== null )
-            throw new ViewerException( 'can not reach ' . $target . ': ' . $why, 403 );
-        $secret = null;
-        if( $mode === 'api' )
-        {
-            $k = $this->q( "SELECT * FROM user_keys WHERE kid = ? AND user_id = ? AND kind = 'panos'", array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
-            if( !$k )
-                throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama (Account, My API keys)', 400 );
-            $secret = $this->unseal( $k['secret'] );
-            if( $secret === null )
-                throw new ViewerException( 'the API key can not be read (key of the installation changed?) - store it again', 400 );
-            $path = '/api/';
-        }
-        if( !function_exists( 'curl_init' ) )
-            throw new ViewerException( 'the PHP curl extension is missing on the server', 500 );
-
-        $scheme = getenv( 'PANOSPHP_VIEWER_TEST_KEYGEN_PLAIN_HTTP' ) === '1' ? 'http' : 'https';
-        $hostOf = function( string $h ) { return filter_var( $h, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) !== FALSE ? '[' . $h . ']' : $h; };
-        $p = $port ?? ( $scheme === 'https' ? 443 : 80 );
-        $url = $scheme . '://' . $hostOf( $sni !== '' ? $sni : $target ) . ( $port !== null ? ':' . $port : '' ) . $path;
-        $post = $mode === 'api' ? 'type=op&cmd=' . rawurlencode( '<show><system><info></info></system></show>' ) : null;
-        // the same with curl on another computer
-        $cmd = 'curl -v' . ( $verify ? '' : ' -k' ) . ( $tls === '1.2' ? ' --tlsv1.2 --tls-max 1.2' : ( $tls === '1.3' ? ' --tlsv1.3' : '' ) )
-            . ( $proxy ? '' : " --noproxy '*'" ) . ( $sni !== '' ? ' --connect-to ' . $sni . ':' . $p . ':' . $hostOf( $target ) . ':' . $p : '' )
-            . ( $mode === 'api' ? " -H 'X-PAN-KEY: <your API key>' --data '" . $post . "'" : '' ) . " '" . $url . "'";
-        $trace = array( ' * connection test to ' . $target . ( $port !== null ? ' port ' . $port : '' ) . ( $sni !== '' ? ' as ' . $sni : '' ) . ' ...',
-            'same with curl: ' . $cmd,
-            'TLS certificate check: ' . ( $scheme === 'http' ? 'plain HTTP (test simulation)' : ( $verify ? 'on' : 'off' ) ) . ', TLS version: ' . ( $tls === '' ? 'auto' : $tls )
-                . ', proxy of the server environment: ' . ( $proxy ? 'yes (if set)' : 'no' ) );
-        $c = $this->curlTraced( $url, array( 'post' => $post, 'verify' => $verify, 'tls' => $tls, 'proxy' => $proxy ? null : FALSE,
-            'connect' => $sni !== '' ? $sni . ':' . $p . ':' . $target . ':' . $p : null, 'headers' => $secret !== null ? array( 'X-PAN-KEY: ' . $secret ) : array() ), $trace );
-        $mask = function( string $t ) use ( $secret ) {
-            if( $secret !== null && $secret !== '' )
-                $t = str_replace( $secret, '********', $t );
-            $t = preg_replace( '#(<key>)(.*?)(</key>)#s', '$1********$3', $t );
-            return preg_replace( '/^(set-cookie|x-pan-key|authorization): *.*$/mi', '$1: ********', $t );
-        };
-        $summary = array();
-        $ok = $c['raw'] !== FALSE;
-        if( $ok )
-        {
-            $trace[] = 'answer headers: ' . trim( preg_replace( '/\r?\n/', ' | ', $mask( $c['headers'] ) ) );
-            $trace[] = 'answer (' . strlen( $c['body'] ) . ' bytes): ' . substr( preg_replace( '/\s+/', ' ', $mask( $c['body'] ) ), 0, 4000 );
-            $summary[] = 'reached ' . $target . ', HTTP ' . $c['code'];
-            if( $mode === 'api' )
-            {
-                $doc = new DOMDocument();
-                $resp = trim( $c['body'] ) !== '' && @$doc->loadXML( trim( $c['body'] ), LIBXML_NONET ) ? $doc->documentElement : null;
-                if( $resp !== null && $resp->nodeName === 'response' && $resp->getAttribute( 'status' ) === 'success' )
-                {
-                    $info = array();
-                    foreach( array( 'hostname', 'model', 'serial', 'sw-version', 'ip-address' ) as $f )
-                        foreach( $doc->getElementsByTagName( $f ) as $e )
-                        {
-                            $info[] = $f . ' ' . trim( $e->textContent );
-                            break;
-                        }
-                    $summary[] = 'XML API with your key: ok' . ( $info ? ' - ' . implode( ', ', $info ) : '' );
-                }
-                else
-                {
-                    $ok = FALSE;
-                    $summary[] = 'XML API with your key: ' . ( $resp !== null && $resp->nodeName === 'response' ? substr( trim( preg_replace( '/\s+/', ' ', $mask( $resp->textContent ) ) ), 0, 200 ) ?: 'refused' : 'no XML API answer' );
-                }
-            }
-        }
-        else
-            $summary[] = 'no answer: ' . ( $c['errno'] ? '[' . $c['errno'] . '] ' : '' ) . substr( $c['err'], 0, 200 );
-        foreach( $trace as $l )
-            if( strpos( $l, 'hint: ' ) === 0 )
-                $summary[] = $l;
-        unset( $secret );
-        return array( 'ok' => $ok, 'summary' => $summary, 'curl' => $cmd, 'debug' => $mask( implode( "\n", $trace ) ) );
-    }
-
-    /**
-     * the API key of a firewall / Panorama from its management address with user name + password (as pan-os-php
-     * type=key-manager add=<host>: the XML API type=keygen), stored as an own entry of kind panos (personal, encrypted;
-     * an entry of the same host is replaced). The password is only sent to the device (POST, never in the URL) - it is
-     * not stored, not logged and not in the audit log (fields 'username' / 'password' are not kept there). Only to hosts
-     * the administrator allows for runs (Account, Network for runs). TLS: the certificate is checked only with
-     * 'verify' (firewalls mostly have their own certificate - as pan-os-php, which does not check it).
-     * Returns the entry as keyList (never the key).
-     */
-    public function keyGenerate( array $user, array $in ): array
-    {
-        if( isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        $target = self::keyTarget( 'panos', $in['target'] ?? null );
-        $port = null;
-        if( isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
-        {
-            if( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
-                throw new ViewerException( 'port: 1-65535', 400 );
-            $port = (int)$in['port'];
-        }
-        $name = $in['username'] ?? null;
-        if( !is_string( $name ) || trim( $name ) === '' || strlen( $name ) > 200 || preg_match( '/[\x00-\x1F\x7F]/', $name ) )
-            throw new ViewerException( 'username: the administrator of the firewall / Panorama', 400 );
-        $password = $in['password'] ?? null;
-        if( !is_string( $password ) || $password === '' || strlen( $password ) > 1000 )
-            throw new ViewerException( 'password: the password of the administrator', 400 );
-        $why = $this->networkRefusal( 'panos', $target, $user );
-        if( $why !== null )
-            throw new ViewerException( 'can not reach ' . $target . ': ' . $why, 403 );
-        if( !function_exists( 'curl_init' ) )
-            throw new ViewerException( 'the PHP curl extension is missing on the server', 500 );
-
-        $host = filter_var( $target, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) !== FALSE ? '[' . $target . ']' : $target;
-        // tests only: a plain HTTP device simulation (never set in an installation - the password would go unencrypted)
-        $scheme = getenv( 'PANOSPHP_VIEWER_TEST_KEYGEN_PLAIN_HTTP' ) === '1' ? 'http' : 'https';
-        $verify = !empty( $in['verify'] ) && $in['verify'] !== 'false';
-        $url = $scheme . '://' . $host . ( $port !== null ? ':' . $port : '' ) . '/api/';
-        // the debug trace for the user (as pan-os-php debugapi): the call, TLS, the answer - never the password, the key
-        // only shortened as pan-os-php prints it
-        $trace = array( " * generating an API key from '" . $target . "'" . ( $port !== null ? ' port ' . $port : '' ) . '...',
-            'API call through POST: "' . $url . '?type=keygen"',
-            'RAW HTTP POST Content: user=' . rawurlencode( $name ) . '&password=********',
-            'TLS certificate check: ' . ( $scheme === 'http' ? 'plain HTTP (test simulation)' : ( $verify ? 'on' : 'off (as pan-os-php)' ) ) );
-        // as pan-os-php (12 ... 12) for a key of usual length, a short one less (never more than a third of it)
-        $short = function( string $k ) { $n = strlen( $k ) >= 72 ? 12 : ( strlen( $k ) >= 24 ? 4 : 0 );
-            return $n > 0 ? substr( $k, 0, $n ) . '...' . substr( $k, -$n ) : str_repeat( '*', strlen( $k ) ); };
-        $fail = function( string $msg, int $code ) use ( &$trace ) {
-            $trace[] = ' FAILED: ' . $msg;
-            throw new ViewerDetailException( $msg, $code, implode( "\n", $trace ) );
-        };
-        $c = $this->curlTraced( $url, array( 'post' => 'type=keygen&user=' . rawurlencode( $name ) . '&password=' . rawurlencode( $password ), 'verify' => $verify ), $trace );
-        unset( $password, $in['password'] );
-        $raw = $c['raw']; $errno = $c['errno']; $err = $c['err']; $code = $c['code'];
-        if( $raw === FALSE )
-            $fail( 'no answer from ' . $target . ( $port !== null ? ':' . $port : '' ) . ': ' . ( $errno ? '[' . $errno . '] ' : '' ) . substr( $err, 0, 200 ), 502 );
-        $body = $c['body'];
-        // the answer for the trace: the key shortened, at most 4000 characters
-        $shown = preg_replace_callback( '#(<key>)(.*?)(</key>)#s', function( $m ) use ( $short ) { return $m[1] . $short( trim( $m[2] ) ) . $m[3]; }, $body );
-        $trace[] = 'answer (' . strlen( $body ) . ' bytes): ' . substr( preg_replace( '/\s+/', ' ', $shown ), 0, 4000 );
-        $doc = new DOMDocument();
-        $ok = trim( $body ) !== '' && @$doc->loadXML( trim( $body ), LIBXML_NONET );
-        $resp = $ok ? $doc->documentElement : null;
-        if( $resp === null || $resp->nodeName !== 'response' )
-            $fail( $target . ' did not answer as a PAN-OS XML API (HTTP ' . $code . ')', 502 );
-        if( $resp->getAttribute( 'status' ) !== 'success' )
-        {
-            // the message of the device (e.g. "Invalid Credentials.") - a little pause against guessing passwords
-            usleep( 1000000 );
-            $msg = trim( preg_replace( '/\s+/', ' ', $resp->textContent ) );
-            $fail( $target . ': ' . ( $msg !== '' ? substr( $msg, 0, 200 ) : 'key generation refused' ), 400 );
-        }
-        // as pan-os-php: response / result / key
-        $key = null;
-        foreach( $resp->childNodes as $r )
-            if( $r instanceof DOMElement && $r->nodeName === 'result' )
-                foreach( $r->childNodes as $k )
-                    if( $k instanceof DOMElement && $k->nodeName === 'key' && $key === null )
-                        $key = trim( $k->textContent );
-        if( $key === null || $key === '' )
-            $fail( $target . ' answered without <result><key> - see the answer in the debug output', 502 );
-        if( preg_match( '/[\x00-\x20\x7F]/', $key ) || substr_count( $key, ':' ) > 1 || strlen( $key ) > 4000 )
-            $fail( $target . ' answered a key the key store can not hold (' . strlen( $key ) . ' characters'
-                . ( preg_match( '/[\x00-\x20\x7F]/', $key ) ? ', with spaces / line breaks' : '' ) . ( substr_count( $key, ':' ) > 1 ? ', more than one ":"' : '' ) . ')', 502 );
-        $trace[] = ' OK, key is ' . $short( $key );
-        try
-        {
-            $this->keyStore( $user, 'panos', $target, $port, (string)( $in['label'] ?? '' ), $key );
-        }
-        catch( ViewerException $e )
-        {
-            $fail( 'key received, but not stored: ' . $e->getMessage(), $e->getCode() ?: 400 );
-        }
-        foreach( $this->keyList( $user ) as $k )
-            if( $k['kind'] === 'panos' && $k['target'] === $target )
-                return $k + array( 'debug' => implode( "\n", $trace ) );
-        $fail( 'key not stored', 500 );
-    }
-
-    /**
-     * takes the entries of an existing .panconfkeystore (the text of the file) as entries of the user: every line
-     * "<name>[%<port>]:<value>" by its kind; an entry of the same kind and target is replaced. Lines that do not fit are
-     * skipped - with the line number and the reason, never their content.
-     */
-    public function keyImport( array $user, $text ): array
-    {
-        if( isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        if( !is_string( $text ) || $text === '' || strlen( $text ) > 1048576 )
-            throw new ViewerException( 'keystore: the content of a .panconfkeystore file (at most 1 MB)', 400 );
-        $lines = preg_split( '/\r?\n/', $text );
-        if( count( $lines ) > 5000 )
-            throw new ViewerException( 'keystore: at most 5000 lines', 400 );
-        $done = array();
-        $skipped = array();
-        foreach( $lines as $i => $line )
-        {
-            if( trim( $line ) === '' || $line[0] === '#' )
-                continue;
-            $pos = strpos( $line, ':' );
-            if( $pos === FALSE || $pos === 0 )
-            {
-                $skipped[] = array( 'line' => $i + 1, 'reason' => 'no "<name>:<value>"' );
-                continue;
-            }
-            $name = substr( $line, 0, $pos );
-            $value = substr( $line, $pos + 1 );
-            $port = null;
-            if( strpos( $name, '%' ) !== FALSE )
-            {
-                list( $name, $p ) = explode( '%', $name, 2 );
-                if( ctype_digit( $p ) && (int)$p >= 1 && (int)$p <= 65535 )
-                    $port = (int)$p;
-            }
-            $kind = self::keyKindOf( $name );
-            try
-            {
-                $in = array( 'kind' => $kind, 'port' => $kind === 'panos' ? $port : null );
-                if( $kind === 'scm' )
-                {
-                    $in['target'] = substr( $name, 6 );
-                    list( $in['client_id'], $in['client_secret'] ) = array_pad( explode( '%', $value, 2 ), 2, '' );
-                }
-                else
-                {
-                    $in['target'] = $kind === 'egressip' ? substr( $name, 15 ) : ( $kind === 'ldap' ? substr( $name, 9 ) : $name );
-                    $in['key'] = $value;
-                }
-                $k = $this->keyAdd( $user, $in );
-                $done[] = array( 'kind' => $k['kind'], 'target' => $k['target'] );
-            }
-            catch( ViewerException $e )
-            {
-                $skipped[] = array( 'line' => $i + 1, 'reason' => $kind . ': ' . $e->getMessage() );
-            }
-        }
-        return array( 'imported' => $done, 'skipped' => $skipped );
-    }
-
-    /** change an entry of the user: the label, and - when given - a new secret (as keyAdd: key / client_id + client_secret) */
-    public function keyUpdate( array $user, $kid, array $in ): array
-    {
-        if( isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)$kid, $user['id'] ) )->fetch();
-        if( !$k )
-            throw new ViewerException( 'not found', 404 );
-        $newSecret = ( isset( $in['key'] ) && $in['key'] !== '' ) || ( isset( $in['client_id'] ) && $in['client_id'] !== '' ) || ( isset( $in['client_secret'] ) && $in['client_secret'] !== '' );
-        if( $newSecret )
-            // the same checks as a new entry; it replaces the secret of this kind and target
-            return $this->keyAdd( $user, array( 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $in['port'] ?? $k['port'], 'label' => $in['label'] ?? $k['label'] ) + $in );
-        $label = trim( (string)( $in['label'] ?? '' ) );
-        $label = $label === '' ? $k['target'] : self::checkLabel( $label, 'label' );
-        $port = $k['port'];
-        if( $k['kind'] === 'panos' && array_key_exists( 'port', $in ) )
-        {
-            if( $in['port'] === '' || $in['port'] === null )
-                $port = null;
-            elseif( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
-                throw new ViewerException( 'port: 1-65535', 400 );
-            else
-                $port = (int)$in['port'];
-        }
-        $this->q( 'UPDATE user_keys SET label = ?, port = ? WHERE id = ?', array( $label, $port, $k['id'] ) );
-        foreach( $this->keyList( $user ) as $x )
-            if( $x['kid'] === $k['kid'] )
-                return $x;
-        throw new ViewerException( 'not found', 404 );
-    }
-
     // ------------------------------------------------------------------ LDAP queries of a user (type=ldap-query, user-check-ldap)
+    // the methods: trait ViewerAppLdap (lib/ViewerAppLdap.php); its constants (a trait holds none before PHP 8.2):
 
     const LDAP_MODES = array( 'validation' => 'do the accounts still exist?', 'user-groups' => 'groups of a user', 'common-groups' => 'groups all users are in',
         'group-members' => 'members of a group' );
-
-    private static function ldapQueryCheck( array $in ): array
-    {
-        $txt = function( $v, string $what, int $max, string $deny = '' ) {
-            $v = is_string( $v ) ? trim( $v ) : '';
-            if( $v === '' || strlen( $v ) > $max || preg_match( '/[\x00-\x1F\x7F' . $deny . ']/', $v ) )
-                throw new ViewerException( $what . ': 1-' . $max . ' characters' . ( $deny !== '' ? ', no "' . stripslashes( $deny ) . '"' : '' ), 400 );
-            return $v;
-        };
-        // the server: given (ldaps://host[:port]), or empty = automatic: the domain controllers of the domain from DNS,
-        // the first one that works (pan-os-php ldapServer=auto) - then the allow list must cover the hosts of the domain
-        $server = is_string( $in['server'] ?? null ) ? trim( $in['server'] ) : '';
-        $domain = strtolower( trim( (string)( $in['domain'] ?? '' ) ) );
-        if( $domain !== '' && ( strlen( $domain ) > 253 || !preg_match( '/^([a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/', $domain ) ) )
-            throw new ViewerException( 'domain: the DNS name of the AD domain, e.g. example.local', 400 );
-        $m = array( 2 => '' );
-        if( $server === '' )
-        {
-            if( $domain === '' )
-                throw new ViewerException( 'server or domain: a server (ldaps://host[:port]), or the domain - then the first domain controller of it from DNS that works', 400 );
-        }
-        elseif( !preg_match( '#^(ldaps?)://([A-Za-z0-9.-]{1,253})(:([0-9]{1,5}))?$#', $server, $m ) || ( isset( $m[4] ) && ( (int)$m[4] < 1 || (int)$m[4] > 65535 ) ) )
-            throw new ViewerException( 'server: ldaps://host[:port] or ldap://host[:port] - or empty with the domain (automatic)', 400 );
-        $mode = $in['mode'] ?? '';
-        if( !is_string( $mode ) || !isset( self::LDAP_MODES[$mode] ) )
-            throw new ViewerException( 'mode: ' . implode( ', ', array_keys( self::LDAP_MODES ) ), 400 );
-        $attr = trim( (string)( $in['attribute'] ?? 'sAMAccountName' ) );
-        if( !preg_match( '/^[A-Za-z][A-Za-z0-9-]{0,62}$/', $attr ) )
-            throw new ViewerException( 'attribute: an LDAP attribute name (e.g. sAMAccountName)', 400 );
-        $users = array();
-        foreach( preg_split( '/[\r\n,]+/', (string)( $in['users'] ?? '' ) ) as $u )
-            if( ( $u = trim( $u ) ) !== '' )
-                $users[] = $txt( $u, 'users: a user', 200, ',' );
-        if( count( $users ) > 500 )
-            throw new ViewerException( 'users: at most 500', 400 );
-        $group = trim( (string)( $in['group'] ?? '' ) );
-        if( $mode === 'group-members' )
-            $group = $txt( $group, 'group', 200, ',' );
-        elseif( $mode !== 'validation' && count( $users ) === 0 )
-            throw new ViewerException( 'users: at least one user', 400 );
-        return array( 'name' => self::checkLabel( $in['name'] ?? null, 'name' ), 'server' => $server, 'host' => strtolower( $m[2] ), 'domain' => $domain,
-            'ldaps' => !array_key_exists( 'ldaps', $in ) || ( $in['ldaps'] !== FALSE && $in['ldaps'] !== 0 && $in['ldaps'] !== '0' && $in['ldaps'] !== 'false' && $in['ldaps'] !== 'no' ) ? 1 : 0,
-            // the bind user goes into the arguments of a pan-os-php action (comma separated): UPN or DOMAIN\user
-            'bind_user' => $txt( $in['bind_user'] ?? null, 'bind_user (UPN or DOMAIN\\user)', 200, ',' ),
-            'base_dn' => $txt( $in['base_dn'] ?? null, 'base_dn', 500 ), 'attribute' => $attr, 'mode' => $mode, 'users' => implode( ',', $users ),
-            'grp' => $group, 'transitive' => !empty( $in['transitive'] ) && $in['transitive'] !== 'false' ? 1 : 0 );
-    }
-
-    private static function ldapQueryPublic( array $q ): array
-    {
-        return array( 'qid' => $q['qid'], 'name' => $q['name'], 'server' => $q['server'], 'domain' => (string)( $q['domain'] ?? '' ), 'ldaps' => (bool)( $q['ldaps'] ?? 1 ),
-            'auto' => $q['server'] === '', 'bind_user' => $q['bind_user'], 'base_dn' => $q['base_dn'],
-            'attribute' => $q['attribute'], 'mode' => $q['mode'], 'users' => $q['users'] === '' ? array() : explode( ',', $q['users'] ), 'group' => $q['grp'],
-            'transitive' => (bool)$q['transitive'], 'created' => (int)$q['created'], 'updated' => (int)$q['updated'] );
-    }
-
-    /** the saved LDAP queries of the user (personal), and the LDAP accounts of the user (key store entries ldap_user<user>) */
-    public function ldapQueries( array $user ): array
-    {
-        if( isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        $rows = $this->q( 'SELECT * FROM ldap_queries WHERE user_id = ? ORDER BY name', array( $user['id'] ) )->fetchAll();
-        $accounts = $this->q( "SELECT target FROM user_keys WHERE user_id = ? AND kind = 'ldap' ORDER BY target", array( $user['id'] ) )->fetchAll( PDO::FETCH_COLUMN );
-        return array( 'queries' => array_map( array( self::class, 'ldapQueryPublic' ), $rows ), 'modes' => self::LDAP_MODES, 'accounts' => $accounts );
-    }
-
-    public function ldapQuerySave( array $user, ?string $qid, array $in ): array
-    {
-        if( isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        $q = self::ldapQueryCheck( $in );
-        if( $qid === null )
-        {
-            $qid = self::randomId( 8 );
-            $this->q( 'INSERT INTO ldap_queries (qid, user_id, name, server, domain, ldaps, bind_user, base_dn, attribute, mode, users, grp, transitive, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                array( $qid, $user['id'], $q['name'], $q['server'], $q['domain'], $q['ldaps'], $q['bind_user'], $q['base_dn'], $q['attribute'], $q['mode'], $q['users'], $q['grp'], $q['transitive'], time(), time() ) );
-        }
-        elseif( $this->q( 'UPDATE ldap_queries SET name = ?, server = ?, domain = ?, ldaps = ?, bind_user = ?, base_dn = ?, attribute = ?, mode = ?, users = ?, grp = ?, transitive = ?, updated = ? WHERE qid = ? AND user_id = ?',
-            array( $q['name'], $q['server'], $q['domain'], $q['ldaps'], $q['bind_user'], $q['base_dn'], $q['attribute'], $q['mode'], $q['users'], $q['grp'], $q['transitive'], time(), $qid, $user['id'] ) )->rowCount() === 0 )
-            throw new ViewerException( 'not found', 404 );
-        return self::ldapQueryPublic( $this->q( 'SELECT * FROM ldap_queries WHERE qid = ?', array( $qid ) )->fetch() );
-    }
-
-    /**
-     * the result of an ldap-discover run of the project, with whether the network rules allow each server now
-     * ('allowed' / 'refused') - the suggestion for a new query takes the first allowed one
-     */
-    public function ldapDiscoverResult( array $user, $pid, $jid ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'write' );
-        $j = $this->jobRow( $p, $jid );
-        if( $j['type'] !== 'ldap-discover' || $j['state'] !== 'done' )
-            throw new ViewerException( 'not a finished search for LDAP servers', 400 );
-        $r = json_decode( (string)@file_get_contents( $this->jobDir( $p, $j['jid'] ) . '/ldap.json' ), TRUE );
-        if( !is_array( $r ) || !isset( $r['servers'] ) || !is_array( $r['servers'] ) )
-            throw new ViewerException( 'the run has no result (see run.log)', 400 );
-        $first = null;
-        $servers = array();
-        foreach( $r['servers'] as $s )
-        {
-            if( !is_array( $s ) || !is_string( $s['uri'] ?? null ) || !preg_match( '#^ldaps?://([a-z0-9.-]+)(:[0-9]{1,5})?$#', $s['uri'], $m ) )
-                continue;
-            $why = $this->networkRefusal( 'panos', $m[1], $user );
-            $servers[] = array( 'uri' => $s['uri'], 'host' => $m[1], 'priority' => (int)( $s['priority'] ?? 0 ), 'weight' => (int)( $s['weight'] ?? 0 ),
-                'answered' => ( $r['rootDse']['server'] ?? null ) === $s['uri'], 'refused' => $why );
-            if( $why === null && $first === null )
-                $first = $s['uri'];
-        }
-        // the server that answered first, if allowed; else the first allowed one
-        $answered = $r['rootDse']['server'] ?? null;
-        foreach( $servers as $s )
-            if( $s['uri'] === $answered && $s['refused'] === null )
-                $first = $answered;
-        $mine = $this->q( "SELECT target FROM user_keys WHERE user_id = ? AND kind = 'ldap' ORDER BY target", array( $user['id'] ) )->fetchAll( PDO::FETCH_COLUMN );
-        $domain = (string)( $r['domain'] ?? '' );
-        $bind = null;
-        foreach( $mine as $a )
-            if( $domain !== '' && substr( $a, -strlen( '@' . $domain ) ) === '@' . $domain )
-                $bind = $bind ?? $a;
-        return array( 'domain' => $domain, 'servers' => $servers, 'rootDse' => is_array( $r['rootDse'] ?? null ) ? $r['rootDse'] : null,
-            'suggestion' => array( 'name' => $domain, 'server' => $first, 'base_dn' => (string)( $r['suggestion']['base_dn'] ?? '' ),
-                'base_from' => (string)( $r['suggestion']['base_from'] ?? '' ), 'bind_user' => $bind, 'bind_hint' => '<user>@' . $domain, 'attribute' => 'sAMAccountName' ) );
-    }
-
-    /**
-     * network rules for an LDAP target: a host, or auto:<domain> (the domain controllers of the domain from DNS - the
-     * allow list must cover the domain or its hosts, e.g. *.example.local; pan-os-php only asks hosts in the domain)
-     */
-    private function ldapRefusal( string $target, ?array $user = null ): ?string
-    {
-        if( strpos( $target, 'auto:' ) !== 0 )
-            return $this->networkRefusal( 'panos', $target, $user );
-        $domain = substr( $target, 5 );
-        if( $this->networkRefusal( 'panos', $domain, $user ) === null )
-            return null;
-        $why = $this->networkRefusal( 'panos', 'dc.' . $domain, $user );
-        return $why === null ? null : $why . ' - the administrator puts *.' . $domain . ' on the allow list';
-    }
-
-    public function ldapQueryDelete( array $user, $qid ): void
-    {
-        if( isset( $user['token'] ) || $this->q( 'DELETE FROM ldap_queries WHERE qid = ? AND user_id = ?', array( (string)$qid, $user['id'] ) )->rowCount() === 0 )
-            throw new ViewerException( 'not found', 404 );
-    }
-
-    public function keyDelete( array $user, $kid ): void
-    {
-        if( isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        $r = $this->q( 'DELETE FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)$kid, $user['id'] ) );
-        if( $r->rowCount() === 0 )
-            throw new ViewerException( 'not found', 404 );
-    }
-
-    /** TRUE when the grant of the user on the project is limited to some types or to some locations */
-    private static function limited( array $p ): bool
-    {
-        return $p['types'] !== null || $p['scope'] !== null;
-    }
-
-    /** whole-configuration operations (download, upload, delete a version) need a grant without type / scope limit */
-    private static function needUnlimited( array $p, string $what ): void
-    {
-        if( self::limited( $p ) )
-            throw new ViewerException( 'not allowed: ' . $what . ' needs access to the whole configuration (your access is limited to some types or locations)', 403 );
-    }
-
-    public function projectDelete( array $user, $pid ): void
-    {
-        $p = $this->projectGet( $user, $pid, 'owner' );
-        $this->projectStopAll( $p );
-        $this->q( 'DELETE FROM projects WHERE id = ?', array( $p['id'] ) );
-        self::rmTree( $this->projectDir( $p['pid'] ) );
-    }
-
-    public function memberList( array $user, $pid ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        $list = array( array( 'user' => $p['owner'], 'role' => 'owner' ) );
-        foreach( $this->q( 'SELECT u.name AS user, m.role, m.types, m.scope FROM members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY u.name',
-            array( $p['id'] ) )->fetchAll() as $m )
-        {
-            $m['types'] = $m['types'] !== null ? json_decode( $m['types'], TRUE ) : null;
-            $m['scope'] = $m['scope'] !== null ? json_decode( $m['scope'], TRUE ) : null;
-            $list[] = $m;
-        }
-        return $list;
-    }
-
-    /**
-     * @param array|null $types offered types the member may use (null = all)
-     * @param array|null $scope locations (device group, vsys, 'shared', template, SCM folder / snippet) the member may use (null = whole configuration)
-     */
-    public function memberSet( array $user, $pid, $memberName, $role, $types = null, $scope = null ): void
-    {
-        $p = $this->projectGet( $user, $pid, 'owner' );
-        if( !in_array( $role, self::ROLES, TRUE ) )
-            throw new ViewerException( 'role must be one of: ' . implode( ', ', self::ROLES ), 400 );
-        $m = $this->userByName( $memberName );
-        if( $m === null )
-            throw new ViewerException( 'unknown user', 404 );
-        if( (int)$m['id'] === (int)$p['owner_id'] )
-            throw new ViewerException( 'the owner has all permissions already', 400 );
-        if( $types !== null )
-        {
-            $offered = array_keys( $this->meta()['types'] );
-            if( !is_array( $types ) || count( $types ) == 0 || count( array_diff( $types, $offered ) ) > 0 )
-                throw new ViewerException( 'types: a list out of ' . implode( ', ', $offered ) . ' (or leave it out for all)', 400 );
-            $types = json_encode( array_values( array_unique( $types ) ) );
-        }
-        if( $scope !== null )
-        {
-            if( !is_array( $scope ) || count( $scope ) == 0 || count( $scope ) > 200 )
-                throw new ViewerException( 'scope: a list of locations (or leave it out for the whole configuration)', 400 );
-            foreach( $scope as $loc )
-                if( !is_string( $loc ) || !preg_match( '/^[A-Za-z0-9 _.\-]{1,63}$/', $loc ) || strtolower( $loc ) === 'any' )
-                    throw new ViewerException( 'scope: location names with letters, digits, space and . _ - only, not "any"', 400 );
-            $scope = json_encode( array_values( array_unique( $scope ) ) );
-        }
-        $this->q( 'INSERT INTO members (project_id, user_id, role, types, scope) VALUES (?,?,?,?,?)
-            ON CONFLICT(project_id, user_id) DO UPDATE SET role = excluded.role, types = excluded.types, scope = excluded.scope',
-            array( $p['id'], $m['id'], $role, $types, $scope ) );
-    }
-
-    public function memberRemove( array $user, $pid, $memberName ): void
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        $m = $this->userByName( $memberName );
-        // the owner removes anybody, a member can leave the project
-        if( $m === null || ( $p['role'] !== 'owner' && (int)$m['id'] !== (int)$user['id'] ) )
-            throw new ViewerException( $p['role'] !== 'owner' ? 'not allowed' : 'unknown user', $p['role'] !== 'owner' ? 403 : 404 );
-        $this->q( 'DELETE FROM members WHERE project_id = ? AND user_id = ?', array( $p['id'], $m['id'] ) );
-        $this->q( 'DELETE FROM tokens WHERE project_id = ? AND user_id = ?', array( $p['id'], $m['id'] ) );
-    }
 
     // ------------------------------------------------------------------ jobs (CLI-like runs with result files)
 
@@ -1908,7 +1191,7 @@ class ViewerApp
      * path of the request. 'in=' is the version file, the working directory is the folder of the job.
      */
     const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover',
-        'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa' );
+        'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list' );
     /** the mergers of the Merger tab: their arguments (checked here, the merger checks their combination again) */
     const MERGER_OBJECTTYPES = array( 'tag', 'address', 'service', 'edl', 'region', 'application-custom', 'application-filter', 'addressgroup',
         'servicegroup', 'application-group', 'custom-url-category', 'schedule', 'log-profile', 'decryption-profile', 'hip-object', 'hip-profile',
@@ -1923,6 +1206,11 @@ class ViewerApp
     /** the project of the installation-wide runs (App-ID / MaxMind of the administrator): not listed, only administrators */
     const SYSTEM_PID = '00000000000000000000000000000000';
     const JOB_QUEUE_MAX = 20;          // queued + running jobs per project
+    // runs started from a page of a plug-in (a matrix) when the queue is full: they wait - with every check done - and the
+    // job runner queues them as the queue of the project has room again (state 'waiting'); at most this many per project
+    const JOB_WAIT_MAX = 2000;
+    /** run types that may wait (no secret / sensitive input that would sit in the folder of the run longer) */
+    const JOB_WAIT_TYPES = array( 'playbook', 'stats', 'diff' );
     const JOB_FILE_MAX = 104857600;    // largest result file that can be downloaded
 
     private function jobDir( array $project, string $jid ): string
@@ -2056,6 +1344,74 @@ class ViewerApp
         return $this->plugins->runs();
     }
 
+    /** built-in run types that can run with another pan-os-php image (request: image = a name of runImages()) */
+    const RUN_IMAGE_TYPES = array( 'stats', 'playbook' );
+
+    /**
+     * the names of the further images a run may use (PANOSPHP_VIEWER_CONTAINER_IMAGES - the same setting for web part
+     * and job runner). The web part knows only the names; a setting that is not valid offers none (the job runner
+     * does not start with it and says why).
+     * @return string[]
+     */
+    public function runImages(): array
+    {
+        if( !class_exists( 'ViewerContainer' ) )
+            require_once dirname( __FILE__ ) . '/ViewerContainer.php';
+        try
+        {
+            return array_keys( ViewerContainer::imagesFromEnv() );
+        }
+        catch( Exception $e )
+        {
+            return array();
+        }
+    }
+
+    /** the file in the data folder with the ids of the images as the job runner saw them last (runnerImageIds) */
+    const RUN_IMAGE_IDS_FILE = 'run-images.json';
+
+    /**
+     * the id each image has now (the job runner looks them up when it starts and every few minutes):
+     * name => id ('@viewer': the image of the viewer); null: not known (no container runtime, image not pulled yet)
+     * @return array<string,?string>
+     */
+    public function runImageIds(): array
+    {
+        $out = array( '@viewer' => null );
+        foreach( $this->runImages() as $n )
+            $out[$n] = null;
+        $f = $this->dataDir . '/' . self::RUN_IMAGE_IDS_FILE;
+        $saved = is_file( $f ) && !is_link( $f ) ? json_decode( (string)file_get_contents( $f ), TRUE ) : null;
+        foreach( is_array( $saved['ids'] ?? null ) ? $saved['ids'] : array() as $n => $id )
+            if( array_key_exists( (string)$n, $out ) && is_string( $id ) && self::isImageId( $id ) )
+                $out[(string)$n] = $id;
+        return $out;
+    }
+
+    /** an image id as docker / podman report it: sha256:<64 hex> (podman: 64 hex) */
+    public static function isImageId( string $id ): bool
+    {
+        return (bool)preg_match( '/^(sha256:)?[0-9a-f]{64}$/', $id );
+    }
+
+    /** job runner: the ids of the images now (name => id or null) */
+    public function runnerImageIds( array $ids ): void
+    {
+        $f = $this->dataDir . '/' . self::RUN_IMAGE_IDS_FILE;
+        $clean = array();
+        foreach( $ids as $n => $id )
+            $clean[(string)$n] = is_string( $id ) && self::isImageId( $id ) ? $id : null;
+        file_put_contents( $f . '.tmp', json_encode( array( 'checked' => time(), 'ids' => $clean ) ) );
+        rename( $f . '.tmp', $f );
+    }
+
+    /** job runner: the id of the image a run runs with */
+    public function runnerImageId( int $id, ?string $imageId ): void
+    {
+        if( $imageId !== null && self::isImageId( $imageId ) )
+            $this->q( 'UPDATE jobs SET image_id = ? WHERE id = ? AND image_id IS NULL', array( $imageId, $id ) );
+    }
+
     private function pluginKinds(): array
     {
         return $this->plugins->kinds();
@@ -2070,7 +1426,9 @@ class ViewerApp
     /** for the browser page / scripts: plug-ins with their run types, fields and file kinds (admins: also the refused ones) */
     public function pluginMeta( bool $admin ): array
     {
-        $out = array( 'runs' => array(), 'kinds' => array(), 'rawKinds' => array(), 'plugins' => array() );
+        $out = array( 'runs' => array(), 'kinds' => array(), 'rawKinds' => array(), 'plugins' => array(), 'pages' => array(), 'projectTypes' => array(),
+            // what a field of kind "image" offers: the names of the further images of this installation
+            'images' => $this->runImages() );
         foreach( $this->plugins->plugins as $p )
         {
             // a package is loaded only when it is licensed; a plug-in in a folder is the source (development / basic)
@@ -2081,6 +1439,10 @@ class ViewerApp
                 continue;
             foreach( $p['runs'] as $name => $r )
                 $out['runs'][$name] = array( 'title' => $r['title'], 'fields' => $r['fields'], 'bp' => $r['bp'], 'result' => $r['result'] !== null, 'input' => $r['input'] );
+            foreach( $p['pages'] ?? array() as $name => $pg )
+                $out['pages'][$name] = array( 'title' => $pg['title'], 'plugin' => $p['name'], 'types' => $pg['types'] );
+            foreach( $p['projectTypes'] ?? array() as $name => $t )
+                $out['projectTypes'][$name] = array( 'title' => $t['title'], 'text' => $t['text'], 'plugin' => $p['name'], 'roles' => array_values( $t['roles'] ) );
             foreach( $p['kinds'] as $name => $k )
             {
                 $out['kinds'][$name] = $k['title'];
@@ -2096,621 +1458,136 @@ class ViewerApp
         return $out;
     }
 
-    public function jobCreate( array $user, $pid, $cid, $type, array $in ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        if( !is_string( $type ) || !in_array( $type, $this->jobTypes(), TRUE ) )
-            throw new ViewerException( 'not found', 404 );
-        $plugin = $this->pluginRuns()[$type] ?? null;
-        // a run works on the whole configuration
-        self::needUnlimited( $p, 'a ' . $type . ' run' );
-        // a run type of a plug-in with 'input' => 'none' has no version (its input is a project file); an import neither
-        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa' ), TRUE );
-        // the project of the installation-wide runs has only App-ID / MaxMind runs; MaxMind is installation-wide only
-        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip' ), TRUE ) ) || ( $type === 'geoip' && $p['pid'] !== self::SYSTEM_PID ) )
-            throw new ViewerException( 'not found', 404 );
-        if( $noVersion !== ( $cid === null ) )
-            throw new ViewerException( 'not found', 404 );
-        $c = $noVersion ? array( 'id' => 0 ) : $this->configGet( $p, $cid );
+    // ------------------------------------------------------------------ pages of plug-ins (interface 2)
+    // the methods: trait ViewerAppPluginPages (lib/ViewerAppPluginPages.php)
 
-        $args = array();
-        if( $type === 'import' )
+    // ------------------------------------------------------------------ jobs: create a run, its arguments, list, result files
+    // the methods: trait ViewerAppJobs (lib/ViewerAppJobs.php)
+
+    // ------------------------------------------------------------------ sensitive files of runs (plug-in interface 2)
+
+    /** an upload for a field 'secret' stays at most this long before a run takes it */
+    const SECRET_UPLOAD_TTL = 3600;
+    const SECRET_UPLOAD_MAX = 20971520;
+
+    private function secretUploadDir( array $p ): string
+    {
+        return $this->projectDir( $p['pid'] ) . '/.secret-uploads';
+    }
+
+    /** uploads no run took in time are removed */
+    private function secretUploadsClean( array $p ): void
+    {
+        foreach( glob( $this->secretUploadDir( $p ) . '/*.json' ) ?: array() as $f )
         {
-            // the configuration of a firewall / Panorama (XML API) or an SCM tenant, read only, with an API key of this
-            // user; becomes a new version. Needs: network for runs (administrator), network of this project (owner),
-            // the target allowed by the lists of the administrator, write permission.
-            $this->projectGet( $user, $pid, 'write' );
-            if( isset( $user['token'] ) )
-                throw new ViewerException( 'not allowed with an API token', 403 );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
-            if( !$k || !in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) )
-                throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama or an SCM tenant (Account, My API keys)', 400 );
-            // the order of the reasons: installation, project, target
-            if( !$this->networkGet()['enabled'] )
-                throw new ViewerException( (string)$this->networkRefusal( $k['kind'], $k['target'], $user ), 403 );
-            if( empty( $p['network'] ) )
-                throw new ViewerException( 'network is off for this project (the owner turns it on)', 403 );
-            if( ( $why = $this->networkRefusal( $k['kind'], $k['target'], $user ) ) !== null )
-                throw new ViewerException( $why, 403 );
-            $source = $in['source'] ?? 'candidate';
-            if( !in_array( $source, array( 'candidate', 'running' ), TRUE ) || ( $k['kind'] === 'scm' && $source !== 'candidate' ) )
-                throw new ViewerException( 'source: candidate or running (PAN-OS)', 400 );
-            // only references here - the runner builds the steps and the key store of the run when it starts
-            self::bindCheck( $p, $k['kind'], $k['target'] );
-            // one import of a project at a time (a second click while the first is queued / running)
-            $busy = $this->q( "SELECT jid FROM jobs WHERE project_id = ? AND type = 'import' AND state IN ('queued', 'running') ORDER BY id LIMIT 1", array( $p['id'] ) )->fetch();
-            if( $busy )
-                throw new ViewerException( 'an import of this project is already queued / running (run ' . substr( $busy['jid'], 0, 8 ) . ') - see Runs and project files', 409 );
-            $args = array( 'x-import-key=' . $k['kid'], 'x-import-target=' . $k['kind'] . ':' . $k['target'], 'x-import-source=' . $source );
-            // SCM: the scope of the import - given with the import (chosen the first time / changed by the owner) or the
-            // one of the project; fixed in the arguments of the run
-            if( $k['kind'] === 'scm' )
+            $m = json_decode( (string)@file_get_contents( $f ), TRUE );
+            if( !is_array( $m ) || (int)( $m['created'] ?? 0 ) < time() - self::SECRET_UPLOAD_TTL )
             {
-                if( isset( $in['scope'] ) )
-                {
-                    $given = self::scopeCheck( $in['scope'] );
-                    if( $given !== self::scopeOf( $p ) )
-                    {
-                        if( self::scopeOf( $p ) !== null && $p['role'] !== 'owner' )
-                            throw new ViewerException( 'not allowed: the scope of the SCM import is changed by the owner', 403 );
-                        $this->q( 'UPDATE projects SET import_scope = ? WHERE id = ?', array( json_encode( $given ), $p['id'] ) );
-                    }
-                    $scope = $given;
-                }
-                else
-                    $scope = self::scopeOf( $p );
-                $args[] = 'x-import-areas=' . implode( ',', array_merge( array( 'config' ), self::scopeAreas( $scope ) ) );
-                $args[] = 'x-import-egress=' . ( $scope === null || !empty( $scope['egress'] ) ? 'yes' : 'no' );
-                if( $scope !== null && count( $scope['config_scope'] ?? array() ) > 0 )
-                    $args[] = 'x-import-cscope=' . implode( ',', $scope['config_scope'] );
+                @unlink( substr( $f, 0, -5 ) . '.dat' );
+                @unlink( $f );
             }
         }
-        if( $type === 'egress-ip' )
-        {
-            // SCM tab: the egress IPs of a Prisma Access tenant, live with the egress-IP API key of this user (key store
-            // kind egress IP, target = TSG). Network as for an import of the tenant (tsg:<TSG> on the allow list).
-            $this->projectGet( $user, $pid, 'write' );
-            if( isset( $user['token'] ) )
-                throw new ViewerException( 'not allowed with an API token', 403 );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
-            if( !$k || $k['kind'] !== 'egressip' )
-                throw new ViewerException( 'kid: one of your egress-IP API keys (Account, My API keys, kind egress IP)', 400 );
-            self::bindCheck( $p, 'scm', $k['target'] );
-            if( !$this->networkGet()['enabled'] )
-                throw new ViewerException( (string)$this->networkRefusal( 'scm', $k['target'], $user ), 403 );
-            if( empty( $p['network'] ) )
-                throw new ViewerException( 'network is off for this project (the owner turns it on)', 403 );
-            if( ( $why = $this->networkRefusal( 'scm', $k['target'], $user ) ) !== null )
-                throw new ViewerException( $why, 403 );
-            self::egressLib();
-            try
-            {
-                $req = SCMEgressIP::request( null, array( 'servicetype' => (string)( $in['servicetype'] ?? 'all' ), 'addrtype' => (string)( $in['addrtype'] ?? 'all' ),
-                    'location' => (string)( $in['location'] ?? 'all' ) ) );
-            }
-            catch( Exception $e )
-            {
-                throw new ViewerException( $e->getMessage(), 400 );
-            }
-            $env = (string)( $in['env'] ?? 'prod8' );
-            if( !SCMEgressIP::validEnv( $env ) )
-                throw new ViewerException( 'env: prod8 (default), prod6, prod (older tenants) or another prod<N>', 400 );
-            $args = array( 'x-egress-key=' . $k['kid'], 'x-egress-target=egressip:' . $k['target'], 'servicetype=' . $req['serviceType'],
-                'addrtype=' . $req['addrType'], 'location=' . $req['location'], 'env=' . $env );
-        }
-        if( $type === 'scm-pa' )
-        {
-            // SCM tab, Prisma Access (Infrastructure, …) read live: scm_pa_export.php of the area of the page with the
-            // SCM key of this user (key store kind SCM, target = TSG), read only. Network as for an import of the tenant.
-            $this->projectGet( $user, $pid, 'write' );
-            if( isset( $user['token'] ) )
-                throw new ViewerException( 'not allowed with an API token', 403 );
-            $page = (string)( $in['page'] ?? '' );
-            if( $page !== 'all' && !isset( self::SCM_PA_PAGES[$page] ) )
-                throw new ViewerException( 'page: all | ' . implode( ' | ', array_keys( self::SCM_PA_PAGES ) ), 400 );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
-            if( !$k || $k['kind'] !== 'scm' )
-                throw new ViewerException( 'kid: one of your SCM keys (Account, My API keys, kind SCM)', 400 );
-            self::bindCheck( $p, 'scm', $k['target'] );
-            if( !$this->networkGet()['enabled'] )
-                throw new ViewerException( (string)$this->networkRefusal( 'scm', $k['target'], $user ), 403 );
-            if( empty( $p['network'] ) )
-                throw new ViewerException( 'network is off for this project (the owner turns it on)', 403 );
-            if( ( $why = $this->networkRefusal( 'scm', $k['target'], $user ) ) !== null )
-                throw new ViewerException( $why, 403 );
-            $args = array( 'x-scmpa-key=' . $k['kid'], 'x-scmpa-target=scm:' . $k['target'], 'x-scmpa-page=' . $page );
-        }
-        if( $type === 'ldap-discover' )
-        {
-            // help for a first LDAP query: the domain controllers of an AD domain (DNS SRV) and the base DN (RootDSE of
-            // the first that answers - anonymous, no password, no key). Network as for an import; the allow list must
-            // cover the hosts of the domain (e.g. *.example.local) - only servers in the domain are asked.
-            $this->projectGet( $user, $pid, 'write' );
-            if( isset( $user['token'] ) )
-                throw new ViewerException( 'not allowed with an API token', 403 );
-            $domain = strtolower( trim( (string)( $in['domain'] ?? '' ) ) );
-            if( strlen( $domain ) > 253 || !preg_match( '/^([a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/', $domain ) )
-                throw new ViewerException( 'domain: the DNS name of the AD domain, e.g. example.local', 400 );
-            if( !$this->networkGet()['enabled'] )
-                throw new ViewerException( (string)$this->networkRefusal( 'panos', 'dc.' . $domain, $user ), 403 );
-            if( empty( $p['network'] ) )
-                throw new ViewerException( 'network is off for this project (the owner turns it on)', 403 );
-            if( $this->networkRefusal( 'panos', $domain, $user ) !== null && ( $why = $this->networkRefusal( 'panos', 'dc.' . $domain, $user ) ) !== null )
-                throw new ViewerException( $why . ' - the administrator puts *.' . $domain . ' on the allow list', 403 );
-            $args = array( 'x-ldap-discover-target=' . $domain, 'mode=discover', 'domain=' . $domain, 'out=%JOB%/ldap.json' );
-            if( isset( $in['ldaps'] ) && ( $in['ldaps'] === FALSE || $in['ldaps'] === 'no' || $in['ldaps'] === 'false' ) )
-                $args[] = 'ldaps=no';
-        }
-        if( $type === 'ldap' || $type === 'ldap-users' )
-        {
-            // an LDAP query of the user (type=ldap-query) or the users of the security rules of this version
-            // (type=rule actions=user-check-ldap: show the ones that do not exist any more, or remove them - a result
-            // configuration). The password: the user's key store entry ldap_user<bind user>. Network as for an import.
-            $this->projectGet( $user, $pid, 'write' );
-            if( isset( $user['token'] ) )
-                throw new ViewerException( 'not allowed with an API token', 403 );
-            $qr = $this->q( 'SELECT * FROM ldap_queries WHERE qid = ? AND user_id = ?', array( (string)( $in['qid'] ?? '' ), $user['id'] ) )->fetch();
-            if( !$qr )
-                throw new ViewerException( 'qid: one of your saved LDAP queries', 400 );
-            $k = $this->q( "SELECT * FROM user_keys WHERE user_id = ? AND kind = 'ldap' AND target = ?", array( $user['id'], strtolower( $qr['bind_user'] ) ) )->fetch();
-            if( !$k )
-                throw new ViewerException( 'no LDAP account ' . $qr['bind_user'] . ' under Account, My API keys (kind LDAP account: bind user + password)', 400 );
-            $q = self::ldapQueryCheck( array( 'name' => $qr['name'], 'server' => $qr['server'], 'domain' => $qr['domain'] ?? '', 'ldaps' => (int)( $qr['ldaps'] ?? 1 ), 'bind_user' => $qr['bind_user'], 'base_dn' => $qr['base_dn'],
-                'attribute' => $qr['attribute'], 'mode' => $type === 'ldap' ? $qr['mode'] : 'validation', 'users' => $qr['users'], 'group' => $qr['grp'], 'transitive' => $qr['transitive'] ) );
-            // automatic server: the target is the domain (auto:<domain>) - the allow list must cover its hosts
-            $target = $q['server'] === '' ? 'auto:' . $q['domain'] : $q['host'];
-            if( !$this->networkGet()['enabled'] )
-                throw new ViewerException( (string)$this->ldapRefusal( $target, $user ), 403 );
-            if( empty( $p['network'] ) )
-                throw new ViewerException( 'network is off for this project (the owner turns it on)', 403 );
-            if( ( $why = $this->ldapRefusal( $target, $user ) ) !== null )
-                throw new ViewerException( $why, 403 );
-            $args = array( 'x-' . $type . '-key=' . $k['kid'], 'x-' . $type . '-target=' . $target );
-            if( $type === 'ldap' )
-            {
-                if( $q['mode'] === 'validation' && $q['users'] === '' )
-                    throw new ViewerException( 'the query has no users to check', 400 );
-                array_push( $args, 'mode=' . $q['mode'], 'ldapServer=' . ( $q['server'] === '' ? 'auto' : $q['server'] ), 'ldapUser=' . $q['bind_user'], 'dn=' . $q['base_dn'], 'filtercriteria=' . $q['attribute'] );
-                if( $q['server'] === '' )
-                {
-                    $args[] = 'domain=' . $q['domain'];
-                    if( !$q['ldaps'] )
-                        $args[] = 'ldaps=no';
-                }
-                if( $q['users'] !== '' )
-                    $args[] = 'users=' . $q['users'];
-                if( $q['grp'] !== '' )
-                    $args[] = 'group=' . $q['grp'];
-                if( $q['transitive'] )
-                    $args[] = 'transitive=yes';
-                array_push( $args, 'out=%JOB%/ldap.json', 'csv=%JOB%/ldap.csv' );
-            }
-            else
-            {
-                $remove = ( $in['action'] ?? 'show' ) === 'remove';
-                // the arguments of the action (separated by ',', no ':' / '/'): show|remove, bind user, server as
-                // ldaps%host[%port], base DN (';' instead of ','), attribute, existentUser
-                if( preg_match( '#[:/]#', $q['bind_user'] . $q['base_dn'] ) )
-                    throw new ViewerException( 'bind user and base DN: no ":" or "/" for the check of the rules', 400 );
-                if( $q['server'] === '' )
-                    // automatic: auto%<domain> (LDAPS) / auto-ldap%<domain>
-                    $server = ( $q['ldaps'] ? 'auto' : 'auto-ldap' ) . '%' . $q['domain'];
-                else
-                {
-                    preg_match( '#^(ldaps?)://([^:]+)(?::([0-9]+))?$#', $q['server'], $s );
-                    $server = $s[1] . '%' . $s[2] . ( isset( $s[3] ) ? '%' . $s[3] : '' );
-                }
-                $args[] = 'location=any';
-                $args[] = 'actions=user-check-ldap:' . ( $remove ? 'remove' : 'show' ) . ',' . $q['bind_user'] . ',' . $server . ',' . str_replace( ',', ';', $q['base_dn'] ) . ',' . $q['attribute'] . ',false';
-                if( $remove )
-                    $args[] = 'out=%JOB%/out.xml';
-            }
-        }
-        if( $type === 'appid' || $type === 'geoip' )
-        {
-            // App-ID database from a firewall / Panorama (type=download-predefined, read only): for the installation
-            // (administrator, project of the installation) or for one project (write); MaxMind GeoLite2 (installation):
-            // download with the maxmind-licensekey of the administrator, or an uploaded zip (geoipUpload)
-            if( isset( $user['token'] ) )
-                throw new ViewerException( 'not allowed with an API token', 403 );
-            $central = $p['pid'] === self::SYSTEM_PID;
-            if( !$central )
-                $this->projectGet( $user, $pid, 'write' );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
-            $want = $type === 'appid' ? 'panos' : 'named';
-            if( !$k || $k['kind'] !== $want || ( $type === 'geoip' && $k['target'] !== 'maxmind-licensekey' ) )
-                throw new ViewerException( 'kid: ' . ( $type === 'appid' ? 'one of your API keys of a firewall / Panorama' : 'your maxmind-licensekey' ) . ' (Account, My API keys)', 400 );
-            $host = $type === 'appid' ? $k['target'] : self::MAXMIND_HOST;
-            if( !$this->networkGet()['enabled'] )
-                throw new ViewerException( (string)$this->networkRefusal( 'panos', $host, $user ), 403 );
-            if( !$central && empty( $p['network'] ) )
-                throw new ViewerException( 'network is off for this project (the owner turns it on)', 403 );
-            if( ( $why = $this->networkRefusal( 'panos', $host, $user ) ) !== null )
-                throw new ViewerException( $why, 403 );
-            $args = array( 'x-' . $type . '-key=' . $k['kid'], 'x-' . $type . '-target=' . $host );
-        }
-        if( in_array( $type, array( 'object-merger', 'rule-merger', 'merger-possible-report' ), TRUE ) )
-            $args = $this->mergerArgs( $user, $pid, $type, $in );
-        if( $type === 'stats' )
-        {
-            $location = $in['location'] ?? 'any';
-            if( !is_string( $location ) || !preg_match( '/^[A-Za-z0-9 _.\-]{1,63}$/', $location ) )
-                throw new ViewerException( 'location: letters, digits, space and . _ - only', 400 );
-            $args = array( 'location=' . $location, 'actions=display-bpa', 'json-to-folder', 'debugapi' );
-        }
-        if( $type === 'diff' )
-        {
-            // two versions of the project: this one (file1, the original) and 'other' (file2, the newer one); no in= -
-            // with in= type=diff compares inside one file. Set commands from file1 to file2 on request.
-            $other = $this->configGet( $p, $in['other'] ?? null );
-            if( (int)$other['id'] === (int)$c['id'] )
-                throw new ViewerException( 'diff: choose two different versions', 400 );
-            $args = array( 'file1=%PROJECT%/' . $c['file'], 'file2=%PROJECT%/' . $other['file'] );
-            if( !empty( $in['setcommands'] ) )
-                $args[] = 'outputformatset=set-commands.txt';
-            if( !empty( $in['noruleordercheck'] ) )
-                $args[] = 'noruleordercheck';
-            // filter: an XPath of the configuration (never a file - type=diff reads a filter that is a file name)
-            $xf = $in['xpath'] ?? '';
-            if( $xf !== '' && $xf !== null )
-            {
-                if( !is_string( $xf ) || strlen( $xf ) > 2000 || preg_match( '/[\x00-\x1F\x7F]|\.\./', $xf )
-                    || !preg_match( '#^/(config|policy|template|template-stack|cloud_services|device-group)(/|\[|$)#', $xf ) )
-                    throw new ViewerException( 'diff: xpath - an XPath of the configuration, e.g. /config/devices/entry[@name=\'localhost.localdomain\']/device-group', 400 );
-                $args[] = 'filter=' . $xf;
-            }
-        }
-        if( $type === 'playbook' )
-        {
-            // a playbook file of the project or a predefined one (turned on by an administrator), checked again now
-            // (PLAYBOOK_* rules); the stage files, the set commands and the result configuration stay in the folder of the run
-            $predefined = $in['predefined'] ?? null;
-            if( $predefined !== null && $predefined !== '' )
-            {
-                if( isset( $in['playbook'] ) && $in['playbook'] !== '' )
-                    throw new ViewerException( 'playbook or predefined - not both', 400 );
-                if( !self::playbookName( $predefined ) || !in_array( $predefined, array_column( $this->playbooksPredefined(), 'name' ), TRUE ) )
-                    throw new ViewerException( 'predefined playbook not offered here (an administrator turns them on)', 400 );
-                $this->playbookCheck( json_decode( (string)file_get_contents( $this->playbookDir() . '/' . $predefined ), TRUE ) );
-                $json = 'json=$$playbook$$/' . $predefined;
-            }
-            else
-            {
-                $pb = $this->fileGet( $p, $in['playbook'] ?? null, 'playbook' );
-                $this->playbookCheck( json_decode( (string)file_get_contents( $pb['path'] ), TRUE ) );
-                $json = 'json=%FILES%/' . $pb['file'];
-            }
-            $args = array_merge( array( $json, 'out=%JOB%/out.xml', 'stagename=stage/step-', 'outputformatset=set-commands.txt' ), self::playbookOptions( $in ) );
-        }
-        if( $plugin !== null )
-        {
-            // a run type of a plug-in: it builds the arguments from checked values (ViewerPluginRun); in= is always
-            // the version, files only from this project, results only in the folder of the run
-            foreach( $plugin['fields'] as $f )
-                if( $f['required'] && ( !isset( $in[$f['name']] ) || $in[$f['name']] === '' || $in[$f['name']] === array() ) )
-                    throw new ViewerException( $f['name'] . ' is needed', 400 );
-            $run = new ViewerPluginRun( $in, function( $fid, $kind ) use ( $p ) { return $this->fileGet( $p, $fid, $kind ); }, $plugin['fields'] );
-            $args = ( $plugin['args'] )( $run );
-            if( !is_array( $args ) )
-                throw new ViewerException( 'plug-in: no arguments', 500 );
-            foreach( $args as $a )
-                if( !is_string( $a ) || strlen( $a ) > 4000 || preg_match( '/[\x00-\x1f]/', $a ) || preg_match( '/^(in|type|projectfolder)=/i', $a )
-                    || ( preg_match( '/^out=/i', $a ) && strpos( $a, 'out=%JOB%/' ) !== 0 ) )
-                    throw new ViewerException( 'plug-in: an argument is not allowed', 500 );
-            $args = array_values( $args );
-            if( !$plugin['bp'] )
-                unset( $in['bp'] );
-        }
-        // the BP JSON of the project instead of the one shipped with pan-os-php
-        if( isset( $in['bp'] ) )
-            $args[] = 'shadow-bpjsonfile=%FILES%/' . $this->fileGet( $p, $in['bp'], 'bp' )['file'];
-        $open = (int)$this->q( "SELECT COUNT(*) AS c FROM jobs WHERE project_id = ? AND state IN ('queued','running')", array( $p['id'] ) )->fetch()['c'];
-        if( $open >= self::JOB_QUEUE_MAX )
-            throw new ViewerException( 'too many open runs in this project - wait for them or cancel one', 429 );
-        $jid = self::randomId();
-        // a support file: what goes in is put next to the run now (hidden folder .support of the run)
-        if( $type === 'support-file' )
-            $args = $this->supportStage( $user, $p, $c, $jid, $in );
-        $this->q( 'INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created) VALUES (?,?,?,?,?,?,?,?)',
-            array( $jid, $p['id'], $c['id'], $user['id'], $type, json_encode( $args ), 'queued', time() ) );
-        return $this->jobGet( $user, $pid, $jid );
     }
 
     /**
-     * a support file (todo/support-file.md): pan-os-php type=support-file on the version, with - in the hidden folder
-     * .support of the run - the files of the viewer for it: the case (a run of the project: its settings, report,
-     * result, run.log), project and versions, the last runs, the audit of the project, the browser errors the page
-     * collected, the environment of the viewer. Never in it: API keys, the key store, passwords, sessions, licence keys,
-     * other projects. Options: names (objects for the excerpt), rules, full (the whole configuration), anonymize (the
-     * mapping is a file of the run - for the customer only, never in the support file), note.
+     * POST …/projects/<pid>/secret-uploads (file): a file for a field 'secret' of a plug-in run - kept hidden, for this
+     * user, at most an hour; the token is the value of the field. Never a project file, never downloadable.
      */
-    private function supportStage( array $user, array $p, array $c, string $jid, array $in ): array
-    {
-        $this->projectGet( $user, $p['pid'], 'write' );
-        if( isset( $user['token'] ) )
-            throw new ViewerException( 'not allowed with an API token', 403 );
-        if( !class_exists( 'SupportFile' ) )
-            require_once $this->repoDir . '/lib/misc-classes/SupportFile.php';
-        try
-        {
-            SupportFile::currentKey();
-        }
-        catch( Exception $e )
-        {
-            throw new ViewerException( $e->getMessage(), 400 );
-        }
-        $stage = $this->jobDir( $p, $jid ) . '/.support';
-        if( !is_dir( $stage . '/extra' ) && !@mkdir( $stage . '/extra', 0700, TRUE ) )
-            throw new ViewerException( 'the folder of the run can not be created', 500 );
-        $put = function( string $name, $data ) use ( $stage ) {
-            file_put_contents( $stage . '/extra/' . $name, is_string( $data ) ? $data : json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
-        };
-        $args = array( 'out=%JOB%/support.tsf', 'extra=%JOB%/.support/extra' );
-        // the case: a run of this project on this version
-        if( isset( $in['run'] ) && $in['run'] !== '' && $in['run'] !== null )
-        {
-            $r = $this->jobRow( $p, $in['run'] );
-            if( (int)$r['config_id'] !== (int)$c['id'] )
-                throw new ViewerException( 'run: a run on this version', 400 );
-            $rdir = $this->jobDir( $p, $r['jid'] );
-            $put( 'run.json', array( 'jid' => $r['jid'], 'type' => $r['type'], 'args' => array_values( array_filter( (array)json_decode( $r['args'], TRUE ), function( $a ) {
-                    return is_string( $a ) && strpos( $a, 'x-' ) !== 0; } ) ), 'state' => $r['state'], 'error' => $r['error'], 'created' => (int)$r['created'],
-                'started' => $r['started'] !== null ? (int)$r['started'] : null, 'finished' => $r['finished'] !== null ? (int)$r['finished'] : null ) );
-            foreach( glob( $rdir . '/run*.log' ) ?: array() as $f )
-                if( is_file( $f ) && !is_link( $f ) && filesize( $f ) < 50000000 )
-                    $put( basename( $f ), $this->hidePaths( (string)file_get_contents( $f ) ) );
-            foreach( array( 'merger.json' => 'report', 'out.xml' => 'result' ) as $f => $arg )
-                if( is_file( $rdir . '/' . $f ) && !is_link( $rdir . '/' . $f ) && copy( $rdir . '/' . $f, $stage . '/' . $f ) )
-                    $args[] = $arg . '=%JOB%/.support/' . $f;
-        }
-        // project, versions, last runs, audit of the project - without the names of other users
-        // anonymised: no names of the project / the versions (often the name of the customer)
-        $anonymous = !empty( $in['anonymize'] ) && $in['anonymize'] !== 'false';
-        $vn = 0;
-        $put( 'project.json', array( 'name' => $anonymous ? 'project' : $p['name'], 'pid' => $p['pid'], 'created' => (int)( $p['created'] ?? 0 ),
-            'versions' => array_map( function( $v ) use ( $anonymous, &$vn ) { $vn++; return array( 'name' => $anonymous ? 'version-' . $vn : $v['name'], 'size' => (int)( $v['size'] ?? 0 ),
-                    'note' => $anonymous ? '' : ( $v['note'] ?? '' ), 'created' => (int)( $v['created'] ?? 0 ), 'cid' => $v['cid'] ); },
-                $this->q( 'SELECT * FROM configs WHERE project_id = ? ORDER BY id', array( $p['id'] ) )->fetchAll() ),
-            'version' => array( 'name' => $anonymous ? '' : ( $c['name'] ?? '' ), 'cid' => $c['cid'] ?? '' ) ) );
-        $put( 'runs.json', array_map( function( $j ) { return array( 'jid' => $j['jid'], 'type' => $j['type'], 'state' => $j['state'], 'error' => $j['error'],
-                'created' => (int)$j['created'], 'started' => $j['started'] !== null ? (int)$j['started'] : null, 'finished' => $j['finished'] !== null ? (int)$j['finished'] : null,
-                'args' => array_values( array_filter( (array)json_decode( $j['args'], TRUE ), function( $a ) { return is_string( $a ) && strpos( $a, 'x-' ) !== 0; } ) ) ); },
-            $this->q( 'SELECT * FROM jobs WHERE project_id = ? ORDER BY id DESC LIMIT 50', array( $p['id'] ) )->fetchAll() ) );
-        $put( 'audit.json', array_map( function( $a ) { return array( 'ts' => (int)$a['ts'], 'method' => $a['method'], 'route' => $a['route'], 'status' => (int)$a['status'],
-                'detail' => $a['detail'] !== null ? json_decode( $a['detail'], TRUE ) : null ); },
-            $this->q( 'SELECT ts, method, route, status, detail FROM audit WHERE pid = ? ORDER BY id DESC LIMIT 300', array( $p['pid'] ) )->fetchAll() ) );
-        // the viewer: version, settings (no host lists), licence (summary), the browser of the user
-        $net = $this->networkGet();
-        $browser = array_slice( array_values( array_filter( (array)( $in['browser'] ?? array() ), 'is_array' ) ), 0, 200 );
-        $put( 'viewer.json', array( 'git' => trim( (string)@shell_exec( 'git -C ' . escapeshellarg( $this->repoDir ) . ' log -1 --format=%H%x20%cs 2>/dev/null' ) ) ?: null,
-            'php' => PHP_VERSION, 'sapi' => PHP_SAPI, 'container' => getenv( 'PANOSPHP_VIEWER_CONTAINER' ) ?: null,
-            'network' => array( 'enabled' => $net['enabled'], 'users' => $net['users'], 'conntest' => $net['conntest'], 'allow' => count( $net['allow'] ), 'deny' => count( $net['deny'] ) ),
-            'userAgent' => substr( (string)( $_SERVER['HTTP_USER_AGENT'] ?? '' ), 0, 300 ) ) );
-        if( $browser )
-            $put( 'browser.json', array_map( function( $b ) { return array_map( function( $v ) { return is_scalar( $v ) ? substr( (string)$v, 0, 2000 ) : null; }, array_slice( $b, 0, 10, TRUE ) ); }, $browser ) );
-        // options
-        $names = trim( (string)( $in['names'] ?? '' ) );
-        if( $names !== '' )
-        {
-            if( strlen( $names ) > 20000 || preg_match( '/[\x00-\x1f]/', $names ) )
-                throw new ViewerException( 'names: object names, comma separated', 400 );
-            $args[] = 'names=' . $names;
-        }
-        if( isset( $in['rules'] ) && ( $in['rules'] === FALSE || $in['rules'] === 'false' ) )
-            $args[] = 'rules=no';
-        if( !empty( $in['full'] ) && $in['full'] !== 'false' )
-            $args[] = 'full';
-        if( !empty( $in['anonymize'] ) && $in['anonymize'] !== 'false' )
-        {
-            array_push( $args, 'anonymize', 'mapping=%JOB%/mapping-SENSITIVE.json' );
-            if( ( $in['ip'] ?? '' ) === 'keep-private' )
-                $args[] = 'ip=keep-private';
-        }
-        $note = trim( (string)( $in['note'] ?? '' ) );
-        if( $note !== '' )
-            $args[] = 'note=' . substr( preg_replace( '/[\x00-\x1f]+/', ' ', $note ), 0, 4000 );
-        return $args;
-    }
-
-    /**
-     * the arguments of a merger run (Merger tab): object-merger / rule-merger on a copy of the version - the result
-     * configuration out.xml (Result as new version), the report as exportJSON (merger.json: the tables of the page) and
-     * exportCSV (merger.html, skipped-merger.html: download); merger-possible-report only reports (read). Every value
-     * from a fixed list or checked; filters are pan-os-php filters (one argument each, no shell).
-     */
-    private function mergerArgs( array $user, $pid, string $type, array $in ): array
-    {
-        if( $type !== 'merger-possible-report' )
-            $this->projectGet( $user, $pid, 'write' );
-        $bool = function( $k ) use ( $in ) { $v = $in[$k] ?? FALSE; return $v === TRUE || $v === 'yes' || $v === 'true' || $v === 1 || $v === '1'; };
-        $location = $in['location'] ?? 'any';
-        if( $location === '' || $location === null )
-            $location = 'any';
-        if( !is_string( $location ) || !preg_match( '/^[A-Za-z0-9 _.\-]{1,63}(,[A-Za-z0-9 _.\-]{1,63}){0,49}$/', $location ) )
-            throw new ViewerException( 'location: any, or location names (, separated) with letters, digits, space and . _ -', 400 );
-        $filter = function( $k ) use ( $in ) {
-            $v = $in[$k] ?? '';
-            if( $v === '' || $v === null )
-                return null;
-            if( !is_string( $v ) || strlen( $v ) > 2000 || preg_match( '/[\x00-\x1F\x7F]/', $v ) || !preg_match( '/^[!(]/', trim( $v ) ) )
-                throw new ViewerException( $k . ': a pan-os-php filter, e.g. (name regex /^H-/)', 400 );
-            return trim( $v );
-        };
-        $types = function( array $allowed ) use ( $in ) {
-            $v = $in['objecttype'] ?? 'any';
-            $list = is_array( $v ) ? $v : explode( ',', (string)$v );
-            $list = array_values( array_unique( array_filter( array_map( 'trim', $list ), 'strlen' ) ) );
-            if( count( $list ) === 0 || in_array( 'any', $list, TRUE ) )
-                return 'any';
-            foreach( $list as $t )
-                if( !in_array( $t, $allowed, TRUE ) && !( $allowed === array() && preg_match( '/^[a-z0-9-]{1,60}$/', $t ) ) )
-                    throw new ViewerException( 'objecttype: any or ' . implode( ', ', $allowed ), 400 );
-            return implode( ',', $list );
-        };
-        $report = array( 'exportjson=merger.json', 'exportcsv=merger.html' );
-        if( $type === 'merger-possible-report' )
-        {
-            // the report types of pan-os-php (address, service, …, securityprofile-<type>): checked by the report
-            // over all locations (the report has no location choice)
-            $args = array( 'objecttype=' . $types( array() ) );
-            if( $bool( 'mergecheck' ) )
-                $args[] = 'mergecheck';
-            return array_merge( $args, $report );
-        }
-        $args = array( 'location=' . $location, 'out=%JOB%/out.xml' );
-        if( $type === 'object-merger' )
-        {
-            $args[] = 'objecttype=' . $types( self::MERGER_OBJECTTYPES );
-            $dup = $in['dupalgorithm'] ?? '';
-            if( $dup !== '' && $dup !== null )
-            {
-                if( !in_array( $dup, self::MERGER_DUPALGORITHMS, TRUE ) )
-                    throw new ViewerException( 'DupAlgorithm: ' . implode( ', ', self::MERGER_DUPALGORITHMS ), 400 );
-                $args[] = 'DupAlgorithm=' . $dup;
-            }
-            $limit = $in['mergecountlimit'] ?? '';
-            if( $limit !== '' && $limit !== null )
-            {
-                if( !preg_match( '/^[0-9]{1,6}$/', (string)$limit ) )
-                    throw new ViewerException( 'mergecountlimit: a number', 400 );
-                $args[] = 'mergecountlimit=' . (int)$limit;
-            }
-            foreach( array( 'pickfilter' => 'pickFilter', 'excludefilter' => 'excludeFilter' ) as $k => $name )
-                if( ( $f = $filter( $k ) ) !== null )
-                    $args[] = $name . '=' . $f;
-            if( $bool( 'allowmergingwithupperlevel' ) )
-                $args[] = 'allowMergingWithUpperLevel';
-            return array_merge( $args, $report );
-        }
-        // rule-merger
-        $method = $in['method'] ?? 'matchFromToSrcDstApp';
-        if( !in_array( $method, self::RULEMERGER_METHODS, TRUE ) )
-            throw new ViewerException( 'method: ' . implode( ', ', self::RULEMERGER_METHODS ), 400 );
-        $args[] = 'method=' . $method;
-        $rb = $in['rulebase'] ?? 'pre';
-        if( !in_array( $rb, array( 'pre', 'post' ), TRUE ) )
-            throw new ViewerException( 'rulebase: pre or post (Panorama)', 400 );
-        $args[] = $rb === 'post' ? 'panoramaPostRules' : 'panoramaPreRules';
-        foreach( array( 'mergedenyrules' => 'mergeDenyRules', 'stopmergingifdenyseen' => 'stopMergingIfDenySeen', 'mergeadjacentonly' => 'mergeAdjacentOnly' ) as $k => $name )
-            if( isset( $in[$k] ) )
-                $args[] = $name . '=' . ( $bool( $k ) ? 'yes' : 'no' );
-        if( ( $f = $filter( 'filter' ) ) !== null )
-            $args[] = 'filter=' . $f;
-        $add = $in['additionalmatch'] ?? array();
-        $add = is_array( $add ) ? $add : array_filter( explode( ',', (string)$add ), 'strlen' );
-        foreach( $add as $a )
-            if( !in_array( $a, self::RULEMERGER_ADDITIONAL, TRUE ) )
-                throw new ViewerException( 'additionalMatch: ' . implode( ', ', self::RULEMERGER_ADDITIONAL ), 400 );
-        if( count( $add ) )
-            $args[] = 'additionalMatch=' . implode( ',', array_values( array_unique( $add ) ) );
-        return array_merge( $args, $report );
-    }
-
-    /**
-     * a failed SCM import again from its export: only the conversion (type=scm-export-xml) on the JSON the run has
-     * already downloaded - no network, no key. The run is queued again (its run.log stays as run-<n>.log); when it
-     * is done the configuration becomes a new version, as after an import.
-     */
-    public function jobConvert( array $user, $pid, $jid ): array
+    public function secretUpload( array $user, $pid, ?array $upload ): array
     {
         $p = $this->projectGet( $user, $pid, 'write' );
+        self::needUnlimited( $p, 'a sensitive upload' );
         if( isset( $user['token'] ) )
             throw new ViewerException( 'not allowed with an API token', 403 );
-        $j = $this->jobRow( $p, $jid );
-        $args = (array)json_decode( $j['args'], TRUE );
-        $tsg = null;
-        foreach( $args as $a )
-            if( is_string( $a ) && preg_match( '/^x-import-target=scm:([0-9]{1,20})$/', $a, $m ) )
-                $tsg = $m[1];
-        if( $j['type'] !== 'import' || $tsg === null )
-            throw new ViewerException( 'only an SCM import can be converted again', 400 );
-        if( $j['state'] !== 'failed' )
-            throw new ViewerException( 'only a failed import can be converted again (state: ' . $j['state'] . ')', 409 );
-        $dir = $this->jobDir( $p, $j['jid'] );
-        $export = $dir . '/scm-export/' . $tsg;
-        if( !is_dir( $export ) || is_link( $export ) || count( glob( $export . '/*/manifest.json' ) ?: array() ) === 0 )
-            throw new ViewerException( 'the run has no complete SCM export to convert (the download did not finish) - import again', 409 );
-        // the log of the attempt before
-        for( $n = 1; is_file( $dir . '/run-' . $n . '.log' ) && $n < 100; $n++ );
-        if( is_file( $dir . '/run.log' ) )
-            @rename( $dir . '/run.log', $dir . '/run-' . $n . '.log' );
-        @unlink( $dir . '/out.xml' );
-        $args = array_values( array_filter( $args, function( $a ) { return $a !== 'x-import-resume=convert'; } ) );
-        $args[] = 'x-import-resume=convert';
-        if( $this->q( "UPDATE jobs SET state = 'queued', args = ?, error = NULL, reason = NULL, started = NULL, finished = NULL WHERE id = ? AND state = 'failed'",
-            array( json_encode( $args ), $j['id'] ) )->rowCount() === 0 )
-            throw new ViewerException( 'the run changed - try again', 409 );
-        return $this->jobGet( $user, $pid, $j['jid'] );
+        if( $upload === null || ( $upload['error'] ?? 1 ) !== UPLOAD_ERR_OK || !is_uploaded_file( $upload['tmp_name'] ) )
+            throw new ViewerException( 'file: the file for the run', 400 );
+        if( (int)$upload['size'] < 1 || (int)$upload['size'] > self::SECRET_UPLOAD_MAX )
+            throw new ViewerException( 'file: 1 byte to ' . ( self::SECRET_UPLOAD_MAX / 1048576 ) . ' MB', 400 );
+        $this->secretUploadsClean( $p );
+        $dir = $this->secretUploadDir( $p );
+        if( !is_dir( $dir ) )
+            mkdir( $dir, 0700, TRUE );
+        $token = self::randomId();
+        move_uploaded_file( $upload['tmp_name'], $dir . '/' . $token . '.dat' );
+        @chmod( $dir . '/' . $token . '.dat', 0600 );
+        file_put_contents( $dir . '/' . $token . '.json', json_encode( array( 'user' => (int)$user['id'], 'created' => time() ) ) );
+        return array( 'token' => $token, 'size' => (int)$upload['size'], 'expires' => time() + self::SECRET_UPLOAD_TTL );
     }
 
-    private function jobRow( array $project, $jid ): array
+    /** the fields 'secret' of a plug-in run: their uploads (of this user, not expired) into <run>/.secret/<field> */
+    private function secretMove( array $user, array $p, array $plugin, array $in, string $jid ): void
     {
-        $j = is_string( $jid ) && preg_match( '/^[0-9a-f]{32}$/', $jid )
-            ? $this->q( 'SELECT j.*, u.name AS user, c.cid FROM jobs j LEFT JOIN users u ON u.id = j.user_id LEFT JOIN configs c ON c.id = j.config_id
-                WHERE j.jid = ? AND j.project_id = ?', array( $jid, $project['id'] ) )->fetch() : FALSE;
-        if( !$j )
-            throw new ViewerException( 'not found', 404 );
-        return $j;
-    }
-
-    private static function jobPublic( array $j ): array
-    {
-        return array( 'jid' => $j['jid'], 'type' => $j['type'], 'cid' => $j['cid'], 'args' => json_decode( $j['args'], TRUE ), 'state' => $j['state'], 'user' => $j['user'],
-            'created' => (int)$j['created'], 'started' => $j['started'] !== null ? (int)$j['started'] : null,
-            'finished' => $j['finished'] !== null ? (int)$j['finished'] : null, 'error' => $j['error'], 'reason' => $j['reason'] ?? null );
-    }
-
-    /** result files of a job: names relative to the folder of the job */
-    private function jobFiles( array $project, string $jid ): array
-    {
-        $dir = $this->jobDir( $project, $jid );
-        $files = array();
-        if( is_dir( $dir ) )
+        $moves = array();
+        foreach( $plugin['fields'] as $f )
         {
-            $it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir, FilesystemIterator::SKIP_DOTS ) );
-            foreach( $it as $f )
-                // never a hidden file (the key store of an import: .panconfkeystore)
-                if( $f->isFile() && !$f->isLink() && !preg_match( '#(^|/)\.#', substr( $f->getPathname(), strlen( $dir ) + 1 ) ) )
-                    $files[] = array( 'name' => substr( $f->getPathname(), strlen( $dir ) + 1 ), 'size' => $f->getSize() );
-            usort( $files, function( $a, $b ) { return strcmp( $a['name'], $b['name'] ); } );
+            if( $f['kind'] !== 'secret' || ( $in[$f['name']] ?? '' ) === '' )
+                continue;
+            $token = $in[$f['name']];
+            $base = is_string( $token ) && preg_match( '/^[0-9a-f]{32}$/', $token ) ? $this->secretUploadDir( $p ) . '/' . $token : null;
+            $m = $base !== null ? json_decode( (string)@file_get_contents( $base . '.json' ), TRUE ) : null;
+            if( !is_array( $m ) || !is_file( $base . '.dat' ) || (int)( $m['user'] ?? 0 ) !== (int)$user['id'] || (int)( $m['created'] ?? 0 ) < time() - self::SECRET_UPLOAD_TTL )
+                throw new ViewerException( $f['name'] . ': no upload of yours with this token (an upload is kept for an hour) - upload the file again', 400 );
+            $moves[$f['name']] = $base;
         }
-        return $files;
+        if( count( $moves ) === 0 )
+            return;
+        $dir = $this->jobDir( $p, $jid ) . '/.secret';
+        mkdir( $dir, 0700, TRUE );
+        foreach( $moves as $field => $base )
+        {
+            rename( $base . '.dat', $dir . '/' . $field );
+            @chmod( $dir . '/' . $field, 0600 );
+            @unlink( $base . '.json' );
+        }
     }
 
-    public function jobList( array $user, $pid ): array
+    /** results of a run a write member may download once: <run>/.sensitive/* - removed after the download or after these days */
+    private static function sensitiveDays(): int
     {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        self::needUnlimited( $p, 'the list of runs' );
-        $rows = $this->q( 'SELECT j.*, u.name AS user, c.cid FROM jobs j LEFT JOIN users u ON u.id = j.user_id LEFT JOIN configs c ON c.id = j.config_id
-            WHERE j.project_id = ? ORDER BY j.id DESC LIMIT 200', array( $p['id'] ) )->fetchAll();
-        return array_map( array( 'ViewerApp', 'jobPublic' ), $rows );
+        return max( 1, (int)( getenv( 'PANOSPHP_VIEWER_SENSITIVE_DAYS' ) ?: 7 ) );
     }
 
-    public function jobGet( array $user, $pid, $jid ): array
+    private function sensitiveFiles( array $p, array $j ): array
     {
-        $p = $this->projectGet( $user, $pid, 'read' );
+        $dir = $this->jobDir( $p, $j['jid'] ) . '/.sensitive';
+        $out = array();
+        foreach( glob( $dir . '/*' ) ?: array() as $f )
+        {
+            if( !is_file( $f ) || is_link( $f ) )
+                continue;
+            $expires = filemtime( $f ) + self::sensitiveDays() * 86400;
+            if( $expires < time() )
+            {
+                @unlink( $f );
+                continue;
+            }
+            $out[] = array( 'name' => basename( $f ), 'size' => filesize( $f ), 'expires' => $expires );
+        }
+        return $out;
+    }
+
+    /**
+     * GET …/runs/<jid>/sensitive/<name>: a sensitive result (e.g. the PSK list for the customer) - once: it is removed
+     * when it was read. Write members, not with an API token; the audit log gets who and when.
+     */
+    public function sensitiveTake( array $user, $pid, $jid, string $name ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'write' );
         self::needUnlimited( $p, 'a run' );
-        $j = $this->jobRow( $p, $jid );
-        return self::jobPublic( $j ) + array( 'files' => in_array( $j['state'], array( 'done', 'failed' ), TRUE ) ? $this->jobFiles( $p, $j['jid'] ) : array() );
-    }
-
-    /** @return array 'name', 'content' of one result file; server paths are replaced in the content */
-    public function jobFile( array $user, $pid, $jid, string $name ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        self::needUnlimited( $p, 'a run' );
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not allowed with an API token', 403 );
         $j = $this->jobRow( $p, $jid );
         if( !in_array( $j['state'], array( 'done', 'failed' ), TRUE ) )
             throw new ViewerException( 'the run is not finished', 409 );
-        foreach( $this->jobFiles( $p, $j['jid'] ) as $f )
+        foreach( $this->sensitiveFiles( $p, $j ) as $f )
             if( $f['name'] === $name )
             {
-                if( $f['size'] > self::JOB_FILE_MAX )
-                    throw new ViewerException( 'file too large', 413 );
-                // the name comes from the list of the folder, never from the request
-                return array( 'name' => basename( $f['name'] ), 'content' => $this->hidePaths( (string)file_get_contents( $this->jobDir( $p, $j['jid'] ) . '/' . $f['name'] ) ) );
+                $path = $this->jobDir( $p, $j['jid'] ) . '/.sensitive/' . $f['name'];
+                $content = (string)file_get_contents( $path );
+                @unlink( $path );
+                return array( 'name' => $f['name'], 'content' => $content );
             }
-        throw new ViewerException( 'not found', 404 );
+        throw new ViewerException( 'not found (a sensitive file is downloaded once, or it expired)', 404 );
     }
 
     /** cancel an open run (the runner stops it) or delete a finished one with its files; who started it, or write */
@@ -2721,11 +1598,14 @@ class ViewerApp
         $j = $this->jobRow( $p, $jid );
         if( $p['role'] === 'read' && (int)$j['user_id'] !== (int)$user['id'] )
             throw new ViewerException( 'not allowed: only who started the run, or the project permission "write"', 403 );
-        if( in_array( $j['state'], array( 'queued', 'running' ), TRUE ) )
+        if( in_array( $j['state'], array( 'waiting', 'queued', 'running' ), TRUE ) )
         {
-            $this->q( "UPDATE jobs SET state = 'cancelled', finished = ? WHERE id = ? AND state IN ('queued','running')", array( time(), $j['id'] ) );
-            // an import: its key store goes at once (the job runner stops the run)
+            $this->q( "UPDATE jobs SET state = 'cancelled', finished = ? WHERE id = ? AND state IN ('waiting','queued','running')", array( time(), $j['id'] ) );
+            // an import: its key store goes at once (the job runner stops the run); sensitive inputs and what the run has
+            // written of its sensitive results as well (a cancelled run never offers them)
             @unlink( $this->jobDir( $p, $j['jid'] ) . '/.panconfkeystore' );
+            self::rmTree( $this->jobDir( $p, $j['jid'] ) . '/.secret' );
+            self::rmTree( $this->jobDir( $p, $j['jid'] ) . '/.sensitive' );
             return;
         }
         $this->q( 'DELETE FROM jobs WHERE id = ?', array( $j['id'] ) );
@@ -2746,11 +1626,14 @@ class ViewerApp
             self::needUnlimited( $target, 'a new version' );
         }
         // playbook runs write out.xml; a run type of a plug-in names its result configuration
-        $result = in_array( $j['type'], array( 'playbook', 'ldap-users', 'object-merger', 'rule-merger' ), TRUE ) ? 'out.xml' : ( $this->pluginRuns()[$j['type']]['result'] ?? null );
+        $result = $this->jobResultName( $j );
         $out = $this->jobDir( $p, $j['jid'] ) . '/' . ( $result ?? 'out.xml' );
         if( $j['state'] !== 'done' || $result === null || !is_file( $out ) || is_link( $out ) || !self::isPanosConfig( $out ) )
             throw new ViewerException( 'this run has no result configuration', 409 );
         $other = $target['id'] !== $p['id'];
+        // once per run and project: the result of this run is a version of the project already (deleted: possible again)
+        if( !$other && ( $has = $this->jobVersion( $p, $j ) ) !== null )
+            throw new ViewerException( 'the result of this run is a version of the project already (' . $has['name'] . ')', 409 );
         $parent = $other ? FALSE : $this->q( 'SELECT id, name, file FROM configs WHERE id = ? AND project_id = ?', array( $j['config_id'], $p['id'] ) )->fetch();
         $file = self::randomId() . '.xml';
         if( !copy( $out, $this->projectDir( $target['pid'] ) . '/' . $file ) )
@@ -2758,10 +1641,17 @@ class ViewerApp
         @chmod( $this->projectDir( $target['pid'] ) . '/' . $file, 0600 );
         // the note says where a version comes from: the run, and the project when it is another one
         $note = $j['type'] . ' run ' . substr( $j['jid'], 0, 8 ) . ( $other ? ' of project "' . $p['name'] . '"' : '' );
+        // … and with which pan-os-php image, where the installation offers more than one: results of the same run type
+        // on the same version differ only by that (e.g. the same playbook with beta and with alpha, then a diff)
+        if( ( $j['image'] ?? '' ) !== '' )
+            $note .= ', image ' . $j['image'];
+        elseif( count( $this->runImages() ) > 0
+            && ( in_array( $j['type'], self::RUN_IMAGE_TYPES, TRUE ) || ( $this->pluginRuns()[$j['type']]['imageField'] ?? null ) !== null ) )
+            $note .= ', image of the viewer';
         // the history on object level: the result as one commit on the history of the version the run ran on
         if( $parent )
             $this->runHistory( $p, $j, $user, $parent['file'], $file );
-        return $this->configInsert( $target, $user, $parent ? $parent['name'] : $j['type'] . ' result', $file, $parent ? (int)$parent['id'] : null, $note )
+        return $this->configInsert( $target, $user, $parent ? $parent['name'] : $j['type'] . ' result', $file, $parent ? (int)$parent['id'] : null, $note, $other ? null : $j['jid'] )
             + array( 'pid' => $target['pid'] );
     }
 
@@ -2854,8 +1744,10 @@ class ViewerApp
         }
         if( $name === 'filter' || $subquery )
         {
-            if( preg_match( '/\.file\b/i', $arg ) )
+            if( self::filterTouchesFile( $arg ) )
                 $bad( $at . 'filter operators that read a file are not available' );
+            if( strpos( $arg, '`' ) !== FALSE )
+                $bad( $at . 'filter: the character ` is not allowed' );
             return;
         }
         if( $name === 'actions' )
@@ -3097,6 +1989,14 @@ class ViewerApp
     {
         $this->refreshPlugins();
         $this->db->beginTransaction();
+        // waiting runs (started from a matrix when the queue was full): queued as the queue of their project has room
+        foreach( $this->q( "SELECT DISTINCT project_id FROM jobs WHERE state = 'waiting'" )->fetchAll() as $w )
+        {
+            $open = (int)$this->q( "SELECT COUNT(*) AS c FROM jobs WHERE project_id = ? AND state IN ('queued','running')", array( $w['project_id'] ) )->fetch()['c'];
+            if( $open < self::JOB_QUEUE_MAX )
+                $this->q( "UPDATE jobs SET state = 'queued' WHERE id IN ( SELECT id FROM jobs WHERE project_id = ? AND state = 'waiting' ORDER BY id LIMIT " . (int)( self::JOB_QUEUE_MAX - $open ) . " )",
+                    array( $w['project_id'] ) );
+        }
         $j = $this->q( "SELECT j.*, p.pid, c.file FROM jobs j JOIN projects p ON p.id = j.project_id LEFT JOIN configs c ON c.id = j.config_id
             WHERE j.state = 'queued' ORDER BY j.id LIMIT 1" )->fetch();
         if( $j )
@@ -3108,7 +2008,7 @@ class ViewerApp
         $config = $j['file'] !== null && preg_match( '/^[0-9a-f]{32}\.xml$/', $j['file'] ) ? $dir . '/' . $j['file'] : null;
         $args = json_decode( $j['args'], TRUE );
         // a run type of a plug-in without a version: no in=
-        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa' ), TRUE ) ) && (int)$j['config_id'] === 0;
+        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list' ), TRUE ) ) && (int)$j['config_id'] === 0;
         // type=diff: its versions are file1= / file2= (%PROJECT%), never in=
         $noIn = $noVersion || $j['type'] === 'diff';
         // App-ID database / MaxMind data of the installation or of the project: for every run (not for the runs that
@@ -3135,8 +2035,11 @@ class ViewerApp
                 $this->runnerFinish( (int)$j['id'], 'failed', 'a file of the run (playbook / BP JSON) does not exist any more' );
                 return $this->runnerTake();
             }
-            // %PROJECT%: a version of this project (type=diff) - only <32 hex>.xml, and it must still exist
-            if( strpos( $a, '%PROJECT%' ) !== FALSE && ( !preg_match( '#^[a-z0-9-]+=%PROJECT%/([0-9a-f]{32}\.xml)$#', $a, $m ) || !is_file( $dir . '/' . $m[1] ) ) )
+            // %PROJECT%: a version of this project (type=diff) - only <32 hex>.xml, and it must still exist; the approved plan
+            // of a plug-in run (plugin-pages/<page>/approved/<32 hex>.json); the result configuration of another run of
+            // the project (type=diff of two run results: jobs/<32 hex>/<name>.xml)
+            if( strpos( $a, '%PROJECT%' ) !== FALSE && ( !preg_match( '#^[a-z0-9-]+=%PROJECT%/((?:plugin-pages/[a-z][a-z0-9-]{0,62}/approved/)?[0-9a-f]{32}\.(?:xml|json)|jobs/[0-9a-f]{32}/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.xml)$#', $a, $m )
+                || ( substr( $m[1], -5 ) === '.json' && strpos( $m[1], 'plugin-pages/' ) !== 0 ) || !is_file( $dir . '/' . $m[1] ) ) )
             {
                 $this->runnerFinish( (int)$j['id'], 'failed', 'a version of the run does not exist any more' );
                 return $this->runnerTake();
@@ -3146,11 +2049,13 @@ class ViewerApp
         // an import: checked again now (the administrator / owner may have turned network off, the lists may have changed),
         // the key store of the run (only this one entry; removed when the run ends: runnerFinish), and its steps
         $steps = null;
-        if( in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa' ), TRUE ) )
+        if( in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list' ), TRUE ) )
         {
             try
             {
-                $steps = $this->importSteps( $j, $args, $jobDir );
+                // with the arguments as they were queued ( %JOB% / %FILES% / %PROJECT% ): a step keeps them as 'rawArgs'
+                // for a run in a container, where the folders have other paths, and resolves them for this computer
+                $steps = $this->importSteps( $j, $rawArgs, $jobDir );
             }
             catch( ViewerException $e )
             {
@@ -3186,6 +2091,8 @@ class ViewerApp
             'pluginPackage' => $package, 'licence' => $licenceText,
             'id' => (int)$j['id'], 'type' => $j['type'], 'tool' => $this->pluginRuns()[$j['type']]['tool'] ?? $j['type'], 'args' => $args, 'dir' => $jobDir, 'config' => $noIn ? null : $config,
             'pid' => $j['pid'], 'jid' => $j['jid'], 'file' => $noIn ? null : $j['file'], 'rawArgs' => $rawArgs,
+            // the image the run asked for by name ('' : the one of the viewer) - looked up by the job runner (ViewerContainer)
+            'image' => (string)( $j['image'] ?? '' ),
             // steps of a run with more than one pan-os-php call (import); 'network': only this step reaches the network
             'steps' => $steps ?? array( array( 'tool' => $this->pluginRuns()[$j['type']]['tool'] ?? $j['type'], 'args' => $args, 'rawArgs' => $rawArgs, 'network' => FALSE,
                 'rawEnv' => $dataEnv, 'env' => $this->resolveEnv( $dataEnv, $j['pid'], $jobDir ) ) ) );
@@ -3210,10 +2117,23 @@ class ViewerApp
         foreach( $args as $a )
             if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope)=(.*)$/', $a, $m ) )
                 $x[$m[1]] = $m[2];
-        $step = function( string $tool, array $raw, bool $network, array $rawEnv = array() ) use ( $jobDir, $j ) {
+        $projectDir = $this->dataDir . '/projects/' . $j['pid'];
+        $step = function( string $tool, array $raw, bool $network, array $rawEnv = array() ) use ( $jobDir, $projectDir, $j ) {
             return array( 'tool' => $tool, 'rawArgs' => $raw, 'network' => $network, 'rawEnv' => $rawEnv, 'env' => $this->resolveEnv( $rawEnv, $j['pid'], $jobDir ),
-                'args' => array_map( function( $a ) use ( $jobDir ) { return str_replace( '%JOB%', $jobDir, $a ); }, $raw ) );
+                'args' => array_map( function( $a ) use ( $jobDir, $projectDir ) {
+                    return str_replace( array( '%FILES%', '%JOB%', '%PROJECT%' ), array( $projectDir . '/files', $jobDir, $projectDir ), $a ); }, $raw ) );
         };
+        // the PSK list: first the version (offline - the first step gets in=), then with a key the firewalls managed by SCM
+        // (network), compared with the version
+        $pskSteps = array();
+        if( $type === 'psk-list' && (int)$j['config_id'] !== 0 )
+            $pskSteps[] = $step( 'scm-ngfw-psk-list', array( 'psk-list=%JOB%/.sensitive/psk-list-version.csv', 'sha1-list=%JOB%/psk-sha1-version.csv' ), FALSE );
+        if( $type === 'psk-list' && !isset( $x['key'] ) )
+        {
+            if( count( $pskSteps ) === 0 )
+                throw new ViewerException( 'the run has neither a version nor a key' );
+            return $pskSteps;
+        }
         // help for the first LDAP query (no key): the network rules again, then type=ldap-query mode=discover
         if( $type === 'ldap-discover' )
         {
@@ -3241,7 +2161,7 @@ class ViewerApp
             return array( $step( 'maxmind-update', array( 'maxmind-zip=%JOB%/GeoLite2-Country-CSV-upload.zip' ), FALSE, array( 'PANOSPHP_GEOIP_DIR' => '%JOB%/geoip' ) ) );
         }
         $kinds = array( 'import' => array( 'panos', 'scm' ), 'appid' => array( 'panos' ), 'geoip' => array( 'named' ), 'ldap' => array( 'ldap' ), 'ldap-users' => array( 'ldap' ),
-            'egress-ip' => array( 'egressip' ), 'scm-pa' => array( 'scm' ) )[$type];
+            'egress-ip' => array( 'egressip' ), 'scm-pa' => array( 'scm' ), 'psk-list' => array( 'scm' ) )[$type];
         $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $x['key'] ?? '' ), (int)$j['user_id'] ) )->fetch();
         if( !$k || !in_array( $k['kind'], $kinds, TRUE ) )
             throw new ViewerException( 'the API key of the run does not exist any more' );
@@ -3282,6 +2202,11 @@ class ViewerApp
             $raw = array_values( array_filter( $args, function( $a ) { return strpos( $a, 'x-' ) !== 0; } ) );
             return array( $step( $type === 'ldap' ? 'ldap-query' : 'rule', $raw, TRUE, $type === 'ldap-users' ? $this->dataEnv( $j['pid'] ) : array() ) );
         }
+        // the PSK list of the firewalls managed by SCM (read only), compared with the one of the version
+        if( $type === 'psk-list' )
+            return array_merge( $pskSteps, array( $step( 'scm-ngfw-psk-list', array_merge( array( 'in=scm-api://' . $k['target'],
+                'psk-list=%JOB%/.sensitive/psk-list-firewalls.csv', 'sha1-list=%JOB%/psk-sha1-firewalls.csv' ),
+                count( $pskSteps ) > 0 ? array( 'compare=%JOB%/psk-sha1-version.csv', 'compare-out=%JOB%/psk-compare.csv' ) : array() ), TRUE ) ) );
         // the egress IPs of the tenant: scm_egress_ip.php (pan-os-php type=scm-egress-ip), the request checked at queueing
         if( $type === 'egress-ip' )
         {
@@ -3327,232 +2252,9 @@ class ViewerApp
     }
 
     // ------------------------------------------------------------------ App-ID database / MaxMind data
+    // the methods: trait ViewerAppContentData (lib/ViewerAppContentData.php)
 
-    /**
-     * environment of a run of project $pid for the App-ID database and MaxMind data (pan-os-php: PANOSPHP_PREDEFINED_XML,
-     * PANOSPHP_GEOIP_DIR): the App-ID database of the project, else the one of the installation; MaxMind of the
-     * installation. Nothing set = the data shipped in the image.
-     */
-    private function dataEnv( string $pid ): array
-    {
-        $env = array();
-        if( is_file( $this->dataDir . '/projects/' . $pid . '/predefined.xml' ) )
-            $env['PANOSPHP_PREDEFINED_XML'] = '%PROJECT%/predefined.xml';
-        elseif( is_file( $this->dataDir . '/central/predefined.xml' ) )
-            $env['PANOSPHP_PREDEFINED_XML'] = '%CENTRAL%/predefined.xml';
-        if( is_file( $this->dataDir . '/central/geoip/data/RegionCCipv4.json' ) )
-            $env['PANOSPHP_GEOIP_DIR'] = '%CENTRAL%/geoip';
-        return $env;
-    }
-
-    /** %JOB% / %PROJECT% / %CENTRAL% of an environment of a run as paths of this computer (run without a container) */
-    private function resolveEnv( array $env, string $pid, string $jobDir ): array
-    {
-        foreach( $env as $k => $v )
-            $env[$k] = str_replace( array( '%JOB%', '%PROJECT%', '%CENTRAL%' ), array( $jobDir, $this->dataDir . '/projects/' . $pid, $this->dataDir . '/central' ), $v );
-        return $env;
-    }
-
-    /** the App-ID version of a predefined.xml (<predefined><application-version>), null when it is no predefined.xml */
-    private static function predefinedVersion( string $file ): ?string
-    {
-        $r = new XMLReader();
-        if( !is_file( $file ) || !@$r->open( $file, null, LIBXML_NONET | LIBXML_PARSEHUGE ) )
-            return null;
-        $version = null;
-        $depth = 0;
-        while( @$r->read() )
-        {
-            if( $r->nodeType == XMLReader::DOC_TYPE )
-                break;
-            if( $r->nodeType != XMLReader::ELEMENT )
-                continue;
-            if( $r->depth === 0 && $r->name !== 'predefined' )
-                break;
-            if( $r->depth === 1 && $r->name === 'application-version' )
-            {
-                $version = trim( (string)$r->readString() );
-                break;
-            }
-        }
-        $r->close();
-        return $version !== null && preg_match( '/^[0-9]{1,6}-[0-9]{1,6}$/', $version ) ? $version : null;
-    }
-
-    private function dataMeta( string $file ): ?array
-    {
-        $m = json_decode( (string)@file_get_contents( $file ), TRUE );
-        return is_array( $m ) ? $m : null;
-    }
-
-    /** puts a predefined.xml in place (installation: central/, project: projects/<pid>/) with its description */
-    private function appidInstall( string $from, string $targetDir, string $source, string $user ): array
-    {
-        $version = self::predefinedVersion( $from );
-        if( $version === null )
-            throw new ViewerException( 'no App-ID database: a predefined.xml (<predefined> with <application-version>) is needed', 400 );
-        $tmp = $targetDir . '/predefined.xml.' . getmypid() . '.tmp';
-        if( !copy( $from, $tmp ) )
-            throw new ViewerException( 'the App-ID database can not be stored', 500 );
-        @chmod( $tmp, 0600 );
-        if( is_file( $targetDir . '/predefined.xml' ) )
-            @rename( $targetDir . '/predefined.xml', $targetDir . '/predefined.prev.xml' );
-        rename( $tmp, $targetDir . '/predefined.xml' );
-        $meta = array( 'version' => $version, 'source' => $source, 'user' => $user, 'time' => time(), 'size' => filesize( $targetDir . '/predefined.xml' ) );
-        file_put_contents( $targetDir . '/predefined.json', json_encode( $meta ) );
-        return $meta;
-    }
-
-    /** MaxMind data from the folder of a run (geoip/data/RegionCCipv4.json, …) into central/geoip */
-    private function geoipInstall( string $fromDir, string $source, string $user ): array
-    {
-        $files = array();
-        foreach( array( 'RegionCCipv4.json', 'RegionCCipv6.json' ) as $f )
-        {
-            $c = @file_get_contents( $fromDir . '/data/' . $f );
-            if( !is_string( $c ) || !is_array( json_decode( $c, TRUE ) ) )
-                throw new ViewerException( 'the MaxMind data was not created (see run.log)' );
-            $files[$f] = $c;
-        }
-        $dir = $this->dataDir . '/central/geoip';
-        $tmp = $dir . '.' . getmypid() . '.tmp';
-        self::rmTree( $tmp );
-        mkdir( $tmp . '/data', 0700, TRUE );
-        foreach( $files as $f => $c )
-            file_put_contents( $tmp . '/data/' . $f, $c );
-        $meta = array( 'source' => $source, 'user' => $user, 'time' => time(), 'countries' => count( (array)json_decode( $files['RegionCCipv4.json'], TRUE ) ) );
-        file_put_contents( $tmp . '/geoip.json', json_encode( $meta ) );
-        self::rmTree( $dir . '.prev' );
-        if( is_dir( $dir ) )
-            rename( $dir, $dir . '.prev' );
-        rename( $tmp, $dir );
-        return $meta;
-    }
-
-    /** App-ID of the image (lib/object-classes/predefined.xml) */
-    private function imageAppidVersion(): ?string
-    {
-        return self::predefinedVersion( $this->repoDir . '/lib/object-classes/predefined.xml' );
-    }
-
-    /** the App-ID database / MaxMind data of the installation (administrator) and their runs */
-    public function centralInfo( array $user ): array
-    {
-        if( empty( $user['is_admin'] ) || isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        $c = $this->dataDir . '/central';
-        $runs = array();
-        $sys = $this->q( 'SELECT id FROM projects WHERE pid = ?', array( self::SYSTEM_PID ) )->fetch();
-        if( $sys )
-            $runs = $this->jobList( $user, self::SYSTEM_PID );
-        return array( 'pid' => self::SYSTEM_PID, 'image' => array( 'version' => $this->imageAppidVersion() ),
-            'appid' => is_file( $c . '/predefined.xml' ) ? $this->dataMeta( $c . '/predefined.json' ) : null,
-            'geoip' => is_file( $c . '/geoip/data/RegionCCipv4.json' ) ? $this->dataMeta( $c . '/geoip/geoip.json' ) : null,
-            'runs' => $runs );
-    }
-
-    /** the project of the installation-wide runs (made on first use, owned by the first administrator who needs it) */
-    public function systemProject( array $user ): array
-    {
-        if( empty( $user['is_admin'] ) || isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        if( !$this->q( 'SELECT 1 FROM projects WHERE pid = ?', array( self::SYSTEM_PID ) )->fetch() )
-        {
-            $this->q( 'INSERT INTO projects (pid, name, owner_id, created) VALUES (?,?,?,?)', array( self::SYSTEM_PID, '#installation', $user['id'], time() ) );
-            @mkdir( $this->projectDir( self::SYSTEM_PID ), 0700, TRUE );
-        }
-        return $this->projectGet( $user, self::SYSTEM_PID, 'owner' );
-    }
-
-    /** an uploaded App-ID database (predefined.xml): installation ($pid null, administrator) or project (write) */
-    public function appidUpload( array $user, ?string $pid, ?array $upload ): array
-    {
-        if( $pid === null )
-        {
-            if( empty( $user['is_admin'] ) || isset( $user['token'] ) )
-                throw new ViewerException( 'not found', 404 );
-            $dir = $this->dataDir . '/central';
-        }
-        else
-        {
-            $p = $this->projectGet( $user, $pid, 'write' );
-            self::needUnlimited( $p, 'the App-ID database' );
-            $dir = $this->projectDir( $p['pid'] );
-        }
-        if( $upload === null || ( $upload['error'] ?? 1 ) !== UPLOAD_ERR_OK || !is_uploaded_file( $upload['tmp_name'] ) )
-            throw new ViewerException( 'file: a predefined.xml', 400 );
-        return $this->appidInstall( $upload['tmp_name'], $dir, 'upload ' . substr( basename( (string)( $upload['name'] ?? '' ) ), 0, 80 ), $user['name'] );
-    }
-
-    /** back to the App-ID database of the image (installation) / of the installation (project) */
-    public function appidReset( array $user, ?string $pid ): void
-    {
-        if( $pid === null )
-        {
-            if( empty( $user['is_admin'] ) || isset( $user['token'] ) )
-                throw new ViewerException( 'not found', 404 );
-            $dir = $this->dataDir . '/central';
-        }
-        else
-            $dir = $this->projectDir( $this->projectGet( $user, $pid, 'write' )['pid'] );
-        foreach( array( 'predefined.xml', 'predefined.json', 'predefined.prev.xml' ) as $f )
-            @unlink( $dir . '/' . $f );
-    }
-
-    /** the App-ID database a project uses: its own, the one of the installation, or the one of the image */
-    public function appidInfo( array $user, string $pid ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        $own = $this->projectDir( $p['pid'] ) . '/predefined.xml';
-        $central = $this->dataDir . '/central/predefined.xml';
-        if( is_file( $own ) )
-            return array( 'from' => 'project', 'meta' => $this->dataMeta( $this->projectDir( $p['pid'] ) . '/predefined.json' ) );
-        if( is_file( $central ) )
-            return array( 'from' => 'installation', 'meta' => $this->dataMeta( $this->dataDir . '/central/predefined.json' ) );
-        return array( 'from' => 'image', 'meta' => array( 'version' => $this->imageAppidVersion() ) );
-    }
-
-    /** the PHP extension zip (ZipArchive) on the server: a clear error instead of "Class ZipArchive not found" */
-    public static function needZip(): void
-    {
-        if( !class_exists( 'ZipArchive' ) )
-            throw new ViewerException( 'the PHP extension zip is missing on the server (php' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION
-                . '-zip / docker-php-ext-install zip) - a zip can not be read; JSON files can still be imported', 500 );
-    }
-
-    /** MaxMind data from an uploaded GeoLite2-Country-CSV zip (air gap): a run without network makes the data */
-    public function geoipUpload( array $user, ?array $upload ): array
-    {
-        $p = $this->systemProject( $user );
-        if( $upload === null || ( $upload['error'] ?? 1 ) !== UPLOAD_ERR_OK || !is_uploaded_file( $upload['tmp_name'] ) )
-            throw new ViewerException( 'file: the GeoLite2-Country-CSV zip of MaxMind', 400 );
-        self::needZip();
-        $zip = new ZipArchive();
-        $ok = $zip->open( $upload['tmp_name'] ) === TRUE;
-        $names = array();
-        for( $i = 0; $ok && $i < $zip->numFiles; $i++ )
-            $names[] = (string)$zip->getNameIndex( $i );
-        if( $ok )
-            $zip->close();
-        if( !$ok || count( preg_grep( '#^GeoLite2-Country-CSV_[0-9]{8}/GeoLite2-Country-Blocks-IPv4\.csv$#', $names ) ) !== 1
-            || count( preg_grep( '#(^/|\.\./|^\.\.)#', $names ) ) > 0 )
-            throw new ViewerException( 'file: the GeoLite2-Country-CSV zip of MaxMind (folder GeoLite2-Country-CSV_<date> with the CSV files)', 400 );
-        $jid = self::randomId();
-        $dir = $this->jobDir( $p, $jid );
-        mkdir( $dir, 0700, TRUE );
-        move_uploaded_file( $upload['tmp_name'], $dir . '/GeoLite2-Country-CSV-upload.zip' );
-        $this->q( 'INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created) VALUES (?,?,?,?,?,?,?,?)',
-            array( $jid, $p['id'], 0, $user['id'], 'geoip', json_encode( array( 'x-geoip-zip=upload' ) ), 'queued', time() ) );
-        return $this->jobGet( $user, self::SYSTEM_PID, $jid );
-    }
-
-    public function geoipReset( array $user ): void
-    {
-        if( empty( $user['is_admin'] ) || isset( $user['token'] ) )
-            throw new ViewerException( 'not found', 404 );
-        self::rmTree( $this->dataDir . '/central/geoip' );
-        self::rmTree( $this->dataDir . '/central/geoip.prev' );
-    }
+    // ------------------------------------------------------------------ runs: what the runner reports, the result of an import
 
     /** $reason of a failed run: 'memory' (killed - out of memory), 'timeout', 'error' */
     public function runnerFinish( int $id, string $state, ?string $error = null, ?string $reason = null ): void
@@ -3563,7 +2265,10 @@ class ViewerApp
         if( $changed === 0 )
             return;
         $j = $this->q( 'SELECT j.*, p.pid FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?', array( $id ) )->fetch();
-        if( $j && in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa' ), TRUE ) )
+        // sensitive inputs of the run (fields 'secret' of a plug-in): gone when the run ends
+        if( $j )
+            self::rmTree( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret' );
+        if( $j && in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list' ), TRUE ) )
             $this->importFinish( $j );
     }
 
@@ -3603,8 +2308,9 @@ class ViewerApp
         // LDAP runs: their results stay in the folder of the run (ldap.json / ldap.csv, out.xml of a remove); egress IPs:
         // taken over by the SCM tab (scmEgressList)
         if( $j['type'] === 'egress-ip' && $j['state'] === 'done' && ( $t = self::runTarget( $j ) ) !== null )
-            $this->bindSet( $j['pid'], $t[0], $t[1] );
-        if( in_array( $j['type'], array( 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip' ), TRUE ) )
+            $this->bindSet( $j['pid'], $t[0], $t[1], self::runRole( $j ) );
+        // the PSK list: its results stay in the folder of the run (the PSK lists in .sensitive/, downloadable once)
+        if( in_array( $j['type'], array( 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'psk-list' ), TRUE ) )
             return;
         // SCM tab, Prisma Access read live: the export of the run becomes a state of its page
         if( $j['type'] === 'scm-pa' )
@@ -3623,7 +2329,7 @@ class ViewerApp
                 if( $page === 'all' && $this->egressFromExport( $p, $dir, $m[1], $j['jid'], $u['name'] ?? '?', 'live' ) )
                     $n++;
                 if( $n > 0 )
-                    $this->bindSet( $j['pid'], 'scm', $m[1] );
+                    $this->bindSet( $j['pid'], 'scm', $m[1], self::runRole( $j ) );
             }
             if( $n === 0 )
                 $this->q( "UPDATE jobs SET state = 'failed', error = ?, reason = 'error' WHERE id = ?", array( 'nothing was read (see run.log)', $j['id'] ) );
@@ -3678,11 +2384,14 @@ class ViewerApp
             return;
         @chmod( $this->projectDir( $p['pid'] ) . '/' . $file, 0600 );
         list( $kind, $host ) = array_pad( explode( ':', $target, 2 ), 2, '' );
-        $this->configInsert( $p, $u, ( $kind === 'scm' ? 'scm-' . $host : $host ) . '.xml', $file, null, 'import run ' . substr( $j['jid'], 0, 8 ) . ' from ' . $target );
+        $role = self::runRole( $j );
+        $again = in_array( 'x-import-again=yes', (array)json_decode( $j['args'], TRUE ), TRUE );
+        $this->configInsert( $p, $u, ( $kind === 'scm' ? 'scm-' . $host : $host ) . '.xml', $file, null, 'import run ' . substr( $j['jid'], 0, 8 ) . ' from ' . $target
+            . ( $role !== null ? ' (role ' . $role . ')' : '' ) . ( $again ? ' - converted again' : '' ) );
         if( in_array( $kind, array( 'panos', 'scm' ), TRUE ) )
-            $this->bindSet( $p['pid'], $kind, $host );
+            $this->bindSet( $p['pid'], $kind, $host, $role );
         // the SCM import reads the Prisma Access areas as well (scm-export area=config,infra): a state of their pages
-        if( $kind === 'scm' && preg_match( '/^[0-9]{1,20}$/', $host ) )
+        if( $kind === 'scm' && preg_match( '/^[0-9]{1,20}$/', $host ) && !$again )
         {
             $this->paCollect( $p, $dir, $host, $j['jid'], 'import', $u['name'] ?? '?', time(), array_keys( self::SCM_PA_PAGES ) );
             // the egress IPs (scm-export egressip with the api_key of the tenant, prod8 / prod6 / prod): a state of Egress IP
@@ -3792,7 +2501,7 @@ class ViewerApp
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
     const AUDIT_FIELDS = array( 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
         'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
-        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path' );
+        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column' );
 
     /** one line of the audit log; old lines are removed after PANOSPHP_VIEWER_AUDIT_DAYS (default 365) */
     public function auditWrite( ?string $user, ?string $token, string $ip, ?string $pid, string $method, string $route, int $status, array $detail = array() ): void
@@ -4006,11 +2715,11 @@ class ViewerApp
         return $this->configInsert( $p, $user, $label, $file, null, 'upload' );
     }
 
-    private function configInsert( array $p, array $user, string $label, string $file, ?int $parentId, string $note ): array
+    private function configInsert( array $p, array $user, string $label, string $file, ?int $parentId, string $note, ?string $fromRun = null ): array
     {
         $cid = self::randomId();
-        $this->q( 'INSERT INTO configs (cid, project_id, name, file, size, parent_id, note, created_by, created) VALUES (?,?,?,?,?,?,?,?,?)',
-            array( $cid, $p['id'], $label, $file, filesize( $this->projectDir( $p['pid'] ) . '/' . $file ), $parentId, $note, $user['id'], time() ) );
+        $this->q( 'INSERT INTO configs (cid, project_id, name, file, size, parent_id, note, created_by, created, from_run) VALUES (?,?,?,?,?,?,?,?,?,?)',
+            array( $cid, $p['id'], $label, $file, filesize( $this->projectDir( $p['pid'] ) . '/' . $file ), $parentId, $note, $user['id'], time(), $fromRun ) );
         return array( 'cid' => $cid, 'name' => $label, 'note' => $note );
     }
 
@@ -4076,7 +2785,7 @@ class ViewerApp
             $ops = array();
             foreach( (array)( $f['operators'] ?? array() ) as $op => $o )
             {
-                if( preg_match( '/\.file$|\.file\./', (string)$op ) )
+                if( preg_match( '/\.file$|\.file\./', (string)$op ) || self::filterTouchesFile( 'x ' . $op . ' y' ) )
                     continue;
                 $fs = is_array( $o ) && is_string( $o['ci']['fString'] ?? null ) ? $o['ci']['fString'] : null;
                 $ops[(string)$op] = array( 'arg' => is_array( $o ) && !empty( $o['arg'] ),
@@ -4164,7 +2873,7 @@ class ViewerApp
             $meta[$type] = array( 'actions' => $actions, 'filters' => $filters, 'readonly' => count( $actions ) == 0, 'resource' => self::resourceName( $type ),
                 'references' => isset( $def['action']['displayreferences'] ), 'columns' => self::exportColumns( $def ) );
         }
-        $this->meta = array( 'types' => $meta, 'ruletypes' => self::RULETYPES, 'securityprofiletypes' => self::SPTYPES, 'devicetypes' => self::DEVICETYPES,
+        $this->meta = array( 'types' => $meta, 'ruletypes' => self::RULETYPES, 'securityprofiletypes' => self::SPTYPES_PANOS, 'securityprofiletypes_scm' => self::SPTYPES_SCM, 'securityprofileclasses' => self::SPCLASSES, 'devicetypes' => self::DEVICETYPES,
             'resources' => array_map( function( $t ) { return array( 'type' => $t, 'model' => 'scm-v1' ); }, self::SCM_RESOURCES ) );
         return $this->meta;
     }
@@ -4317,11 +3026,24 @@ class ViewerApp
             if( strlen( $filter ) > 2000 || preg_match( '/[\x00-\x1F\x7F]/', $filter ) )
                 throw new ViewerException( 'filter too long or with control characters', 400 );
             // operators like 'is.in.file' read a file on the server
-            if( preg_match( '/\.file\b/i', $filter ) )
+            if( self::filterTouchesFile( $filter ) )
                 throw new ViewerException( 'filter operators that read a file are not available here', 400 );
+            // nothing of a filter is a shell command: refused here already (pan-os-php never evaluates a filter value)
+            if( strpos( $filter, '`' ) !== FALSE )
+                throw new ViewerException( 'filter: the character ` is not allowed', 400 );
             $args[] = 'filter=' . $filter;
         }
         return $args;
+    }
+
+    /**
+     * A filter that reads or writes a file on the server: an operator *.file ( is.in.file, ip4.match.exact.from.file,
+     * … ), is.in.csv-report-file, find.dnat.sec.pair.beta ( writes dnatfile.txt ), and the list operators with
+     * "@file" instead of a list ( src is.fully.included.in.list @/path - pan-os-php reads the list from that file ).
+     */
+    private static function filterTouchesFile( string $filter ): bool
+    {
+        return (bool)preg_match( '/\.file\b|\bis\.in\.csv-report-file\b|\bfind\.dnat\.sec\.pair\b|\.list\s+@/i', $filter );
     }
 
     /** validates "actions" of a change request: every action must be an offered action of the type */
@@ -4348,1016 +3070,10 @@ class ViewerApp
     }
 
     // ------------------------------------------------------------------ worker (configuration loaded once, kept in memory)
+    // the methods: trait ViewerAppWorker (lib/ViewerAppWorker.php)
 
-    private function workDir( array $project ): string
-    {
-        $work = $this->projectDir( $project['pid'] ) . '/work';
-        @mkdir( $work, 0700, TRUE );
-        return $work;
-    }
-
-    /** the socket lives in <data>/run: the path of a unix socket is limited to about 100 characters */
-    private function sessionFiles( string $work, string $sid ): array
-    {
-        return array( 'sock' => $this->dataDir . '/run/' . $sid . '.sock', 'pid' => $work . '/' . $sid . '.pid', 'log' => $work . '/' . $sid . '.log',
-            'autosave' => $work . '/' . $sid . '.autosave.xml' );
-    }
-
-    /**
-     * is the worker of a session alive and ready ? By its files only: the web part may run in another container than
-     * the service and its workers (no shared process ids). The worker writes its pid file at start and removes it with
-     * its socket when it ends; the service removes both when it has reaped the worker (also after a crash or a kill)
-     * and removes left-overs when it starts.
-     */
-    private static function workerAlive( array $files ): bool
-    {
-        return trim( (string)@file_get_contents( $files['pid'] ) ) !== '' && file_exists( $files['sock'] );
-    }
-
-    /** ask the service to stop a worker (only the service knows its process) */
-    private function serviceStop( array $files ): void
-    {
-        $service = @stream_socket_client( 'unix://' . $this->dataDir . '/service.sock', $errno, $errstr, 5 );
-        if( !$service )
-            return;
-        stream_set_timeout( $service, 10 );
-        fwrite( $service, json_encode( array( 'cmd' => 'stop', 'pid' => $files['pid'] ) ) . "\n" );
-        stream_get_contents( $service );
-        fclose( $service );
-    }
-
-    /** one request to the worker: one JSON line, answer until the worker closes the connection */
-    private function workerCall( array $files, array $cmd, int $timeout = 300 ): array
-    {
-        $conn = @stream_socket_client( 'unix://' . $files['sock'], $errno, $errstr, 5 );
-        if( !$conn )
-        {
-            // nobody listens: the worker is gone (e.g. the service was restarted) - the next request starts a new one
-            @unlink( $files['sock'] );
-            @unlink( $files['pid'] );
-            throw new ViewerException( 'the loaded configuration is not reachable - open the version again', 503 );
-        }
-        stream_set_timeout( $conn, $timeout );
-        fwrite( $conn, json_encode( $cmd ) . "\n" );
-        $answer = stream_get_contents( $conn );
-        $meta = stream_get_meta_data( $conn );
-        fclose( $conn );
-        if( !empty( $meta['timed_out'] ) )
-            throw new ViewerException( 'the run took longer than ' . $timeout . ' seconds', 504 );
-        $r = json_decode( (string)$answer, TRUE );
-        if( !is_array( $r ) )
-            throw new ViewerException( 'the run stopped without an answer', 500 );
-        if( empty( $r['ok'] ) )
-            throw new ViewerException( $this->hidePaths( isset( $r['error'] ) && is_string( $r['error'] ) && $r['error'] !== '' ? $r['error'] : 'pan-os-php stopped with an error' ), 400 );
-        return $r;
-    }
-
-    /**
-     * The worker of a version: started on first use (loads the configuration once), then reused by every request
-     * of every member of the project. A stopped worker that left unsaved changes behind (autosave file) gets its
-     * autosave registered as a version first.
-     * @return array session files
-     */
-    private function session( array $project, array $config, array $user ): array
-    {
-        $work = $this->workDir( $project );
-        $row = $this->q( 'SELECT sid FROM sessions WHERE project_id = ? AND config_id = ?', array( $project['id'], $config['id'] ) )->fetch();
-        if( $row )
-        {
-            $files = $this->sessionFiles( $work, $row['sid'] );
-            if( self::workerAlive( $files ) )
-                return $files;
-            $this->sessionCleanup( $project, $row['sid'], $config, $user );
-        }
-
-        $sid = self::randomId();
-        $files = $this->sessionFiles( $work, $sid );
-        // the web server process never starts a process itself: the config-viewer service does (bin/service.php)
-        $service = @stream_socket_client( 'unix://' . $this->dataDir . '/service.sock', $errno, $errstr, 5 );
-        if( !$service )
-            throw new ViewerException( 'the config-viewer service is not running (php utils/develop/config-viewer/bin/service.php)', 503 );
-        stream_set_timeout( $service, 20 );
-        fwrite( $service, json_encode( array( 'cmd' => 'start', 'config' => $config['path'] ) + $files ) . "\n" );
-        $answer = json_decode( (string)stream_get_contents( $service ), TRUE );
-        fclose( $service );
-        if( !is_array( $answer ) || empty( $answer['ok'] ) )
-            throw new ViewerException( 'the config-viewer service did not start the worker', 500 );
-
-        $this->q( 'INSERT INTO sessions (sid, project_id, config_id, created) VALUES (?,?,?,?)', array( $sid, $project['id'], $config['id'], time() ) );
-        $deadline = microtime( TRUE ) + max( 10, (int)( getenv( 'PANOSPHP_VIEWER_LOAD_TIMEOUT' ) ?: 600 ) );
-        $started = FALSE;
-        while( microtime( TRUE ) < $deadline )
-        {
-            if( file_exists( $files['sock'] ) )
-                return $files;
-            // the worker ended while loading: its pid file was there and is gone (worker or service removed it)
-            if( trim( (string)@file_get_contents( $files['pid'] ) ) !== '' )
-                $started = TRUE;
-            elseif( $started )
-                break;
-            usleep( 100000 );
-        }
-        $log = $this->hidePaths( trim( (string)@file_get_contents( $files['log'] ) ) );
-        $this->sessionCleanup( $project, $sid, null, $user );
-        throw new ViewerException( 'the configuration could not be loaded' . ( $log !== '' ? ': ' . substr( $log, -400 ) : '' ), 500 );
-    }
-
-    /** removes the files of a stopped worker; unsaved work that was autosaved becomes a version */
-    private function sessionCleanup( array $project, string $sid, ?array $config, array $user ): ?array
-    {
-        $files = $this->sessionFiles( $this->workDir( $project ), $sid );
-        $recovered = null;
-        if( $config !== null && is_file( $files['autosave'] ) && self::isPanosConfig( $files['autosave'] ) )
-        {
-            $file = self::randomId() . '.xml';
-            if( @rename( $files['autosave'], $this->projectDir( $project['pid'] ) . '/' . $file ) )
-                $recovered = $this->configInsert( $project, $user, $config['name'], $file, (int)$config['id'], 'autosave (recovered, the loaded configuration was stopped before it was saved)' );
-        }
-        foreach( $files as $f )
-            @unlink( $f );
-        $this->q( 'DELETE FROM sessions WHERE sid = ?', array( $sid ) );
-        return $recovered;
-    }
-
-    private function sessionStop( array $project, int $configId ): void
-    {
-        $row = $this->q( 'SELECT sid FROM sessions WHERE project_id = ? AND config_id = ?', array( $project['id'], $configId ) )->fetch();
-        if( !$row )
-            return;
-        $files = $this->sessionFiles( $this->workDir( $project ), $row['sid'] );
-        if( self::workerAlive( $files ) )
-        {
-            try { $this->workerCall( $files, array( 'cmd' => 'close' ), 20 ); } catch( Exception $e ) { }
-            // the worker removes its pid file when it ends; if it does not end, the service stops it
-            for( $i = 0; $i < 30 && file_exists( $files['pid'] ); $i++ )
-                usleep( 100000 );
-            if( file_exists( $files['pid'] ) )
-                $this->serviceStop( $files );
-        }
-        foreach( $files as $f )
-            @unlink( $f );
-        $this->q( 'DELETE FROM sessions WHERE sid = ?', array( $row['sid'] ) );
-    }
-
-    private function projectStopAll( array $project ): void
-    {
-        foreach( $this->q( 'SELECT config_id FROM sessions WHERE project_id = ?', array( $project['id'] ) )->fetchAll() as $r )
-            $this->sessionStop( $project, (int)$r['config_id'] );
-    }
-
-    private static function flatten( $v ): array
-    {
-        if( !is_array( $v ) )
-            return array( $v );
-        $r = array();
-        foreach( $v as $x )
-            foreach( self::flatten( $x ) as $y )
-                $r[] = $y;
-        return $r;
-    }
-
-    /** server paths never leave the server */
-    private function hidePaths( string $text ): string
-    {
-        $text = str_replace( array( $this->dataDir, $this->repoDir ), array( '<data>', '<pan-os-php>' ), $text );
-        return preg_replace( '#<data>/projects/[0-9a-f]{32}/(work/)?[0-9a-f]{32}(\.autosave)?\.xml#', '<config>', $text );
-    }
-
-    /** objects of the display output as flat rows */
-    private static function rows( array $json, bool $nested = FALSE ): array
-    {
-        $rows = array();
-        foreach( $json as $key => $stores )
-        {
-            // the stores, under the class of the root (PANConf, PanoramaConf, …) or of a template (Template,
-            // TemplateStack: network objects of a template - IKE, …)
-            if( !preg_match( '/Conf$|^Template$|^TemplateStack$/', (string)$key ) || !is_array( $stores ) )
-                continue;
-            foreach( $stores as $store )
-            {
-                $sub = $store['sub'] ?? null;
-                if( !is_array( $sub ) || !isset( $sub['object'] ) || !is_array( $sub['object'] ) )
-                    continue;
-                $location = isset( $sub['name'] ) && $sub['name'] !== '' ? (string)$sub['name'] : 'shared';
-                foreach( $sub['object'] as $o )
-                {
-                    if( !is_array( $o ) )
-                        continue;
-                    unset( $o['actions'] );
-                    // devices: pan-os-php names the templates of a template stack 'template' (a list), the template of
-                    // a firewall 'template' and its stack 'templatestack' (name => name + templates) - for the page
-                    // 'template' is the template an object is in: before, a template stack had the badge "template
-                    // T1,T2" and its window asked for the wrong object (no XML, no references), its members were not shown
-                    $cls = is_string( $o['type'] ?? null ) ? $o['type'] : '';
-                    if( $cls === 'TemplateStack' && isset( $o['template'] ) )
-                    {
-                        $o['templates'] = array_values( (array)$o['template'] );
-                        unset( $o['template'] );
-                    }
-                    if( $cls === 'ManagedDevice' )
-                    {
-                        if( isset( $o['template'] ) )
-                        {
-                            $o['device-template'] = $o['template'];
-                            unset( $o['template'] );
-                        }
-                        if( isset( $o['templatestack'] ) && is_array( $o['templatestack'] ) )
-                        {
-                            $ts = array_values( $o['templatestack'] )[0] ?? array();
-                            $o['templatestack'] = is_array( $ts ) && isset( $ts['name'] ) ? (string)$ts['name'] : null;
-                            $o['templates'] = is_array( $ts ) && isset( $ts['templates'] ) ? array_values( (array)$ts['templates'] ) : array();
-                        }
-                    }
-                    $row = array( 'location' => $location );
-                    // Panorama: the template of a network / device object (zone, interface, …)
-                    if( isset( $o['model']['item']['template'] ) && is_string( $o['model']['item']['template'] ) && $o['model']['item']['template'] !== '' )
-                        $row['template'] = $o['model']['item']['template'];
-                    // the template pan-os-php names (CallContext: every object of a template)
-                    elseif( isset( $o['template'] ) && is_string( $o['template'] ) && $o['template'] !== '' )
-                    {
-                        $row['template'] = $o['template'];
-                        if( $row['location'] === $o['template'] )
-                            $row['location'] = 'shared';
-                    }
-                    // an object of the shared part of a template / template stack (certificates, certificate
-                    // profiles, …): pan-os-php names the template as location - for pan-os-php it is template=<name>
-                    // location=shared (before: location <template> - "location not found", no references)
-                    elseif( in_array( $sub['type'] ?? '', array( 'Template', 'TemplateStack' ), TRUE ) && $location !== 'shared' )
-                    {
-                        $row['location'] = 'shared';
-                        $row['template'] = $location;
-                    }
-                    if( isset( $sub['store'] ) && is_string( $sub['store'] ) )
-                        $row['store'] = $sub['store'];
-                    // variables of a device: in the list only their names (the window has them with values and origin)
-                    if( !$nested && isset( $o['effective'] ) && is_array( $o['effective'] ) )
-                    {
-                        $o['variables'] = array_keys( $o['effective'] );
-                        unset( $o['effective'], $o['devicevariables'] );
-                    }
-                    foreach( $o as $k => $v )
-                        // the list: nested values flat (a list of texts); the object window: as they are ($nested)
-                        $row[(string)$k] = ( is_array( $v ) && $k !== 'model' && !$nested ) ? array_map( 'strval', self::flatten( $v ) ) : $v;
-                    $rows[] = $row;
-                }
-            }
-        }
-        return $rows;
-    }
-
-    /** 'bp' of a request: a BP JSON file of the project (file id) for this one read / change; the worker gets its path */
-    private function bpArg( array $project, array $in ): array
-    {
-        if( !isset( $in['bp'] ) || $in['bp'] === '' )
-            return array();
-        return array( 'x-bp=' . $this->fileGet( $project, $in['bp'], 'bp' )['path'] );
-    }
-
-    /** read: all objects of one type, filtered by pan-os-php, from the configuration in memory */
-    public function objects( array $user, $pid, $cid, array $in, int $max = 50000, bool $computed = FALSE, bool $nested = FALSE ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        $c = $this->configGet( $p, $cid );
-        // "<location>:effective": the objects a firewall of this location gets - the location and every level above it
-        // (Panorama: parent device groups, shared; SCM: snippets, parent folders with their snippets); each row is
-        // marked: the copy that wins for this location, or the one it is hidden by (same name, other level)
-        $effective = null;
-        if( is_string( $in['location'] ?? null ) && preg_match( '/^(.+):effective$/', $in['location'], $m ) )
-        {
-            if( $p['scope'] !== null )
-                throw new ViewerException( 'not allowed: the effective view reads the levels above your locations', 403 );
-            $locs = $this->locations( $user, $pid, $cid );
-            foreach( $locs['locations'] as $l )
-                if( $l['name'] === $m[1] )
-                    $effective = array( 'levels' => $l['levels'], 'ancestor' => $locs['ancestor'] && $locs['config'] === 'panorama', 'at' => $m[1] );
-            if( $effective === null )
-                throw new ViewerException( 'location ' . $m[1] . ' not found', 400 );
-            $in['location'] = implode( ',', $effective['levels'] );
-        }
-        // several levels in one list (any, a device group / folder with the ones below or above, a list): which object
-        // overrides a copy of the same name on another level and where it is overridden (columns, page only)
-        $locArg = is_string( $in['location'] ?? null ) ? $in['location'] : 'any';
-        $overrideView = $max !== PHP_INT_MAX && !$nested && ( $locArg === 'any' || $locArg === '' || strpos( $locArg, ',' ) !== FALSE || preg_match( '/:(includechilddgs|excludemaindg)$/i', $locArg ) );
-        $args = $this->queryArgs( $in, $p );
-        $type = substr( array_shift( $args ), 5 );
-        // the page (not REST): how many objects use each object - a 'refcount' column after 'name', for the References button
-        $refcount = $max !== PHP_INT_MAX && !empty( $this->meta()['types'][$type]['references'] );
-        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'read', 'type' => $type,
-            'args' => array_merge( $args, array( 'actions=display' ), $computed ? array( 'x-computed' ) : array(), $refcount ? array( 'x-refcount' ) : array(),
-                $nested ? array( 'x-xml' ) : array(), $effective !== null ? array( 'x-effective=' . $effective['at'] ) : array(),
-                $overrideView ? array( 'x-override' ) : array(),
-                $this->bpArg( $p, $in ) ) ) );
-        $rows = self::rows( is_array( $r['json'] ?? null ) ? $r['json'] : array(), $nested );
-        // "Extra columns" of the list: additional fields of exportToExcel (e.g. NestedMembers, ResolveIP), by name
-        $extra = $in['columns'] ?? '';
-        if( $extra !== '' && $extra !== null && $max !== PHP_INT_MAX )
-        {
-            $want = is_array( $extra ) ? $extra : explode( '|', (string)$extra );
-            $allowed = $this->meta()['types'][$type]['columns'] ?? array();
-            foreach( $want as $w )
-                if( !is_string( $w ) || !in_array( $w, $allowed, TRUE ) )
-                    throw new ViewerException( 'columns: ' . ( $allowed ? implode( ', ', $allowed ) : 'none for type ' . $type ), 400 );
-            if( $want )
-                $rows = $this->exportExtraColumns( $this->session( $p, $c, $user ), $type, array_merge( $args, $this->bpArg( $p, $in ) ), array_values( array_unique( $want ) ), $rows )['rows'];
-        }
-        if( $refcount && is_array( $r['refcounts'] ?? null ) )
-            foreach( $rows as $i => $row )
-            {
-                $n = $r['refcounts'][( $row['location'] ?? '' ) . '|' . ( $row['template'] ?? '' ) . '|' . ( isset( $row['profile'] ) && is_string( $row['profile'] ) ? $row['profile'] . '/' : '' ) . ( $row['name'] ?? '' )] ?? null;
-                $new = array();
-                foreach( $row as $k => $v )
-                {
-                    $new[$k] = $v;
-                    if( $k === 'name' )
-                        $new['refcount'] = $n;
-                }
-                $rows[$i] = $new;
-            }
-        if( $max !== PHP_INT_MAX )
-            foreach( $rows as $i => $row )
-                unset( $rows[$i]['model'] );
-        if( $overrideView && is_array( $r['override'] ?? null ) && count( $r['override'] ) )
-            foreach( $rows as $i => $row )
-            {
-                $o = $r['override'][( $row['location'] ?? '' ) . '|' . ( $row['template'] ?? '' ) . '|' . ( $row['name'] ?? '' )] ?? null;
-                $new = array();
-                // after the name (and its refcount)
-                $after = array_key_exists( 'refcount', $row ) ? 'refcount' : 'name';
-                foreach( $row as $k => $v )
-                {
-                    $new[$k] = $v;
-                    if( $k === $after )
-                    {
-                        $new['overrides'] = $o !== null ? $o['overrides'] : array();
-                        $new['overridden in'] = $o !== null ? $o['overridden'] : array();
-                    }
-                }
-                $rows[$i] = $new;
-            }
-        if( $effective !== null )
-            $rows = self::effectiveRows( $rows, $effective['levels'], $effective['ancestor'], is_array( $r['effective'] ?? null ) ? $r['effective'] : array() );
-
-        $columns = array();
-        foreach( $rows as $row )
-            foreach( $row as $k => $v )
-                $columns[$k] = TRUE;
-        return array( 'total' => count( $rows ), 'truncated' => count( $rows ) > $max, 'columns' => array_keys( $columns ),
-            'rows' => array_slice( $rows, 0, $max ), 'status' => $r['status'] ?? null ) + ( $nested ? array( 'xml' => is_array( $r['xml'] ?? null ) ? $r['xml'] : array() ) : array() );
-    }
-
-    /**
-     * the effective view: rows of all levels (nearest first in $levels), sorted from the top level down; per name the
-     * copy that wins ('effective' => 'used') - the nearest, or the highest with ancestor precedence (Panorama) - and the
-     * others 'overridden by <location>' (an address and an address group share their names, so the name decides)
-     */
-    private static function effectiveRows( array $rows, array $levels, bool $ancestor, array $marks = array() ): array
-    {
-        $pos = array_flip( $levels );
-        $win = array();
-        foreach( $rows as $row )
-        {
-            $n = (string)( $row['name'] ?? '' );
-            $l = $pos[$row['location'] ?? ''] ?? PHP_INT_MAX;
-            if( !isset( $win[$n] ) || ( $ancestor ? $l > $win[$n] : $l < $win[$n] ) )
-                $win[$n] = $l;
-        }
-        $out = array();
-        foreach( $rows as $row )
-        {
-            $n = (string)( $row['name'] ?? '' );
-            $l = $pos[$row['location'] ?? ''] ?? PHP_INT_MAX;
-            $new = array();
-            foreach( $row as $k => $v )
-            {
-                $new[$k] = $v;
-                if( $k === 'location' )
-                {
-                    $new['level'] = $l === PHP_INT_MAX ? null : count( $levels ) - $l;
-                    // the lookup of pan-os-php (worker: EDL before address / group / region, parents, snippets,
-                    // ancestor precedence) - else (types without such a lookup) the nearest level / the highest one
-                    $mark = $marks[( $row['location'] ?? '' ) . '|' . ( $row['template'] ?? '' ) . '|' . $n] ?? null;
-                    if( $mark === 'used' )
-                        $new['effective'] = 'used';
-                    elseif( is_array( $mark ) )
-                        $new['effective'] = 'overridden by ' . ( $mark['by'] ?? '?' ) . ( in_array( $mark['class'] ?? '', array( 'EDL', 'Region', 'AddressGroup', 'ServiceGroup' ), TRUE ) && $mark['class'] !== ( $row['type'] ?? '' )
-                            ? ' (' . array( 'EDL' => 'EDL', 'Region' => 'region', 'AddressGroup' => 'address group', 'ServiceGroup' => 'service group' )[$mark['class']] . ')' : '' );
-                    else
-                        $new['effective'] = $l === $win[$n] ? 'used' : 'overridden by ' . ( $levels[$win[$n]] ?? '?' );
-                }
-            }
-            $out[] = $new;
-        }
-        // from the top (shared / All) down to the location; within a level the order of pan-os-php
-        $order = array_keys( $out );
-        usort( $order, function( $a, $b ) use ( $out ) { return ( $out[$a]['level'] ?? 0 ) <=> ( $out[$b]['level'] ?? 0 ) ?: $a <=> $b; } );
-        return array_map( function( $i ) use ( $out ) { return $out[$i]; }, $order );
-    }
-
-    /**
-     * Who uses an object: GET …/configs/<cid>/references?type=&location=&name= (+ ruletype / securityprofiletype as for a
-     * read). Every object of that name in the location, with the objects that reference it (type, location, name, rule
-     * type / pre-post, fields). A member limited to types / locations sees only references inside them (the others are
-     * counted as 'hidden').
-     */
-    public function references( array $user, $pid, $cid, array $in ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        $c = $this->configGet( $p, $cid );
-        $name = $in['name'] ?? null;
-        if( !is_string( $name ) || $name === '' || strlen( $name ) > 300 || preg_match( '/[\x00-\x1F\x7F]/', $name ) )
-            throw new ViewerException( 'name: the name of the object', 400 );
-        $args = $this->queryArgs( array( 'filter' => '' ) + $in, $p );
-        $type = substr( array_shift( $args ), 5 );
-        if( empty( $this->meta()['types'][$type]['references'] ) )
-            throw new ViewerException( 'type ' . $type . ' has no references', 400 );
-        $profile = $in['profile'] ?? '';
-        if( !is_string( $profile ) || strlen( $profile ) > 300 || preg_match( '/[\x00-\x1F\x7F]/', $profile ) )
-            throw new ViewerException( 'profile: the security profile of the rule', 400 );
-        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'references', 'type' => $type, 'args' => $args, 'name' => $name, 'profile' => $profile ), 300 );
-        if( empty( $r['ok'] ) )
-            throw new ViewerException( is_string( $r['error'] ?? null ) ? $this->hidePaths( $r['error'] ) : 'the references could not be read', 500 );
-        $objects = array();
-        foreach( is_array( $r['objects'] ?? null ) ? $r['objects'] : array() as $o )
-        {
-            $refs = array();
-            $hidden = 0;
-            foreach( is_array( $o['references'] ?? null ) ? $o['references'] : array() as $ref )
-            {
-                $t = $ref['type'] ?? null;
-                if( ( $p['types'] !== null && !in_array( $t, $p['types'], TRUE ) ) || ( $p['scope'] !== null && !in_array( $ref['location'] ?? null, $p['scope'], TRUE ) ) )
-                {
-                    $hidden++;
-                    continue;
-                }
-                // a reference the page can open: a type the viewer shows
-                $ref['open'] = $t !== null && isset( $this->meta()['types'][$t] ) && is_string( $ref['location'] ?? null );
-                $refs[] = $ref;
-            }
-            $objects[] = array( 'location' => $o['location'] ?? null, 'class' => $o['class'] ?? null, 'references' => $refs, 'hidden' => $hidden );
-        }
-        return array( 'type' => $type, 'name' => $name, 'objects' => $objects );
-    }
-
-    /**
-     * REST: GET …/configs/<cid>/<resource>[/<name>] - the objects of one type as items, with paging.
-     * 'model' names the shape of an item: 'display-v0' = the fields of pan-os-php actions=display (not a stable model yet).
-     */
-    public function resourceList( array $user, $pid, $cid, string $type, array $in, ?string $name = null, ?string $resource = null ): array
-    {
-        $model = $in['model'] ?? ( isset( self::SCM_RESOURCES[(string)$resource] ) ? 'scm-v1' : 'display-v0' );
-        if( $model !== 'display-v0' && !( $model === 'scm-v1' && isset( self::SCM_RESOURCES[(string)$resource] ) ) )
-            throw new ViewerException( 'model: display-v0' . ( isset( self::SCM_RESOURCES[(string)$resource] ) ? ' or scm-v1' : ' (this resource has no scm-v1 model yet)' ), 400 );
-        $in['type'] = $type;
-        foreach( self::SCM_RESOURCE_ARGS[(string)$resource] ?? array() as $k => $v )
-            $in[$k] = $v;
-        if( $name !== null )
-        {
-            // the name goes into a pan-os-php filter: only characters that can not change the filter
-            if( !preg_match( '/^[A-Za-z0-9][A-Za-z0-9 ._\-]{0,127}$/', $name ) )
-                throw new ViewerException( 'object name: letters, digits, space and . _ - only (use ?filter= for other names)', 400 );
-            $in['filter'] = '(name eq ' . $name . ')';
-        }
-        $limit = $in['limit'] ?? self::PAGE_DEFAULT;
-        $offset = $in['offset'] ?? 0;
-        if( !is_numeric( $limit ) || (int)$limit < 1 || (int)$limit > self::PAGE_MAX || !is_numeric( $offset ) || (int)$offset < 0 )
-            throw new ViewerException( 'limit: 1-' . self::PAGE_MAX . ', offset: 0 or more', 400 );
-        // ?computed=1: the values pan-os-php calculates (references, visibility, best practice, checks) as _panosphp
-        $computed = isset( $in['computed'] ) && (string)$in['computed'] === '1';
-        if( $computed && $model !== 'scm-v1' )
-            throw new ViewerException( 'computed=1 needs the scm-v1 model', 400 );
-        $r = $this->objects( $user, $pid, $cid, $in, PHP_INT_MAX, $computed );
-        $items = $r['rows'];
-        if( $model === 'scm-v1' )
-        {
-            // the SCM shaped object of the library (ApiObjectModel); one pan-os-php type can hold several SCM resources
-            $scm = array();
-            foreach( $items as $o )
-                if( isset( $o['model']['resource'], $o['model']['item'] ) && $o['model']['resource'] === $resource && is_array( $o['model']['item'] ) )
-                    $scm[] = $o['model']['item'];
-            $items = $scm;
-        }
-        else
-            foreach( $items as $i => $o )
-                unset( $items[$i]['model'] );
-        if( $name !== null )
-        {
-            $items = array_values( array_filter( $items, function( $o ) use ( $name ) { return isset( $o['name'] ) && (string)$o['name'] === $name; } ) );
-            if( count( $items ) == 0 )
-                throw new ViewerException( 'not found', 404 );
-        }
-        return array( 'type' => $type, 'resource' => $resource ?? self::resourceName( $type ), 'model' => $model, 'total' => count( $items ),
-            'offset' => (int)$offset, 'limit' => (int)$limit, 'items' => array_slice( $items, (int)$offset, (int)$limit ), 'status' => $r['status'] );
-    }
-
-    /**
-     * one object for the object window: GET …/configs/<cid>/object?type=&location=&name= (+ ruletype /
-     * securityprofiletype) - its fields as the table shows them ('row') and its structured form ('model', the scm-v1
-     * item of the library: values, members, tags as lists)
-     */
-    public function objectGet( array $user, $pid, $cid, array $in ): array
-    {
-        $name = $in['name'] ?? null;
-        if( !is_string( $name ) || $name === '' || strlen( $name ) > 300 || preg_match( '/[\x00-\x1F\x7F()]/', $name ) || trim( $name ) !== $name )
-            throw new ViewerException( 'name: the name of the object (no brackets)', 400 );
-        $location = $in['location'] ?? '';
-        $tpl = is_string( $in['template'] ?? null ) && $in['template'] !== '';
-        if( !is_string( $location ) || $location === '' || ( $location === 'any' && !$tpl ) )
-            throw new ViewerException( 'location: the location of the object', 400 );
-        $template = is_string( $in['template'] ?? null ) ? $in['template'] : '';
-        // an object of a template (Panorama): pan-os-php takes location=any with template= (the vsys of the template is
-        // no location of the configuration) - the row is matched by its vsys and template
-        $r = $this->objects( $user, $pid, $cid, array( 'filter' => '(name eq ' . $name . ')' ) + ( $template !== '' ? array( 'location' => 'any' ) : array() ) + $in, PHP_INT_MAX, FALSE, TRUE );
-        // a DNS rule / threat rule: the one of this security profile
-        $profile = is_string( $in['profile'] ?? null ) ? $in['profile'] : '';
-        foreach( $r['rows'] as $row )
-            if( ( $row['name'] ?? null ) === $name && ( $location === 'any' || ( $row['location'] ?? null ) === $location ) && ( $template === '' || ( $row['template'] ?? '' ) === $template )
-                && ( $profile === '' || ( $row['profile'] ?? '' ) === $profile ) )
-            {
-                $model = is_array( $row['model']['item'] ?? null ) ? $row['model']['item'] : null;
-                unset( $row['model'] );
-                // its XML and its history (git, the commits that changed its entry - the unsaved ones first)
-                $x = $r['xml'][( $row['location'] ?? '' ) . '|' . ( $row['template'] ?? '' ) . '|' . ( isset( $row['profile'] ) && is_string( $row['profile'] ) ? $row['profile'] . '/' : '' ) . $name] ?? null;
-                $path = is_array( $x ) && is_string( $x['path'] ?? null ) ? $x['path'] : null;
-                return array( 'row' => $row, 'model' => $model, 'xml' => is_array( $x ) && is_string( $x['xml'] ?? null ) ? $x['xml'] : null,
-                    'history' => $path !== null ? $this->objectHistory( $user, $pid, $cid, $path, ( $row['location'] ?? '' ) . ':' . $name ) : null, 'status' => $r['status'] );
-            }
-        throw new ViewerException( 'not found', 404 );
-    }
-
-    /**
-     * "Result as new version" of a run (object-merger, rule-merger, playbook, …): the result configuration as one commit
-     * on the history of the version the run ran on (refs/viewer/versions/<parent> - created from the parent file when
-     * that version was never opened) into refs/viewer/versions/<new>. The objects the run changed or removed get this
-     * commit in their History; the message names the run and its settings, for a merger also per object what happened
-     * (Merged: removed -> kept, Not-merged: copy (kept …): reason) - so the kept object shows the run as well although
-     * its own entry did not change. Never stops the save: errors only end up in the PHP error log.
-     */
-    private function runHistory( array $p, array $j, array $user, string $parentFile, string $newFile ): void
-    {
-        if( getenv( 'PANOSPHP_VIEWER_GIT' ) === '0' )
-            return;
-        try
-        {
-            $dir = $this->projectDir( $p['pid'] );
-            $git = new ViewerGit( $dir . '/history.git' );
-            if( !$git->ready() )
-                return;
-            $load = function( string $f ) {
-                $d = new DOMDocument();
-                if( !@$d->load( $f, LIBXML_PARSEHUGE | LIBXML_NONET ) )
-                    throw new Exception( 'can not read ' . basename( $f ) );
-                return ConfigObjectSplit::files( ConfigObjectSplit::state( $d ) );
-            };
-            $parentKey = basename( $parentFile, '.xml' );
-            $head = $git->ref( 'refs/viewer/versions/' . $parentKey );
-            if( $head === null )
-                $head = $git->commit( 'refs/viewer/versions/' . $parentKey, null, $load( $dir . '/' . $parentFile ), array(),
-                    "version " . $parentKey . "\n\nVersion: " . $parentKey . "\n", 'config-viewer', time(), TRUE );
-            $git->commit( 'refs/viewer/versions/' . basename( $newFile, '.xml' ), $head, $load( $dir . '/' . $newFile ), array(),
-                $this->runMessage( $p, $j, $user ), (string)$user['name'], time(), TRUE );
-        }
-        catch( Throwable $e )
-        {
-            error_log( 'config-viewer history (run ' . substr( $j['jid'], 0, 8 ) . '): ' . $e->getMessage() );
-        }
-    }
-
-    /** the message of the commit of a run result: subject, per object of a merger what happened, the trailers */
-    private function runMessage( array $p, array $j, array $user ): string
-    {
-        $args = array();
-        foreach( (array)json_decode( (string)$j['args'], TRUE ) as $a )
-            if( is_string( $a ) && !preg_match( '/^(in|out|exportjson|exportcsv|json)=/i', $a ) )
-                $args[] = $a;
-        $settings = $this->hidePaths( implode( ' ', $args ) );
-        $m = ViewerGit::oneLine( substr( $j['type'] . ' run ' . substr( $j['jid'], 0, 8 ) . ( $settings !== '' ? ': ' . $settings : '' ), 0, 200 ) ) . "\n\n";
-        $rep = $this->jobDir( $p, $j['jid'] ) . '/merger.json';
-        $r = is_file( $rep ) && !is_link( $rep ) && filesize( $rep ) < 200000000 ? json_decode( (string)file_get_contents( $rep ), TRUE ) : null;
-        $ref = function( $x ) { return is_array( $x ) ? ( ( $x['location'] ?? '' ) !== '' ? $x['location'] . ':' : '' ) . ( $x['name'] ?? '' ) : ''; };
-        $lines = array();
-        if( is_array( $r ) && ( $r['type'] ?? '' ) === 'rule-merger' )
-        {
-            foreach( $r['merged'] ?? array() as $x )
-                foreach( $x['removed'] ?? array() as $o )
-                    $lines[] = 'Merged: ' . ( $x['location'] ?? '' ) . ':' . ( $o['name'] ?? '' ) . ' -> ' . ( $x['location'] ?? '' ) . ':' . ( $x['rule'] ?? '' );
-            foreach( $r['skipped'] ?? array() as $x )
-                foreach( $x['notMergedWith'] ?? array() as $o )
-                    $lines[] = 'Not-merged: ' . ( $x['location'] ?? '' ) . ':' . ( $x['rule'] ?? '' ) . ( ( $o['name'] ?? '' ) !== '' ? ' (with ' . $o['name'] . ')' : '' ) . ': ' . ( $o['reason'] ?? '' );
-        }
-        elseif( is_array( $r ) )
-        {
-            foreach( $r['merged'] ?? array() as $x )
-                foreach( $x['removed'] ?? array() as $o )
-                    $lines[] = 'Merged: ' . $ref( $o ) . ' -> ' . $ref( $x['kept'] ?? null );
-            foreach( $r['skipped'] ?? array() as $x )
-                foreach( $x['notMergedWith'] ?? array() as $o )
-                    $lines[] = 'Not-merged: ' . $ref( $o ) . ( isset( $x['kept'] ) ? ' (kept ' . $ref( $x['kept'] ) . ')' : '' ) . ': ' . trim( implode( ' ', (array)( $x['reason'] ?? array() ) ) );
-        }
-        foreach( $lines as $l )
-            $m .= ViewerGit::oneLine( substr( $l, 0, 2000 ) ) . "\n";
-        if( count( $lines ) )
-            $m .= "\n";
-        $m .= 'Type: ' . ViewerGit::oneLine( (string)$j['type'] ) . "\n" . 'Run: ' . substr( $j['jid'], 0, 8 ) . "\n";
-        if( $settings !== '' )
-            $m .= 'Settings: ' . ViewerGit::oneLine( $settings ) . "\n";
-        return $m;
-    }
-
-    /**
-     * the commits of the history of the version (unsaved changes, then the versions it came from) that changed one
-     * entry: commit, time, user, subject, the change (trailers), the text of the entry after it (null: removed)
-     */
-    private function objectHistory( array $user, $pid, $cid, string $path, string $object = '' ): ?array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        $c = $this->configGet( $p, $cid );
-        $git = new ViewerGit( $this->projectDir( $p['pid'] ) . '/history.git' );
-        if( !is_file( $git->dir() . '/HEAD' ) )
-            return null;
-        $key = basename( $c['file'], '.xml' );
-        $ref = $git->ref( 'refs/viewer/work/' . $key ) !== null ? 'refs/viewer/work/' . $key : 'refs/viewer/versions/' . $key;
-        $list = array();
-        $seen = array();
-        // the lines of a run commit (Merged: / Not-merged:) about this object: "<location>:<name>" as a whole
-        $about = function( array $e ) use ( $object ) {
-            if( $object === '' )
-                return array();
-            $q = preg_quote( $object, '/' );
-            return array_values( array_filter( $e['notes'] ?? array(), function( $l ) use ( $q ) {
-                return preg_match( '/(?:^[A-Za-z-]+: |-> |\(kept |\(with )' . $q . '(?=$| |:|\))/', $l ) === 1; } ) );
-        };
-        foreach( $git->log( $ref, 30, $path ) as $e )
-        {
-            $e['text'] = $git->show( $e['commit'], $path );
-            $e['notes'] = $about( $e );
-            $seen[$e['commit']] = TRUE;
-            $list[] = $e;
-        }
-        // run results (merger) that name this object without changing its entry (e.g. the kept object of a merge)
-        $order = array();
-        foreach( $git->log( $ref, 200 ) as $i => $e )
-        {
-            $order[$e['commit']] = $i;
-            if( !isset( $seen[$e['commit']] ) && isset( $e['change']['run'] ) && count( $notes = $about( $e ) ) > 0 )
-            {
-                $e['text'] = $git->show( $e['commit'], $path );
-                $e['notes'] = $notes;
-                $list[] = $e;
-            }
-        }
-        // newest first: the order of git (commits of the same second keep their order)
-        usort( $list, function( $a, $b ) use ( $order ) {
-            return ( $order[$a['commit']] ?? PHP_INT_MAX ) <=> ( $order[$b['commit']] ?? PHP_INT_MAX ) ?: $b['time'] <=> $a['time']; } );
-        foreach( $list as &$e )
-            unset( $e['change']['settings'] );
-        unset( $e );
-        return array( 'path' => $path, 'commits' => array_slice( $list, 0, 40 ) );
-    }
-
-    /** change: runs actions on the configuration in memory. Nothing is written until save(). */
-    public function change( array $user, $pid, $cid, array $in ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'write' );
-        $c = $this->configGet( $p, $cid );
-        $args = $this->queryArgs( $in, $p );
-        $type = substr( array_shift( $args ), 5 );
-        $args[] = $this->actionsArg( $type, $in['actions'] ?? null, $p );
-        $bpArg = $this->bpArg( $p, $in );
-        // the change as data (change list of the page; later: the trailers of a git commit) - see
-        // todo/config-viewer-panos-style-edit.md
-        $note = array( 'time' => time(), 'user' => (string)$user['name'], 'type' => $type, 'args' => $args );
-        foreach( $args as $a )
-            if( preg_match( '/^(location|template|filter|actions|ruletype|securityprofiletype)=(.*)$/s', $a, $m ) )
-                $note[$m[1]] = $m[2];
-        if( isset( $in['field'] ) && is_string( $in['field'] ) && preg_match( '/^[a-z][a-z0-9_-]{0,40}$/', $in['field'] ) )
-            $note['field'] = $in['field'];
-        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'change', 'type' => $type, 'args' => array_merge( $args, $bpArg ), 'note' => $note ) );
-        return array( 'processed' => count( self::rows( is_array( $r['json'] ?? null ) ? $r['json'] : array() ) ),
-            'log' => isset( $r['json']['log'] ) && is_string( $r['json']['log'] ) ? substr( $this->hidePaths( $r['json']['log'] ), 0, 200000 ) : '',
-            'status' => $r['status'] ?? null );
-    }
-
-    /**
-     * undo of one unsaved change (POST …/configs/<cid>/undo, body index = its place in the change list): git takes its
-     * commit back on the current state, the worker loads the result again (bin/worker.php viewerUndo). Refused when a
-     * later change touched the same objects. A member limited to types / locations may undo only a change he could
-     * have made.
-     */
-    public function undo( array $user, $pid, $cid, array $in ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'write' );
-        $c = $this->configGet( $p, $cid );
-        $index = $in['index'] ?? null;
-        if( !is_int( $index ) || $index < 0 )
-            throw new ViewerException( 'index: the number of the change in the list (from 0)', 400 );
-        $files = $this->session( $p, $c, $user );
-        $changes = (array)( $this->workerCall( $files, array( 'cmd' => 'status' ), 30 )['status']['changes'] ?? array() );
-        $ch = $changes[$index] ?? null;
-        if( !is_array( $ch ) || !is_string( $ch['type'] ?? null ) || $ch['type'] === 'undo' )
-            throw new ViewerException( 'no change with this number that can be taken back', 404 );
-        // a change of the system settings (type=config-section): only without type / location limits
-        if( $ch['type'] === 'config-section' )
-            self::needUnlimited( $p, 'undo of a change of the system settings' );
-        else
-        {
-            $q = array( 'type' => $ch['type'] );
-            foreach( array( 'location', 'template', 'ruletype', 'securityprofiletype' ) as $k )
-                if( isset( $ch[$k] ) && is_string( $ch[$k] ) )
-                    $q[$k] = $ch[$k];
-            $this->queryArgs( $q, $p );
-        }
-        $r = $this->workerCall( $files, array( 'cmd' => 'undo', 'index' => $index, 'note' => array( 'time' => time(), 'user' => (string)$user['name'] ) ) );
-        return array( 'undone' => TRUE, 'unresolved' => array_values( array_filter( (array)( $r['unresolved'] ?? array() ), 'is_string' ) ),
-            'warning' => is_string( $r['warning'] ?? null ) ? $r['warning'] : null, 'status' => $r['status'] ?? null );
-    }
-
-    /**
-     * The locations of a version, for the location choice: Panorama - shared + device groups, firewall - shared + vsys,
-     * SCM - containers + snippets (loads the version like a read). A member limited to locations gets only those, and
-     * no 'any'.
-     */
-    public function locations( array $user, $pid, $cid ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        $c = $this->configGet( $p, $cid );
-        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'locations' ), 120 );
-        $list = array();
-        foreach( is_array( $r['locations'] ?? null ) ? $r['locations'] : array() as $l )
-            if( is_array( $l ) && is_string( $l['name'] ?? null ) && is_string( $l['kind'] ?? null ) )
-                $list[] = array( 'name' => $l['name'], 'kind' => $l['kind'], 'levels' => is_array( $l['levels'] ?? null ) ? array_values( array_filter( $l['levels'], 'is_string' ) ) : array( $l['name'] ) );
-        if( $p['scope'] !== null )
-        {
-            $scope = array_map( 'strtolower', $p['scope'] );
-            $list = array_values( array_filter( $list, function( $l ) use ( $scope ) { return in_array( strtolower( $l['name'] ), $scope, TRUE ); } ) );
-        }
-        return array( 'config' => is_string( $r['config'] ?? null ) ? $r['config'] : 'unknown', 'any' => $p['scope'] === null, 'locations' => $list,
-            'ancestor' => !empty( $r['ancestor'] ) );
-    }
-
-    /**
-     * System: GET …/configs/<cid>/system?template=<template of Panorama>&location=<SCM folder / snippet / device> - the
-     * settings of the configuration (management, system, administrators, authentication, logging, updates) as
-     * type=config-section reads them; secrets never. Not for members limited to types / locations (it is the whole
-     * device).
-     */
-    public function system( array $user, $pid, $cid, array $in ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        $c = $this->configGet( $p, $cid );
-        self::needUnlimited( $p, 'the system information' );
-        $cmd = array( 'cmd' => 'system' );
-        foreach( array( 'template', 'location' ) as $k )
-            if( isset( $in[$k] ) && $in[$k] !== '' )
-            {
-                if( !is_string( $in[$k] ) || !preg_match( '/^[A-Za-z0-9 _.\-]{1,200}$/', $in[$k] ) )
-                    throw new ViewerException( $k . ': letters, digits, space and . _ - only', 400 );
-                $cmd[$k] = $in[$k];
-            }
-        $r = $this->workerCall( $this->session( $p, $c, $user ), $cmd, 120 );
-        if( empty( $r['ok'] ) )
-            throw new ViewerException( (string)( $r['error'] ?? 'system information not available' ), 400 );
-        unset( $r['ok'] );
-        // a section can be changed here: reviewed in action-classes.json ("config-section:<section>") and write permission
-        $reviewed = $this->actionClasses()['reviewed'];
-        $write = in_array( $p['role'], array( 'write', 'owner' ), TRUE );
-        foreach( $r['sections'] as $i => $s )
-            $r['sections'][$i]['editable'] = $write && in_array( 'config-section:' . $s['name'], $reviewed, TRUE );
-        return $r;
-    }
-
-    /**
-     * A change of a system setting: POST …/configs/<cid>/system/change - section, action (set / add-member /
-     * remove-member / remove-field / delete), entry (entries sections; set on a missing entry creates it), path, value,
-     * template (Panorama) / location (SCM). Runs pan-os-php type=config-section on the loaded configuration (the same
-     * as the CLI), as one change of the change list (history, undo). Only sections that are reviewed in
-     * action-classes.json ("config-section:<section>"); secret fields (password, keys, secrets) never.
-     */
-    public function systemChange( array $user, $pid, $cid, array $in ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'write' );
-        $c = $this->configGet( $p, $cid );
-        self::needUnlimited( $p, 'a change of the system settings' );
-        require_once dirname( __FILE__ ) . '/../../../common/ConfigSection.php';
-        $name = $in['section'] ?? '';
-        $reg = ConfigSection::registry();
-        if( !is_string( $name ) || !isset( $reg[$name] ) )
-            throw new ViewerException( 'section: one of type=config-section section=list', 400 );
-        if( !in_array( 'config-section:' . $name, $this->actionClasses()['reviewed'], TRUE ) )
-            throw new ViewerException( 'section ' . $name . ' can not be changed here (not reviewed in action-classes.json)', 403 );
-        $action = $in['action'] ?? '';
-        if( !in_array( $action, array( 'set', 'add-member', 'remove-member', 'remove-field', 'delete' ), TRUE ) )
-            throw new ViewerException( 'action: set, add-member, remove-member, remove-field or delete', 400 );
-        $text = function( $k, $max, $re ) use ( $in ) {
-            $v = $in[$k] ?? '';
-            if( !is_string( $v ) || strlen( $v ) > $max || preg_match( '/[\x00-\x1F\x7F]/', $v ) || ( $v !== '' && !preg_match( $re, $v ) ) )
-                throw new ViewerException( $k . ': not valid', 400 );
-            return $v;
-        };
-        $path = $text( 'path', 300, '/^[A-Za-z0-9_.\-\[\] \/:@]+$/' );
-        $value = $text( 'value', 2000, '/^[^\x00-\x1F]*$/' );
-        $entry = $text( 'entry', 200, '/^[A-Za-z0-9 _.\-\/:@$]+$/' );
-        $template = $text( 'template', 200, '/^[A-Za-z0-9 _.\-]+$/' );
-        $location = $text( 'location', 200, '/^[A-Za-z0-9 _.\-]+$/' );
-        if( $action !== 'delete' && $path === '' )
-            throw new ViewerException( 'path: the field (elements joined by ".", named entries as [name])', 400 );
-        if( in_array( $action, array( 'set', 'add-member', 'remove-member' ), TRUE ) && $value === '' )
-            throw new ViewerException( 'value: needed for ' . $action, 400 );
-        // a secret field is never written from here (its value is not shown either) - nor a masked value
-        if( $path !== '' && ConfigSection::isSecret( '', $path ) )
-            throw new ViewerException( 'field ' . $path . ' holds a secret - not changed here', 403 );
-        if( preg_match( '/^\*\*\* (hidden|encrypted) \*\*\*$/', $value ) || ConfigSection::isSecret( $value ) )
-            throw new ViewerException( 'value: a hidden / encrypted value can not be set here', 400 );
-        if( $action === 'delete' && $entry === '' )
-            throw new ViewerException( 'entry: the entry to delete', 400 );
-        // the actions syntax of type=config-section: '/' between actions ('//' = '/')
-        $act = $action . ( $path !== '' ? ':' . str_replace( '/', '//', $path ) . ( $value !== '' ? ',' . str_replace( '/', '//', $value ) : '' ) : '' );
-        $args = array( 'section=' . $name, 'actions=' . $act );
-        if( $entry !== '' )
-            $args[] = 'entry=' . $entry;
-        if( $template !== '' )
-            $args[] = 'template=' . $template;
-        if( $location !== '' )
-            $args[] = 'location=' . $location;
-        $note = array( 'time' => time(), 'user' => (string)$user['name'], 'type' => 'config-section', 'args' => $args, 'section' => $name,
-            'actions' => $act ) + ( $entry !== '' ? array( 'filter' => $entry ) : array() ) + ( $template !== '' ? array( 'template' => $template ) : array() )
-            + ( $location !== '' ? array( 'location' => $location ) : array() );
-        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'change', 'type' => 'config-section', 'args' => $args, 'note' => $note ) );
-        return array( 'log' => isset( $r['json']['log'] ) && is_string( $r['json']['log'] ) ? substr( $this->hidePaths( $r['json']['log'] ), 0, 200000 ) : '',
-            'status' => $r['status'] ?? null );
-    }
-
-    // ------------------------------------------------------------------ SCM tab (SCM_TAB.md): egress IP
-
-    private static function egressLib(): void
-    {
-        require_once dirname( __FILE__ ) . '/../../sase/scm/lib/SCMEgressIP.php';
-    }
-
-    private function egressDir( array $p ): string
-    {
-        return $this->projectDir( $p['pid'] ) . '/scm/egress';
-    }
-
-    /**
-     * the states of the egress IPs of the project (SCM tab): imports (an export / its 92_egress-ip.json / a snapshot)
-     * and live reads (runs egress-ip - taken over here when they are done), newest first; the egress-IP keys of the user
-     */
-    public function scmEgressList( array $user, $pid ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        self::needUnlimited( $p, 'the SCM tab' );
-        self::needScmProject( $p );
-        $dir = $this->egressDir( $p );
-        // live reads that are done: their result into the states of the project (once)
-        foreach( $this->q( "SELECT j.*, u.name AS user FROM jobs j LEFT JOIN users u ON u.id = j.user_id WHERE j.project_id = ? AND j.type = 'egress-ip' AND j.state = 'done'",
-            array( $p['id'] ) )->fetchAll() as $j )
-        {
-            $f = $this->jobDir( $p, $j['jid'] ) . '/egress.json';
-            if( is_file( $dir . '/' . $j['jid'] . '.json' ) || !is_file( $f ) )
-                continue;
-            $snap = json_decode( (string)file_get_contents( $f ), TRUE );
-            if( !is_array( $snap ) || !isset( $snap['rows'] ) || !is_array( $snap['rows'] ) )
-                continue;
-            $this->egressStore( $dir, $j['jid'], array( 'source' => 'live', 'user' => (string)$j['user'], 'time' => (int)( $j['finished'] ?? $j['created'] ?? time() ),
-                'tsg' => isset( $snap['tsg_id'] ) ? (string)$snap['tsg_id'] : null, 'request' => $snap['request'] ?? null, 'fetched_at' => $snap['fetched_at'] ?? null, 'rows' => $snap['rows'] ) );
-        }
-        $states = array();
-        foreach( glob( $dir . '/*.json' ) ?: array() as $f )
-        {
-            $s = json_decode( (string)file_get_contents( $f ), TRUE );
-            if( !is_array( $s ) )
-                continue;
-            $states[] = array( 'id' => basename( $f, '.json' ), 'source' => $s['source'] ?? '', 'user' => $s['user'] ?? '', 'time' => (int)( $s['time'] ?? 0 ),
-                'tsg' => $s['tsg'] ?? null, 'request' => $s['request'] ?? null, 'fetched_at' => $s['fetched_at'] ?? null, 'name' => $s['name'] ?? null,
-                'count' => count( $s['rows'] ?? array() ) );
-        }
-        usort( $states, function( $a, $b ) { return $b['time'] <=> $a['time'] ?: strcmp( $b['id'], $a['id'] ); } );
-        $keys = array();
-        if( !isset( $user['token'] ) )
-            foreach( $this->keyList( $user ) as $k )
-                if( $k['kind'] === 'egressip' && ( empty( $p['bind_kind'] ) || $k['target'] === (string)$p['bind_target'] ) )
-                    $keys[] = array( 'kid' => $k['kid'], 'target' => $k['target'], 'label' => $k['label'], 'refused' => $this->networkRefusal( 'scm', $k['target'], $user ) );
-        self::egressLib();
-        return array( 'states' => $states, 'keys' => $keys, 'network' => !empty( $p['network'] ),
-            'options' => array( 'servicetype' => SCMEgressIP::SERVICE_TYPES, 'addrtype' => SCMEgressIP::ADDR_TYPES, 'location' => SCMEgressIP::LOCATIONS,
-                'env' => SCMEgressIP::ENVIRONMENTS ) );
-    }
-
-    private function egressStore( string $dir, string $id, array $state ): void
-    {
-        if( !is_dir( $dir ) )
-            mkdir( $dir, 0700, TRUE );
-        $tmp = $dir . '/.' . $id . '.' . getmypid();
-        file_put_contents( $tmp, json_encode( $state, JSON_UNESCAPED_SLASHES ) );
-        rename( $tmp, $dir . '/' . $id . '.json' );
-    }
-
-    /** one state: its rows; with $compare (an older state) the added / removed / changed addresses */
-    public function scmEgressGet( array $user, $pid, $id, $compare = null ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        self::needUnlimited( $p, 'the SCM tab' );
-        self::needScmProject( $p );
-        self::egressLib();
-        $read = function( $id ) use ( $p ) {
-            if( !is_string( $id ) || !preg_match( '/^[0-9a-z]{1,40}$/', $id ) || !is_file( $this->egressDir( $p ) . '/' . $id . '.json' ) )
-                throw new ViewerException( 'not found', 404 );
-            return json_decode( (string)file_get_contents( $this->egressDir( $p ) . '/' . $id . '.json' ), TRUE );
-        };
-        $s = $read( $id );
-        $out = array( 'id' => $id, 'source' => $s['source'] ?? '', 'tsg' => $s['tsg'] ?? null, 'request' => $s['request'] ?? null, 'fetched_at' => $s['fetched_at'] ?? null,
-            'time' => (int)( $s['time'] ?? 0 ), 'rows' => $s['rows'] ?? array() );
-        if( $compare !== null && $compare !== '' )
-        {
-            $o = $read( $compare );
-            $out['compare'] = array( 'with' => $compare ) + SCMEgressIP::compare( $o['rows'] ?? array(), $out['rows'] );
-        }
-        return $out;
-    }
-
-    /**
-     * an import (SCM tab): the egress IPs of an export (zip of a scm_pa_export.php directory, its
-     * infra/92_egress-ip.json) or a snapshot of scm_egress_ip.php save=
-     */
-    public function scmEgressImport( array $user, $pid, $upload ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'write' );
-        self::needUnlimited( $p, 'the SCM tab' );
-        self::needScmProject( $p );
-        self::egressLib();
-        if( !is_array( $upload ) || ( $upload['error'] ?? 1 ) !== 0 || is_array( $upload['tmp_name'] ?? null ) || !is_uploaded_file( (string)$upload['tmp_name'] ) )
-            throw new ViewerException( 'file: the egress IPs (92_egress-ip.json of an export, a zip of the export, or a snapshot of scm_egress_ip.php)', 400 );
-        if( (int)$upload['size'] > 52428800 )
-            throw new ViewerException( 'file: at most 50 MB', 400 );
-        $tmp = $this->projectDir( $p['pid'] ) . '/scm/.import-' . bin2hex( random_bytes( 6 ) );
-        @mkdir( $tmp, 0700, TRUE );
-        try
-        {
-            $src = (string)$upload['tmp_name'];
-            $head = (string)file_get_contents( $src, FALSE, null, 0, 4 );
-            if( $head === "PK\x03\x04" )
-            {
-                // a zip of the export: only its infra/92_egress-ip.json is read (no secrets of the export are kept)
-                self::needZip();
-                $z = new ZipArchive();
-                if( $z->open( $src ) !== TRUE )
-                    throw new ViewerException( 'file: the zip can not be read', 400 );
-                $found = null;
-                for( $i = 0; $i < $z->numFiles; $i++ )
-                {
-                    $n = (string)$z->getNameIndex( $i );
-                    if( preg_match( '#(^|/)infra/92_egress-ip\.json$#', $n ) && strpos( $n, '..' ) === FALSE )
-                        $found = $n;
-                }
-                if( $found === null || ( $z->statName( $found )['size'] ?? 0 ) > 52428800 )
-                {
-                    $z->close();
-                    throw new ViewerException( 'file: the zip has no infra/92_egress-ip.json (export with egressip)', 400 );
-                }
-                file_put_contents( $tmp . '/egress.json', $z->getFromName( $found ) );
-                $z->close();
-            }
-            else
-                copy( $src, $tmp . '/egress.json' );
-            try
-            {
-                $state = SCMEgressIP::fromFile( $tmp . '/egress.json' );
-            }
-            catch( Exception $e )
-            {
-                throw new ViewerException( 'file: ' . preg_replace( '#\S*' . preg_quote( $tmp, '#' ) . '\S*#', 'the file', $e->getMessage() ), 400 );
-            }
-            $raw = json_decode( (string)file_get_contents( $tmp . '/egress.json' ), TRUE );
-            if( ( $p['bind_kind'] ?? null ) === 'scm' && is_array( $raw ) && isset( $raw['tsg_id'] ) && is_scalar( $raw['tsg_id'] ) && (string)$raw['tsg_id'] !== (string)$p['bind_target'] )
-                throw new ViewerException( 'file: egress IPs of TSG ' . $raw['tsg_id'] . ' - this project is bound to the SCM tenant TSG ' . $p['bind_target'], 400 );
-            $id = 'i' . time() . bin2hex( random_bytes( 2 ) );
-            $this->egressStore( $this->egressDir( $p ), $id, array( 'source' => 'import', 'user' => (string)$user['name'], 'time' => time(),
-                'tsg' => is_array( $raw ) && isset( $raw['tsg_id'] ) && is_scalar( $raw['tsg_id'] ) ? (string)$raw['tsg_id'] : null,
-                'request' => $state['request'], 'fetched_at' => $state['fetched_at'], 'name' => substr( basename( (string)( $upload['name'] ?? '' ) ), 0, 120 ), 'rows' => $state['rows'] ) );
-        }
-        finally
-        {
-            array_map( 'unlink', glob( $tmp . '/*' ) ?: array() );
-            @rmdir( $tmp );
-        }
-        return array( 'id' => $id, 'count' => count( $state['rows'] ) );
-    }
-
-    /** a state deleted (write permission) */
-    public function scmEgressDelete( array $user, $pid, $id ): void
-    {
-        $p = $this->projectGet( $user, $pid, 'write' );
-        self::needUnlimited( $p, 'the SCM tab' );
-        self::needScmProject( $p );
-        if( !is_string( $id ) || !preg_match( '/^[0-9a-z]{1,40}$/', $id ) || !is_file( $this->egressDir( $p ) . '/' . $id . '.json' ) )
-            throw new ViewerException( 'not found', 404 );
-        unlink( $this->egressDir( $p ) . '/' . $id . '.json' );
-        // a live read stays deleted (not taken over again)
-        if( preg_match( '/^[0-9a-f]{32}$/', $id ) )
-            @file_put_contents( $this->jobDir( $p, $id ) . '/egress.json', '' );
-    }
-
-    // ------------------------------------------------------------------ SCM tab: Prisma Access pages
+    // ------------------------------------------------------------------ SCM tab (SCM_TAB.md): egress IP, Prisma Access pages
+    // the methods: trait ViewerAppScmTab (lib/ViewerAppScmTab.php); its constants (a trait holds none before PHP 8.2):
 
     /**
      * the pages of SCM > Prisma Access that show the endpoints of an area of scm_pa_export.php; their states come from
@@ -5382,522 +3098,6 @@ class ViewerApp
         'sa' => array( 'area' => 'iam', 'endpoints' => null ),
     );
 
-    /** the pages that show endpoints of $area (a live read of one page gives a state to all of them) */
-    private static function scmPaPagesOfArea( string $area ): array
-    {
-        return array_keys( array_filter( self::SCM_PA_PAGES, function( $d ) use ( $area ) { return $d['area'] === $area; } ) );
-    }
-
-    /** the areas of scm_pa_export.php the pages need (read by the SCM import as well) */
-    private static function scmPaAreas(): array
-    {
-        return array_values( array_unique( array_column( self::SCM_PA_PAGES, 'area' ) ) );
-    }
-
-    private static function paLib(): void
-    {
-        require_once dirname( __FILE__ ) . '/../../sase/scm/lib/SCMPrismaAccessCompare.php';
-    }
-
-    private function paDir( array $p, string $page ): string
-    {
-        return $this->projectDir( $p['pid'] ) . '/scm/pa/' . $page;
-    }
-
-    /**
-     * the export of a run (<jobDir>/scm-export/<TSG>/<time>/) as a state of each of $pages: its manifest (only the
-     * endpoints of the page) and their files, as the SCM API gave them (scm_pa_export.php). A page gets a state only
-     * when at least one of its endpoints was read. Returns the number of states made.
-     */
-    private function paCollect( array $p, string $jobDir, string $tsg, string $id, string $source, string $user, int $time, array $pages ): int
-    {
-        $manifests = glob( $jobDir . '/scm-export/' . $tsg . '/*/manifest.json' ) ?: array();
-        if( count( $manifests ) === 0 )
-            return 0;
-        rsort( $manifests );
-        $src = dirname( $manifests[0] );
-        $m = json_decode( (string)file_get_contents( $manifests[0] ), TRUE );
-        if( !is_array( $m ) || !isset( $m['endpoints'] ) || !is_array( $m['endpoints'] ) )
-            return 0;
-        $made = 0;
-        foreach( $pages as $page )
-        {
-            $def = self::SCM_PA_PAGES[$page] ?? null;
-            $dir = $def !== null ? $this->paDir( $p, $page ) . '/' . $id : null;
-            if( $def === null || is_dir( $dir ) )
-                continue;
-            $eps = array();
-            $ok = 0;
-            foreach( $m['endpoints'] as $e )
-                if( is_array( $e ) && ( $e['area'] ?? '' ) === $def['area'] && ( $def['endpoints'] === null || in_array( $e['name'] ?? '', $def['endpoints'], TRUE ) )
-                    && preg_match( '#^' . preg_quote( $def['area'], '#' ) . '/[0-9a-z_.-]+\.json$#', (string)( $e['file'] ?? '' ) ) )
-                {
-                    $eps[] = $e;
-                    if( ( $e['status'] ?? '' ) === 'ok' )
-                        $ok++;
-                }
-            if( $ok === 0 )
-                continue;
-            $tmp = $this->paDir( $p, $page ) . '/.' . $id . '.' . getmypid();
-            @mkdir( $tmp . '/' . $def['area'], 0700, TRUE );
-            foreach( $eps as $e )
-            {
-                $f = $src . '/' . $e['file'];
-                if( !is_file( $f ) || is_link( $f ) )
-                    continue;
-                if( json_decode( (string)file_get_contents( $f ) ) instanceof stdClass )
-                    copy( $f, $tmp . '/' . $e['file'] );
-            }
-            file_put_contents( $tmp . '/manifest.json', json_encode( array( 'format_version' => $m['format_version'] ?? null, 'tool' => $m['tool'] ?? null,
-                'areas' => array( $def['area'] ), 'tsg_id' => $tsg, 'created_at' => $m['created_at'] ?? null, 'endpoints' => $eps ), JSON_UNESCAPED_SLASHES ) );
-            file_put_contents( $tmp . '/state.json', json_encode( array( 'page' => $page, 'source' => $source, 'user' => $user, 'time' => $time, 'tsg' => $tsg,
-                'fetched_at' => $m['created_at'] ?? null ), JSON_UNESCAPED_SLASHES ) );
-            rename( $tmp, $dir );
-            $made++;
-            // flattened once now (the first open of a large list - 75000 entries - would take seconds)
-            $st = $this->paState( $p, $page, $id );
-            foreach( $st['endpoints'] as $name => $e )
-                if( ( $e['status'] ?? '' ) === 'ok' )
-                    $this->paFlatData( $st, $name );
-        }
-        return $made;
-    }
-
-    private function paState( array $p, $page, $id ): array
-    {
-        if( !is_string( $page ) || !isset( self::SCM_PA_PAGES[$page] ) || !is_string( $id ) || !preg_match( '/^[0-9a-z]{1,40}$/', $id )
-            || !is_file( $this->paDir( $p, $page ) . '/' . $id . '/state.json' ) )
-            throw new ViewerException( 'not found', 404 );
-        $dir = $this->paDir( $p, $page ) . '/' . $id;
-        $s = (array)json_decode( (string)file_get_contents( $dir . '/state.json' ), TRUE );
-        $m = (array)json_decode( (string)file_get_contents( $dir . '/manifest.json' ), TRUE );
-        $eps = array();
-        foreach( (array)( $m['endpoints'] ?? array() ) as $e )
-            $eps[$e['name']] = array( 'status' => $e['status'] ?? null, 'http_code' => $e['http_code'] ?? null, 'error' => $e['error'] ?? null,
-                'count' => $e['count'] ?? null, 'file' => $e['file'] ?? null );
-        return array( 'id' => $id, 'dir' => $dir, 'source' => $s['source'] ?? '', 'user' => $s['user'] ?? '', 'time' => (int)( $s['time'] ?? 0 ),
-            'tsg' => $s['tsg'] ?? null, 'fetched_at' => $s['fetched_at'] ?? null, 'endpoints' => $eps );
-    }
-
-    /**
-     * the Prisma Access pages and Egress IP from the SCM imports (and reads) the project has done: every run whose
-     * export is still there and was not taken yet. Imports before 2.1.63 read only the configuration (area config).
-     */
-    public function scmPaFromRuns( array $user, $pid ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'write' );
-        self::needUnlimited( $p, 'the SCM tab' );
-        self::needScmProject( $p );
-        $out = array( 'runs' => 0, 'states' => 0, 'egress' => 0, 'config_only' => 0, 'gone' => 0 );
-        foreach( $this->q( "SELECT j.*, u.name AS user FROM jobs j LEFT JOIN users u ON u.id = j.user_id WHERE j.project_id = ? AND j.state = 'done' AND j.type IN ('import', 'scm-pa') ORDER BY j.created",
-            array( $p['id'] ) )->fetchAll() as $j )
-        {
-            $t = self::runTarget( $j );
-            if( $t === null || $t[0] !== 'scm' || ( !empty( $p['bind_target'] ) && $t[1] !== (string)$p['bind_target'] ) )
-                continue;
-            $out['runs']++;
-            $dir = $this->jobDir( $p, $j['jid'] );
-            $manifests = glob( $dir . '/scm-export/' . $t[1] . '/*/manifest.json' ) ?: array();
-            if( count( $manifests ) === 0 )
-            {
-                $out['gone']++;
-                continue;
-            }
-            rsort( $manifests );
-            $m = (array)json_decode( (string)file_get_contents( $manifests[0] ), TRUE );
-            if( count( array_diff( (array)( $m['areas'] ?? array() ), array( 'config' ) ) ) === 0 )
-            {
-                $out['config_only']++;
-                continue;
-            }
-            $source = $j['type'] === 'import' ? 'import' : 'live';
-            $time = (int)( $j['finished'] ?? $j['created'] );
-            $out['states'] += $this->paCollect( $p, $dir, $t[1], $j['jid'], $source, (string)$j['user'], $time, array_keys( self::SCM_PA_PAGES ) );
-            if( $this->egressFromExport( $p, $dir, $t[1], $j['jid'], (string)$j['user'], $source === 'import' ? 'SCM import' : 'live' ) )
-                $out['egress']++;
-        }
-        return $out;
-    }
-
-    /** the states of a page (newest first), the SCM keys of the user for "Read live" */
-    public function scmPaList( array $user, $pid, $page ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        self::needUnlimited( $p, 'the SCM tab' );
-        self::needScmProject( $p );
-        if( !is_string( $page ) || !isset( self::SCM_PA_PAGES[$page] ) )
-            throw new ViewerException( 'not found', 404 );
-        $states = array();
-        foreach( glob( $this->paDir( $p, $page ) . '/*/state.json' ) ?: array() as $f )
-        {
-            $s = $this->paState( $p, $page, basename( dirname( $f ) ) );
-            unset( $s['dir'] );
-            $states[] = $s;
-        }
-        usort( $states, function( $a, $b ) { return $b['time'] <=> $a['time'] ?: strcmp( $b['id'], $a['id'] ); } );
-        $keys = array();
-        if( !isset( $user['token'] ) )
-            foreach( $this->keyList( $user ) as $k )
-                if( $k['kind'] === 'scm' && ( empty( $p['bind_kind'] ) || $k['target'] === (string)$p['bind_target'] ) )
-                    $keys[] = array( 'kid' => $k['kid'], 'target' => $k['target'], 'label' => $k['label'], 'refused' => $this->networkRefusal( 'scm', $k['target'], $user ) );
-        return array( 'page' => $page, 'endpoints' => self::SCM_PA_PAGES[$page]['endpoints'], 'states' => $states, 'keys' => $keys, 'network' => !empty( $p['network'] ) );
-    }
-
-    /**
-     * one state: its endpoints with status, number of entries and size - without their data (a page of Prisma Browser
-     * can have 75000 applications): the data of one endpoint with scmPaData, page by page
-     */
-    public function scmPaGet( array $user, $pid, $page, $id ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        self::needUnlimited( $p, 'the SCM tab' );
-        self::needScmProject( $p );
-        $s = $this->paState( $p, $page, $id );
-        foreach( $s['endpoints'] as $name => $e )
-        {
-            $f = $e['file'] !== null ? $s['dir'] . '/' . $e['file'] : null;
-            $s['endpoints'][$name]['bytes'] = $f !== null && is_file( $f ) ? filesize( $f ) : 0;
-            unset( $s['endpoints'][$name]['file'] );
-        }
-        unset( $s['dir'] );
-        return $s;
-    }
-
-    /** an entry as name / value pairs (as flatPairs of app.js): dotted names, a list of plain values as "a, b" */
-    private static function paFlat( $v, string $prefix, array &$out ): void
-    {
-        if( $v === null )
-            return;
-        if( $v instanceof stdClass )
-        {
-            $vars = get_object_vars( $v );
-            if( count( $vars ) === 0 && $prefix !== '' )
-                $out[$prefix] = '(set)';
-            foreach( $vars as $k => $x )
-                self::paFlat( $x, $prefix === '' ? (string)$k : $prefix . '.' . $k, $out );
-            return;
-        }
-        if( is_array( $v ) )
-        {
-            $plain = TRUE;
-            foreach( $v as $x )
-                if( is_array( $x ) || $x instanceof stdClass )
-                    $plain = FALSE;
-            if( $plain )
-                $out[$prefix] = implode( ', ', array_map( array( 'self', 'paScalar' ), $v ) );
-            else
-                foreach( $v as $i => $x )
-                    self::paFlat( $x, $prefix . '[' . $i . ']', $out );
-            return;
-        }
-        $out[$prefix] = self::paScalar( $v );
-    }
-
-    private static function paScalar( $v ): string
-    {
-        return $v === TRUE ? 'true' : ( $v === FALSE ? 'false' : ( $v === null ? '' : (string)$v ) );
-    }
-
-    /**
-     * the data of an endpoint flattened once (cache in the folder of the state): an object as pairs, a list as rows
-     * (name / value per field) + the columns in the order they first appear
-     */
-    private function paFlatData( array $s, string $name ): array
-    {
-        $e = $s['endpoints'][$name] ?? null;
-        if( $e === null )
-            throw new ViewerException( 'not found', 404 );
-        $cache = $s['dir'] . '/cache/' . preg_replace( '/[^a-z0-9_-]/i', '_', $name ) . '.json';
-        if( is_file( $cache ) )
-        {
-            $c = json_decode( (string)file_get_contents( $cache ), TRUE );
-            if( is_array( $c ) )
-                return $c;
-        }
-        $f = $e['file'] !== null ? $s['dir'] . '/' . $e['file'] : null;
-        $j = $f !== null && is_file( $f ) ? json_decode( (string)file_get_contents( $f ) ) : null;
-        $data = $j instanceof stdClass ? ( $j->data ?? null ) : null;
-        // one object (a singleton, or a list of one entry without name / value / id): setting / value
-        $one = $data instanceof stdClass ? $data : ( is_array( $data ) && count( $data ) === 1 && $data[0] instanceof stdClass
-            && !isset( $data[0]->name ) && !isset( $data[0]->value ) && !isset( $data[0]->id ) ? $data[0] : null );
-        if( $one !== null )
-        {
-            $pairs = array();
-            self::paFlat( $one, '', $pairs );
-            unset( $pairs['id'] );
-            $out = array( 'kind' => 'object', 'pairs' => array_map( null, array_keys( $pairs ), array_values( $pairs ) ) );
-        }
-        else
-        {
-            $rows = array();
-            $cols = array();
-            foreach( is_array( $data ) ? $data : array() as $x )
-            {
-                $r = array();
-                if( $x instanceof stdClass || is_array( $x ) )
-                    self::paFlat( $x, '', $r );
-                else
-                    $r['value'] = self::paScalar( $x );
-                unset( $r['id'] );
-                foreach( $r as $k => $v )
-                    $cols[$k] = TRUE;
-                $rows[] = $r;
-            }
-            // the values a column filter offers: columns with at most 50 different values (fewer than the rows)
-            $values = array();
-            foreach( array_keys( $cols ) as $c )
-            {
-                $v = array();
-                foreach( $rows as $r )
-                    if( isset( $r[$c] ) && $r[$c] !== '' && count( $v ) <= 50 )
-                        $v[$r[$c]] = TRUE;
-                if( count( $v ) > 0 && count( $v ) <= 50 && count( $v ) < count( $rows ) )
-                {
-                    $values[$c] = array_map( 'strval', array_keys( $v ) );
-                    natcasesort( $values[$c] );
-                    $values[$c] = array_values( $values[$c] );
-                }
-            }
-            $out = array( 'kind' => 'list', 'columns' => array_keys( $cols ), 'values' => $values, 'rows' => $rows );
-        }
-        @mkdir( dirname( $cache ), 0700 );
-        @file_put_contents( $cache, json_encode( $out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
-        return $out;
-    }
-
-    /**
-     * the data of one endpoint of a state, page by page: $in offset, limit (at most 1000), q (search in every field),
-     * f (filter per column: contains, "!text" = without), sort (column), desc. A list returns the rows of the page,
-     * the number of all / of the matching rows and the columns; wide entries (more than 10 fields): main = the fields
-     * of the first level to show as columns
-     */
-    public function scmPaData( array $user, $pid, $page, $id, $name, array $in ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        self::needUnlimited( $p, 'the SCM tab' );
-        self::needScmProject( $p );
-        $s = $this->paState( $p, $page, $id );
-        if( !is_string( $name ) || !isset( $s['endpoints'][$name] ) )
-            throw new ViewerException( 'not found', 404 );
-        $d = $this->paFlatData( $s, $name );
-        if( $d['kind'] === 'object' )
-            return $d;
-        $low = function( $t ) { return function_exists( 'mb_strtolower' ) ? mb_strtolower( $t ) : strtolower( $t ); };
-        $q = $low( trim( (string)( $in['q'] ?? '' ) ) );
-        $f = array();
-        foreach( (array)( is_string( $in['f'] ?? null ) ? json_decode( $in['f'], TRUE ) : ( $in['f'] ?? array() ) ) as $k => $v )
-            if( is_string( $k ) && is_scalar( $v ) && trim( (string)$v ) !== '' )
-                $f[$k] = $low( trim( (string)$v ) );
-        $rows = $d['rows'];
-        if( $q !== '' || count( $f ) > 0 )
-            $rows = array_values( array_filter( $rows, function( $r ) use ( $q, $f, $low ) {
-                foreach( $f as $k => $v )
-                {
-                    $x = $low( (string)( $r[$k] ?? '' ) );
-                    if( $v[0] === '!' ? ( strlen( $v ) > 1 && strpos( $x, substr( $v, 1 ) ) !== FALSE ) : strpos( $x, $v ) === FALSE )
-                        return FALSE;
-                }
-                return $q === '' || strpos( $low( implode( ' ', $r ) ), $q ) !== FALSE;
-            } ) );
-        $sort = is_string( $in['sort'] ?? null ) ? $in['sort'] : '';
-        if( $sort !== '' )
-        {
-            $desc = !empty( $in['desc'] ) && $in['desc'] !== 'false' && $in['desc'] !== '0';
-            usort( $rows, function( $a, $b ) use ( $sort, $desc ) {
-                $c = strnatcasecmp( (string)( $a[$sort] ?? '' ), (string)( $b[$sort] ?? '' ) );
-                return $desc ? -$c : $c;
-            } );
-        }
-        $limit = max( 1, min( 1000, (int)( $in['limit'] ?? 100 ) ) );
-        $offset = max( 0, (int)( $in['offset'] ?? 0 ) );
-        $main = null;
-        if( count( $d['columns'] ) > 10 )
-        {
-            $main = array();
-            foreach( $d['columns'] as $c )
-                if( strpbrk( $c, '.[' ) === FALSE && count( $main ) < 8 )
-                    $main[] = $c;
-        }
-        $values = array_intersect_key( $d['values'] ?? array(), array_flip( $main ?? $d['columns'] ) );
-        return array( 'kind' => 'list', 'total' => count( $d['rows'] ), 'matched' => count( $rows ), 'offset' => $offset, 'limit' => $limit,
-            'columns' => $d['columns'], 'main' => $main, 'values' => $values, 'rows' => array_slice( $rows, $offset, $limit ) );
-    }
-
     /** at most so many keys / changes per list of a compare (the counts are always complete) */
     const PA_COMPARE_MAX = 1000;
-
-    /**
-     * two states compared (left = $old, right = $new): SCMPrismaAccessCompare, the same as scm_pa_compare.php. Without
-     * $ep: only the endpoints of the two states (compared one by one when opened); with $ep: that endpoint
-     */
-    public function scmPaCompare( array $user, $pid, $page, $old, $new, $ep = null ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        self::needUnlimited( $p, 'the SCM tab' );
-        self::needScmProject( $p );
-        $l = $this->paState( $p, $page, $old );
-        $r = $this->paState( $p, $page, $new );
-        if( $ep === null || $ep === '' )
-        {
-            $eps = array();
-            foreach( array_unique( array_merge( array_keys( $l['endpoints'] ), array_keys( $r['endpoints'] ) ) ) as $n )
-                $eps[] = array( 'endpoint' => $n, 'old' => $l['endpoints'][$n]['status'] ?? null, 'new' => $r['endpoints'][$n]['status'] ?? null,
-                    'old_count' => $l['endpoints'][$n]['count'] ?? null, 'new_count' => $r['endpoints'][$n]['count'] ?? null );
-            return array( 'old' => $old, 'new' => $new, 'endpoints' => $eps );
-        }
-        if( !is_string( $ep ) || ( !isset( $l['endpoints'][$ep] ) && !isset( $r['endpoints'][$ep] ) ) )
-            throw new ViewerException( 'not found', 404 );
-        $ls = $l['endpoints'][$ep]['status'] ?? null;
-        $rs = $r['endpoints'][$ep]['status'] ?? null;
-        if( $ls !== 'ok' || $rs !== 'ok' )
-            return array( 'endpoint' => $ep, 'not_comparable' => 'status older: ' . ( $ls ?? 'not read' ) . ', newer: ' . ( $rs ?? 'not read' ) );
-        self::paLib();
-        $area = self::SCM_PA_PAGES[$page]['area'];
-        $meta = SCMPrismaAccessExport::endpointMeta( $area, $ep );
-        $load = function( $st ) use ( $ep ) {
-            $j = json_decode( (string)file_get_contents( $st['dir'] . '/' . $st['endpoints'][$ep]['file'] ), TRUE );
-            return is_array( $j ) && array_key_exists( 'data', $j ) ? $j['data'] : null;
-        };
-        $c = new SCMPrismaAccessCompare( $l['dir'], $r['dir'] );
-        $e = $c->compareEndpoint( array( 'area' => $area, 'container' => null, 'endpoint' => $ep, 'endpoint_key' => $meta['endpoint'] ), $meta, $load( $l ), $load( $r ) );
-        $cut = function( array $x ) { return array_slice( $x, 0, self::PA_COMPARE_MAX ); };
-        return array( 'endpoint' => $ep, 'singleton' => $e['singleton'], 'key_fields' => $e['key_fields'], 'counts' => $e['counts'],
-            'only_left' => $cut( array_column( $e['only_left'], 'key' ) ), 'only_right' => $cut( array_column( $e['only_right'], 'key' ) ),
-            'changed' => $cut( array_map( function( $x ) { return array( 'key' => $x['key'], 'changes' => $x['changes'] ); }, $e['changed'] ) ),
-            'max' => self::PA_COMPARE_MAX, 'warnings' => $c->warnings );
-    }
-
-    public function scmPaDelete( array $user, $pid, $page, $id ): void
-    {
-        $p = $this->projectGet( $user, $pid, 'write' );
-        self::needUnlimited( $p, 'the SCM tab' );
-        self::needScmProject( $p );
-        $s = $this->paState( $p, $page, $id );
-        foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $s['dir'], FilesystemIterator::SKIP_DOTS ), RecursiveIteratorIterator::CHILD_FIRST ) as $f )
-            $f->isDir() ? rmdir( (string)$f ) : unlink( (string)$f );
-        rmdir( $s['dir'] );
-    }
-
-    /** state of the loaded configuration: unsaved changes, last autosave. Does not start a worker. */
-    public function status( array $user, $pid, $cid ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        $c = $this->configGet( $p, $cid );
-        $row = $this->q( 'SELECT sid FROM sessions WHERE project_id = ? AND config_id = ?', array( $p['id'], $c['id'] ) )->fetch();
-        if( $row )
-        {
-            $files = $this->sessionFiles( $this->workDir( $p ), $row['sid'] );
-            if( self::workerAlive( $files ) )
-                return array( 'loaded' => TRUE ) + (array)( $this->workerCall( $files, array( 'cmd' => 'status' ), 30 )['status'] ?? array() );
-        }
-        return array( 'loaded' => FALSE, 'dirty' => FALSE, 'changes' => array() );
-    }
-
-    /** save: writes the configuration in memory into a NEW version; the loaded configuration continues as that version */
-    public function save( array $user, $pid, $cid ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'write' );
-        $c = $this->configGet( $p, $cid );
-        $files = $this->session( $p, $c, $user );
-        $file = self::randomId() . '.xml';
-        $target = $this->projectDir( $p['pid'] ) . '/' . $file;
-        $r = $this->workerCall( $files, array( 'cmd' => 'save', 'file' => $target ) );
-        if( empty( $r['saved'] ) )
-            return array( 'saved' => FALSE, 'cid' => $c['cid'], 'status' => $r['status'] ?? null );
-        if( !is_file( $target ) || !self::isPanosConfig( $target ) )
-        {
-            @unlink( $target );
-            throw new ViewerException( 'saving did not write a configuration', 500 );
-        }
-        @chmod( $target, 0600 );
-        $note = implode( "\n", array_map( array( self::class, 'changeText' ), (array)( $r['changes'] ?? array() ) ) );
-        $new = $this->configInsert( $p, $user, $c['name'], $file, (int)$c['id'], substr( $note, 0, 4000 ) );
-        $this->q( 'UPDATE configs SET changes = ? WHERE cid = ?', array( json_encode( array_values( (array)( $r['changes'] ?? array() ) ) ), $new['cid'] ) );
-        $newId = (int)$this->q( 'SELECT id FROM configs WHERE cid = ?', array( $new['cid'] ) )->fetch()['id'];
-        $this->q( 'UPDATE sessions SET config_id = ? WHERE project_id = ? AND config_id = ?', array( $newId, $p['id'], $c['id'] ) );
-        return array( 'saved' => TRUE, 'cid' => $new['cid'], 'status' => $r['status'] ?? null );
-    }
-
-    /** one step of a playbook per change of the change list (changes as data only; older text lines are skipped) */
-    public static function playbookSteps( array $changes ): array
-    {
-        $steps = array();
-        foreach( $changes as $c )
-        {
-            // an undone change and the undo itself are no steps (the other changes replayed give the same result)
-            if( !is_array( $c ) || !is_string( $c['type'] ?? null ) || !is_string( $c['actions'] ?? null ) || $c['actions'] === '' || !empty( $c['undone'] ) || $c['type'] === 'undo' )
-                continue;
-            $step = array( 'comment' => trim( ( isset( $c['time'] ) ? date( 'Y-m-d H:i T', (int)$c['time'] ) : '' ) . ' ' . (string)( $c['user'] ?? '' )
-                . ( isset( $c['field'] ) ? ( $c['field'] === 'multi-edit' ? ' - multi-edit' : ' - field ' . $c['field'] ) : '' ) ), 'type' => $c['type'] );
-            foreach( array( 'location', 'template', 'ruletype', 'securityprofiletype', 'filter' ) as $k )
-                if( isset( $c[$k] ) && is_string( $c[$k] ) && $c[$k] !== '' )
-                    $step[$k] = $k . '=' . $c[$k];
-            $step['actions'] = 'actions=' . $c['actions'];
-            $steps[] = $step;
-        }
-        return $steps;
-    }
-
-    /**
-     * the change list as a pan-os-php playbook (type=playbook): GET …/configs/<cid>/playbook?source=unsaved (the
-     * unsaved changes of the loaded version) or source=version (the changes this version was saved from). One step per
-     * change: type, location, rule type, filter, actions - and a comment (when, who, field).
-     */
-    public function playbook( array $user, $pid, $cid, string $source ): array
-    {
-        $p = $this->projectGet( $user, $pid, 'read' );
-        $c = $this->configGet( $p, $cid );
-        if( $source === 'version' )
-            $changes = (array)json_decode( (string)( $this->q( 'SELECT changes FROM configs WHERE id = ?', array( $c['id'] ) )->fetch()['changes'] ?? '' ), TRUE );
-        elseif( $source === 'unsaved' )
-        {
-            $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'status' ) );
-            $changes = (array)( $r['status']['changes'] ?? array() );
-        }
-        else
-            throw new ViewerException( 'source: unsaved or version', 400 );
-        $steps = self::playbookSteps( $changes );
-        if( count( $steps ) === 0 )
-            throw new ViewerException( $source === 'version' ? 'this version was not saved from changes of the viewer' : 'no changes', 400 );
-        $pb = array( 'header-comment' => 'changes of the config viewer - project "' . $p['name'] . '", ' . ( $source === 'version' ? 'version ' : 'unsaved changes of version ' )
-            . $c['name'] . ' (' . date( 'Y-m-d H:i T', (int)$c['created'] ) . '); exported ' . date( 'Y-m-d H:i T' ) . ' by ' . $user['name'], 'command' => $steps );
-        // what the viewer would refuse to run is not exported
-        $this->playbookCheck( $pb );
-        return $pb;
-    }
-
-    /** one line of the change list as text (the note of a saved version): a change is data now, older ones text */
-    public static function changeText( $c ): string
-    {
-        if( !is_array( $c ) )
-            return (string)$c;
-        if( ( $c['type'] ?? '' ) === 'undo' )
-            return 'undo of change ' . ( (int)( $c['index'] ?? -1 ) + 1 ) . ': ' . (string)( $c['undoes'] ?? '' ) . ' [' . ( $c['user'] ?? '?' ) . ']';
-        return ( !empty( $c['undone'] ) ? '(undone) ' : '' ) . 'type=' . ( $c['type'] ?? '?' ) . ' ' . implode( ' ', array_map( 'strval', (array)( $c['args'] ?? array() ) ) ) . ' [' . ( $c['user'] ?? '?' ) . ']';
-    }
-
-    /** discard: stops the loaded configuration without saving */
-    public function discard( array $user, $pid, $cid ): void
-    {
-        $p = $this->projectGet( $user, $pid, 'write' );
-        $c = $this->configGet( $p, $cid );
-        $this->sessionStop( $p, (int)$c['id'] );
-    }
-
-    public static function rmTree( string $dir ): void
-    {
-        if( !is_dir( $dir ) || is_link( $dir ) )
-            return;
-        foreach( scandir( $dir ) as $e )
-        {
-            if( $e === '.' || $e === '..' )
-                continue;
-            $path = $dir . '/' . $e;
-            if( is_dir( $path ) && !is_link( $path ) )
-                self::rmTree( $path );
-            else
-                @unlink( $path );
-        }
-        @rmdir( $dir );
-    }
 }
