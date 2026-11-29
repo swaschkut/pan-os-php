@@ -11,6 +11,7 @@
 #   ./panosphp-viewer plugin <file.ppp>  add a licensed plug-in;  plugin  lists them
 #   ./panosphp-viewer update             newer images (images.tar.gz next to this script, else from Docker Hub), restart;
 #                                        an image an update replaced is removed (VIEWER_KEEP_OLD_IMAGES=yes keeps it)
+#                                        (an administrator can start the same in the browser: Account, Version)
 #
 # The answers are kept in .env next to this script; plug-ins in the folder plugins/ next to it.
 # Data (users, projects, versions, licence) is in the Docker volume panosphp-viewer-data and stays on stop / update.
@@ -218,13 +219,14 @@ setup() {
         port="$(ask "port" "$(setting VIEWER_PORT)")"; port="${port:-8080}"
         [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "port: a number 1-65535"
     fi
-    for k in VIEWER_RUN_MEMORY VIEWER_RUN_CPUS VIEWER_RUN_TIMEOUT VIEWER_RUN_PARALLEL VIEWER_WEB_WORKERS VIEWER_RUN_DNS VIEWER_RUN_IMAGES; do
+    for k in VIEWER_RUN_MEMORY VIEWER_RUN_CPUS VIEWER_RUN_TIMEOUT VIEWER_RUN_PARALLEL VIEWER_WEB_WORKERS VIEWER_RUN_DNS VIEWER_RUN_IMAGES VIEWER_UPDATE_CHECK VIEWER_UPDATE_FILES VIEWER_KEEP_OLD_IMAGES; do
         v="$(setting "$k")"
         case "$k" in
             VIEWER_RUN_MEMORY) re='^[0-9]+[bkmg]?$' ;; VIEWER_RUN_PARALLEL) re='^([1-9]|1[0-6])$' ;; VIEWER_WEB_WORKERS) re='^([1-9]|[1-5][0-9]|6[0-4])$' ;; VIEWER_RUN_CPUS) re='^[0-9]+(\.[0-9]+)?$' ;; VIEWER_RUN_DNS) re='^[0-9a-fA-F.:]+(,[0-9a-fA-F.:]+)*$' ;;
-            VIEWER_RUN_IMAGES) re='^[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*(,[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*)*$' ;; *) re='^[0-9]+$' ;;
+            VIEWER_RUN_IMAGES) re='^[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*(,[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*)*$' ;;
+            VIEWER_UPDATE_CHECK|VIEWER_UPDATE_FILES|VIEWER_KEEP_OLD_IMAGES) re='^(yes|no)$' ;; *) re='^[0-9]+$' ;;
         esac
-        [ -z "$v" ] || [[ "$v" =~ $re ]] || fail "$k: not a valid value ($v) - e.g. VIEWER_RUN_MEMORY=4g, VIEWER_RUN_CPUS=2, VIEWER_RUN_TIMEOUT=7200, VIEWER_RUN_PARALLEL=4 (1-16), VIEWER_WEB_WORKERS=8 (1-64), VIEWER_RUN_IMAGES=beta=swaschkut/pan-os-php:beta,dev=swaschkut/pan-os-php:develop"
+        [ -z "$v" ] || [[ "$v" =~ $re ]] || fail "$k: not a valid value ($v) - e.g. VIEWER_RUN_MEMORY=4g, VIEWER_RUN_CPUS=2, VIEWER_RUN_TIMEOUT=7200, VIEWER_RUN_PARALLEL=4 (1-16), VIEWER_WEB_WORKERS=8 (1-64), VIEWER_RUN_IMAGES=beta=swaschkut/pan-os-php:beta,dev=swaschkut/pan-os-php:develop, VIEWER_UPDATE_CHECK=no (yes / no)"
         # limits of one run - kept when the questions are answered again (read now: the file is rewritten below)
         if [ -n "$v" ]; then runlimits+="$k=$v"$'\n'; else runlimits+="# $k="$'\n'; fi
     done
@@ -252,6 +254,8 @@ setup() {
 
 compose() {
     local files=( -f docker-compose.yml )
+    # the folder of this installation: the job runner starts the update from the browser here (docker/update.sh)
+    export VIEWER_HOST_DIR="$HERE"
     if [ "$(setting VIEWER_HTTPS)" = "yes" ]; then
         files+=( -f docker-compose.https.yml )
         https_env
@@ -422,6 +426,8 @@ update)
     need_docker
     # the ids of the images of this installation before - an image an update replaced is removed afterwards
     before="$(our_image_ids)"
+    # an update from the browser: the job runner pulled the image of the viewer already and names the one before
+    if [ -n "${VIEWER_UPDATE_OLD:-}" ]; then before="$VIEWER_UPDATE_OLD"$'\n'"$before"; fi
     if [ -f "$HERE/images.tar.gz" ]; then
         say "loading the images from images.tar.gz ..."
         gunzip -c "$HERE/images.tar.gz" | "$DOCKER" load

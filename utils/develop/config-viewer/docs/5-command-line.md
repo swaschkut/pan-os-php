@@ -9,7 +9,7 @@ On the computer the viewer runs on, in the folder of `panosphp-viewer`:
 | `./panosphp-viewer status` | containers, address, licence, plug-ins |
 | `./panosphp-viewer logs [web\|service\|jobs\|proxy]` | the last lines of the log |
 | `./panosphp-viewer setup` | the questions again, then `restart` |
-| `./panosphp-viewer update` | newer version (from the internet, or `images.tar.gz` of an air-gap bundle) |
+| `./panosphp-viewer update` | newer version (from the internet, or `images.tar.gz` of an air-gap bundle) - an administrator can do the same in the browser: [Version and update](12-update.md) |
 | `./panosphp-viewer user add <name> admin` | the first administrator without a browser - only while there is none |
 | `./panosphp-viewer user list` | users |
 | `./panosphp-viewer projects <user>` | projects of a user |

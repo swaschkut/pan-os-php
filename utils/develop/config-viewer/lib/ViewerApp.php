@@ -45,6 +45,7 @@ require_once dirname(__FILE__) . '/ViewerAppJobs.php';
 require_once dirname(__FILE__) . '/ViewerAppKeys.php';
 require_once dirname(__FILE__) . '/ViewerAppContentData.php';
 require_once dirname(__FILE__) . '/ViewerAppLdap.php';
+require_once dirname(__FILE__) . '/ViewerAppUpdate.php';
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/ConfigObjectSplit.php';
 // compare of two stats results: the same code as type=playbook-validation compare-stats-…
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/StatsCompare.php';
@@ -87,6 +88,7 @@ class ViewerApp
     use ViewerAppKeys;
     use ViewerAppContentData;
     use ViewerAppLdap;
+    use ViewerAppUpdate;
 
     const ROLES = array( 'read', 'write' );
     const TYPES = array( 'address', 'service', 'tag', 'rule', 'zone', 'schedule', 'securityprofile', 'securityprofilegroup' );
@@ -2563,7 +2565,7 @@ class ViewerApp
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
     const AUDIT_FIELDS = array( 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
         'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
-        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column' );
+        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result' );
 
     /** one line of the audit log; old lines are removed after PANOSPHP_VIEWER_AUDIT_DAYS (default 365) */
     public function auditWrite( ?string $user, ?string $token, string $ip, ?string $pid, string $method, string $route, int $status, array $detail = array() ): void

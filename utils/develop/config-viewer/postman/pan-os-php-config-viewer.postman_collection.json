@@ -356,6 +356,24 @@
           "response": []
         },
         {
+          "name": "version and update",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/update",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "update"
+              ]
+            },
+            "description": "Everybody: `version`, `release`, `image` (name, id, built), `check` (state current / new / other / unknown / off, `remote.created`). An administrator also `update`: `possible` / `why`, `state`, `log`. Checks the registry when the last check is older than 6 hours."
+          },
+          "response": []
+        },
+        {
           "name": "bp-default (BP JSON shipped with pan-os-php)",
           "request": {
             "method": "GET",
@@ -3690,6 +3708,71 @@
               ]
             },
             "description": "Newest first; `user`, `before` (id), `limit` (1-1000)."
+          },
+          "response": []
+        },
+        {
+          "name": "version: check now",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/update/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "update",
+                "check"
+              ]
+            },
+            "description": "Asks the registry for the digest of the image now (read only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "update now",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/update",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "update"
+              ]
+            },
+            "description": "The same as `./panosphp-viewer update`: the job runner waits for the runs that run (`force`: stops them), pulls, restarts the viewer → `202`; the sessions end with the restart. Help page Version and update.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"force\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         },

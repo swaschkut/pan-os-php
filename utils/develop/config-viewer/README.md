@@ -104,7 +104,16 @@ cd utils/develop/config-viewer          # or the unpacked air-gap bundle
 | `user list` / `projects <user>` / `token list <user> <project>` | look only |
 | `license <file>` / `license` | install a licence / show it |
 | `plugin <file.ppp>` / `plugin` | add a licensed plug-in package to `plugins/` / list them |
-| `update` | newer images (`images.tar.gz` next to the script = air gap, else from Docker Hub), restart; an image the update replaced (viewer, proxy, `VIEWER_RUN_IMAGES`) is removed by its old id - no other image of the computer, no `image prune`; one still in use stays (the script names the command for later); `VIEWER_KEEP_OLD_IMAGES=yes` in `.env` keeps them |
+| `update` | newer images (`images.tar.gz` next to the script = air gap, else from Docker Hub), restart; an image the update replaced (viewer, proxy, `VIEWER_RUN_IMAGES`) is removed by its old id - no other image of the computer, no `image prune`; one still in use stays (the script names the command for later); `VIEWER_KEEP_OLD_IMAGES=yes` in `.env` keeps them. The same from the browser: Account, Version, **Update now** (administrators) |
+
+**Version and update in the browser:** every user sees the version in the header and under Account, Version, and a
+**new version** when the registry has a newer image of the same name (read-only check of the digest every 6 hours,
+`VIEWER_UPDATE_CHECK=no`: only "Check now"). An administrator starts the update there: the job runner waits for the
+runs that run (or stops them), pulls the image of the viewer and starts a helper container from it
+(`panosphp-viewer-update`, `docker/update.sh`) that takes the files of the installation from the image
+(`VIEWER_UPDATE_FILES=no` keeps them) and runs `./panosphp-viewer update` in the folder of the installation
+(`VIEWER_HOST_DIR`, set by `./panosphp-viewer`). Help page [docs/12-update.md](docs/12-update.md). **Not checked yet:**
+against a real Docker / Docker Hub (`tests/test_config_viewer_update.php`: stand-in docker and registry).
 
 **First administrator:** a new installation has no user. `start` (and `status`) show a one-time code; the login page offers "create the administrator" with it. Without a browser: `./panosphp-viewer user add <name> admin`. Installations without questions: `VIEWER_ADMIN_USER` + `VIEWER_ADMIN_PASSWORD` at the first start. After that, **users, passwords, projects and API tokens are changed in the browser only** (admin: Account → Users, with **New password**; tokens: project → API tokens): `bin/user.php` (`add`, `password`, `delete`) and `bin/token.php` (`project-add`, `create`, `delete`) refuse once there is an administrator, so whoever can run commands on the computer can not reset a password or make himself an administrator. Done and refused command line changes go into the audit log (method `CLI`) and are shown once to every administrator after the next login. Whoever can use Docker on the computer can still read the volume - that is the real border. Keep two administrators: when the only one forgets the password, only a new start without the data is left. The login page also shows the help pages of `docs/*.md` (Markdown, no login needed - nothing secret belongs there).
 
@@ -307,6 +316,9 @@ A self-signed certificate: switch off "SSL certificate verification" in the Post
 | `users/<name>/password` | POST | admin | a new password for the user, made by the viewer → `password` (shown once) |
 | `users/<name>` | DELETE | admin | delete a user and the projects the user owns |
 | `audit` | GET | admin | audit log, newest first; query `user`, `before` (id), `limit` (1–1000) |
+| `update` | GET | all | version, release, image (name, id, built), check of the registry (`current` / `new` / `other` / `unknown` / `off`); an admin also `update`: possible / why not, state, log |
+| `update/check` | POST | admin | check the registry now |
+| `update` | POST | admin | start the update (`{"force": true}`: stop the runs that run) - `202`, the job runner does it |
 | `projects/<pid>/audit` | GET | owner | audit log of the project |
 | `projects` | GET / POST | login | own and shared projects / create (`name`) |
 | `projects/<pid>` | GET / DELETE | read / owner | project with own permission / delete |

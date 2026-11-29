@@ -1,0 +1,540 @@
+<?php
+/**
+ * ISC License
+ *
+ * Copyright (c) 2026, Sven Waschkut - pan-os-php@waschkut.net
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/**
+ * Version and update of the viewer (help page "Version and update").
+ *
+ *  - every user sees the version that runs (pan-os-php version, release, image, built) and whether the registry has a
+ *    newer image of the same name (checked every 6 hours by the web part, or by an administrator: "Check now")
+ *  - an administrator starts the update: the web part only writes a request into <data>/update/; the job runner (the only
+ *    part with the docker socket) waits for the runs that run, pulls the image of the viewer and starts a short-lived
+ *    helper container from it that runs ./panosphp-viewer update in the folder of the installation (as on the command
+ *    line). The helper restarts the viewer; the job runner that starts again reads the result.
+ *
+ * Files in <data>/update/: request.json (web -> job runner), state.json (job runner), local.json (the image of the
+ * viewer as the runtime has it, job runner), check.json (registry, web part), update.log (pull + helper), exit (helper).
+ */
+// the version of pan-os-php (PH::frameworkVersion / frameworkRelease) without the whole framework
+require_once dirname(__FILE__) . '/../../../../lib/misc-classes/PH.php';
+
+trait ViewerAppUpdate
+{
+    /** automatic check of the registry: every 6 hours (also after a failed check - an air-gapped installation does not wait at every page) */
+    public static int $updateCheckEvery = 21600;
+    /** an update that takes longer: failed */
+    public static int $updateTimeout = 1800;
+    /** the name of the helper container */
+    const UPDATE_HELPER = 'panosphp-viewer-update';
+    const UPDATE_ACTIVE = array( 'waiting', 'pulling', 'updating' );
+
+    private function updateDir(): string
+    {
+        $d = $this->dataDir . '/update';
+        if( !is_dir( $d ) )
+            @mkdir( $d, 0700, TRUE );
+        return $d;
+    }
+
+    private function updateRead( string $name ): ?array
+    {
+        $f = $this->updateDir() . '/' . $name;
+        if( !is_file( $f ) || is_link( $f ) )
+            return null;
+        $j = json_decode( (string)@file_get_contents( $f ), TRUE );
+        return is_array( $j ) ? $j : null;
+    }
+
+    private function updateWrite( string $name, array $data ): void
+    {
+        $f = $this->updateDir() . '/' . $name;
+        file_put_contents( $f . '.tmp', json_encode( $data, JSON_UNESCAPED_SLASHES ) );
+        rename( $f . '.tmp', $f );
+    }
+
+    /** the image of the viewer by name (the setting of the installation) */
+    public static function updateImageName(): string
+    {
+        $i = (string)( getenv( 'PANOSPHP_VIEWER_IMAGE' ) ?: getenv( 'PANOSPHP_VIEWER_CONTAINER_IMAGE' ) ?: '' );
+        return preg_match( '#^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$#', $i ) ? $i : '';
+    }
+
+    /** PANOSPHP_VIEWER_UPDATE_CHECK=no: no automatic check (an administrator can still check) */
+    private static function updateAutoCheck(): bool
+    {
+        return !in_array( strtolower( (string)getenv( 'PANOSPHP_VIEWER_UPDATE_CHECK' ) ), array( 'no', 'off', '0', 'false' ), TRUE );
+    }
+
+    /**
+     * GET update: what every user sees; an administrator also whether / how an update can be started, its state and log
+     * (the automatic check runs here when the last one is older than 6 hours)
+     */
+    public function updateInfo( bool $admin ): array
+    {
+        $local = $this->updateRead( 'local.json' );
+        $check = $this->updateRead( 'check.json' );
+        if( self::updateAutoCheck() && time() - (int)( $check['tried'] ?? 0 ) >= self::$updateCheckEvery )
+            $check = $this->updateCheck( FALSE ) ?? $check;
+        $rel = PH::frameworkRelease();
+        $out = array(
+            'version' => PH::frameworkVersion(),
+            'release' => is_string( $rel[0] ?? null ) ? $rel[0] : null,
+            'image' => array( 'name' => self::updateImageName() ?: ( $local['image'] ?? null ),
+                'id' => isset( $local['id'] ) && self::isImageId( (string)$local['id'] ) ? substr( preg_replace( '/^sha256:/', '', (string)$local['id'] ), 0, 12 ) : null,
+                'created' => $local['created'] ?? null ),
+            'check' => $this->updateCheckView( $check, $local ),
+            'auto_check' => self::updateAutoCheck(),
+        );
+        if( $admin )
+        {
+            $state = $this->updateRead( 'state.json' ) ?? array( 'state' => 'idle' );
+            $req = $this->updateRead( 'request.json' );
+            if( $req !== null && !in_array( $state['state'] ?? '', self::UPDATE_ACTIVE, TRUE ) )
+                $state = array( 'state' => 'requested', 'by' => $req['by'] ?? null, 'at' => $req['at'] ?? null, 'force' => !empty( $req['force'] ) );
+            $fresh = $local !== null && time() - (int)( $local['checked'] ?? 0 ) < 900;
+            $out['update'] = array(
+                'possible' => $fresh && !empty( $local['possible'] ),
+                'why' => !$fresh ? 'the job runner has not reported for 15 minutes (is it running? ./panosphp-viewer status)' : ( empty( $local['possible'] ) ? (string)( $local['why'] ?? 'not possible' ) : null ),
+                'state' => $state,
+                'log' => self::updateTail( $this->updateDir() . '/update.log', 6000 ),
+            );
+        }
+        return $out;
+    }
+
+    private function updateCheckView( ?array $check, ?array $local ): array
+    {
+        if( $check === null )
+            return array( 'state' => self::updateAutoCheck() ? 'unknown' : 'off', 'checked' => null );
+        $v = array( 'state' => 'unknown', 'checked' => $check['checked'] ?? null, 'tried' => $check['tried'] ?? null, 'error' => $check['error'] ?? null,
+            'remote' => isset( $check['remote'] ) ? array( 'digest' => substr( (string)( $check['remote']['digest'] ?? '' ), 0, 19 ), 'created' => $check['remote']['created'] ?? null ) : null );
+        if( isset( $check['remote']['digest'] ) )
+        {
+            $digests = is_array( $local['digests'] ?? null ) ? $local['digests'] : array();
+            if( $local === null )
+                $v['error'] = 'the image of the viewer is not known yet (the job runner reports it)';
+            elseif( !count( $digests ) )
+                $v['error'] = 'the image of the viewer was not pulled from the registry (own build) - it can not be compared';
+            elseif( in_array( (string)$check['remote']['digest'], $digests, TRUE ) )
+                $v['state'] = 'current';
+            else
+            {
+                $lc = strtotime( (string)( $local['created'] ?? '' ) );
+                $rc = strtotime( (string)( $check['remote']['created'] ?? '' ) );
+                $v['state'] = $lc && $rc && $rc <= $lc ? 'other' : 'new';
+            }
+        }
+        return $v;
+    }
+
+    private static function updateTail( string $f, int $max ): string
+    {
+        if( !is_file( $f ) || is_link( $f ) )
+            return '';
+        $s = filesize( $f );
+        $t = (string)file_get_contents( $f, FALSE, null, max( 0, $s - $max ) );
+        // pull progress lines of docker (carriage returns) and control characters: not for the browser
+        $t = preg_replace( '/[^\n]*\r(?!\n)/', '', $t );
+        return preg_replace( '/[\x00-\x08\x0B-\x1F\x7F]/', '', $t );
+    }
+
+    /**
+     * asks the registry for the digest of the image of the viewer (and the date it was built). Not more often than every
+     * 6 hours unless $force (an administrator). null: someone else checks right now.
+     */
+    public function updateCheck( bool $force ): ?array
+    {
+        $lock = @fopen( $this->updateDir() . '/check.lock', 'c' );
+        if( !$lock || !flock( $lock, LOCK_EX | LOCK_NB ) )
+            return null;
+        try
+        {
+            $old = $this->updateRead( 'check.json' );
+            if( !$force && $old !== null && time() - (int)( $old['tried'] ?? 0 ) < self::$updateCheckEvery )
+                return $old;
+            $image = self::updateImageName();
+            $out = array( 'tried' => time(), 'image' => $image );
+            try
+            {
+                if( $image === '' )
+                    throw new Exception( 'the image of the viewer is not known (PANOSPHP_VIEWER_IMAGE)' );
+                $out['remote'] = self::registryLatest( $image );
+                $out['checked'] = time();
+            }
+            catch( Exception $e )
+            {
+                $out['error'] = substr( $e->getMessage(), 0, 300 );
+                // the last result stays visible
+                if( isset( $old['remote'] ) )
+                    $out += array( 'remote' => $old['remote'], 'checked' => $old['checked'] ?? null );
+            }
+            $this->updateWrite( 'check.json', $out );
+            return $out;
+        }
+        finally
+        {
+            flock( $lock, LOCK_UN );
+            fclose( $lock );
+        }
+    }
+
+    /**
+     * registry, repository, tag of an image reference (Docker Hub: docker.io, library/ for official images)
+     * @return array{0:string,1:string,2:string}
+     */
+    public static function registryRef( string $image ): array
+    {
+        if( strpos( $image, '@' ) !== FALSE )
+            throw new Exception( 'the image is pinned by its digest (' . substr( $image, 0, 80 ) . ') - there is no newer one by that name' );
+        $tag = 'latest';
+        $slash = strrpos( $image, '/' );
+        $colon = strrpos( $image, ':' );
+        if( $colon !== FALSE && ( $slash === FALSE || $colon > $slash ) )
+        {
+            $tag = substr( $image, $colon + 1 );
+            $image = substr( $image, 0, $colon );
+        }
+        $parts = explode( '/', $image );
+        $host = 'registry-1.docker.io';
+        if( count( $parts ) > 1 && ( strpos( $parts[0], '.' ) !== FALSE || strpos( $parts[0], ':' ) !== FALSE || $parts[0] === 'localhost' ) )
+        {
+            $host = array_shift( $parts );
+            if( $host === 'docker.io' || $host === 'index.docker.io' )
+                $host = 'registry-1.docker.io';
+        }
+        if( $host === 'registry-1.docker.io' && count( $parts ) === 1 )
+            array_unshift( $parts, 'library' );
+        $repo = strtolower( implode( '/', $parts ) );
+        if( !preg_match( '#^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*$#', $repo ) || !preg_match( '/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/', $tag )
+            || !preg_match( '/^[A-Za-z0-9.-]+(:[0-9]+)?$/', $host ) )
+            throw new Exception( 'not an image reference: ' . substr( $image, 0, 80 ) );
+        return array( $host, $repo, $tag );
+    }
+
+    const REGISTRY_ACCEPT = 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json';
+
+    /**
+     * the digest of the tag as the registry has it now (the same that "docker pull" records in RepoDigests) and when the
+     * image of this platform was built. Read only (HEAD / GET), anonymous or with the token the registry hands out for pulls.
+     * @return array{digest:string,created:?string}
+     */
+    public static function registryLatest( string $image ): array
+    {
+        list( $host, $repo, $tag ) = self::registryRef( $image );
+        // tests only: another address of the registry (a stand-in on 127.0.0.1)
+        $base = rtrim( (string)( getenv( 'PANOSPHP_VIEWER_UPDATE_REGISTRY' ) ?: 'https://' . $host ), '/' ) . '/v2/' . $repo;
+        $token = null;
+        $r = self::registryCall( 'GET', $base . '/manifests/' . rawurlencode( $tag ), self::REGISTRY_ACCEPT, $token );
+        if( $r['code'] === 404 )
+            throw new Exception( 'the registry does not have ' . $repo . ':' . $tag );
+        if( $r['code'] !== 200 )
+            throw new Exception( 'registry ' . $host . ': HTTP ' . $r['code'] );
+        $digest = (string)( $r['headers']['docker-content-digest'] ?? '' );
+        if( !preg_match( '/^sha256:[0-9a-f]{64}$/', $digest ) )
+            $digest = 'sha256:' . hash( 'sha256', $r['body'] );
+        $created = null;
+        try
+        {
+            $m = json_decode( $r['body'], TRUE );
+            // a list of platforms: the one of this computer
+            if( isset( $m['manifests'] ) && is_array( $m['manifests'] ) )
+            {
+                $arch = array( 'x86_64' => 'amd64', 'amd64' => 'amd64', 'aarch64' => 'arm64', 'arm64' => 'arm64' )[strtolower( php_uname( 'm' ) )] ?? 'amd64';
+                $pick = null;
+                foreach( $m['manifests'] as $one )
+                    if( ( $one['platform']['os'] ?? '' ) === 'linux' && ( $one['platform']['architecture'] ?? '' ) === $arch )
+                        $pick = (string)( $one['digest'] ?? '' );
+                $m = null;
+                if( $pick !== null && preg_match( '/^sha256:[0-9a-f]{64}$/', $pick ) )
+                {
+                    $r2 = self::registryCall( 'GET', $base . '/manifests/' . $pick, self::REGISTRY_ACCEPT, $token );
+                    $m = $r2['code'] === 200 ? json_decode( $r2['body'], TRUE ) : null;
+                }
+            }
+            $cfg = (string)( $m['config']['digest'] ?? '' );
+            if( preg_match( '/^sha256:[0-9a-f]{64}$/', $cfg ) )
+            {
+                $r3 = self::registryCall( 'GET', $base . '/blobs/' . $cfg, '*/*', $token );
+                $c = $r3['code'] === 200 ? json_decode( $r3['body'], TRUE ) : null;
+                if( is_string( $c['created'] ?? null ) && strtotime( $c['created'] ) )
+                    $created = gmdate( 'Y-m-d\TH:i:s\Z', strtotime( $c['created'] ) );
+            }
+        }
+        catch( Exception $e )
+        {
+            // the date is extra; the digest is what counts
+        }
+        return array( 'digest' => $digest, 'created' => $created );
+    }
+
+    /** one request to the registry; a 401 with "Bearer realm=…" gets the (anonymous) token once and is sent again */
+    private static function registryCall( string $method, string $url, string $accept, ?string &$token ): array
+    {
+        for( $try = 0; $try < 2; $try++ )
+        {
+            $h = array( 'Accept: ' . $accept, 'User-Agent: pan-os-php-config-viewer' );
+            if( $token !== null )
+                $h[] = 'Authorization: Bearer ' . $token;
+            $r = self::httpCall( $method, $url, $h );
+            if( $r['code'] !== 401 || $token !== null )
+                return $r;
+            $auth = (string)( $r['headers']['www-authenticate'] ?? '' );
+            if( !preg_match( '/^Bearer\s+(.*)$/i', $auth, $m ) )
+                return $r;
+            preg_match_all( '/(\w+)="([^"]*)"/', $m[1], $kv, PREG_SET_ORDER );
+            $p = array();
+            foreach( $kv as $one )
+                $p[strtolower( $one[1] )] = $one[2];
+            if( !isset( $p['realm'] ) || !preg_match( '#^https?://#', $p['realm'] ) )
+                return $r;
+            $q = array();
+            foreach( array( 'service', 'scope' ) as $k )
+                if( isset( $p[$k] ) )
+                    $q[$k] = $p[$k];
+            $t = self::httpCall( 'GET', $p['realm'] . ( count( $q ) ? ( strpos( $p['realm'], '?' ) === FALSE ? '?' : '&' ) . http_build_query( $q ) : '' ), array( 'User-Agent: pan-os-php-config-viewer' ) );
+            $j = $t['code'] === 200 ? json_decode( $t['body'], TRUE ) : null;
+            $token = is_string( $j['token'] ?? null ) ? $j['token'] : ( is_string( $j['access_token'] ?? null ) ? $j['access_token'] : null );
+            if( $token === null )
+                throw new Exception( 'registry: no token (HTTP ' . $t['code'] . ' from ' . parse_url( $p['realm'], PHP_URL_HOST ) . ')' );
+        }
+        return $r;
+    }
+
+    /** HTTP(S) with curl: short time limits, redirects (blobs: to a CDN - curl does not send the Authorization header there) */
+    private static function httpCall( string $method, string $url, array $headers ): array
+    {
+        if( !function_exists( 'curl_init' ) )
+            throw new Exception( 'PHP curl is missing' );
+        $ch = curl_init( $url );
+        $hdr = array();
+        curl_setopt_array( $ch, array( CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => TRUE, CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 15, CURLOPT_FOLLOWLOCATION => TRUE, CURLOPT_MAXREDIRS => 3,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_HEADERFUNCTION => function( $ch, $line ) use ( &$hdr ) {
+                if( preg_match( '/^HTTP\//', $line ) )
+                    $hdr = array();
+                elseif( strpos( $line, ':' ) !== FALSE )
+                {
+                    list( $k, $v ) = explode( ':', $line, 2 );
+                    $hdr[strtolower( trim( $k ) )] = trim( $v );
+                }
+                return strlen( $line );
+            } ) );
+        $body = curl_exec( $ch );
+        if( $body === FALSE )
+        {
+            $err = curl_error( $ch );
+            curl_close( $ch );
+            throw new Exception( 'registry not reachable (' . parse_url( $url, PHP_URL_HOST ) . '): ' . $err . ' - without internet: update with an air-gap bundle on the command line' );
+        }
+        $code = (int)curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
+        curl_close( $ch );
+        if( strlen( (string)$body ) > 4000000 )
+            throw new Exception( 'registry: answer too big' );
+        return array( 'code' => $code, 'headers' => $hdr, 'body' => (string)$body );
+    }
+
+    /** POST update (administrator): the request for the job runner; $force: running runs are stopped instead of waited for */
+    public function updateRequest( array $user, bool $force ): array
+    {
+        $info = $this->updateInfo( TRUE );
+        if( !$info['update']['possible'] )
+            throw new ViewerException( 'an update from the browser is not possible here: ' . $info['update']['why'], 409 );
+        $st = $info['update']['state']['state'] ?? 'idle';
+        if( $st === 'requested' || in_array( $st, self::UPDATE_ACTIVE, TRUE ) )
+            throw new ViewerException( 'an update is already ' . ( $st === 'requested' ? 'requested' : 'running' ), 409 );
+        $this->updateWrite( 'request.json', array( 'id' => bin2hex( random_bytes( 8 ) ), 'by' => (string)$user['name'], 'at' => time(), 'force' => $force ) );
+        return $this->updateInfo( TRUE );
+    }
+
+    // ------------------------------------------------------------------ job runner side (bin/jobs.php)
+
+    /** the host folder of the installation (./panosphp-viewer exports it): where the helper runs ./panosphp-viewer update */
+    public static function updateHostDir(): string
+    {
+        $d = rtrim( (string)getenv( 'PANOSPHP_VIEWER_HOST_DIR' ), '/' );
+        return preg_match( '#^/[A-Za-z0-9._ /@+-]{1,250}$#', $d ) && strpos( $d, '..' ) === FALSE ? $d : '';
+    }
+
+    /** job runner, every 5 minutes: the image of the viewer as the runtime has it, and whether an update can be started here */
+    public function runnerUpdateLocal( ?ViewerContainer $container ): void
+    {
+        $out = array( 'checked' => time(), 'possible' => FALSE );
+        if( $container === null )
+            $out['why'] = 'the viewer does not run in Docker with its job runner (docker-compose.yml)';
+        elseif( $container->program !== 'docker' )
+            $out['why'] = 'only with Docker (here: ' . $container->program . ')';
+        elseif( self::updateHostDir() === '' )
+            $out['why'] = 'the viewer was not started with ./panosphp-viewer (it tells the job runner the folder of the installation) - once on the command line: ./panosphp-viewer update';
+        else
+            $out['possible'] = TRUE;
+        if( $container !== null )
+            $out = $container->imageInfo() + $out;
+        $this->updateWrite( 'local.json', $out );
+    }
+
+    private function runnerUpdateState( array $s ): void
+    {
+        $this->updateWrite( 'state.json', $s + array( 'changed' => time() ) );
+        // a failure before the helper ran: in the audit log as well (the end of the helper is written below)
+        if( ( $s['state'] ?? '' ) === 'failed' && !isset( $s['finished'] ) )
+        {
+            $this->updateLog( 'failed: ' . ( $s['message'] ?? '' ) );
+            $this->auditWrite( (string)( $s['by'] ?? '' ) ?: null, null, 'job runner', null, 'UPDATE', 'update', 500, array( 'result' => (string)( $s['message'] ?? '' ) ) );
+        }
+    }
+
+    /** a line in update.log (with time) */
+    private function updateLog( string $line ): void
+    {
+        file_put_contents( $this->updateDir() . '/update.log', gmdate( 'Y-m-d H:i:s' ) . ' ' . $line . "\n", FILE_APPEND );
+    }
+
+    /**
+     * job runner, every turn of its loop. Returns '' (normal), 'hold' (start no new runs), 'stop-runs' (stop the runs that
+     * run, then 'hold'). $proc: the pull while it runs (kept by the job runner between the turns).
+     * @param resource|null $proc
+     */
+    public function runnerUpdate( ?ViewerContainer $container, int $runningRuns, &$proc ): string
+    {
+        $s = $this->updateRead( 'state.json' ) ?? array( 'state' => 'idle' );
+        $state = (string)( $s['state'] ?? 'idle' );
+        if( !in_array( $state, self::UPDATE_ACTIVE, TRUE ) )
+        {
+            $req = $this->updateRead( 'request.json' );
+            if( $req === null )
+                return '';
+            @unlink( $this->updateDir() . '/request.json' );
+            $s = array( 'state' => 'waiting', 'id' => (string)( $req['id'] ?? '' ), 'by' => (string)( $req['by'] ?? '' ), 'at' => (int)( $req['at'] ?? time() ),
+                'force' => !empty( $req['force'] ), 'started' => time() );
+            foreach( array( 'update.log', 'exit' ) as $f )
+                @unlink( $this->updateDir() . '/' . $f );
+            if( $container === null || $container->program !== 'docker' || self::updateHostDir() === '' )
+            {
+                $this->runnerUpdateState( array( 'state' => 'failed', 'message' => 'an update from the browser is not possible here (see Account, Version)' ) + $s );
+                return '';
+            }
+            $this->updateLog( 'update requested by ' . $s['by'] . ( $s['force'] ? ' (runs that run are stopped)' : '' ) );
+            $this->runnerUpdateState( $s );
+            $state = 'waiting';
+        }
+        if( time() - (int)( $s['started'] ?? time() ) > self::$updateTimeout )
+        {
+            if( is_resource( $proc ) )
+            {
+                proc_terminate( $proc, 9 );
+                proc_close( $proc );
+                $proc = null;
+            }
+            $this->updateLog( 'stopped: longer than ' . self::$updateTimeout . ' seconds' );
+            $this->runnerUpdateState( array( 'state' => 'failed', 'message' => 'the update took longer than ' . ( self::$updateTimeout / 60 ) . ' minutes - see the log; on the command line: ./panosphp-viewer update' ) + $s );
+            return '';
+        }
+        if( $state === 'waiting' )
+        {
+            if( $runningRuns > 0 )
+            {
+                if( !empty( $s['force'] ) )
+                {
+                    $this->updateLog( 'stopping ' . $runningRuns . ' run(s)' );
+                    return 'stop-runs';
+                }
+                if( ( $s['runs'] ?? null ) !== $runningRuns )
+                    $this->runnerUpdateState( array( 'runs' => $runningRuns ) + $s );
+                return 'hold';
+            }
+            // the image of the viewer first: the helper is started from the new one (so the old one can be removed)
+            $s['old'] = $container->imageId( '' );
+            $this->updateLog( 'pulling ' . $container->image );
+            $proc = proc_open( array( $container->program, 'pull', $container->image ), array( 0 => array( 'file', '/dev/null', 'r' ),
+                1 => array( 'file', $this->updateDir() . '/update.log', 'a' ), 2 => array( 'redirect', 1 ) ), $pipes );
+            if( !is_resource( $proc ) )
+            {
+                $proc = null;
+                $this->runnerUpdateState( array( 'state' => 'failed', 'message' => 'docker pull could not be started' ) + $s );
+                return '';
+            }
+            unset( $s['runs'] );
+            $this->runnerUpdateState( array( 'state' => 'pulling' ) + $s );
+            return 'hold';
+        }
+        if( $state === 'pulling' )
+        {
+            if( !is_resource( $proc ) )
+            {
+                // the job runner was started again while it pulled
+                $this->runnerUpdateState( array( 'state' => 'failed', 'message' => 'the job runner was restarted during the download - start the update again' ) + $s );
+                return '';
+            }
+            $st = proc_get_status( $proc );
+            if( $st['running'] )
+                return 'hold';
+            $code = proc_close( $proc );
+            $proc = null;
+            $exit = $st['exitcode'] !== -1 ? (int)$st['exitcode'] : (int)$code;
+            if( $exit !== 0 )
+            {
+                $this->runnerUpdateState( array( 'state' => 'failed', 'message' => 'the new image could not be downloaded (docker pull: exit code ' . $exit . ') - see the log' ) + $s );
+                return '';
+            }
+            $new = $container->imageId( '' );
+            $this->updateLog( $new !== null && $new === ( $s['old'] ?? null ) ? 'the image of the viewer is current - the further images and the files of the installation are checked'
+                : 'new image of the viewer: ' . substr( preg_replace( '/^sha256:/', '', (string)$new ), 0, 12 ) );
+            $err = $container->updateHelper( self::updateHostDir(), ( $s['old'] ?? null ) !== null ? $container->image . ' ' . $s['old'] : '', self::UPDATE_HELPER );
+            if( $err !== null )
+            {
+                $this->updateLog( 'helper: ' . $err );
+                $this->runnerUpdateState( array( 'state' => 'failed', 'message' => 'the helper container could not be started: ' . substr( $err, 0, 200 ) ) + $s );
+                return '';
+            }
+            $this->updateLog( 'helper container started: ./panosphp-viewer update in ' . self::updateHostDir() . ' (the viewer restarts)' );
+            $this->runnerUpdateState( array( 'state' => 'updating', 'new' => $new, 'helper_at' => time() ) + $s );
+            return 'hold';
+        }
+        // updating: the helper writes its exit code when it is done (the viewer may have been restarted meanwhile)
+        $exitFile = $this->updateDir() . '/exit';
+        if( !is_file( $exitFile ) )
+        {
+            if( time() - (int)( $s['helper_at'] ?? 0 ) < 20 || $container->running( self::UPDATE_HELPER ) )
+                return 'hold';
+            clearstatcache();
+            if( !is_file( $exitFile ) )
+            {
+                $this->runnerUpdateState( array( 'state' => 'failed', 'message' => 'the helper container ended without a result - see the log; on the command line: ./panosphp-viewer update' ) + $s );
+                return '';
+            }
+        }
+        $rc = trim( (string)file_get_contents( $exitFile ) );
+        @unlink( $exitFile );
+        if( $rc === '0' )
+        {
+            $now = $container->imageId( '' );
+            $msg = $now !== null && $now === ( $s['old'] ?? null ) ? 'no newer image of the viewer - files and further images checked' : 'updated';
+            $this->runnerUpdateState( array( 'state' => 'done', 'message' => $msg, 'finished' => time() ) + $s );
+        }
+        else
+        {
+            $msg = './panosphp-viewer update ended with exit code ' . substr( preg_replace( '/[^0-9]/', '', $rc ), 0, 5 ) . ' - see the log';
+            $this->runnerUpdateState( array( 'state' => 'failed', 'message' => $msg, 'finished' => time() ) + $s );
+        }
+        // the audit log: who started it, and how it ended
+        $this->auditWrite( (string)( $s['by'] ?? '' ) ?: null, null, 'job runner', null, 'UPDATE', 'update', $rc === '0' ? 200 : 500, array( 'result' => $msg ) );
+        $this->runnerUpdateLocal( $container );
+        return '';
+    }
+}

@@ -9,6 +9,8 @@ h2 { font-size: 16px; margin: 0 0 10px; }
 h3 { font-size: 14px; margin: 18px 0 8px; }
 nav { display: flex; align-items: center; gap: 8px; }
 #who { color: var(--muted); margin: 0 6px; }
+#version { color: var(--muted); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+#version button.badge { cursor: pointer; }
 main { padding: 20px; max-width: 1500px; margin: 0 auto; }
 button, input, select { font: inherit; }
 button { padding: 5px 11px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }

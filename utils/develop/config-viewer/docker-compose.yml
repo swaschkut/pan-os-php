@@ -4,7 +4,7 @@
 #   (or simply: ./panosphp-viewer start - shows the one-time code for the first administrator)
 #
 # then http://127.0.0.1:8080/ on this computer. Stop: ... down   (the data stays in the volume; "down -v" deletes it)
-# New version of the image: ... pull  and  ... up -d
+# New version of the image: ... pull  and  ... up -d   (or ./panosphp-viewer update, or in the browser: Account, Version)
 #
 # Image: the normal pan-os-php image (VIEWER_IMAGE, default swaschkut/pan-os-php:alpha). Own build from the
 # repository root:  docker build -t swaschkut/pan-os-php:alpha -f docker/Dockerfile .
@@ -43,6 +43,12 @@ services:
       # requests of the browsers at the same time (many users: more; .env VIEWER_WEB_WORKERS, 1-64)
       PHP_CLI_SERVER_WORKERS: "${VIEWER_WEB_WORKERS:-8}"
       VIEWER_ADMIN_USER: "${VIEWER_ADMIN_USER:-admin}"
+      # version and update (Account, Version): the image of the viewer, compared with the registry every 6 hours
+      # (.env VIEWER_UPDATE_CHECK=no: only when an administrator clicks "Check now"); a proxy for that: HTTPS_PROXY
+      PANOSPHP_VIEWER_IMAGE: "${VIEWER_IMAGE:-swaschkut/pan-os-php:alpha}"
+      PANOSPHP_VIEWER_UPDATE_CHECK: "${VIEWER_UPDATE_CHECK:-yes}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-}"
       VIEWER_ADMIN_PASSWORD: "${VIEWER_ADMIN_PASSWORD:-}"
 
   service:
@@ -85,6 +91,12 @@ services:
       PANOSPHP_VIEWER_CONTAINER_DNS: "${VIEWER_RUN_DNS:-}"
       # the same folder as the Docker of the host sees it (a run of a plug-in gets its folder read-only)
       PANOSPHP_VIEWER_CONTAINER_PLUGINS: "${VIEWER_PLUGINS_DIR:-}"
+      # update from the browser: the folder of the installation on the host (./panosphp-viewer sets it) - the job runner
+      # starts a helper container there that runs ./panosphp-viewer update
+      PANOSPHP_VIEWER_HOST_DIR: "${VIEWER_HOST_DIR:-}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-}"
 
 volumes:
   data:

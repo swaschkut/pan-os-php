@@ -243,6 +243,85 @@ class ViewerContainer
         return $out;
     }
 
+    /**
+     * the image of the viewer as the runtime has it: id, when it was built, the digests it was pulled with (RepoDigests -
+     * compared with the registry for "a new version"), the name
+     * @return array{image:string,id:?string,created:?string,digests:string[]}
+     */
+    public function imageInfo(): array
+    {
+        $raw = trim( self::quiet( array( $this->program, 'image', 'inspect', '--format', '{{.Id}}|{{.Created}}|{{json .RepoDigests}}', $this->image ) ) );
+        $p = explode( '|', $raw, 3 );
+        $out = array( 'image' => $this->image, 'id' => null, 'created' => null, 'digests' => array() );
+        if( preg_match( '/^(sha256:)?[0-9a-f]{64}$/', $p[0] ?? '' ) )
+            $out['id'] = $p[0];
+        if( ( $t = strtotime( (string)( $p[1] ?? '' ) ) ) )
+            $out['created'] = gmdate( 'Y-m-d\TH:i:s\Z', $t );
+        foreach( (array)json_decode( (string)( $p[2] ?? '' ), TRUE ) as $d )
+            if( is_string( $d ) && preg_match( '/@(sha256:[0-9a-f]{64})$/', $d, $m ) )
+                $out['digests'][] = $m[1];
+        $out['digests'] = array_values( array_unique( $out['digests'] ) );
+        return $out;
+    }
+
+    /** is a container of this name running ? */
+    public function running( string $name ): bool
+    {
+        return trim( self::quiet( array( $this->program, 'inspect', '--format', '{{.State.Running}}', $name ) ) ) === 'true';
+    }
+
+    /**
+     * the command of the helper container of an update from the browser: the image of the viewer (just pulled) runs
+     * docker/update.sh in the folder of the installation on the host (same path inside), with the docker socket and the
+     * folder update/ of the data - it runs ./panosphp-viewer update, which restarts the viewer (also this job runner).
+     * Not with the label of the runs (cleanup() of a job runner that starts again must not remove it).
+     * @param string $old "<image> <id>" of the image before the pull: removed by the update when it is replaced
+     * @return string[]
+     */
+    public function updateCommand( string $hostDir, string $old, string $name ): array
+    {
+        if( !preg_match( '#^/[A-Za-z0-9._ /@+-]{1,250}$#', $hostDir ) || strpos( $hostDir, '..' ) !== FALSE )
+            throw new Exception( 'the folder of the installation is not a valid path' );
+        if( $old !== '' && !preg_match( '#^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254} (sha256:)?[0-9a-f]{64}$#', $old ) )
+            throw new Exception( 'not an image id' );
+        $sock = (string)( getenv( 'PANOSPHP_VIEWER_HOST_SOCKET' ) ?: '/var/run/docker.sock' );
+        if( !preg_match( '#^/[A-Za-z0-9._/-]{1,200}$#', $sock ) || strpos( $sock, '..' ) !== FALSE )
+            throw new Exception( 'PANOSPHP_VIEWER_HOST_SOCKET: an absolute path' );
+        // root: the helper reads .env of the installation (mode 600) and uses the docker socket - as ./panosphp-viewer on the host
+        $cmd = array( $this->program, 'run', '--detach', '--rm', '--name', $name, '--label', 'panosphp-viewer-update=1', '--user', '0:0',
+            '--network', $this->network,
+            '--mount', 'type=bind,src=' . $sock . ',dst=/var/run/docker.sock',
+            '--mount', 'type=bind,src=' . $hostDir . ',dst=' . $hostDir,
+            '--mount', $this->mount( 'update', '/update', FALSE ),
+            '--workdir', $hostDir, '--env', 'VIEWER_HOST_DIR=' . $hostDir, '--env', 'VIEWER_UPDATE_OLD=' . $old );
+        // a proxy of the host for the download (the daemon pulls with its own settings; this is for anything else)
+        foreach( array( 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY' ) as $k )
+            if( ( $v = (string)getenv( $k ) ) !== '' && preg_match( '#^[A-Za-z0-9._:/@,*%+-]{1,500}$#', $v ) )
+                array_push( $cmd, '--env', $k . '=' . $v );
+        array_push( $cmd, '--entrypoint', '/bin/bash', $this->image, dirname( $this->tool ) . '/develop/config-viewer/docker/update.sh' );
+        return $cmd;
+    }
+
+    /** starts the helper container; null: started, else the error */
+    public function updateHelper( string $hostDir, string $old, string $name ): ?string
+    {
+        try
+        {
+            $cmd = $this->updateCommand( $hostDir, $old, $name );
+        }
+        catch( Exception $e )
+        {
+            return $e->getMessage();
+        }
+        // a helper left over from an earlier try
+        self::quiet( array( $this->program, 'rm', '--force', $name ) );
+        $p = @proc_open( $cmd, array( 0 => array( 'file', '/dev/null', 'r' ), 1 => array( 'file', '/dev/null', 'w' ), 2 => array( 'pipe', 'w' ) ), $pipes );
+        if( !is_resource( $p ) )
+            return $this->program . ' can not be started';
+        $err = trim( (string)stream_get_contents( $pipes[2] ) );
+        return proc_close( $p ) === 0 ? null : ( $err !== '' ? $err : $this->program . ' run failed' );
+    }
+
     /** stop the container of a run (cancel, time limit, delete) */
     public function kill( string $jid ): void
     {

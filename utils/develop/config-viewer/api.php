@@ -23,6 +23,7 @@
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
+ *   GET update (version, newer one?), POST update/check, POST update {"force": bool}                             (admin: the POSTs)
  *   POST conntest (connection test), GET|POST requests, DELETE requests/<rid> (own requests: network to hosts, connection test),
  *   GET requests?all=1, PUT requests/<rid> (admin: approve / reject)
  *   GET projects/<pid>/audit                                              (owner)
@@ -246,6 +247,27 @@ try
     }
     if( $key === 'GET meta' )
         viewerOut( $app->meta() + array( 'plugins' => $app->pluginMeta( $admin ) ) );
+
+    // version and update: everybody sees the version and whether there is a newer one; an administrator checks now and
+    // starts the update (the job runner does it: lib/ViewerAppUpdate.php)
+    if( $r0 === 'update' )
+    {
+        if( $method === 'GET' && count( $route ) === 1 )
+            viewerOut( $app->updateInfo( $admin ) );
+        if( !$admin )
+            throw new ViewerException( 'not found', 404 );
+        if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'check' )
+        {
+            $app->updateCheck( TRUE );
+            viewerOut( $app->updateInfo( TRUE ) );
+        }
+        if( $method === 'POST' && count( $route ) === 1 )
+        {
+            $b = viewerBody();
+            $viewerAudit['body'] = array( 'force' => !empty( $b['force'] ) );
+            viewerOut( $app->updateRequest( $user, !empty( $b['force'] ) ), 202 );
+        }
+    }
 
     if( $r0 === 'audit' && $method === 'GET' && count( $route ) == 1 )
         viewerOut( array( 'audit' => $app->auditList( $user, null, $_GET ) ) );

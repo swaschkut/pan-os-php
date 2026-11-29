@@ -62,6 +62,7 @@ file_put_contents( $bin . '/docker', '#!' . PHP_BINARY . "\n" . <<<'FAKE'
 $a = array_slice( $argv, 1 );
 file_put_contents( getenv( 'FAKE_LOG' ), json_encode( $a ) . "\n", FILE_APPEND );
 if( $a[0] === 'version' ) exit( 0 );
+if( $a[0] === 'compose' ) file_put_contents( getenv( 'FAKE_LOG' ) . '.hostdir', getenv( 'VIEWER_HOST_DIR' ) . "\n" );
 if( $a[0] === 'compose' ) file_put_contents( getenv( 'FAKE_LOG' ) . '.https', json_encode( array( getenv( 'VIEWER_LOCAL_SITES' ), getenv( 'VIEWER_DEFAULT_SNI' ) ) ) . "\n" );
 if( $a[0] === 'info' ) { if( getenv( 'FAKE_INFO' ) === FALSE ) exit( 1 ); echo getenv( 'FAKE_INFO' ), "\n"; exit( 0 ); }
 // images: FAKE_IMAGES (JSON image => id); a pull gives an image a new id; "image rm" of an id in FAKE_INUSE fails
@@ -241,6 +242,12 @@ list( $code2, $out2 ) = pv( array( 'setup' ), array( 'VIEWER_WEB_WORKERS' => '10
 eq( array( $code, env( 'VIEWER_WEB_WORKERS' ), $code2 !== 0, strpos( $out2, 'VIEWER_WEB_WORKERS: not a valid value' ) !== FALSE,
         strpos( (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/docker-compose.yml' ), 'PHP_CLI_SERVER_WORKERS: "${VIEWER_WEB_WORKERS:-8}"' ) !== FALSE ),
     array( 0, '16', TRUE, TRUE, TRUE ), 'VIEWER_WEB_WORKERS: kept by setup, checked (1-64), the web part gets it (default 8)' );
+file_put_contents( $dir . '/.env', "VIEWER_UPDATE_CHECK=no\n", FILE_APPEND );
+list( $code ) = pv( array( 'setup' ) );
+list( $code2, $out2 ) = pv( array( 'setup' ), array( 'VIEWER_UPDATE_CHECK' => 'maybe' ) );
+eq( array( $code, env( 'VIEWER_UPDATE_CHECK' ), $code2 !== 0, strpos( $out2, 'VIEWER_UPDATE_CHECK: not a valid value' ) !== FALSE,
+        strpos( (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/docker-compose.yml' ), 'PANOSPHP_VIEWER_UPDATE_CHECK: "${VIEWER_UPDATE_CHECK:-yes}"' ) !== FALSE ),
+    array( 0, 'no', TRUE, TRUE, TRUE ), 'VIEWER_UPDATE_CHECK: kept by setup, yes / no, the web part gets it (default yes)' );
 foreach( array( '0', '17', 'many' ) as $bad )
 {
     list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_RUN_PARALLEL' => $bad ) );
@@ -329,6 +336,14 @@ eq( array( $code, $rm, strpos( $out, 'removed the old image of ' . $viewerImage 
 $setImages();
 list( $code, $out, $calls ) = pv( array( 'update' ), array( 'FAKE_IMAGES' => $imgFile, 'VIEWER_KEEP_OLD_IMAGES' => 'yes' ) );
 eq( array( $code, preg_grep( '/^image rm /', $calls ), preg_grep( '/prune/', $calls ) ), array( 0, array(), array() ), 'update with VIEWER_KEEP_OLD_IMAGES=yes: nothing removed' );
+// update from the browser: the job runner pulled the image of the viewer already and names the one before
+// (VIEWER_UPDATE_OLD) - that one is removed; compose gets the folder of the installation (VIEWER_HOST_DIR)
+$ids = $setImages();
+$before = 'sha256:' . str_repeat( 'e', 64 );
+list( $code, $out, $calls ) = pv( array( 'update' ), array( 'FAKE_IMAGES' => $imgFile, 'VIEWER_UPDATE_OLD' => $viewerImage . ' ' . $before ) );
+eq( array( $code, in_array( 'image rm ' . $before, $calls, TRUE ), trim( (string)file_get_contents( $log . '.hostdir' ) ) ),
+    array( 0, TRUE, $dir ), 'update from the browser: the image of the viewer before the pull of the job runner is removed; compose knows the folder of the installation' );
+eq( strpos( (string)file_get_contents( $viewer . '/docker-compose.yml' ), 'PANOSPHP_VIEWER_HOST_DIR: "${VIEWER_HOST_DIR:-}"' ) !== FALSE, TRUE, 'docker-compose.yml: the job runner gets the folder of the installation' );
 
 eq( pv( array( 'start' ), array( 'PATH' => '/usr/bin:/bin', 'DOCKER' => '/nonexistent/docker' ) )[0] !== 0, TRUE, 'no Docker: a clear error' );
 

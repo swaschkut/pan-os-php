@@ -118,12 +118,98 @@ async function entered(r, deep) {
     state.user = r.user; state.admin = r.admin; state.csrf = r.csrf;
     document.getElementById('nav').hidden = false;
     document.getElementById('who').textContent = r.user + (r.admin ? ' (admin)' : '');
+    versionBadge();
     if (!state.meta) state.meta = await api('GET', 'meta');
     // a link into a version (reference "Open"): no project list first
     if (deep) return;
     // a link into a version, opened before the login: there after the login
     if (!(window.location.hash.length > 1 && await openFromHash())) await showProjects();
     if (r.notices && r.notices.length) cliNoticeCard(r.notices);
+}
+// ---- version and update (lib/ViewerAppUpdate.php): the version in the header for everybody, "new version" when the
+// registry has a newer image; Account, Version: details, and for an administrator "Check now" / "Update now"
+function versionText(u) {
+    return 'pan-os-php ' + u.version + (u.release ? ' (' + u.release + ')' : '');
+}
+const UPDATE_STATES = { requested: 'requested - the job runner starts it', waiting: 'waiting for the runs that run', pulling: 'downloading the new image',
+    updating: 'the viewer is updated and restarts', done: 'done', failed: 'failed', idle: '' };
+function versionBadge(u) {
+    const span = document.getElementById('version');
+    if (!span) return;
+    const show = (x) => {
+        state.update = x;
+        span.replaceChildren(el('span', { text: versionText(x) }), x.check && x.check.state === 'new'
+            ? el('button', { type: 'button', class: 'small badge dirty', text: 'new version', title: 'the registry has a newer image' + (x.check.remote && x.check.remote.created ? ' (built ' + new Date(x.check.remote.created).toLocaleString() + ')' : '') + ' - Account, Version',
+                onclick: () => run(showAccount) }) : null);
+    };
+    if (u) { show(u); return; }
+    api('GET', 'update').then(show).catch(() => {});
+}
+async function versionCard() {
+    const card = el('div', { class: 'card', id: 'version-card' });
+    let timer = null;
+    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+    const render = (u) => {
+        versionBadge(u);
+        const c = u.check || {};
+        const checkText = {
+            current: 'current - the registry has no newer image',
+            new: 'a new version is available' + (c.remote && c.remote.created ? ' (built ' + new Date(c.remote.created).toLocaleString() + ')' : ''),
+            other: 'the registry has another image of this name, built before this one',
+            off: 'not checked automatically (VIEWER_UPDATE_CHECK=no)',
+            unknown: 'not known',
+        }[c.state] || c.state;
+        const rows = [['Version', versionText(u)], ['Image', (u.image.name || '?') + (u.image.id ? ' - ' + u.image.id : '')],
+            ['Built', u.image.created ? new Date(u.image.created).toLocaleString() : '?'],
+            ['Newer version', checkText + (c.checked ? ' - checked ' + fmtTime(c.checked) : '')]];
+        if (c.error) rows.push(['Check', c.error + (c.tried ? ' (' + fmtTime(c.tried) + ')' : '')]);
+        const nodes = [el('h2', { text: 'Version' }), el('table', { class: 'plain' }, el('tbody', {}, rows.map(([k, v]) => el('tr', {}, el('th', { text: k, scope: 'row' }), el('td', { class: 'wrap', text: v })))))];
+        const up = u.update;
+        if (up) {
+            const st = up.state || { state: 'idle' };
+            const busy = ['requested', 'waiting', 'pulling', 'updating'].includes(st.state);
+            if (st.state && st.state !== 'idle')
+                nodes.push(el('p', { class: st.state === 'failed' ? 'error' : 'muted', text: 'Update' + (st.by ? ' by ' + st.by : '') + (st.at ? ', ' + fmtTime(st.at) : '') + ': ' + UPDATE_STATES[st.state]
+                    + (st.state === 'waiting' && st.runs ? ' (' + st.runs + ')' : '') + (st.message ? ' - ' + st.message : '') }));
+            if (busy) nodes.push(el('p', { class: 'muted', text: 'The viewer restarts during the update: runs started meanwhile wait, and you log in again afterwards.' }));
+            const start = (force) => run(async () => {
+                if (!confirm(force ? 'Update now and stop the runs that run? They have to be started again.' : 'Update the viewer now? It downloads the new image and restarts (about a minute). Runs that run are waited for; you log in again afterwards.')) return;
+                render(await api('POST', 'update', { force }));
+                poll();
+            });
+            nodes.push(el('div', { class: 'row' },
+                el('button', { type: 'button', text: 'Check now', disabled: busy, onclick: () => run(async () => { render(await api('POST', 'update/check')); }) }),
+                up.possible ? el('button', { type: 'button', class: 'primary', text: 'Update now', disabled: busy, onclick: () => start(false) }) : null,
+                up.possible && st.state === 'waiting' && !st.force ? el('button', { type: 'button', class: 'danger', text: 'Update now - stop the runs', onclick: () => start(true) }) : null),
+                up.possible ? null : el('p', { class: 'muted', text: 'Update from the browser not possible here: ' + up.why + '. On the computer of the viewer: ./panosphp-viewer update' }),
+                el('p', { class: 'muted', text: 'The same as ./panosphp-viewer update on the computer of the viewer: newer images, the files of the installation from the new image (settings, plug-ins and data stay), restart; the replaced image is removed.' }));
+            if (up.log) nodes.push(el('details', { open: busy || st.state === 'failed' }, el('summary', { text: 'Log of the update' }), el('pre', { class: 'log', text: up.log })));
+            if (busy && !timer) poll();
+            if (!busy) stop();
+        }
+        card.replaceChildren(...nodes.filter(Boolean));
+    };
+    // while an update runs: every 3 seconds; the viewer is away for a moment while it restarts
+    const poll = () => {
+        stop();
+        timer = setInterval(async () => {
+            if (!document.body.contains(card)) { stop(); return; }
+            let res;
+            try { res = await fetch(API + '/update', { credentials: 'same-origin' }); } catch (e) { res = null; }
+            if (!res || res.status >= 500) {
+                const p = card.querySelector('p.restarting') || card.appendChild(el('p', { class: 'muted restarting' }));
+                p.textContent = 'the viewer restarts …';
+                return;
+            }
+            // a new start of the viewer ended the session
+            if (res.status === 401) { stop(); leave(); showLogin(); message('the viewer was updated and restarted - please log in again'); return; }
+            if (res.ok) render(await res.json());
+        }, 3000);
+        state.timers.push(timer);
+    };
+    render(await api('GET', 'update'));
+    card.poll = () => { const st = state.update && state.update.update && state.update.update.state; if (st && ['requested', 'waiting', 'pulling', 'updating'].includes(st.state)) poll(); };
+    return card;
 }
 // administrators: use of the command line since the last login - a refused try can mean someone tried to get in
 function cliNoticeCard(list) {
@@ -221,6 +307,7 @@ function parseServiceAccountCsv(text) {
 
 async function showAccount() {
     setPlace({ page: 'account' });
+    const versionNode = await versionCard().catch(() => null);
     const oldPw = el('input', { type: 'password', autocomplete: 'current-password', required: true });
     const newPw = el('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 10 });
     const nodes = [el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
@@ -229,6 +316,7 @@ async function showAccount() {
         message('password changed');
     }); } }, el('h2', { text: 'Change password' }), el('div', { class: 'row' }, field('Current password', oldPw), field('New password (10+ characters)', newPw),
         el('button', { class: 'primary', type: 'submit', text: 'Change' })))];
+    if (versionNode) nodes.unshift(versionNode);
     // ---- my API keys: the entries of my pan-os-php key store (personal: only I use them; the secret is never shown again)
     {
         const ks = await api('GET', 'keys');
@@ -507,4 +595,6 @@ async function showAccount() {
         nodes.push(auditCard('audit', 'Audit log (admin, all projects)'));
     }
     main(nodes);
+    // an update that runs: on (main() stopped the timers of the page before)
+    if (versionNode) versionNode.poll();
 }

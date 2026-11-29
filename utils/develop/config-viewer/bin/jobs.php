@@ -166,14 +166,30 @@ function jobsStart( array $job, int $n )
     return $proc;
 }
 
-// the ids of the images now (for "outdated" on pages of plug-ins): at the start, after a run and every 5 minutes
+// the ids of the images now (for "outdated" on pages of plug-ins): at the start, after a run and every 5 minutes;
+// with them the image of the viewer for Account, Version (and whether an update from the browser is possible here)
 $imageIdsAt = 0;
+// an update from the browser (lib/ViewerAppUpdate.php): the pull while it runs
+$updateProc = null;
 while( !$stop )
 {
-    if( $container !== null && time() - $imageIdsAt >= 300 )
+    if( time() - $imageIdsAt >= 300 )
     {
-        $app->runnerImageIds( $container->imageIds() );
+        if( $container !== null )
+            $app->runnerImageIds( $container->imageIds() );
+        $app->runnerUpdateLocal( $container );
         $imageIdsAt = time();
+    }
+    // an update requested by an administrator: no new runs meanwhile; the runs that run are waited for (or stopped)
+    $update = $app->runnerUpdate( $container, count( $running ), $updateProc );
+    if( $update === 'stop-runs' )
+    {
+        foreach( $running as $id => $r )
+        {
+            jobsKill( $r['proc'], $r['jid'] );
+            $app->runnerFinish( $id, 'failed', 'stopped for the update of the viewer - start it again' );
+        }
+        $running = array();
     }
     // finished, cancelled, deleted or too long
     foreach( $running as $id => $r )
@@ -233,7 +249,7 @@ while( !$stop )
         }
     }
 
-    while( count( $running ) < $parallel && ( $job = $app->runnerTake() ) !== null )
+    while( $update === '' && count( $running ) < $parallel && ( $job = $app->runnerTake() ) !== null )
     {
         $proc = jobsStart( $job, 0 );
         if( $proc === null )

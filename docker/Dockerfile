@@ -77,8 +77,11 @@ RUN echo 'include_path = "/usr/share/php:/tools/pan-os-php"' >> /etc/php/$php_va
   && ln -s /tools/pan-os-php/utils/bash_autocompletion/pan-os-php.sh /usr/share/bash-completion/completions/pan-os-php
 
 # config viewer (utils/develop/config-viewer/docker-compose.yml): docker client, data directory owned by the runtime
-# user so that a new volume mounted there gets the same owner
+# user so that a new volume mounted there gets the same owner. The Compose plugin: the helper container of an update
+# from the browser runs ./panosphp-viewer update (docker compose) with this image
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
+RUN docker compose version
 RUN mkdir /data && chown $user_var:$user_var /data && chmod 700 /data
 
 USER $user_var
