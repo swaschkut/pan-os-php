@@ -292,7 +292,7 @@ class ObjectCandidates
             $root = PH::findRootObjectOrDie( $loc );
             if( isset( $root->urlStore ) )
             {
-                $groups[] = array( 'location' => 'predefined', 'names' => self::names( SecurityProfileStore::getURLPredefinedStore( $root->urlStore ), FALSE ) );
+                $groups[] = array( 'location' => 'predefined', 'names' => self::names( $root->urlStore, FALSE ) );
             }
         }
         return $groups;

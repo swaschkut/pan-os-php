@@ -2740,9 +2740,11 @@ class PH
         $store = $object->owner ?? null;
         if( !is_object( $store ) )
             return FALSE;
-        if( $store instanceof SecurityProfileStore && in_array( $store, SecurityProfileStore::predefinedStores(), TRUE ) )
+        // a store of predefined.xml by its type - not only the current static one: a predefined store is made again for
+        // another configuration (SecurityProfileStore::getURLPredefinedStore()), the one before stays predefined
+        if( $store instanceof SecurityProfileStore && ( strpos( (string)$store->type, 'Predefined' ) === 0 || in_array( $store, SecurityProfileStore::predefinedStores(), TRUE ) ) )
             return TRUE;
-        if( $store instanceof LogProfileStore && $store === LogProfileStore::$predefinedLogProfStore )
+        if( $store instanceof LogProfileStore && ( !empty( $store->isPredefinedStore ) || $store === LogProfileStore::$predefinedLogProfStore ) )
             return TRUE;
         if( $store instanceof AppStore && $store === AppStore::$predefinedStore )
             return TRUE;

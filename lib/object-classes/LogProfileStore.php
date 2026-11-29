@@ -35,6 +35,9 @@ class LogProfileStore extends ObjStore
 
     public static $predefinedLogProfStore = null;
 
+    /** @var bool a store of predefined.xml (getLogProfPredefinedStore()) */
+    public $isPredefinedStore = FALSE;
+
     public function __construct($owner)
     {
         $this->classn = &self::$childn;
@@ -430,6 +433,7 @@ class LogProfileStore extends ObjStore
 
         self::$predefinedLogProfStore = new LogProfileStore( $owner);
         self::$predefinedLogProfStore->setName('predefined LogProfile');
+        self::$predefinedLogProfStore->isPredefinedStore = TRUE;
         self::$predefinedLogProfStore->load_logprof_from_predefinedfile();
 
         return self::$predefinedLogProfStore;

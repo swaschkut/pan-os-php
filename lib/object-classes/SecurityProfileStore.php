@@ -147,7 +147,9 @@ class SecurityProfileStore extends ObjStore
      */
     public static function getURLPredefinedStore( $owner )
     {
-        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        // a static store belongs to the configuration it was made for: another one (the next step of a playbook in the
+        // same process, the second configuration of a merger) gets its own - with its PAN-OS version, and the old one
+        // may be cleaned up already (its stores null: clone-predefined-and-change-references failed)
         if( self::$predefinedURLStore !== null && self::$predefinedURLStore->owner === $owner )
             return self::$predefinedURLStore;
 
