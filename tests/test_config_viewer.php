@@ -139,7 +139,10 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
                 $nf = $r['run1'] !== null ? $page->notFull( $r['run1'] ) : null;
                 $out['cells'][$r['jid']]['x'] = array( 'state' => 'ok', 'run' => $r['jid'], 'at' => $r['finished'], 'compare' => $r['run1'] !== null ? array( $r['run1'], $r['run2'] ) : null,
                     'text' => json_encode( array( $sc === null ? null : array( is_bool( $sc['equal'] ), is_int( $sc['changed'] ) ), is_array( $nf ),
-                        $page->statsCompare( (string)$r['run1'], str_repeat( 'f', 32 ) ), $page->notFull( str_repeat( 'f', 32 ) ), $page->notFull( $r['jid'] ) ) ) );
+                        $page->statsCompare( (string)$r['run1'], str_repeat( 'f', 32 ) ), $page->notFull( str_repeat( 'f', 32 ) ), $page->notFull( $r['jid'] ),
+                        ( $de = $page->diffEntries( $r['jid'] ) ) === null ? null : array( $de['final'], $de['count'] === count( $de['entries'] ), $de['truncated'],
+                            count( $de['entries'] ) === 0 || ( is_string( $de['entries'][0]['xpath'] ) && is_array( $de['entries'][0]['lines'] ) ) ),
+                        $r['run1'] !== null ? $page->diffEntries( (string)$r['run1'] ) : 'no run1', $page->diffEntries( str_repeat( 'f', 32 ) ) ) ) );
             }
             $out['rows'][] = array( 'key' => 'ids', 'label' => json_encode( $page->imageIds() ), 'at' => 'yesterday' );
             $out['cells']['ids']['x'] = array( 'state' => 'ok', 'compare' => array( str_repeat( 'f', 32 ), str_repeat( 'e', 32 ) ), 'at' => -5 );
@@ -2020,8 +2023,9 @@ $dr = $cmp[basename( $rd )] ?? array();
 $final = preg_match_all( '/^- FinalResult:\s+(PASS|FAIL)\s*$/m', $logR, $fm ) ? end( $fm[1] ) : 'none';
 eq( array( json_decode( $dr['sub'] ?? 'null', TRUE ), json_decode( $dr['cells'][0]['text'] ?? 'null', TRUE ), $dr['at'] === $dr['cells'][0]['at'] && is_int( $dr['at'] ),
         $dr['cells'][0]['compare'] ?? null, $dr['cells'][0]['run'] ?? null ),
-    array( array( $tr[0], $tr[1], FALSE, $final ), array( array( TRUE, TRUE ), TRUE, null, null, null ), TRUE, array( $tr[0], $tr[1] ), basename( $rd ) ),
-    'plug-in page: a diff run of two run results - run1 / run2 and its FinalResult (' . $final . '); stats compare and not 100 % of those runs; a time and a link to the stats compare in the cell' );
+    array( array( $tr[0], $tr[1], FALSE, $final ), array( array( TRUE, TRUE ), TRUE, null, null, null, array( $final, TRUE, FALSE, TRUE ), null, null ), TRUE, array( $tr[0], $tr[1] ), basename( $rd ) ),
+    'plug-in page: a diff run of two run results - run1 / run2 and its FinalResult (' . $final . '); stats compare and not 100 % of those runs; the entries of the diff (xpath, lines; null for a run that is no finished diff run); a time and a link to the stats compare in the cell' );
+eq( is_file( $data . '/projects/' . basename( $PB ) . '/jobs/' . basename( $rd ) . '/.cache/diff-entries.json' ), TRUE, 'page reader: the entries of a diff run are kept in .cache of the run' );
 $meta = json_decode( (string)( new PDO( 'sqlite:' . $data . '/viewer.sqlite' ) )->query( "SELECT meta FROM jobs WHERE jid = '" . basename( $rd ) . "'" )->fetchColumn(), TRUE );
 eq( array( $meta['result'] ?? null, (bool)preg_match( '/^[0-9a-f]{32}$/', $meta['hash'] ?? '' ) ), array( $final, TRUE ),
     'diff run: the FinalResult and the fingerprint of its differences are kept with the run once read' );

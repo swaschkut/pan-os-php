@@ -871,4 +871,14 @@ class ViewerPluginPage
     {
         return ( $this->reader )( 'not-full', $jid );
     }
+
+    /**
+     * the differences of a finished diff run of the project (what the diff view shows, DiffLog): final (PASS / FAIL),
+     * count, truncated (more than 5000 entries), entries: xpath, lines ('+…' only in the second file, '-…' only in the
+     * first), lines_cut (lines of the entry not kept, above 300); null: no finished diff run
+     */
+    public function diffEntries( string $jid ): ?array
+    {
+        return ( $this->reader )( 'diff-entries', $jid );
+    }
 }

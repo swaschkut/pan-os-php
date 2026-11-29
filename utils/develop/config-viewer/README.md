@@ -715,6 +715,9 @@ runs with a stats result compared (`StatsCompare::compare()`: equal, same, chang
 `notFull( <jid> )` - the visibility not 100 % of a run (block, name, group, value; the exclusions of
 compare-stats-not-100). Both null for a run that is no stats run of the project. Both are kept in the hidden folder
 of the run (`.cache/`, not a result file): the stats result of a finished run does not change, a page computes them once.
+`diffEntries( <jid> )` - the differences of a finished diff run as the diff view has them (`DiffLog`): final, count,
+truncated, entries (xpath, lines `+…` / `-…`, lines_cut); null for a run that is no finished diff run of the project; kept
+in `.cache/diff-entries.json` of the run.
 
 **Table blocks** - rows of the plug-in (e.g. every MU IP pool, every tunnel), some columns editable; stored are the
 changes per row, the value of the plug-in stays visible below a changed cell:

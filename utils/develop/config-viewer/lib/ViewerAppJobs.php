@@ -1081,6 +1081,48 @@ trait ViewerAppJobs
     }
 
     /**
+     * for a page of a plug-in: the differences of a finished diff run as the diff view has them (DiffLog::read of its
+     * run.log): final (PASS / FAIL), count, truncated, entries (xpath, lines '+…' / '-…', lines_cut). Kept in the hidden
+     * folder of the run (.cache/diff-entries.json) - the output of a finished run does not change. null: no finished
+     * diff run of the project
+     */
+    private function pageDiffEntries( array $p, $jid ): ?array
+    {
+        try
+        {
+            if( !is_string( $jid ) )
+                return null;
+            $j = $this->jobRow( $p, $jid );
+            if( $j['type'] !== 'diff' || $j['state'] !== 'done' )
+                return null;
+            $dir = $this->jobDir( $p, $j['jid'] );
+            $file = $dir . '/.cache/diff-entries.json';
+            if( is_file( $file ) && !is_link( $file ) )
+            {
+                $v = json_decode( (string)file_get_contents( $file ), TRUE );
+                if( is_array( $v ) )
+                    return $v;
+            }
+            $log = $dir . '/run.log';
+            if( !is_file( $log ) || is_link( $log ) )
+                return null;
+            $d = DiffLog::read( $log );
+            $v = array( 'final' => $d['final'], 'count' => $d['count'], 'truncated' => $d['truncated'],
+                'entries' => array_map( function( $e ) { return array( 'xpath' => $e['xpath'], 'lines' => $e['lines'], 'lines_cut' => $e['lines_cut'] ); }, $d['entries'] ) );
+            if( is_dir( $dir . '/.cache' ) || @mkdir( $dir . '/.cache', 0700 ) )
+            {
+                @file_put_contents( $file . '.tmp', json_encode( $v ) );
+                @rename( $file . '.tmp', $file );
+            }
+            return $v;
+        }
+        catch( ViewerException $e )
+        {
+            return null;
+        }
+    }
+
+    /**
      * a result computed from the stats result of finished runs, kept in the hidden folder of the run (.cache/<name>.json):
      * the stats result of a finished run does not change, so a page reads it once instead of on every view. Taken only
      * while the run and the other runs it was made with are finished runs with a stats result (else computed again -

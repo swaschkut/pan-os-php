@@ -95,6 +95,9 @@ trait ViewerAppPluginPages
                 return $this->pageStatsCompare( $p, $args[0], $args[1] );
             if( $what === 'not-full' && count( $args ) === 1 )
                 return $this->pageNotFull( $p, $args[0] );
+            // the differences of a finished diff run, one entry per XPath (read only)
+            if( $what === 'diff-entries' && count( $args ) === 1 )
+                return $this->pageDiffEntries( $p, $args[0] );
             $roles = self::rolesOf( $p );
             if( $what === 'role' && count( $args ) === 1 )
                 return $roles[$args[0]] ?? null;
