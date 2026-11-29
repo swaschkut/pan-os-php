@@ -54,7 +54,7 @@ trait ViewerAppKeys
             $lists[$k] = array();
             foreach( $v as $e )
             {
-                $e = strtolower( trim( (string)$e ) );
+                $e = strtolower( trim( self::str( $e ) ) );
                 if( $e === '' )
                     continue;
                 if( !self::networkPattern( $e ) )
@@ -326,7 +326,7 @@ trait ViewerAppKeys
         $port = null;
         if( $kind === 'panos' && isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
         {
-            if( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
+            if( !ctype_digit( self::str( $in['port'] ) ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
                 throw new ViewerException( 'port: 1-65535', 400 );
             $port = (int)$in['port'];
         }
@@ -342,7 +342,7 @@ trait ViewerAppKeys
             $secret = self::keySecret( $in['key'] ?? null, 'key', in_array( $kind, array( 'named', 'other', 'ldap' ), TRUE ) );
         if( !in_array( $kind, array( 'named', 'other', 'ldap' ), TRUE ) && strlen( $secret ) < 8 )
             throw new ViewerException( 'key: at least 8 characters', 400 );
-        $this->keyStore( $user, $kind, $target, $port, (string)( $in['label'] ?? '' ), $secret );
+        $this->keyStore( $user, $kind, $target, $port, self::str( $in['label'] ?? '' ), $secret );
         foreach( $this->keyList( $user ) as $k )
             if( $k['kind'] === $kind && $k['target'] === $target )
                 return $k;
@@ -449,7 +449,7 @@ trait ViewerAppKeys
         $port = null;
         if( isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
         {
-            if( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
+            if( !ctype_digit( self::str( $in['port'] ) ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
                 throw new ViewerException( 'port: 1-65535', 400 );
             $port = (int)$in['port'];
         }
@@ -459,12 +459,12 @@ trait ViewerAppKeys
         $path = $in['path'] ?? '/api/';
         if( !in_array( $path, array( '/api/', '/', '/php/login.php' ), TRUE ) )
             throw new ViewerException( 'path: /api/, / or /php/login.php', 400 );
-        $tls = (string)( $in['tls'] ?? '' );
+        $tls = self::str( $in['tls'] ?? '' );
         if( !in_array( $tls, array( '', '1.2', '1.3' ), TRUE ) )
             throw new ViewerException( 'tls: empty (auto), 1.2 or 1.3', 400 );
         $verify = !empty( $in['verify'] ) && $in['verify'] !== 'false';
         $proxy = !( isset( $in['proxy'] ) && ( $in['proxy'] === FALSE || $in['proxy'] === 'false' ) );
-        $sni = trim( strtolower( (string)( $in['servername'] ?? '' ) ) );
+        $sni = trim( strtolower( self::str( $in['servername'] ?? '' ) ) );
         if( $sni !== '' && ( strlen( $sni ) > 253 || !preg_match( '/^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$/', $sni ) ) )
             throw new ViewerException( 'servername: the host name of the certificate (only the name is sent, the connection goes to the target)', 400 );
         if( ( $why = $this->networkRefusal( 'panos', $target, $user ) ) !== null )
@@ -472,7 +472,7 @@ trait ViewerAppKeys
         $secret = null;
         if( $mode === 'api' )
         {
-            $k = $this->q( "SELECT * FROM user_keys WHERE kid = ? AND user_id = ? AND kind = 'panos'", array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            $k = $this->q( "SELECT * FROM user_keys WHERE kid = ? AND user_id = ? AND kind = 'panos'", array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k )
                 throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama (Account, My API keys)', 400 );
             $secret = $this->unseal( $k['secret'] );
@@ -559,7 +559,7 @@ trait ViewerAppKeys
         $port = null;
         if( isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
         {
-            if( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
+            if( !ctype_digit( self::str( $in['port'] ) ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
                 throw new ViewerException( 'port: 1-65535', 400 );
             $port = (int)$in['port'];
         }
@@ -629,7 +629,7 @@ trait ViewerAppKeys
         $trace[] = ' OK, key is ' . $short( $key );
         try
         {
-            $this->keyStore( $user, 'panos', $target, $port, (string)( $in['label'] ?? '' ), $key );
+            $this->keyStore( $user, 'panos', $target, $port, self::str( $in['label'] ?? '' ), $key );
         }
         catch( ViewerException $e )
         {
@@ -713,14 +713,14 @@ trait ViewerAppKeys
         if( $newSecret )
             // the same checks as a new entry; it replaces the secret of this kind and target
             return $this->keyAdd( $user, array( 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $in['port'] ?? $k['port'], 'label' => $in['label'] ?? $k['label'] ) + $in );
-        $label = trim( (string)( $in['label'] ?? '' ) );
+        $label = trim( self::str( $in['label'] ?? '' ) );
         $label = $label === '' ? $k['target'] : self::checkLabel( $label, 'label' );
         $port = $k['port'];
         if( $k['kind'] === 'panos' && array_key_exists( 'port', $in ) )
         {
             if( $in['port'] === '' || $in['port'] === null )
                 $port = null;
-            elseif( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
+            elseif( !ctype_digit( self::str( $in['port'] ) ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
                 throw new ViewerException( 'port: 1-65535', 400 );
             else
                 $port = (int)$in['port'];

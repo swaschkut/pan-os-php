@@ -36,7 +36,7 @@ trait ViewerAppLdap
         // the server: given (ldaps://host[:port]), or empty = automatic: the domain controllers of the domain from DNS,
         // the first one that works (pan-os-php ldapServer=auto) - then the allow list must cover the hosts of the domain
         $server = is_string( $in['server'] ?? null ) ? trim( $in['server'] ) : '';
-        $domain = strtolower( trim( (string)( $in['domain'] ?? '' ) ) );
+        $domain = strtolower( trim( self::str( $in['domain'] ?? '' ) ) );
         if( $domain !== '' && ( strlen( $domain ) > 253 || !preg_match( '/^([a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/', $domain ) ) )
             throw new ViewerException( 'domain: the DNS name of the AD domain, e.g. example.local', 400 );
         $m = array( 2 => '' );
@@ -54,12 +54,12 @@ trait ViewerAppLdap
         if( !preg_match( '/^[A-Za-z][A-Za-z0-9-]{0,62}$/', $attr ) )
             throw new ViewerException( 'attribute: an LDAP attribute name (e.g. sAMAccountName)', 400 );
         $users = array();
-        foreach( preg_split( '/[\r\n,]+/', (string)( $in['users'] ?? '' ) ) as $u )
+        foreach( preg_split( '/[\r\n,]+/', self::str( $in['users'] ?? '' ) ) as $u )
             if( ( $u = trim( $u ) ) !== '' )
                 $users[] = $txt( $u, 'users: a user', 200, ',' );
         if( count( $users ) > 500 )
             throw new ViewerException( 'users: at most 500', 400 );
-        $group = trim( (string)( $in['group'] ?? '' ) );
+        $group = trim( self::str( $in['group'] ?? '' ) );
         if( $mode === 'group-members' )
             $group = $txt( $group, 'group', 200, ',' );
         elseif( $mode !== 'validation' && count( $users ) === 0 )

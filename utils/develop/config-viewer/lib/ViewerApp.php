@@ -177,6 +177,9 @@ class ViewerApp
     const ACTION_DENY_ARG = '/(?<!pro)file|path|folder/i';
 
     const LOGIN_MAX_FAILS = 5;
+    /** failed logins of one name from any address / from one address with any name, within LOGIN_WINDOW */
+    const LOGIN_MAX_FAILS_NAME = 20;
+    const LOGIN_MAX_FAILS_IP = 30;
     const LOGIN_WINDOW = 900;
     const PASSWORD_MIN = 10;
 
@@ -353,6 +356,27 @@ class ViewerApp
         $cols = array_column( $this->db->query( 'PRAGMA table_info(users)' )->fetchAll(), 'name' );
         if( !in_array( 'cli_seen', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE users ADD COLUMN cli_seen INTEGER NOT NULL DEFAULT 0' );
+    }
+
+    /**
+     * a transaction that reads and then writes: with the write lock at once (BEGIN IMMEDIATE - busy_timeout waits for
+     * it). A transaction that reads first and writes later ends with "database is locked" when another process wrote in
+     * between; busy_timeout does not wait for that.
+     */
+    private function writeTx( callable $fn )
+    {
+        $this->db->exec( 'BEGIN IMMEDIATE' );
+        try
+        {
+            $r = $fn();
+            $this->db->exec( 'COMMIT' );
+            return $r;
+        }
+        catch( Throwable $e )
+        {
+            try { $this->db->exec( 'ROLLBACK' ); } catch( Throwable $x ) { }
+            throw $e;
+        }
     }
 
     private function q( string $sql, array $args = array() ): PDOStatement
@@ -642,7 +666,7 @@ class ViewerApp
         $out = array();
         foreach( $v as $e )
         {
-            $e = strtolower( trim( (string)$e ) );
+            $e = strtolower( trim( self::str( $e ) ) );
             if( $e === '' )
                 continue;
             if( !self::networkPattern( $e ) )
@@ -672,7 +696,7 @@ class ViewerApp
         $hosts = self::hostList( $in['hosts'] ?? array(), 'hosts', FALSE );
         if( $kind === 'network' && count( $hosts ) === 0 )
             throw new ViewerException( 'hosts: the firewalls / Panoramas / LDAP servers (name, IP address, network, *.domain, tsg:<id>) you want to reach', 400 );
-        $reason = trim( (string)( $in['reason'] ?? '' ) );
+        $reason = trim( self::str( $in['reason'] ?? '' ) );
         if( $reason === '' || strlen( $reason ) > 1000 || preg_match( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $reason ) )
             throw new ViewerException( 'reason: why you need it (1-1000 characters)', 400 );
         if( (int)$this->q( "SELECT COUNT(*) FROM access_requests WHERE user_id = ? AND state = 'open'", array( $user['id'] ) )->fetchColumn() >= 10 )
@@ -721,7 +745,7 @@ class ViewerApp
         $decision = $in['decision'] ?? '';
         if( !in_array( $decision, array( 'approve', 'reject' ), TRUE ) )
             throw new ViewerException( 'decision: approve or reject', 400 );
-        $note = trim( (string)( $in['note'] ?? '' ) );
+        $note = trim( self::str( $in['note'] ?? '' ) );
         if( strlen( $note ) > 1000 )
             throw new ViewerException( 'note: at most 1000 characters', 400 );
         if( $decision === 'approve' )
@@ -785,13 +809,24 @@ class ViewerApp
         $this->q( 'DELETE FROM users WHERE id = ?', array( $u['id'] ) );
     }
 
-    /** @return array user row; throws 401 on wrong credentials, 429 when too many failed logins */
+    /** a value of a request as text: a text / number as it is, anything else (a list, an object, null) is '' */
+    public static function str( $v ): string
+    {
+        return is_string( $v ) || is_int( $v ) || is_float( $v ) ? (string)$v : '';
+    }
+
+    /**
+     * @return array user row; throws 401 on wrong credentials, 429 when too many failed logins: LOGIN_MAX_FAILS of this
+     * name from this address (another address does not lock the user out), LOGIN_MAX_FAILS_NAME of this name from
+     * anywhere, LOGIN_MAX_FAILS_IP from this address with any name (many names, one password each) - within LOGIN_WINDOW
+     */
     public function login( $name, $password, string $ip ): array
     {
         $name = is_string( $name ) ? substr( $name, 0, 64 ) : '';
         $this->q( 'DELETE FROM login_fail WHERE ts < ?', array( time() - self::LOGIN_WINDOW ) );
-        $fails = (int)$this->q( 'SELECT COUNT(*) AS c FROM login_fail WHERE name = ? COLLATE NOCASE', array( $name ) )->fetch()['c'];
-        if( $fails >= self::LOGIN_MAX_FAILS )
+        $f = $this->q( 'SELECT SUM( name = :n COLLATE NOCASE AND ip = :i ) AS both, SUM( name = :n COLLATE NOCASE ) AS name, SUM( ip = :i ) AS ip FROM login_fail WHERE name != \'#first-admin\'',
+            array( ':n' => $name, ':i' => $ip ) )->fetch();
+        if( (int)$f['both'] >= self::LOGIN_MAX_FAILS || (int)$f['name'] >= self::LOGIN_MAX_FAILS_NAME || (int)$f['ip'] >= self::LOGIN_MAX_FAILS_IP )
             throw new ViewerException( 'too many failed logins - try again later', 429 );
 
         $u = $this->userByName( $name );
@@ -803,7 +838,8 @@ class ViewerApp
             $this->q( 'INSERT INTO login_fail (name, ip, ts) VALUES (?,?,?)', array( $name, $ip, time() ) );
             throw new ViewerException( 'user name or password wrong', 401 );
         }
-        $this->q( 'DELETE FROM login_fail WHERE name = ? COLLATE NOCASE', array( $name ) );
+        // a login: the failed ones of this name from this address are forgotten (not the ones of other addresses)
+        $this->q( 'DELETE FROM login_fail WHERE name = ? COLLATE NOCASE AND ip = ?', array( $name, $ip ) );
         if( password_needs_rehash( $u['pass'], PASSWORD_DEFAULT ) )
             $this->userSetPassword( (int)$u['id'], $password );
         return $u;
@@ -1080,7 +1116,7 @@ class ViewerApp
     {
         if( !is_array( $in ) )
             throw new ViewerException( 'scope: an object (kind, areas, egress, config_scope)', 400 );
-        $kind = (string)( $in['kind'] ?? '' );
+        $kind = self::str( $in['kind'] ?? '' );
         if( !in_array( $kind, array( 'config', 'areas', 'all', 'future' ), TRUE ) )
             throw new ViewerException( 'scope.kind: config | areas | all | future', 400 );
         $areas = array();
@@ -2086,19 +2122,20 @@ class ViewerApp
     public function runnerTake(): ?array
     {
         $this->refreshPlugins();
-        $this->db->beginTransaction();
-        // waiting runs (started from a matrix when the queue was full): queued as the queue of their project has room
-        foreach( $this->q( "SELECT DISTINCT project_id FROM jobs WHERE state = 'waiting'" )->fetchAll() as $w )
-        {
-            $open = (int)$this->q( "SELECT COUNT(*) AS c FROM jobs WHERE project_id = ? AND state IN ('queued','running')", array( $w['project_id'] ) )->fetch()['c'];
-            if( $open < self::JOB_QUEUE_MAX )
-                $this->q( "UPDATE jobs SET state = 'queued' WHERE id IN ( SELECT id FROM jobs WHERE project_id = ? AND state = 'waiting' ORDER BY id LIMIT " . (int)( self::JOB_QUEUE_MAX - $open ) . " )",
-                    array( $w['project_id'] ) );
-        }
-        $j = $this->runnerNext();
-        if( $j )
-            $this->q( "UPDATE jobs SET state = 'running', started = ? WHERE id = ?", array( time(), $j['id'] ) );
-        $this->db->commit();
+        $j = $this->writeTx( function() {
+            // waiting runs (started from a matrix when the queue was full): queued as the queue of their project has room
+            foreach( $this->q( "SELECT DISTINCT project_id FROM jobs WHERE state = 'waiting'" )->fetchAll() as $w )
+            {
+                $open = (int)$this->q( "SELECT COUNT(*) AS c FROM jobs WHERE project_id = ? AND state IN ('queued','running')", array( $w['project_id'] ) )->fetch()['c'];
+                if( $open < self::JOB_QUEUE_MAX )
+                    $this->q( "UPDATE jobs SET state = 'queued' WHERE id IN ( SELECT id FROM jobs WHERE project_id = ? AND state = 'waiting' ORDER BY id LIMIT " . (int)( self::JOB_QUEUE_MAX - $open ) . " )",
+                        array( $w['project_id'] ) );
+            }
+            $j = $this->runnerNext();
+            if( $j )
+                $this->q( "UPDATE jobs SET state = 'running', started = ? WHERE id = ?", array( time(), $j['id'] ) );
+            return $j;
+        } );
         if( !$j )
             return null;
         $dir = $this->dataDir . '/projects/' . $j['pid'];

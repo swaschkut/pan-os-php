@@ -33,8 +33,14 @@ All members of a project work on the same loaded configuration of a version (one
 
 ## Security
 
-* **Login required** for everything except `login`. Passwords: `password_hash()`; at least 10 characters; 5 failed
-  logins block the user name for 15 minutes; same answer for an unknown user and a wrong password.
+* **Login required** for everything except `login`. Passwords: `password_hash()`; at least 10 characters; failed
+  logins within 15 minutes block: 5 of a user name from one address (that address - the user still logs in from another
+  one), 20 of a user name from any address, 30 from one address with any names; same answer for an unknown user and a
+  wrong password.
+* **The web part serves only the page** (`router.php`: `index.html`, `app.js`, `style.css`, `js/*.js`), the API
+  (`api.php`) and the editors (`editor.php`) - nothing else of the folder (library, command line scripts, plug-ins,
+  start script, compose files). The page has `X-Frame-Options: DENY`, `nosniff`, `no-referrer`; the API never shows a
+  PHP warning (`display_errors` off).
 * **Session:** cookie `HttpOnly`, `SameSite=Strict`, `Secure` with HTTPS, new session id at login, idle timeout
   (default 120 min). **HTTPS is required**; plain HTTP only for a client on the same machine (loopback address) or
   with `PANOSPHP_VIEWER_ALLOW_HTTP=1` (lab).
@@ -194,7 +200,7 @@ Terminal 2 – web server (lab only):
 ```bash
 cd utils/develop/config-viewer
 export PANOSPHP_VIEWER_DATA=$HOME/pan-os-php-viewer-data
-php -S 127.0.0.1:8080 -t .
+php -S 127.0.0.1:8080 -t . router.php
 ```
 
 Browser: `http://127.0.0.1:8080/` → log in → create a project → upload an XML configuration → click the file name.
@@ -238,7 +244,7 @@ server **and** the service, run the service as the web server user. With TLS at 
 | `HTTPS required` | plain HTTP from another machine; use HTTPS, or `PANOSPHP_VIEWER_ALLOW_HTTP=1` in a lab |
 | `the configuration could not be loaded` | pan-os-php could not load the file; the text after the colon is the end of the worker log (`<data>/projects/<id>/work/*.log`) |
 | `the loaded configuration is not reachable - open the version again` | the worker of the version stopped (idle timeout, restart); the next request starts a new one |
-| `too many failed logins` | 5 failed logins for this user name within 15 minutes |
+| `too many failed logins` | within 15 minutes: 5 failed logins of this user name from this address, 20 of the name from anywhere, or 30 from this address |
 | `not found` on a project you expect to see | you are not a member (any more) – this is the answer for "no access" |
 | upload fails for a large file | `upload_max_filesize` / `post_max_size` of PHP, `PANOSPHP_VIEWER_MAX_UPLOAD_MB` |
 

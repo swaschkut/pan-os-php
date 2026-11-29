@@ -173,6 +173,10 @@ $imageIdsAt = 0;
 $updateProc = null;
 while( !$stop )
 {
+  // the database busy for longer than its time limit (many requests at once): this turn again - not the end of the job
+  // runner (its runs would be lost)
+  try
+  {
     if( time() - $imageIdsAt >= 300 )
     {
         if( $container !== null )
@@ -256,6 +260,12 @@ while( !$stop )
             continue;
         $running[$job['id']] = array( 'proc' => $proc, 'started' => time(), 'dir' => $job['dir'], 'jid' => $job['jid'], 'job' => $job, 'step' => 0 );
     }
+  }
+  catch( PDOException $e )
+  {
+    fwrite( STDERR, "config-viewer jobs: database: " . $e->getMessage() . " - again in a second\n" );
+    sleep( 1 );
+  }
     usleep( 250000 );
 }
 

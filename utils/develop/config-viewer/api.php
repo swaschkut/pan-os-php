@@ -38,6 +38,9 @@
  * Every route except login needs a session (browser) or "Authorization: Bearer <API token>" (scripts);
  * with a session every route that is not GET needs the header X-CSRF-Token.
  */
+// warnings / notices never into the answer (they would break the JSON and name paths of the server) - to the log
+ini_set( 'display_errors', '0' );
+ini_set( 'log_errors', '1' );
 require_once dirname(__FILE__) . '/lib/ViewerApp.php';
 
 header( 'Content-Type: application/json; charset=utf-8' );
@@ -715,7 +718,7 @@ try
                 viewerOut( $app->candidates( $user, $pid, $cid, $_GET ) );
             // the change list as a pan-os-php playbook (?source=unsaved / version)
             if( $n == 5 && $method === 'GET' && $op === 'playbook' )
-                viewerOut( $app->playbook( $user, $pid, $cid, (string)( $_GET['source'] ?? 'unsaved' ) ) );
+                viewerOut( $app->playbook( $user, $pid, $cid, ViewerApp::str( $_GET['source'] ?? 'unsaved' ) ) );
             // one object for the object window (fields + structured model)
             if( $n == 5 && $method === 'GET' && $op === 'object' )
                 viewerOut( $app->objectGet( $user, $pid, $cid, $_GET ) );

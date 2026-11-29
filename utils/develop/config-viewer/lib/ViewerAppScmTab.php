@@ -498,7 +498,7 @@ trait ViewerAppScmTab
         if( $d['kind'] === 'object' )
             return $d;
         $low = function( $t ) { return function_exists( 'mb_strtolower' ) ? mb_strtolower( $t ) : strtolower( $t ); };
-        $q = $low( trim( (string)( $in['q'] ?? '' ) ) );
+        $q = $low( trim( self::str( $in['q'] ?? '' ) ) );
         $f = array();
         foreach( (array)( is_string( $in['f'] ?? null ) ? json_decode( $in['f'], TRUE ) : ( $in['f'] ?? array() ) ) as $k => $v )
             if( is_string( $k ) && is_scalar( $v ) && trim( (string)$v ) !== '' )
@@ -519,7 +519,7 @@ trait ViewerAppScmTab
         {
             $desc = !empty( $in['desc'] ) && $in['desc'] !== 'false' && $in['desc'] !== '0';
             usort( $rows, function( $a, $b ) use ( $sort, $desc ) {
-                $c = strnatcasecmp( (string)( $a[$sort] ?? '' ), (string)( $b[$sort] ?? '' ) );
+                $c = strnatcasecmp( (string)( $a[$sort] ?? '' ), self::str( $b[$sort] ?? '' ) );
                 return $desc ? -$c : $c;
             } );
         }

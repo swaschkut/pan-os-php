@@ -57,7 +57,7 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k || !in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) )
                 throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama or an SCM tenant (Account, My API keys)', 400 );
             // the order of the reasons: installation, project, target
@@ -109,7 +109,7 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k || $k['kind'] !== 'egressip' )
                 throw new ViewerException( 'kid: one of your egress-IP API keys (Account, My API keys, kind egress IP)', 400 );
             $role = self::bindRole( $p, 'scm', $k['target'], $in['role'] ?? null );
@@ -122,14 +122,14 @@ trait ViewerAppJobs
             self::egressLib();
             try
             {
-                $req = SCMEgressIP::request( null, array( 'servicetype' => (string)( $in['servicetype'] ?? 'all' ), 'addrtype' => (string)( $in['addrtype'] ?? 'all' ),
-                    'location' => (string)( $in['location'] ?? 'all' ) ) );
+                $req = SCMEgressIP::request( null, array( 'servicetype' => self::str( $in['servicetype'] ?? 'all' ), 'addrtype' => self::str( $in['addrtype'] ?? 'all' ),
+                    'location' => self::str( $in['location'] ?? 'all' ) ) );
             }
             catch( Exception $e )
             {
                 throw new ViewerException( $e->getMessage(), 400 );
             }
-            $env = (string)( $in['env'] ?? 'prod8' );
+            $env = self::str( $in['env'] ?? 'prod8' );
             if( !SCMEgressIP::validEnv( $env ) )
                 throw new ViewerException( 'env: prod8 (default), prod6, prod (older tenants) or another prod<N>', 400 );
             $args = array( 'x-egress-key=' . $k['kid'], 'x-egress-target=egressip:' . $k['target'], 'servicetype=' . $req['serviceType'],
@@ -144,10 +144,10 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $page = (string)( $in['page'] ?? '' );
+            $page = self::str( $in['page'] ?? '' );
             if( $page !== 'all' && !isset( self::SCM_PA_PAGES[$page] ) )
                 throw new ViewerException( 'page: all | ' . implode( ' | ', array_keys( self::SCM_PA_PAGES ) ), 400 );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k || $k['kind'] !== 'scm' )
                 throw new ViewerException( 'kid: one of your SCM keys (Account, My API keys, kind SCM)', 400 );
             $role = self::bindRole( $p, 'scm', $k['target'], $in['role'] ?? null );
@@ -170,7 +170,7 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $kid = (string)( $in['kid'] ?? '' );
+            $kid = self::str( $in['kid'] ?? '' );
             if( $kid === '' && $cid === null )
                 throw new ViewerException( 'a version and / or kid (one of your SCM keys) is needed', 400 );
             if( $kid !== '' )
@@ -198,7 +198,7 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $domain = strtolower( trim( (string)( $in['domain'] ?? '' ) ) );
+            $domain = strtolower( trim( self::str( $in['domain'] ?? '' ) ) );
             if( strlen( $domain ) > 253 || !preg_match( '/^([a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/', $domain ) )
                 throw new ViewerException( 'domain: the DNS name of the AD domain, e.g. example.local', 400 );
             if( !$this->networkGet()['enabled'] )
@@ -219,7 +219,7 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $qr = $this->q( 'SELECT * FROM ldap_queries WHERE qid = ? AND user_id = ?', array( (string)( $in['qid'] ?? '' ), $user['id'] ) )->fetch();
+            $qr = $this->q( 'SELECT * FROM ldap_queries WHERE qid = ? AND user_id = ?', array( self::str( $in['qid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$qr )
                 throw new ViewerException( 'qid: one of your saved LDAP queries', 400 );
             $k = $this->q( "SELECT * FROM user_keys WHERE user_id = ? AND kind = 'ldap' AND target = ?", array( $user['id'], strtolower( $qr['bind_user'] ) ) )->fetch();
@@ -286,7 +286,7 @@ trait ViewerAppJobs
             $central = $p['pid'] === self::SYSTEM_PID;
             if( !$central )
                 $this->projectGet( $user, $pid, 'write' );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             $want = $type === 'appid' ? 'panos' : 'named';
             if( !$k || $k['kind'] !== $want || ( $type === 'geoip' && $k['target'] !== 'maxmind-licensekey' ) )
                 throw new ViewerException( 'kid: ' . ( $type === 'appid' ? 'one of your API keys of a firewall / Panorama' : 'your maxmind-licensekey' ) . ' (Account, My API keys)', 400 );
@@ -593,7 +593,7 @@ trait ViewerAppJobs
         if( $browser )
             $put( 'browser.json', array_map( function( $b ) { return array_map( function( $v ) { return is_scalar( $v ) ? substr( (string)$v, 0, 2000 ) : null; }, array_slice( $b, 0, 10, TRUE ) ); }, $browser ) );
         // options
-        $names = trim( (string)( $in['names'] ?? '' ) );
+        $names = trim( self::str( $in['names'] ?? '' ) );
         if( $names !== '' )
         {
             if( strlen( $names ) > 20000 || preg_match( '/[\x00-\x1f]/', $names ) )
@@ -610,7 +610,7 @@ trait ViewerAppJobs
             if( ( $in['ip'] ?? '' ) === 'keep-private' )
                 $args[] = 'ip=keep-private';
         }
-        $note = trim( (string)( $in['note'] ?? '' ) );
+        $note = trim( self::str( $in['note'] ?? '' ) );
         if( $note !== '' )
             $args[] = 'note=' . substr( preg_replace( '/[\x00-\x1f]+/', ' ', $note ), 0, 4000 );
         return $args;
@@ -983,13 +983,10 @@ trait ViewerAppJobs
     /** adds keys to the meta of a run (what is there now is kept: two readers may each add their key) */
     private function jobMetaMerge( int $id, array $add ): void
     {
-        $own = !$this->db->inTransaction();
-        if( $own )
-            $this->db->beginTransaction();
-        $meta = json_decode( (string)$this->q( 'SELECT meta FROM jobs WHERE id = ?', array( $id ) )->fetchColumn(), TRUE );
-        $this->q( 'UPDATE jobs SET meta = ? WHERE id = ?', array( json_encode( $add + ( is_array( $meta ) ? $meta : array() ) ), $id ) );
-        if( $own )
-            $this->db->commit();
+        $this->writeTx( function() use ( $id, $add ) {
+            $meta = json_decode( (string)$this->q( 'SELECT meta FROM jobs WHERE id = ?', array( $id ) )->fetchColumn(), TRUE );
+            $this->q( 'UPDATE jobs SET meta = ? WHERE id = ?', array( json_encode( $add + ( is_array( $meta ) ? $meta : array() ) ), $id ) );
+        } );
     }
 
     /**

@@ -659,7 +659,7 @@ trait ViewerAppWorker
         if( !is_numeric( $limit ) || (int)$limit < 1 || (int)$limit > self::PAGE_MAX || !is_numeric( $offset ) || (int)$offset < 0 )
             throw new ViewerException( 'limit: 1-' . self::PAGE_MAX . ', offset: 0 or more', 400 );
         // ?computed=1: the values pan-os-php calculates (references, visibility, best practice, checks) as _panosphp
-        $computed = isset( $in['computed'] ) && (string)$in['computed'] === '1';
+        $computed = isset( $in['computed'] ) && self::str( $in['computed'] ) === '1';
         if( $computed && $model !== 'scm-v1' )
             throw new ViewerException( 'computed=1 needs the scm-v1 model', 400 );
         $r = $this->objects( $user, $pid, $cid, $in, PHP_INT_MAX, $computed );
