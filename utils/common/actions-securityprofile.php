@@ -1686,38 +1686,41 @@ SecurityProfileCallContext::$supportedActions[] = array_merge(SecurityProfileCal
 
 SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
     'name' => 'SPR-filter',
-    'MainFunction' => function (SecurityProfileCallContext $context, $ruleFilter)
+    'MainFunction' => function (SecurityProfileCallContext $context, $ruleFilter, $perLocation = FALSE)
     {
+        // $perLocation: the count per location of the rules (location name => count; Panorama / firewall itself: 'shared')
         $ruleCount = 0;
+        $byLocation = array();
+        $add = function( $owner, array $RuleArray ) use ( &$ruleCount, &$byLocation ) {
+            $ruleCount += count( $RuleArray );
+            $name = method_exists( $owner, 'isPanorama' ) && ( $owner->isPanorama() || $owner->isFirewall() ) ? '' : (string)$owner->name();
+            $name = $name === '' ? 'shared' : $name;
+            $byLocation[$name] = ( $byLocation[$name] ?? 0 ) + count( $RuleArray );
+        };
         if( $context->subSystem->isPanorama() )
         {
-            $RuleArray = $context->subSystem->securityRules->rules($ruleFilter);
-            $ruleCount += count($RuleArray);
+            $add( $context->subSystem, $context->subSystem->securityRules->rules($ruleFilter) );
             foreach( $context->subSystem->getDeviceGroups() as $dg )
             {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
+                $add( $dg, $dg->securityRules->rules($ruleFilter) );
             }
         }
         elseif( $context->subSystem->isDeviceGroup() )
         {
             $panorama = $context->subSystem->owner;
 
-            $RuleArray = $panorama->securityRules->rules($ruleFilter);
-            $ruleCount += count($RuleArray);
+            $add( $panorama, $panorama->securityRules->rules($ruleFilter) );
 
             foreach( $panorama->getDeviceGroups() as $dg )
             {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
+                $add( $dg, $dg->securityRules->rules($ruleFilter) );
             }
         }
         elseif( $context->subSystem->isFirewall() )
         {
             foreach( $context->subSystem->getVirtualSystems() as $dg )
             {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
+                $add( $dg, $dg->securityRules->rules($ruleFilter) );
             }
         }
         elseif( $context->subSystem->isVirtualSystem() )
@@ -1726,8 +1729,7 @@ SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
 
             foreach( $firewall->getVirtualSystems() as $dg )
             {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
+                $add( $dg, $dg->securityRules->rules($ruleFilter) );
             }
         }
         elseif( $context->subSystem->isBuckbeak()
@@ -1743,31 +1745,27 @@ SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
 
             foreach( $panorama->getContainers() as $dg )
             {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
+                $add( $dg, $dg->securityRules->rules($ruleFilter) );
             }
 
             foreach( $panorama->getDeviceClouds() as $dg )
             {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
+                $add( $dg, $dg->securityRules->rules($ruleFilter) );
             }
 
             foreach( $panorama->getDeviceOnPrems() as $dg )
             {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
+                $add( $dg, $dg->securityRules->rules($ruleFilter) );
             }
 
             foreach( $panorama->getSnippets() as $dg )
             {
                 //Todo - only if snippet is used - swaschkut 20260614
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
+                $add( $dg, $dg->securityRules->rules($ruleFilter) );
             }
         }
 
-        return $ruleCount;
+        return $perLocation ? $byLocation : $ruleCount;
     }
 );
 
@@ -1946,16 +1944,24 @@ SecurityProfileCallContext::$supportedActions[] = array(
             $f = SecurityProfileCallContext::$commonActionFunctions['SPR-filter']['MainFunction'];
             $matchedRulesCount = $f($context, $ruleFilter);
 
-            $av_blank = $f($context, $ruleFilter." and !(secprof av-profile.is.set)");
-            $as_blank = $f($context, $ruleFilter." and !(secprof as-profile.is.set)");
-            $vp_blank = $f($context, $ruleFilter." and !(secprof vuln-profile.is.set)");
-            $url_blank = $f($context, $ruleFilter." and !(secprof url-profile.is.set)");
-            $fb_blank = $f($context, $ruleFilter." and !(secprof file-profile.is.set)");
-            $wf_blank = $f($context, $ruleFilter." and !(secprof wf-profile.is.set)");
+            $av_blank_at = $f($context, $ruleFilter." and !(secprof av-profile.is.set)", TRUE);
+            $av_blank = array_sum( $av_blank_at );
+            $as_blank_at = $f($context, $ruleFilter." and !(secprof as-profile.is.set)", TRUE);
+            $as_blank = array_sum( $as_blank_at );
+            $vp_blank_at = $f($context, $ruleFilter." and !(secprof vuln-profile.is.set)", TRUE);
+            $vp_blank = array_sum( $vp_blank_at );
+            $url_blank_at = $f($context, $ruleFilter." and !(secprof url-profile.is.set)", TRUE);
+            $url_blank = array_sum( $url_blank_at );
+            $fb_blank_at = $f($context, $ruleFilter." and !(secprof file-profile.is.set)", TRUE);
+            $fb_blank = array_sum( $fb_blank_at );
+            $wf_blank_at = $f($context, $ruleFilter." and !(secprof wf-profile.is.set)", TRUE);
+            $wf_blank = array_sum( $wf_blank_at );
 
             // SCM related
-            $avwf_blank = $f($context, $ruleFilter." and !(secprof avwf-profile.is.set)");
-            $dnssec_blank = $f($context, $ruleFilter." and !(secprof dnssec-profile.is.set)");
+            $avwf_blank_at = $f($context, $ruleFilter." and !(secprof avwf-profile.is.set)", TRUE);
+            $avwf_blank = array_sum( $avwf_blank_at );
+            $dnssec_blank_at = $f($context, $ruleFilter." and !(secprof dnssec-profile.is.set)", TRUE);
+            $dnssec_blank = array_sum( $dnssec_blank_at );
 
             $f = SecurityProfileCallContext::$commonActionFunctions['bp-stats']['MainFunction'];
             $bp_stats_array = $f($context, true );
@@ -2162,13 +2168,22 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 $info['profile'] = $object->name();
 
             $info['count'] = 0;
+            // count_at: the same count per location of the rules (for the pages of $exportSPPages; not part of the page of exportSPtoHTML)
+            $info['count_at'] = array();
+            $countRule = function( $rule ) use ( &$info ) {
+                $info['count']++;
+                $owner = $rule->owner->owner;
+                $name = method_exists( $owner, 'isPanorama' ) && ( $owner->isPanorama() || $owner->isFirewall() ) ? '' : (string)$owner->name();
+                $name = $name === '' ? 'shared' : $name;
+                $info['count_at'][$name] = ( $info['count_at'][$name] ?? 0 ) + 1;
+            };
             foreach( $object->refrules as $rule )
             {
                 /** @var SecurityRule|SecurityProfileGroup $rule */
                 if( get_class($rule) == "SecurityRule" )
                 {
                     if( $rule->isEnabled() && $rule->actionIsAllow() )
-                        $info['count']++;
+                        $countRule( $rule );
                 }
                 elseif( get_class($rule) == "SecurityProfileGroup" )
                 {
@@ -2177,7 +2192,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         if( get_class($rule2) == "SecurityRule" )
                         {
                             if( $rule2->isEnabled() && $rule2->actionIsAllow() )
-                                $info['count']++;
+                                $countRule( $rule2 );
                         }
                     }
                 }
@@ -3029,16 +3044,16 @@ SecurityProfileCallContext::$supportedActions[] = array(
         ];
 
         if( !$isSCM ) {
-            $sections['sec-av']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $av_blank, "visible" => 0], $blankDefaults);
-            $sections['sec-wf']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $wf_blank, "visible" => 0], $blankDefaults);
+            $sections['sec-av']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $av_blank, "count_at" => $av_blank_at, "visible" => 0], $blankDefaults);
+            $sections['sec-wf']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $wf_blank, "count_at" => $wf_blank_at, "visible" => 0], $blankDefaults);
         } else {
-            $sections['sec-avwf']['rows'][]   = array_merge(["location" => "N/A", "profile" => "blank", "count" => $avwf_blank, "visible" => 0], $blankDefaults);
-            $sections['sec-dnssec']['rows'][] = array_merge(["location" => "N/A", "profile" => "blank", "count" => $dnssec_blank, "visible" => 0], $blankDefaults);
+            $sections['sec-avwf']['rows'][]   = array_merge(["location" => "N/A", "profile" => "blank", "count" => $avwf_blank, "count_at" => $avwf_blank_at, "visible" => 0], $blankDefaults);
+            $sections['sec-dnssec']['rows'][] = array_merge(["location" => "N/A", "profile" => "blank", "count" => $dnssec_blank, "count_at" => $dnssec_blank_at, "visible" => 0], $blankDefaults);
         }
-        $sections['sec-as']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $as_blank, "visible" => 0], $blankDefaults);
-        $sections['sec-vp']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $vp_blank, "visible" => 0], $blankDefaults);
-        $sections['sec-fb']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $fb_blank, "visible" => 0], $blankDefaults);
-        $sections['sec-url']['rows'][] = array_merge(["location" => "N/A", "profile" => "blank", "count" => $url_blank, "visible" => 0], $blankDefaults);
+        $sections['sec-as']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $as_blank, "count_at" => $as_blank_at, "visible" => 0], $blankDefaults);
+        $sections['sec-vp']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $vp_blank, "count_at" => $vp_blank_at, "visible" => 0], $blankDefaults);
+        $sections['sec-fb']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $fb_blank, "count_at" => $fb_blank_at, "visible" => 0], $blankDefaults);
+        $sections['sec-url']['rows'][] = array_merge(["location" => "N/A", "profile" => "blank", "count" => $url_blank, "count_at" => $url_blank_at, "visible" => 0], $blankDefaults);
 
         // --- MOCK INFRAS DATA SET ---
         $network_zone_protection = [
@@ -3083,21 +3098,28 @@ SecurityProfileCallContext::$supportedActions[] = array(
         $logging_total              = $logging_parts[1] ?? 0;
         $logging_coverage           = $device_stats_source['log at end percentage'] ?? 0;
 
-        if( strtolower( $context->actionRef['name'] ) === 'exportsp2tohtml' )
+        // another page for the same data: a plug-in (loadplugin= / PANOSPHP_LOADPLUGIN) registers an action with the
+        // GlobalFinishFunction of this one and its page in SecurityProfileCallContext::$exportSPPages[<action, lower case>]
+        $exportSPPage = SecurityProfileCallContext::$exportSPPages[strtolower( $context->actionRef['name'] )] ?? null;
+        if( $exportSPPage !== null )
         {
-            // the same data, drawn as the security profile review page: utils/common/html/spr/SprReport.php
-            require_once dirname( __FILE__ ) . '/html/spr/SprReport.php';
-            $page = SprReport::render( $context, array(
+            $page = $exportSPPage( $context, array(
                 'sections' => $sections,
                 'stats' => $bp_stats_raw,
                 'pills' => $pillMetaMapping,
                 'scope' => $securityRulesScope,
                 'isSCM' => $isSCM,
+                // the diagram of pan-os-php (d3, createCoxcombChart, font Lato) - the BP JSON editor uses it as well
+                'diagram' => dirname( __FILE__ ) . '/html/diagram',
             ) );
             file_put_contents( $filename, $page );
 
             return TRUE;
         }
+
+        foreach( $sections as $sectionId => $section )
+            foreach( $section['rows'] as $rowId => $row )
+                unset( $sections[$sectionId]['rows'][$rowId]['count_at'] );
 
         ob_start();
         ?>
@@ -4148,17 +4170,6 @@ SecurityProfileCallContext::$supportedActions[] = array(
         'filename' => array('type' => 'string', 'default' => '*nodefault*')
     )
 );
-
-// exportSP2toHTML: the data collection of exportSPtoHTML (one implementation), only the page is another one
-foreach( SecurityProfileCallContext::$supportedActions as $exportSPtoHTML )
-{
-    if( $exportSPtoHTML['name'] !== 'exportSPtoHTML' )
-        continue;
-    $exportSPtoHTML['name'] = 'exportSP2toHTML';
-    SecurityProfileCallContext::$supportedActions[] = $exportSPtoHTML;
-    break;
-}
-unset( $exportSPtoHTML );
 
 SecurityProfileCallContext::$supportedActions['custom-url-category-add-ending-token'] = array(
     'name' => 'custom-url-category-add-ending-token',

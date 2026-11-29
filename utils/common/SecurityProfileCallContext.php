@@ -28,6 +28,12 @@ class SecurityProfileCallContext extends CallContext
     public static $commonActionFunctions = array();
     public static $supportedActions = array();
 
+    /**
+     * other pages for the data of actions=exportSPtoHTML: action name (lower case) => function( $context, array $data ): string
+     * (the HTML). Registered by a plug-in together with its action (see the end of exportSPtoHTML for $data).
+     */
+    public static $exportSPPages = array();
+
     static public function prepareSupportedActions()
     {
         $tmpArgs = array();

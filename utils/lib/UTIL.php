@@ -569,20 +569,33 @@ class UTIL
 
     public function loadplugin()
     {
+        // loadplugin=<file>, and the files of PANOSPHP_LOADPLUGIN (separated by ","): the environment of a run type of a
+        // config-viewer plug-in names its own files there (%PLUGIN%/…, also ppp://<package>/… of a licensed package)
+        $pluginFiles = array();
         if( isset(PH::$args['loadplugin']) )
+            $pluginFiles[] = PH::$args['loadplugin'];
+        foreach( explode( ',', (string)getenv( 'PANOSPHP_LOADPLUGIN' ) ) as $pluginFile )
+            if( trim( $pluginFile ) !== '' )
+                $pluginFiles[] = trim( $pluginFile );
+
+        foreach( $pluginFiles as $pluginFile )
         {
-            $pluginFile = PH::$args['loadplugin'];
             PH::print_stdout( " * loadPlugin was used. Now loading file: '{$pluginFile}'..." );
 
+            // ppp://<package>/… exists only when the package is mounted - with a licence that holds its feature
+            $isPackage = strpos( $pluginFile, 'ppp://' ) === 0;
+            if( $isPackage ? PluginPackage::content( $pluginFile ) === null : !is_file( $pluginFile ) )
+                derr( "loadplugin: file '{$pluginFile}' not found" . ( $isPackage
+                    ? " - the plug-in package is not mounted (PANOSPHP_PLUGIN_PACKAGES, and PANOSPHP_LICENSE with its feature)" : "" ), null, FALSE );
+
             require_once $pluginFile;
-
-            // every type with actions (before: 20 of the 36 types - a plugin with actions of another type was loaded
-            // but its actions were not prepared)
-            $class = self::callContextClass( $this->utilType );
-            if( $class !== null && method_exists( $class, 'prepareSupportedActions' ) )
-                $class::prepareSupportedActions();
-
         }
+
+        // every type with actions (before: 20 of the 36 types - a plugin with actions of another type was loaded
+        // but its actions were not prepared)
+        $class = self::callContextClass( $this->utilType );
+        if( count( $pluginFiles ) > 0 && $class !== null && method_exists( $class, 'prepareSupportedActions' ) )
+            $class::prepareSupportedActions();
     }
 
     public function help($argv)

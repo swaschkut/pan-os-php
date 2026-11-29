@@ -679,7 +679,7 @@ What a plug-in run can do is limited by the viewer, not by the plug-in:
 
 A plug-in is PHP code inside the web part and the job runner - install only what you would install as part of the viewer. `'feature' => '<name>'` marks a plug-in as a licensed feature; `ViewerApp::featureOn()` is the one place for that check and says yes to everything until licences are built ([todo/config-viewer-license.md](../../../todo/config-viewer-license.md)).
 
-**Files of a plug-in in its runs:** a run type can set environment variables for pan-os-php (`'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/parser' )`; names `PANOSPHP_…`, not `PANOSPHP_VIEWER_…`; `%PLUGIN%` is the folder of the plug-in). With one container per run that folder is mounted read-only at `/plugin`.
+**Files of a plug-in in its runs:** a run type can set environment variables for pan-os-php (`'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/parser' )`; names `PANOSPHP_…`, not `PANOSPHP_VIEWER_…`; `%PLUGIN%` is the folder of the plug-in). With one container per run that folder is mounted read-only at `/plugin`. Actions of a plug-in: `'env' => array( 'PANOSPHP_LOADPLUGIN' => '%PLUGIN%/actions-<type>.php' )` - pan-os-php loads these files as with `loadplugin=` (a licensed package: `ppp://<name>/…`, only when the licence holds its feature).
 
 **Install a plug-in that is not in the image (Docker):** put its folder (e.g. `migrationcisco/` with `plugin.php`) into a folder on the host and start with that folder:
 
