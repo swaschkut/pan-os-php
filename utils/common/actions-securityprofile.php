@@ -3083,6 +3083,22 @@ SecurityProfileCallContext::$supportedActions[] = array(
         $logging_total              = $logging_parts[1] ?? 0;
         $logging_coverage           = $device_stats_source['log at end percentage'] ?? 0;
 
+        if( strtolower( $context->actionRef['name'] ) === 'exportsp2tohtml' )
+        {
+            // the same data, drawn as the security profile review page: utils/common/html/spr/SprReport.php
+            require_once dirname( __FILE__ ) . '/html/spr/SprReport.php';
+            $page = SprReport::render( $context, array(
+                'sections' => $sections,
+                'stats' => $bp_stats_raw,
+                'pills' => $pillMetaMapping,
+                'scope' => $securityRulesScope,
+                'isSCM' => $isSCM,
+            ) );
+            file_put_contents( $filename, $page );
+
+            return TRUE;
+        }
+
         ob_start();
         ?>
         <!DOCTYPE html>
@@ -4132,6 +4148,17 @@ SecurityProfileCallContext::$supportedActions[] = array(
         'filename' => array('type' => 'string', 'default' => '*nodefault*')
     )
 );
+
+// exportSP2toHTML: the data collection of exportSPtoHTML (one implementation), only the page is another one
+foreach( SecurityProfileCallContext::$supportedActions as $exportSPtoHTML )
+{
+    if( $exportSPtoHTML['name'] !== 'exportSPtoHTML' )
+        continue;
+    $exportSPtoHTML['name'] = 'exportSP2toHTML';
+    SecurityProfileCallContext::$supportedActions[] = $exportSPtoHTML;
+    break;
+}
+unset( $exportSPtoHTML );
 
 SecurityProfileCallContext::$supportedActions['custom-url-category-add-ending-token'] = array(
     'name' => 'custom-url-category-add-ending-token',
