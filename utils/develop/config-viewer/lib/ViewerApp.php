@@ -239,6 +239,8 @@ class ViewerApp
         $this->db->exec( 'CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY, jid TEXT NOT NULL UNIQUE,
             project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, config_id INTEGER NOT NULL, user_id INTEGER,
             type TEXT NOT NULL, args TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, started INTEGER, finished INTEGER, error TEXT)' );
+        // the job runner looks for queued / running runs of a user / project on every take
+        $this->db->exec( 'CREATE INDEX IF NOT EXISTS jobs_state ON jobs (state, user_id, project_id)' );
         // project files: playbook JSON and BP JSON, used by runs
         $this->db->exec( 'CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, fid TEXT NOT NULL UNIQUE,
             project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, kind TEXT NOT NULL, name TEXT NOT NULL, file TEXT NOT NULL,
@@ -2011,6 +2013,20 @@ class ViewerApp
 
     // ---- used by bin/jobs.php only (CLI)
 
+    /**
+     * the queued run that is next - fair to the users: the oldest one of the user with the fewest running runs (then of
+     * the project with the fewest). A user who starts many runs (a matrix) does not make all others wait behind them.
+     * @return array|null the row of the run (with pid, file of its version)
+     */
+    public function runnerNext(): ?array
+    {
+        $j = $this->q( "SELECT j.*, p.pid, c.file FROM jobs j JOIN projects p ON p.id = j.project_id LEFT JOIN configs c ON c.id = j.config_id
+            WHERE j.state = 'queued'
+            ORDER BY ( SELECT COUNT(*) FROM jobs r WHERE r.state = 'running' AND COALESCE( r.user_id, 0 ) = COALESCE( j.user_id, 0 ) ),
+                ( SELECT COUNT(*) FROM jobs r WHERE r.state = 'running' AND r.project_id = j.project_id ), j.id LIMIT 1" )->fetch();
+        return $j ?: null;
+    }
+
     /** @return array|null the next queued job with 'dir', 'config' (absolute paths) - marked as running */
     public function runnerTake(): ?array
     {
@@ -2024,8 +2040,7 @@ class ViewerApp
                 $this->q( "UPDATE jobs SET state = 'queued' WHERE id IN ( SELECT id FROM jobs WHERE project_id = ? AND state = 'waiting' ORDER BY id LIMIT " . (int)( self::JOB_QUEUE_MAX - $open ) . " )",
                     array( $w['project_id'] ) );
         }
-        $j = $this->q( "SELECT j.*, p.pid, c.file FROM jobs j JOIN projects p ON p.id = j.project_id LEFT JOIN configs c ON c.id = j.config_id
-            WHERE j.state = 'queued' ORDER BY j.id LIMIT 1" )->fetch();
+        $j = $this->runnerNext();
         if( $j )
             $this->q( "UPDATE jobs SET state = 'running', started = ? WHERE id = ?", array( time(), $j['id'] ) );
         $this->db->commit();

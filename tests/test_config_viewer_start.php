@@ -62,6 +62,7 @@ file_put_contents( $bin . '/docker', '#!' . PHP_BINARY . "\n" . <<<'FAKE'
 $a = array_slice( $argv, 1 );
 file_put_contents( getenv( 'FAKE_LOG' ), json_encode( $a ) . "\n", FILE_APPEND );
 if( $a[0] === 'version' ) exit( 0 );
+if( $a[0] === 'info' ) { if( getenv( 'FAKE_INFO' ) === FALSE ) exit( 1 ); echo getenv( 'FAKE_INFO' ), "\n"; exit( 0 ); }
 // images: FAKE_IMAGES (JSON image => id); a pull gives an image a new id; "image rm" of an id in FAKE_INUSE fails
 $imgFile = (string)getenv( 'FAKE_IMAGES' );
 $imgs = $imgFile !== '' && is_file( $imgFile ) ? json_decode( file_get_contents( $imgFile ), TRUE ) : array();
@@ -214,6 +215,19 @@ $out = $limits( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '6g', 'PANOSPHP_VIE
 eq( strpos( $out, 'runs at the same time: 4   (.env: VIEWER_RUN_PARALLEL)' ) !== FALSE, TRUE, 'status: the runs at the same time the job runner has' );
 $out = $limits( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '6g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '2', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600', 'PANOSPHP_VIEWER_JOBS' => '2' ) );
 eq( strpos( $out, '.env says VIEWER_RUN_PARALLEL=4 - not in use yet' ) !== FALSE, TRUE, 'status: VIEWER_RUN_PARALLEL of .env not in use yet - restart' );
+// what the runs at the same time need against what Docker has (CPUs, memory of Docker / its VM)
+$cap = function( array $jobsEnv, string $info ) { return pv( array( 'status' ), array( 'FAKE_JOBS_ENV' => json_encode( $jobsEnv ), 'FAKE_INFO' => $info ) )[1]; };
+$out = $cap( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '6g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '2', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600', 'PANOSPHP_VIEWER_JOBS' => '4' ), '6 17179869184' );
+eq( array( strpos( $out, 'Docker has: 6 CPUs, 16 GB memory; the runs at the same time may use: 8 CPUs, 24 GB' ) !== FALSE, strpos( $out, 'more CPUs than Docker has' ) !== FALSE,
+        strpos( $out, 'more memory than Docker has' ) !== FALSE ), array( TRUE, TRUE, TRUE ), 'status: 4 runs x 2 CPUs / 6g on 6 CPUs / 16 GB - both named' );
+$out = $cap( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '2g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '1.5', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600', 'PANOSPHP_VIEWER_JOBS' => '4' ), '16 34359738368' );
+eq( array( strpos( $out, 'may use: 6 CPUs, 8 GB' ) !== FALSE, strpos( $out, 'more CPUs' ), strpos( $out, 'more memory' ) ), array( TRUE, FALSE, FALSE ), 'status: enough for the runs - no warning (CPUs with a fraction)' );
+file_put_contents( $dir . '/.env', "VIEWER_WEB_WORKERS=16\n", FILE_APPEND );
+list( $code ) = pv( array( 'setup' ) );
+list( $code2, $out2 ) = pv( array( 'setup' ), array( 'VIEWER_WEB_WORKERS' => '100' ) );
+eq( array( $code, env( 'VIEWER_WEB_WORKERS' ), $code2 !== 0, strpos( $out2, 'VIEWER_WEB_WORKERS: not a valid value' ) !== FALSE,
+        strpos( (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/docker-compose.yml' ), 'PHP_CLI_SERVER_WORKERS: "${VIEWER_WEB_WORKERS:-8}"' ) !== FALSE ),
+    array( 0, '16', TRUE, TRUE, TRUE ), 'VIEWER_WEB_WORKERS: kept by setup, checked (1-64), the web part gets it (default 8)' );
 foreach( array( '0', '17', 'many' ) as $bad )
 {
     list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_RUN_PARALLEL' => $bad ) );

@@ -371,7 +371,7 @@ securityprofile, securityprofilegroup, service, tag, threat, threat-rule, zone; 
 with an empty result. Types without objects (`playbook`, `stats`, mergers, …) are not offered yet (jobs).
 
 **Runs (jobs).** A run is queued by the API and executed by `bin/jobs.php` (start it like the service; `PANOSPHP_VIEWER_JOBS`
-parallel runs, default 2, compose: `VIEWER_RUN_PARALLEL`; `PANOSPHP_VIEWER_JOB_TIMEOUT` seconds, default 3600). The pan-os-php arguments are built on the
+parallel runs, default 2, compose: `VIEWER_RUN_PARALLEL`; the queue is fair to the users - the oldest run of the user with the fewest running runs, then of the project with the fewest, `ViewerApp::runnerNext()`; `PANOSPHP_VIEWER_JOB_TIMEOUT` seconds, default 3600). The pan-os-php arguments are built on the
 server from checked values (`ViewerApp::jobCreate()`); nothing of the request becomes an argument, a file name or a path.
 `in=` is the version file, the working directory is `<data>/projects/<pid>/jobs/<jid>/`, where the result files and
 `run.log` stay; server paths are replaced when a file is downloaded. At most 20 open runs per project. Run types:
@@ -404,7 +404,8 @@ page offers them under "Options for large configurations". What they do: [utils/
 The memory one run may use is the limit of its container - compose: `VIEWER_RUN_MEMORY` in `.env` (default `2g`; also
 `VIEWER_RUN_CPUS`, `VIEWER_RUN_TIMEOUT` in seconds; a comment after the value is fine), then `./panosphp-viewer restart`.
 How many runs at the same time: `VIEWER_RUN_PARALLEL` (1-16, default 2) - `VIEWER_RUN_CPUS` is the CPUs of **one** run,
-not the number of runs; the host needs memory and CPUs for all of them;
+not the number of runs; the host needs memory and CPUs for all of them (sizing for many users: help page
+[docs/10-capacity.md](docs/10-capacity.md); `VIEWER_WEB_WORKERS`, default 8: requests of the browsers at the same time);
 `./panosphp-viewer status` and `restart` show the limits the job runner really has (and name a `docker-compose.yml` that is
 too old for them). Setting them in the browser: idea, [todo/config-viewer-run-limits.md](../../../todo/config-viewer-run-limits.md). With Docker Desktop the VM needs
 more memory than that (Settings → Resources).

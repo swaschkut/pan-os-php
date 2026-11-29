@@ -24,7 +24,7 @@ next login.
 
 Large configurations: the memory of one run is `VIEWER_RUN_MEMORY` in `.env` (default `2g`, e.g. `VIEWER_RUN_MEMORY=6g`;
 also `VIEWER_RUN_CPUS`, `VIEWER_RUN_TIMEOUT` in seconds), then `./panosphp-viewer restart`. How many runs at the same
-time: `VIEWER_RUN_PARALLEL` (1-16, default 2) - `VIEWER_RUN_CPUS` is for **one** run, not the number of runs. `./panosphp-viewer status`
+time: `VIEWER_RUN_PARALLEL` (1-16, default 2) - `VIEWER_RUN_CPUS` is for **one** run, not the number of runs. How much for many users: [Many users: CPU and memory](10-capacity.md). `./panosphp-viewer status`
 shows the limits the viewer really uses.
 
 Settings are in `.env` next to the script, plug-ins in `plugins/`. All data (users, projects, versions, licence) is in

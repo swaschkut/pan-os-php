@@ -108,6 +108,32 @@ run_limits() {
             say "  .env says VIEWER_RUN_PARALLEL=$want - not in use yet: ./panosphp-viewer restart"
         fi
     fi
+    capacity "${p:-2}" "$c" "$m"
+}
+
+# bytes of a memory value of docker (2g, 512m, 1024k, 1073741824)
+bytes() {
+    local v n
+    v="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+    n="${v%[bkmg]}"; [[ "$n" =~ ^[0-9]+$ ]] || { echo 0; return; }
+    case "$v" in *g) echo $(( n * 1073741824 )) ;; *m) echo $(( n * 1048576 )) ;; *k) echo $(( n * 1024 )) ;; *) echo "$n" ;; esac
+}
+
+# what the runs at the same time need against what Docker has (Docker Desktop: its VM, Settings -> Resources)
+capacity() {   # capacity <runs at the same time> <CPUs per run> <memory per run>
+    local info ncpu mem needc needm
+    info="$("$DOCKER" info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null)" || return 0
+    read -r ncpu mem <<< "$info"
+    [[ "$ncpu" =~ ^[0-9]+$ ]] && [[ "$mem" =~ ^[0-9]+$ ]] || return 0
+    needc="$(awk -v p="$1" -v c="$2" 'BEGIN { printf "%g", p * c }')"
+    needm=$(( $1 * $(bytes "$3") ))
+    say "Docker has: $ncpu CPUs, $(( mem / 1073741824 )) GB memory; the runs at the same time may use: $needc CPUs, $(( needm / 1073741824 )) GB"
+    if awk -v n="$needc" -v h="$ncpu" 'BEGIN { exit !( n > h ) }'; then
+        say "  more CPUs than Docker has: runs share them and get slow - VIEWER_RUN_PARALLEL x VIEWER_RUN_CPUS <= $ncpu (better: 2 less, for the viewer itself)"
+    fi
+    if [ "$needm" -gt $(( mem * 9 / 10 )) ]; then
+        say "  more memory than Docker has: a run can be stopped (out of memory) - VIEWER_RUN_PARALLEL x VIEWER_RUN_MEMORY below $(( mem * 9 / 10 / 1073741824 )) GB"
+    fi
 }
 
 # settings made by setup (a bundle brings a .env with the image only)
@@ -192,13 +218,13 @@ setup() {
         port="$(ask "port" "$(setting VIEWER_PORT)")"; port="${port:-8080}"
         [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "port: a number 1-65535"
     fi
-    for k in VIEWER_RUN_MEMORY VIEWER_RUN_CPUS VIEWER_RUN_TIMEOUT VIEWER_RUN_PARALLEL VIEWER_RUN_DNS VIEWER_RUN_IMAGES; do
+    for k in VIEWER_RUN_MEMORY VIEWER_RUN_CPUS VIEWER_RUN_TIMEOUT VIEWER_RUN_PARALLEL VIEWER_WEB_WORKERS VIEWER_RUN_DNS VIEWER_RUN_IMAGES; do
         v="$(setting "$k")"
         case "$k" in
-            VIEWER_RUN_MEMORY) re='^[0-9]+[bkmg]?$' ;; VIEWER_RUN_PARALLEL) re='^([1-9]|1[0-6])$' ;; VIEWER_RUN_CPUS) re='^[0-9]+(\.[0-9]+)?$' ;; VIEWER_RUN_DNS) re='^[0-9a-fA-F.:]+(,[0-9a-fA-F.:]+)*$' ;;
+            VIEWER_RUN_MEMORY) re='^[0-9]+[bkmg]?$' ;; VIEWER_RUN_PARALLEL) re='^([1-9]|1[0-6])$' ;; VIEWER_WEB_WORKERS) re='^([1-9]|[1-5][0-9]|6[0-4])$' ;; VIEWER_RUN_CPUS) re='^[0-9]+(\.[0-9]+)?$' ;; VIEWER_RUN_DNS) re='^[0-9a-fA-F.:]+(,[0-9a-fA-F.:]+)*$' ;;
             VIEWER_RUN_IMAGES) re='^[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*(,[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*)*$' ;; *) re='^[0-9]+$' ;;
         esac
-        [ -z "$v" ] || [[ "$v" =~ $re ]] || fail "$k: not a valid value ($v) - e.g. VIEWER_RUN_MEMORY=4g, VIEWER_RUN_CPUS=2, VIEWER_RUN_TIMEOUT=7200, VIEWER_RUN_PARALLEL=4 (1-16), VIEWER_RUN_IMAGES=beta=swaschkut/pan-os-php:beta,dev=swaschkut/pan-os-php:develop"
+        [ -z "$v" ] || [[ "$v" =~ $re ]] || fail "$k: not a valid value ($v) - e.g. VIEWER_RUN_MEMORY=4g, VIEWER_RUN_CPUS=2, VIEWER_RUN_TIMEOUT=7200, VIEWER_RUN_PARALLEL=4 (1-16), VIEWER_WEB_WORKERS=8 (1-64), VIEWER_RUN_IMAGES=beta=swaschkut/pan-os-php:beta,dev=swaschkut/pan-os-php:develop"
         # limits of one run - kept when the questions are answered again (read now: the file is rewritten below)
         if [ -n "$v" ]; then runlimits+="$k=$v"$'\n'; else runlimits+="# $k="$'\n'; fi
     done

@@ -40,7 +40,8 @@ services:
       # the names of the further images of runs (the form of a run offers them; the images: job runner only)
       PANOSPHP_VIEWER_CONTAINER_IMAGES: "${VIEWER_RUN_IMAGES:-}"
       PANOSPHP_VIEWER_ALLOW_HTTP: "1"
-      PHP_CLI_SERVER_WORKERS: "4"
+      # requests of the browsers at the same time (many users: more; .env VIEWER_WEB_WORKERS, 1-64)
+      PHP_CLI_SERVER_WORKERS: "${VIEWER_WEB_WORKERS:-8}"
       VIEWER_ADMIN_USER: "${VIEWER_ADMIN_USER:-admin}"
       VIEWER_ADMIN_PASSWORD: "${VIEWER_ADMIN_PASSWORD:-}"
 
