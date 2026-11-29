@@ -9,6 +9,8 @@
 #       docker compose -f ... -f ... exec proxy cat /data/caddy/pki/authorities/local/root.crt
 #   own certificate:  VIEWER_CERTS=/path/with/cert.pem+key.pem  VIEWER_TLS="/certs/cert.pem /certs/key.pem"
 #   Let's Encrypt (public name, internet):  VIEWER_TLS=name@example.com
+# Besides the name, always with the certificate authority of the viewer: VIEWER_LOCAL_SITES (setup: localhost, 127.0.0.1
+# and the interface addresses of the computer), VIEWER_DEFAULT_SNI (the certificate for a client without a server name)
 services:
   web:
     ports: !reset []
@@ -26,6 +28,11 @@ services:
     environment:
       VIEWER_DOMAIN: "${VIEWER_DOMAIN:-localhost}"
       VIEWER_TLS: "${VIEWER_TLS:-internal}"
+      # HTTPS on these addresses as well, always with the certificate authority of the viewer (setup: localhost,
+      # 127.0.0.1 and the interface addresses); never the name of VIEWER_DOMAIN itself
+      VIEWER_LOCAL_SITES: "${VIEWER_LOCAL_SITES:-127.0.0.1}"
+      # the certificate for a client that names no server (an IP address in the browser / Postman)
+      VIEWER_DEFAULT_SNI: "${VIEWER_DEFAULT_SNI:-127.0.0.1}"
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - "${VIEWER_CERTS:-./docker/certs}:/certs:ro"

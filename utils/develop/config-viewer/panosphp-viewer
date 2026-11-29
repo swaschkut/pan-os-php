@@ -119,9 +119,34 @@ ask() {   # ask <question> <default> -> answer (default when there is no termina
     printf '%s' "${a:-$2}"
 }
 
+# the IPv4 addresses of the interfaces of this computer (not loopback, not the bridges of Docker / VMs), one per line
+local_ips() {
+    if command -v ip >/dev/null 2>&1; then
+        ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker|br-|veth|virbr|cni|flannel|cali|vmnet|vboxnet)/ { split($4, a, "/"); print a[1] }'
+    elif command -v ipconfig >/dev/null 2>&1; then
+        for i in en0 en1 en2 en3 en4 en5 en6 en7; do ipconfig getifaddr "$i" 2>/dev/null; done
+    fi | awk 'NF && !seen[$0]++'
+}
+
+# the addresses of HTTPS besides the name: "a, b, c" without the name itself, without doubles (bad_site: the first
+# entry that is no host name / IP address)
+bad_site() {
+    local x
+    for x in ${1//,/ }; do [[ "$x" =~ ^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$ ]] || { printf '%s' "$x"; return; }; done
+}
+https_sites() {   # https_sites <name> <list>
+    local out=() x y seen
+    for x in ${2//,/ }; do
+        [ -n "$x" ] && [ "$x" != "$1" ] || continue
+        seen=no; for y in "${out[@]}"; do [ "$y" = "$x" ] && seen=yes; done
+        [ "$seen" = yes ] || out+=( "$x" )
+    done
+    local IFS=','; printf '%s' "${out[*]}" | sed 's/,/, /g'
+}
+
 setup() {
     say "Settings of the config viewer (Enter keeps the value in [brackets])."
-    local port https domain tls certs mode image k v re runlimits=''
+    local port https domain tls certs mode image k v re runlimits='' sites='' sni='' ips
     image="$(setting VIEWER_IMAGE)"; image="${image:-${VIEWER_IMAGE:-swaschkut/pan-os-php:alpha}}"
     say ""
     say "Who uses the viewer?"
@@ -146,6 +171,21 @@ setup() {
                [[ "$tls" == *@* ]] || fail "an e-mail address is needed" ;;
             *) tls="internal"; certs="" ;;
         esac
+        # HTTPS on this computer itself (localhost, 127.0.0.1) and on its interface addresses as well - always with the
+        # certificate authority of the viewer (Let's Encrypt gives none for them); a client that names no server (an
+        # IP address in the browser / Postman) gets the certificate of VIEWER_DEFAULT_SNI
+        ips="$(local_ips | tr '\n' ' ')"
+        sites="$(setting VIEWER_LOCAL_SITES)"
+        [ -z "$(bad_site "$sites")" ] || fail "VIEWER_LOCAL_SITES: \"$(bad_site "$sites")\" is no host name / IP address"
+        sites="$(ask "HTTPS on these addresses as well (comma separated)" "$(https_sites "$domain" "${sites:-localhost, 127.0.0.1, $ips}")")"
+        [ -z "$(bad_site "$sites")" ] || fail "VIEWER_LOCAL_SITES: \"$(bad_site "$sites")\" is no host name / IP address"
+        sites="$(https_sites "$domain" "$sites")"
+        [ -n "$sites" ] || sites="$(https_sites "$domain" "127.0.0.1")"
+        sni="$(setting VIEWER_DEFAULT_SNI)"
+        if [ -z "$sni" ] || { [ "$sni" != "$domain" ] && [[ ", $sites, " != *", $sni, "* ]]; }; then
+            sni="$domain"
+            for v in $ips; do [[ ", $sites, " == *", $v, "* ]] && { sni="$v"; break; }; done
+        fi
         port="$(setting VIEWER_PORT)"; port="${port:-8080}"
     else
         https=no; domain=""; tls=""; certs=""
@@ -172,6 +212,9 @@ setup() {
         echo "VIEWER_DOMAIN=$domain"
         echo "VIEWER_TLS=\"$tls\""
         [ -n "$certs" ] && echo "VIEWER_CERTS=$certs"
+        # HTTPS besides the name (certificate authority of the viewer), and the certificate for a client without a name
+        [ -n "$sites" ] && echo "VIEWER_LOCAL_SITES=\"$sites\""
+        [ -n "$sni" ] && echo "VIEWER_DEFAULT_SNI=$sni"
         echo "VIEWER_PLUGINS_DIR=$PLUGINS"
         # limits of one run (large configurations: VIEWER_RUN_MEMORY=4g or more), then ./panosphp-viewer restart
         printf '%s' "$runlimits"
@@ -261,6 +304,7 @@ status)
     compose ps
     say ""
     say "address: $(url)"
+    [ "$(setting VIEWER_HTTPS)" = "yes" ] && [ -n "$(setting VIEWER_LOCAL_SITES)" ] && say "HTTPS as well: $(setting VIEWER_LOCAL_SITES) (certificate authority of the viewer; a client without a server name gets the certificate of $(setting VIEWER_DEFAULT_SNI))"
     in_web php bin/license.php show 2>/dev/null || say "(not running)"
     run_limits
     first_admin

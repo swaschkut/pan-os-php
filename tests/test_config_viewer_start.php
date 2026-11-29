@@ -105,6 +105,10 @@ exit( 0 );
 FAKE
 );
 chmod( $bin . '/docker', 0755 );
+// the stand-in "ip" (interface addresses for setup): two interfaces and the bridge of Docker
+file_put_contents( $bin . '/ip', "#!/bin/sh\nprintf '%s\\n' '2: eth0    inet 10.1.2.3/24 brd 10.1.2.255 scope global eth0\\       valid_lft forever' "
+    . "'3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\\       valid_lft forever' '4: wlan0    inet 192.168.1.20/24 brd 192.168.1.255 scope global wlan0'\n" );
+chmod( $bin . '/ip', 0755 );
 
 $log = $tmp . '/calls.log';
 $baseEnv = array( 'PATH' => $bin . ':' . getenv( 'PATH' ), 'HOME' => $tmp, 'FAKE_LOG' => $log, 'FAKE_DATA' => $data, 'FAKE_VIEWER' => realpath( $viewer ),
@@ -159,6 +163,21 @@ list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_HTTPS' => 'yes', 'VIE
 unlink( $dir . '/.env' );
 list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_HTTPS' => 'yes', 'VIEWER_DOMAIN' => 'viewer.example.com' ) );
 eq( array( $code, env( 'VIEWER_HTTPS' ), env( 'VIEWER_DOMAIN' ), env( 'VIEWER_TLS' ) ), array( 0, 'yes', 'viewer.example.com', 'internal' ), 'setup: HTTPS, own certificate authority' );
+eq( array( env( 'VIEWER_LOCAL_SITES' ), env( 'VIEWER_DEFAULT_SNI' ) ), array( 'localhost, 127.0.0.1, 10.1.2.3, 192.168.1.20', '10.1.2.3' ),
+    'setup with HTTPS: also localhost, 127.0.0.1 and the interface addresses (not the bridge of Docker); a client without a server name gets the certificate of the first interface address' );
+list( $code, $out ) = pv( array( 'status' ) );
+eq( strpos( $out, 'HTTPS as well: localhost, 127.0.0.1, 10.1.2.3, 192.168.1.20' ) !== FALSE, TRUE, 'status: the other HTTPS addresses' );
+list( $code ) = pv( array( 'setup' ), array( 'VIEWER_HTTPS' => 'yes', 'VIEWER_DOMAIN' => 'viewer.example.com', 'VIEWER_LOCAL_SITES' => '127.0.0.1,viewer.example.com, 127.0.0.1  localhost' ) );
+eq( array( $code, env( 'VIEWER_LOCAL_SITES' ), env( 'VIEWER_DEFAULT_SNI' ) ), array( 0, '127.0.0.1, localhost', 'viewer.example.com' ),
+    'setup: own list - the name itself and doubles left out; no interface address in it: a client without a server name gets the certificate of the name' );
+list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_HTTPS' => 'yes', 'VIEWER_DOMAIN' => 'viewer.example.com', 'VIEWER_LOCAL_SITES' => 'localhost, a;b' ) );
+eq( array( $code !== 0, strpos( $out, 'is no host name / IP address' ) !== FALSE, env( 'VIEWER_LOCAL_SITES' ) ), array( TRUE, TRUE, '127.0.0.1, localhost' ), 'setup: a wrong address is refused, the settings stay' );
+$caddy = (string)file_get_contents( $viewer . '/docker/Caddyfile' );
+$https = (string)file_get_contents( $viewer . '/docker-compose.https.yml' );
+eq( array( (bool)preg_match( '/default_sni \{\$VIEWER_DEFAULT_SNI:127\.0\.0\.1\}/', $caddy ), (bool)preg_match( '/\{\$VIEWER_LOCAL_SITES:127\.0\.0\.1\} \{\s*tls internal\s*import viewer/', $caddy ),
+        (bool)preg_match( '/\{\$VIEWER_DOMAIN:localhost\} \{\s*tls \{\$VIEWER_TLS:internal\}\s*import viewer/', $caddy ),
+        strpos( $https, 'VIEWER_LOCAL_SITES: "${VIEWER_LOCAL_SITES:-127.0.0.1}"' ) !== FALSE, strpos( $https, 'VIEWER_DEFAULT_SNI: "${VIEWER_DEFAULT_SNI:-127.0.0.1}"' ) !== FALSE ),
+    array( TRUE, TRUE, TRUE, TRUE, TRUE ), 'Caddyfile: the name with its certificate, the other addresses with the CA of the viewer, default_sni; compose hands both over (never empty)' );
 list( $code, $out, $calls ) = pv( array( 'restart' ) );
 eq( array( in_array( 'compose -f docker-compose.yml -f docker-compose.https.yml down', $calls, TRUE ), in_array( 'compose -f docker-compose.yml -f docker-compose.https.yml up -d', $calls, TRUE ),
     strpos( $out, 'https://viewer.example.com/' ) !== FALSE ), array( TRUE, TRUE, TRUE ), 'restart with HTTPS: both compose files, https address' );

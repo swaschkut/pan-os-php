@@ -145,6 +145,14 @@ VIEWER_DOMAIN=viewer.example.com docker compose -f docker-compose.yml -f docker-
 | your own certificate | `VIEWER_CERTS=/folder` with `cert.pem` + `key.pem`, `VIEWER_TLS="/certs/cert.pem /certs/key.pem"` | company CA, air gap |
 | Let's Encrypt | `VIEWER_TLS=name@example.com` | public DNS name, internet access |
 
+**Besides the name**, always with Caddy's own CA (Let's Encrypt gives none for them): `VIEWER_LOCAL_SITES` - `./panosphp-viewer
+setup` proposes `localhost, 127.0.0.1` and the IPv4 addresses of the interfaces of the computer (not the bridges of
+Docker / VMs; Linux `ip`, macOS `ipconfig`), the list can be changed there or in `.env`. A client that names no server
+(an IP address in the browser or in Postman - no SNI) gets the certificate of `VIEWER_DEFAULT_SNI` (setup: the first
+interface address of the list, else the name); before, such a client got "SSL alert number 80". `./panosphp-viewer status`
+shows the addresses. Open `https://localhost/` on the computer itself (`https://127.0.0.1/` gets the certificate of
+`VIEWER_DEFAULT_SNI` - another name).
+
 Ports: 443 and 80 (redirect), change with `VIEWER_HTTPS_PORT` / `VIEWER_HTTP_PORT`. Behind the proxy the audit log and the login lock use the client address the proxy reports (last entry of `X-Forwarded-For`).
 
 **Air gap (no internet at the customer):** `airgap/make-bundle.sh [image] [platform]` on a computer with internet writes one file `panosphp-viewer-<tag>-<platform>-<date>.tar.gz` with the images (pan-os-php, proxy), both compose files, the proxy settings, `install.sh` and `README.txt`. At the customer: unpack, `./install.sh` (or `VIEWER_DOMAIN=… ./install.sh` for HTTPS). The same again with a newer bundle is the update. One bundle per platform: `linux/amd64` (Intel / AMD) and `linux/arm64` (Apple silicon); `install.sh` refuses the wrong one. Docker itself must already be installed there.
