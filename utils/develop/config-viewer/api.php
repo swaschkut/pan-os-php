@@ -620,6 +620,25 @@ try
                 echo $f['content'];
                 exit;
             }
+            // an HTML result file of a run (exportToExcel, exportSPtoHTML, …) shown in the page: in a frame with a sandbox -
+            // an origin of its own (no cookies, no API, no access to the viewer), no network; its own scripts run
+            if( $n >= 6 && $method === 'GET' && $route[4] === 'view' )
+            {
+                $name = implode( '/', array_map( 'rawurldecode', array_slice( $route, 5 ) ) );
+                if( !preg_match( '/\.html?$/i', $name ) )
+                    throw new ViewerException( 'only an HTML file of a run is shown - download the others', 404 );
+                $f = $app->jobFile( $user, $pid, $route[3], $name );
+                $viewerAudit['download'] = TRUE;
+                viewerAudit( 200 );
+                header( 'Content-Type: text/html; charset=utf-8' );
+                header( 'Content-Disposition: inline; filename="' . preg_replace( '/[^A-Za-z0-9._-]/', '_', $f['name'] ) . '"' );
+                header( 'X-Frame-Options: SAMEORIGIN' );
+                header( "Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                    . "img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" );
+                header( 'Content-Length: ' . strlen( $f['content'] ) );
+                print $f['content'];
+                exit;
+            }
             if( $n >= 6 && $method === 'GET' && $route[4] === 'files' )
             {
                 $f = $app->jobFile( $user, $pid, $route[3], implode( '/', array_map( 'rawurldecode', array_slice( $route, 5 ) ) ) );

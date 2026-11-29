@@ -6,13 +6,76 @@
  */
 'use strict';
 
-// result files that are text: shown in the page. Everything else (HTML exports, archives, …) stays a download - an
-// HTML file of a run is never opened as a page of the viewer.
+// result files that are text: shown in the page; XML also as a tree. An HTML file (exportToExcel, exportSPtoHTML, …)
+// is shown in a frame with a sandbox (api.php …/view/<file>: an origin of its own - no cookies, no API, no access to
+// the viewer, no network) - never as a page of the viewer. Everything else (archives, …) stays a download.
 const RUN_FILE_TEXT = /(^|\/)[^/.]+$|\.(log|txt|xml|json|csv|set|md|ya?ml|conf|cfg)$/i;
+const RUN_FILE_HTML = /\.html?$/i;
+// levels of an XML file that open and close in the tree; below: the XML of the element as text
+const RUN_FILE_TREE_LEVELS = 4;
+// children of an element drawn at once in the tree (more: a button for the next ones)
+const RUN_FILE_TREE_CHUNK = 500;
 // more than this is not put into the page (the browser gets slow) - download it
 const RUN_FILE_VIEW_MAX = 30 * 1048576;
 
 function runFileIsText(name) { return RUN_FILE_TEXT.test(name); }
+// shown in a tab of its own: text, XML and HTML
+function runFileViewable(name) { return RUN_FILE_TEXT.test(name) || RUN_FILE_HTML.test(name); }
+
+// an XML document as a tree: the first RUN_FILE_TREE_LEVELS levels open and close (drawn when opened - a large
+// configuration has thousands of entries), an element of one value in one line, deeper levels as XML text
+function runFileXmlTree(doc) {
+    const ser = new XMLSerializer();
+    const tag = n => {
+        const name = n.getAttribute('name');
+        const more = [...n.attributes].filter(a => a.name !== 'name').map(a => ' ' + a.name + '="' + a.value + '"').join('');
+        return el('span', { class: 'xtag' }, '<' + n.nodeName, name !== null ? el('span', {}, ' name="', el('b', { text: name }), '"') : null, more + '>');
+    };
+    const node = (n, depth) => {
+        const kids = [...n.children];
+        if (!kids.length) {
+            const v = n.textContent.trim();
+            return el('div', { class: 'xleaf' }, tag(n), v ? el('span', { class: 'xval', text: v }) : null);
+        }
+        const d = el('details', { class: 'xnode' }, el('summary', {}, tag(n), el('span', { class: 'muted', text: ' ' + kids.length + (kids.length === 1 ? ' element' : ' elements') })));
+        d.fill = () => {
+            if (d.filled) return;
+            d.filled = true;
+            if (depth + 1 >= RUN_FILE_TREE_LEVELS) {
+                const x = ser.serializeToString(n);
+                d.append(el('pre', { class: 'xtext', text: x.length > 2097152 ? x.slice(0, 2097152) + '\n… (cut - the text view has all)' : x }));
+                return;
+            }
+            const box = el('div', { class: 'xkids' });
+            let i = 0;
+            const more = () => {
+                const part = kids.slice(i, i + RUN_FILE_TREE_CHUNK).map(k => node(k, depth + 1));
+                i += part.length;
+                box.lastChild && box.lastChild.classList && box.lastChild.classList.contains('xmore') && box.lastChild.remove();
+                box.append(...part);
+                if (i < kids.length) box.append(el('button', { type: 'button', class: 'small xmore', text: 'next ' + Math.min(RUN_FILE_TREE_CHUNK, kids.length - i) + ' of ' + (kids.length - i) + ' more', onclick: more }));
+            };
+            more();
+            d.append(box);
+        };
+        d.depth = depth;
+        d.addEventListener('toggle', () => { if (d.open) d.fill(); });
+        return d;
+    };
+    const root = el('div', { class: 'xmltree' }, node(doc.documentElement, 0));
+    // open the tree down to a level (1: only the root element), close everything below it
+    root.openTo = level => {
+        const walk = d => {
+            const open = d.depth < level;
+            if (open) d.fill();
+            d.open = open;
+            if (open) for (const k of d.querySelectorAll(':scope > .xkids > details.xnode')) walk(k);
+            else for (const k of d.querySelectorAll('details.xnode[open]')) k.open = false;
+        };
+        if (root.firstChild.tagName === 'DETAILS') walk(root.firstChild);
+    };
+    return root;
+}
 
 // the address that opens a result file in a tab of its own (q: a search to start with)
 function runFileLink(pid, jid, name, q) {
@@ -41,8 +104,16 @@ async function showRunFile(pid, jid, name, q0) {
         el('h2', { text: f.name }),
         el('p', { class: 'muted', text: 'Project ' + p.name + ' - run ' + r.type + (r.image ? ' (image ' + r.image + ')' : '') + ' of ' + fmtTime(r.created) + ' - ' + fmtSize(f.size) }));
     const main = document.getElementById('main');
+    if (RUN_FILE_HTML.test(f.name) && f.size <= RUN_FILE_VIEW_MAX) {
+        // the HTML file in a frame with a sandbox: its scripts run, but it reaches nothing of the viewer and no network
+        const view = API + '/' + base + '/runs/' + r.jid + '/view/' + f.name.split('/').map(encodeURIComponent).join('/');
+        head.append(el('div', { class: 'row' }, el('a', { href: view, target: '_blank', rel: 'noopener', text: 'Open alone in a new tab' }), el('a', { href: url, text: 'Download' }),
+            el('span', { class: 'muted', text: 'shown in a sandbox: its scripts run, links to other pages and the network do not' })));
+        main.replaceChildren(head, el('iframe', { src: view, sandbox: 'allow-scripts', title: f.name, class: 'htmlframe' }));
+        return;
+    }
     if (!runFileIsText(f.name) || f.size > RUN_FILE_VIEW_MAX) {
-        head.append(el('p', { text: !runFileIsText(f.name) ? 'This kind of file is not shown in the page.' : 'The file is too large to show it in the page.' }),
+        head.append(el('p', { text: !runFileViewable(f.name) ? 'This kind of file is not shown in the page.' : 'The file is too large to show it in the page.' }),
             el('p', {}, el('a', { href: url, text: 'Download ' + f.name })));
         main.replaceChildren(head);
         return;
@@ -148,7 +219,32 @@ async function showRunFile(pid, jid, name, q0) {
             el('button', { type: 'button', text: '↓', title: 'next match (Enter)', onclick: () => go(1) }),
             el('label', { class: 'check' }, isRe, ' regex'), el('label', { class: 'check' }, isCase, ' match case'),
             el('label', { class: 'check', title: 'only the lines with a match - with their numbers in the file' }, only, ' only matching lines'), ctx, info),
-        presets.length ? el('div', { class: 'row' }, el('span', { class: 'muted', text: 'Search for:' }), presets) : null);
+        // (DOM append writes null as text "null" - only a row when there are presets)
+        ...(presets.length ? [el('div', { class: 'row presets' }, el('span', { class: 'muted', text: 'Search for:' }), presets)] : []));
+    // XML: also as a tree (levels open and close) - the text with the search, or the tree
+    if (/\.xml$/i.test(f.name)) {
+        const doc = new DOMParser().parseFromString(text, 'application/xml');
+        const bad = doc.getElementsByTagName('parsererror').length > 0;
+        let tree = null;
+        const textMode = el('button', { type: 'button', class: 'on', text: 'Text' });
+        const treeMode = el('button', { type: 'button', text: 'Tree', title: bad ? 'the file is no well-formed XML' : 'the elements as a tree - the first ' + RUN_FILE_TREE_LEVELS + ' levels open and close' });
+        treeMode.disabled = bad;
+        const levels = el('span', { class: 'row', hidden: true }, el('span', { class: 'muted', text: 'open to level' }),
+            [1, 2, 3, 4].map(n => el('button', { type: 'button', class: 'small', text: String(n), onclick: () => tree.openTo(n) })));
+        const search = head.querySelector('.filesearch'), presetRow = head.querySelector('.presets');
+        const show = asTree => {
+            textMode.classList.toggle('on', !asTree); treeMode.classList.toggle('on', asTree);
+            if (asTree && !tree) { tree = runFileXmlTree(doc); tree.openTo(2); }
+            view.hidden = asTree; levels.hidden = !asTree;
+            if (search) search.hidden = asTree;
+            if (presetRow) presetRow.hidden = asTree;
+            if (tree) tree.hidden = !asTree;
+            if (asTree && !tree.isConnected) main.append(tree);
+        };
+        textMode.addEventListener('click', () => show(false));
+        treeMode.addEventListener('click', () => show(true));
+        head.append(el('div', { class: 'row' }, el('span', { class: 'tabs' }, textMode, treeMode), levels));
+    }
     main.replaceChildren(head, view);
     draw();
 }

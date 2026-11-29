@@ -485,9 +485,9 @@ async function showProject(pid) {
                         // a text file opens in a tab of its own (js/run-file.js), with its download next to it; other files download
                         fl.map(f => { const dl = API + '/' + base + '/runs/' + r.jid + '/files/' + f.name.split('/').map(encodeURIComponent).join('/');
                             return el('span', { class: 'filelink' },
-                                runFileIsText(f.name) ? el('a', { href: runFileLink(pid, r.jid, f.name), target: '_blank', rel: 'noopener', title: 'show the file in a new tab', text: f.name }) : el('a', { href: dl, text: f.name }),
+                                runFileViewable(f.name) ? el('a', { href: runFileLink(pid, r.jid, f.name), target: '_blank', rel: 'noopener', title: 'show the file in a new tab', text: f.name }) : el('a', { href: dl, text: f.name }),
                                 el('span', { class: 'muted', text: ' ' + fmtSize(f.size) }),
-                                runFileIsText(f.name) ? el('a', { class: 'filedl', href: dl, title: 'download ' + f.name, text: 'download' }) : null); }))) ];
+                                runFileViewable(f.name) ? el('a', { class: 'filedl', href: dl, title: 'download ' + f.name, text: 'download' }) : null); }))) ];
                 })));
             return runs.some(r => r.state === 'waiting' || r.state === 'queued' || r.state === 'running');
         }

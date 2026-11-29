@@ -588,6 +588,14 @@ errors & warnings, playbook steps, XPath (diff). The address can hold the search
 the run.log of a failed cell of a matrix opens with the search for errors. At most 5000 marks and 20000 lines with
 "only matching lines" - the count goes on.
 
+An **XML** result file (e.g. `out.xml`) has "Text" / "Tree": the tree opens and closes the first 4 levels (tag with
+its `name`, an element of one value in one line), "open to level 1 - 4"; below level 4 the XML of the element as text;
+an element with many children draws them 500 at a time. An **HTML** result file (`exportToExcel`, `exportSPtoHTML`,
+`exporttoHTML`, …) is shown in the tab in a frame with a sandbox - `GET …/runs/<jid>/view/<file>.html`:
+`Content-Security-Policy: sandbox allow-scripts` (an origin of its own: no cookies, no API, no access to the viewer),
+no network (`connect-src 'none'`, nothing loaded from outside), framed only by the viewer; "Open alone in a new tab"
+shows it under the same policy. The HTML exports of pan-os-php bring everything in the file (inline scripts and styles).
+
 **A run with another image.** A run can use another pan-os-php image - e.g. the same playbook with an older release,
 to compare the results (playbook run per release, "Result as new version", then a diff run between the two versions).
 The user chooses a **name** from the list of the installation (`PANOSPHP_VIEWER_CONTAINER_IMAGES`); empty = the image

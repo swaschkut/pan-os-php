@@ -307,6 +307,8 @@ class Client
     public $csrf = null;
     public $sendCsrf = TRUE;
     public $bearer = null;
+    /** the response headers of the last call */
+    public $headers = array();
 
     /** @return array [ status, decoded JSON or raw body ] */
     function call( $method, $path, $body = null, $upload = null )
@@ -337,6 +339,7 @@ class Client
             if( preg_match( '#^HTTP/\S+ (\d+)#', $h, $m ) ) $status = (int)$m[1];
             if( preg_match( '#^Set-Cookie: (PANOSPHPVIEWER=[^;]*)#i', $h, $m ) ) $this->cookie = $m[1];
         }
+        $this->headers = $http_response_header ?? array();
         $json = json_decode( (string)$raw, TRUE );
         return array( $status, is_array( $json ) ? $json : $raw );
     }
@@ -2561,7 +2564,18 @@ eq( array( status( $r ), $r[1]['image'] ?? null ), array( 202, 'beta' ), 'anothe
 eq( waitRun( $alice, $PL . '/runs/' . $r[1]['jid'] )[1]['state'] ?? null, 'failed', 'another image, built-in stats run without containers: fails (not run with the pan-os-php of the viewer)' );
 $r = $alice->call( 'POST', $PLC . '/img-show/runs', array() );
 eq( array( status( $r ), array_key_exists( 'image', $r[1] ) ? $r[1]['image'] : 'missing', $r[1]['args'][1] ?? null ), array( 202, null, 'actions=exportToExcel:addresses-viewer.html' ), 'another image: not chosen - the image of the viewer' );
-eq( waitRun( $alice, $PL . '/runs/' . $r[1]['jid'] )[1]['state'] ?? null, 'done', 'another image: the run without a name runs as every run' );
+$htmlRun = $PL . '/runs/' . $r[1]['jid'];
+eq( waitRun( $alice, $htmlRun )[1]['state'] ?? null, 'done', 'another image: the run without a name runs as every run' );
+// an HTML result file shown in the page: …/view/<file> - text/html under a sandbox (no cookies, no API, no network)
+$v = $alice->call( 'GET', $htmlRun . '/view/addresses-viewer.html' );
+$hv = implode( "\n", $alice->headers );
+eq( array( status( $v ), strpos( (string)$v[1], '<html' ) !== FALSE || strpos( (string)$v[1], '<table' ) !== FALSE, (bool)preg_match( '#^Content-Type: text/html#mi', $hv ),
+        (bool)preg_match( "#^Content-Security-Policy: sandbox allow-scripts; default-src 'none';.*connect-src 'none'.*frame-ancestors 'self'#mi", $hv ),
+        (bool)preg_match( '#^X-Frame-Options: SAMEORIGIN#mi', $hv ), (bool)preg_match( '#^Content-Disposition: inline#mi', $hv ) ),
+    array( 200, TRUE, TRUE, TRUE, TRUE, TRUE ), 'HTML result file shown: text/html, sandbox (scripts only, no network), framed by the viewer only, inline' );
+eq( array( status( $alice->call( 'GET', $htmlRun . '/view/run.log' ) ), status( $alice->call( 'GET', $htmlRun . '/view/nothere.html' ) ), status( $alice->call( 'GET', $htmlRun . '/view/..%2Frun.log' ) ),
+        status( $bob->call( 'GET', $htmlRun . '/view/addresses-viewer.html' ) ) ), array( 404, 404, 404, 404 ),
+    'view: only HTML files of the run (not run.log), no file that is not in the run, no access' );
 $r = $alice->call( 'POST', $PLC . '/img-show/runs', array( 'release' => 'beta' ) );
 eq( array( status( $r ), $r[1]['image'] ?? null, $r[1]['args'][1] ?? null ), array( 202, 'beta', 'actions=exportToExcel:addresses-beta.html' ), 'another image: queued with the name; the plug-in knows the name (ViewerPluginRun::image)' );
 $r = waitRun( $alice, $PL . '/runs/' . $r[1]['jid'] );

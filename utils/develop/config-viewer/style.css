@@ -307,3 +307,14 @@ p.notice { background: #e8f4ec; border: 1px solid #b9dcc5; padding: 6px 10px; bo
 /* object window - Details of a security profile (lists as tables): names in one line, compact controls */
 .spdetails td:first-child { white-space: nowrap; }
 .spdetails td input, .spdetails td select { width: auto; min-width: 7em; max-width: 14em; }
+
+/* a result file of a run: HTML in a frame with a sandbox, XML as a tree */
+iframe.htmlframe { width: 100%; height: calc(100vh - 230px); min-height: 400px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.xmltree { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; overflow-x: auto; }
+.xmltree details.xnode > summary { cursor: pointer; white-space: nowrap; }
+.xmltree .xkids { margin-left: 18px; border-left: 1px dotted var(--line); padding-left: 8px; }
+.xmltree .xleaf { white-space: nowrap; padding-left: 14px; }
+.xmltree .xtag { color: #0b62a8; }
+.xmltree .xval { margin-left: 6px; color: var(--fg); }
+.xmltree pre.xtext { margin: 4px 0 4px 18px; white-space: pre; background: var(--bg); padding: 6px; border-radius: 4px; max-height: 60vh; overflow: auto; }
+.xmltree .xmore { margin: 4px 0 4px 14px; }
