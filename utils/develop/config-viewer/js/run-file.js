@@ -12,7 +12,7 @@
 const RUN_FILE_TEXT = /(^|\/)[^/.]+$|\.(log|txt|xml|json|csv|set|md|ya?ml|conf|cfg)$/i;
 const RUN_FILE_HTML = /\.html?$/i;
 // levels of an XML file that open and close in the tree; below: the XML of the element as text
-const RUN_FILE_TREE_LEVELS = 7;
+const RUN_FILE_TREE_LEVELS = 10;
 // "open to level n" opens at most this many elements at once (a large configuration has tens of thousands at level 6 / 7);
 // the rest stays closed and opens by a click
 const RUN_FILE_TREE_OPEN_MAX = 3000;
