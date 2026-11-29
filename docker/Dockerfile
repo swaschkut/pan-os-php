@@ -67,6 +67,13 @@ RUN echo 'include_path = "/usr/share/php:/tools/pan-os-php"' >> /etc/php/$php_va
   && chmod 777 /tools/pan-os-php \
   && ln -s /tools/pan-os-php/utils/bash_autocompletion/pan-os-php.sh /usr/share/bash-completion/completions/pan-os-php
 
+# OPcache for the command line, the compiled code of pan-os-php in files made now (docker/opcache-cli.ini): a call
+# does not compile the framework again; read-only at run time. PHP 8.5 has OPcache built in, older ones get the package.
+COPY docker/opcache-cli.ini /etc/php/$php_var/cli/conf.d/90-pan-os-php-opcache.ini
+COPY --chmod=755 docker/opcache-prewarm.sh /scripts/opcache-prewarm.sh
+RUN ( php -m | grep -qi 'zend opcache' || ( apt-get update && apt-get install -y php$php_var-opcache && apt-get clean && rm -rf /var/lib/apt/lists/* ) ) \
+  && /scripts/opcache-prewarm.sh /tools/pan-os-php /opt/pan-os-php-opcache
+
 # config viewer (utils/develop/config-viewer/docker-compose.yml): docker client, data directory owned by the runtime
 # user so that a new volume mounted there gets the same owner
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
