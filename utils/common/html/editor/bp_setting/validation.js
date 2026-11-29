@@ -110,7 +110,7 @@ const BP_VALIDATION = {
                 "inline-policy-action": {
                     "type": { "multi": true, "options": ["any", "HTTP Command and Control detector", "HTTP2 Command and Control detector", "SSL Command and Control detector", "Unknown-TCP Command and Control detector", "Unknown-UDP Command and Control detector"] },
                     "action": { "multi": false, "options": ["!allow"] },
-                    "local-deep-learning": { "multi": false, "options": ["enable"] }
+                    "local-deep-learning": { "multi": false, "options": ["enable", "disable"] }
                 }
             }
         }
