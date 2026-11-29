@@ -119,6 +119,12 @@ class EDLStore extends ObjStore
     /** @var EDLStore|null the predefined lists of Palo Alto Networks */
     protected static $predefinedEDLStore = null;
 
+    /** @var WeakMap|null configuration => its store of this kind (kept only while the configuration lives) */
+    protected static $predefinedEDLStoreByRoot = null;
+
+    /** @var bool TRUE for a store made by the predefined store function */
+    protected $predefinedEDLStoreMarker = FALSE;
+
     /** @var array|null name => array( 'type' => predefined-ip|predefined-url, 'display' => display name, 'description' => text ) */
     protected static $predefinedEDLNames = null;
 
@@ -158,17 +164,25 @@ class EDLStore extends ObjStore
     }
 
     /**
-     * the store of the predefined lists (read only, location 'predefined'); one per process
-     * @param object|null $owner
+     * the store of the predefined lists (read only, location 'predefined'); one per configuration, owned by the
+     * configuration itself - a second configuration in the same process (a playbook step without subprocess) gets its
+     * own, the lists never point to the configuration of an earlier step (location filters)
+     * @param object|null $owner a configuration or a location of it; null: the store there is
      * @return EDLStore
      */
     public static function getPredefinedStore( $owner = null ): EDLStore
     {
-        if( self::$predefinedEDLStore !== null )
+        $conf = PH::predefinedStoreRoot( $owner );
+        if( self::$predefinedEDLStore !== null && ( $conf === null || self::$predefinedEDLStore->owner === $conf ) )
             return self::$predefinedEDLStore;
+        if( self::$predefinedEDLStoreByRoot === null )
+            self::$predefinedEDLStoreByRoot = new WeakMap();
+        if( $conf !== null && isset( self::$predefinedEDLStoreByRoot[$conf] ) )
+            return self::$predefinedEDLStore = self::$predefinedEDLStoreByRoot[$conf];
         $store = new EDLStore( null );
-        $store->owner = $owner;
+        $store->owner = $conf;
         $store->name = 'predefined';
+        $store->predefinedEDLStoreMarker = TRUE;
         $doc = new DOMDocument();
         $root = $doc->createElement( 'external-list' );
         $doc->appendChild( $root );
@@ -187,13 +201,15 @@ class EDLStore extends ObjStore
             $store->add( $edl );
         }
         self::$predefinedEDLStore = $store;
+        if( $conf !== null )
+            self::$predefinedEDLStoreByRoot[$conf] = $store;
         return $store;
     }
 
     /** @return bool TRUE for the store of the predefined lists */
     public function isPredefinedStore(): bool
     {
-        return self::$predefinedEDLStore !== null && $this === self::$predefinedEDLStore;
+        return $this->predefinedEDLStoreMarker;
     }
 
     public function removeAllEDLs()

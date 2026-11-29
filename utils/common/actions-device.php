@@ -757,7 +757,8 @@ DeviceCallContext::$supportedActions['DeviceGroup-setParentDG'] = array(
 
             //Todo: no validatio if all references are fine, PAN-OS XML will error out if other references are not working
 
-            $pan->setParentDG($dgName, $parentDG);
+            // parentdg=null (the default): no parent, the device group goes below shared
+            $pan->setParentDG($dgName, $parentDG === 'null' ? null : $parentDG);
 
             PH::ACTIONlog( $context, $string );
             if( $context->isAPI )

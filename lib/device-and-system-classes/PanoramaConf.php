@@ -2317,20 +2317,23 @@ class PanoramaConf
             else
                 $dgMetaDataNode = DH::findXPathSingleEntryOrDie('/config/readonly/dg-meta-data/dg-info', $this->xmlroot);
 
-            $parentXMLnode = "";
-            if( $parentDGname !== null )
+            // null (or "null"): no parent - the device group is below shared
+            if( $parentDGname === 'null' || $parentDGname === '' )
+                $parentDGname = null;
+            if( $parentDGname !== null && $this->findDeviceGroup( $parentDGname ) === null )
             {
-                $parentDG = $this->findDeviceGroup( $parentDGname );
-                if( $parentDG === null )
-                    mwarning("DeviceGroup '$name' has DeviceGroup '{$parentDGname}' listed as parent but it cannot be found in XML");
-                else
-                    $parentXMLnode = "<parent-dg>".$parentDGname."</parent-dg>";
+                mwarning("DeviceGroup '$name' has DeviceGroup '{$parentDGname}' listed as parent but it cannot be found in XML - parent not changed");
+                return;
             }
 
-            $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, $parentXMLnode);
-
             $readOnlyDG = DH::findFirstElementByNameAttrOrDie( "entry", $name, $dgMetaDataNode );
-            $readOnlyDG->appendChild($newXmlNode);
+            // one parent: an existing <parent-dg> is replaced (it was appended a second time; an empty string ended in a
+            // PHP fatal of DOMDocument::loadXML)
+            foreach( iterator_to_array( $readOnlyDG->childNodes ) as $child )
+                if( $child->nodeType == XML_ELEMENT_NODE && $child->nodeName == 'parent-dg' )
+                    $readOnlyDG->removeChild( $child );
+            if( $parentDGname !== null )
+                DH::createElement( $readOnlyDG, 'parent-dg', $parentDGname );
 
         }
     }

@@ -2072,6 +2072,21 @@ class PH
      * @return PANConf|PanoramaConf|BuckbeakConf|FawkesConf
      * @throws Exception
      */
+    /**
+     * the configuration a store of predefined objects belongs to (ServiceStore / EDLStore / AddressStore regions): the
+     * configuration itself, or the one of a location of it; null: no object given, or no configuration above it
+     * @param object|null $owner
+     * @return PANConf|PanoramaConf|FawkesConf|BuckbeakConf|null
+     */
+    public static function predefinedStoreRoot( $owner )
+    {
+        // the first configuration up the owners (as findRootObjectOrDie(), without stopping the script: null when none)
+        for( $o = $owner, $i = 0; is_object( $o ) && $i < 50; $o = $o->owner ?? null, $i++ )
+            if( in_array( get_class( $o ), array( 'PANConf', 'PanoramaConf', 'FawkesConf', 'BuckbeakConf' ), TRUE ) )
+                return $o;
+        return null;
+    }
+
     public static function findRootObjectOrDie($panConfObject)
     {
         while( TRUE )

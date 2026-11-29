@@ -1,6 +1,9 @@
 CHANGELOG
 
 2.1.64
+BUGFIX:
+* type=playbook (one process) | a step with filter=(location is.child.of <dg>) / is.parent.of of type=service / type=edl after another step ended with "location ... was not found. Available locations: shared": the predefined services, EDLs and regions were one store per process, owned by the configuration of the first step - now one store per configuration (found by the type playbooks of the release validation; also beta 2.1.63)
+* type=device actions=devicegroup-setparentdg | without a parent (parentdg=null, the default): PHP fatal (DOMDocument::loadXML empty); a second call appended a second <parent-dg> - now no parent = below shared, an existing <parent-dg> is replaced, an unknown parent changes nothing (also main / dev / beta)
 UTIL:
 * config-viewer | plug-in pages (interface 2): diffEntries(<jid>) - the differences of a finished diff run (xpath, + / - lines, as the diff view), kept in .cache of the run (e.g. to accept the same change of many configurations by its XPath)
 * config-viewer | Postman collection: folder "00 Quick start" - login, my projects (sets pid: projectName or the first), versions (sets cid: the newest), address objects; help page "API and Postman": the quick start step by step, the same with curl, and what to do on errors (TLS alert 80, HTTPS required, login required, CSRF, not found)

@@ -383,6 +383,12 @@ class AddressStore
     /** @var AddressStore|null the predefined regions of PAN-OS (predefined.xml, country codes) */
     protected static $predefinedRegionStore = null;
 
+    /** @var WeakMap|null configuration => its store of this kind (kept only while the configuration lives) */
+    protected static $predefinedRegionStoreByRoot = null;
+
+    /** @var bool TRUE for a store made by the predefined store function */
+    protected $predefinedRegionStoreMarker = FALSE;
+
     /** @var array|null name => help string of every predefined region of predefined.xml */
     protected static $predefinedRegionNames = null;
 
@@ -449,12 +455,19 @@ class AddressStore
      */
     public static function getPredefinedRegionStore( $owner = null )
     {
-        if( self::$predefinedRegionStore !== null )
+        // one per configuration, owned by the configuration itself (see ServiceStore::getPredefinedStore())
+        $conf = PH::predefinedStoreRoot( $owner );
+        if( self::$predefinedRegionStore !== null && ( $conf === null || self::$predefinedRegionStore->owner === $conf ) )
             return self::$predefinedRegionStore;
+        if( self::$predefinedRegionStoreByRoot === null )
+            self::$predefinedRegionStoreByRoot = new WeakMap();
+        if( $conf !== null && isset( self::$predefinedRegionStoreByRoot[$conf] ) )
+            return self::$predefinedRegionStore = self::$predefinedRegionStoreByRoot[$conf];
 
         $store = new AddressStore( null );
-        $store->owner = $owner;
+        $store->owner = $conf;
         $store->name = 'predefined';
+        $store->predefinedRegionStoreMarker = TRUE;
 
         $doc = new DOMDocument();
         $root = $doc->createElement( 'region' );
@@ -475,6 +488,8 @@ class AddressStore
         }
 
         self::$predefinedRegionStore = $store;
+        if( $conf !== null )
+            self::$predefinedRegionStoreByRoot[$conf] = $store;
         return $store;
     }
 
@@ -483,7 +498,7 @@ class AddressStore
      */
     public function isPredefinedRegionStore()
     {
-        return self::$predefinedRegionStore !== null && $this === self::$predefinedRegionStore;
+        return $this->predefinedRegionStoreMarker;
     }
 
     /**

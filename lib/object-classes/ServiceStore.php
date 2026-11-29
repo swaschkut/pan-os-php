@@ -63,8 +63,15 @@ class ServiceStore
         $this->setParentCentralStore( 'serviceStore' );
     }
 
-    /** @var ServiceStore|null predefined PAN-OS service objects (not part of any configuration / predefined.xml) */
+    /** @var ServiceStore|null predefined PAN-OS service objects (not part of any configuration / predefined.xml) of the
+     * configuration that asked last (see getPredefinedStore()) */
     public static $predefinedStore = null;
+
+    /** @var bool TRUE for a store made by getPredefinedStore() */
+    private $isPredefined = FALSE;
+
+    /** @var WeakMap|null configuration => its predefined store (kept only while the configuration lives) */
+    private static $predefinedByRoot = null;
 
     /** predefined service objects of PAN-OS / Panorama / SCM: name => array( protocol, destination ports ) */
     const PREDEFINED_SERVICES = array(
@@ -74,22 +81,33 @@ class ServiceStore
 
     /**
      * store with the predefined service objects service-http / service-https - found by find() of every service store
-     * after the configuration (a service object of the same name in the configuration wins)
-     * @param PANConf|PanoramaConf|FawkesConf|BuckbeakConf|null $owner
+     * after the configuration (a service object of the same name in the configuration wins). One store per
+     * configuration (its owner is the configuration itself - the objects are at its top, like shared): a second
+     * configuration in the same process (a playbook step without subprocess, type=diff) gets its own store, and the
+     * objects never point to a configuration of an earlier step (location filters, references).
+     * @param PANConf|PanoramaConf|FawkesConf|BuckbeakConf|DeviceGroup|VirtualSystem|null $owner a configuration or a
+     *        location of it; null: the store there is (or one without a configuration)
      * @return ServiceStore
      */
     public static function getPredefinedStore( $owner = null )
     {
-        if( self::$predefinedStore !== null )
+        $root = PH::predefinedStoreRoot( $owner );
+        if( self::$predefinedStore !== null && ( $root === null || self::$predefinedStore->owner === $root ) )
             return self::$predefinedStore;
+        // a configuration asks again (a Panorama and the firewalls of its templates in turn): its store, not a new one
+        if( self::$predefinedByRoot === null )
+            self::$predefinedByRoot = new WeakMap();
+        if( $root !== null && isset( self::$predefinedByRoot[$root] ) )
+            return self::$predefinedStore = self::$predefinedByRoot[$root];
 
         $store = new ServiceStore( null );
-        $store->owner = $owner;
+        $store->owner = $root;
+        $store->isPredefined = TRUE;
         $store->name = 'predefined';
 
         $doc = new DOMDocument();
-        $root = $doc->createElement( 'service' );
-        $doc->appendChild( $root );
+        $xmlRoot = $doc->createElement( 'service' );
+        $doc->appendChild( $xmlRoot );
         foreach( self::PREDEFINED_SERVICES as $name => $def )
         {
             $entry = $doc->createElement( 'entry' );
@@ -99,11 +117,13 @@ class ServiceStore
             $proto->appendChild( $doc->createElement( 'port', $def[1] ) );
             $protocol->appendChild( $proto );
             $entry->appendChild( $protocol );
-            $root->appendChild( $entry );
+            $xmlRoot->appendChild( $entry );
         }
-        $store->load_services_from_domxml( $root );
+        $store->load_services_from_domxml( $xmlRoot );
 
         self::$predefinedStore = $store;
+        if( $root !== null )
+            self::$predefinedByRoot[$root] = $store;
         return $store;
     }
 
@@ -112,7 +132,7 @@ class ServiceStore
      */
     public function isPredefinedStore()
     {
-        return self::$predefinedStore !== null && $this === self::$predefinedStore;
+        return $this->isPredefined;
     }
 
 
