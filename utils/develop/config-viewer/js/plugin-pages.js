@@ -217,6 +217,13 @@ function pluginMatrixBlock(base, key, b, reload) {
     // a run of a cell / the runs of an action: the server computes the matrix again and starts what it offers now
     const start = (body, what) => run(async () => {
         const r = await api('POST', base + '/pages/' + key + '/blocks/' + b.name + '/run', body);
+        // an action that saves project files (e.g. diff filters)
+        if (r.saved !== undefined) {
+            pluginMatrixNotes[id] = { ok: r.errors.length === 0, text: what + ': ' + r.saved + ' project file(s) saved' + (r.files.length ? ' (' + r.files.map(f => f.name).join(', ') + ')' : '')
+                + (r.removed ? ', ' + r.removed + ' removed' : '') + (r.errors.length ? ' - ' + r.errors.join('; ') : '') };
+            reload();
+            return;
+        }
         if (r.deleted !== undefined) {
             pluginMatrixNotes[id] = { ok: r.errors.length === 0, text: what + ': ' + r.deleted + ' run(s) deleted' + (r.kept ? ', ' + r.kept + ' kept (still open / not allowed)' : '')
                 + (r.errors.length ? ' - ' + r.errors.join('; ') : '') };
@@ -246,10 +253,14 @@ function pluginMatrixBlock(base, key, b, reload) {
             onclick: () => start({ row: r.key, column: col.key }, r.label + ' / ' + col.label) })] : null,
         links(c));
     const sub = r => [r.sub, r.at ? pluginMatrixTime(r.at) : ''].filter(x => x).join(' - ');
-    // an action starts runs, or deletes runs (with their result files - always asked)
+    // an action starts runs, deletes runs (with their result files - always asked) or saves project files (a file of the
+    // same name and kind is replaced - asked)
     const actions = (b.actions || []).map(a => el('button', { type: 'button', class: a.kind === 'delete' ? 'danger' : null, text: a.label + ' (' + a.count + ')', title: a.title || null, disabled: a.count === 0,
         onclick: () => {
-            if (a.kind === 'delete' ? !confirm(a.label + ': delete ' + a.count + ' run(s) with their result files?') : (a.count > 1 && !confirm(a.label + ': start ' + a.count + ' runs?'))) return;
+            const ask = a.kind === 'delete' ? a.label + ': delete ' + a.count + ' run(s) with their result files?'
+                : a.kind === 'files' ? a.label + ': save ' + a.count + ' project file(s)? A project file of the same name and kind is replaced.'
+                : (a.count > 1 ? a.label + ': start ' + a.count + ' runs?' : null);
+            if (ask && !confirm(ask)) return;
             start({ action: a.name }, a.label);
         } }));
     const note = pluginMatrixNotes[id];

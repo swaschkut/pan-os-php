@@ -741,9 +741,20 @@ is a finished diff run gets the link "diff view".
 
 An action can **delete** runs instead: `array( 'name' => 'cleanup', 'label' => '…', 'delete' => array( '<jid>', … ) )` -
 the viewer deletes each finished one as "Delete" in the list of runs (the rights of the user; an open run is kept, an id
-of no run of the project is ignored) and asks before. cells() can return `note` - a text shown above the matrix. A
+of no run of the project is ignored) and asks before. An action can **save project files**:
+`array( 'name' => 'filters', 'label' => 'Save as diff filters', 'files' => array( array( 'kind' => 'difffilter', 'name' =>
+'validation-alpha.json', 'json' => array( … ) ), … ) )` (at most 20; `json` null removes the file) - the plug-in only
+describes the content, the viewer writes it as an upload is written (write permission, a member without limits, the
+check of the kind: `difffilter` - the filter JSON of type=diff, `playbook`, `bp`, a JSON kind of a plug-in) and
+replaces the project files of the same kind and name (a new file id: a run that used the old one can tell); it asks
+before. Answer: `saved`, `removed`, `files` (fid, kind, name), `errors`. cells() can return `note` - a text shown above the matrix. A
 form field `file` offers the files of its kind with the time of their upload (an upload is always a new file: two
 can have one name).
+
+**A table that keeps its rows** (`'keep' => TRUE`): a saved row is stored with its other (not editable) columns as
+well, and `values( '<block>' )` has them - the plug-in can give the row again when its own source does not have it any
+more (e.g. an accepted rule whose change does not come up any more because a diff filter leaves it out). A row the
+plug-in does not give is dropped at the next save, as before.
 
 **What a page reads of the project** (`ViewerPluginPage`, read only): `runs()` - newest first, at most 1000: jid, type,
 cid (the version), image (name; null: the image of the viewer), state, created / started / finished, error, has_stats,

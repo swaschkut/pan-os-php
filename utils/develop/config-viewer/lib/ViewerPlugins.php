@@ -377,7 +377,9 @@ class ViewerPlugins
 
     /**
      * a table block: 'columns' (fields; 'edit' => TRUE: editable), 'key' (the column that names a row, not editable),
-     * 'rows' (callable: the rows of the plug-in, column => value), 'check' (callable: the rows with the changes)
+     * 'rows' (callable: the rows of the plug-in, column => value), 'check' (callable: the rows with the changes),
+     * 'keep' => TRUE: a saved row is stored with its other columns as well (values() has them) - the plug-in can give
+     * the row again when its source does not have it any more (e.g. an accepted rule whose change is gone)
      */
     private static function checkTable( string $where, array $b ): array
     {
@@ -400,7 +402,8 @@ class ViewerPlugins
         if( count( array_filter( $cols, function( $c ) { return $c['edit']; } ) ) === 0 )
             throw new Exception( $where . ': at least one column with "edit" => TRUE' );
         return array( 'name' => $b['name'], 'kind' => 'table', 'title' => self::text( $b['title'] ?? $b['name'], 'title', 120 ),
-            'text' => self::text( $b['text'] ?? '', 'text', 1000 ), 'fields' => $cols, 'key' => $key, 'rows' => $b['rows'], 'defaults' => null, 'check' => $b['check'] ?? null );
+            'text' => self::text( $b['text'] ?? '', 'text', 1000 ), 'fields' => $cols, 'key' => $key, 'rows' => $b['rows'], 'defaults' => null, 'check' => $b['check'] ?? null,
+            'keep' => !empty( $b['keep'] ) );
     }
 
     /** a field of a form block: name, type, label, help, required, options (select), min / max (int), max (text), item (list) */

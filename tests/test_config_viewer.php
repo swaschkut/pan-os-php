@@ -123,6 +123,13 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
                 if( $r['state'] === 'failed' )
                     $failed[] = $r['jid'];
             $out['actions'][] = array( 'name' => 'cleanup', 'label' => 'Delete failed runs', 'delete' => array_merge( $failed, array( str_repeat( 'f', 32 ), '../x' ) ) );
+            // saving project files: a diff filter (replaced by name), a wrong filter, a kind that is none, a name that is none (left out)
+            $out['actions'][] = array( 'name' => 'filters', 'label' => 'Save diff filters', 'files' => array(
+                array( 'kind' => 'difffilter', 'name' => 'accepted-alpha.json', 'json' => array( 'added' => array( "/config/shared/address/entry[@name='*']" ) ) ),
+                array( 'kind' => 'difffilter', 'name' => 'wrong.json', 'json' => array( 'nope' => array() ) ),
+                array( 'kind' => 'secrets', 'name' => 'x.json', 'json' => array() ),
+                array( 'kind' => 'difffilter', 'name' => '../evil.json', 'json' => array() ) ) );
+            $out['actions'][] = array( 'name' => 'nofilter', 'label' => 'Remove the diff filter', 'files' => array( array( 'kind' => 'difffilter', 'name' => 'accepted-alpha.json', 'json' => null ) ) );
             $out['note'] = 'a note of the plug-in';
             return $out;
         } ),
@@ -187,7 +194,7 @@ file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2,
                 } ),
             array( 'name' => 'notes', 'kind' => 'form', 'fields' => array( array( 'name' => 'text', 'type' => 'text', 'max' => 20 ) ),
                 'check' => function( \$v, \$page ) { return \$page->values( 'infra' ) === array() ? array( '' => 'save Infrastructure first' ) : array(); } ),
-            array( 'name' => 'pools', 'kind' => 'table', 'title' => 'MU IP pools', 'key' => 'value',
+            array( 'name' => 'pools', 'kind' => 'table', 'title' => 'MU IP pools', 'key' => 'value', 'keep' => TRUE,
                 'columns' => array( array( 'name' => 'value', 'type' => 'text', 'label' => 'Location' ), array( 'name' => 'region', 'type' => 'text' ),
                     array( 'name' => 'pool', 'type' => 'ipv4-cidr', 'edit' => TRUE ), array( 'name' => 'dns', 'type' => 'list', 'item' => 'ipv4', 'edit' => TRUE ),
                     array( 'name' => 'enabled', 'type' => 'bool', 'edit' => TRUE ) ),
@@ -1206,10 +1213,17 @@ $tInfra = $alice->call( 'PUT', $PGP . '/blocks/pools', array( 'rows' => array( '
 $tOk = $alice->call( 'PUT', $PGP . '/blocks/pools', array( 'rows' => array( 'germany-central' => array( 'pool' => '10.20.0.0/16', 'dns' => array( '10.1.1.1', '10.1.1.2' ), 'enabled' => FALSE ),
     'netherlands-central' => array( 'pool' => '10.21.0.0/16', 'dns' => array(), 'enabled' => TRUE ) ) ) );
 $t1 = $tbl();
+$poolsFile = function() use ( $data, $EG ) { return json_decode( (string)@file_get_contents( $data . '/projects/' . basename( $EG ) . '/plugin-pages/pg-settings/pools.json' ), TRUE )['values'] ?? null; };
+$keep1 = $poolsFile();
 $sumHint = null;
 foreach( $alice->call( 'GET', $PGP )[1]['blocks'] ?? array() as $b ) if( $b['name'] === 'sum' ) $sumHint = $b['defaults']['ok']['hint'] ?? null;
 $tBack = $alice->call( 'PUT', $PGP . '/blocks/pools', array( 'rows' => array( 'germany-central' => array( 'pool' => '', 'enabled' => TRUE ) ) ) );
 $t2 = $tbl();
+$keep2 = $poolsFile();
+eq( array( $keep1['germany-central'] ?? null, $keep2['germany-central'] ?? null ),
+    array( array( 'pool' => '10.20.0.0/16', 'dns' => array( '10.1.1.1', '10.1.1.2' ), 'enabled' => FALSE, 'value' => 'germany-central', 'region' => 'europe-west3' ),
+        array( 'dns' => array( '10.1.1.1', '10.1.1.2' ), 'value' => 'germany-central', 'region' => 'europe-west3' ) ),
+    'plug-in page, table with "keep": a saved row is stored with its other columns (the plug-in can give it again); a change taken back is not stored' );
 eq( array( $t0['key'] ?? null, array_column( $t0['rows'] ?? array(), 'key' ), $t0['rows'][1]['value']['region'] ?? null, array_column( array_filter( $t0['fields'] ?? array(), function( $f ) { return $f['edit']; } ), 'name' ),
         status( $tBad ), array_keys( (array)( $tBad[1]['fields'] ?? array() ) ) ),
     array( 'value', array( 'germany-central', 'netherlands-central' ), 'europe-west4', array( 'pool', 'dns', 'enabled' ),
@@ -2092,7 +2106,7 @@ foreach( $grid['rows'] ?? array() as $row )
         if( $open === null && ( $c['action'] ?? null ) === 'start' )
             $open = array( 'row' => $row['key'], 'column' => $grid['columns'][$i]['key'] );
 eq( array( array_keys( $acts ), ( $acts['missing'] ?? 0 ) >= 1, $acts['bad'] ?? null, $open !== null, array_key_exists( 'action', $c0[0] ?? array() ) ? $c0[0]['action'] : 'missing' ),
-    array( array( 'missing', 'stats', 'bad', 'cleanup' ), TRUE, 1, TRUE, null ),
+    array( array( 'missing', 'stats', 'bad', 'cleanup', 'filters', 'nofilter' ), TRUE, 1, TRUE, null ),
     'plug-in matrix: actions with the number of runs they start (an invalid run / name left out), a cell without a run has "start"' );
 $r = $alice->call( 'POST', $MX . '/blocks/grid/run', $open ?? array() );
 $started = $r[1]['started'] ?? array();
@@ -2161,6 +2175,20 @@ eq( array( $cl['kind'] ?? null, $cl['count'] ?? null, status( $rd2 ), $rd2[1]['d
     array( 'delete', count( $failedNow ) + 1, 200, count( $failedNow ), 1, 0, FALSE ),
     'plug-in matrix: an action deletes runs (with their folder); an id of no run of the project is kept, no id is left out' );
 eq( status( $bob->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'cleanup' ) ) ), 404, 'plug-in matrix: deleting runs needs access' );
+// an action that saves project files: the viewer checks and writes them; the same name and kind again replaces the file
+$fa = array_column( $pg2['actions'] ?? array(), null, 'name' )['filters'] ?? array();
+$sv = $alice->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'filters' ) );
+$sv2 = $alice->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'filters' ) );
+$ff = array_values( array_filter( $alice->call( 'GET', $PB . '/files' )[1]['files'] ?? array(), function( $f ) { return $f['kind'] === 'difffilter' && in_array( $f['name'], array( 'accepted-alpha.json', 'wrong.json', 'x.json' ), TRUE ); } ) );
+$dl = $alice->call( 'GET', $PB . '/files/' . ( $ff[0]['fid'] ?? 'x' ) . '/download' );
+eq( array( $fa['kind'] ?? null, $fa['count'] ?? null, status( $sv ), $sv[1]['saved'] ?? null, count( $sv[1]['errors'] ?? array() ), array_column( $ff, 'name' ),
+        ( $sv2[1]['files'][0]['fid'] ?? null ) === ( $ff[0]['fid'] ?? 'y' ), is_array( $dl[1] ?? null ) ? $dl[1] : json_decode( (string)( $dl[1] ?? '' ), TRUE ) ),
+    array( 'files', 3, 200, 1, 2, array( 'accepted-alpha.json' ), TRUE, array( 'added' => array( "/config/shared/address/entry[@name='*']" ) ) ),
+    'plug-in matrix: an action saves project files - a diff filter (checked; a wrong one and a kind that is none refused, a bad name left out); again: replaced, one file of that name' );
+$rm = $alice->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'nofilter' ) );
+$ff = array_values( array_filter( $alice->call( 'GET', $PB . '/files' )[1]['files'] ?? array(), function( $f ) { return $f['kind'] === 'difffilter' && in_array( $f['name'], array( 'accepted-alpha.json', 'wrong.json', 'x.json' ), TRUE ); } ) );
+eq( array( $rm[1]['removed'] ?? null, $ff, status( $bob->call( 'POST', $MX . '/blocks/grid/run', array( 'action' => 'filters' ) ) ) ), array( 1, array(), 404 ),
+    'plug-in matrix: an action removes a project file (json null); saving needs access' );
 // storage of the project: versions, files, runs, stage files of finished runs - removed, the results stay
 $st = $alice->call( 'GET', $PB . '/storage' );
 $stageDir = $data . '/projects/' . basename( $PB ) . '/jobs/' . $tr[0] . '/stage';

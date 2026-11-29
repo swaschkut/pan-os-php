@@ -190,7 +190,7 @@ trait ViewerAppPluginPages
             // actions of the block: name, label and how many runs they start now (the runs are not sent to the browser)
             foreach( self::matrixActions( $m ) as $name => $a )
                 $out['actions'][] = array( 'name' => $name, 'label' => $a['label'], 'title' => $a['title'], 'kind' => $a['kind'],
-                    'count' => count( $a['kind'] === 'delete' ? $a['delete'] : $a['runs'] ) );
+                    'count' => count( $a['kind'] === 'delete' ? $a['delete'] : ( $a['kind'] === 'files' ? $a['files'] : $a['runs'] ) ) );
             // a note of the plug-in above the matrix (e.g. a newer file than the one of the settings)
             $out['note'] = isset( $m['note'] ) && is_scalar( $m['note'] ) && (string)$m['note'] !== '' ? substr( preg_replace( '/[\x00-\x1f]/', ' ', (string)$m['note'] ), 0, 500 ) : null;
             $txt = function( $v, int $max ) { return is_scalar( $v ) ? substr( preg_replace( '/[\x00-\x1f]/', ' ', (string)$v ), 0, $max ) : ''; };
@@ -249,6 +249,8 @@ trait ViewerAppPluginPages
     const MATRIX_ACTION_RUNS = 500;
     /** runs one action may delete at most (the list of runs of a page holds the newest 1000) */
     const MATRIX_ACTION_DELETE = 1000;
+    /** project files one action of a matrix saves */
+    const MATRIX_ACTION_FILES = 20;
 
     /**
      * a run a matrix describes: type (a run type of the viewer), cid (the version; null: a run type without one), values
@@ -285,9 +287,67 @@ trait ViewerAppPluginPages
             foreach( (array)( $a['delete'] ?? array() ) as $jid )
                 if( is_string( $jid ) && preg_match( '/^[0-9a-f]{32}$/', $jid ) && count( $delete ) < self::MATRIX_ACTION_DELETE )
                     $delete[$jid] = TRUE;
+            // an action that saves project files (e.g. a diff filter made of what is accepted on the page): kind, name, the JSON
+            // (null: the file of that name and kind is removed) - checked and written by the viewer when the action is clicked
+            $files = array();
+            foreach( array_slice( (array)( $a['files'] ?? array() ), 0, self::MATRIX_ACTION_FILES ) as $f )
+                if( is_array( $f ) && is_string( $f['kind'] ?? null ) && is_string( $f['name'] ?? null ) && preg_match( '/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.json$/', $f['name'] )
+                    && ( !isset( $f['json'] ) || is_array( $f['json'] ) ) )
+                    $files[$f['kind'] . ' ' . $f['name']] = array( 'kind' => $f['kind'], 'name' => $f['name'], 'json' => $f['json'] ?? null );
             $txt = function( $v, int $max ) { return is_scalar( $v ) ? substr( preg_replace( '/[\x00-\x1f]/', ' ', (string)$v ), 0, $max ) : ''; };
-            $out[$name] = array( 'label' => $txt( $a['label'] ?? $name, 60 ), 'title' => $txt( $a['title'] ?? '', 300 ), 'kind' => isset( $a['delete'] ) ? 'delete' : 'run',
-                'runs' => isset( $a['delete'] ) ? array() : $runs, 'delete' => array_keys( $delete ) );
+            $kind = isset( $a['delete'] ) ? 'delete' : ( isset( $a['files'] ) ? 'files' : 'run' );
+            $out[$name] = array( 'label' => $txt( $a['label'] ?? $name, 60 ), 'title' => $txt( $a['title'] ?? '', 300 ), 'kind' => $kind,
+                'runs' => $kind === 'run' ? $runs : array(), 'delete' => array_keys( $delete ), 'files' => $kind === 'files' ? array_values( $files ) : array() );
+        }
+        return $out;
+    }
+
+    /**
+     * an action of a matrix that saves project files ('files' of the action): each file replaces the project files of the
+     * same kind and name (json null: they are removed). As an upload: write permission, a member without limits, the
+     * checks of the kind - difffilter (DiffLog::filterCheck), playbook (the steps the viewer allows), bp, or a JSON kind
+     * of a plug-in (its check). The plug-in only describes the content; the viewer writes it.
+     * @return array saved, removed (count), files (fid, kind, name of the new ones), errors (at most 10 texts)
+     */
+    private function pluginFilesSave( array $user, array $p, array $files ): array
+    {
+        $p = $this->projectGet( $user, $p['pid'], 'write' );
+        self::needUnlimited( $p, 'saving project files' );
+        $pluginKinds = $this->pluginKinds();
+        $out = array( 'saved' => 0, 'removed' => 0, 'files' => array(), 'errors' => array() );
+        foreach( $files as $f )
+        {
+            try
+            {
+                $kind = $f['kind'];
+                if( !in_array( $kind, self::FILE_KINDS, TRUE ) && ( !isset( $pluginKinds[$kind] ) || ( $pluginKinds[$kind]['format'] ?? 'json' ) !== 'json' ) )
+                    throw new ViewerException( 'kind "' . substr( $kind, 0, 40 ) . '" is no JSON kind of project files', 400 );
+                $old = $this->q( 'SELECT fid FROM files WHERE project_id = ? AND kind = ? AND name = ?', array( $p['id'], $kind, $f['name'] ) )->fetchAll();
+                if( $f['json'] !== null )
+                {
+                    if( $kind === 'playbook' )
+                        $this->playbookCheck( $f['json'] );
+                    if( $kind === 'difffilter' && ( $why = DiffLog::filterCheck( $f['json'] ) ) !== null )
+                        throw new ViewerException( 'diff filter: ' . $why, 400 );
+                    if( isset( $pluginKinds[$kind]['check'] ) && is_string( $why = ( $pluginKinds[$kind]['check'] )( $f['json'] ) ) && $why !== '' )
+                        throw new ViewerException( substr( $why, 0, 300 ), 400 );
+                    $new = $this->fileCreate( $p, $user, $kind, $f['name'], (string)json_encode( $f['json'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+                    $out['files'][] = $new;
+                    $out['saved']++;
+                }
+                // the file of that name before (a new one has a new id: what used the old one can tell)
+                foreach( $old as $o )
+                {
+                    $this->fileDelete( $user, $p['pid'], $o['fid'] );
+                    if( $f['json'] === null )
+                        $out['removed']++;
+                }
+            }
+            catch( ViewerException $e )
+            {
+                if( count( $out['errors'] ) < 10 )
+                    $out['errors'][] = $f['name'] . ': ' . $e->getMessage();
+            }
         }
         return $out;
     }
@@ -298,9 +358,10 @@ trait ViewerAppPluginPages
      * action / the cell, never a run. Every run is started as from the list of runs (jobCreate: the rights of the user,
      * every check of the run type); when the queue of the project is full a playbook / stats / diff run waits (state
      * 'waiting': the job runner queues it when there is room), any other run type is not started.
-     * An action that deletes runs ('delete': run ids) deletes each finished one as "Delete" in the list of runs.
+     * An action that deletes runs ('delete': run ids) deletes each finished one as "Delete" in the list of runs; an
+     * action that saves project files ('files') writes them as pluginFilesSave().
      * @return array started (run ids, the waiting ones too), waiting (count), not_started (count), errors (at most 10 texts);
-     *               an action that deletes: deleted, kept (count), errors
+     *               an action that deletes: deleted, kept (count), errors; an action that saves files: saved, removed, files, errors
      */
     public function pluginMatrixRun( array $user, $pid, $key, $block, array $in ): array
     {
@@ -329,6 +390,8 @@ trait ViewerAppPluginPages
                 throw new ViewerException( 'action: not an action of this matrix', 404 );
             // delete runs: each as "Delete" in the list of runs (the rights of the user); only finished ones - a run that
             // is still open is left as it is
+            if( $a['kind'] === 'files' )
+                return $this->pluginFilesSave( $user, $p, $a['files'] );
             if( $a['kind'] === 'delete' )
             {
                 $out = array( 'deleted' => 0, 'kept' => 0, 'errors' => array() );
@@ -435,7 +498,8 @@ trait ViewerAppPluginPages
         {
             $source = $this->tableSource( $b, $view );
             foreach( self::tableMerge( $b, $source, $stored['values'] ) as $k => $row )
-                $rows[] = array( 'key' => (string)$k, 'value' => $row, 'source' => $source[$k], 'changed' => array_keys( (array)( $stored['values'][$k] ?? array() ) ) );
+                $rows[] = array( 'key' => (string)$k, 'value' => $row, 'source' => $source[$k],
+                    'changed' => array_values( array_filter( array_keys( (array)( $stored['values'][$k] ?? array() ) ), function( $c ) use ( $b ) { return !empty( $b['fields'][$c]['edit'] ); } ) ) );
         }
         catch( Throwable $e )
         {
@@ -809,6 +873,22 @@ trait ViewerAppPluginPages
                 if( isset( $changes[$k] ) && $changes[$k] === array() )
                     unset( $changes[$k] );
             }
+        }
+        // a row is stored with its changes only (a row without changes any more: not at all); a table with 'keep': with
+        // the other columns of the row as well (the plug-in can give the row again from them)
+        foreach( $changes as $k => $c )
+        {
+            $c = array_intersect_key( (array)$c, array_filter( $b['fields'], function( $f ) { return $f['edit']; } ) );
+            if( $c === array() )
+            {
+                unset( $changes[$k] );
+                continue;
+            }
+            if( !empty( $b['keep'] ) && isset( $source[(string)$k] ) )
+                foreach( $b['fields'] as $col => $f )
+                    if( !$f['edit'] && array_key_exists( $col, $source[(string)$k] ) && ( is_scalar( $source[(string)$k][$col] ) || $source[(string)$k][$col] === null ) )
+                        $c[$col] = $source[(string)$k][$col];
+            $changes[$k] = $c;
         }
         if( count( $errors ) === 0 && $b['check'] !== null )
         {
