@@ -150,7 +150,7 @@ setup` proposes `localhost, 127.0.0.1` and the IPv4 addresses of the interfaces 
 Docker / VMs; Linux `ip`, macOS `ipconfig`), the list can be changed there or in `.env`. A client that names no server
 (an IP address in the browser or in Postman - no SNI) gets the certificate of `VIEWER_DEFAULT_SNI` (setup: the first
 interface address of the list, else the name); before, such a client got "SSL alert number 80". `./panosphp-viewer status`
-shows the addresses; `start` / `restart` leave the name itself and doubles out of the list (Caddy would not start). Open `https://localhost/` on the computer itself (`https://127.0.0.1/` gets the certificate of
+shows the addresses; `start` / `restart` leave the name itself and doubles out of the list (Caddy would not start). For the administrator: help page [docs/11-https.md](docs/11-https.md). Open `https://localhost/` on the computer itself (`https://127.0.0.1/` gets the certificate of
 `VIEWER_DEFAULT_SNI` - another name).
 
 Ports: 443 and 80 (redirect), change with `VIEWER_HTTPS_PORT` / `VIEWER_HTTP_PORT`. Behind the proxy the audit log and the login lock use the client address the proxy reports (last entry of `X-Forwarded-For`).

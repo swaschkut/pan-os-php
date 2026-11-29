@@ -33,7 +33,7 @@ curl -k -b jar 'https://<address>/api.php/projects/<pid>/configs/<cid>/addresses
 
 ## When it does not work
 
-- `SSL alert number 80` / `TLSV1_ALERT_INTERNAL_ERROR`: the HTTPS proxy of the viewer has no certificate for this address. Use the name or one of the addresses `./panosphp-viewer status` shows ("HTTPS as well": localhost, 127.0.0.1, the interface addresses - since 2026-11-29; an older installation: run `./panosphp-viewer setup` once), and check the **Current value** of `baseUrl`.
+- `SSL alert number 80` / `TLSV1_ALERT_INTERNAL_ERROR`: the HTTPS proxy of the viewer has no certificate for this address. Use the name or one of the addresses `./panosphp-viewer status` shows ("HTTPS as well": localhost, 127.0.0.1, the interface addresses - since 2026-11-29; an older installation: run `./panosphp-viewer setup` once), and check the **Current value** of `baseUrl` ([HTTPS and addresses](11-https.md)).
 - `self signed certificate` / `unable to verify`: Postman Settings → General → "SSL certificate verification" off (or add the CA of the viewer there).
 - 403 `HTTPS required`: `baseUrl` starts with `http://` - use `https://`.
 - 401 `login required`: log in again (`1 login`) - the session ended or the viewer was restarted.

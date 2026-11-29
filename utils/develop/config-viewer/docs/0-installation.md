@@ -156,6 +156,8 @@ It makes the folder `panosphp-viewer` in the current folder, downloads the image
 time it asks: only this computer, or HTTPS for several users. Then open the address it shows (only this computer:
 <http://127.0.0.1:8080/>) - on Windows in the normal Windows browser - and create the administrator with the one-time
 code (see [First steps](1-first-steps.md)).
+HTTPS: the name, the further addresses (localhost, 127.0.0.1, the IP of the computer) and their certificates -
+[HTTPS and addresses](11-https.md).
 
 - **Windows:** run it in the Ubuntu window in the Linux home folder (`cd ~` first), not under `/mnt/c/…`.
 - Next time: `cd panosphp-viewer && ./panosphp-viewer start | stop | status | help`.
