@@ -314,18 +314,28 @@ class PANConf
 
         $this->network = new NetworkPropertiesContainer($this);
 
-        if( $this->owner == null )
-        {
-            $this->AntiVirusPredefinedStore = SecurityProfileStore::getVirusPredefinedStore( $this );
-            $this->AntiSpywarePredefinedStore = SecurityProfileStore::getSpywarePredefinedStore( $this );
-            $this->VulnerabilityPredefinedStore = SecurityProfileStore::getVulnerabilityPredefinedStore( $this );
-            $this->UrlFilteringPredefinedStore = SecurityProfileStore::getUrlFilteringPredefinedStore( $this );
-            $this->FileBlockingPredefinedStore = SecurityProfileStore::getFileBlockingPredefinedStore( $this );
-            $this->WildfirePredefinedStore = SecurityProfileStore::getWildfirePredefinedStore( $this );
-            $this->DataFilteringPredefinedStore = SecurityProfileStore::getDataFilteringPredefinedStore( $this );
+        // the predefined security profiles are loaded in load_from_domxml(), when the PAN-OS version is known: loading
+        // them completes the hidden defaults per version (e.g. advanced DNS categories from 11.2) - with an unknown
+        // version they got the elements of the newest one, and a clone of them in a 10.2 / 11.1 configuration as well
+    }
 
-            $this->LogProfilePredefinedStore = LogProfileStore::getLogProfPredefinedStore( $this );
-        }
+    /**
+     * the predefined security profile stores of a firewall that is not part of a Panorama - after the PAN-OS version
+     * is known (load_from_domxml(); a configuration built without one: the first call of SecurityProfileStore::getPredefinedStore())
+     */
+    public function loadPredefinedSecurityProfileStores(): void
+    {
+        if( $this->owner !== null || $this->AntiSpywarePredefinedStore !== null )
+            return;
+        $this->AntiVirusPredefinedStore = SecurityProfileStore::getVirusPredefinedStore( $this );
+        $this->AntiSpywarePredefinedStore = SecurityProfileStore::getSpywarePredefinedStore( $this );
+        $this->VulnerabilityPredefinedStore = SecurityProfileStore::getVulnerabilityPredefinedStore( $this );
+        $this->UrlFilteringPredefinedStore = SecurityProfileStore::getUrlFilteringPredefinedStore( $this );
+        $this->FileBlockingPredefinedStore = SecurityProfileStore::getFileBlockingPredefinedStore( $this );
+        $this->WildfirePredefinedStore = SecurityProfileStore::getWildfirePredefinedStore( $this );
+        $this->DataFilteringPredefinedStore = SecurityProfileStore::getDataFilteringPredefinedStore( $this );
+
+        $this->LogProfilePredefinedStore = LogProfileStore::getLogProfPredefinedStore( $this );
     }
 
     public function __destruct()
@@ -477,6 +487,9 @@ class PANConf
                 $this->version = $version['version'];
             }
         }
+
+        // now that the version is known (see the constructor)
+        $this->loadPredefinedSecurityProfileStores();
 
 
         $this->devicesroot = DH::findFirstElementOrCreate('devices', $this->xmlroot);

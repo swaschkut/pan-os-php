@@ -224,6 +224,9 @@ class SecurityProfileStore extends ObjStore
             return null;
 
         $predefinedStoreName = self::$predefinedStoreByStoreName[$storeName];
+        // a firewall loads them with its version (PANConf::load_from_domxml()); one built without loading: now
+        if( $sub instanceof PANConf && !isset($sub->$predefinedStoreName) )
+            $sub->loadPredefinedSecurityProfileStores();
         if( !is_object($sub) || !isset($sub->$predefinedStoreName) )
             return null;
 
