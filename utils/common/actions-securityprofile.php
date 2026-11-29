@@ -1686,12 +1686,16 @@ SecurityProfileCallContext::$supportedActions[] = array_merge(SecurityProfileCal
 
 SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
     'name' => 'SPR-filter',
-    'MainFunction' => function (SecurityProfileCallContext $context, $ruleFilter, $perLocation = FALSE)
+    'MainFunction' => function (SecurityProfileCallContext $context, $ruleFilter, $perLocation = FALSE, $ruleStore = 'securityRules')
     {
         // $perLocation: the count per location of the rules (location name => count; Panorama / firewall itself: 'shared')
+        // $ruleStore: the rules of which type - securityRules (default), decryptionRules, …
         $ruleCount = 0;
         $byLocation = array();
-        $add = function( $owner, array $RuleArray ) use ( &$ruleCount, &$byLocation ) {
+        $add = function( $owner ) use ( &$ruleCount, &$byLocation, $ruleStore, $ruleFilter ) {
+            if( !isset( $owner->$ruleStore ) || !is_object( $owner->$ruleStore ) )
+                return;
+            $RuleArray = $owner->$ruleStore->rules( $ruleFilter );
             $ruleCount += count( $RuleArray );
             $name = method_exists( $owner, 'isPanorama' ) && ( $owner->isPanorama() || $owner->isFirewall() ) ? '' : (string)$owner->name();
             $name = $name === '' ? 'shared' : $name;
@@ -1699,28 +1703,28 @@ SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
         };
         if( $context->subSystem->isPanorama() )
         {
-            $add( $context->subSystem, $context->subSystem->securityRules->rules($ruleFilter) );
+            $add( $context->subSystem );
             foreach( $context->subSystem->getDeviceGroups() as $dg )
             {
-                $add( $dg, $dg->securityRules->rules($ruleFilter) );
+                $add( $dg );
             }
         }
         elseif( $context->subSystem->isDeviceGroup() )
         {
             $panorama = $context->subSystem->owner;
 
-            $add( $panorama, $panorama->securityRules->rules($ruleFilter) );
+            $add( $panorama );
 
             foreach( $panorama->getDeviceGroups() as $dg )
             {
-                $add( $dg, $dg->securityRules->rules($ruleFilter) );
+                $add( $dg );
             }
         }
         elseif( $context->subSystem->isFirewall() )
         {
             foreach( $context->subSystem->getVirtualSystems() as $dg )
             {
-                $add( $dg, $dg->securityRules->rules($ruleFilter) );
+                $add( $dg );
             }
         }
         elseif( $context->subSystem->isVirtualSystem() )
@@ -1729,7 +1733,7 @@ SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
 
             foreach( $firewall->getVirtualSystems() as $dg )
             {
-                $add( $dg, $dg->securityRules->rules($ruleFilter) );
+                $add( $dg );
             }
         }
         elseif( $context->subSystem->isBuckbeak()
@@ -1745,23 +1749,23 @@ SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
 
             foreach( $panorama->getContainers() as $dg )
             {
-                $add( $dg, $dg->securityRules->rules($ruleFilter) );
+                $add( $dg );
             }
 
             foreach( $panorama->getDeviceClouds() as $dg )
             {
-                $add( $dg, $dg->securityRules->rules($ruleFilter) );
+                $add( $dg );
             }
 
             foreach( $panorama->getDeviceOnPrems() as $dg )
             {
-                $add( $dg, $dg->securityRules->rules($ruleFilter) );
+                $add( $dg );
             }
 
             foreach( $panorama->getSnippets() as $dg )
             {
                 //Todo - only if snippet is used - swaschkut 20260614
-                $add( $dg, $dg->securityRules->rules($ruleFilter) );
+                $add( $dg );
             }
         }
 
@@ -1962,6 +1966,11 @@ SecurityProfileCallContext::$supportedActions[] = array(
             $avwf_blank = array_sum( $avwf_blank_at );
             $dnssec_blank_at = $f($context, $ruleFilter." and !(secprof dnssec-profile.is.set)", TRUE);
             $dnssec_blank = array_sum( $dnssec_blank_at );
+
+            // decryption rules (enabled) and those with a log forwarding profile, per location - for the pages of
+            // $exportSPPages (log forwarding of decryption rules)
+            $decryption_at = $f($context, "(rule is.enabled)", TRUE, 'decryptionRules');
+            $decryption_lfp_at = $f($context, "(rule is.enabled) and (logprof is.set)", TRUE, 'decryptionRules');
 
             $f = SecurityProfileCallContext::$commonActionFunctions['bp-stats']['MainFunction'];
             $bp_stats_array = $f($context, true );
@@ -3018,6 +3027,19 @@ SecurityProfileCallContext::$supportedActions[] = array(
 
 
 
+            // rules_reasons / bp_rules_reasons: why the rules of the profile fail, one reason per line (e.g. "no rule covers
+            // severity: medium") - for the pages of $exportSPPages; not part of the page of exportSPtoHTML
+            if( get_class($object) == "AntiSpywareProfile" )
+            {
+                $info['rules_reasons'] = $object->spyware_rules_reasons( "visibility" );
+                $info['bp_rules_reasons'] = $object->spyware_rules_reasons( "bp" );
+            }
+            elseif( get_class($object) == "VulnerabilityProfile" )
+            {
+                $info['rules_reasons'] = $object->vulnerability_rules_reasons( "visibility" );
+                $info['bp_rules_reasons'] = $object->vulnerability_rules_reasons( "bp" );
+            }
+
             if( get_class($object) == "AntiVirusProfile" ) { $sections['sec-av']['rows'][] = $info; }
             elseif( get_class($object) == "AntiSpywareProfile" ) { $sections['sec-as']['rows'][] = $info; }
             elseif( get_class($object) == "VulnerabilityProfile" ) { $sections['sec-vp']['rows'][] = $info; }
@@ -3108,6 +3130,8 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 'stats' => $bp_stats_raw,
                 'pills' => $pillMetaMapping,
                 'scope' => $securityRulesScope,
+                // decryption rules (enabled) per location, and those of them with a log forwarding profile
+                'decryption' => array( 'rules' => $decryption_at ?? array(), 'lfp' => $decryption_lfp_at ?? array() ),
                 'isSCM' => $isSCM,
                 // the diagram of pan-os-php (d3, createCoxcombChart, font Lato) - the BP JSON editor uses it as well
                 'diagram' => dirname( __FILE__ ) . '/html/diagram',
@@ -3117,9 +3141,10 @@ SecurityProfileCallContext::$supportedActions[] = array(
             return TRUE;
         }
 
+        // the page of exportSPtoHTML stays as it is: without the data only the other pages use
         foreach( $sections as $sectionId => $section )
             foreach( $section['rows'] as $rowId => $row )
-                unset( $sections[$sectionId]['rows'][$rowId]['count_at'] );
+                unset( $sections[$sectionId]['rows'][$rowId]['count_at'], $sections[$sectionId]['rows'][$rowId]['rules_reasons'], $sections[$sectionId]['rows'][$rowId]['bp_rules_reasons'] );
 
         ob_start();
         ?>
