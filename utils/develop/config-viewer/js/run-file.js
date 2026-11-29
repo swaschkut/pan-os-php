@@ -224,11 +224,15 @@ async function showRunFile(pid, jid, name, q0) {
     // XML: also as a tree (levels open and close) - the text with the search, or the tree
     if (/\.xml$/i.test(f.name)) {
         const doc = new DOMParser().parseFromString(text, 'application/xml');
-        const bad = doc.getElementsByTagName('parsererror').length > 0;
+        const perr = doc.getElementsByTagName('parsererror');
+        const bad = perr.length > 0;
+        // why the tree is not offered: the message of the XML parser of the browser (line, column, reason)
+        const why = bad ? (perr[0].textContent || '').replace(/This page contains the following errors:|Below is a rendering of the page up to the first error\./g, '').trim() : '';
         let tree = null;
         const textMode = el('button', { type: 'button', class: 'on', text: 'Text' });
         const treeMode = el('button', { type: 'button', text: 'Tree', title: bad ? 'the file is no well-formed XML' : 'the elements as a tree - the first ' + RUN_FILE_TREE_LEVELS + ' levels open and close' });
         treeMode.disabled = bad;
+        if (bad) treeMode.title = 'no tree: the browser can not read the file as XML - ' + why;
         const levels = el('span', { class: 'row', hidden: true }, el('span', { class: 'muted', text: 'open to level' }),
             [1, 2, 3, 4].map(n => el('button', { type: 'button', class: 'small', text: String(n), onclick: () => tree.openTo(n) })));
         const search = head.querySelector('.filesearch'), presetRow = head.querySelector('.presets');
@@ -243,7 +247,8 @@ async function showRunFile(pid, jid, name, q0) {
         };
         textMode.addEventListener('click', () => show(false));
         treeMode.addEventListener('click', () => show(true));
-        head.append(el('div', { class: 'row' }, el('span', { class: 'tabs' }, textMode, treeMode), levels));
+        head.append(el('div', { class: 'row' }, el('span', { class: 'tabs' }, textMode, treeMode), levels,
+            bad ? el('span', { class: 'muted', text: 'no tree - the browser can not read the file as XML: ' + why.slice(0, 300) }) : null));
     }
     main.replaceChildren(head, view);
     draw();

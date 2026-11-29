@@ -868,8 +868,10 @@ trait ViewerAppJobs
             {
                 if( $f['size'] > self::JOB_FILE_MAX )
                     throw new ViewerException( 'file too large', 413 );
-                // the name comes from the list of the folder, never from the request
-                return array( 'name' => basename( $f['name'] ), 'content' => $this->hidePaths( (string)file_get_contents( $this->jobDir( $p, $j['jid'] ) . '/' . $f['name'] ) ) );
+                // the name comes from the list of the folder, never from the request. A log / text: server paths hidden;
+                // a result (XML, HTML, JSON, CSV) as it is - a replacement would break it (the XML tree, a download)
+                $content = (string)file_get_contents( $this->jobDir( $p, $j['jid'] ) . '/' . $f['name'] );
+                return array( 'name' => basename( $f['name'] ), 'content' => preg_match( '/\.(xml|html?|json|csv)$/i', $f['name'] ) ? $content : $this->hidePaths( $content ) );
             }
         throw new ViewerException( 'not found', 404 );
     }
