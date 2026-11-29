@@ -12,7 +12,10 @@
 const RUN_FILE_TEXT = /(^|\/)[^/.]+$|\.(log|txt|xml|json|csv|set|md|ya?ml|conf|cfg)$/i;
 const RUN_FILE_HTML = /\.html?$/i;
 // levels of an XML file that open and close in the tree; below: the XML of the element as text
-const RUN_FILE_TREE_LEVELS = 4;
+const RUN_FILE_TREE_LEVELS = 7;
+// "open to level n" opens at most this many elements at once (a large configuration has tens of thousands at level 6 / 7);
+// the rest stays closed and opens by a click
+const RUN_FILE_TREE_OPEN_MAX = 3000;
 // children of an element drawn at once in the tree (more: a button for the next ones)
 const RUN_FILE_TREE_CHUNK = 500;
 // more than this is not put into the page (the browser gets slow) - download it
@@ -63,16 +66,26 @@ function runFileXmlTree(doc) {
         return d;
     };
     const root = el('div', { class: 'xmltree' }, node(doc.documentElement, 0));
-    // open the tree down to a level (1: only the root element), close everything below it
+    // open the tree down to a level (1: only the root element), close everything below it. Level by level (the upper
+    // levels first), at most RUN_FILE_TREE_OPEN_MAX elements; returns false when it stopped there
     root.openTo = level => {
-        const walk = d => {
-            const open = d.depth < level;
-            if (open) d.fill();
-            d.open = open;
-            if (open) for (const k of d.querySelectorAll(':scope > .xkids > details.xnode')) walk(k);
-            else for (const k of d.querySelectorAll('details.xnode[open]')) k.open = false;
-        };
-        if (root.firstChild.tagName === 'DETAILS') walk(root.firstChild);
+        const first = root.firstChild;
+        if (first.tagName !== 'DETAILS') return true;
+        for (const k of first.querySelectorAll('details.xnode[open]')) if (k.depth >= level) k.open = false;
+        let row = [first], opened = 0, all = true;
+        while (row.length) {
+            const next = [];
+            for (const d of row) {
+                if (d.depth >= level) { d.open = false; continue; }
+                if (opened >= RUN_FILE_TREE_OPEN_MAX) { all = false; d.open = false; continue; }
+                d.fill();
+                d.open = true;
+                opened++;
+                next.push(...d.querySelectorAll(':scope > .xkids > details.xnode'));
+            }
+            row = next;
+        }
+        return all;
     };
     return root;
 }
@@ -231,14 +244,16 @@ async function showRunFile(pid, jid, name, q0) {
         let tree = null;
         const textMode = el('button', { type: 'button', class: 'on', text: 'Text' });
         const treeMode = el('button', { type: 'button', text: 'Tree', title: bad ? 'the file is no well-formed XML' : 'the elements as a tree - the first ' + RUN_FILE_TREE_LEVELS + ' levels open and close' });
+        const capped = el('span', { class: 'muted', hidden: true, text: 'opened the first ' + RUN_FILE_TREE_OPEN_MAX + ' elements - open the others by a click' });
+        const openTo = n => { capped.hidden = tree.openTo(n); };
         treeMode.disabled = bad;
         if (bad) treeMode.title = 'no tree: the browser can not read the file as XML - ' + why;
         const levels = el('span', { class: 'row', hidden: true }, el('span', { class: 'muted', text: 'open to level' }),
-            [1, 2, 3, 4].map(n => el('button', { type: 'button', class: 'small', text: String(n), onclick: () => tree.openTo(n) })));
+            Array.from({ length: RUN_FILE_TREE_LEVELS }, (_, i) => el('button', { type: 'button', class: 'small', text: String(i + 1), onclick: () => openTo(i + 1) })), capped);
         const search = head.querySelector('.filesearch'), presetRow = head.querySelector('.presets');
         const show = asTree => {
             textMode.classList.toggle('on', !asTree); treeMode.classList.toggle('on', asTree);
-            if (asTree && !tree) { tree = runFileXmlTree(doc); tree.openTo(2); }
+            if (asTree && !tree) { tree = runFileXmlTree(doc); openTo(2); }
             view.hidden = asTree; levels.hidden = !asTree;
             if (search) search.hidden = asTree;
             if (presetRow) presetRow.hidden = asTree;
