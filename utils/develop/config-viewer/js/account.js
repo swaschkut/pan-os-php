@@ -127,7 +127,8 @@ async function entered(r, deep) {
     if (r.notices && r.notices.length) cliNoticeCard(r.notices);
 }
 // ---- version and update (lib/ViewerAppUpdate.php): the version in the header for everybody, "new version" when the
-// registry has a newer image; Account, Version: details, and for an administrator "Check now" / "Update now"
+// registry has a newer image; Account, Version: details, "Check now" for everybody, "Update now" for an administrator
+// and the users an administrator allows it (Account, Users)
 function versionText(u) {
     return 'pan-os-php ' + u.version + (u.release ? ' (' + u.release + ')' : '');
 }
@@ -165,6 +166,9 @@ async function versionCard() {
         if (c.error) rows.push(['Check', c.error + (c.tried ? ' (' + fmtTime(c.tried) + ')' : '')]);
         const nodes = [el('h2', { text: 'Version' }), el('table', { class: 'plain' }, el('tbody', {}, rows.map(([k, v]) => el('tr', {}, el('th', { text: k, scope: 'row' }), el('td', { class: 'wrap', text: v })))))];
         const up = u.update;
+        const checkNow = busy => el('button', { type: 'button', text: 'Check now', disabled: busy, title: 'ask the registry now whether there is a newer image',
+            onclick: () => run(async () => { render(await api('POST', 'update/check')); }) });
+        if (!up) nodes.push(el('div', { class: 'row' }, checkNow(false)));
         if (up) {
             const st = up.state || { state: 'idle' };
             const busy = ['requested', 'waiting', 'pulling', 'updating'].includes(st.state);
@@ -178,7 +182,7 @@ async function versionCard() {
                 poll();
             });
             nodes.push(el('div', { class: 'row' },
-                el('button', { type: 'button', text: 'Check now', disabled: busy, onclick: () => run(async () => { render(await api('POST', 'update/check')); }) }),
+                checkNow(busy),
                 up.possible ? el('button', { type: 'button', class: 'primary', text: 'Update now', disabled: busy, onclick: () => start(false) }) : null,
                 up.possible && st.state === 'waiting' && !st.force ? el('button', { type: 'button', class: 'danger', text: 'Update now - stop the runs', onclick: () => start(true) }) : null),
                 up.possible ? null : el('p', { class: 'muted', text: 'Update from the browser not possible here: ' + up.why + '. On the computer of the viewer: ./panosphp-viewer update' }),
@@ -459,12 +463,15 @@ async function showAccount() {
                 await showAccount(); message('user created');
             }); } }, field('User name', name), field('Initial password', pw), field('Admin', adm), el('button', { class: 'primary', type: 'submit', text: 'Create user' })),
             el('table', { class: 'plain' }, el('thead', {}, el('tr', {}, el('th', { text: 'User' }), el('th', { text: 'Admin' }), el('th', { text: 'Created' }),
-                    el('th', { text: 'Network', title: 'may use the allow list (when it is for selected users)' }), el('th', { text: 'Conn. test' }), el('th', { text: 'Own hosts' }), el('th', {}))),
+                    el('th', { text: 'Network', title: 'may use the allow list (when it is for selected users)' }), el('th', { text: 'Conn. test' }),
+                    el('th', { text: 'Update', title: 'may start the update of the viewer (Account, Version: Update now)' }), el('th', { text: 'Own hosts' }), el('th', {}))),
                 el('tbody', {}, users.map(u => el('tr', {}, el('td', { text: u.name }), el('td', { text: u.admin ? 'yes' : '' }), el('td', { text: fmtTime(u.created) }),
                     el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: u.network, 'aria-label': 'network for ' + u.name,
                         onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { network: ev.target.checked }); message('saved'); }) })),
                     el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: u.conntest, 'aria-label': 'connection test for ' + u.name,
                         onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { conntest: ev.target.checked }); message('saved'); }) })),
+                    el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: u.update, 'aria-label': 'update of the viewer for ' + u.name,
+                        onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { update: ev.target.checked }); message('saved'); }) })),
                     el('td', { class: 'wrap' }, el('span', { text: (u.hosts || []).join(', ') || '-' }), ' ', el('button', { type: 'button', class: 'small', text: 'Edit', onclick: (ev) => {
                         const ta = el('textarea', { rows: 3, spellcheck: false, placeholder: 'one per line' }); ta.value = (u.hosts || []).join('\n');
                         ev.target.parentNode.replaceChildren(ta, el('button', { type: 'button', class: 'small primary', text: 'Save', onclick: () => run(async () => {

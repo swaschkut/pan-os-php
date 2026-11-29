@@ -80,9 +80,21 @@ trait ViewerAppUpdate
         return !in_array( strtolower( (string)getenv( 'PANOSPHP_VIEWER_UPDATE_CHECK' ) ), array( 'no', 'off', '0', 'false' ), TRUE );
     }
 
+    /** a check of the registry by a user who is no administrator: not more often than this (an administrator: any time) */
+    public static int $updateCheckUser = 300;
+
+    /** may this user start the update: an administrator, or a user the administrator allows it (Account, Users) */
+    public function updateAllowed( array $user ): bool
+    {
+        if( !empty( $user['is_admin'] ) )
+            return TRUE;
+        $u = isset( $user['id'] ) ? $this->q( 'SELECT can_update FROM users WHERE id = ?', array( $user['id'] ) )->fetch() : FALSE;
+        return $u && !empty( $u['can_update'] );
+    }
+
     /**
-     * GET update: what every user sees; an administrator also whether / how an update can be started, its state and log
-     * (the automatic check runs here when the last one is older than 6 hours)
+     * GET update: what every user sees; an administrator (or a user allowed to update) also whether / how an update can
+     * be started, its state and log (the automatic check runs here when the last one is older than 6 hours)
      */
     public function updateInfo( bool $admin ): array
     {
@@ -157,7 +169,7 @@ trait ViewerAppUpdate
      * asks the registry for the digest of the image of the viewer (and the date it was built). Not more often than every
      * 6 hours unless $force (an administrator). null: someone else checks right now.
      */
-    public function updateCheck( bool $force ): ?array
+    public function updateCheck( bool $force, int $minAge = 0 ): ?array
     {
         $lock = @fopen( $this->updateDir() . '/check.lock', 'c' );
         if( !$lock || !flock( $lock, LOCK_EX | LOCK_NB ) )
@@ -165,7 +177,8 @@ trait ViewerAppUpdate
         try
         {
             $old = $this->updateRead( 'check.json' );
-            if( !$force && $old !== null && time() - (int)( $old['tried'] ?? 0 ) < self::$updateCheckEvery )
+            // $force: now, unless the last check is younger than $minAge (a user who is no administrator: 5 minutes)
+            if( $old !== null && time() - (int)( $old['tried'] ?? 0 ) < ( $force ? $minAge : self::$updateCheckEvery ) )
                 return $old;
             $image = self::updateImageName();
             $out = array( 'tried' => time(), 'image' => $image );
@@ -349,9 +362,11 @@ trait ViewerAppUpdate
         return array( 'code' => $code, 'headers' => $hdr, 'body' => (string)$body );
     }
 
-    /** POST update (administrator): the request for the job runner; $force: running runs are stopped instead of waited for */
+    /** POST update (administrator, or a user allowed to): the request for the job runner; $force: running runs are stopped instead of waited for */
     public function updateRequest( array $user, bool $force ): array
     {
+        if( !$this->updateAllowed( $user ) )
+            throw new ViewerException( 'not found', 404 );
         $info = $this->updateInfo( TRUE );
         if( !$info['update']['possible'] )
             throw new ViewerException( 'an update from the browser is not possible here: ' . $info['update']['why'], 409 );

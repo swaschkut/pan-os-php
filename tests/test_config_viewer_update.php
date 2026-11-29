@@ -221,7 +221,7 @@ file_put_contents( $bin . '/images.json', json_encode( array( 'swaschkut/pan-os-
 $app->runnerUpdateLocal( $container );
 
 // ---- 5. the update by the job runner: request -> wait for the runs -> pull -> helper -> result
-$admin = array( 'name' => 'boss' );
+$admin = array( 'name' => 'boss', 'is_admin' => 1 );
 $proc = null;
 $app->updateRequest( $admin, FALSE );
 $e = null;
@@ -316,7 +316,17 @@ $boss['csrf'] = call( $boss, 'POST', 'login', array( 'user' => 'boss', 'password
 list( $c, $r ) = call( $alice, 'GET', 'update' );
 eq( array( $c, $r['version'] ?? null, $r['image']['name'] ?? null, isset( $r['update'] ), isset( $r['check']['state'] ) ), array( 200, PH::frameworkVersion(), 'swaschkut/pan-os-php:alpha', FALSE, TRUE ),
     'GET update (user): version, image, check - nothing of the update' );
-eq( array( call( $alice, 'POST', 'update/check' )[0], call( $alice, 'POST', 'update', array() )[0] ), array( 404, 404 ), 'a user may neither check nor update' );
+// a user: "Check now" too - at most every 5 minutes (an administrator: any time); the update only with the permission
+$ck = json_decode( (string)file_get_contents( $data . '/update/check.json' ), TRUE );
+$ck['tried'] = time() - 400;
+file_put_contents( $data . '/update/check.json', json_encode( $ck ) );
+$n0 = count( file( $reg . '/requests.log' ) );
+$s1 = call( $alice, 'POST', 'update/check' );
+$n1 = count( file( $reg . '/requests.log' ) );
+$s2 = call( $alice, 'POST', 'update/check' );
+$n2 = count( file( $reg . '/requests.log' ) );
+eq( array( $s1[0], $s1[1]['check']['state'] ?? null, isset( $s1[1]['update'] ), $n1 > $n0, $s2[0], $n2 === $n1, call( $alice, 'POST', 'update', array() )[0] ),
+    array( 200, 'new', FALSE, TRUE, 200, TRUE, 404 ), 'a user: check now (not again within 5 minutes - no request to the registry), no update without the permission' );
 list( $c, $r ) = call( $boss, 'POST', 'update/check' );
 eq( array( $c, $r['check']['state'] ?? null, isset( $r['update'] ) ), array( 200, 'new', TRUE ), 'administrator: check now' );
 list( $c, $r ) = call( $boss, 'POST', 'update', array( 'force' => FALSE ) );
@@ -327,6 +337,17 @@ list( $c, $r ) = call( $boss, 'POST', 'update', array( 'force' => TRUE ) );
 eq( array( $c, $r['update']['state']['state'] ?? null, $r['update']['state']['force'] ?? null ), array( 202, 'requested', TRUE ), 'administrator: update requested (202)' );
 $audit = $app->auditList( array( 'name' => 'boss', 'is_admin' => 1 ), null, array() );
 eq( count( array_filter( $audit, function( $a ) { return $a['method'] === 'POST' && $a['route'] === '/update' && $a['user'] === 'boss' && (int)$a['status'] === 202; } ) ), 1, 'audit log: who requested the update' );
+@unlink( $data . '/update/request.json' );
+// the administrator allows a user the update (Account, Users): the user sees its state and starts it
+$pu = call( $boss, 'PUT', 'users/alice', array( 'update' => TRUE ) );
+$ua = call( $alice, 'GET', 'update' );
+$ur = call( $alice, 'POST', 'update', array() );
+$audit = $app->auditList( array( 'name' => 'boss', 'is_admin' => 1 ), null, array() );
+eq( array( $pu[0], $pu[1]['update'] ?? null, isset( $ua[1]['update']['state'] ), $ur[0], $ur[1]['update']['state']['by'] ?? null,
+        count( array_filter( $audit, function( $a ) { return $a['route'] === '/update' && $a['user'] === 'alice' && (int)$a['status'] === 202; } ) ) ),
+    array( 200, TRUE, TRUE, 202, 'alice', 1 ), 'a user with the permission "update": sees the state, starts the update (in the audit log with the name)' );
+call( $boss, 'PUT', 'users/alice', array( 'update' => FALSE ) );
+eq( array( call( $alice, 'POST', 'update', array() )[0], isset( call( $alice, 'GET', 'update' )[1]['update'] ) ), array( 404, FALSE ), 'the permission taken back: no update' );
 @unlink( $data . '/update/request.json' );
 
 // ---- 7. docker/update.sh (the helper): the files of the installation from the image, then ./panosphp-viewer update

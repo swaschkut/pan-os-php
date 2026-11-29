@@ -192,8 +192,12 @@ async function showProject(pid) {
                 ai.from === 'project' ? el('button', { class: 'danger', type: 'button', text: 'Use the one of the installation', onclick: () => run(async () => { await api('DELETE', base + '/appid'); await showProject(pid); }) }) : null) : null);
     }
 
-    // ---- members with their grants (types, locations)
-    const mUser = el('input', { required: true, autocomplete: 'off' });
+    // ---- members with their grants (types, locations); the owner chooses the user from the users of the viewer
+    const cands = owner ? (await api('GET', base + '/members/candidates').catch(() => ({ users: [] }))).users : [];
+    const mUser = el('select', { required: true, 'aria-label': 'user' }, el('option', { value: '', text: cands.length ? '- choose a user -' : '(no other users)' }),
+        cands.map(u => el('option', { value: u.name, text: u.name + (u.role ? ' (member: ' + u.role + ')' : '') })));
+    // a member chosen: its permission in the form (to change it)
+    mUser.addEventListener('change', () => { const m = members.members.find(x => x.user === mUser.value); if (m && m.role !== 'owner') mRole.value = m.role; });
     const mRole = el('select', {}, el('option', { value: 'read', text: 'read' }), el('option', { value: 'write', text: 'write (change and save)' }));
     const mTypes = el('input', { autocomplete: 'off', placeholder: 'all types' });
     const mScope = el('input', { autocomplete: 'off', placeholder: 'whole configuration' });
@@ -585,7 +589,13 @@ async function showProject(pid) {
         fourEyesCard = el('div', { class: 'card' }, el('label', { class: 'chk' }, fe, ' Approvals of plug-in pages: four eyes - an area of a plan is approved by another person than the one who made the plan'));
     }
 
-    main(el('div', { class: 'row' }, el('h2', { text: 'Project: ' + p.name }), el('span', { class: 'badge', text: 'your permission: ' + p.role }),
+    main(el('div', { class: 'row' }, el('h2', { text: 'Project: ' + p.name }),
+        owner ? el('button', { type: 'button', class: 'small', text: 'Rename', title: 'give the project another name', onclick: () => run(async () => {
+            const name = prompt('New name of the project:', p.name);
+            if (name === null || name.trim() === '' || name.trim() === p.name) return;
+            await api('PUT', base, { name: name.trim() }); await showProject(pid); message('project renamed');
+        }) }) : null,
+        el('span', { class: 'badge', text: 'your permission: ' + p.role }),
         limited ? el('span', { class: 'badge', text: 'limited to ' + [p.types ? 'types ' + p.types.join(', ') : null, p.scope ? 'locations ' + p.scope.join(', ') : null].filter(x => x).join('; ') }) : null,
         // bound by the first import / read from an API: PAN-OS or one SCM tenant (an administrator can release it)
         p.binding ? el('span', { class: 'badge', title: 'set by the first import from an API; imports and SCM reads of another kind / tenant are refused', text: p.binding.kind === 'scm' ? 'SCM tenant TSG ' + p.binding.target : 'PAN-OS (firewall / Panorama)' }) : null,

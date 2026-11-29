@@ -315,13 +315,15 @@ A self-signed certificate: switch off "SSL certificate verification" in the Post
 | `projects/<pid>/import/runs` | POST | write | import from a device with an own key: `kid`, `source` (`candidate` / `running`, PAN-OS) → a new version when done; see `docs/6-import-from-devices.md` |
 | `users/<name>/password` | POST | admin | a new password for the user, made by the viewer → `password` (shown once) |
 | `users/<name>` | DELETE | admin | delete a user and the projects the user owns |
+| `users/<name>` | PUT | admin | what the user may beyond projects: `network`, `conntest`, `update` (start the update of the viewer) - true / false; `hosts` (own allow list) |
 | `audit` | GET | admin | audit log, newest first; query `user`, `before` (id), `limit` (1–1000) |
 | `update` | GET | all | version, release, image (name, id, built), check of the registry (`current` / `new` / `other` / `unknown` / `off`); an admin also `update`: possible / why not, state, log |
-| `update/check` | POST | admin | check the registry now |
-| `update` | POST | admin | start the update (`{"force": true}`: stop the runs that run) - `202`, the job runner does it |
+| `update/check` | POST | all | check the registry now (a user who is no administrator: at most every 5 minutes) |
+| `update` | POST | admin / allowed | start the update (`{"force": true}`: stop the runs that run) - `202`, the job runner does it; a user may when an administrator allows it (`PUT users/<name> {"update": true}`) |
 | `projects/<pid>/audit` | GET | owner | audit log of the project |
 | `projects` | GET / POST | login | own and shared projects / create (`name`) |
-| `projects/<pid>` | GET / DELETE | read / owner | project with own permission / delete |
+| `projects/<pid>` | GET / PUT / DELETE | read / owner / owner | project with own permission / rename (`name`) / delete |
+| `projects/<pid>/members/candidates` | GET | owner | the users of the viewer to add (`name`, `role`: the permission of a member, null: none yet) - not the owner |
 | `projects/<pid>/members` | GET / PUT | read / owner | list / add or change (`user`, `role` = `read` or `write`, optional `types`, `scope`) |
 | `projects/<pid>/tokens` | GET / POST | read | own tokens (owner: all) / create (`label`, `role`, `days`) → `token` (shown once) |
 | `projects/<pid>/tokens/<tid>` | DELETE | own token or owner | delete |

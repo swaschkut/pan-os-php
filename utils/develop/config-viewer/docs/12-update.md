@@ -21,14 +21,16 @@ image on this computer was pulled with. The result is one of:
 | not known | no answer (no internet, proxy), or the image was built on this computer (`docker build`) - there is nothing to compare with; the reason is shown |
 
 The check runs **every 6 hours** (at the first page of a user after that time; also after a failed check, so an
-air-gapped installation does not wait at every page), and when an administrator clicks **Check now**.
+air-gapped installation does not wait at every page), and when a user clicks **Check now** (every user; a user who is
+no administrator: at most every 5 minutes - a click within that time shows the last result).
 
 `VIEWER_UPDATE_CHECK=no` in `.env` (then `./panosphp-viewer restart`): no automatic check, only Check now.
 A proxy for the check: `HTTPS_PROXY` (and `NO_PROXY`) in `.env` - the web part gets it.
 
-## Update now (administrators)
+## Update now (administrators, and users who may)
 
-Account, Version, **Update now** does the same as `./panosphp-viewer update` on the computer of the viewer:
+An administrator - and every user an administrator allows it: Account, Users, column **Update** - sees the state and the
+log of the update and has **Update now**. Account, Version, **Update now** does the same as `./panosphp-viewer update` on the computer of the viewer:
 
 1. new runs wait; runs that run are waited for ("waiting for the runs that run"). **Update now - stop the runs** stops
    them instead (they have to be started again)
@@ -66,7 +68,8 @@ works only while the helper runs (it removes itself).
 
 ## Security
 
-- Only administrators may check now and start an update (a user gets "not found"); the web part only writes the
+- Only administrators and the users they allow it (Account, Users: Update) may start an update (any other user gets
+  "not found"); every user may check now (at most every 5 minutes). The web part only writes the
   request. The job runner - the only part with the docker socket - does the work.
 - The helper runs as root with the docker socket, as `./panosphp-viewer` on the computer does (it reads `.env`, mode
   600). It is started only from the image of the viewer, by its name in the settings, and runs only the script of the

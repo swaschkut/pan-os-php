@@ -521,6 +521,39 @@
           "response": []
         },
         {
+          "name": "rename project",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}"
+              ]
+            },
+            "description": "Owner. Not with an API token.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{projectName}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "delete project",
           "request": {
             "method": "DELETE",
@@ -556,6 +589,27 @@
               ]
             },
             "description": "Read."
+          },
+          "response": []
+        },
+        {
+          "name": "members: users to add",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/members/candidates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "members",
+                "candidates"
+              ]
+            },
+            "description": "Owner. The users of the viewer (`name`, `role` of a member, null: none yet) - not the owner."
           },
           "response": []
         },
@@ -3602,7 +3656,7 @@
           "response": []
         },
         {
-          "name": "user permissions (network, conntest, hosts)",
+          "name": "user permissions (network, conntest, update, hosts)",
           "request": {
             "method": "PUT",
             "header": [
@@ -3621,10 +3675,10 @@
                 "{{member}}"
               ]
             },
-            "description": "",
+            "description": "`update`: may start the update of the viewer (Account, Version).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"network\": false,\n  \"conntest\": false,\n  \"hosts\": []\n}",
+              "raw": "{\n  \"network\": false,\n  \"conntest\": false,\n  \"update\": false,\n  \"hosts\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3731,7 +3785,7 @@
                 "check"
               ]
             },
-            "description": "Asks the registry for the digest of the image now (read only).",
+            "description": "Every user: asks the registry for the digest of the image now (read only; a user who is no administrator: at most every 5 minutes).",
             "body": {
               "mode": "raw",
               "raw": "{}",

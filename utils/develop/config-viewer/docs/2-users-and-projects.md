@@ -17,9 +17,12 @@ its members. Who creates a project is its **owner**.
 |---|---|
 | read | open versions, look at objects, download |
 | write | also change, save, upload, start runs |
-| owner | also members, API tokens of everybody, audit log of the project |
+| owner | also members, API tokens of everybody, audit log of the project, rename, delete |
 
-Under **Members** the owner can limit a member to some object types (e.g. address, service) and to some locations
+**Rename:** the owner, button **Rename** next to the name of the project.
+
+Under **Members** the owner chooses the user from the list of the users of the viewer (a member already in the project
+shows its permission - choose it to change the permission). Under **Members** the owner can limit a member to some object types (e.g. address, service) and to some locations
 (device groups, templates, vsys). Such a member can not download or upload whole versions and can not start runs.
 
 ## Versions

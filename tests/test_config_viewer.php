@@ -458,6 +458,18 @@ foreach( array( array( 'POST', $C . '/change', $change ), array( 'POST', $C . '/
     eq( status( $bob->call( $t[0], $t[1], $t[2] ?? null ) ), 403, 'bob (read): ' . $t[0] . ' ' . preg_replace( '/[0-9a-f]{32}/', '…', $t[1] ) . ' -> 403' );
 eq( status( $bob->call( 'POST', $P . '/configs', null, array( 'b.xml', $xml ) ) ), 403, 'bob (read): upload -> 403' );
 eq( status( $carol->call( 'GET', $C . '/objects?type=address' ) ), 404, 'carol still has no access' );
+// the owner chooses a member from the users of the viewer (names; a member with its permission) - only the owner
+$cand = $alice->call( 'GET', $P . '/members/candidates' );
+eq( array( status( $cand ), $cand[1]['users'] ?? null, status( $bob->call( 'GET', $P . '/members/candidates' ) ), status( $carol->call( 'GET', $P . '/members/candidates' ) ) ),
+    array( 200, array( array( 'name' => 'bob', 'role' => 'read' ), array( 'name' => 'carol', 'role' => null ) ), 403, 404 ),
+    'members: the owner gets the users to add (not the owner; a member with its permission); a member 403, no access 404' );
+// the owner renames the project
+$oldName = $alice->call( 'GET', $P )[1]['name'] ?? null;
+$rn = $alice->call( 'PUT', $P, array( 'name' => 'Renamed project' ) );
+eq( array( status( $rn ), $rn[1]['name'] ?? null, $bob->call( 'GET', 'projects' )[1]['projects'][0]['name'] ?? null, status( $bob->call( 'PUT', $P, array( 'name' => 'x' ) ) ),
+        status( $carol->call( 'PUT', $P, array( 'name' => 'x' ) ) ), status( $alice->call( 'PUT', $P, array( 'name' => '' ) ) ) ),
+    array( 200, 'Renamed project', 'Renamed project', 403, 404, 400 ), 'rename: the owner (members see the new name); a member 403, no access 404, an empty name 400' );
+$alice->call( 'PUT', $P, array( 'name' => $oldName ) );
 
 // ---- 8. member with write: change in memory, nothing written until save
 eq( status( $alice->call( 'PUT', $P . '/members', array( 'user' => 'bob', 'role' => 'write' ) ) ), 200, 'alice gives bob write' );

@@ -23,7 +23,8 @@
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
- *   GET update (version, newer one?), POST update/check, POST update {"force": bool}                             (admin: the POSTs)
+ *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
+ *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
  *   POST conntest (connection test), GET|POST requests, DELETE requests/<rid> (own requests: network to hosts, connection test),
  *   GET requests?all=1, PUT requests/<rid> (admin: approve / reject)
  *   GET projects/<pid>/audit                                              (owner)
@@ -248,19 +249,21 @@ try
     if( $key === 'GET meta' )
         viewerOut( $app->meta() + array( 'plugins' => $app->pluginMeta( $admin ) ) );
 
-    // version and update: everybody sees the version and whether there is a newer one; an administrator checks now and
-    // starts the update (the job runner does it: lib/ViewerAppUpdate.php)
+    // version and update: everybody sees the version and whether there is a newer one and may check now (a user who is
+    // no administrator: at most every 5 minutes); an administrator - or a user an administrator allows it - starts the
+    // update (the job runner does it: lib/ViewerAppUpdate.php)
     if( $r0 === 'update' )
     {
+        $mayUpdate = $app->updateAllowed( $user );
         if( $method === 'GET' && count( $route ) === 1 )
-            viewerOut( $app->updateInfo( $admin ) );
-        if( !$admin )
-            throw new ViewerException( 'not found', 404 );
+            viewerOut( $app->updateInfo( $mayUpdate ) );
         if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'check' )
         {
-            $app->updateCheck( TRUE );
-            viewerOut( $app->updateInfo( TRUE ) );
+            $app->updateCheck( TRUE, $admin ? 0 : ViewerApp::$updateCheckUser );
+            viewerOut( $app->updateInfo( $mayUpdate ) );
         }
+        if( !$mayUpdate )
+            throw new ViewerException( 'not found', 404 );
         if( $method === 'POST' && count( $route ) === 1 )
         {
             $b = viewerBody();
@@ -489,6 +492,9 @@ try
         // network for the runs of this project (owner; works only while the administrator allows network)
         if( $n == 3 && $sub === 'network' && $method === 'PUT' )
             viewerOut( $app->projectNetworkSet( $user, $pid, viewerBody()['enabled'] ?? FALSE ) );
+        // the owner renames the project
+        if( $n == 2 && $method === 'PUT' )
+            viewerOut( ViewerApp::projectPublic( $app->projectRename( $user, $pid, viewerBody()['name'] ?? null ) ) );
         if( $n == 2 && $method === 'DELETE' )
         {
             $app->projectDelete( $user, $pid );
@@ -499,6 +505,9 @@ try
         {
             if( $n == 3 && $method === 'GET' )
                 viewerOut( array( 'members' => $app->memberList( $user, $pid ) ) );
+            // the users the owner can add (names; a member with its permission)
+            if( $n == 4 && $route[3] === 'candidates' && $method === 'GET' )
+                viewerOut( array( 'users' => $app->memberCandidates( $user, $pid ) ) );
             if( $n == 3 && $method === 'PUT' )
             {
                 $b = viewerBody();

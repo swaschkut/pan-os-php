@@ -268,6 +268,9 @@ class ViewerApp
             $this->db->exec( 'ALTER TABLE users ADD COLUMN network INTEGER NOT NULL DEFAULT 0' );
         if( !in_array( 'conntest', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE users ADD COLUMN conntest INTEGER NOT NULL DEFAULT 0' );
+        // per user (administrator, Account, Users): may start the update of the viewer (Account, Version)
+        if( !in_array( 'can_update', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE users ADD COLUMN can_update INTEGER NOT NULL DEFAULT 0' );
         // hosts / networks the administrator allows one user (own allow list, e.g. from an approved request)
         $this->db->exec( 'CREATE TABLE IF NOT EXISTS user_hosts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             entry TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE (user_id, entry))' );
@@ -578,9 +581,9 @@ class ViewerApp
 
     public function userList(): array
     {
-        return array_map( function( $u ) { $u['network'] = (bool)$u['network']; $u['conntest'] = (bool)$u['conntest'];
+        return array_map( function( $u ) { $u['network'] = (bool)$u['network']; $u['conntest'] = (bool)$u['conntest']; $u['update'] = (bool)$u['update'];
                 $u['hosts'] = $this->userHosts( array( 'id' => $u['id'] ) ); unset( $u['id'] ); return $u; },
-            $this->q( 'SELECT id, name, is_admin AS admin, created, network, conntest FROM users ORDER BY name' )->fetchAll() );
+            $this->q( 'SELECT id, name, is_admin AS admin, created, network, conntest, can_update AS "update" FROM users ORDER BY name' )->fetchAll() );
     }
 
     /** administrator: what a user may beyond the projects - network (runs, key from a device), the connection test */
@@ -589,12 +592,13 @@ class ViewerApp
         $u = $this->userByName( $name );
         if( $u === null )
             throw new ViewerException( 'not found', 404 );
-        foreach( array( 'network', 'conntest' ) as $k )
+        // update: may start the update of the viewer (Account, Version)
+        foreach( array( 'network' => 'network', 'conntest' => 'conntest', 'update' => 'can_update' ) as $k => $col )
             if( array_key_exists( $k, $in ) )
             {
                 if( !is_bool( $in[$k] ) && !in_array( $in[$k], array( 0, 1, '0', '1' ), TRUE ) )
                     throw new ViewerException( $k . ': true or false', 400 );
-                $this->q( 'UPDATE users SET ' . $k . ' = ? WHERE id = ?', array( $in[$k] ? 1 : 0, $u['id'] ) );
+                $this->q( 'UPDATE users SET ' . $col . ' = ? WHERE id = ?', array( $in[$k] ? 1 : 0, $u['id'] ) );
             }
         // the user's own hosts: the whole list (one entry per line, as the allow list)
         if( array_key_exists( 'hosts', $in ) )
@@ -831,6 +835,29 @@ class ViewerApp
             throw new ViewerException( 'project folder can not be created', 500 );
         $this->q( 'INSERT INTO projects (pid, name, owner_id, created) VALUES (?,?,?,?)', array( $pid, $name, $user['id'], time() ) );
         return $this->projectGet( $user, $pid );
+    }
+
+    /** the owner gives the project another name */
+    public function projectRename( array $user, $pid, $name ): array
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not allowed with an API token', 403 );
+        $p = $this->projectGet( $user, $pid, 'owner' );
+        $name = self::checkLabel( $name, 'project name' );
+        $this->q( 'UPDATE projects SET name = ? WHERE id = ?', array( $name, $p['id'] ) );
+        return $this->projectGet( $user, $pid );
+    }
+
+    /**
+     * the owner adds a member: the users of the installation (names only) - not the owner; a member with its permission
+     * @return array list of name, role (null: no member yet)
+     */
+    public function memberCandidates( array $user, $pid ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'owner' );
+        return array_map( function( $r ) { return array( 'name' => $r['name'], 'role' => $r['role'] ); },
+            $this->q( 'SELECT u.name, m.role FROM users u LEFT JOIN members m ON m.user_id = u.id AND m.project_id = ? WHERE u.id != ? ORDER BY u.name',
+                array( $p['id'], $p['owner_id'] ) )->fetchAll() );
     }
 
     public function projectList( array $user ): array
@@ -2565,7 +2592,7 @@ class ViewerApp
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
     const AUDIT_FIELDS = array( 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
         'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
-        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result' );
+        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update' );
 
     /** one line of the audit log; old lines are removed after PANOSPHP_VIEWER_AUDIT_DAYS (default 365) */
     public function auditWrite( ?string $user, ?string $token, string $ip, ?string $pid, string $method, string $route, int $status, array $detail = array() ): void
