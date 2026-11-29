@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 UTIL:
+* speed | cache of predefined.xml, stage B: the predefined apps as plain data (JSON, in the cache folder of stage A, the same key) - the App objects are built from it instead of two passes over the application section: a call on a small firewall 0.51 s -> 0.23 s (without cache 0.69 s). Every property and reference the same as from the XML; only known App properties are set (no unserialize()), a broken or changed data file is not used and written again
 * speed | cache of predefined.xml: the sections a call reads (the apps, the small sections) in files of their own, made by the first call - later calls do not read predefined.xml at all (a small firewall: load 0.96 s -> 0.62 s). Folder PANOSPHP_CACHE_DIR (else <temp>/pan-os-php-cache-<uid>, only a folder of the user nobody else can write to), PANOSPHP_PREDEFINED_CACHE=off switches it off; a cache file belongs to one predefined.xml and release, a broken one is made again. config-viewer: a run in a container has it in its tmpfs (not in the job folder)
 * config-viewer | BP JSON editor in the viewer: the button is "Save as new project file" (was "Export JSON", which read like a download); the bar says that the opened file stays as it is - the runs that used it keep it
 * BP JSON editor | a field the template (validation.js) allows but the loaded file does not have yet is shown as "not in the file" with its values - choosing one adds the field (e.g. packet-capture in spyware / dns / visibility of an older BP JSON file)

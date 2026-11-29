@@ -27,6 +27,8 @@
  *    of the installation, which was built as a whole DOM for it - 9 passes, 8 s)
  *  - the cache (PANOSPHP_CACHE_DIR, PH::predefinedCacheDir()): its sections in files of their own, made once -
  *    then no pass over predefined.xml at all, the same data
+ *  - stage B: the apps as plain data (JSON) - App objects built from it, every property and reference the same;
+ *    a broken or changed data file is not used
  *
  *   php tests/test_predefined_load.php
  */
@@ -60,6 +62,13 @@ print json_encode( array(
     'edlTypes' => array_values( array_unique( array_column( $edl, 'type' ) ) ),
     'region' => $regions['DE'] ?? null,
     'urlCategories' => count( SecurityProfileStore::getURLPredefinedStore( $pan )->getAll() ) > 50,
+    // every app with its data (references by name, refrules without the object ids): the same from XML and from the cache
+    'appsHash' => md5( json_encode( array_map( function( $a ) {
+        $v = get_object_vars( $a ); unset( $v['owner'], $v['xmlroot'] );
+        array_walk_recursive( $v, function( &$x ) { if( $x instanceof App ) $x = '@' . $x->name(); elseif( is_object( $x ) ) $x = '#' . get_class( $x ); } );
+        if( is_array( $v['refrules'] ?? null ) ) { $v['refrules'] = array_values( $v['refrules'] ); sort( $v['refrules'] ); }
+        return array( $a->name(), $v );
+    }, $apps->getAll() ) ) ),
 ) );
 PHP;
 $probeFile = tempnam( sys_get_temp_dir(), 'predef' ) . '.php';
@@ -102,13 +111,24 @@ $cache = sys_get_temp_dir() . '/predef-cache-test-' . getmypid();
 $files = function() use ( $cache ) { return array_map( 'basename', glob( $cache . '/predefined-*' ) ?: array() ); };
 $first = $run( '', $cache );
 $second = $run( '', $cache );
-$same = function( $r ) use ( $own ) { return array( $r['version'] ?? null, $r['apps'] ?? null, $r['ssl'] ?? null, $r['edl'] ?? null, $r['region'] ?? null, $r['urlCategories'] ?? null ); };
+$same = function( $r ) use ( $own ) { return array( $r['version'] ?? null, $r['apps'] ?? null, $r['ssl'] ?? null, $r['edl'] ?? null, $r['region'] ?? null, $r['urlCategories'] ?? null, $r['appsHash'] ?? null ); };
 $parts = array_map( function( $f ) { return preg_replace( '/^predefined-[0-9a-f]{20}-/', '', $f ); }, $files() );
 sort( $parts );
 $eq( array( $first['passes'] ?? ( $first['error'] ?? null ), $second['passes'] ?? null, $second['cacheReads'] ?? null, $parts, decoct( fileperms( $cache ) & 0777 ) ),
-    array( 2, 0, 3, array( 'application.xml', 'small.xml' ), '700' ),
-    'cache: the first call makes it (one pass per cache file), the next reads only the cache files - folder for this user only' );
-$eq( array( $same( $first ), $same( $second ) ), array( $same( $own ), $same( $own ) ), 'cache: the same apps, details, lists, regions, URL categories as from predefined.xml' );
+    array( 2, 0, 2, array( 'application.xml', 'apps.json', 'small.xml' ), '700' ),
+    'cache: the first call makes it (one pass per cache file, the apps as data), the next reads the apps data and the small sections only - folder for this user only' );
+$eq( array( $same( $first ), $same( $second ) ), array( $same( $own ), $same( $own ) ), 'cache: the same apps (every property, the references), details, lists, regions, URL categories as from predefined.xml' );
+// stage B: a broken apps data file, and one with a property App does not have - not used, the apps from the XML, written again
+$json = glob( $cache . '/predefined-*-apps.json' )[0] ?? '';
+$good = (string)file_get_contents( $json );
+file_put_contents( $json, substr( $good, 0, 5000 ) );
+$broken = $run( '', $cache );
+$eq( array( $same( $broken ), strlen( (string)file_get_contents( $json ) ) === strlen( $good ) ), array( $same( $own ), TRUE ),
+    'cache: a broken apps data file is not used - the apps from the XML, the data file written again' );
+file_put_contents( $json, preg_replace( '/"category":/', '"evil":', $good, 1 ) );
+$evil = $run( '', $cache );
+$eq( array( $same( $evil ), strpos( (string)file_get_contents( $json ), '"evil"' ) ), array( $same( $own ), FALSE ),
+    'cache: apps data with a property App does not have is not used (only known properties are set) - written again' );
 // a cut off cache file: made again, not read
 $small = glob( $cache . '/predefined-*-small.xml' )[0] ?? '';
 file_put_contents( $small, substr( (string)file_get_contents( $small ), 0, 1000 ) );
@@ -118,7 +138,7 @@ $eq( array( $cut['passes'] ?? ( $cut['error'] ?? null ), $same( $cut ), substr( 
 // another predefined.xml (PANOSPHP_PREDEFINED_XML): cache files of its own, its data
 $env2 = $run( $other, $cache );
 $eq( array( $env2['version'] ?? ( $env2['error'] ?? null ), $env2['edl'] ?? null, $env2['region'] ?? null, count( $files() ) ),
-    array( '1-2', 'list of the other file', 'region of the other file', 4 ), 'cache: another predefined.xml has cache files of its own - its data, not the cache of the first' );
+    array( '1-2', 'list of the other file', 'region of the other file', 6 ), 'cache: another predefined.xml has cache files of its own (also its apps data) - its data, not the cache of the first' );
 // a folder others can write to: not used (another user could put data there that pan-os-php would read)
 chmod( $cache, 0777 );
 $open = $run( '', $cache );

@@ -404,8 +404,8 @@ request); the image stays as it is. `type=download-predefined predefined-out=<fi
 maxmind-zip=<zip>` (new) make them.
 
 **Cache of `predefined.xml`.** pan-os-php keeps the sections of `predefined.xml` it reads (the apps, the small sections)
-in files of their own, made by the first call - every later call reads only these (about 0.3 s less per call, for every
-type). The folder: `PANOSPHP_CACHE_DIR`, else `<temp>/pan-os-php-cache-<uid>`; it is used only when it belongs to the
+in files of their own, made by the first call - every later call reads only these; the predefined apps are kept as
+plain data (JSON) and built from it (a call on a small firewall: 0.69 s without the cache, 0.23 s with it). The folder: `PANOSPHP_CACHE_DIR`, else `<temp>/pan-os-php-cache-<uid>`; it is used only when it belongs to the
 user and nobody else can write to it; `PANOSPHP_PREDEFINED_CACHE=off` switches it off. A cache file belongs to one
 `predefined.xml` (path, size, time, pan-os-php version) - another App-ID database or release has its own; a broken one is
 made again. A run in a container has it in its tmpfs (`PANOSPHP_CACHE_DIR=/tmp/pan-os-php-cache`): shared by the steps

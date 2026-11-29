@@ -847,6 +847,60 @@ class PH
         return self::predefinedCacheWrite( $real, $file, $holds ) ? $file : null;
     }
 
+    /**
+     * the cache file of data derived from the default predefined.xml (stage B: e.g. the predefined apps as plain data):
+     * the same folder, key and checks as the XML cache files (predefinedCacheFileFor()); null: no cache (switched off,
+     * another predefined.xml, no folder that may be used). The file may not exist yet.
+     */
+    public static function predefinedCacheDataFile( string $part, ?string $filename = null ): ?string
+    {
+        if( !preg_match( '/^[a-z0-9-]{1,30}$/', $part ) )
+            return null;
+        $default = self::predefinedXmlPath();
+        $real = realpath( (string)( $filename ?? $default ) );
+        if( $real === FALSE || $real !== realpath( $default ) )
+            return null;
+        $dir = self::predefinedCacheDir();
+        if( $dir === null )
+            return null;
+        $st = @stat( $real );
+        if( $st === FALSE )
+            return null;
+        $key = substr( sha1( $real . '|' . $st['size'] . '|' . $st['mtime'] . '|' . self::frameworkVersion() . '|' . self::PREDEFINED_CACHE_FORMAT ), 0, 20 );
+        return $dir . '/predefined-' . $key . '-' . $part . '.json';
+    }
+
+    /** the content of a data cache file, null: none / not a regular file (a link is never read) */
+    public static function predefinedCacheDataRead( ?string $file ): ?string
+    {
+        if( $file === null || !is_file( $file ) || is_link( $file ) )
+            return null;
+        $s = @file_get_contents( $file );
+        if( $s === FALSE )
+            return null;
+        self::$predefinedCacheReads++;
+        return $s;
+    }
+
+    /** writes a data cache file under another name and renames it - a call never reads a half written file */
+    public static function predefinedCacheDataWrite( ?string $file, string $content ): bool
+    {
+        if( $file === null )
+            return FALSE;
+        $tmp = $file . '.' . getmypid() . '.tmp';
+        $fh = @fopen( $tmp, 'x' );
+        if( $fh === FALSE )
+            return FALSE;
+        $ok = fwrite( $fh, $content ) === strlen( $content );
+        $ok = fclose( $fh ) && $ok;
+        if( !$ok || !@rename( $tmp, $file ) )
+        {
+            @unlink( $tmp );
+            return FALSE;
+        }
+        return TRUE;
+    }
+
     /** a cache file ends with the end of <predefined> as written - a cut off file does not */
     private static function predefinedCacheComplete( string $file ): bool
     {
