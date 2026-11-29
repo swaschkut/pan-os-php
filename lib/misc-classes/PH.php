@@ -291,7 +291,7 @@ class PH
      */
     public static $releaseVersions = array(
         'main'  => array( '2.1.62', '' ),
-        'dev'   => array( '2.1.62', '' ),
+        'dev'   => array( '2.1.62', 'dev' ),
         'beta'  => array( '2.1.63', 'beta' ),
         'alpha' => array( '2.1.64', 'alpha' ),
     );
