@@ -19,9 +19,9 @@
         "older": "2.1.63 stops at the predefined URL categories (PredefinedSecurityProfileURLStore) - the step names the predefined profile types (securityprofiletype=predefined-...), so no release gets the URL categories; 2.1.61 / 2.1.62 run it."
       },
       {
-        "since": "2.1.64",
-        "what": "BP JSON scm_bp_sp_panw.json: local-deep-learning in the inline-policy-action entry with the action (spyware, vulnerability)",
-        "older": "2.1.63 and before ignore local-deep-learning (not checked, not set); an entry without an action stopped 2.1.61 / 2.1.62 (Undefined array key action) - so it sits in the entry with the action."
+        "since": "2.1.63",
+        "what": "BP JSON scm_bp_sp_panw.json: local-deep-learning in the inline-policy-action entry with the action (spyware, vulnerability) - beta 2.1.63 from 2026-11-29 on",
+        "older": "beta 2.1.63 before 2026-11-29 and older releases ignore local-deep-learning (not checked, not set); an entry without an action stopped 2.1.61 / 2.1.62 (Undefined array key action) - so it sits in the entry with the action."
       }
     ]
   },

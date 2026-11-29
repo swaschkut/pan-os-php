@@ -56,15 +56,15 @@ The 3rd party parsers are not part of this repository any more (migration plug-i
 
 ## 3. Known issues of the releases
 
-Problems of a published release (main, dev, beta) that are found by the release validation or in tests. Fixed in alpha
-where the column says so; the older releases are not fixed - this table says what to expect and how to get around it.
+Problems of a published release (main, dev, beta) that are found by the release validation or in tests. Fixed in the release
+the last column names; the older releases are not fixed - this table says what to expect and how to get around it.
 
-| Release | Area | Problem | Workaround | alpha |
+| Release | Area | Problem | Workaround | fixed in |
 |---|---|---|---|---|
 | main 2.1.62, dev 2.1.62 | `type=securityprofile actions=virus.best-practice-set` | dies with a TypeError (`DH::findFirstElementByNameAttr()`, `sp_action_virus.php`) at an antivirus profile without `decoder` (e.g. an empty profile) | give the profile its decoders first (open and save it on the firewall / Panorama), or use 2.1.63 or newer | fine (2.1.63 and newer) |
-| main 2.1.62, dev 2.1.62 | `actions=spyware.alert-only-set` | a DNS security category without `action` and without `packet-capture` gets an empty `<packet-capture/>`; with a BP JSON that checks `packet-capture` that category is not visible | none needed for PAN-OS (empty = default); in the release validation an expected difference | writes the PAN-OS default `disable` in every category without it (2.1.64) |
-| main 2.1.62, dev 2.1.62, beta 2.1.63 | `type=playbook` (one process) with `actions=clone-predefined-and-change-references` | dies (`Call to a member function cloneSecurityProfile() on null`) when a rule uses a predefined URL filtering profile and a step before loaded the configuration: the static predefined stores still belong to the configuration of that step, which is cleaned up | run the playbook with `subprocess` (config viewer: options for large configurations / plug-in validation: subprocess) - every step its own process | fixed (2.1.64): a predefined store of another configuration is made again for the new one |
-| beta 2.1.63 | `actions=clone-predefined-and-change-references` on a **firewall** below 11.2 | the clone of a predefined profile gets elements of newer versions (advanced DNS security categories from 11.2, VP inline cloud analysis from 11.0): the predefined profiles were loaded before the PAN-OS version was known - a commit fails | remove the elements from the clone, or use main / dev for these configurations | fixed (2.1.64): loaded with the version, as on Panorama |
+| main 2.1.62, dev 2.1.62 | `actions=spyware.alert-only-set` | a DNS security category without `action` and without `packet-capture` gets an empty `<packet-capture/>`; with a BP JSON that checks `packet-capture` that category is not visible | none needed for PAN-OS (empty = default); in the release validation an expected difference | writes the PAN-OS default `disable` in every category without it (2.1.63, beta from 2026-11-29) |
+| main 2.1.62, dev 2.1.62, beta 2.1.63 before 2026-11-29 | `type=playbook` (one process) with `actions=clone-predefined-and-change-references` | dies (`Call to a member function cloneSecurityProfile() on null`) when a rule uses a predefined URL filtering profile and a step before loaded the configuration: the static predefined stores still belong to the configuration of that step, which is cleaned up | run the playbook with `subprocess` (config viewer: options for large configurations / plug-in validation: subprocess) - every step its own process | fixed (2.1.63, beta from 2026-11-29): a predefined store of another configuration is made again for the new one |
+| beta 2.1.63 before 2026-11-29 | `actions=clone-predefined-and-change-references` on a **firewall** below 11.2 | the clone of a predefined profile gets elements of newer versions (advanced DNS security categories from 11.2, VP inline cloud analysis from 11.0): the predefined profiles were loaded before the PAN-OS version was known - a commit fails | remove the elements from the clone, or use main / dev for these configurations | fixed (2.1.63, beta from 2026-11-29): loaded with the version, as on Panorama |
 
 ## Open decisions
 

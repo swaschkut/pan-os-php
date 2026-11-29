@@ -25,4 +25,5 @@ jobs:
         run: |
           docker buildx build \
           --tag swaschkut/pan-os-php-multiarch-example:latest \
+          --build-arg PANOSPHP_RELEASE=${{ github.ref_name }} \
           --platform linux/amd64,linux/arm/v7,linux/arm64 -f docker/Dockerfile .

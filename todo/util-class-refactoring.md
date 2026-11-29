@@ -18,7 +18,7 @@ types (176 comparisons on `utilType` in the whole file). Both chains are consist
 added in several places (plus `PH::$supportedUTILTypes` and the dispatcher in `PH.php`).
 
 * [x] one table `type => CallContext class`: `UTIL::$typeCallContext` / `UTIL::callContextClass()`, used by
-  `supportedActions()` (and through it `listactions()`), `extracting_actions()` and `loadplugin()` (2.1.64,
+  `supportedActions()` (and through it `listactions()`), `extracting_actions()` and `loadplugin()` (2.1.63 beta from 2026-11-29,
   `tests/test_type_table.php`). `loadplugin()` had a third chain with 20 of the 36 types: the actions of a plugin for the
   other 16 types were never found - fixed by the table
 * [x] `extracting_actions()`: `new $class( … )` from the table instead of the chain

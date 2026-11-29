@@ -91,7 +91,7 @@
         },
         "botnet-domains/dns-security-categories/entry/packet-capture": {
             "default": "disable", "since": "10.0", "source": "pan-os-php",
-            "note": "as action; alpha (2.1.64) writes it in every category without it at alert-only-set / best-practice-set, as 2.1.62 did"
+            "note": "as action; 2.1.63 (beta from 2026-11-29) writes it in every category without it at alert-only-set / best-practice-set, as 2.1.62 did"
         },
         "botnet-domains/dns-security-categories/entry": {
             "comment": "the categories pan-os-php adds when missing (DNSPolicyStore::tmp_dns_prof_array), each with action / log-level default, packet-capture disable",

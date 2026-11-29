@@ -283,9 +283,23 @@ class PH
     private static $library_version_major = 2;
     private static $library_version_sub = 1;
 
+    /**
+     * The version of each branch: the SAME table in every branch - a merge (alpha -> beta, beta -> alpha, ...) changes
+     * nothing here and never conflicts. A new release state is entered once, in any branch. Which branch a copy of
+     * pan-os-php is, comes from outside (frameworkRelease()): never from a file of the repository.
+     * branch => array( version, release label )
+     */
+    public static $releaseVersions = array(
+        'main'  => array( '2.1.62', '' ),
+        'dev'   => array( '2.1.62', '' ),
+        'beta'  => array( '2.1.63', 'beta' ),
+        'alpha' => array( '2.1.64', 'alpha' ),
+    );
 
-    private static $library_version_bugfix = 64;
-    private static $library_version_release = "alpha";
+    /** set from $releaseVersions by frameworkRelease() */
+    private static $library_version_bugfix = null;
+    private static $library_version_release = null;
+    private static $frameworkRelease = null;
 
 
 
@@ -412,8 +426,72 @@ class PH
         return $use;
     }
 
+    /**
+     * The branch of this copy of pan-os-php (a key of $releaseVersions) and where it was found:
+     *   1. PANOSPHP_RELEASE (environment) - e.g. set for a test
+     *   2. lib/RELEASE - written when the Docker image is built (docker/Dockerfile: the branch of the build), not in git
+     *   3. .git/HEAD of the repository (also of a git worktree) - the branch that is checked out
+     *   4. the name of the folder of a GitHub ZIP download (pan-os-php-<branch>)
+     * A branch name like 'beta-fix' counts as 'beta'. Not found: the newest version of the table, release label
+     * 'unknown'. Read once per process.
+     * @return array( branch or null, source )
+     */
+    static public function frameworkRelease(): array
+    {
+        if( self::$frameworkRelease !== null )
+            return self::$frameworkRelease;
+        $root = dirname( __FILE__, 3 );
+        $known = function( $name ) {
+            $name = strtolower( trim( (string)$name ) );
+            if( isset( self::$releaseVersions[$name] ) )
+                return $name;
+            $prefix = preg_split( '#[-_/.]#', $name )[0];
+            return isset( self::$releaseVersions[$prefix] ) ? $prefix : null;
+        };
+        $branch = null;
+        $source = 'unknown';
+        $env = getenv( 'PANOSPHP_RELEASE' );
+        if( $env !== FALSE && $env !== '' && ( $branch = $known( $env ) ) !== null )
+            $source = 'PANOSPHP_RELEASE';
+        elseif( is_file( $root . '/lib/RELEASE' ) && ( $branch = $known( @file_get_contents( $root . '/lib/RELEASE' ) ) ) !== null )
+            $source = 'lib/RELEASE';
+        else
+        {
+            $head = null;
+            $git = $root . '/.git';
+            if( is_dir( $git ) )
+                $head = @file_get_contents( $git . '/HEAD' );
+            elseif( is_file( $git ) && preg_match( '/^gitdir:\s*(.+)$/m', (string)@file_get_contents( $git ), $m ) )
+            {
+                // a git worktree: .git is a file that names the git folder of the worktree
+                $dir = trim( $m[1] );
+                if( $dir !== '' && $dir[0] !== '/' )
+                    $dir = $root . '/' . $dir;
+                $head = @file_get_contents( $dir . '/HEAD' );
+            }
+            if( is_string( $head ) && preg_match( '#^ref:\s*refs/heads/(\S+)#', $head, $m ) && ( $branch = $known( $m[1] ) ) !== null )
+                $source = '.git/HEAD';
+            elseif( preg_match( '/^pan-os-php-(.+)$/', basename( $root ), $m ) && ( $branch = $known( $m[1] ) ) !== null )
+                $source = 'folder name';
+        }
+        if( $branch !== null )
+            list( $version, $label ) = self::$releaseVersions[$branch];
+        else
+        {
+            // the newest version of the table
+            $versions = array_column( self::$releaseVersions, 0 );
+            usort( $versions, 'version_compare' );
+            $version = end( $versions );
+            $label = 'unknown';
+        }
+        self::$library_version_bugfix = intval( explode( '.', $version )[2] ?? 0 );
+        self::$library_version_release = $label;
+        return self::$frameworkRelease = array( $branch, $source );
+    }
+
     static public function frameworkVersion( $format = "all")
     {
+        self::frameworkRelease();
         if( $format == "all" )
             return self::$library_version_major . '.' . self::$library_version_sub . '.' . self::$library_version_bugfix. '.' . self::$library_version_release;
         else
@@ -458,6 +536,7 @@ class PH
         $frameWorkValue += self::$library_version_sub * 1000;
         $localValue += intval($numbers[1]) * 1000;
 
+        self::frameworkRelease();
         $frameWorkValue += self::$library_version_bugfix;
 
         if( count($numbers) == 3 )
@@ -498,6 +577,7 @@ class PH
         $frameWorkValue += self::$library_version_sub * 1000;
         $localValue += intval($numbers[1]) * 1000;
 
+        self::frameworkRelease();
         $frameWorkValue += self::$library_version_bugfix;
 
         if( count($numbers) == 3 )
