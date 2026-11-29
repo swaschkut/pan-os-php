@@ -47,6 +47,16 @@ eq( $loc( $d . "/template/entry[@name='T1']/config/devices/entry[@name='localhos
 eq( $loc( $d . "/vsys/entry[@name='vsys1']/address" ), array( 'vsys vsys1', 'address', '' ), 'a container of a firewall vsys (no entry at the end)' );
 eq( $loc( $d . "/deviceconfig/system" ), array( 'device', 'deviceconfig/system', '' ), 'settings of the device' );
 eq( $loc( "/config/mgt-config/users/entry[@name='admin']" ), array( 'other', 'mgt-config/users', 'admin' ), 'anything else' );
+// a changed value below an object: the object is named (all entries below the location), the value is the field
+$fld = function( $x ) { $e = DiffLog::entry( $x ); return array( $e['location'], $e['kind'], $e['name'], $e['field'] ); };
+eq( $fld( $d . "/device-group/entry[@name='DG 1']/profiles/spyware/entry[@name='AS-1']/mica-engine-spyware-enabled/entry[@name='HTTP Command and Control detector']/local-deep-learning" ),
+    array( 'device-group DG 1', 'profiles/spyware/mica-engine-spyware-enabled', 'AS-1 / HTTP Command and Control detector', 'local-deep-learning' ),
+    'a changed value of a nested entry: the names of the entries, the field - the group of the object' );
+eq( $fld( "/config/shared/profiles/spyware/entry[@name='AS-1']/mica-engine-spyware-enabled/entry[@name='HTTP Command and Control detector']" ),
+    array( 'shared', 'profiles/spyware/mica-engine-spyware-enabled', 'AS-1 / HTTP Command and Control detector', '' ),
+    'an added nested entry: the same group and name, no field' );
+eq( $fld( "/config/shared/address/entry[@name='h1']/description" ), array( 'shared', 'address', 'h1', 'description' ), 'a changed value of an object' );
+eq( $fld( $d . "/vsys/entry[@name='vsys1']/address" ), array( 'vsys vsys1', 'address', '', '' ), 'no entry below the location: no name, no field' );
 
 // a real type=diff: a description added to some addresses, the same diff the other way round
 $tmp = sys_get_temp_dir() . '/difflog-test-' . getmypid();

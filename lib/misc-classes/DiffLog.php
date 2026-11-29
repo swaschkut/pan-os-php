@@ -31,8 +31,9 @@ class DiffLog
      * @param int $maxLines lines kept per entry (the rest is counted only)
      * @return array{final:?string,entries:array,count:int,truncated:bool,hash:?string}
      *   entries: xpath, location (shared, device-group <name>, template <name>, vsys <name>, …), kind (path below the
-     *   location, e.g. address, pre-rulebase/security/rules), name (the last entry name of the path; '' when the
-     *   XPath does not end with an entry), added, removed (number of + / - lines), lines (array of '+…' / '-…'),
+     *   location up to the object, e.g. address, pre-rulebase/security/rules), name (the entry names below the location,
+     *   ' / ' between them; '' when the XPath has no entry), field (what follows the last entry: a changed value, e.g.
+     *   description, local-deep-learning; '' when the XPath ends with the entry), added, removed (number of + / - lines), lines (array of '+…' / '-…'),
      *   lines_cut (lines not kept); hash: fingerprint of all differences (32 hex; the same differences, the same hash)
      */
     public static function read( string $file, int $maxEntries = 5000, int $maxLines = 300 ): array
@@ -110,7 +111,7 @@ class DiffLog
     /** an entry for an XPath: where (location), what (kind), which (name) */
     public static function entry( string $xpath ): array
     {
-        $e = array( 'xpath' => $xpath, 'location' => '', 'kind' => '', 'name' => '', 'added' => 0, 'removed' => 0, 'lines' => array(), 'lines_cut' => 0 );
+        $e = array( 'xpath' => $xpath, 'location' => '', 'kind' => '', 'name' => '', 'field' => '', 'added' => 0, 'removed' => 0, 'lines' => array(), 'lines_cut' => 0 );
         // the steps of the XPath: name and the value of [@name='…'] (quotes inside a name are not split)
         preg_match_all( "#/([^/\\[]+)(?:\\[@name='((?:[^']|'(?!\\]))*)'\\])?#", $xpath, $m, PREG_SET_ORDER );
         $steps = array_map( function( $x ) { return array( $x[1], $x[2] ?? null ); }, $m );
@@ -158,13 +159,20 @@ class DiffLog
         }
         else
             $e['location'] = 'other';
-        $last = end( $steps );
-        if( $last !== FALSE && $last[0] === 'entry' && $last[1] !== null )
+        // the object: every entry[@name] below the location ('Outbound-AS / HTTP Command and Control detector'); the field:
+        // what follows the last entry (a changed value: '…/entry[@name='x']/local-deep-learning' - before '(no name)')
+        $lastEntry = null;
+        foreach( $steps as $i => $s )
+            if( $s[0] === 'entry' && $s[1] !== null )
+                $lastEntry = $i;
+        if( $lastEntry !== null )
         {
-            $e['name'] = $last[1];
-            array_pop( $steps );
+            $e['name'] = implode( ' / ', array_map( function( $s ) { return $s[1]; }, array_values( array_filter( array_slice( $steps, 0, $lastEntry + 1 ), function( $s ) { return $s[0] === 'entry' && $s[1] !== null; } ) ) ) );
+            $e['field'] = implode( '/', array_map( function( $s ) { return $s[0]; }, array_slice( $steps, $lastEntry + 1 ) ) );
+            $steps = array_slice( $steps, 0, $lastEntry );
         }
-        // the kind: the names of the steps without entry[@name] (pre-rulebase/security/rules, address, network/interface/…)
+        // the kind: the names of the steps up to the object, without entry[@name] (pre-rulebase/security/rules, address,
+        // profiles/spyware/mica-engine-spyware-enabled) - a changed value is in the same group as an added entry
         $e['kind'] = implode( '/', array_values( array_filter( array_map( function( $s ) { return $s[0] === 'entry' ? null : $s[0]; }, $steps ) ) ) );
         return $e;
     }

@@ -50,7 +50,7 @@ async function showDiffView(pid, jid) {
     // location -> kind -> entries; a group is drawn when it is opened (a large diff has thousands of entries)
     function draw() {
         const q = filter.value.trim().toLowerCase();
-        const hit = e => !q || [e.location, e.kind, e.name, e.xpath].some(x => x.toLowerCase().includes(q)) || e.lines.some(l => l.toLowerCase().includes(q));
+        const hit = e => !q || [e.location, e.kind, e.name, e.field || '', e.xpath].some(x => x.toLowerCase().includes(q)) || e.lines.some(l => l.toLowerCase().includes(q));
         const shown = d.entries.filter(hit);
         const byLoc = new Map();
         for (const e of shown) {
@@ -65,7 +65,8 @@ async function showDiffView(pid, jid) {
             const body = el('div', {});
             const fill = () => body.replaceChildren(...[...kinds].map(([kind, es]) => el('div', { class: 'diffkind' }, el('h3', { text: (kind || '(the location itself)') + ' (' + es.length + ')' }),
                 es.map(e => el('details', { class: 'diffentry', open: q !== '' && es.length <= 20 },
-                    el('summary', {}, what(e), ' ', el('b', {}, ...mark(e.name || '(no name)', q)), ' ', el('span', { class: 'muted', text: '+' + e.added + ' / -' + e.removed })),
+                    el('summary', {}, what(e), ' ', el('b', {}, ...mark(e.name || '(' + (kind ? kind.split('/').pop() : 'the location') + ')', q)),
+                        e.field ? el('span', {}, ' · ', ...mark(e.field, q)) : null, ' ', el('span', { class: 'muted', text: '+' + e.added + ' / -' + e.removed })),
                     el('div', { class: 'muted wrap', text: e.xpath }), lines(e, q))))));
             const det = el('details', { class: 'card diffloc', open: byLoc.size === 1 || q !== '' },
                 el('summary', {}, el('b', { text: loc }), ' ', el('span', { class: 'muted', text: n + ' object(s)' })), body);
