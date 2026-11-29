@@ -147,7 +147,8 @@ class SecurityProfileStore extends ObjStore
      */
     public static function getURLPredefinedStore( $owner )
     {
-        if( self::$predefinedURLStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedURLStore !== null && self::$predefinedURLStore->owner === $owner )
             return self::$predefinedURLStore;
 
 
@@ -160,7 +161,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getUrlFilteringPredefinedStore( $owner )
     {
-        if( self::$predefinedUrlFitleringStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedUrlFitleringStore !== null && self::$predefinedUrlFitleringStore->owner === $owner )
             return self::$predefinedUrlFitleringStore;
 
 
@@ -174,7 +176,8 @@ class SecurityProfileStore extends ObjStore
     public static function getDataFilteringPredefinedStore( $owner )
     {
         /** @VAR PanoramaConf $owner **/
-        if( self::$predefinedDataFilteringStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedDataFilteringStore !== null && self::$predefinedDataFilteringStore->owner === $owner )
             return self::$predefinedDataFilteringStore;
 
 
@@ -235,7 +238,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getVirusPredefinedStore( $owner )
     {
-        if( self::$predefinedVirusStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedVirusStore !== null && self::$predefinedVirusStore->owner === $owner )
             return self::$predefinedVirusStore;
 
 
@@ -248,7 +252,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getVirusAndWildfirePredefinedStore( $owner )
     {
-        if( self::$predefinedVirusAndWildfireStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedVirusAndWildfireStore !== null && self::$predefinedVirusAndWildfireStore->owner === $owner )
             return self::$predefinedVirusAndWildfireStore;
 
 
@@ -261,7 +266,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getSpywarePredefinedStore( $owner )
     {
-        if( self::$predefinedSpywareStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedSpywareStore !== null && self::$predefinedSpywareStore->owner === $owner )
             return self::$predefinedSpywareStore;
 
 
@@ -274,7 +280,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getVulnerabilityPredefinedStore( $owner )
     {
-        if( self::$predefinedVulnerabilityStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedVulnerabilityStore !== null && self::$predefinedVulnerabilityStore->owner === $owner )
             return self::$predefinedVulnerabilityStore;
 
 
@@ -287,7 +294,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getFileBlockingPredefinedStore( $owner )
     {
-        if( self::$predefinedFileblockingStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedFileblockingStore !== null && self::$predefinedFileblockingStore->owner === $owner )
             return self::$predefinedFileblockingStore;
 
 
@@ -300,7 +308,8 @@ class SecurityProfileStore extends ObjStore
 
     public static function getWildfirePredefinedStore( $owner )
     {
-        if( self::$predefinedWildfireStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedWildfireStore !== null && self::$predefinedWildfireStore->owner === $owner )
             return self::$predefinedWildfireStore;
 
 

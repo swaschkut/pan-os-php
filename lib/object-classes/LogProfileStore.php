@@ -423,7 +423,8 @@ class LogProfileStore extends ObjStore
 
     public static function getLogProfPredefinedStore( $owner )
     {
-        if( self::$predefinedLogProfStore !== null )
+        // only for the configuration it was made for (see SecurityProfileStore::getURLPredefinedStore())
+        if( self::$predefinedLogProfStore !== null && self::$predefinedLogProfStore->owner === $owner )
             return self::$predefinedLogProfStore;
 
 
