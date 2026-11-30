@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Working rules (all pan-os-php repositories)
 
 These rules apply to every repository of this project: `pan-os-php` (public), `pan-os-php_scm-migration`,
-`pan-os-php_migration`, `pan-os-php_cdss`, `pan-os-php_license`, `pan-os-php_validation` (private).
+`pan-os-php_migration`, `pan-os-php_cdss`, `pan-os-php_license`, `pan-os-php_validation`,
+`pan-os-php_prisma-access-design` (private).
 
 ### Delivery: patch files only
 
@@ -27,7 +28,7 @@ These rules apply to every repository of this project: `pan-os-php` (public), `p
   built against it.
 - Branches: `pan-os-php` → **alpha** (fetch dev and beta as well; fixes for dev / beta only when asked).
   `pan-os-php_scm-migration`, `pan-os-php_migration`, `pan-os-php_cdss`, `pan-os-php_license`,
-  `pan-os-php_validation` → **main**.
+  `pan-os-php_validation`, `pan-os-php_prisma-access-design` → **main**.
 - "nur beantworten" / "nicht arbeiten" / "erst darüber reden": answer only, no code, no patch.
 
 ### Language
