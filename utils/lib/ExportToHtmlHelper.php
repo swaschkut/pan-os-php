@@ -66,7 +66,7 @@ class ExportToHtmlHelper
 
         $content = file_get_contents($htmlDir . 'export-template.html');
         $content = str_replace('%TableHeaders%', $headers, $content);
-        $content = str_replace('%lines%', $lines, $content);
+        $content = str_replace('%lines%', self::textCells( $lines ), $content);
 
         // Embed jQuery inline — fully self-contained, no external requests
         $content = str_replace('%JQUERY_INLINE%', file_get_contents($htmlDir . 'jquery.min.js'), $content);
@@ -80,6 +80,21 @@ class ExportToHtmlHelper
         $content = str_replace('%JSCONTENT%', $jscontent, $content);
 
         return $content;
+    }
+
+    /**
+     * The export file is opened with Excel as well ("exportToExcel"): a cell whose text starts with = + - or @ would be
+     * read there as a formula (formula injection through an object name or a description of the configuration).
+     * These cells are marked as text for Excel (mso-number-format "@") and for LibreOffice (sdnum "@"); in a browser
+     * nothing changes.
+     */
+    public static function textCells(string $lines): string
+    {
+        $out = preg_replace_callback( '/<td(?: style="([^"]*)")?>(?=\s*[=+\-@])(?!\s*-+\s*<)/', function( $m ) {
+            $style = isset( $m[1] ) && $m[1] !== '' ? rtrim( $m[1], '; ' ) . '; ' : '';
+            return '<td sdnum="1033;0;@" style="' . $style . 'mso-number-format:\'\@\'">';
+        }, $lines );
+        return $out === null ? $lines : $out;
     }
 
     /**

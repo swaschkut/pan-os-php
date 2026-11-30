@@ -131,9 +131,10 @@ class TSF__
         }
 
         $cliArray = array();
-        $cliArray[] = "cp ".$filename_path." ".$this->projectfolder."panosphp-".$filename;
+        // folder and file names come from arguments (file=, projectfolder=): never unquoted into a shell command
+        $cliArray[] = "cp ".escapeshellarg( $filename_path )." ".escapeshellarg( $this->projectfolder."panosphp-".$filename );
 
-        $cliArray[] = "tar -xf ".$this->projectfolder."panosphp-".$filename." --directory ./".$this->projectfolder." ./opt/pancfg/mgmt/".$ext_folder;
+        $cliArray[] = "tar -xf ".escapeshellarg( $this->projectfolder."panosphp-".$filename )." --directory ".escapeshellarg( "./".$this->projectfolder )." ".escapeshellarg( "./opt/pancfg/mgmt/".$ext_folder );
         foreach( $ext_filename_array as $ext_filename )
         {
             $final_ext_filename = $ext_filename;
@@ -144,20 +145,20 @@ class TSF__
                 $final_ext_filename = ltrim($final_ext_filename, '.');
             }
 
-            $cliArray[] = "cp ".$this->projectfolder."opt/pancfg/mgmt/".$ext_folder."/".$ext_filename." ".$this->projectfolder.$final_ext_filename;
+            $cliArray[] = "cp ".escapeshellarg( $this->projectfolder."opt/pancfg/mgmt/".$ext_folder."/".$ext_filename )." ".escapeshellarg( $this->projectfolder.$final_ext_filename );
         }
 
 
-        $cliArray[] = "tar -xf ".$this->projectfolder."panosphp-".$filename." --directory ./".$this->projectfolder." ./tmp/cli/";
-        $cliArray[] = "cp ".$this->projectfolder."tmp/cli/techsupport_*.txt ".$this->projectfolder."techsupport.txt";
-        $cliArray[] = "cp -r ".$this->projectfolder."tmp/cli/logs ".$this->projectfolder;
+        $cliArray[] = "tar -xf ".escapeshellarg( $this->projectfolder."panosphp-".$filename )." --directory ".escapeshellarg( "./".$this->projectfolder )." ./tmp/cli/";
+        $cliArray[] = "cp ".escapeshellarg( $this->projectfolder."tmp/cli/" )."techsupport_*.txt ".escapeshellarg( $this->projectfolder."techsupport.txt" );
+        $cliArray[] = "cp -r ".escapeshellarg( $this->projectfolder."tmp/cli/logs" )." ".escapeshellarg( $this->projectfolder );
 
-        $cliArray[] = "rm -rf ".$this->projectfolder."opt";
-        $cliArray[] = "rm -rf ".$this->projectfolder."tmp";
-        $cliArray[] = "rm -rf ".$this->projectfolder."etc";
-        $cliArray[] = "rm -rf ".$this->projectfolder."var";
+        $cliArray[] = "rm -rf ".escapeshellarg( $this->projectfolder."opt" );
+        $cliArray[] = "rm -rf ".escapeshellarg( $this->projectfolder."tmp" );
+        $cliArray[] = "rm -rf ".escapeshellarg( $this->projectfolder."etc" );
+        $cliArray[] = "rm -rf ".escapeshellarg( $this->projectfolder."var" );
 
-        $cliArray[] = "rm -rf ".$this->projectfolder."panosphp-".$filename;
+        $cliArray[] = "rm -rf ".escapeshellarg( $this->projectfolder."panosphp-".$filename );
 
         PH::print_stdout();
 

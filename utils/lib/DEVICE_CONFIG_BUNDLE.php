@@ -87,7 +87,7 @@ class DEVICE_CONFIG_BUNDLE extends UTIL
                 }
 
                 //extract into specified folder
-                exec('tar -C ' . $this->projectFolder . '/' . ' -zxvf ' . $destfile . ' 2>&1');
+                exec('tar -C ' . escapeshellarg( $this->projectFolder . '/' ) . ' -zxvf ' . escapeshellarg( $destfile ) . ' 2>&1');
 
                 #print "sleep 15 seconds: wait for tar extract complete";
                 #sleep(15);

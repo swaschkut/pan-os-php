@@ -354,7 +354,7 @@ class STATSUTIL extends RULEUTIL
             PH::enableExceptionSupport();
             try
             {
-                $cli = "python3 ".dirname(__FILE__)."/../common/html/diagram/create_jpg.py " . $filename . " " . $this->projectFolder;
+                $cli = "python3 " . escapeshellarg( dirname(__FILE__)."/../common/html/diagram/create_jpg.py" ) . " " . escapeshellarg( (string)$filename ) . " " . escapeshellarg( (string)$this->projectFolder );
 
                 exec($cli, $output, $retValue);
 
@@ -440,7 +440,8 @@ class STATSUTIL extends RULEUTIL
                 unlink($this->exportcsvFile);
 
             ##working
-            $cli = "jq -rf $jqFile $tmpJsonFile >> ".$this->exportcsvFile;
+            // file names come from arguments (exportcsv=, projectfolder=): never unquoted into a shell command
+            $cli = "jq -rf " . escapeshellarg( $jqFile ) . " " . escapeshellarg( $tmpJsonFile ) . " >> " . escapeshellarg( $this->exportcsvFile );
             #$cli = "echo \"$string\" | jq -rf $jqFile >> ".$this->exportcsvFile;
             exec($cli, $output, $retValue);
 

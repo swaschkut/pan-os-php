@@ -1959,6 +1959,10 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                     foreach( $object->getDevicesInGroup() as $key => $device )
                     {
                         $managedFirewall = $object->owner->managedFirewallsStore->find($key);
+                        // a device of the device-group that is not a managed device of this configuration (prepared
+                        // or cut configuration): no template stack - before: PHP fatal error
+                        if( $managedFirewall === null )
+                            continue;
                         $templateStack_string = $managedFirewall->getTemplateStack();
                         if( $templateStack_string !== null )
                             $tmp_stack[$templateStack_string] = $templateStack_string;
@@ -2396,7 +2400,8 @@ DeviceCallContext::$supportedActions['exportInventoryToExcel'] = array(
 
                     foreach($context->fields as $fieldName => $fieldID )
                     {
-                        $lines .= "<td>".$device[$fieldID]."</td>";
+                        // values of a device (API answer): as text, never as HTML
+                        $lines .= "<td>".PH::panosphp_htmlspecialchars( (string)( $device[$fieldID] ?? '' ) )."</td>";
                     }
                     $lines .= "</tr>\n";
                 }
@@ -2530,7 +2535,8 @@ DeviceCallContext::$supportedActions['exportLicenseToExcel'] = array(
 
                     foreach($context->fields as $fieldName => $fieldID )
                     {
-                        $lines .= "<td>".$device[$fieldID]."</td>";
+                        // values of a device (API answer): as text, never as HTML
+                        $lines .= "<td>".PH::panosphp_htmlspecialchars( (string)( $device[$fieldID] ?? '' ) )."</td>";
                     }
 
                     $lines .= "</tr>\n";
