@@ -12613,18 +12613,6 @@
                     }
                 }
             },
-            "exportspnewtohtml": {
-                "name": "exportSPNEWtoHTML",
-                "MainFunction": {},
-                "GlobalInitFunction": {},
-                "GlobalFinishFunction": {},
-                "args": {
-                    "filename": {
-                        "type": "string",
-                        "default": "*nodefault*"
-                    }
-                }
-            },
             "exportsptohtml": {
                 "name": "exportSPtoHTML",
                 "MainFunction": {},

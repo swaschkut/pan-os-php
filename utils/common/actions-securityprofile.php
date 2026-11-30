@@ -3218,9 +3218,8 @@ SecurityProfileCallContext::$supportedActions[] = array(
             foreach( $section['rows'] as $rowId => $row )
                 unset( $sections[$sectionId]['rows'][$rowId]['count_at'], $sections[$sectionId]['rows'][$rowId]['rules_reasons'], $sections[$sectionId]['rows'][$rowId]['bp_rules_reasons'] );
 
-        // exportSPNEWtoHTML: the same page - the overview at the top (visibility / best-practice / adoption) is the diagram
-        // of pan-os-php (utils/common/html/diagram, as in the BP JSON editor) with every value, not the table
-        $overviewAsChart = strtolower( $context->actionRef['name'] ) === 'exportspnewtohtml';
+        // the overview at the top (visibility / best-practice / adoption): the diagram of pan-os-php
+        // (utils/common/html/diagram, as in the BP JSON editor) with every value at the start, the table by a button
         $diagramDir = dirname( __FILE__ ) . '/html/diagram';
 
         ob_start();
@@ -3450,7 +3449,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 }
                 .badge-green { background: #dcfce7; color: #15803d; }
                 .badge-red { background: #fee2e2; color: #b91c1c; }
-<?php if( $overviewAsChart ):
+<?php
     // the font Lato of the diagram as data: URLs - the page is one file
     $latoDir = $diagramDir . '/fonts/Lato';
     echo preg_replace_callback( '/url\(([A-Za-z0-9_.-]+\.ttf)\)/', function( $m ) use ( $latoDir ) {
@@ -3466,7 +3465,6 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 #chart svg { max-width: 100%; height: auto; max-height: 760px; }
                 .tooltip { position: absolute; background: rgba(255, 255, 255, 0.97); color: #333; padding: 12px; border-radius: 6px; font-family: 'Lato', sans-serif;
                     font-size: 13px; pointer-events: none; opacity: 0; border: 1px solid #ddd; box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15); z-index: 1000; }
-<?php endif; ?>
             </style>
         </head>
         <body>
@@ -3606,19 +3604,15 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     <div class="spr-tab-btn active" onclick="switchMetricsTab('visibility', this)">Visibility</div>
                     <div class="spr-tab-btn" onclick="switchMetricsTab('best-practice', this)">Best-Practice</div>
                     <div class="spr-tab-btn" onclick="switchMetricsTab('adoption', this)">Adoption</div>
-<?php if( $overviewAsChart ): ?>
                     <div class="spr-view-toggle" role="group" aria-label="view of the overview">
                         <button type="button" class="active" data-view="graph" onclick="switchOverviewView('graph')">Graph</button>
                         <button type="button" data-view="table" onclick="switchOverviewView('table')">Table</button>
                     </div>
-<?php endif; ?>
                 </div>
 
-<?php if( $overviewAsChart ): ?>
                 <div id="chart"></div>
                 <div id="tooltip" class="tooltip"></div>
-<?php endif; ?>
-                <div<?php echo $overviewAsChart ? ' id="overview-table-view"' : ''; ?> style="flex: 1; overflow-y: auto;<?php echo $overviewAsChart ? ' display: none;' : ''; ?>">
+                <div id="overview-table-view" style="flex: 1; overflow-y: auto; display: none;">
                     <table class="spr-table" style="margin: 0;">
                         <thead>
                         <tr>
@@ -3779,14 +3773,12 @@ SecurityProfileCallContext::$supportedActions[] = array(
             </table>
         </section>
 
-<?php if( $overviewAsChart ): ?>
         <script><?php echo str_ireplace( '</script', '<\/script', (string)file_get_contents( $diagramDir . '/d3.v7.min.js' ) ); ?></script>
         <script><?php echo str_ireplace( '</script', '<\/script', (string)file_get_contents( $diagramDir . '/diagram_script.js' ) ); ?></script>
         <script>
             // diagram_script.js starts a page of its own on load (sample buttons, first sample): not here
             window.onload = null;
         </script>
-<?php endif; ?>
         <script>
             const fullDeviceDatasetArray = <?php echo json_encode($bp_stats_raw); ?>;
             const activePillSectionMapping = <?php echo json_encode($pillMetaMapping); ?>;
@@ -4144,8 +4136,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 renderDetailedSectionsLayouts();
             }
 
-<?php if( $overviewAsChart ): ?>
-            // exportSPNEWtoHTML: every value of the tab in the diagram of pan-os-php (createCoxcombChart), grouped as the
+            // the overview: every value of the tab in the diagram of pan-os-php (createCoxcombChart), grouped as the
             // statistics group them; a value without a number (N/A) is not drawn
             function renderMetricsChart() {
                 const dataset = fullDeviceDatasetArray[currentSelectedIndex];
@@ -4190,8 +4181,6 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if (!svg.empty()) svg.attr('viewBox', '0 0 ' + svg.attr('width') + ' ' + svg.attr('height')).attr('preserveAspectRatio', 'xMidYMid meet');
             }
 
-<?php endif; ?>
-<?php if( $overviewAsChart ): ?>
             // the overview as Graph (start) or as Table: both are kept up to date, the button shows one of them
             function switchOverviewView(view) {
                 document.getElementById('chart').style.display = view === 'graph' ? '' : 'none';
@@ -4199,11 +4188,8 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 document.querySelectorAll('.spr-view-toggle button').forEach(b => b.classList.toggle('active', b.getAttribute('data-view') === view));
             }
 
-<?php endif; ?>
             function renderMetricsTable() {
-<?php if( $overviewAsChart ): ?>
                 renderMetricsChart();
-<?php endif; ?>
                 const dataset = fullDeviceDatasetArray[currentSelectedIndex];
                 const tbody = document.getElementById('overview-metrics-tbody');
                 if (!dataset || !tbody) return;
@@ -4368,17 +4354,6 @@ SecurityProfileCallContext::$supportedActions[] = array(
     )
 );
 
-// exportSPNEWtoHTML: exportSPtoHTML with the overview at the top as the diagram of pan-os-php instead of the table -
-// the same action (data collection, page), only the overview differs ($overviewAsChart)
-foreach( SecurityProfileCallContext::$supportedActions as $exportSPtoHTMLaction )
-{
-    if( $exportSPtoHTMLaction['name'] !== 'exportSPtoHTML' )
-        continue;
-    $exportSPtoHTMLaction['name'] = 'exportSPNEWtoHTML';
-    SecurityProfileCallContext::$supportedActions[] = $exportSPtoHTMLaction;
-    break;
-}
-unset( $exportSPtoHTMLaction );
 
 SecurityProfileCallContext::$supportedActions['custom-url-category-add-ending-token'] = array(
     'name' => 'custom-url-category-add-ending-token',
