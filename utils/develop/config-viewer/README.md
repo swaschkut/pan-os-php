@@ -616,8 +616,8 @@ an element with many children draws them 500 at a time; "open to level" opens at
 levels first - the others by a click). An **HTML** result file (`exportToExcel`, `exportSPtoHTML`,
 `exporttoHTML`, …) is shown in the tab in a frame with a sandbox - `GET …/runs/<jid>/view/<file>.html`:
 `Content-Security-Policy: sandbox allow-scripts` (an origin of its own: no cookies, no API, no access to the viewer),
-no network (`connect-src 'none'`, nothing loaded from outside), framed only by the viewer; "Open alone in a new tab"
-shows it under the same policy. The HTML exports of pan-os-php bring everything in the file (inline scripts and styles).
+no network (`connect-src 'none'`, nothing loaded from outside), framed only by the viewer - and answered only for a frame (`Sec-Fetch-Dest: iframe`; alone in a tab the file would be the
+top document and its script could send the tab anywhere: 403). The HTML exports of pan-os-php bring everything in the file (inline scripts and styles).
 
 **A run with another image.** A run can use another pan-os-php image - e.g. the same playbook with an older release,
 to compare the results (playbook run per release, "Result as new version", then a diff run between the two versions).

@@ -120,7 +120,7 @@ async function showRunFile(pid, jid, name, q0) {
     if (RUN_FILE_HTML.test(f.name) && f.size <= RUN_FILE_VIEW_MAX) {
         // the HTML file in a frame with a sandbox: its scripts run, but it reaches nothing of the viewer and no network
         const view = API + '/' + base + '/runs/' + r.jid + '/view/' + f.name.split('/').map(encodeURIComponent).join('/');
-        head.append(el('div', { class: 'row' }, el('a', { href: view, target: '_blank', rel: 'noopener', text: 'Open alone in a new tab' }), el('a', { href: url, text: 'Download' }),
+        head.append(el('div', { class: 'row' }, el('a', { href: url, text: 'Download' }),
             el('span', { class: 'muted', text: 'shown in a sandbox: its scripts run, links to other pages and the network do not' })));
         main.replaceChildren(head, el('iframe', { src: view, sandbox: 'allow-scripts', title: f.name, class: 'htmlframe' }));
         return;

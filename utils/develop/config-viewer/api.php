@@ -661,6 +661,11 @@ try
                 $name = implode( '/', array_map( 'rawurldecode', array_slice( $route, 5 ) ) );
                 if( !preg_match( '/\.html?$/i', $name ) )
                     throw new ViewerException( 'only an HTML file of a run is shown - download the others', 404 );
+                // only inside the frame of the viewer page (sandbox: its scripts can not leave the frame). Alone in a tab
+                // the file is the top document and its script could send the tab anywhere (a page that looks like a login)
+                $dest = (string)( $_SERVER['HTTP_SEC_FETCH_DEST'] ?? '' );
+                if( $dest !== '' && $dest !== 'iframe' )
+                    throw new ViewerException( 'an HTML file of a run is shown inside the viewer only (list of runs: the file name) - or download it', 403 );
                 $f = $app->jobFile( $user, $pid, $route[3], $name );
                 $viewerAudit['download'] = TRUE;
                 viewerAudit( 200 );

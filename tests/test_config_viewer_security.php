@@ -125,6 +125,26 @@ eq( array( $notJson, $arrayText, substr_count( (string)@file_get_contents( $log 
     'a list / an object where a text is expected: a JSON answer without a PHP warning (display_errors is on here), nothing becomes the text "Array"' );
 eq( ViewerApp::str( array( 1 ) ) . '|' . ViewerApp::str( null ) . '|' . ViewerApp::str( 'a' ) . '|' . ViewerApp::str( 7 ) . '|' . ViewerApp::str( TRUE ), '||a|7|', 'ViewerApp::str(): text and numbers as they are, anything else empty' );
 
+// ---- 2b. an HTML result file of a run: only inside the frame of the viewer (alone in a tab its script could send the tab anywhere)
+$appv = new ViewerApp( $data );
+$pidv = $api( 'POST', 'projects', array( 'name' => 'view' ) )[1]['pid'] ?? 'x';
+$dbv = new PDO( 'sqlite:' . $data . '/viewer.sqlite' );
+$jidv = str_repeat( 'b', 32 );
+$dbv->exec( "INSERT INTO jobs (jid, project_id, config_id, user_id, type, state, args, created, finished) VALUES ('" . $jidv . "', (SELECT id FROM projects WHERE pid = '" . $pidv . "'), 0, (SELECT id FROM users WHERE name = 'root'), 'stats', 'done', '[]', 1, 2)" );
+unset( $dbv );
+@mkdir( $data . '/projects/' . $pidv . '/jobs/' . $jidv, 0700, TRUE );
+file_put_contents( $data . '/projects/' . $pidv . '/jobs/' . $jidv . '/report.html', '<html><body><script>top.location = "https://example.invalid/"</script>report</body></html>' );
+$view = function( ?string $dest ) use ( $base, &$cookie, $pidv, $jidv ) {
+    $raw = (string)file_get_contents( $base . '/api.php/projects/' . $pidv . '/runs/' . $jidv . '/view/report.html', FALSE, stream_context_create( array( 'http' => array(
+        'header' => 'Cookie: ' . $cookie . ( $dest !== null ? "\r\nSec-Fetch-Dest: " . $dest : '' ), 'ignore_errors' => TRUE ) ) ) );
+    $csp = '';
+    foreach( $http_response_header as $l )
+        if( stripos( $l, 'Content-Security-Policy:' ) === 0 ) $csp = $l;
+    return array( (int)substr( $http_response_header[0], 9, 3 ), strpos( $csp, 'sandbox allow-scripts;' ) !== FALSE && strpos( $csp, 'allow-top-navigation' ) === FALSE && strpos( $csp, 'allow-same-origin' ) === FALSE );
+};
+eq( array( $view( 'iframe' ), $view( 'document' )[0], $view( 'empty' )[0], $view( null )[0] ), array( array( 200, TRUE ), 403, 403, 200 ),
+    'an HTML result file: shown in a frame (sandbox without top navigation / same origin); alone in a tab or fetched by a script: refused (a browser without Sec-Fetch-Dest: as before)' );
+
 // ---- 3. failed logins: per name and address, per name, per address
 $app = new ViewerApp( $data );
 $login = function( string $name, string $pw, string $ip ) use ( $app ) { try { $app->login( $name, $pw, $ip ); return 200; } catch( ViewerException $e ) { return $e->getCode(); } };
