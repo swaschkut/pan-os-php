@@ -20,7 +20,8 @@
 
 /**
  * type=securityprofile actions=exportSPNEWtoHTML: the page of exportSPtoHTML with the overview at the top as the
- * diagram of pan-os-php instead of the table; the page of exportSPtoHTML keeps its table.
+ * diagram of pan-os-php; a button switches to the table and back (Graph at the start). The page of exportSPtoHTML
+ * keeps its table only.
  *
  *   php tests/test_export_sp_new_html.php
  */
@@ -48,8 +49,11 @@ foreach( array( 'dg-hierarchy-panorama.xml', 'certificate-usage-firewall.xml', '
     $new = $run( $in, 'exportSPNEWtoHTML', 'new.html' );
     $old = $run( $in, 'exportSPtoHTML', 'old.html' );
     $eq( array( strpos( $new, 'id="chart"' ) !== FALSE, strpos( $new, 'function createCoxcombChart' ) !== FALSE, strpos( $new, 'renderMetricsChart();' ) !== FALSE,
-        strpos( $new, 'id="overview-metrics-tbody"' ) !== FALSE, strpos( $new, 'font/ttf;base64' ) !== FALSE ),
-        array( TRUE, TRUE, TRUE, FALSE, TRUE ), $input . ': exportSPNEWtoHTML - the diagram at the top (d3, script, font in the file), no table' );
+        strpos( $new, 'font/ttf;base64' ) !== FALSE ),
+        array( TRUE, TRUE, TRUE, TRUE ), $input . ': exportSPNEWtoHTML - the diagram at the top (d3, script, font in the file)' );
+    $eq( array( strpos( $new, 'id="overview-metrics-tbody"' ) !== FALSE, preg_match( '/id="overview-table-view" style="[^"]*display: none;/', $new ),
+        strpos( $new, "switchOverviewView('table')" ) !== FALSE, strpos( $new, 'data-view="graph" onclick' ) !== FALSE && strpos( $new, '<button type="button" class="active" data-view="graph"' ) !== FALSE ),
+        array( TRUE, 1, TRUE, TRUE ), $input . ': exportSPNEWtoHTML - the table is there too, hidden at the start; button Graph (active) / Table' );
     $eq( array( strpos( $old, 'id="overview-metrics-tbody"' ) !== FALSE, strpos( $old, 'createCoxcombChart' ) !== FALSE ), array( TRUE, FALSE ),
         $input . ': exportSPtoHTML - the table at the top, no diagram' );
     // the rest of the page is the same: the sections of the profiles

@@ -3459,6 +3459,10 @@ SecurityProfileCallContext::$supportedActions[] = array(
     }, (string)@file_get_contents( $latoDir . '/lato-local.css' ) );
 ?>
                 #chart { flex: 1; display: flex; justify-content: center; align-items: center; min-height: 520px; }
+                .spr-view-toggle { margin-left: auto; display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; align-self: center; }
+                .spr-view-toggle button { border: 0; background: #fff; color: #334155; font-weight: 600; font-size: 12px; padding: 6px 14px; cursor: pointer; }
+                .spr-view-toggle button + button { border-left: 1px solid var(--border); }
+                .spr-view-toggle button.active { background: #1d4ed8; color: #fff; }
                 #chart svg { max-width: 100%; height: auto; max-height: 760px; }
                 .tooltip { position: absolute; background: rgba(255, 255, 255, 0.97); color: #333; padding: 12px; border-radius: 6px; font-family: 'Lato', sans-serif;
                     font-size: 13px; pointer-events: none; opacity: 0; border: 1px solid #ddd; box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15); z-index: 1000; }
@@ -3602,13 +3606,19 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     <div class="spr-tab-btn active" onclick="switchMetricsTab('visibility', this)">Visibility</div>
                     <div class="spr-tab-btn" onclick="switchMetricsTab('best-practice', this)">Best-Practice</div>
                     <div class="spr-tab-btn" onclick="switchMetricsTab('adoption', this)">Adoption</div>
+<?php if( $overviewAsChart ): ?>
+                    <div class="spr-view-toggle" role="group" aria-label="view of the overview">
+                        <button type="button" class="active" data-view="graph" onclick="switchOverviewView('graph')">Graph</button>
+                        <button type="button" data-view="table" onclick="switchOverviewView('table')">Table</button>
+                    </div>
+<?php endif; ?>
                 </div>
 
 <?php if( $overviewAsChart ): ?>
                 <div id="chart"></div>
                 <div id="tooltip" class="tooltip"></div>
-<?php else: ?>
-                <div style="flex: 1; overflow-y: auto;">
+<?php endif; ?>
+                <div<?php echo $overviewAsChart ? ' id="overview-table-view"' : ''; ?> style="flex: 1; overflow-y: auto;<?php echo $overviewAsChart ? ' display: none;' : ''; ?>">
                     <table class="spr-table" style="margin: 0;">
                         <thead>
                         <tr>
@@ -3622,7 +3632,6 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         </tbody>
                     </table>
                 </div>
-<?php endif; ?>
             </div>
         </div>
 
@@ -4182,10 +4191,18 @@ SecurityProfileCallContext::$supportedActions[] = array(
             }
 
 <?php endif; ?>
+<?php if( $overviewAsChart ): ?>
+            // the overview as Graph (start) or as Table: both are kept up to date, the button shows one of them
+            function switchOverviewView(view) {
+                document.getElementById('chart').style.display = view === 'graph' ? '' : 'none';
+                document.getElementById('overview-table-view').style.display = view === 'table' ? '' : 'none';
+                document.querySelectorAll('.spr-view-toggle button').forEach(b => b.classList.toggle('active', b.getAttribute('data-view') === view));
+            }
+
+<?php endif; ?>
             function renderMetricsTable() {
 <?php if( $overviewAsChart ): ?>
                 renderMetricsChart();
-                return;
 <?php endif; ?>
                 const dataset = fullDeviceDatasetArray[currentSelectedIndex];
                 const tbody = document.getElementById('overview-metrics-tbody');
@@ -4193,7 +4210,8 @@ SecurityProfileCallContext::$supportedActions[] = array(
 
                 tbody.innerHTML = '';
 
-                const theadRow = document.querySelector('.spr-header-panel table thead tr');
+                // the head of this table (the first table of a .spr-header-panel is the scope summary)
+                const theadRow = tbody.closest('table').querySelector('thead tr');
                 if (theadRow && theadRow.cells.length === 4) {
                     const th = document.createElement('th');
                     th.classList.add('num');
