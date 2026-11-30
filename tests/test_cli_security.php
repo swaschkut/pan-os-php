@@ -25,6 +25,7 @@
  *     starts with = + - @ is marked as text for Excel (formula injection)
  *  3. a file name argument with shell characters (exportcsv=) is not executed
  *  4. type=device exportToExcel: a device of a device-group that is not a managed device does not end in a fatal error
+ *  5. type=rule-compare generaterulehtmlfile: a rule name of the configuration with a ' is not executed
  *   php tests/test_cli_security.php
  */
 $here = dirname( __FILE__ );
@@ -125,6 +126,28 @@ eq( $n, 1, 'test input: a device-group' );
 file_put_contents( $tmp . '/dg.xml', $dg );
 list( $rc, $out ) = $run( array( 'type=device', 'actions=exportToExcel:d.html', 'location=any', 'in=' . $tmp . '/dg.xml', 'projectfolder=' . $tmp . '/dg' ) );
 eq( array( $rc, $noFatal( $out ), file_exists( $tmp . '/dg/d.html' ) ), array( 0, TRUE, TRUE ), 'type=device exportToExcel: device-group with a device that is not managed' );
+
+// ---- 5. rule-compare: the rule name of a prepared configuration goes into the command line of the HTML export
+$ruleFiles = function( string $name, string $prefix ) use ( $config, $tmp ) {
+    $rule = function( string $source ) use ( $name ) {
+        return '<entry name="' . htmlspecialchars( $name, ENT_QUOTES | ENT_XML1 ) . '"><from><member>any</member></from><to><member>any</member></to>'
+            . '<source><member>' . $source . '</member></source><destination><member>any</member></destination><service><member>any</member></service>'
+            . '<application><member>any</member></application><action>allow</action></entry>';
+    };
+    $n = 0;
+    foreach( array( 1 => 'any', 2 => 'shared-host1' ) as $no => $source )
+        file_put_contents( $tmp . '/' . $prefix . $no . '.xml',
+            preg_replace( '#(<device-group>\s*<entry name="[^"]+">.*?<pre-rulebase>\s*<security>\s*<rules>)#s', '$1' . str_replace( '$', '\$', $rule( $source ) ), $config, 1, $n ) );
+    return $n;
+};
+eq( $ruleFiles( 'cli-security-rule', 'p' ), 1, 'test input: security pre-rulebase of a device-group' );
+list( $rc, $out ) = $run( array( 'type=rule-compare', 'file1=p1.xml', 'file2=p2.xml', 'resolvemode=rulelocation', 'generaterulehtmlfile' ) );
+eq( array( $rc, count( glob( $tmp . '/p?.xml_*_cli-security-rule.html' ) ) ), array( 0, 2 ), 'rule-compare generaterulehtmlfile: the HTML files of a changed rule are written' );
+$ruleFiles( "x';touch INJECTED2;'", 'i' );
+list( $rc, $out ) = $run( array( 'type=rule-compare', 'file1=i1.xml', 'file2=i2.xml', 'resolvemode=rulelocation', 'generaterulehtmlfile' ) );
+eq( array( strpos( $out, 'create HTML file' ) !== FALSE, file_exists( $tmp . '/INJECTED2' ) ), array( TRUE, FALSE ), "rule-compare generaterulehtmlfile: a rule name with a ' is not executed" );
+foreach( array( '/tmp/p1.json', '/tmp/p2.json', '/tmp/i1.json', '/tmp/i2.json' ) as $j )
+    @unlink( $j );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

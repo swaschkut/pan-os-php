@@ -528,7 +528,8 @@ class RULE_COMPARE extends UTIL
     function createJson( $file_name, $json_file_name)
     {
         $shadow_json = "shadow-json";
-        $cli = "php " . dirname(__FILE__) . "/../../utils/pan-os-php.php type=rule 'actions=display:ResolveAddressSummary|ResolveServiceSummary' location=any in=" . $file_name . " " . $shadow_json . " shadow-ignoreinvalidaddressobjects | tee " . $json_file_name;
+        // file names come from arguments: never unquoted into a shell command
+        $cli = escapeshellarg( PHP_BINARY ) . " " . escapeshellarg( dirname(__FILE__) . "/../../utils/pan-os-php.php" ) . " type=rule 'actions=display:ResolveAddressSummary|ResolveServiceSummary' location=any " . escapeshellarg( "in=" . $file_name ) . " " . $shadow_json . " shadow-ignoreinvalidaddressobjects | tee " . escapeshellarg( $json_file_name );
 
         $this->executeCommand( $cli );
 
@@ -539,7 +540,12 @@ class RULE_COMPARE extends UTIL
     {
         $shadow_json = "";
         $spreadsheetFiletype = "html";
-        $cli = "php " . dirname(__FILE__) . "/../../utils/pan-os-php.php type=rule 'actions=exporttoexcel:".$file_name."_".$subName."_".$key.".".$spreadsheetFiletype.",ResolveAddressSummary|ResolveServiceSummary' 'location=".$subName."' in=" . $file_name . " 'filter=(name eq ".$key.")'" . $shadow_json . " shadow-ignoreinvalidaddressobjects";
+        // $subName (device-group / vsys) and $key (rule name) come from the configuration, the file name from an
+        // argument: every argument quoted - before, a rule name with a ' ran what followed it as a command
+        $cli = escapeshellarg( PHP_BINARY ) . " " . escapeshellarg( dirname(__FILE__) . "/../../utils/pan-os-php.php" ) . " type=rule "
+            . escapeshellarg( "actions=exporttoexcel:".$file_name."_".$subName."_".$key.".".$spreadsheetFiletype.",ResolveAddressSummary|ResolveServiceSummary" )
+            . " " . escapeshellarg( "location=".$subName ) . " " . escapeshellarg( "in=" . $file_name ) . " " . escapeshellarg( "filter=(name eq ".$key.")" )
+            . $shadow_json . " shadow-ignoreinvalidaddressobjects";
 
         $this->executeCommand( $cli );
 

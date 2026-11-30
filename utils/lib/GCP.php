@@ -97,6 +97,12 @@ class GCP extends UTIL
         else
             $namespace = "default";
 
+        // these values are parts of gcloud / kubectl command lines: names only (no blank, no shell character)
+        foreach( array( 'cluster' => $cluster, 'region' => $region, 'project' => $project, 'namespace' => $namespace,
+                     'tenantid' => PH::$args['tenantid'] ?? '' ) as $argName => $argValue )
+            if( !is_string( $argValue ) || !preg_match( '/^[A-Za-z0-9._:-]*$/', $argValue ) )
+                derr( "argument '" . $argName . "': only letters, digits and . _ : - are allowed", null, FALSE );
+
         if( isset(PH::$args['tenantid']) )
         {
             $tenantID = PH::$args['tenantid'];
@@ -286,7 +292,7 @@ class GCP extends UTIL
             else
                 $container = substr($tenantID, 0, -2);
 
-            $cli = "kubectl ".$this->insecureValue." cp ".$inputconfig." -c ".$container." ".$tenantID.":".$this->configPath.$outputfilename. " -n ".$namespace;
+            $cli = "kubectl ".$this->insecureValue." cp ".escapeshellarg( $inputconfig )." -c ".$container." ".escapeshellarg( $tenantID.":".$this->configPath.$outputfilename ). " -n ".$namespace;
             $this->execCLIWithOutput( $cli );
         }
         elseif( $action == "download" )
@@ -307,7 +313,7 @@ class GCP extends UTIL
             else
                 $container = substr($tenantID, 0, -2);
 
-            $cli = "kubectl ".$this->insecureValue." exec ".$tenantID." -c ".$container." -n ".$namespace." -- cat ".$this->configPath.$inputconfig." > ".$outputfilename;
+            $cli = "kubectl ".$this->insecureValue." exec ".$tenantID." -c ".$container." -n ".$namespace." -- cat ".escapeshellarg( $this->configPath.$inputconfig )." > ".escapeshellarg( $outputfilename );
             $this->execCLIWithOutput( $cli );
         }
         elseif( $action == "validation" )
