@@ -3218,6 +3218,11 @@ SecurityProfileCallContext::$supportedActions[] = array(
             foreach( $section['rows'] as $rowId => $row )
                 unset( $sections[$sectionId]['rows'][$rowId]['count_at'], $sections[$sectionId]['rows'][$rowId]['rules_reasons'], $sections[$sectionId]['rows'][$rowId]['bp_rules_reasons'] );
 
+        // exportSPNEWtoHTML: the same page - the overview at the top (visibility / best-practice / adoption) is the diagram
+        // of pan-os-php (utils/common/html/diagram, as in the BP JSON editor) with every value, not the table
+        $overviewAsChart = strtolower( $context->actionRef['name'] ) === 'exportspnewtohtml';
+        $diagramDir = dirname( __FILE__ ) . '/html/diagram';
+
         ob_start();
         ?>
         <!DOCTYPE html>
@@ -3445,6 +3450,19 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 }
                 .badge-green { background: #dcfce7; color: #15803d; }
                 .badge-red { background: #fee2e2; color: #b91c1c; }
+<?php if( $overviewAsChart ):
+    // the font Lato of the diagram as data: URLs - the page is one file
+    $latoDir = $diagramDir . '/fonts/Lato';
+    echo preg_replace_callback( '/url\(([A-Za-z0-9_.-]+\.ttf)\)/', function( $m ) use ( $latoDir ) {
+        $font = @file_get_contents( $latoDir . '/' . $m[1] );
+        return $font === FALSE ? $m[0] : 'url(data:font/ttf;base64,' . base64_encode( $font ) . ')';
+    }, (string)@file_get_contents( $latoDir . '/lato-local.css' ) );
+?>
+                #chart { flex: 1; display: flex; justify-content: center; align-items: center; min-height: 520px; }
+                #chart svg { max-width: 100%; height: auto; max-height: 760px; }
+                .tooltip { position: absolute; background: rgba(255, 255, 255, 0.97); color: #333; padding: 12px; border-radius: 6px; font-family: 'Lato', sans-serif;
+                    font-size: 13px; pointer-events: none; opacity: 0; border: 1px solid #ddd; box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15); z-index: 1000; }
+<?php endif; ?>
             </style>
         </head>
         <body>
@@ -3586,6 +3604,10 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     <div class="spr-tab-btn" onclick="switchMetricsTab('adoption', this)">Adoption</div>
                 </div>
 
+<?php if( $overviewAsChart ): ?>
+                <div id="chart"></div>
+                <div id="tooltip" class="tooltip"></div>
+<?php else: ?>
                 <div style="flex: 1; overflow-y: auto;">
                     <table class="spr-table" style="margin: 0;">
                         <thead>
@@ -3600,6 +3622,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         </tbody>
                     </table>
                 </div>
+<?php endif; ?>
             </div>
         </div>
 
@@ -3747,6 +3770,14 @@ SecurityProfileCallContext::$supportedActions[] = array(
             </table>
         </section>
 
+<?php if( $overviewAsChart ): ?>
+        <script><?php echo str_ireplace( '</script', '<\/script', (string)file_get_contents( $diagramDir . '/d3.v7.min.js' ) ); ?></script>
+        <script><?php echo str_ireplace( '</script', '<\/script', (string)file_get_contents( $diagramDir . '/diagram_script.js' ) ); ?></script>
+        <script>
+            // diagram_script.js starts a page of its own on load (sample buttons, first sample): not here
+            window.onload = null;
+        </script>
+<?php endif; ?>
         <script>
             const fullDeviceDatasetArray = <?php echo json_encode($bp_stats_raw); ?>;
             const activePillSectionMapping = <?php echo json_encode($pillMetaMapping); ?>;
@@ -4104,7 +4135,58 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 renderDetailedSectionsLayouts();
             }
 
+<?php if( $overviewAsChart ): ?>
+            // exportSPNEWtoHTML: every value of the tab in the diagram of pan-os-php (createCoxcombChart), grouped as the
+            // statistics group them; a value without a number (N/A) is not drawn
+            function renderMetricsChart() {
+                const dataset = fullDeviceDatasetArray[currentSelectedIndex];
+                if (!dataset || typeof createCoxcombChart !== 'function') return;
+                const words = {
+                    'visibility': ['Visible', 'Not Visible'],
+                    'best-practice': ['in BP Mode', 'Not in BP Mode'],
+                    'adoption': ['Adopted', 'Not Adopted']
+                }[currentActiveTab] || ['Adopted', 'Not Adopted'];
+                isLightMode = true;
+                adoptedText = words[0];
+                notAdoptedText = words[1];
+
+                const targetedSubSet = (dataset['percentage'] && dataset['percentage'][currentActiveTab]) || {};
+                const groups = [];
+                const categories = [];
+                for (const name in targetedSubSet) {
+                    if (!targetedSubSet.hasOwnProperty(name)) continue;
+                    const data = targetedSubSet[name];
+                    const raw = (data !== null && typeof data === 'object') ? data['value'] : data;
+                    const value = parseInt(raw, 10);
+                    if (isNaN(value)) continue;
+                    const group = (data !== null && typeof data === 'object' && data['group']) ? data['group'] : 'Security Profiles';
+                    if (!groups.includes(group)) groups.push(group);
+                    categories.push({ name: name, shortName: name, value: value, group: group });
+                }
+                categories.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group));
+                if (!categories.length) {
+                    d3.select('#chart').selectAll('*').remove();
+                    return;
+                }
+                currentData = { title: currentActiveTab, categories: categories };
+                createCoxcombChart(categories);
+                // the chart fades its parts in: the report shows them at once (also for printing)
+                d3.select('#chart').selectAll('*').interrupt().each(function () {
+                    if (this.style.opacity !== '' && this.style.opacity !== '1') {
+                        this.style.opacity = this.tagName === 'path' && this.parentNode.classList.contains('segment') ? '0.9' : '1';
+                    }
+                });
+                // the chart has a fixed size: it follows the width of its panel
+                const svg = d3.select('#chart svg');
+                if (!svg.empty()) svg.attr('viewBox', '0 0 ' + svg.attr('width') + ' ' + svg.attr('height')).attr('preserveAspectRatio', 'xMidYMid meet');
+            }
+
+<?php endif; ?>
             function renderMetricsTable() {
+<?php if( $overviewAsChart ): ?>
+                renderMetricsChart();
+                return;
+<?php endif; ?>
                 const dataset = fullDeviceDatasetArray[currentSelectedIndex];
                 const tbody = document.getElementById('overview-metrics-tbody');
                 if (!dataset || !tbody) return;
@@ -4267,6 +4349,18 @@ SecurityProfileCallContext::$supportedActions[] = array(
         'filename' => array('type' => 'string', 'default' => '*nodefault*')
     )
 );
+
+// exportSPNEWtoHTML: exportSPtoHTML with the overview at the top as the diagram of pan-os-php instead of the table -
+// the same action (data collection, page), only the overview differs ($overviewAsChart)
+foreach( SecurityProfileCallContext::$supportedActions as $exportSPtoHTMLaction )
+{
+    if( $exportSPtoHTMLaction['name'] !== 'exportSPtoHTML' )
+        continue;
+    $exportSPtoHTMLaction['name'] = 'exportSPNEWtoHTML';
+    SecurityProfileCallContext::$supportedActions[] = $exportSPtoHTMLaction;
+    break;
+}
+unset( $exportSPtoHTMLaction );
 
 SecurityProfileCallContext::$supportedActions['custom-url-category-add-ending-token'] = array(
     'name' => 'custom-url-category-add-ending-token',

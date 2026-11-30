@@ -1828,6 +1828,10 @@
             "dns-security.best-practice-set": {
                 "class": "change"
             },
+            "exportspnewtohtml": {
+                "class": "writes-file",
+                "file_arg": 0
+            },
             "exportsptohtml": {
                 "class": "writes-file",
                 "file_arg": 0
