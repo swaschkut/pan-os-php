@@ -47,6 +47,7 @@ require_once dirname(__FILE__) . '/ViewerAppContentData.php';
 require_once dirname(__FILE__) . '/ViewerAppLdap.php';
 require_once dirname(__FILE__) . '/ViewerAppUpdate.php';
 require_once dirname(__FILE__) . '/ViewerAppPanwData.php';
+require_once dirname(__FILE__) . '/ViewerAppDiagnostics.php';
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/ConfigObjectSplit.php';
 // compare of two stats results: the same code as type=playbook-validation compare-stats-…
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/StatsCompare.php';
@@ -91,6 +92,7 @@ class ViewerApp
     use ViewerAppLdap;
     use ViewerAppUpdate;
     use ViewerAppPanwData;
+    use ViewerAppDiagnostics;
 
     const ROLES = array( 'read', 'write' );
     const TYPES = array( 'address', 'service', 'tag', 'rule', 'zone', 'schedule', 'securityprofile', 'securityprofilegroup' );
@@ -2242,7 +2244,7 @@ class ViewerApp
         return array( 'env' => $env, 'rawEnv' => $pr['env'] ?? array(), 'plugin' => $pr['plugin'] ?? null, 'pluginBuiltin' => $pr['builtin'] ?? FALSE,
             'pluginPackage' => $package, 'licence' => $licenceText,
             'id' => (int)$j['id'], 'type' => $j['type'], 'tool' => $this->pluginRuns()[$j['type']]['tool'] ?? $j['type'], 'args' => $args, 'dir' => $jobDir, 'config' => $noIn ? null : $config,
-            'pid' => $j['pid'], 'jid' => $j['jid'], 'file' => $noIn ? null : $j['file'], 'rawArgs' => $rawArgs,
+            'pid' => $j['pid'], 'jid' => $j['jid'], 'file' => $noIn ? null : $j['file'], 'rawArgs' => $rawArgs, 'created' => (int)$j['created'],
             // the image the run asked for by name ('' : the one of the viewer) - looked up by the job runner (ViewerContainer)
             'image' => (string)( $j['image'] ?? '' ),
             // steps of a run with more than one pan-os-php call (import); 'network': only this step reaches the network

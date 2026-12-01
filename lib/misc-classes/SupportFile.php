@@ -91,6 +91,37 @@ class SupportFile
         return $head . $c;
     }
 
+    /**
+     * a support file from texts (path => content), e.g. the diagnostics of the config viewer: manifest.json (format 1,
+     * the sha256 of every file - what support-file-read checks) and README.txt are added; encrypted for the current
+     * support key. $manifest: added to manifest.json (e.g. kind, note). @return string the bytes of the support file
+     */
+    public static function build( array $texts, array $manifest = array() ): string
+    {
+        if( !class_exists( 'ZipArchive' ) )
+            throw new Exception( 'support file: the PHP extension zip is missing' );
+        list( $kid ) = self::currentKey();
+        $m = array_merge( array( 'format' => 1, 'created' => gmdate( 'Y-m-d\TH:i:s\Z' ), 'kid' => $kid, 'pan-os-php' => PH::frameworkVersion(), 'anonymized' => FALSE,
+            'full' => FALSE, 'rules' => FALSE, 'note' => '', 'names' => array(), 'excerpt' => array(), 'notes' => array() ), $manifest, array( 'files' => array() ) );
+        $texts['README.txt'] = "pan-os-php support file (" . ( $m['kind'] ?? 'files' ) . ", " . $m['created'] . ")\n\n"
+            . "Encrypted for the support of pan-os-php (key " . $kid . "): only the support can open it.\n\nContains: " . implode( ', ', array_keys( $texts ) ) . "\n\n"
+            . "Not contained: API keys, the key store, passwords, sessions, licence keys.\n";
+        foreach( $texts as $p => $t )
+            $m['files'][$p] = array( 'size' => strlen( $t ), 'sha256' => hash( 'sha256', $t ) );
+        ksort( $m['files'] );
+        $tmp = tempnam( sys_get_temp_dir(), 'tsf' );
+        $zip = new ZipArchive();
+        if( $zip->open( $tmp, ZipArchive::OVERWRITE ) !== TRUE )
+            throw new Exception( 'support file: can not make the zip' );
+        $zip->addFromString( 'manifest.json', json_encode( $m, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+        foreach( $texts as $p => $t )
+            $zip->addFromString( $p, $t );
+        $zip->close();
+        $bytes = (string)file_get_contents( $tmp );
+        @unlink( $tmp );
+        return self::encrypt( $bytes, $kid );
+    }
+
     /** the header of a support file (readable without a key: kid, created, size) */
     public static function header( string $data ): array
     {

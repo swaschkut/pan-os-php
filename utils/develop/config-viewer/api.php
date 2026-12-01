@@ -20,7 +20,7 @@
 /**
  * config-viewer API. JSON only. Routes (api.php/<route>):
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
- *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT offline (admin: offline mode, no internet), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
+ *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT offline (admin: offline mode, no internet), GET diagnostics, GET diagnostics/file?note= (admin: encrypted for the support), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
  *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/images/<name>; GET panw-data/export (all sources with data as one zip), POST panw-data/import (file, newer, only), POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
@@ -182,7 +182,7 @@ try
         $user['is_admin'] = 0;
         $csrf = null;
         $viewerAudit['token'] = $user['token']['tid'];
-        if( in_array( $r0, array( 'logout', 'password', 'users', 'license', 'keys', 'network', 'offline', 'ldap', 'conntest', 'requests' ), TRUE ) )
+        if( in_array( $r0, array( 'logout', 'password', 'users', 'license', 'keys', 'network', 'offline', 'diagnostics', 'ldap', 'conntest', 'requests' ), TRUE ) )
             throw new ViewerException( 'not found', 404 );
     }
     else
@@ -351,6 +351,26 @@ try
             if( !$admin )
                 throw new ViewerException( 'not found', 404 );
             viewerOut( $app->requestDecide( $user, $route[1], viewerBody() ) );
+        }
+    }
+    // diagnostics of the installation (administrator): made here, not as a run - it works while the queue is stuck
+    if( $r0 === 'diagnostics' && $method === 'GET' )
+    {
+        if( !$admin )
+            throw new ViewerException( 'not found', 404 );
+        if( count( $route ) === 1 )
+            viewerOut( $app->diagnostics() );
+        if( count( $route ) === 2 && $route[1] === 'file' )
+        {
+            $d = $app->diagnosticsFile( is_string( $_GET['note'] ?? null ) ? $_GET['note'] : '' );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: application/octet-stream' );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( 'Content-Length: ' . strlen( $d['data'] ) );
+            print $d['data'];
+            exit;
         }
     }
     // offline mode (administrator): nothing to the internet - update check, PANW data, Threat Vault, SCM / TSG, MaxMind

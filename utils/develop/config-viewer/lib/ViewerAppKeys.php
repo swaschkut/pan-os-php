@@ -594,6 +594,8 @@ trait ViewerAppKeys
             if( strpos( $l, 'hint: ' ) === 0 )
                 $summary[] = $l;
         unset( $secret );
+        // for the diagnostics (Account, Diagnostics): the result without the trace
+        $this->diagConnTest( $user, $target, $port, $mode, $ok, $summary );
         return array( 'ok' => $ok, 'summary' => $summary, 'curl' => $cmd, 'debug' => $mask( implode( "\n", $trace ) ) );
     }
 

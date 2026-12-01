@@ -80,6 +80,9 @@ td.wrap { white-space: normal; overflow-wrap: anywhere; }
 
 textarea { width: 100%; box-sizing: border-box; font-family: monospace; font-size: 12px; }
 p.error { color: #b42318; }
+/* problems of the diagnostics (Account) */
+li.error { color: #b42318; }
+li.dirty { color: #8a6d00; }
 
 .loginpage { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .loginpage .login { flex: 0 1 380px; margin: 0; }

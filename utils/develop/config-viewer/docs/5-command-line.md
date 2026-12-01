@@ -11,6 +11,7 @@ On the computer the viewer runs on, in the folder of `panosphp-viewer`:
 | `./panosphp-viewer setup` | the questions again, then `restart` |
 | `./panosphp-viewer update [--now]` | newer version (from the internet, or `images.tar.gz` of an air-gap bundle) - maintenance mode meanwhile: waits for the runs that run (`--now`: does not wait), the queue goes on after the update; an administrator can do the same in the browser: [Version and update](12-update.md) |
 | `./panosphp-viewer maintenance [on [reason] \| off \| status \| wait]` | maintenance mode: no new runs from the queue (they wait), the runs that still run; `off`: the queue goes on - [Maintenance mode](12-update.md#maintenance-mode) |
+| `./panosphp-viewer diagnostics [note]` | why runs wait, is the job runner alive, maintenance / update / offline, disk - shown in the terminal, and `diagnostics-<date>Z.tsf` for the support (encrypted, with `docker compose ps` and the last log lines of the containers); works also when the web part or the job runner does not run - [Diagnostics](8-support-file.md#diagnostics-when-runs-wait-or-nothing-happens) |
 | `./panosphp-viewer user add <name> admin` | the first administrator without a browser - only while there is none |
 | `./panosphp-viewer user list` | users |
 | `./panosphp-viewer projects <user>` | projects of a user |

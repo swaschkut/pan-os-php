@@ -165,6 +165,43 @@ function offlineButton(x, show) {
             show(await api('PUT', 'offline', { on: !o.on }));
         }) });
 }
+// diagnostics (administrators, lib/ViewerAppDiagnostics.php): the problems found (job runner, queue, maintenance, update,
+// offline, disk), the details, and the file for the support (encrypted with the support key)
+function diagnosticsCard() {
+    const card = el('div', { class: 'card', id: 'diagnostics-card' });
+    const note = el('input', { type: 'text', maxlength: '500', placeholder: 'what happens (optional)', 'aria-label': 'note for the support' });
+    const ago = s => s === null || s === undefined ? '?' : s < 120 ? s + ' s' : s < 7200 ? Math.round(s / 60) + ' min' : s < 172800 ? (s / 3600).toFixed(1) + ' h' : (s / 86400).toFixed(1) + ' days';
+    const table = rows => el('table', { class: 'plain' }, el('tbody', {}, rows.filter(Boolean).map(([k, v]) => el('tr', {}, el('th', { scope: 'row', text: k }), el('td', { class: 'wrap', text: v })))));
+    const render = (d) => {
+        const r = d.runner || {}, q = d.queue || { counts: {} }, mo = d.modes || {};
+        const probs = d.problems || [];
+        card.replaceChildren(...[el('h2', { text: 'Diagnostics (admin)' }),
+            el('p', { class: 'muted', text: 'Made here, not as a run - it works while runs wait in the queue. The file for the support is encrypted (only the support of pan-os-php can open it); no API keys, passwords or sessions. Without the browser: ./panosphp-viewer diagnostics (with the state and logs of the containers).' }),
+            probs.length ? el('ul', {}, probs.map(p => el('li', { class: p.level === 'error' ? 'error' : (p.level === 'warning' ? 'dirty' : 'muted'), text: p.level + ': ' + p.text })))
+                : el('p', { text: 'No problem found.' }),
+            table([
+                ['Job runner', r.reported ? (r.state || '?') + ', last report ' + ago(r.age) + ' ago' + (r.parallel ? ', ' + r.parallel + ' parallel' : '') + (r.hold ? ', holds for ' + r.hold : '') + (r.started ? ', started ' + fmtTime(r.started) : '') : 'never reported'],
+                ['Queue', (q.counts.queued || 0) + ' queued, ' + (q.counts.running || 0) + ' running, ' + (q.counts.waiting || 0) + ' waiting' + (q.oldest_queued !== null && q.oldest_queued !== undefined ? ' - the oldest queued for ' + ago(q.oldest_queued) : '')],
+                ['Modes', 'maintenance ' + (mo.maintenance ? 'on' : 'off') + ', update ' + ((mo.update || {}).state || '?') + ', offline ' + ((mo.offline || {}).on ? 'on' : 'off') + ', network for runs ' + ((mo.network || {}).enabled ? 'on' : 'off')],
+                d.disk && d.disk.free !== null ? ['Disk (data)', (d.disk.free / 1073741824).toFixed(1) + ' GB free' + (d.disk.database ? ', database ' + fmtSize(d.disk.database) : '')] : null,
+                ['Made', d.created + ' - pan-os-php ' + (d.viewer || {}).version]]),
+            (q.runs || []).length ? el('details', {}, el('summary', { text: 'Runs in the queue / running (' + q.runs.length + ')' }),
+                el('table', { class: 'plain' }, el('tbody', {}, q.runs.map(x => el('tr', {}, el('td', { text: x.jid.slice(0, 8) }), el('td', { text: x.state }), el('td', { text: x.type }),
+                    el('td', { text: 'project ' + x.pid.slice(0, 8) }), el('td', { text: 'waits ' + ago(x.waits) + (x.runs_for !== null ? ', runs ' + ago(x.runs_for) : '') })))))) : null,
+            (d.conntests || []).length ? el('details', {}, el('summary', { text: 'Last connection tests (' + d.conntests.length + ')' }),
+                el('ul', {}, d.conntests.map(t => el('li', { class: t.ok ? '' : 'error', text: fmtTime(t.at) + ' ' + t.target + (t.port ? ':' + t.port : '') + ' (' + t.mode + '): ' + (t.ok ? 'OK' : 'FAILED') + (t.summary.length ? ' - ' + t.summary.join('; ') : '') })))) : null,
+            (d.failed_runs || []).length ? el('details', {}, el('summary', { text: 'Failed runs, 24 hours (' + d.failed_runs.length + ')' }),
+                el('ul', {}, d.failed_runs.map(f => el('li', { text: fmtTime(f.finished) + ' ' + f.type + ' ' + f.jid.slice(0, 8) + ': ' + (f.error || '') })))) : null,
+            (d.jobs_log || []).length ? el('details', {}, el('summary', { text: 'Log of the job runner (last ' + d.jobs_log.length + ' lines)' }), el('pre', { class: 'log', text: d.jobs_log.join('\n') })) : null,
+            el('div', { class: 'row' }, el('button', { type: 'button', text: 'Refresh', onclick: () => run(load) }), note,
+                el('button', { type: 'button', class: 'primary', text: 'File for the support', title: 'download the diagnostics encrypted for the support of pan-os-php',
+                    onclick: () => { window.location.href = API + '/diagnostics/file?note=' + encodeURIComponent(note.value); } }))].filter(Boolean));
+    };
+    const load = async () => render(await api('GET', 'diagnostics'));
+    card.replaceChildren(el('h2', { text: 'Diagnostics (admin)' }), el('p', { class: 'muted', text: 'loading ...' }));
+    load().catch(e => card.replaceChildren(el('h2', { text: 'Diagnostics (admin)' }), el('p', { class: 'error', text: e.message })));
+    return card;
+}
 async function versionCard() {
     const card = el('div', { class: 'card', id: 'version-card' });
     let timer = null;
@@ -609,6 +646,8 @@ async function showAccount() {
             el('p', { class: 'muted', text: 'Per user (Users below, or by approving a request): own hosts - a user reaches them also when the allow list is not for this user; the deny list wins always.' }),
             el('div', { class: 'row' }, el('label', { class: 'grow' }, 'Allow list', nAllow), el('label', { class: 'grow' }, 'Deny list', nDeny)),
             el('button', { class: 'primary', type: 'submit', text: 'Save' })));
+        // diagnostics (made by the web part - also while the queue is stuck)
+        nodes.push(diagnosticsCard());
         // App-ID database and MaxMind data of the installation: download (own key, network rules) or upload (air gap)
         const cen = await api('GET', 'central');
         const myKeys = (await api('GET', 'keys')).keys;

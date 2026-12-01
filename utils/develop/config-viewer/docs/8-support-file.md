@@ -29,9 +29,50 @@ Project → tab **Support file** (write permission), or in a merger report the b
 - with *the whole configuration*: the version and the result
 - project data: versions (name, size, how they were made), the last 50 runs, the audit log of the project
 - the last errors of this page (script errors, refused requests)
+- the **diagnostics** of the project part: the state of the job runner, the queue (numbers; the runs of this project),
+  maintenance / update / offline mode, network for runs, disk - nothing of other projects
 
 **Never in it:** API keys, the key store, passwords / phash / keys / pre-shared keys / SNMP communities of the
 configuration (always replaced, also without anonymisation), sessions, licence keys, other projects.
+
+## Diagnostics: when runs wait or nothing happens
+
+A support file is made by a run - when the queue does not move, it waits as well. For that there are the
+**diagnostics**: made by the web part itself (or on the command line), never as a run.
+
+**Account → Diagnostics (admin)** shows the problems found and the details:
+
+| problem | what it means |
+|---|---|
+| the job runner has never reported / has not reported for … | the container `jobs` does not run (`./panosphp-viewer status`, `./panosphp-viewer logs jobs`) |
+| the job runner could not start: … | e.g. the container settings or the Docker socket - the reason is shown; runs stay in the queue |
+| the job runner was stopped | it ended and did not start again |
+| maintenance mode is on / an update is requested | no new runs start meanwhile ([12-update.md](12-update.md)) |
+| all N places of the job runner are taken | N runs run (`PANOSPHP_VIEWER_JOBS`, default 2) - the others wait |
+| a run runs longer than the time limit | stuck? (`PANOSPHP_VIEWER_JOB_TIMEOUT`) |
+| n run(s) in the queue, the oldest for … | runs wait longer than 10 minutes |
+| the disk of the data folder is almost full | less than 1 GB / 5 % free |
+
+Details: the state of the job runner (since when, how many in parallel, which runs run, why it holds), the runs in the
+queue (project, waits / runs for how long), failed runs of the last 24 hours, the **last 20 connection tests** (target,
+OK / FAILED, the summary - Account, Connection test), errors of the web part (7 days), the **log of the job runner**
+(start, runs started / finished, errors - `<data>/diagnostics/jobs.log`).
+
+**File for the support** downloads `diagnostics-<date>Z.tsf`: encrypted like a support file (only the support of
+pan-os-php opens it, `type=support-file-read` shows it in `report.html`), with an optional note.
+
+On the computer of the viewer - also when the web part or the job runner does not run (then in a container of its own):
+
+```bash
+./panosphp-viewer diagnostics "runs wait since yesterday"
+```
+
+It shows the problems in the terminal and writes `diagnostics-<date>Z.tsf` next to the script - with
+`docker compose ps -a` and the last 300 lines of the logs of `web`, `service` and `jobs` (secrets of a command line /
+address masked).
+
+**Never in the diagnostics:** API keys, the key store, passwords, sessions, licence keys, names of users (only their
+number). The connection tests keep the target (IP / name) and the summary - not the debug output.
 
 ## Anonymised
 

@@ -16,6 +16,8 @@
 #                                        ends it when the update worked
 #   ./panosphp-viewer maintenance [on [reason] | off | status | wait]   no new runs from the queue (they wait), the runs
 #                                        that still run; off: the queue goes on (Account, Version in the browser)
+#   ./panosphp-viewer diagnostics [note]  why runs wait, is the job runner alive, ... - and a file for the support
+#                                        (encrypted, with the state and logs of the containers); also when they do not run
 #
 # The answers are kept in .env next to this script; plug-ins in the folder plugins/ next to it.
 # Data (users, projects, versions, licence) is in the Docker volume panosphp-viewer-data and stays on stop / update.
@@ -434,6 +436,28 @@ maintenance)
         *) fail "maintenance [on [reason] | off | status | wait [seconds]]" ;;
     esac
     ;;
+diagnostics)
+    # the diagnostics for the support (help page "Support file") - also while the web part or the job runner does not
+    # run: then in a container of its own; with the state and the last log lines of the containers (encrypted)
+    need_docker
+    out="$HERE/diagnostics-$(date -u +%Y-%m-%d-%H%M%S)Z.tsf"
+    hostinfo="$( { echo "== docker compose ps -a"; compose ps -a; for s in web service jobs; do echo ""; echo "== docker compose logs $s (last 300 lines)"; compose logs --no-color --tail 300 "$s"; done; } 2>&1 || true )"
+    if [ -n "$(compose ps --status running -q web 2>/dev/null || true)" ]; then
+        diag() { compose exec -T -u ubuntu -w "$VIEWER_IN_IMAGE" web php bin/diagnostics.php "$@"; }
+    else
+        say "(the web part does not run - the diagnostics run in a container of their own)"
+        diag() { compose run --rm --no-deps -T -u ubuntu -w "$VIEWER_IN_IMAGE" --entrypoint php web bin/diagnostics.php "$@"; }
+    fi
+    diag || true
+    if printf '%s\n' "$hostinfo" | diag --tsf --host "--note=$*" > "$out" 2>/dev/null && [ -s "$out" ]; then
+        chmod 600 "$out"
+        say ""
+        say "for the support (encrypted - only the support of pan-os-php can open it): $out"
+    else
+        rm -f "$out"
+        fail "the file for the support could not be made - send the text above and: ./panosphp-viewer logs jobs"
+    fi
+    ;;
 update)
     need_docker
     now=no
@@ -476,7 +500,7 @@ update)
     say "config viewer: $(url)"
     ;;
 help|-h|--help)
-    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
 *)
     fail "unknown command: $cmd (./panosphp-viewer help)" ;;
 esac

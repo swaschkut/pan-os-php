@@ -2442,6 +2442,9 @@ $man = json_decode( $zin['manifest.json'] ?? '', TRUE );
 eq( array( $sr[1]['state'] ?? null, strpos( $tsf, SupportFile::MAGIC ) === 0, isset( $zin['config/excerpt-before.xml'], $zin['config/excerpt-after.xml'], $zin['case/report.json'], $zin['viewer/run.json'], $zin['viewer/project.json'], $zin['viewer/browser.json'], $zin['config/hierarchy.json'] ),
     $man['note'] ?? null, json_decode( $zin['viewer/run.json'] ?? '', TRUE )['type'] ?? null, strpos( implode( '', $zin ), 'alice-secret' ), in_array( '.support/extra/run.json', array_column( $sr[1]['files'] ?? array(), 'name' ), TRUE ) ),
     array( 'done', TRUE, TRUE, 'web merged wrongly', 'object-merger', FALSE, FALSE ), 'support file: encrypted, excerpt before / after, report, run, project, browser errors; the staging is not a file of the run' );
+$dg = json_decode( $zin['viewer/diagnostics.json'] ?? '', TRUE );
+eq( array( $dg['scope'] ?? null, isset( $dg['runner'], $dg['queue']['counts'], $dg['modes'] ), isset( $dg['jobs_log'] ), isset( $dg['conntests'] ) ), array( 'project', TRUE, FALSE, FALSE ),
+    'support file: the diagnostics of the project part (job runner, queue counts, modes) - no log of the job runner, no connection tests' );
 $r = $alice->call( 'POST', $JC . '/support-file/runs', array( 'run' => $mjid, 'anonymize' => TRUE, 'full' => TRUE ) );
 $sr = waitRun( $alice, $J . '/runs/' . $r[1]['jid'] );
 $zipBytes = '';
