@@ -345,3 +345,5 @@ table.panw-compare th, table.panw-compare td { vertical-align: top; }
 table.panw-compare tr.panw-group th { background: var(--bg-soft, #f3f5f8); text-align: left; }
 table.panw-compare tr.panw-diff td { background: #fff8e1; }
 table.panw-compare tr.panw-diff td:first-child { font-weight: 600; }
+/* tab PANW data: a text of several lines (the end-of-life policy: paragraphs, list items) */
+td.panw-lines { white-space: pre-line; min-width: 420px; }

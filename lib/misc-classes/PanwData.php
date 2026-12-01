@@ -48,6 +48,7 @@ class PanwData
         'threat-vault' => 'PanwDataThreatVault',
         'hardware' => 'PanwDataHardware',
         'vm-series' => 'PanwDataVmSeries',
+        'eol-policy' => 'PanwDataEolPolicy',
         'eol-announcements' => 'PanwDataEolAnnouncements',
         'eol-hardware' => 'PanwDataEolHardware',
         'eol-software' => 'PanwDataEolSoftware',

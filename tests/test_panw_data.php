@@ -272,7 +272,7 @@ file_put_contents( $tmp . '/site/security.paloaltonetworks.com/json', '{"not":"a
 $err = null;
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault', 'hardware', 'vm-series', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -594,11 +594,30 @@ eq( array_map( function( $r ) { return implode( '|', array( $r['model'], $r['vcp
 eq( array( $t['rows'][0]['details'], count( $t['rows'][0]['links'] ), count( $t['rows'][2]['links'] ) ), array( 'Security Rules: 250; Minimum Memory with GTP Enabled: 6GB', 2, 1 ), 'vm-series: details, documents' );
 // the sources of a group
 eq( array_map( function( $s ) { return $s->group() . '/' . $s->label(); }, array_values( array_filter( PanwData::sources(), function( $s ) { return $s->group() !== $s->title(); } ) ) ),
-    array( 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
+    array( 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
     'groups of the tab: Hardware, End of life' );
 // command line: links / lists as text
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' family=' . escapeshellarg( 'PA-3200 Series' ) );
 eq( array( $rc, strpos( $out, 'Model: PA-3220 | State: end of sale' ) !== FALSE, strpos( $out, 'Documents: Hardware reference <https://docs.paloaltonetworks.com/' ) !== FALSE ), array( 0, TRUE, TRUE ), 'cli: hardware rows (lists as text)' );
+
+// end of life: the policy (sections of the page)
+$put( PanwDataEolPolicy::URL, '<html><body><div class="mainParsys parsys"><div class="title baseComponent"><h1>Palo Alto Networks End-of-Life Policy</h1></div>'
+    . '<div class="text baseComponent parbase section"><p>For various reasons, products reach their End-of-Life. <br> </p></div>'
+    . '<div class="text baseComponent parbase section"><hr> <p><b>Hardware Products</b></p><p>For hardware products, the following End-of-Life policy applies:</p>'
+    . '<ul><li>6 months notice prior to a product\'s End-of-Sale.</li><li>Technical assistance for 5 years following the End-of-Sale date.</li></ul></div>'
+    . '<div class="text baseComponent parbase section"><p>More about hardware, see <a href="/services/support/end-of-life-announcements/end-of-sale">End-of-Sale announcement</a>.</p></div>'
+    . '<div class="text baseComponent parbase section"><p><b>For GlobalProtect App products releases, the following End-of-Life and End of Engineering policy applies:</b></p>'
+    . '<ul><li><p>For mobile apps: only the most current version.</p></li></ul></div>'
+    . '<div class="text baseComponent parbase section"><hr> <br> <br></div></div></body></html>' );
+$meta = PanwData::update( $tmp . '/cache12', 'eol-policy', $fx );
+$t = PanwData::table( $tmp . '/cache12', 'eol-policy' );
+eq( array_map( function( $r ) { return $r['section'] . ' | ' . $r['policy'] . ' | ' . count( $r['links'] ); }, $t['rows'] ),
+    array( 'Introduction | For various reasons, products reach their End-of-Life. | 0',
+        "Hardware Products | For hardware products, the following End-of-Life policy applies:\n• 6 months notice prior to a product's End-of-Sale.\n• Technical assistance for 5 years following the End-of-Sale date.\nMore about hardware, see End-of-Sale announcement. | 1",
+        'For GlobalProtect App products releases, the following End-of-Life and End of Engineering policy applies | • For mobile apps: only the most current version. | 0' ),
+    'eol-policy: sections (bold title, list items, a block without title belongs to the section before)' );
+eq( array( PanwData::table( $tmp . '/cache12', 'eol-policy', array( 'q' => '5 years' ) )['total'], $t['rows'][1]['links'][0]['url'] ),
+    array( 1, 'https://www.paloaltonetworks.com/services/support/end-of-life-announcements/end-of-sale' ), 'eol-policy: search, links' );
 
 // ---- 10. compare firewalls (synthetic pages in the markup of the product comparison of www.paloaltonetworks.com)
 PanwData::source( 'product-comparison' );
