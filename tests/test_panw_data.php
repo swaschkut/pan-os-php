@@ -706,7 +706,7 @@ file_put_contents( $tmp . '/archive.json', json_encode( array(
     'PA-200' => array( 'product_name' => 'PA-200', 'Security rules' => '250' ) ) ) );
 $c13 = $tmp . '/cache13';
 $asked = array();
-$meta = PanwData::update( $c13, 'product-comparison', $fetch9 = function( string $url ) use ( $fx, &$asked ) { $asked[] = $url; return $fx( $url ); }, array( 'archive' => $tmp . '/archive.json' ) );
+$meta = PanwData::update( $c13, 'product-comparison', $fetch9 = function( string $url ) use ( $fx, &$asked ) { $asked[] = $url; return $fx( $url ); }, array( 'archive' => $tmp . '/archive.json', 'panw-archive' => $tmp . '/no-panw-archive.json' ) );
 eq( array( $meta['rows'], $meta['pictures'], count( array_filter( $asked, function( $u ) { return strpos( $u, 'solr/proxy' ) !== FALSE; } ) ) ), array( 74, 1, 2 ),
     'compare: 72 models of the comparison (two pages of the search service), 2 of the copy of 2021 (not PA-3220: in the comparison), 1 picture' );
 // the other sources the comparison shows: hardware (section 9) and vm-series (cache12)
@@ -746,7 +746,7 @@ eq( count( PanwData::table( $c13, 'product-comparison', array( 'products' => imp
     'compare: at most 8 models' );
 eq( array_column( PanwData::table( $c13, 'product-comparison', array( 'products' => 'pa-3440', 'q' => 'rulebase' ), 0, 500, $dirOf )['rows'], 'feature' ), array( 'Security rulebase' ), 'compare: search a row' );
 $asked = array();
-PanwData::update( $c13, 'product-comparison', $fetch9, array( 'archive' => $tmp . '/archive.json' ) );
+PanwData::update( $c13, 'product-comparison', $fetch9, array( 'archive' => $tmp . '/archive.json', 'panw-archive' => $tmp . '/no-panw-archive.json' ) );
 eq( count( array_filter( $asked, function( $u ) { return strpos( $u, '/content/dam/' ) !== FALSE; } ) ), 0, 'compare: the picture of the cache is not asked again' );
 $put( PanwDataProductComparison::PAGE, '<html>new page</html>' );
 $err = null;

@@ -1,5 +1,1154 @@
 {
     "format": 1,
     "about": "Values of firewalls Palo Alto Networks no longer lists, from its public datasheets / hardware references - every value with its document and page. Entered with utils/develop/panw-archive.",
-    "models": {}
+    "models": {
+        "PA-200": {
+            "family": "PA-200",
+            "sources": [
+                {
+                    "title": "PA-200 spec sheet, Polish (PAN-OS 5.0)",
+                    "url": "https://media.paloaltonetworks.com/documents/specsheet-pa-200-pl.pdf"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "100 Mbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Threat prevention throughput": {
+                    "value": "50 Mbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN throughput": {
+                    "value": "50 Mbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Connections per second": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "64,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN tunnels/tunnel interfaces": {
+                    "value": "25",
+                    "source": 0,
+                    "page": "1"
+                },
+                "GlobalProtect (SSL VPN) concurrent users": {
+                    "value": "25",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max concurrent decryption sessions": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max security zones": {
+                    "value": "10",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Security rules": {
+                    "value": "250",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Virtual routers": {
+                    "value": "3",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 10/100/1000": {
+                    "value": "4",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max interfaces (logical and physical)": {
+                    "value": "100",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Total NAT rule capacity": {
+                    "value": "125",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Forwarding table size (per device / per VR)": {
+                    "value": "1,000/1,000",
+                    "source": 0,
+                    "page": "2"
+                }
+            },
+            "ports": "ethernet1/1-1/4: 4x RJ-45 10M/100M/1G (numbered by order)",
+            "ports_source": {
+                "source": 0,
+                "page": "1"
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the document on 2026-12-01 - check every value against the document. Port numbers: the spec sheet gives no numbers - numbered by order (copper first), check against the hardware reference / a device."
+        },
+        "PA-500": {
+            "family": "PA-500",
+            "sources": [
+                {
+                    "title": "PA-500 spec sheet, Simplified Chinese (PAN-OS 5.0)",
+                    "url": "https://media.paloaltonetworks.com/documents/specsheet-pa-500-specsheet-zh-cn.pdf"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "250 Mbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Threat prevention throughput": {
+                    "value": "100 Mbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN throughput": {
+                    "value": "50 Mbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Connections per second": {
+                    "value": "7,500",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "64,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN tunnels/tunnel interfaces": {
+                    "value": "250",
+                    "source": 0,
+                    "page": "1"
+                },
+                "GlobalProtect (SSL VPN) concurrent users": {
+                    "value": "100",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max concurrent decryption sessions": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max security zones": {
+                    "value": "20",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Security rules": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Virtual routers": {
+                    "value": "3",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 10/100/1000": {
+                    "value": "8",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max interfaces (logical and physical)": {
+                    "value": "250",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Total NAT rule capacity": {
+                    "value": "125",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Forwarding table size (per device / per VR)": {
+                    "value": "1,250/1,250",
+                    "source": 0,
+                    "page": "2"
+                }
+            },
+            "ports": "ethernet1/1-1/8: 8x RJ-45 10M/100M/1G (numbered by order)",
+            "ports_source": {
+                "source": 0,
+                "page": "2"
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the document on 2026-12-01 - check every value against the document. Port numbers: the spec sheet gives no numbers - numbered by order (copper first), check against the hardware reference / a device."
+        },
+        "PA-2020": {
+            "family": "PA-2000 Series",
+            "sources": [
+                {
+                    "title": "Palo Alto Networks firewall platforms (overview page)",
+                    "url": "https://researchcenter.paloaltonetworks.com/syndication/products.htm"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "500 Mbps",
+                    "source": 0
+                },
+                "Threat prevention throughput": {
+                    "value": "200 Mbps",
+                    "source": 0
+                },
+                "IPSec VPN throughput": {
+                    "value": "200 Mbps",
+                    "source": 0
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "125,000",
+                    "source": 0
+                }
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the overview page on 2026-12-01 (no spec sheet of Palo Alto Networks found) - check; more values: add a document."
+        },
+        "PA-2050": {
+            "family": "PA-2000 Series",
+            "sources": [
+                {
+                    "title": "Palo Alto Networks firewall platforms (overview page)",
+                    "url": "https://researchcenter.paloaltonetworks.com/syndication/products.htm"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "1 Gbps",
+                    "source": 0
+                },
+                "Threat prevention throughput": {
+                    "value": "500 Mbps",
+                    "source": 0
+                },
+                "IPSec VPN throughput": {
+                    "value": "300 Mbps",
+                    "source": 0
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "250,000",
+                    "source": 0
+                }
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the overview page on 2026-12-01 (no spec sheet of Palo Alto Networks found) - check; more values: add a document."
+        },
+        "PA-3020": {
+            "family": "PA-3000 Series",
+            "sources": [
+                {
+                    "title": "PA-3000 Series spec sheet (PAN-OS 5.0)",
+                    "url": "https://media.paloaltonetworks.com/documents/specsheet-pa-3000.pdf"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "2 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Threat prevention throughput": {
+                    "value": "1 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN throughput": {
+                    "value": "500 Mbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Connections per second": {
+                    "value": "50,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "250,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN tunnels/tunnel interfaces": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "GlobalProtect (SSL VPN) concurrent users": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max concurrent decryption sessions": {
+                    "value": "7,936",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Base virtual systems": {
+                    "value": "1",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max virtual systems": {
+                    "value": "6",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max security zones": {
+                    "value": "40",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Security rules": {
+                    "value": "2,500",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Virtual routers": {
+                    "value": "10",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 10/100/1000": {
+                    "value": "12",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Traffic - 1Gbps SFP": {
+                    "value": "8",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max interfaces (logical and physical)": {
+                    "value": "1,024",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Total NAT rule capacity": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max NAT rules (DIPP)": {
+                    "value": "200",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Forwarding table size (per device / per VR)": {
+                    "value": "2,500/2,500",
+                    "source": 0,
+                    "page": "2"
+                }
+            },
+            "ports": "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G (numbered by order)\nethernet1/13-1/20: 8x SFP 1G (numbered by order)",
+            "ports_source": {
+                "source": 0,
+                "page": "2"
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the document on 2026-12-01 - check every value against the document. Port numbers: the spec sheet gives no numbers - numbered by order (copper first), check against the hardware reference / a device."
+        },
+        "PA-3050": {
+            "family": "PA-3000 Series",
+            "sources": [
+                {
+                    "title": "PA-3000 Series spec sheet (PAN-OS 5.0)",
+                    "url": "https://media.paloaltonetworks.com/documents/specsheet-pa-3000.pdf"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "4 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Threat prevention throughput": {
+                    "value": "2 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN throughput": {
+                    "value": "500 Mbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Connections per second": {
+                    "value": "50,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "500,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN tunnels/tunnel interfaces": {
+                    "value": "2,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "GlobalProtect (SSL VPN) concurrent users": {
+                    "value": "2,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max concurrent decryption sessions": {
+                    "value": "15,360",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Base virtual systems": {
+                    "value": "1",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max virtual systems": {
+                    "value": "6",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max security zones": {
+                    "value": "40",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Security rules": {
+                    "value": "5,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Virtual routers": {
+                    "value": "10",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 10/100/1000": {
+                    "value": "12",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Traffic - 1Gbps SFP": {
+                    "value": "8",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max interfaces (logical and physical)": {
+                    "value": "2,048",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Total NAT rule capacity": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max NAT rules (DIPP)": {
+                    "value": "200",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Forwarding table size (per device / per VR)": {
+                    "value": "5,000/2,500",
+                    "source": 0,
+                    "page": "2"
+                }
+            },
+            "ports": "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G (numbered by order)\nethernet1/13-1/20: 8x SFP 1G (numbered by order)",
+            "ports_source": {
+                "source": 0,
+                "page": "2"
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the document on 2026-12-01 - check every value against the document. Port numbers: the spec sheet gives no numbers - numbered by order (copper first), check against the hardware reference / a device."
+        },
+        "PA-4020": {
+            "family": "PA-4000 Series",
+            "sources": [
+                {
+                    "title": "PA-4000 Series spec sheet (PAN-OS 5.0)",
+                    "url": "https://media.paloaltonetworks.com/documents/specsheet-pa-4000.pdf"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "2 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Threat prevention throughput": {
+                    "value": "2 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN throughput": {
+                    "value": "1 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Connections per second": {
+                    "value": "60,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "500,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN tunnels/tunnel interfaces": {
+                    "value": "2,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "GlobalProtect (SSL VPN) concurrent users": {
+                    "value": "5,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max concurrent decryption sessions": {
+                    "value": "7,500",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Base virtual systems": {
+                    "value": "10",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max virtual systems": {
+                    "value": "20",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max security zones": {
+                    "value": "80",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Security rules": {
+                    "value": "10,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max interfaces (logical and physical)": {
+                    "value": "2,048",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Virtual routers": {
+                    "value": "20",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Total NAT rule capacity": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Forwarding table size (per device / per VR)": {
+                    "value": "10,000/10,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 10/100/1000": {
+                    "value": "16",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 1Gbps SFP": {
+                    "value": "8",
+                    "source": 0,
+                    "page": "1"
+                }
+            },
+            "ports": "ethernet1/1-1/16: 16x RJ-45 10M/100M/1G (numbered by order)\nethernet1/17-1/24: 8x SFP 1G (numbered by order)",
+            "ports_source": {
+                "source": 0,
+                "page": "1"
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the document on 2026-12-01 - check every value against the document. Port numbers: the spec sheet gives no numbers - numbered by order (copper first), check against the hardware reference / a device."
+        },
+        "PA-4050": {
+            "family": "PA-4000 Series",
+            "sources": [
+                {
+                    "title": "PA-4000 Series spec sheet (PAN-OS 5.0)",
+                    "url": "https://media.paloaltonetworks.com/documents/specsheet-pa-4000.pdf"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "10 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Threat prevention throughput": {
+                    "value": "5 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN throughput": {
+                    "value": "2 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Connections per second": {
+                    "value": "60,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "2,000,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN tunnels/tunnel interfaces": {
+                    "value": "4,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "GlobalProtect (SSL VPN) concurrent users": {
+                    "value": "10,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max concurrent decryption sessions": {
+                    "value": "23,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Base virtual systems": {
+                    "value": "25",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max virtual systems": {
+                    "value": "125",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max security zones": {
+                    "value": "500",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Security rules": {
+                    "value": "20,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max interfaces (logical and physical)": {
+                    "value": "4,096",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Virtual routers": {
+                    "value": "125",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Total NAT rule capacity": {
+                    "value": "4,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Forwarding table size (per device / per VR)": {
+                    "value": "20,000/20,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 10/100/1000": {
+                    "value": "16",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 1Gbps SFP": {
+                    "value": "8",
+                    "source": 0,
+                    "page": "1"
+                }
+            },
+            "ports": "ethernet1/1-1/16: 16x RJ-45 10M/100M/1G (numbered by order)\nethernet1/17-1/24: 8x SFP 1G (numbered by order)",
+            "ports_source": {
+                "source": 0,
+                "page": "1"
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the document on 2026-12-01 - check every value against the document. Port numbers: the spec sheet gives no numbers - numbered by order (copper first), check against the hardware reference / a device."
+        },
+        "PA-4060": {
+            "family": "PA-4000 Series",
+            "sources": [
+                {
+                    "title": "PA-4000 Series spec sheet (PAN-OS 5.0)",
+                    "url": "https://media.paloaltonetworks.com/documents/specsheet-pa-4000.pdf"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "10 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Threat prevention throughput": {
+                    "value": "5 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN throughput": {
+                    "value": "2 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Connections per second": {
+                    "value": "60,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "2,000,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN tunnels/tunnel interfaces": {
+                    "value": "4,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "GlobalProtect (SSL VPN) concurrent users": {
+                    "value": "10,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max concurrent decryption sessions": {
+                    "value": "23,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Base virtual systems": {
+                    "value": "25",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max virtual systems": {
+                    "value": "125",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max security zones": {
+                    "value": "500",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Security rules": {
+                    "value": "20,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max interfaces (logical and physical)": {
+                    "value": "4,096",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Virtual routers": {
+                    "value": "125",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Total NAT rule capacity": {
+                    "value": "4,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Forwarding table size (per device / per VR)": {
+                    "value": "20,000/20,000",
+                    "source": 0,
+                    "page": "1"
+                }
+            },
+            "ports": "ethernet1/1-1/4: 4x XFP 10G (numbered by order)\nethernet1/5-1/8: 4x SFP 1G (numbered by order)",
+            "ports_source": {
+                "source": 0,
+                "page": "1"
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the document on 2026-12-01 - check every value against the document. Port numbers: the spec sheet gives no numbers - numbered by order (copper first), check against the hardware reference / a device."
+        },
+        "PA-5020": {
+            "family": "PA-5000 Series",
+            "sources": [
+                {
+                    "title": "PA-5000 Series spec sheet, Traditional Chinese (PAN-OS 5.0)",
+                    "url": "https://media.paloaltonetworks.com/documents/specsheet-pa-5000-zh-tw.pdf"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "5 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Threat prevention throughput": {
+                    "value": "2 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN throughput": {
+                    "value": "2 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "1,000,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Connections per second": {
+                    "value": "120,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN tunnels/tunnel interfaces": {
+                    "value": "2,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "GlobalProtect (SSL VPN) concurrent users": {
+                    "value": "5,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max concurrent decryption sessions": {
+                    "value": "15,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max SSL inbound certificates": {
+                    "value": "100",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Base virtual systems": {
+                    "value": "10",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max virtual systems": {
+                    "value": "20",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max security zones": {
+                    "value": "80",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Security rules": {
+                    "value": "10,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Virtual routers": {
+                    "value": "20",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 10/100/1000": {
+                    "value": "12",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Traffic - 1Gbps SFP": {
+                    "value": "8",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max interfaces (logical and physical)": {
+                    "value": "2,048",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Total NAT rule capacity": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max NAT rules (DIPP)": {
+                    "value": "200",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Forwarding table size (per device / per VR)": {
+                    "value": "64,000/64,000",
+                    "source": 0,
+                    "page": "2"
+                }
+            },
+            "ports": "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G (numbered by order)\nethernet1/13-1/20: 8x SFP 1G (numbered by order)",
+            "ports_source": {
+                "source": 0,
+                "page": "2"
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the document on 2026-12-01 - check every value against the document. Port numbers: the spec sheet gives no numbers - numbered by order (copper first), check against the hardware reference / a device."
+        },
+        "PA-5050": {
+            "family": "PA-5000 Series",
+            "sources": [
+                {
+                    "title": "PA-5000 Series spec sheet, Traditional Chinese (PAN-OS 5.0)",
+                    "url": "https://media.paloaltonetworks.com/documents/specsheet-pa-5000-zh-tw.pdf"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "10 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Threat prevention throughput": {
+                    "value": "5 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN throughput": {
+                    "value": "4 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "2,000,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Connections per second": {
+                    "value": "120,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN tunnels/tunnel interfaces": {
+                    "value": "4,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "GlobalProtect (SSL VPN) concurrent users": {
+                    "value": "10,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max concurrent decryption sessions": {
+                    "value": "45,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max SSL inbound certificates": {
+                    "value": "300",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Base virtual systems": {
+                    "value": "25",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max virtual systems": {
+                    "value": "125",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max security zones": {
+                    "value": "500",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Security rules": {
+                    "value": "20,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Virtual routers": {
+                    "value": "125",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 10/100/1000": {
+                    "value": "12",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Traffic - 1Gbps SFP": {
+                    "value": "8",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max interfaces (logical and physical)": {
+                    "value": "4,096",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Total NAT rule capacity": {
+                    "value": "4,000",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max NAT rules (DIPP)": {
+                    "value": "250",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Forwarding table size (per device / per VR)": {
+                    "value": "64,000/64,000",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Traffic - 10Gbps SFP+": {
+                    "value": "4",
+                    "source": 0,
+                    "page": "2"
+                }
+            },
+            "ports": "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G (numbered by order)\nethernet1/13-1/20: 8x SFP 1G (numbered by order)\nethernet1/21-1/24: 4x SFP+ 10G (numbered by order)",
+            "ports_source": {
+                "source": 0,
+                "page": "2"
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the document on 2026-12-01 - check every value against the document. Port numbers: the spec sheet gives no numbers - numbered by order (copper first), check against the hardware reference / a device."
+        },
+        "PA-5060": {
+            "family": "PA-5000 Series",
+            "sources": [
+                {
+                    "title": "PA-5000 Series spec sheet, Traditional Chinese (PAN-OS 5.0)",
+                    "url": "https://media.paloaltonetworks.com/documents/specsheet-pa-5000-zh-tw.pdf"
+                }
+            ],
+            "values": {
+                "App-ID firewall throughput": {
+                    "value": "20 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Threat prevention throughput": {
+                    "value": "10 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN throughput": {
+                    "value": "4 Gbps",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max sessions (IPv4 or IPv6)": {
+                    "value": "4,000,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Connections per second": {
+                    "value": "120,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "IPSec VPN tunnels/tunnel interfaces": {
+                    "value": "8,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "GlobalProtect (SSL VPN) concurrent users": {
+                    "value": "20,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max concurrent decryption sessions": {
+                    "value": "90,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max SSL inbound certificates": {
+                    "value": "1,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Base virtual systems": {
+                    "value": "25",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max virtual systems": {
+                    "value": "225",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Max security zones": {
+                    "value": "900",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Security rules": {
+                    "value": "40,000",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Virtual routers": {
+                    "value": "225",
+                    "source": 0,
+                    "page": "1"
+                },
+                "Traffic - 10/100/1000": {
+                    "value": "12",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Traffic - 1Gbps SFP": {
+                    "value": "8",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max interfaces (logical and physical)": {
+                    "value": "4,096",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Total NAT rule capacity": {
+                    "value": "8,000",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Max NAT rules (DIPP)": {
+                    "value": "450",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Forwarding table size (per device / per VR)": {
+                    "value": "64,000/64,000",
+                    "source": 0,
+                    "page": "2"
+                },
+                "Traffic - 10Gbps SFP+": {
+                    "value": "4",
+                    "source": 0,
+                    "page": "2"
+                }
+            },
+            "ports": "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G (numbered by order)\nethernet1/13-1/20: 8x SFP 1G (numbered by order)\nethernet1/21-1/24: 4x SFP+ 10G (numbered by order)",
+            "ports_source": {
+                "source": 0,
+                "page": "2"
+            },
+            "updated": "2026-12-01",
+            "note": "Entered by Claude from the document on 2026-12-01 - check every value against the document. Port numbers: the spec sheet gives no numbers - numbered by order (copper first), check against the hardware reference / a device."
+        }
+    }
 }

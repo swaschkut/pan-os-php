@@ -197,7 +197,9 @@ if( $_SERVER['REQUEST_METHOD'] === 'POST' && $a === 'save' )
         $values[$new] = array( 'value' => (string)( $_POST['new_value'] ?? '' ), 'source' => (string)( $_POST['new_vsrc'] ?? '' ), 'page' => (string)( $_POST['new_page'] ?? '' ) );
     $archive['models'][$m] = array( 'family' => (string)( $_POST['family'] ?? '' ), 'sources' => $sources, 'values' => $values,
         'ports' => (string)( $_POST['ports'] ?? '' ), 'ports_source' => array( 'source' => (string)( $_POST['ports_src'] ?? '' ), 'page' => (string)( $_POST['ports_page'] ?? '' ) ),
-        'note' => (string)( $_POST['note'] ?? '' ), 'updated' => date( 'Y-m-d' ) );
+        'note' => (string)( $_POST['note'] ?? '' ), 'updated' => date( 'Y-m-d' ),
+        // checked against the documents: the date (kept while the box stays ticked)
+        'checked' => !empty( $_POST['checked'] ) ? ( (string)( $archive['models'][$m]['checked'] ?? '' ) ?: date( 'Y-m-d' ) ) : '' );
     $clean = PanwDataArchive::clean( $archive );
     // a model without anything left: out of the archive
     if( isset( $clean['models'][$m] ) && !count( $clean['models'][$m]['values'] ) && !isset( $clean['models'][$m]['ports'] ) && !count( $clean['models'][$m]['sources'] ) )
@@ -234,7 +236,7 @@ $state = function( string $m ) use ( $products, $copy, $archive, $hardware, $che
     $cmp = isset( $products[$m] ) ? count( compare_values( $products[$m], $byKey ) ) : 0;
     $arc = count( (array)( $archive['models'][$m]['values'] ?? array() ) );
     $ports = !empty( $hardware[$m]['ports'] ) ? 'hardware reference' : ( !empty( $archive['models'][$m]['ports'] ) ? 'archive' : '' );
-    return array( 'compare' => $cmp, 'gone' => ( $products[$m]['data'] ?? '' ) === 'gone', 'copy' => count( $copy[$m] ?? array() ), 'archive' => $arc, 'ports' => $ports,
+    return array( 'checked' => (string)( $archive['models'][$m]['checked'] ?? '' ), 'compare' => $cmp, 'gone' => ( $products[$m]['data'] ?? '' ) === 'gone', 'copy' => count( $copy[$m] ?? array() ), 'archive' => $arc, 'ports' => $ports,
         'check' => count( $check[$m] ?? array() ), 'state' => (string)( $hardware[$m]['state'] ?? '' ), 'eol' => (string)( $hardware[$m]['end_of_life'] ?? '' ),
         'values' => $cmp + $arc + count( $copy[$m] ?? array() ) > 0 );
 };
@@ -356,6 +358,8 @@ if( $a === 'edit' )
         . '<textarea name="ports" rows="6">' . h( $e['ports'] ?? '' ) . '</textarea><p>Document ' . $srcSelect( 'ports_src', $ps['source'] ?? '' )
         . ' page <input class="p" type="text" name="ports_page" value="' . h( $ps['page'] ?? '' ) . '"></p>'
         . '<h3>Note</h3><textarea name="note" rows="2">' . h( $e['note'] ?? '' ) . '</textarea>'
+        . '<p><label><input type="checkbox" name="checked" value="1"' . ( !empty( $e['checked'] ) ? ' checked' : '' ) . '> checked against the documents'
+        . ( !empty( $e['checked'] ) ? ' (' . h( $e['checked'] ) . ')' : '' ) . '</label></p>'
         . '<p><button class="primary" type="submit">Save</button> <span class="muted">' . ( isset( $e['updated'] ) ? 'last saved ' . h( $e['updated'] ) : 'not in the archive yet' ) . '</span></p></form></div>';
     // the right side: the documents, the PDF
     print '<div class="right"><div class="docs">';
@@ -381,7 +385,7 @@ $filter = (string)( $_GET['f'] ?? 'all' );
 $q = trim( (string)( $_GET['q'] ?? '' ) );
 $head( 'every firewall' );
 print '<main><p>';
-foreach( array( 'all' => 'all', 'missing' => 'no values', 'ports' => 'no data ports', 'archive' => 'in the archive', 'present' => 'with values' ) as $k => $label )
+foreach( array( 'all' => 'all', 'missing' => 'no values', 'ports' => 'no data ports', 'archive' => 'in the archive', 'check' => 'to check', 'present' => 'with values' ) as $k => $label )
     print '<a class="btn' . ( $filter === $k ? ' on' : '' ) . '" href="' . h( self_url( array( 'f' => $k, 'q' => $q ) ) ) . '">' . h( $label ) . '</a> ';
 print '<form style="display:inline" method="get"><input type="hidden" name="f" value="' . h( $filter ) . '"><input type="text" name="q" value="' . h( $q ) . '" placeholder="model / family"> <button>Search</button></form></p>'
     . '<p class="muted">Data: ' . ( count( $products ) ? count( $products ) . ' models of the product comparison' : 'no product comparison (PANOSPHP_PANW_DATA_DIR)' ) . ', '
@@ -394,14 +398,15 @@ foreach( $models as $m => $info )
     $s = $state( $m );
     if( $q !== '' && stripos( $m . ' ' . $info['family'], $q ) === FALSE )
         continue;
-    if( ( $filter === 'missing' && $s['values'] ) || ( $filter === 'present' && !$s['values'] ) || ( $filter === 'ports' && $s['ports'] !== '' ) || ( $filter === 'archive' && !$s['archive'] && empty( $archive['models'][$m]['ports'] ) ) )
+    if( ( $filter === 'missing' && $s['values'] ) || ( $filter === 'present' && !$s['values'] ) || ( $filter === 'ports' && $s['ports'] !== '' ) || ( $filter === 'archive' && !$s['archive'] && empty( $archive['models'][$m]['ports'] ) )
+        || ( $filter === 'check' && ( !isset( $archive['models'][$m] ) || $s['checked'] !== '' ) ) )
         continue;
     $n++;
     print '<tr><td><a href="' . h( self_url( array( 'a' => 'edit', 'm' => $m ) ) ) . '">' . h( $m ) . '</a></td><td>' . h( $info['family'] ) . '</td>'
         . '<td>' . h( $s['state'] . ( $s['eol'] !== '' ? ' (' . $s['eol'] . ')' : '' ) ) . '</td>'
         . '<td>' . ( $s['compare'] ? '<span class="ok">' . $s['compare'] . ' values</span>' . ( $s['gone'] ? ' <span class="warn">no longer listed</span>' : '' ) : '<span class="muted">-</span>' ) . '</td>'
         . '<td>' . ( $s['copy'] ? $s['copy'] . ' values' : '<span class="muted">-</span>' ) . '</td>'
-        . '<td>' . ( $s['archive'] ? '<span class="ok">' . $s['archive'] . ' values</span>' : '<span class="muted">-</span>' ) . '</td>'
+        . '<td>' . ( $s['archive'] ? '<span class="ok">' . $s['archive'] . ' values</span>' . ( $s['checked'] !== '' ? ' <span class="ok">checked</span>' : ' <span class="warn">to check</span>' ) : '<span class="muted">-</span>' ) . '</td>'
         . '<td>' . ( $s['ports'] !== '' ? '<span class="ok">' . h( $s['ports'] ) . '</span>' : '<span class="miss">missing</span>' ) . '</td>'
         . '<td>' . ( $s['check'] ? $s['check'] : '' ) . '</td>'
         . '<td>' . ( $s['values'] ? '' : '<span class="miss">no values</span>' ) . '</td></tr>';

@@ -64,6 +64,24 @@ $p = PanwDataArchive::ports( "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G\nethernet1
 eq( array( count( $p ), $p[1]['types'], $p[1]['notes'], $p[2]['physical'], PanwDataPorts::counts( $p ) ),
     array( 3, array( 'SFP+' ), array( 'can be HA1' ), 2, array( 'RJ-45 (copper)' => 12, 'SFP+ (10G)' => 2, 'QSFP28 (100G)' => 2 ) ), 'ports as text: ranges, connector, notes, physical ports; a line that does not fit left out' );
 
+// the archive of the repository: valid, every value with a document of Palo Alto Networks, every model on its own
+$repoArchive = PanwDataArchive::load();
+$bad = array();
+foreach( $repoArchive['models'] as $model => $e )
+{
+    foreach( $e['sources'] as $src )
+        if( !preg_match( '#^https://([a-z0-9-]+\.)*paloaltonetworks\.com/#', $src['url'] ) )
+            $bad[] = $model . ': ' . $src['url'];
+    foreach( $e['values'] as $label => $v )
+        if( !isset( $v['source'] ) )
+            $bad[] = $model . ' / ' . $label . ': no document';
+    if( PanwDataArchive::clean( array( 'models' => array( $model => $e ) ) )['models'][$model] !== $e )
+        $bad[] = $model . ': not clean';
+}
+eq( array( $bad, isset( $repoArchive['models']['PA-3020'], $repoArchive['models']['PA-3050'] ), $repoArchive['models']['PA-3020']['values']['Max sessions (IPv4 or IPv6)']['value'] ?? null,
+        $repoArchive['models']['PA-3050']['values']['Max sessions (IPv4 or IPv6)']['value'] ?? null ),
+    array( array(), TRUE, '250,000', '500,000' ), 'the archive of the repository: documents of Palo Alto Networks only, every value with its document, one entry per model (PA-3020 and PA-3050 apart)' );
+
 // ---- 2. the page: overview, form, save, PDF
 $s = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int)substr( strrchr( stream_socket_get_name( $s, FALSE ), ':' ), 1 );

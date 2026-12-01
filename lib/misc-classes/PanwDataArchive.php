@@ -128,7 +128,8 @@ class PanwDataArchive
                 if( isset( $ps['source'] ) && $ps['source'] !== '' && isset( $sources[(int)$ps['source']] ) )
                     $entry['ports_source'] = array( 'source' => (int)$ps['source'], 'page' => mb_substr( trim( (string)( $ps['page'] ?? '' ) ), 0, 20 ) );
             }
-            foreach( array( 'updated', 'note' ) as $k )
+            // checked: the date the maintainer checked the values against the documents (empty: not checked yet)
+            foreach( array( 'updated', 'checked', 'note' ) as $k )
                 if( trim( (string)( $m[$k] ?? '' ) ) !== '' )
                     $entry[$k] = mb_substr( trim( (string)$m[$k] ), 0, $k === 'note' ? 2000 : 20 );
             $out['models'][$name] = $entry;
