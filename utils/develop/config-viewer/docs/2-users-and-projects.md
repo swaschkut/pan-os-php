@@ -8,8 +8,9 @@ administrator, and **New password** for a user who forgot it (shown once). Not o
 
 **Admin** in the list of users makes an existing user an administrator or takes the role back (at once, also for a
 user who is logged in; in the audit log). Not for oneself - another administrator does it - and never for the last
-administrator. The column **Update** allows a user the update of the viewer (Account, Version) and of the data of PANW
-data (update, upload, back to the image) without making him an administrator.
+administrator. The column **Update** allows a user the update of the viewer (Account, Version); the column **PANW data** the update
+of the data of PANW data (Update all, update / upload / back to the image per source) - two permissions of their own,
+neither makes the user an administrator.
 
 An administrator manages users, the licence and plug-ins. What a user sees in a project is set in the project.
 

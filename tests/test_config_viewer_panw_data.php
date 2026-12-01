@@ -320,7 +320,11 @@ $r = $img( 'panw-data/product-comparison/images/' . ( $rows['Picture'][0][0]['im
 eq( array( $r[0], $r[2]['content-type'] ?? null ), array( 200, 'image/png' ), 'compare: the picture of the model' );
 
 // ---- 8c. a user allowed to update (Account, Users: Update) updates PANW data; an existing user becomes administrator
-eq( $root( 'PUT', 'users/alice', array( 'update' => TRUE ) )[0], 200, 'administrator: alice may update' );
+// the update of the viewer is not the update of PANW data
+$root( 'PUT', 'users/alice', array( 'update' => TRUE ) );
+eq( array( $alice( 'GET', 'panw-data' )[1]['admin'], $alice( 'POST', 'panw-data/eol-hardware/runs', array() )[0] ), array( FALSE, 403 ), 'Update (viewer) alone: no update of PANW data' );
+$root( 'PUT', 'users/alice', array( 'update' => FALSE ) );
+eq( $root( 'PUT', 'users/alice', array( 'panw' => TRUE ) )[1]['panw'] ?? null, TRUE, 'administrator: alice may update PANW data' );
 $l = $alice( 'GET', 'panw-data' )[1];
 $r = $alice( 'POST', 'panw-data/eol-hardware/runs', array() );
 $j = $wait( $alice, (string)( $r[1]['jid'] ?? '' ) );
@@ -334,7 +338,7 @@ $z = $tmp . '/eolhw.zip';
 PanwData::pack( $data . '/central/panw-data', 'eol-hardware', $z );
 eq( array( $alice( 'POST', 'panw-data/eol-hardware', null, $z )[0], $alice( 'DELETE', 'panw-data/eol-hardware' )[0], $alice( 'POST', 'panw-data/threat-vault/runs', array() )[0] ),
     array( 200, 200, 400 ), 'user allowed to update: upload, back to the image; a live source has nothing to update' );
-$root( 'PUT', 'users/alice', array( 'update' => FALSE ) );
+$root( 'PUT', 'users/alice', array( 'panw' => FALSE ) );
 eq( array( $alice( 'POST', 'panw-data/eol-hardware/runs', array() )[0], $alice( 'GET', 'panw-data' )[1]['admin'] ), array( 403, FALSE ), 'permission taken back: no update' );
 // administrator afterwards: on / off, not oneself, never the last one
 $r1 = $root( 'PUT', 'users/alice', array( 'admin' => TRUE ) );
@@ -402,6 +406,20 @@ eq( array( $t2[0], strpos( (string)( $t2[1]['error'] ?? '' ), 'sign in again' ) 
 $alice( 'DELETE', 'panw-sso?all=1' );
 $i3 = $alice( 'GET', 'panw-sso' )[1];
 eq( array( $i3['user'], $i3['session'], $i3['pending'] ), array( null, FALSE, null ), 'sso (viewer): forget user name, password and session' );
+
+// ---- 8e. "Update all": an update run of every source with a local copy
+$r = $alice( 'POST', 'panw-data/runs', array() );
+$u = $root( 'POST', 'panw-data/runs', array() );
+$q = array_column( $u[1]['queued'] ?? array(), 'source' );
+sort( $q );
+foreach( $u[1]['queued'] ?? array() as $x )
+    $wait( $root, (string)$x['jid'] );
+$u2 = $root( 'POST', 'panw-data/runs', array() );
+foreach( $u2[1]['queued'] ?? array() as $x )
+    $wait( $root, (string)$x['jid'] );
+eq( array( $r[0], $u[0], $q, count( $u[1]['skipped'] ?? array( 1 ) ), in_array( 'threat-vault', $q, TRUE ) ),
+    array( 403, 202, array( 'eol-announcements', 'eol-hardware', 'eol-policy', 'eol-software', 'hardware', 'panos-release-notes', 'product-comparison', 'security-advisories', 'vm-series' ), 0, FALSE ),
+    'update all: a run for every source with a local copy (not the live ones); not without the permission' );
 
 // ---- 9. maintenance mode: the job runner starts no run from the queue; off: the run starts
 $r = $root( 'POST', 'update/maintenance', array( 'on' => TRUE, 'reason' => 'test' ) );

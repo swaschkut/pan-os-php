@@ -66,7 +66,8 @@ changed), the update ends with an error and the data stays as it was.
 
 ## Update (administrator, user allowed to update)
 
-Administrators and the users an administrator allows the update (Account, Users: **Update**) see **Update**, upload
+Administrators and the users an administrator allows it (Account, Users: **PANW data** - not the same as **Update**, the
+update of the viewer) see **Update all** at the top (a run for every source with a local copy) and **Update**, upload
 and **Back to the image** for every source with a local copy (release notes, security advisories, hardware, PA-VM,
 compare, end of life); Threat Vault is asked live and has nothing to update. The run is a run of the installation: the
 lists of the installation (allow / deny) decide, not the network permissions of the user; its run.log is for

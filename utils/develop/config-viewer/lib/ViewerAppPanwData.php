@@ -64,18 +64,52 @@ trait ViewerAppPanwData
 
     /**
      * may this user update the data of PANW data (update run, upload, back to the image): an administrator, or a user an
-     * administrator allows the update (Account, Users: Update - the same permission as the update of the viewer); never
-     * with an API token
+     * administrator allows it (Account, Users: PANW data - apart from Update, the update of the viewer); never with an
+     * API token
      */
     public function panwMayUpdate( array $user ): bool
     {
-        return !isset( $user['token'] ) && $this->updateAllowed( $user );
+        if( isset( $user['token'] ) )
+            return FALSE;
+        if( !empty( $user['is_admin'] ) )
+            return TRUE;
+        $u = isset( $user['id'] ) ? $this->q( 'SELECT can_panw FROM users WHERE id = ?', array( $user['id'] ) )->fetch() : FALSE;
+        return $u && !empty( $u['can_panw'] );
     }
 
     private function panwAdmin( array $user ): void
     {
         if( !$this->panwMayUpdate( $user ) )
-            throw new ViewerException( 'only an administrator or a user allowed to update (Account, Users: Update) - not with an API token', 403 );
+            throw new ViewerException( 'only an administrator or a user allowed to update PANW data (Account, Users: PANW data) - not with an API token', 403 );
+    }
+
+    /**
+     * POST panw-data/runs {full}: "Update all" - an update run of every source with a local copy (live sources have none).
+     * A source already queued / running, or whose host is not allowed, is skipped and named. @return queued (source, jid),
+     * skipped (source, why)
+     */
+    public function panwUpdateAll( array $user, array $in ): array
+    {
+        $runUser = $this->panwRunUser( $user );
+        $this->panwLoad();
+        $this->systemProject( $runUser );
+        $queued = array();
+        $skipped = array();
+        foreach( PanwData::sources() as $id => $s )
+        {
+            if( $s->mode() !== 'cache' )
+                continue;
+            try
+            {
+                $j = $this->jobCreate( $runUser, self::SYSTEM_PID, null, 'panw-data', array( 'source' => $id, 'full' => !empty( $in['full'] ) ) );
+                $queued[] = array( 'source' => $id, 'title' => $s->title(), 'jid' => $j['jid'] ?? null );
+            }
+            catch( ViewerException $e )
+            {
+                $skipped[] = array( 'source' => $id, 'title' => $s->title(), 'why' => $e->getMessage() );
+            }
+        }
+        return array( 'queued' => $queued, 'skipped' => $skipped );
     }
 
     /**

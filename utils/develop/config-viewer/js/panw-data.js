@@ -18,7 +18,7 @@ async function showPanwData(sourceId, preset) {
     if (!list.sources.length) { main(el('div', { class: 'card' }, el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'No sources.' }))); return; }
     const src = list.sources.find(s => s.id === sourceId) || list.sources[0];
     setPlace({ page: 'panw-data', source: src.id });
-    const tabs = panwTabs(list, src);
+    const tabs = el('div', {}, panwUpdateAll(list, src), panwTabs(list, src));
     if (src.live) { panwLivePage(list, src, tabs, preset); return; }
     const meta = src.meta;
     const state = meta ? (src.where === 'installation' ? 'Data of this installation' : 'Data shipped with pan-os-php') + ' - updated ' + fmtTime(meta.updated)
@@ -304,4 +304,23 @@ async function panwComparePage(src, tabs, info, meta, preset) {
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }),
         tabs, info, meta ? [pickCard] : []);
     if (meta) await load();
+}
+
+// "Update all" (administrator / user allowed to update): an update run of every source with a local copy
+function panwUpdateAll(list, src) {
+    if (!list.admin) return el('div', {});
+    const full = el('input', { type: 'checkbox' });
+    const out = el('span', { class: 'muted' });
+    const running = list.sources.filter(s => (s.runs || []).some(r => r.state === 'queued' || r.state === 'running')).length;
+    return el('div', { class: 'row panw-update-all' },
+        el('button', { type: 'button', class: 'primary', text: 'Update all', title: 'download every source of PANW data again (a run each)', onclick: () => run(async () => {
+            if (!confirm('Update every source of PANW data now (one run each)?')) return;
+            const r = await api('POST', 'panw-data/runs', { full: full.checked });
+            await showPanwData(src.id);
+            message(r.queued.length + ' update(s) queued' + (r.skipped.length ? ' - not now: ' + r.skipped.map(x => x.title + ' (' + x.why + ')').join('; ') : ''), r.skipped.length ? 'error' : undefined);
+        }) }),
+        el('label', {}, full, ' everything again (also what is cached)'),
+        running ? el('span', { class: 'muted', text: running + ' update(s) queued / running' }) : null,
+        running ? el('button', { type: 'button', text: 'Refresh', onclick: () => run(() => showPanwData(src.id)) }) : null,
+        out);
 }

@@ -22,7 +22,7 @@
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
- *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/images/<name>; POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
+ *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/images/<name>; POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
  *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
@@ -438,6 +438,13 @@ try
             header( 'Content-Length: ' . filesize( $path ) );
             readfile( $path );
             exit;
+        }
+        // "Update all": an update of every source with a local copy (administrator / user allowed to update)
+        if( $method === 'POST' && $n === 2 && $route[1] === 'runs' )
+        {
+            $b = viewerBody();
+            $viewerAudit['body'] = array( 'full' => !empty( $b['full'] ) );
+            viewerOut( $app->panwUpdateAll( $user, $b ), 202 );
         }
         if( $method === 'POST' && $n === 3 && $route[2] === 'runs' )
         {

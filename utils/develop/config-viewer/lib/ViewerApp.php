@@ -276,6 +276,9 @@ class ViewerApp
         // per user (administrator, Account, Users): may start the update of the viewer (Account, Version)
         if( !in_array( 'can_update', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE users ADD COLUMN can_update INTEGER NOT NULL DEFAULT 0' );
+        // per user: may update the data of PANW data (update runs, upload, back to the image) - apart from the viewer update
+        if( !in_array( 'can_panw', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE users ADD COLUMN can_panw INTEGER NOT NULL DEFAULT 0' );
         // hosts / networks the administrator allows one user (own allow list, e.g. from an approved request)
         $this->db->exec( 'CREATE TABLE IF NOT EXISTS user_hosts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             entry TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE (user_id, entry))' );
@@ -610,9 +613,9 @@ class ViewerApp
 
     public function userList(): array
     {
-        return array_map( function( $u ) { $u['network'] = (bool)$u['network']; $u['conntest'] = (bool)$u['conntest']; $u['update'] = (bool)$u['update'];
+        return array_map( function( $u ) { $u['network'] = (bool)$u['network']; $u['conntest'] = (bool)$u['conntest']; $u['update'] = (bool)$u['update']; $u['panw'] = (bool)$u['panw'];
                 $u['hosts'] = $this->userHosts( array( 'id' => $u['id'] ) ); unset( $u['id'] ); return $u; },
-            $this->q( 'SELECT id, name, is_admin AS admin, created, network, conntest, can_update AS "update" FROM users ORDER BY name' )->fetchAll() );
+            $this->q( 'SELECT id, name, is_admin AS admin, created, network, conntest, can_update AS "update", can_panw AS panw FROM users ORDER BY name' )->fetchAll() );
     }
 
     /** administrator: what a user may beyond the projects - network (runs, key from a device), the connection test */
@@ -635,7 +638,7 @@ class ViewerApp
             $this->q( 'UPDATE users SET is_admin = ? WHERE id = ?', array( $make ? 1 : 0, $u['id'] ) );
         }
         // update: may start the update of the viewer (Account, Version)
-        foreach( array( 'network' => 'network', 'conntest' => 'conntest', 'update' => 'can_update' ) as $k => $col )
+        foreach( array( 'network' => 'network', 'conntest' => 'conntest', 'update' => 'can_update', 'panw' => 'can_panw' ) as $k => $col )
             if( array_key_exists( $k, $in ) )
             {
                 if( !is_bool( $in[$k] ) && !in_array( $in[$k], array( 0, 1, '0', '1' ), TRUE ) )
@@ -2681,7 +2684,7 @@ class ViewerApp
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
     const AUDIT_FIELDS = array( 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
         'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
-        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason' );
+        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw' );
 
     /** one line of the audit log; old lines are removed after PANOSPHP_VIEWER_AUDIT_DAYS (default 365) */
     public function auditWrite( ?string $user, ?string $token, string $ip, ?string $pid, string $method, string $route, int $status, array $detail = array() ): void

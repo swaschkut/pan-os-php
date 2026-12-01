@@ -499,7 +499,8 @@ async function showAccount() {
             }); } }, field('User name', name), field('Initial password', pw), field('Admin', adm), el('button', { class: 'primary', type: 'submit', text: 'Create user' })),
             el('table', { class: 'plain' }, el('thead', {}, el('tr', {}, el('th', { text: 'User' }), el('th', { text: 'Admin' }), el('th', { text: 'Created' }),
                     el('th', { text: 'Network', title: 'may use the allow list (when it is for selected users)' }), el('th', { text: 'Conn. test' }),
-                    el('th', { text: 'Update', title: 'may start the update of the viewer (Account, Version: Update now) and update the data of PANW data' }), el('th', { text: 'Own hosts' }), el('th', {}))),
+                    el('th', { text: 'Update', title: 'may start the update of the viewer (Account, Version: Update now)' }),
+                    el('th', { text: 'PANW data', title: 'may update the data of PANW data (Update all, update / upload per source)' }), el('th', { text: 'Own hosts' }), el('th', {}))),
                 el('tbody', {}, users.map(u => el('tr', {}, el('td', { text: u.name }), el('td', {}, u.name === state.user ? el('span', { text: u.admin ? 'yes' : '' })
                         : el('input', { type: 'checkbox', checked: !!u.admin, 'aria-label': 'administrator ' + u.name,
                             onchange: (ev) => run(async () => {
@@ -515,6 +516,8 @@ async function showAccount() {
                         onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { conntest: ev.target.checked }); message('saved'); }) })),
                     el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: u.update, 'aria-label': 'update of the viewer for ' + u.name,
                         onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { update: ev.target.checked }); message('saved'); }) })),
+                    el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: !!u.panw, 'aria-label': 'update of PANW data for ' + u.name,
+                        onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { panw: ev.target.checked }); message('saved'); }) })),
                     el('td', { class: 'wrap' }, el('span', { text: (u.hosts || []).join(', ') || '-' }), ' ', el('button', { type: 'button', class: 'small', text: 'Edit', onclick: (ev) => {
                         const ta = el('textarea', { rows: 3, spellcheck: false, placeholder: 'one per line' }); ta.value = (u.hosts || []).join('\n');
                         ev.target.parentNode.replaceChildren(ta, el('button', { type: 'button', class: 'small primary', text: 'Save', onclick: () => run(async () => {
