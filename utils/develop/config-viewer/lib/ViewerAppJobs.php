@@ -38,11 +38,13 @@ trait ViewerAppJobs
         // a run works on the whole configuration
         self::needUnlimited( $p, 'a ' . $type . ' run' );
         // a run type of a plug-in with 'input' => 'none' has no version (its input is a project file); an import neither
-        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa' ), TRUE )
+        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'panw-data' ), TRUE )
             // the PSK list: of a version and / or (with an SCM key) of the firewalls managed by SCM
             || ( $type === 'psk-list' && $cid === null );
-        // the project of the installation-wide runs has only App-ID / MaxMind runs; MaxMind is installation-wide only
-        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip' ), TRUE ) ) || ( $type === 'geoip' && $p['pid'] !== self::SYSTEM_PID ) )
+        // the project of the installation-wide runs has only App-ID / MaxMind / PANW data runs; MaxMind and PANW data are
+        // installation-wide only
+        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip', 'panw-data' ), TRUE ) )
+            || ( in_array( $type, array( 'geoip', 'panw-data' ), TRUE ) && $p['pid'] !== self::SYSTEM_PID ) )
             throw new ViewerException( 'not found', 404 );
         if( $noVersion !== ( $cid === null ) )
             throw new ViewerException( 'not found', 404 );
@@ -276,6 +278,22 @@ trait ViewerAppJobs
                     $args[] = 'out=%JOB%/out.xml';
             }
         }
+        if( $type === 'panw-data' )
+        {
+            // PANW data (tab "PANW data"): download of a source into the installation - administrator, network for runs,
+            // the hosts of the source on the allow list; no key
+            self::panwAdmin( $user );
+            $src = $this->panwSource( $in['source'] ?? '' );
+            foreach( $src->hosts() as $h )
+                if( ( $why = $this->networkRefusal( 'panos', $h, $user ) ) !== null )
+                    throw new ViewerException( $why, 403 );
+            if( $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = 'panw-data' AND state IN ('queued', 'running') AND args LIKE ?",
+                array( $p['id'], '%"x-panw-source=' . $src->id() . '"%' ) )->fetch() )
+                throw new ViewerException( 'an update of ' . $src->id() . ' is queued / running already', 409 );
+            $args = array( 'x-panw-source=' . $src->id() );
+            if( !empty( $in['full'] ) )
+                $args[] = 'x-panw-full=yes';
+        }
         if( $type === 'appid' || $type === 'geoip' )
         {
             // App-ID database from a firewall / Panorama (type=download-predefined, read only): for the installation
@@ -504,6 +522,9 @@ trait ViewerAppJobs
         // run before it can start; removed when the run ends (runnerFinish)
         if( $plugin !== null )
             $this->secretMove( $user, $p, $plugin, $in, $jid );
+        // PANW data: the cache of the installation into the run (the update reuses what does not change)
+        if( $type === 'panw-data' )
+            $this->panwSeed( $this->jobDir( $p, $jid ), $src->id() );
         // a support file: what goes in is put next to the run now (hidden folder .support of the run)
         if( $type === 'support-file' )
             $args = $this->supportStage( $user, $p, $c, $jid, $in );

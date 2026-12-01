@@ -3052,6 +3052,7 @@ class PH
         "playbook",
         "playbook-validation",
         "maxmind-update",
+        "panw-data",
         "ldap-query",
         "config-split",
         "util_get-action-filter",
@@ -3093,6 +3094,7 @@ class PH
 
     public static $in_exclude = array(
         "maxmind-update",
+        "panw-data",
         "ldap-query",
         "config-split",
         "util_get-action-filter",
@@ -3107,6 +3109,7 @@ class PH
         "xml-op-json",
         "bpa-generator",
         "maxmind-update",
+        "panw-data",
         "ldap-query",
         "config-split",
         "util_get-action-filter",
@@ -3417,6 +3420,13 @@ class PH
             $util = new MAXMIND__( );
         }
 
+        elseif( $type == "panw-data" )
+        {
+            // public PANW data as a local cache (release notes, ...): pan-os-php.php has emptied PH::$args before
+            PH::resetCliArgs( $argv );
+            PH::processCliArgs();
+            $util = new PANWDATA__( );
+        }
         elseif( $type == "ldap-query" )
         {
             // the LDAP tools of utils/develop/ldap without questions; its arguments: pan-os-php.php has emptied PH::$args

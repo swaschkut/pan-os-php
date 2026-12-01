@@ -77,7 +77,7 @@ function main(...nodes) { clearTimers(); const m = document.getElementById('main
 // js/account.js, js/projects.js, js/plugin-pages.js, js/editors.js, js/ldap.js, js/scm.js, js/merger.js, js/project-tools.js,
 // js/viewer-fields.js (the fields of the object windows of the viewer), js/viewer-object.js (the windows of the viewer),
 // js/run-file.js (a result file of a run shown in a tab), js/stats-compare.js (two stats runs compared, in a tab),
-// js/diff-view.js (the differences of a diff run by object, in a tab)
+// js/diff-view.js (the differences of a diff run by object, in a tab), js/panw-data.js (the tab PANW data)
 
 // ---------------------------------------------------------------- viewer / editor
 // preset (a link "Open" of a reference, in a new window): type, entry (menu entry of the object's class), ruletype, securityprofiletype, location, filter
@@ -773,6 +773,7 @@ window.addEventListener('beforeunload', (ev) => {
 // ---------------------------------------------------------------- start
 document.getElementById('nav-projects').addEventListener('click', () => run(showProjects));
 document.getElementById('nav-account').addEventListener('click', () => run(showAccount));
+document.getElementById('nav-panw').addEventListener('click', () => run(() => showPanwData()));
 document.getElementById('logout').addEventListener('click', () => run(async () => { await api('POST', 'logout'); leave(); showLogin(); }));
 // a link "Open" of a reference: #p=<project>&c=<version>&type=…&location=…&filter=… opens that version with this list
 async function openFromHash() {
@@ -787,6 +788,8 @@ async function openFromHash() {
     if (h.get('p') && h.get('diff')) { await showDiffView(h.get('p'), h.get('diff')); return true; }
     // where the user was (setPlace): the account page, a project with its tab
     if (h.get('page') === 'account') { await showAccount(); return true; }
+    // the tab PANW data (js/panw-data.js): #page=panw-data&source=<source>
+    if (h.get('page') === 'panw-data') { await showPanwData(h.get('source')); return true; }
     if (h.get('project')) {
         if (h.get('tab')) { state.projectTab = state.projectTab || {}; state.projectTab[h.get('project')] = h.get('tab'); }
         await showProject(h.get('project'));

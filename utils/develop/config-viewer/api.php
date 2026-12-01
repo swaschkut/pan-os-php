@@ -22,6 +22,7 @@
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
+ *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=; POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
  *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
@@ -380,6 +381,31 @@ try
                     $app->geoipReset( $user );
                 viewerOut( array( 'ok' => TRUE ) );
             }
+        }
+        throw new ViewerException( 'not found', 404 );
+    }
+    // tab "PANW data": public data of Palo Alto Networks (release notes, …) - read: every user; update (a run of the
+    // project of the installation), upload (zip of type=panw-data pack), back to the image: administrators
+    if( $r0 === 'panw-data' )
+    {
+        $n = count( $route );
+        if( $method === 'GET' && $n === 1 )
+            viewerOut( $app->panwList( $user ) );
+        if( $method === 'GET' && $n === 2 )
+            viewerOut( $app->panwTable( $user, $route[1], $_GET ) );
+        if( $method === 'POST' && $n === 3 && $route[2] === 'runs' )
+        {
+            if( empty( $user['is_admin'] ) || isset( $user['token'] ) )
+                throw new ViewerException( 'only an administrator (not with an API token)', 403 );
+            $app->systemProject( $user );
+            viewerOut( $app->jobCreate( $user, ViewerApp::SYSTEM_PID, null, 'panw-data', array( 'source' => $route[1] ) + viewerBody() ), 202 );
+        }
+        if( $method === 'POST' && $n === 2 )
+            viewerOut( $app->panwUpload( $user, $route[1], $_FILES['file'] ?? null ) );
+        if( $method === 'DELETE' && $n === 2 )
+        {
+            $app->panwReset( $user, $route[1] );
+            viewerOut( array( 'ok' => TRUE ) );
         }
         throw new ViewerException( 'not found', 404 );
     }

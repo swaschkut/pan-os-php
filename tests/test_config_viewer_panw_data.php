@@ -1,0 +1,204 @@
+<?php
+/**
+ * ISC License
+ *
+ * Copyright (c) 2026, Sven Waschkut - pan-os-php@waschkut.net
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/**
+ * config-viewer, tab "PANW data" (synthetic release notes pages from a folder - PANOSPHP_PANW_DATA_TEST_PAGES):
+ * every user reads, only an administrator updates (a run of the installation: network for runs, host on the allow list),
+ * uploads a zip of type=panw-data pack (checked) or goes back to the data of the image; a failed update leaves the data.
+ *   php tests/test_config_viewer_panw_data.php
+ */
+$repo = dirname( __FILE__, 2 );
+$viewer = $repo . '/utils/develop/config-viewer';
+foreach( array( 'pdo_sqlite', 'zip' ) as $ext )
+    if( !extension_loaded( $ext ) )
+    {
+        print "SKIPPED: PHP extension " . $ext . " missing\n";
+        exit( 0 );
+    }
+require_once $repo . '/lib/misc-classes/PanwData.php';
+$failed = array(); $checks = 0;
+function eq( $actual, $expected, $msg )
+{
+    global $failed, $checks;
+    $checks++;
+    print ( $actual === $expected ? "ok   " : "FAIL " ) . $msg . "\n";
+    if( $actual !== $expected )
+        $failed[] = $msg . "\n      expected " . json_encode( $expected ) . "\n      got      " . json_encode( $actual );
+}
+$tmp = sys_get_temp_dir() . '/viewer-panw-' . getmypid();
+$data = $tmp . '/data';
+mkdir( $data, 0700, TRUE );
+
+// the synthetic site: a version switcher with 12.2 / 11.2 (EoL), one release each
+$pages = $tmp . '/pages';
+$site = $pages . '/docs.paloaltonetworks.com/content/techdocs/en_US/';
+$page = function( string $path, string $body ) use ( $site ) {
+    @mkdir( dirname( $site . $path ), 0755, TRUE );
+    file_put_contents( $site . $path, '<html><body>' . $body . '</body></html>' );
+};
+$switch = '<li class="version-switcher-version" data-toc-path-switcher="/content/techdocs/en_US/ngfw/release-notes/12-2" data-toc-version-label="12.2"></li>'
+    . '<li class="version-switcher-version" data-toc-path-switcher="/content/techdocs/en_US/pan-os/11-2/pan-os-release-notes" data-toc-version-label="PAN-OS 11.2 (EoL)"></li>';
+$rows = function( array $i ) { $r = ''; foreach( $i as $id => $t ) $r .= '<tr><td>' . $id . '</td><td>' . $t . '</td></tr>'; return '<table>' . $r . '</table>'; };
+$page( 'ngfw/release-notes/12-1.html', $switch );
+$page( 'ngfw/release-notes/12-2.html', $switch . '<a href="12-2/pan-os-12-2-4-known-and-addressed-issues.html">x</a>' );
+$page( 'ngfw/release-notes/12-2/pan-os-12-2-4-known-and-addressed-issues.html', '<a href="pan-os-12-2-4-known-and-addressed-issues/pan-os-12-2-4-known-issues.html">k</a>'
+    . '<a href="pan-os-12-2-4-known-and-addressed-issues/pan-os-12-2-4-addressed-issues.html">a</a>' );
+$page( 'ngfw/release-notes/12-2/pan-os-12-2-4-known-and-addressed-issues/pan-os-12-2-4-known-issues.html', $rows( array( 'PAN-500001' => 'Known one <script>alert(1)</script>.', 'PAN-500002' => 'Known two.' ) ) );
+$page( 'ngfw/release-notes/12-2/pan-os-12-2-4-known-and-addressed-issues/pan-os-12-2-4-addressed-issues.html', $rows( array( 'PAN-490001' => 'Fixed.' ) ) );
+$page( 'pan-os/11-2/pan-os-release-notes.html', $switch . '<a href="/content/techdocs/en_US/pan-os/11-2/pan-os-release-notes/pan-os-11-2-5-known-and-addressed-issues.html">x</a>' );
+$page( 'pan-os/11-2/pan-os-release-notes/pan-os-11-2-5-known-and-addressed-issues.html', '<a href="/content/techdocs/en_US/pan-os/11-2/pan-os-release-notes/pan-os-11-2-5-known-and-addressed-issues/pan-os-11-2-5-addressed-issues.html">a</a>' );
+$page( 'pan-os/11-2/pan-os-release-notes/pan-os-11-2-5-known-and-addressed-issues/pan-os-11-2-5-addressed-issues.html', $rows( array( 'PAN-500001' => 'Fixed later.' ) ) );
+
+$env = array( 'PANOSPHP_VIEWER_DATA' => $data, 'PATH' => (string)getenv( 'PATH' ), 'PANOSPHP_VIEWER_ALLOW_HTTP' => '1' );
+$null = array( 0 => array( 'file', '/dev/null', 'r' ), 1 => array( 'file', '/dev/null', 'w' ), 2 => array( 'file', '/dev/null', 'w' ) );
+foreach( array( array( 'alice' ), array( 'root', 'admin' ) ) as $u )
+{
+    $p = proc_open( array_merge( array( PHP_BINARY, $viewer . '/bin/user.php', 'add' ), $u ), $null, $pipes, null, $env + array( 'VIEWER_PASSWORD' => $u[0] . '-secret-12' ) );
+    proc_close( $p );
+}
+$s = stream_socket_server( 'tcp://127.0.0.1:0' );
+$port = (int)substr( strrchr( stream_socket_get_name( $s, FALSE ), ':' ), 1 );
+fclose( $s );
+$server = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $viewer, $viewer . '/router.php' ), $null, $pipes, $viewer, $env + array( 'PHP_CLI_SERVER_WORKERS' => '4' ) );
+$jobs = proc_open( array( PHP_BINARY, $viewer . '/bin/jobs.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_JOBS' => '1', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages ) );
+register_shutdown_function( function() use ( $server, $jobs, $tmp ) {
+    foreach( array( $server, $jobs ) as $p ) { proc_terminate( $p ); proc_close( $p ); }
+    exec( 'rm -rf ' . escapeshellarg( $tmp ) );
+} );
+$base = 'http://127.0.0.1:' . $port;
+for( $i = 0; $i < 50 && @file_get_contents( $base . '/index.html' ) === FALSE; $i++ )
+    usleep( 100000 );
+
+$session = function( string $user ) use ( $base ) {
+    $cookie = ''; $csrf = '';
+    $api = function( string $method, string $path, $body = null, ?string $file = null ) use ( $base, &$cookie, &$csrf ) {
+        $h = array( 'Cookie: ' . $cookie, 'X-CSRF-Token: ' . $csrf );
+        if( $file !== null )
+        {
+            $b = '----panw' . bin2hex( random_bytes( 6 ) );
+            $content = '--' . $b . "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"data.zip\"\r\nContent-Type: application/zip\r\n\r\n" . file_get_contents( $file ) . "\r\n--" . $b . "--\r\n";
+            $h[] = 'Content-Type: multipart/form-data; boundary=' . $b;
+        }
+        else
+        {
+            $h[] = 'Content-Type: application/json';
+            $content = $body !== null ? json_encode( $body ) : '';
+        }
+        $raw = (string)file_get_contents( $base . '/api.php/' . $path, FALSE, stream_context_create( array( 'http' => array( 'method' => $method,
+            'header' => implode( "\r\n", $h ), 'content' => $content, 'ignore_errors' => TRUE ) ) ) );
+        foreach( $http_response_header as $l )
+            if( preg_match( '/^Set-Cookie:\s*([^;]+)/i', $l, $m ) ) $cookie = $m[1];
+        return array( (int)substr( $http_response_header[0], 9, 3 ), json_decode( $raw, TRUE ) );
+    };
+    $csrf = $api( 'POST', 'login', array( 'user' => $user, 'password' => $user . '-secret-12' ) )[1]['csrf'] ?? '';
+    return $api;
+};
+$alice = $session( 'alice' );
+$root = $session( 'root' );
+$id = 'panos-release-notes';
+$wait = function( $api, string $jid ) {
+    for( $i = 0; $i < 300; $i++ )
+    {
+        $r = $api( 'GET', 'projects/00000000000000000000000000000000/runs/' . $jid );
+        if( in_array( $r[1]['state'] ?? '', array( 'done', 'failed', 'cancelled' ), TRUE ) )
+            return $r[1];
+        usleep( 200000 );
+    }
+    return null;
+};
+
+// ---- 1. the page: its script is served, the tab is in the menu
+eq( strpos( (string)file_get_contents( $base . '/index.html' ), 'js/panw-data.js' ) !== FALSE && strpos( (string)file_get_contents( $base . '/js/panw-data.js' ), 'showPanwData' ) !== FALSE, TRUE, 'page: js/panw-data.js' );
+
+// ---- 2. no data yet; a user reads, does not update
+$r = $alice( 'GET', 'panw-data' );
+$src = $r[1]['sources'][0] ?? array();
+eq( array( $r[0], $r[1]['admin'], $src['id'] ?? null, array_key_exists( 'meta', $src ) ? $src['meta'] : 'x', isset( $src['hosts'] ), isset( $src['runs'] ) ), array( 200, FALSE, $id, null, FALSE, FALSE ), 'user: the sources, no data, no admin part' );
+eq( array_keys( $src['filters'] ?? array() ), array( 'q', 'release', 'kind', 'id' ), 'user: the filters of the source' );
+eq( $alice( 'GET', 'panw-data/' . $id )[1]['total'] ?? null, 0, 'user: no rows' );
+eq( array( $alice( 'POST', 'panw-data/' . $id . '/runs', array() )[0], $alice( 'DELETE', 'panw-data/' . $id )[0], $alice( 'POST', 'panw-data/' . $id, null, __FILE__ )[0] ), array( 403, 403, 403 ),
+    'user: no update, no reset, no upload' );
+eq( array( $alice( 'GET', 'panw-data/no-such-source' )[0], $alice( 'GET', 'panw-data/..%2Fx' )[0] ), array( 404, 404 ), 'unknown source: 404' );
+
+// ---- 3. administrator: network off, then the host on the allow list
+$r = $root( 'POST', 'panw-data/' . $id . '/runs', array() );
+eq( array( $r[0], strpos( (string)( $r[1]['error'] ?? '' ), 'network for runs is off' ) !== FALSE ), array( 403, TRUE ), 'admin: network for runs off - no update' );
+eq( $root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'example.com', 'deny' => '', 'users' => 'all' ) )[0], 200, 'network on (another host)' );
+$r = $root( 'GET', 'panw-data' );
+eq( array( $r[1]['admin'], $r[1]['sources'][0]['hosts'][0]['host'] ?? null, is_string( $r[1]['sources'][0]['hosts'][0]['refused'] ?? null ) ), array( TRUE, 'docs.paloaltonetworks.com', TRUE ), 'admin: the host and why it is refused' );
+eq( $root( 'POST', 'panw-data/' . $id . '/runs', array() )[0], 403, 'admin: host not on the allow list - no update' );
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com', 'deny' => '', 'users' => 'all' ) );
+$r = $root( 'POST', 'panw-data/' . $id . '/runs', array() );
+eq( $r[0], 202, 'admin: update queued' );
+$j = $wait( $root, (string)( $r[1]['jid'] ?? '' ) );
+eq( $j['state'] ?? null, 'done', 'update run done' . ( isset( $j['error'] ) ? ' (' . $j['error'] . ')' : '' ) );
+$r = $alice( 'GET', 'panw-data' );
+$m = $r[1]['sources'][0]['meta'] ?? array();
+eq( array( $r[1]['sources'][0]['where'] ?? null, $m['releases'] ?? null, $m['issues'] ?? null, strpos( (string)( $m['origin'] ?? '' ), 'download (run ' ) === 0, $m['by'] ?? null ),
+    array( 'installation', 2, 4, TRUE, 'root' ), 'user: the data of the installation (releases, issues, origin, by)' );
+$t = $alice( 'GET', 'panw-data/' . $id . '?kind=known&limit=1' )[1];
+eq( array( $t['total'], count( $t['rows'] ), $t['rows'][0]['id'] ?? null, $t['rows'][0]['addressed_in'] ?? null, $t['rows'][0]['text'] ?? null ),
+    array( 2, 1, 'PAN-500001', '11.2.5', 'Known one .' ), 'user: rows with filter and limit (tags and scripts of the page removed, where it is addressed)' );
+eq( $alice( 'GET', 'panw-data/' . $id . '?release=11.2&q=later' )[1]['total'] ?? null, 1, 'user: filter version + search' );
+eq( is_dir( $data . '/projects/00000000000000000000000000000000/jobs/' . $j['jid'] . '/panw-data' ), FALSE, 'the copy of the run is removed after the install' );
+$r = $root( 'GET', 'panw-data' );
+eq( $r[1]['sources'][0]['runs'][0]['state'] ?? null, 'done', 'admin: the last run' );
+
+// ---- 4. a failed update leaves the data
+rename( $pages, $pages . '.off' );
+$r = $root( 'POST', 'panw-data/' . $id . '/runs', array( 'full' => TRUE ) );
+$j = $wait( $root, (string)( $r[1]['jid'] ?? '' ) );
+eq( $j['state'] ?? null, 'failed', 'update without pages: failed' );
+eq( $alice( 'GET', 'panw-data' )[1]['sources'][0]['meta']['issues'] ?? null, 4, 'failed update: the data stays' );
+rename( $pages . '.off', $pages );
+
+// ---- 5. upload (zip of type=panw-data pack), refused zips, back to the image
+$zip = $tmp . '/rn.zip';
+PanwData::pack( $data . '/central/panw-data', $id, $zip );
+$r = $root( 'POST', 'panw-data/' . $id, null, $zip );
+eq( array( $r[0], $r[1]['meta']['origin'] ?? null, $r[1]['meta']['by'] ?? null ), array( 200, 'upload', 'root' ), 'admin: upload' );
+$badZip = $tmp . '/bad.zip';
+$z = new ZipArchive(); $z->open( $badZip, ZipArchive::CREATE ); $z->addFromString( 'other/meta.json', '{"format":1,"source":"other"}' ); $z->close();
+$r = $root( 'POST', 'panw-data/' . $id, null, $badZip );
+eq( array( $r[0], strpos( (string)( $r[1]['error'] ?? '' ), 'not one of source' ) !== FALSE ), array( 400, TRUE ), 'admin: zip of another source refused' );
+eq( $root( 'POST', 'panw-data/' . $id, null, __FILE__ )[0], 400, 'admin: no zip refused' );
+eq( $alice( 'GET', 'panw-data/' . $id )[1]['total'] ?? null, 4, 'refused uploads: the data stays' );
+eq( $root( 'DELETE', 'panw-data/' . $id )[0], 200, 'admin: back to the image' );
+$r = $alice( 'GET', 'panw-data' )[1]['sources'][0];
+eq( array_key_exists( 'meta', $r ) ? $r['meta'] : 'x', null, 'back to the image: no data (the image has none)' );
+
+// ---- 6. the second source: security advisories (its host on the allow list too)
+@mkdir( $pages . '/security.paloaltonetworks.com', 0755, TRUE );
+file_put_contents( $pages . '/security.paloaltonetworks.com/json', json_encode( array(
+    array( 'ID' => 'CVE-2099-0002', 'severity' => 'CRITICAL', 'baseScore' => 9.2, 'title' => 'Test', 'product' => array( 'PAN-OS' ), 'version' => array( 'PAN-OS 12.2' ),
+        'affected' => array( '< 12.2.4-h3' ), 'fixed' => array( '>= 12.2.4-h3' ), 'affected_list' => array( 'PAN-OS 12.2.4' ), 'updated' => '2099-01-03T00:00:00.000Z' ) ) ) );
+eq( $root( 'POST', 'panw-data/security-advisories/runs', array() )[0], 403, 'advisories: its host not on the allow list - no update' );
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, security.paloaltonetworks.com', 'deny' => '', 'users' => 'all' ) );
+$r = $root( 'POST', 'panw-data/security-advisories/runs', array() );
+$j = $wait( $root, (string)( $r[1]['jid'] ?? '' ) );
+eq( $j['state'] ?? null, 'done', 'advisories: update run done' . ( isset( $j['error'] ) ? ' (' . $j['error'] . ')' : '' ) );
+eq( array( $alice( 'GET', 'panw-data/security-advisories?affects=' . rawurlencode( 'PAN-OS 12.2.4' ) )[1]['total'] ?? null,
+    $alice( 'GET', 'panw-data/security-advisories?affects=' . rawurlencode( 'PAN-OS 12.2.5' ) )[1]['total'] ?? null ), array( 1, 0 ), 'advisories: filter affects (user)' );
+$r = $alice( 'GET', 'panw-data' )[1]['sources'];
+eq( array( array_key_exists( 'meta', $r[0] ) ? $r[0]['meta'] : 'x', $r[1]['meta']['rows'] ?? null ), array( null, 1 ), 'each source has its own data (release notes back to the image, advisories of the installation)' );
+
+print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
+foreach( $failed as $f )
+    print " - " . $f . "\n";
+exit( count( $failed ) ? 1 : 0 );

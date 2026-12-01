@@ -4413,6 +4413,11 @@ var subjectObject =
         "action": [],
         "filter": []
     },
+    "panw-data": {
+        "name": "panw-data",
+        "action": [],
+        "filter": []
+    },
     "override-finder": {
         "name": "override-finder",
         "action": [],

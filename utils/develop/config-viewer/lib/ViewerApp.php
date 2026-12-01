@@ -46,6 +46,7 @@ require_once dirname(__FILE__) . '/ViewerAppKeys.php';
 require_once dirname(__FILE__) . '/ViewerAppContentData.php';
 require_once dirname(__FILE__) . '/ViewerAppLdap.php';
 require_once dirname(__FILE__) . '/ViewerAppUpdate.php';
+require_once dirname(__FILE__) . '/ViewerAppPanwData.php';
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/ConfigObjectSplit.php';
 // compare of two stats results: the same code as type=playbook-validation compare-stats-…
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/StatsCompare.php';
@@ -89,6 +90,7 @@ class ViewerApp
     use ViewerAppContentData;
     use ViewerAppLdap;
     use ViewerAppUpdate;
+    use ViewerAppPanwData;
 
     const ROLES = array( 'read', 'write' );
     const TYPES = array( 'address', 'service', 'tag', 'rule', 'zone', 'schedule', 'securityprofile', 'securityprofilegroup' );
@@ -1288,7 +1290,7 @@ class ViewerApp
      * path of the request. 'in=' is the version file, the working directory is the folder of the job.
      */
     const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover',
-        'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list' );
+        'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data' );
     /** the mergers of the Merger tab: their arguments (checked here, the merger checks their combination again) */
     const MERGER_OBJECTTYPES = array( 'tag', 'address', 'service', 'edl', 'region', 'application-custom', 'application-filter', 'addressgroup',
         'servicegroup', 'application-group', 'custom-url-category', 'schedule', 'log-profile', 'decryption-profile', 'hip-object', 'hip-profile',
@@ -2142,12 +2144,12 @@ class ViewerApp
         $config = $j['file'] !== null && preg_match( '/^[0-9a-f]{32}\.xml$/', $j['file'] ) ? $dir . '/' . $j['file'] : null;
         $args = json_decode( $j['args'], TRUE );
         // a run type of a plug-in without a version: no in=
-        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list' ), TRUE ) ) && (int)$j['config_id'] === 0;
+        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data' ), TRUE ) ) && (int)$j['config_id'] === 0;
         // type=diff: its versions are file1= / file2= (%PROJECT%), never in=
         $noIn = $noVersion || $j['type'] === 'diff';
         // App-ID database / MaxMind data of the installation or of the project: for every run (not for the runs that
         // fetch them) - %CENTRAL% / %PROJECT% / %JOB% become the folders of the run (ViewerContainer: /central, …)
-        $dataEnv = in_array( $j['type'], array( 'appid', 'geoip' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
+        $dataEnv = in_array( $j['type'], array( 'appid', 'geoip', 'panw-data' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
         if( ( !$noVersion && ( $config === null || !is_file( $config ) ) ) || !in_array( $j['type'], $this->jobTypes(), TRUE ) || !is_array( $args ) || !preg_match( '/^[0-9a-f]{32}$/', $j['jid'] ) )
         {
             $this->runnerFinish( (int)$j['id'], 'failed', 'the configuration version does not exist any more' );
@@ -2183,7 +2185,7 @@ class ViewerApp
         // an import: checked again now (the administrator / owner may have turned network off, the lists may have changed),
         // the key store of the run (only this one entry; removed when the run ends: runnerFinish), and its steps
         $steps = null;
-        if( in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list' ), TRUE ) )
+        if( in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data' ), TRUE ) )
         {
             try
             {
@@ -2249,7 +2251,7 @@ class ViewerApp
         $type = $j['type'];
         $x = array();
         foreach( $args as $a )
-            if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope)=(.*)$/', $a, $m ) )
+            if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope|full)=(.*)$/', $a, $m ) )
                 $x[$m[1]] = $m[2];
         $projectDir = $this->dataDir . '/projects/' . $j['pid'];
         $step = function( string $tool, array $raw, bool $network, array $rawEnv = array() ) use ( $jobDir, $projectDir, $j ) {
@@ -2293,6 +2295,18 @@ class ViewerApp
             if( !is_file( $jobDir . '/GeoLite2-Country-CSV-upload.zip' ) )
                 throw new ViewerException( 'the uploaded zip is not there any more' );
             return array( $step( 'maxmind-update', array( 'maxmind-zip=%JOB%/GeoLite2-Country-CSV-upload.zip' ), FALSE, array( 'PANOSPHP_GEOIP_DIR' => '%JOB%/geoip' ) ) );
+        }
+        // PANW data (tab "PANW data"): no key; the hosts of the source again for the user who started it
+        if( $type === 'panw-data' )
+        {
+            $this->panwLoad();
+            $src = $this->panwSource( (string)( $x['source'] ?? '' ) );
+            $ju = array( 'id' => (int)$j['user_id'] );
+            foreach( $src->hosts() as $h )
+                if( ( $why = $this->networkRefusal( 'panos', $h, $ju ) ) !== null )
+                    throw new ViewerException( $why );
+            return array( $step( 'panw-data', array_merge( array( 'source=' . $src->id(), 'update', 'dir=%JOB%/panw-data' ),
+                ( $x['full'] ?? '' ) === 'yes' ? array( 'full' ) : array() ), TRUE ) );
         }
         $kinds = array( 'import' => array( 'panos', 'scm' ), 'appid' => array( 'panos' ), 'geoip' => array( 'named' ), 'ldap' => array( 'ldap' ), 'ldap-users' => array( 'ldap' ),
             'egress-ip' => array( 'egressip' ), 'scm-pa' => array( 'scm' ), 'psk-list' => array( 'scm' ) )[$type];
@@ -2402,7 +2416,7 @@ class ViewerApp
         // sensitive inputs of the run (fields 'secret' of a plug-in): gone when the run ends
         if( $j )
             self::rmTree( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret' );
-        if( $j && in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list' ), TRUE ) )
+        if( $j && in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data' ), TRUE ) )
             $this->importFinish( $j );
     }
 
@@ -2467,6 +2481,25 @@ class ViewerApp
             }
             if( $n === 0 )
                 $this->q( "UPDATE jobs SET state = 'failed', error = ?, reason = 'error' WHERE id = ?", array( 'nothing was read (see run.log)', $j['id'] ) );
+            return;
+        }
+        // PANW data: the cache of the run into the installation
+        if( $j['type'] === 'panw-data' )
+        {
+            $this->panwLoad();
+            if( $j['state'] !== 'done' )
+            {
+                PanwData::rmTree( $dir . '/panw-data' );
+                return;
+            }
+            try
+            {
+                $this->panwInstall( $j, $dir );
+            }
+            catch( ViewerException $e )
+            {
+                $this->q( "UPDATE jobs SET state = 'failed', error = ?, reason = 'error' WHERE id = ?", array( $e->getMessage(), $j['id'] ) );
+            }
             return;
         }
         // App-ID database / MaxMind data: in place for the installation (project of the installation) or the project

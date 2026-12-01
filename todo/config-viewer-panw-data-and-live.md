@@ -1,6 +1,7 @@
 # config-viewer: public PANW data, support portal, live data of a device
 
-**Status:** list of Sven, 2026-11-21 - nothing built. Several topics exist in pan-os-php already (develop scripts or
+**Status:** list of Sven, 2026-11-21. 2026-12-01: tab **PANW data** built (A2 release notes, A3 security advisories) -
+`type=panw-data`, `PanwData` / `PanwDataSource`: every further source of A is a class of its own, the tab shows it. Several topics exist in pan-os-php already (develop scripts or
 types not shown in the viewer); the viewer shows their results as tables with filters, like the merger reports
 (`MergerReport`, `ExportToHtmlHelper::tableData()`: one code path for command line and viewer).
 **Related:** [develop-areas.md](develop-areas.md) (1.1 release notes, 1.2 CVE, 1.4 hardware compare / EoL),
@@ -18,8 +19,23 @@ types not shown in the viewer); the viewer shows their results as tables with fi
 | A4 | **firewall compare**: download the core data of a firewall model, show the comparison | `utils/develop/panos-hw-compare` + `info_json/pan_max_values.json` (2021, newer models missing; page needs JavaScript) | models side by side (table), per model **front panel / back panel** (pictures of the public hardware documentation - check what may be shown / linked), **link to the public documentation** (datasheet, hardware reference); **ports copper / fibre** (count and speed) - e.g. migration PA-3250 → PA-1450 or PA-3410: which target has enough ports of each kind; combine with the platform limits of a configuration (develop-areas 1.4 use cases 1-2) |
 | A5 | **IANA protocol numbers** for the administrator | `type=protocoll-number-download` exists | admin run (network allow list) like App-ID / MaxMind; the result used by the runs |
 
-Open: where the data lives (installation-wide, like App-ID / MaxMind: `central/`), update on request only, air gap =
-upload; check the terms of use of each source (download, pictures).
+Built 2026-12-01 (A2, A3): tab **PANW data**, data installation-wide in `central/panw-data/<source>`, update on request
+(admin run, network allow list), air gap = upload of a zip of `type=panw-data pack`; the PAN-OS versions come from the
+version switcher of the release notes (nothing guessed). Help: config-viewer `docs/13-panw-data.md`.
+
+Next sources (each a `PanwDataSource`; Sven, 2026-12-01):
+
+| # | Source | Address | Note |
+|---|---|---|---|
+| A6 | EoL announcements | https://www.paloaltonetworks.com/services/support/end-of-life-announcements | public |
+| A7 | EoL summary (software) | https://www.paloaltonetworks.com/services/support/end-of-life-announcements/end-of-life-summary | public; mark the versions of the project's configurations |
+| A8 | hardware EoL dates | https://www.paloaltonetworks.com/services/support/end-of-life-announcements/hardware-end-of-life-dates | public |
+| A9 | hardware documentation: list of every model, front / back panel per model | e.g. https://docs.paloaltonetworks.com/hardware/pa-3400-hardware-reference/pa-3400-series-overview/front-panel-3400-series | old series are deleted by PANW (PA-3000 gone, PA-3200 still there) - the local copy keeps them; the list of models has to be found first; pictures: terms of use |
+| A10 | **Threat Vault** | https://pan.dev/threat-vault/api/ (`api.threatvault.paloaltonetworks.com/service/v1`, header `X-API-KEY`) | **personal** API key per user (Threat Prevention / Advanced TP subscription; each user stores his own, encrypted, never back to the browser); signatures, content release notes, CVE coverage - live queries, not a shared cache |
+| A11 | **DNS Security API** | https://pan.dev/dns-security/api/ (header `X-DNS-API-APIKEY`) | **personal** API key per user, like A10 (Sven has one); domain lookups - live queries |
+
+Still to check: the terms of use of each source (download, pictures); the old `lib/resources/panos_release_notes` +
+`utils/develop/panos-release-notes` go when the first data of `type=panw-data` is shipped in `lib/resources/panw-data`.
 
 ## B. Support portal (support.paloaltonetworks.com) with the user's login
 
@@ -29,6 +45,10 @@ upload; check the terms of use of each source (download, pictures).
 | B2 | per **CSP account** the user can see (several possible): the **registered firewall serials**; **search** by serial |
 | B3 | **register firewalls with auth codes** - also several firewalls / auth codes at once (bundle / batch); the **address** (location of the device) is needed |
 | B4 | per serial: **download the licences** (for air-gapped firewalls: upload into the device / a project) |
+
+Sven, 2026-12-01: there is no API - the wish is to log in to support.paloaltonetworks.com with the user's own login
+(also 2FA) and let pan-os-php do the work: give only serial - address - auth code / CSP ID / login, and the
+registration runs by itself; read the registered firewalls for the documentation.
 
 Open / to check first:
 * there is no public, documented API of the support portal for this - check what PANW offers (e.g. an official API,

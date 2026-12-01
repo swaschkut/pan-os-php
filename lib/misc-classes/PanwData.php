@@ -1,0 +1,417 @@
+<?php
+/**
+ * ISC License
+ *
+ * Copyright (c) 2026, Sven Waschkut - pan-os-php@waschkut.net
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/**
+ * PANW data: public data of Palo Alto Networks kept as a local cache, one folder per source (e.g. the known / addressed
+ * issues of the PAN-OS release notes, the security advisories). Updated on request (type=panw-data update - downloads), moved to an installation
+ * without internet as a zip (pack / unpack), shown as a table (type=panw-data, config viewer tab "PANW data").
+ *
+ * A source is a class of its own (PanwDataSource); PanwData::register() adds one - the command line and the viewer show
+ * every registered source the same way (columns, filters, rows), so a new source needs no other change.
+ *
+ * Standalone: no pan-os-php framework needed (the config viewer reads the cache without loading it).
+ *
+ * Cache folder of a source: <root>/<source>/meta.json and <root>/<source>/data/<name>.json - nothing else.
+ * <root>: argument dir= / PANOSPHP_PANW_DATA_DIR / lib/resources/panw-data (the data shipped with pan-os-php).
+ */
+class PanwData
+{
+    const FORMAT = 1;
+    /** a file of the cache: meta.json or data/<name>.json */
+    const FILE_RE = '#^(meta\.json|data/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.json)$#';
+    const UNPACK_MAX = 209715200;   // 200 MB unpacked
+    const UNPACK_FILES_MAX = 20000;
+
+    /** @var string[] source id => class name */
+    private static $sources = array(
+        'panos-release-notes' => 'PanwDataPanosReleaseNotes',
+        'security-advisories' => 'PanwDataSecurityAdvisories',
+    );
+
+    /** a further source (e.g. of a plug-in): $class extends PanwDataSource */
+    public static function register( string $id, string $class ): void
+    {
+        if( !preg_match( '/^[a-z0-9][a-z0-9-]{0,40}$/', $id ) || !class_exists( $class ) || !is_subclass_of( $class, 'PanwDataSource' ) )
+            throw new InvalidArgumentException( 'PANW data: source ' . $id . ' - ' . $class . ' is no PanwDataSource' );
+        self::$sources[$id] = $class;
+    }
+
+    /** @return PanwDataSource[] id => source */
+    public static function sources(): array
+    {
+        $out = array();
+        foreach( self::$sources as $id => $class )
+            $out[$id] = self::source( $id );
+        return $out;
+    }
+
+    public static function source( string $id ): PanwDataSource
+    {
+        if( !isset( self::$sources[$id] ) )
+            throw new InvalidArgumentException( 'PANW data: unknown source "' . $id . '" (' . implode( ', ', array_keys( self::$sources ) ) . ')' );
+        $class = self::$sources[$id];
+        if( !class_exists( $class ) )
+            require_once dirname( __FILE__ ) . '/panw-data/' . $class . '.php';
+        return new $class();
+    }
+
+    /** the cache root: PANOSPHP_PANW_DATA_DIR, else the data shipped with pan-os-php */
+    public static function path(): string
+    {
+        $env = getenv( 'PANOSPHP_PANW_DATA_DIR' );
+        if( is_string( $env ) && $env !== '' )
+            return rtrim( $env, '/' );
+        return dirname( __FILE__ ) . '/../resources/panw-data';
+    }
+
+    /** meta.json of a source in $root, null: no data */
+    public static function meta( string $root, string $id ): ?array
+    {
+        $f = $root . '/' . $id . '/meta.json';
+        $m = is_file( $f ) ? json_decode( (string)file_get_contents( $f ), TRUE ) : null;
+        return is_array( $m ) ? $m : null;
+    }
+
+    /**
+     * downloads source $id into $root/$id: works in a copy ($root/$id.new - the cached files are reused) and replaces
+     * the cache only when the source finished without an error; an error leaves the cache as it was.
+     * $fetch: function( string $url ): string (default: fetcher()); $log: function( string $line )
+     * @return array the new meta.json
+     */
+    public static function update( string $root, string $id, ?callable $fetch = null, array $opt = array(), ?callable $log = null ): array
+    {
+        $src = self::source( $id );
+        $log = $log ?? function( string $line ) {};
+        // tests only: the pages from a folder (PANOSPHP_PANW_DATA_TEST_PAGES) instead of the internet
+        $testPages = getenv( 'PANOSPHP_PANW_DATA_TEST_PAGES' );
+        $fetch = $fetch ?? ( is_string( $testPages ) && $testPages !== '' ? self::folderFetcher( $testPages ) : self::fetcher() );
+        if( !is_dir( $root ) && !mkdir( $root, 0755, TRUE ) )
+            throw new RuntimeException( 'PANW data: can not create ' . $root );
+        $dir = $root . '/' . $id;
+        $new = $dir . '.new';
+        self::rmTree( $new );
+        mkdir( $new . '/data', 0755, TRUE );
+        if( empty( $opt['full'] ) && is_dir( $dir . '/data' ) )
+            foreach( self::files( $dir . '/data' ) as $f )
+                if( preg_match( self::FILE_RE, 'data/' . $f ) )
+                    copy( $dir . '/data/' . $f, $new . '/data/' . $f );
+        $old = self::meta( $root, $id );
+        try
+        {
+            $meta = $src->update( $new, $fetch, $opt, $log, $old );
+        }
+        catch( Throwable $e )
+        {
+            self::rmTree( $new );
+            throw new RuntimeException( 'PANW data ' . $id . ': ' . $e->getMessage() . ' - the cache stays as it was', 0, $e );
+        }
+        // serial: changes with every update / upload (a reader that keeps rows in memory sees the change)
+        $meta = array( 'format' => self::FORMAT, 'source' => $id, 'title' => $src->title(), 'updated' => time(), 'serial' => bin2hex( random_bytes( 8 ) ),
+                'origin' => $opt['origin'] ?? 'download' ) + $meta;
+        file_put_contents( $new . '/meta.json', json_encode( $meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+        self::swap( $new, $dir );
+        return $meta;
+    }
+
+    /** $new replaces $dir (a rename each - a reader sees the old or the new folder) */
+    private static function swap( string $new, string $dir ): void
+    {
+        $gone = $dir . '.old';
+        self::rmTree( $gone );
+        if( is_dir( $dir ) && !rename( $dir, $gone ) )
+            throw new RuntimeException( 'PANW data: can not replace ' . $dir );
+        if( !rename( $new, $dir ) )
+        {
+            if( is_dir( $gone ) )
+                rename( $gone, $dir );
+            throw new RuntimeException( 'PANW data: can not replace ' . $dir );
+        }
+        self::rmTree( $gone );
+    }
+
+    public static function rmTree( string $dir ): void
+    {
+        if( is_link( $dir ) || is_file( $dir ) )
+        {
+            unlink( $dir );
+            return;
+        }
+        if( !is_dir( $dir ) )
+            return;
+        foreach( self::files( $dir ) as $f )
+                self::rmTree( $dir . '/' . $f );
+        rmdir( $dir );
+    }
+
+    /** the cache of source $id as a zip (for an installation without internet) */
+    public static function pack( string $root, string $id, string $zip ): int
+    {
+        self::source( $id );
+        $dir = $root . '/' . $id;
+        if( self::meta( $root, $id ) === null )
+            throw new RuntimeException( 'PANW data ' . $id . ': no data in ' . $root );
+        $z = new ZipArchive();
+        if( $z->open( $zip, ZipArchive::CREATE | ZipArchive::OVERWRITE ) !== TRUE )
+            throw new RuntimeException( 'PANW data: can not write ' . $zip );
+        $n = 0;
+        $z->addFile( $dir . '/meta.json', $id . '/meta.json' );
+        foreach( self::files( $dir . '/data' ) as $f )
+            if( preg_match( self::FILE_RE, 'data/' . $f ) && is_file( $dir . '/data/' . $f ) )
+            {
+                $z->addFile( $dir . '/data/' . $f, $id . '/data/' . $f );
+                $n++;
+            }
+        $z->close();
+        return $n;
+    }
+
+    /**
+     * a zip of pack() into $root/$id: only meta.json and data/*.json of this source, every file valid JSON, sizes
+     * limited; replaces the cache only when the whole zip is valid. @return array meta.json
+     */
+    public static function unpack( string $zip, string $root, string $id, array $by = array() ): array
+    {
+        self::source( $id );
+        $z = new ZipArchive();
+        if( $z->open( $zip ) !== TRUE )
+            throw new RuntimeException( 'PANW data: not a zip file' );
+        if( $z->numFiles < 1 || $z->numFiles > self::UNPACK_FILES_MAX )
+            throw new RuntimeException( 'PANW data: the zip has ' . $z->numFiles . ' files (1 - ' . self::UNPACK_FILES_MAX . ')' );
+        $files = array();
+        $total = 0;
+        for( $i = 0; $i < $z->numFiles; $i++ )
+        {
+            $st = $z->statIndex( $i );
+            $name = (string)$st['name'];
+            if( substr( $name, -1 ) === '/' )
+                continue;
+            if( strpos( $name, $id . '/' ) !== 0 || !preg_match( self::FILE_RE, substr( $name, strlen( $id ) + 1 ) ) )
+                throw new RuntimeException( 'PANW data: the zip is not one of source ' . $id . ' (file "' . substr( $name, 0, 100 ) . '")' );
+            $total += (int)$st['size'];
+            if( $total > self::UNPACK_MAX )
+                throw new RuntimeException( 'PANW data: the zip is larger than ' . ( self::UNPACK_MAX >> 20 ) . ' MB unpacked' );
+            $files[substr( $name, strlen( $id ) + 1 )] = $i;
+        }
+        if( !isset( $files['meta.json'] ) )
+            throw new RuntimeException( 'PANW data: the zip has no ' . $id . '/meta.json' );
+        $new = $root . '/' . $id . '.new';
+        self::rmTree( $new );
+        mkdir( $new . '/data', 0755, TRUE );
+        try
+        {
+            foreach( $files as $rel => $i )
+            {
+                $content = $z->getFromIndex( $i );
+                if( !is_string( $content ) || !is_array( json_decode( $content, TRUE ) ) )
+                    throw new RuntimeException( 'PANW data: ' . $rel . ' is no JSON' );
+                file_put_contents( $new . '/' . $rel, $content );
+            }
+            $meta = json_decode( (string)file_get_contents( $new . '/meta.json' ), TRUE );
+            if( ( $meta['source'] ?? null ) !== $id || (int)( $meta['format'] ?? 0 ) > self::FORMAT )
+                throw new RuntimeException( 'PANW data: meta.json is not one of source ' . $id . ' (format ' . self::FORMAT . ')' );
+            $meta['origin'] = 'upload';
+            $meta['serial'] = bin2hex( random_bytes( 8 ) );
+            $meta['installed'] = time();
+            foreach( $by as $k => $v )
+                $meta[$k] = $v;
+            file_put_contents( $new . '/meta.json', json_encode( $meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+            self::swap( $new, $root . '/' . $id );
+        }
+        catch( Throwable $e )
+        {
+            self::rmTree( $new );
+            throw $e;
+        }
+        finally
+        {
+            $z->close();
+        }
+        return $meta;
+    }
+
+    /**
+     * downloads with TLS verification (no switch to turn it off), the proxy of the environment (https_proxy), a time limit
+     * and a size limit. Error: RuntimeException with the HTTP status (404: 'not found').
+     */
+    public static function fetcher( int $timeout = 60, int $maxBytes = 20971520 ): callable
+    {
+        return function( string $url ) use ( $timeout, $maxBytes ): string {
+            if( !preg_match( '#^https://[A-Za-z0-9.-]+(/|$)#', $url ) )
+                throw new RuntimeException( 'only https:// addresses: ' . $url );
+            $ch = curl_init( $url );
+            $body = '';
+            curl_setopt_array( $ch, array(
+                CURLOPT_FOLLOWLOCATION => TRUE, CURLOPT_MAXREDIRS => 5, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+                CURLOPT_SSL_VERIFYPEER => TRUE, CURLOPT_SSL_VERIFYHOST => 2, CURLOPT_CONNECTTIMEOUT => 20, CURLOPT_TIMEOUT => $timeout,
+                CURLOPT_USERAGENT => 'pan-os-php panw-data', CURLOPT_ENCODING => '',
+                CURLOPT_WRITEFUNCTION => function( $ch, $chunk ) use ( &$body, $maxBytes ) {
+                    $body .= $chunk;
+                    return strlen( $body ) > $maxBytes ? 0 : strlen( $chunk );
+                },
+            ) );
+            $ok = curl_exec( $ch );
+            $status = (int)curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
+            $err = curl_error( $ch );
+            curl_close( $ch );
+            if( strlen( $body ) > $maxBytes )
+                throw new RuntimeException( $url . ': larger than ' . ( $maxBytes >> 20 ) . ' MB' );
+            if( $ok === FALSE )
+                throw new RuntimeException( $url . ': ' . $err );
+            if( $status === 404 || $status === 410 )
+                throw new PanwDataNotFound( $url . ': not found' );
+            if( $status < 200 || $status >= 300 )
+                throw new RuntimeException( $url . ': HTTP ' . $status );
+            return $body;
+        };
+    }
+
+    /** a fetcher that reads <folder>/<host>/<path> instead (tests / a folder of saved pages); missing file: not found */
+    public static function folderFetcher( string $folder ): callable
+    {
+        return function( string $url ) use ( $folder ): string {
+            $u = parse_url( $url );
+            $path = $folder . '/' . ( $u['host'] ?? '' ) . ( $u['path'] ?? '/' ) . ( isset( $u['query'] ) ? '?' . $u['query'] : '' );
+            if( strpos( $path, '..' ) !== FALSE || !is_file( $path ) )
+                throw new PanwDataNotFound( $url . ': not found' );
+            return (string)file_get_contents( $path );
+        };
+    }
+
+    /** rows of source $id in $root: array( 'columns', 'filters', 'total', 'rows', 'meta' ) */
+    public static function table( string $root, string $id, array $filter = array(), int $offset = 0, int $limit = 100 ): array
+    {
+        $src = self::source( $id );
+        $meta = self::meta( $root, $id );
+        $res = $meta === null ? array( 'total' => 0, 'rows' => array() ) : $src->rows( $root . '/' . $id, $filter, max( 0, $offset ), max( 1, min( 1000, $limit ) ) );
+        return array( 'source' => $id, 'title' => $src->title(), 'columns' => $src->columns(), 'filters' => $src->filters(),
+            'meta' => $meta, 'total' => $res['total'], 'offset' => max( 0, $offset ), 'rows' => $res['rows'] );
+    }
+
+    /** the file names of a folder (none: empty) - no warning (the error handler of pan-os-php stops on one) */
+    public static function files( string $dir ): array
+    {
+        return is_dir( $dir ) ? array_values( array_diff( (array)scandir( $dir ), array( '.', '..' ) ) ) : array();
+    }
+
+    /** text of an HTML fragment: tags removed, entities decoded, white space as one blank */
+    public static function text( string $html ): string
+    {
+        // the content of a script / style block is no text of the page
+        $html = (string)preg_replace( '#<(script|style)\b[^>]*>.*?</\1\s*>#is', ' ', $html );
+        $html = preg_replace( '#<(br|/p|/div|/li)\b[^>]*>#i', ' ', $html );
+        $t = html_entity_decode( strip_tags( (string)$html ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+        return trim( (string)preg_replace( '/\s+/u', ' ', $t ) );
+    }
+
+    /** "11.2.5-h2" / "12.1" -> sortable array( 11, 2, 5, 2 ) */
+    public static function versionKey( string $v ): array
+    {
+        preg_match_all( '/\d+/', $v, $m );
+        return array_map( 'intval', array_pad( $m[0], 4, 0 ) );
+    }
+}
+
+/** a page that does not exist (HTTP 404 / 410) */
+class PanwDataNotFound extends RuntimeException
+{
+}
+
+/**
+ * one source of PANW data. The cache folder of a source holds data/*.json (written by update()) - rows() reads them.
+ */
+abstract class PanwDataSource
+{
+    abstract public function id(): string;
+
+    abstract public function title(): string;
+
+    /** one or two sentences for the page / the help */
+    abstract public function description(): string;
+
+    /** hosts the update downloads from (the allow list of the config viewer) */
+    abstract public function hosts(): array;
+
+    /** key => label of the columns of a row; a column 'url' is shown as a link */
+    abstract public function columns(): array;
+
+    /** key => array( 'label', 'kind' => 'text' | 'choice', 'choices' ) - 'q' searches every column */
+    public function filters(): array
+    {
+        return array( 'q' => array( 'label' => 'Search', 'kind' => 'text' ) );
+    }
+
+    /**
+     * downloads into folder $dir (holds a copy of the cache in data/ - reuse what does not change); throws on an error
+     * (the cache stays). @return array what goes into meta.json besides source / updated (e.g. counts, versions)
+     */
+    abstract public function update( string $dir, callable $fetch, array $opt, callable $log, ?array $old ): array;
+
+    /** every row of the cache folder $dir, in the order of the table */
+    abstract public function allRows( string $dir ): array;
+
+    /** the rows that match $filter, $offset / $limit */
+    public function rows( string $dir, array $filter, int $offset, int $limit ): array
+    {
+        $out = array();
+        foreach( $this->allRows( $dir ) as $row )
+            if( $this->match( $row, $filter ) )
+                $out[] = $row;
+        return array( 'total' => count( $out ), 'rows' => array_slice( $out, $offset, $limit ) );
+    }
+
+    /** 'q': every word in some column (case does not matter); another filter: the column equals it, or starts with it + '.' / '-' */
+    public function match( array $row, array $filter ): bool
+    {
+        foreach( $filter as $k => $v )
+        {
+            $v = trim( (string)$v );
+            if( $v === '' )
+                continue;
+            if( $k === 'q' )
+            {
+                $hay = mb_strtolower( implode( ' ', array_map( function( $x ) { return is_array( $x ) ? implode( ' ', $x ) : (string)$x; }, $row ) ) );
+                foreach( preg_split( '/\s+/', mb_strtolower( $v ) ) as $w )
+                    if( $w !== '' && mb_strpos( $hay, $w ) === FALSE )
+                        return FALSE;
+                continue;
+            }
+            if( !array_key_exists( $k, $this->filters() ) )
+                continue;
+            $c = (string)( $row[$k] ?? '' );
+            if( strcasecmp( $c, $v ) !== 0 && stripos( $c, $v . '.' ) !== 0 && stripos( $c, $v . '-' ) !== 0 )
+                return FALSE;
+        }
+        return TRUE;
+    }
+
+    /** data/<name>.json of folder $dir */
+    protected function writeData( string $dir, string $name, array $data ): void
+    {
+        if( !preg_match( PanwData::FILE_RE, 'data/' . $name . '.json' ) )
+            throw new RuntimeException( 'bad file name ' . $name );
+        file_put_contents( $dir . '/data/' . $name . '.json', json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+    }
+
+    protected function readData( string $dir, string $name ): ?array
+    {
+        $f = $dir . '/data/' . $name . '.json';
+        $j = is_file( $f ) ? json_decode( (string)file_get_contents( $f ), TRUE ) : null;
+        return is_array( $j ) ? $j : null;
+    }
+}

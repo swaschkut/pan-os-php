@@ -80,6 +80,7 @@ require_once(dirname(__FILE__)."/SPIFFY__.php");
 require_once(dirname(__FILE__)."/CONFIG_COMMIT__.php");
 
 require_once dirname(__FILE__)."/MAXMIND__.php";
+require_once dirname(__FILE__)."/PANWDATA__.php";
 require_once dirname(__FILE__)."/LDAPQUERY__.php";
 require_once dirname(__FILE__)."/CONFIGSPLIT__.php";
 require_once dirname(__FILE__)."/PLAYBOOK__.php";
