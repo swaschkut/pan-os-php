@@ -32,6 +32,7 @@ async function showPanwData(sourceId, preset) {
         meta && meta.warnings && meta.warnings.length ? el('details', {}, el('summary', { text: meta.warnings.length + ' warnings of the last update' }),
             el('ul', {}, meta.warnings.slice(0, 50).map(w => el('li', { text: w })))) : null,
         list.admin ? panwAdminPart(list, src) : null);
+    if (src.layout === 'compare') { await panwComparePage(src, tabs, info, meta, preset || {}); return; }
     // filters of the source; the table below
     const inputs = {};
     const filterNodes = Object.entries(src.filters).map(([k, f]) => {
@@ -182,4 +183,105 @@ function panwAdminPart(list, src) {
             last.error ? ' ' + last.error : '', ' ', last.state === 'done' || last.state === 'failed'
                 ? el('a', { href: API + '/projects/' + list.pid + '/runs/' + last.jid + '/files/run.log', text: 'run.log' }) : null,
             last.state === 'queued' || last.state === 'running' ? el('button', { type: 'button', text: 'Refresh', onclick: () => run(() => showPanwData(src.id)) }) : null) : null);
+}
+
+// a source of layout 'compare' (firewalls side by side): choose the models (search + list grouped by family, chips),
+// one column per model; rows grouped (notes of the group), differences marked, "only differences"
+async function panwComparePage(src, tabs, info, meta, preset) {
+    const max = (src.filters.products && src.filters.products.max) || 8;
+    let chosen = (preset.products || '').split(',').map(x => x.trim()).filter(Boolean);
+    let choices = [];
+    const onlyDiff = el('input', { type: 'checkbox', checked: preset.differences === '1' });
+    const rowSearch = el('input', { type: 'search', placeholder: 'e.g. throughput, rulebase', autocomplete: 'off', value: preset.q || '' });
+    const find = el('input', { type: 'search', placeholder: 'model or family (e.g. 3440, PA-3200, VM)', autocomplete: 'off', 'aria-label': 'search a model' });
+    const pick = el('select', { size: '10', class: 'panw-pick', 'aria-label': 'models' });
+    const chips = el('div', { class: 'panw-chips' });
+    const body = el('div', {});
+    const label = (k) => { const c = choices.find(x => x.value === k); return c ? c.label : k; };
+    function fillPick() {
+        const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+        const groups = new Map();
+        for (const c of choices) {
+            if (chosen.includes(c.value)) continue;
+            const hay = (c.label + ' ' + c.group + ' ' + c.value).toLowerCase();
+            if (!words.every(w => hay.includes(w))) continue;
+            if (!groups.has(c.group)) groups.set(c.group, []);
+            groups.get(c.group).push(c);
+        }
+        pick.replaceChildren(...[...groups.entries()].map(([g, list]) => el('optgroup', { label: g }, list.map(c => el('option', { value: c.value, text: c.label })))));
+    }
+    function fillChips() {
+        chips.replaceChildren(...chosen.map(k => el('span', { class: 'badge panw-chip' }, label(k),
+            el('button', { type: 'button', class: 'small', text: '×', title: 'remove ' + label(k), 'aria-label': 'remove ' + label(k),
+                onclick: () => run(async () => { chosen = chosen.filter(x => x !== k); await load(); }) }))),
+            ...(chosen.length ? [el('button', { type: 'button', class: 'small', text: 'remove all', onclick: () => run(async () => { chosen = []; await load(); }) })]
+                : [el('span', { class: 'muted', text: 'none yet' })]));
+    }
+    const add = () => run(async () => {
+        const vals = [...pick.selectedOptions].map(o => o.value);
+        if (!vals.length) return;
+        for (const v of vals) if (!chosen.includes(v) && chosen.length < max) chosen.push(v);
+        find.value = '';
+        await load();
+    });
+    pick.addEventListener('dblclick', add);
+    pick.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); add(); } });
+    find.addEventListener('input', fillPick);
+    // Enter in the search: the model chosen in the list, else the first one; arrow down: into the list
+    find.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); if (!pick.selectedOptions.length && pick.options.length) pick.options[0].selected = true; if (pick.selectedOptions.length) add(); }
+        if (ev.key === 'ArrowDown' && pick.options.length) { ev.preventDefault(); pick.focus(); if (!pick.selectedOptions.length) pick.options[0].selected = true; }
+    });
+    onlyDiff.addEventListener('change', () => run(load));
+    rowSearch.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); run(load); } });
+    async function load() {
+        const q = new URLSearchParams({ offset: '0', limit: '500' });
+        if (chosen.length) q.set('products', chosen.join(','));
+        if (onlyDiff.checked) q.set('differences', '1');
+        if (rowSearch.value.trim()) q.set('q', rowSearch.value.trim());
+        const t = await api('GET', 'panw-data/' + encodeURIComponent(src.id) + '?' + q.toString());
+        choices = (t.choices && t.choices.products) || [];
+        const known = new Set(choices.map(c => c.value));
+        chosen = chosen.filter(k => known.has(k)).slice(0, max);
+        setPlace(Object.assign({ page: 'panw-data', source: src.id }, chosen.length ? { products: chosen.join(',') } : {}, onlyDiff.checked ? { differences: '1' } : {}));
+        fillChips();
+        fillPick();
+        const cols = Object.keys(t.columns).filter(k => /^p\d+$/.test(k));
+        if (!cols.length) { body.replaceChildren(el('p', { class: 'muted', text: 'Choose up to ' + max + ' models: search, then double-click (or Enter) in the list.' })); return; }
+        const cell = (v) => {
+            if (Array.isArray(v)) {
+                if (v.length && v[0] && v[0].image) return el('td', {}, v.map(x => panwImage(x.source, x.image, 'panw-front')));
+                if (v.length && v[0] && v[0].url) return el('td', { class: 'wrap' }, v.map(l => el('div', {}, /^https:\/\//.test(l.url) ? el('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.text || 'open' }) : null)));
+                return el('td', { class: 'wrap', text: v.join(', ') });
+            }
+            return el('td', { class: 'wrap', text: v === '' || v === null || v === undefined ? '–' : String(v) });
+        };
+        const head = el('tr', {}, el('th', { text: 'Feature' }), cols.map((k, i) => el('th', {}, t.columns[k], ' ',
+            el('button', { type: 'button', class: 'small', text: '×', title: 'remove', 'aria-label': 'remove ' + t.columns[k], onclick: () => run(async () => { chosen.splice(i, 1); await load(); }) }))));
+        const rows = [];
+        let group = null;
+        for (const r of t.rows) {
+            if (r.group !== group) {
+                group = r.group;
+                const note = (t.groups || {})[group];
+                rows.push(el('tr', { class: 'panw-group' }, el('th', { colspan: String(cols.length + 1), text: group }, note ? el('div', { class: 'muted', text: note }) : null)));
+            }
+            rows.push(el('tr', { class: r.differs && cols.length > 1 ? 'panw-diff' : '' }, el('td', { class: 'wrap', title: r.details || '' }, r.feature, r.details ? el('span', { class: 'muted', text: ' *' }) : null),
+                cols.map(k => cell(r[k]))));
+        }
+        body.replaceChildren(el('p', { class: 'muted', text: 'Rows with different values are marked. * hover for a note.' + (t.total === 0 ? ' Nothing found.' : '') }),
+            el('div', { class: 'tablewrap' }, el('table', { class: 'panw-compare' }, el('thead', {}, head), el('tbody', {}, rows))));
+    }
+    const pickCard = el('div', { class: 'card' },
+        el('div', { class: 'row panw-pickrow' },
+            el('div', { class: 'panw-col' }, el('span', { class: 'muted', text: 'Add models (up to ' + max + ')' }), find, pick,
+                el('div', { class: 'row' }, el('button', { type: 'button', class: 'primary', text: 'Add', onclick: add }),
+                    el('span', { class: 'muted', text: 'Enter, double-click or Add' }))),
+            el('div', { class: 'panw-col' }, el('span', { class: 'muted', text: 'Chosen' }), chips,
+                el('label', { class: 'panw-check' }, onlyDiff, ' only rows with differences'),
+                el('span', { class: 'muted', text: 'Search a row' }), rowSearch)),
+        body);
+    main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }),
+        tabs, info, meta ? [pickCard] : []);
+    if (meta) await load();
 }

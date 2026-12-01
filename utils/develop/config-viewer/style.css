@@ -334,3 +334,14 @@ iframe.htmlframe { width: 100%; height: calc(100vh - 230px); min-height: 400px; 
 img.panw-picture { max-height: 120px; max-width: 320px; cursor: zoom-in; }
 img.panw-front { display: block; max-width: 260px; max-height: 80px; margin: 2px 0; cursor: zoom-in; background: #fff; }
 img.panw-picture.big, img.panw-front.big { max-width: min(1100px, 90vw); max-height: none; cursor: zoom-out; }
+/* tab PANW data, compare: the list to choose from, the chips, groups of rows, differences */
+.panw-pickrow { align-items: flex-start; gap: 24px; flex-wrap: wrap; }
+.panw-col { display: flex; flex-direction: column; gap: 6px; min-width: 320px; }
+.panw-check { display: flex; gap: 6px; align-items: center; }
+select.panw-pick { min-width: 320px; max-width: 100%; }
+.panw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; min-height: 28px; }
+.panw-chip { display: inline-flex; gap: 4px; align-items: center; }
+table.panw-compare th, table.panw-compare td { vertical-align: top; }
+table.panw-compare tr.panw-group th { background: var(--bg-soft, #f3f5f8); text-align: left; }
+table.panw-compare tr.panw-diff td { background: #fff8e1; }
+table.panw-compare tr.panw-diff td:first-child { font-weight: 600; }

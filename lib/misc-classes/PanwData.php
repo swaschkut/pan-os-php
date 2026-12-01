@@ -51,6 +51,7 @@ class PanwData
         'eol-announcements' => 'PanwDataEolAnnouncements',
         'eol-hardware' => 'PanwDataEolHardware',
         'eol-software' => 'PanwDataEolSoftware',
+        'product-comparison' => 'PanwDataProductComparison',
     );
 
     /** a further source (e.g. of a plug-in): $class extends PanwDataSource */
@@ -314,10 +315,17 @@ class PanwData
         };
     }
 
-    /** rows of source $id in $root: array( 'columns', 'filters', 'total', 'rows', 'meta' ) */
-    public static function table( string $root, string $id, array $filter = array(), int $offset = 0, int $limit = 100 ): array
+    /**
+     * rows of source $id in $root: array( 'columns', 'filters', 'total', 'rows', 'meta', 'facets', 'choices' ).
+     * $dirOf: function( string $source ): ?string - the folder of the data of another source (a source that shows the data of
+     * others, e.g. the product comparison with the hardware); default: <root>/<source> when it has data
+     */
+    public static function table( string $root, string $id, array $filter = array(), int $offset = 0, int $limit = 100, ?callable $dirOf = null ): array
     {
         $src = self::source( $id );
+        $src->dirOf = $dirOf ?? function( string $other ) use ( $root ): ?string {
+            return self::meta( $root, $other ) !== null ? $root . '/' . $other : null;
+        };
         $meta = self::meta( $root, $id );
         $res = $meta === null ? array( 'total' => 0, 'rows' => array() ) : $src->rows( $root . '/' . $id, $filter, max( 0, $offset ), max( 1, min( 1000, $limit ) ) );
         $facets = array();
@@ -330,8 +338,13 @@ class PanwData
                         $vals[$r[$col]] = TRUE;
                 $facets[$col] = array_keys( $vals );
             }
-        return array( 'source' => $id, 'title' => $src->title(), 'columns' => $src->columns(), 'filters' => $src->filters(),
-            'meta' => $meta, 'total' => $res['total'], 'offset' => max( 0, $offset ), 'rows' => $res['rows'], 'facets' => $facets );
+        // a query may answer with columns of its own (the comparison: one column per product) and with the values a
+        // filter offers (choices: list of value / label / group)
+        return array( 'source' => $id, 'title' => $src->title(), 'columns' => $res['columns'] ?? $src->columns(), 'filters' => $src->filters(),
+            'meta' => $meta, 'total' => $res['total'], 'offset' => max( 0, $offset ), 'rows' => $res['rows'], 'facets' => $facets,
+            'choices' => $res['choices'] ?? ( $meta !== null ? $src->choices( $root . '/' . $id ) : array() ),
+            // notes of the groups of rows (the comparison: how the performance is measured)
+            'groups' => $res['groups'] ?? array() );
     }
 
     /** the file names of a folder (none: empty) - no warning (the error handler of pan-os-php stops on one) */
@@ -554,6 +567,27 @@ abstract class PanwDataSource
 
     /** hosts the update / a query connects to (the allow list of the config viewer) */
     abstract public function hosts(): array;
+
+    /** @var callable|null function( string $source ): ?string - the folder of the data of another source (set by PanwData::table) */
+    public $dirOf = null;
+
+    /** the folder of the data of source $other (null: none) - for a source that shows the data of others */
+    protected function otherDir( string $other ): ?string
+    {
+        return $this->dirOf === null ? null : ( $this->dirOf )( $other );
+    }
+
+    /** 'table' (rows with filters) or 'compare' (choose items, one column each: the viewer shows a comparison) */
+    public function layout(): string
+    {
+        return 'table';
+    }
+
+    /** filter => list of array( 'value', 'label', 'group' ) a filter of kind 'multi' offers (from the data) */
+    public function choices( string $dir ): array
+    {
+        return array();
+    }
 
     /** the button of the tab "PANW data" the source is shown under (sources of one group: tabs below it) */
     public function group(): string

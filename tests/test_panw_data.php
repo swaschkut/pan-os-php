@@ -272,7 +272,7 @@ file_put_contents( $tmp . '/site/security.paloaltonetworks.com/json', '{"not":"a
 $err = null;
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault', 'hardware', 'vm-series', 'eol-announcements', 'eol-hardware', 'eol-software' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault', 'hardware', 'vm-series', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -395,7 +395,7 @@ foreach( array( 'hardware', 'vm-series', 'eol-announcements', 'eol-hardware', 'e
 $hw = $tmp . '/hw';
 $put = function( string $url, string $body ) use ( $hw ) {
     $u = parse_url( $url );
-    $p = $hw . '/' . $u['host'] . $u['path'];
+    $p = $hw . '/' . $u['host'] . $u['path'] . ( isset( $u['query'] ) ? '?' . $u['query'] : '' );
     if( !is_dir( dirname( $p ) ) )
         mkdir( dirname( $p ), 0755, TRUE );
     file_put_contents( $p, $body );
@@ -594,10 +594,90 @@ eq( array_map( function( $r ) { return implode( '|', array( $r['model'], $r['vcp
 eq( array( $t['rows'][0]['details'], count( $t['rows'][0]['links'] ), count( $t['rows'][2]['links'] ) ), array( 'Security Rules: 250; Minimum Memory with GTP Enabled: 6GB', 2, 1 ), 'vm-series: details, documents' );
 // the sources of a group
 eq( array_map( function( $s ) { return $s->group() . '/' . $s->label(); }, array_values( array_filter( PanwData::sources(), function( $s ) { return $s->group() !== $s->title(); } ) ) ),
-    array( 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software' ), 'groups of the tab: Hardware, End of life' );
+    array( 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
+    'groups of the tab: Hardware, End of life' );
 // command line: links / lists as text
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' family=' . escapeshellarg( 'PA-3200 Series' ) );
 eq( array( $rc, strpos( $out, 'Model: PA-3220 | State: end of sale' ) !== FALSE, strpos( $out, 'Documents: Hardware reference <https://docs.paloaltonetworks.com/' ) !== FALSE ), array( 0, TRUE, TRUE ), 'cli: hardware rows (lists as text)' );
+
+// ---- 10. compare firewalls (synthetic pages in the markup of the product comparison of www.paloaltonetworks.com)
+PanwData::source( 'product-comparison' );
+$cmpPage = '<html><body><script type="text/javascript"> var currentLanguage = \'en_US\'; var featureMap = {"1-0-2-1_dfi": {"name": "Product Series", "group": "Product"}, '
+    . '"1-0-3-1_dfi": {"name": "FACETProduct Series", "group": "Product"}, "5-0-6-1_dfi": {"name": "App-ID firewall throughput (Appmix)", "group": "Performance"}, '
+    . '"18-0-20-1_dfi": {"name": "Security rulebase", "group": "Policies", "details": "Refer to the KB {article} \"x\""}, "47-0-48-1_dfi": {"name": "Custom App-ID sig-tures", "group": "App-ID"}, '
+    . '"83-0-90-1_dfi": {"name": "Traffic - 10/100/1000", "group": "Interfaces"}}; var groupMap = {"Product": {"name": "Product"}, "Performance": {"name": "Performance", "details": "1. measured with AppMix"}}; </script></body></html>';
+$put( PanwDataProductComparison::PAGE, $cmpPage );
+$doc = function( string $name, string $series, array $v, string $img = '' ) {
+    return array( 'product_name' => $name, 'title' => $name, 'product_id' => strtolower( $name ), 'url' => '/content/pan/en_US/resources/datasheets/' . strtolower( $name ) . '.html',
+        'large-image-url' => $img, '1-0-2-1_dfi' => $series, '1-0-3-1_dfi' => $series, '5-0-6-1_dfi' => $v[0], '18-0-20-1_dfi' => $v[1], '47-0-48-1_dfi' => '6,000', '83-0-90-1_dfi' => $v[2],
+        '99-0-99-1_dfi' => 'not in the map', 'position' => 1 );
+};
+$docs = array( $doc( 'PA-3440', 'PA-3500/3400/3200', array( '35.0 Gbps', '30,000', '-' ), '/content/dam/pan/en_US/images/products/pa-3440.png.transform/productThumbLarge/image.png' ),
+    $doc( 'PA-3430', 'PA-3500/3400/3200', array( '29.0 Gbps', '30,000', '-' ) ), $doc( 'PA-3220', 'PA-3500/3400/3200', array( '4.2 Gbps', '10,000', '12' ) ),
+    $doc( 'PA-7500 MPC', 'PA-7500/7000', array( '-', '-', '-' ) ) );
+for( $i = 0; $i < 68; $i++ )
+    $docs[] = $doc( 'PA-X' . $i, 'Filler', array( '1', '1', '1' ) );
+$solr = function( array $page, int $total ) {
+    return "var sliderData = {\n  \"responseHeader\":{\"status\":0},\n  \"response\":{\"numFound\":" . $total . ",\"start\":0,\"docs\":" . json_encode( $page ) . "\n  }}\n";
+};
+$put( PanwDataProductComparison::SOLR . '&rows=70&start=0', $solr( array_slice( $docs, 0, 70 ), count( $docs ) ) );
+$put( PanwDataProductComparison::SOLR . '&rows=70&start=70', $solr( array_slice( $docs, 70 ), count( $docs ) ) );
+$put( 'https://www.paloaltonetworks.com/content/dam/pan/en_US/images/products/pa-3440.png.transform/productThumbLarge/image.png', $png );
+file_put_contents( $tmp . '/archive.json', json_encode( array(
+    'PA-3220' => array( 'product_name' => 'PA-3220', 'App-ID firewall throughput' => '4.4 Gbps' ),
+    'VM-Series (4 vCPU, 9 GB)' => array( 'product_name' => 'VM-Series (4 vCPU, 9 GB)', 'App-ID firewall throughput' => '6 Gbps', 'Security rules' => '10,000',
+        'Custom App-ID signatures' => '6,000', 'Max route maps per virtual router' => '50', '---' => 'NA', 'A' => '31' ),
+    'PA-200' => array( 'product_name' => 'PA-200', 'Security rules' => '250' ) ) ) );
+$c13 = $tmp . '/cache13';
+$asked = array();
+$meta = PanwData::update( $c13, 'product-comparison', $fetch9 = function( string $url ) use ( $fx, &$asked ) { $asked[] = $url; return $fx( $url ); }, array( 'archive' => $tmp . '/archive.json' ) );
+eq( array( $meta['rows'], $meta['pictures'], count( array_filter( $asked, function( $u ) { return strpos( $u, 'solr/proxy' ) !== FALSE; } ) ) ), array( 74, 1, 2 ),
+    'compare: 72 models of the comparison (two pages of the search service), 2 of the copy of 2021 (not PA-3220: in the comparison), 1 picture' );
+// the other sources the comparison shows: hardware (section 9) and vm-series (cache12)
+$dirOf = function( string $sid ) use ( $root9, $tmp ) { return array( 'hardware' => $root9 . '/hardware', 'vm-series' => $tmp . '/cache12/vm-series' )[$sid] ?? null; };
+$t = PanwData::table( $c13, 'product-comparison', array(), 0, 500, $dirOf );
+$ch = array();
+foreach( $t['choices']['products'] as $c )
+    $ch[$c['value']] = $c['group'] . '|' . $c['label'];
+eq( array( $t['total'], $ch['pa-3440'] ?? null, $ch['pa-3220'] ?? null, $ch['pa-2020'] ?? null, $ch['vm-series-4-vcpu-9-gb'] ?? null, $ch['vm-300'] ?? null, $ch['m-600'] ?? null ),
+    array( 0, 'PA-3400 Series|PA-3440', 'PA-3200 Series|PA-3220', 'PA-2000 Series|PA-2020 (no capacity data)', 'VM-Series|VM-Series (4 vCPU, 9 GB)', 'VM-Series|VM-300',
+        'M-200 and M-600|M-600 (no capacity data)' ),
+    'compare: the models to choose - comparison, copy of 2021, hardware (old: no capacity data), PA-VM; grouped by family' );
+$t = PanwData::table( $c13, 'product-comparison', array( 'products' => 'PA-3440, pa-3220 ,vm-series-4-vcpu-9-gb,pa-2020,vm-300,nothing' ), 0, 500, $dirOf );
+$row = function( string $feature ) use ( $t ) { foreach( $t['rows'] as $r ) if( $r['feature'] === $feature ) return $r; return null; };
+$vals = function( string $feature ) use ( $row ) { $r = $row( $feature ); return $r === null ? null : array( $r['p0'], $r['p1'], $r['p2'], $r['p3'], $r['p4'] ); };
+eq( array_values( $t['columns'] ), array( 'Group', 'Feature', 'PA-3440', 'PA-3220', 'VM-Series (4 vCPU, 9 GB)', 'PA-2020', 'VM-300' ), 'compare: one column per model chosen (unknown ones left out)' );
+eq( $vals( 'App-ID firewall throughput (Appmix)' ), array( '35.0 Gbps', '4.2 Gbps', '6 Gbps', '', '' ), 'compare: a row of the comparison (2021: by its old name)' );
+eq( array( $vals( 'Security rulebase' ), $row( 'Security rulebase' )['details'] ), array( array( '30,000', '10,000', '10,000', '', '' ), 'Refer to the KB {article} "x"' ), 'compare: renamed row of 2021 (Security rules), details' );
+eq( array( $vals( 'Custom App-ID signatures' ) !== null, $row( 'Custom App-ID sig-tures' ), $vals( 'Max route maps per virtual router' ), $row( 'Max route maps per virtual router' )['group'] ),
+    array( TRUE, null, array( '', '', '50', '', '' ), 'Other (data of 2021)' ), 'compare: names repaired; a row only 2021 has' );
+eq( array( $vals( 'Data' ), $vals( 'Family' ), $vals( 'State' ) ),
+    array( array( 'product comparison (current)', 'product comparison (current)', 'product comparison of 2021 (no longer listed by Palo Alto Networks)', 'no capacity data (hardware only)', 'VM-Series documentation' ),
+        array( 'PA-3400 Series', 'PA-3200 Series', 'VM-Series', 'PA-2000 Series', 'VM-Series' ), array( 'current', 'end of sale', '', 'end of life', 'end of life' ) ),
+    'compare: where the values come from, family, state of the hardware' );
+eq( array( $vals( 'Picture' )[0], $vals( 'Front panel' )[1], $vals( 'vCPUs' ), array_column( $vals( 'Documents' )[0], 'text' ) ),
+    array( array( array( 'source' => 'product-comparison', 'image' => 'product-pa-3440.png' ) ), array( array( 'source' => 'hardware', 'image' => 'pa-3200-series-front-1.png' ) ),
+        array( '', '', '', '', '2, 4' ), array( 'Datasheet', 'Hardware reference', 'Hardware reference (PDF)', 'PA-3400 Series Next-Gen Firewall Quick Start' ) ),
+    'compare: pictures (product, front panel of the hardware), PA-VM rows, documents' );
+eq( array( $row( 'Product Series' )['p0'] ?? null, $row( 'FACETProduct Series' ), $row( 'Max sessions' ) ), array( 'PA-3500/3400/3200', null, null ), 'compare: FACET rows of the page left out' );
+eq( array( $row( 'App-ID firewall throughput (Appmix)' )['differs'], $t['groups']['Performance'] ?? null ), array( TRUE, '1. measured with AppMix' ), 'compare: differences marked, notes of a group' );
+$t2 = PanwData::table( $c13, 'product-comparison', array( 'products' => 'pa-3440,pa-3430', 'differences' => '1' ), 0, 500, $dirOf );
+eq( array_values( array_unique( array_column( array_filter( $t2['rows'], function( $r ) { return $r['group'] !== 'Product'; } ), 'feature' ) ) ), array( 'App-ID firewall throughput (Appmix)' ),
+    'compare: only differences (the product rows stay)' );
+eq( count( PanwData::table( $c13, 'product-comparison', array( 'products' => implode( ',', array_map( function( $i ) { return 'pa-x' . $i; }, range( 0, 20 ) ) ) ), 0, 500, $dirOf )['columns'] ), 2 + 8,
+    'compare: at most 8 models' );
+eq( array_column( PanwData::table( $c13, 'product-comparison', array( 'products' => 'pa-3440', 'q' => 'rulebase' ), 0, 500, $dirOf )['rows'], 'feature' ), array( 'Security rulebase' ), 'compare: search a row' );
+$asked = array();
+PanwData::update( $c13, 'product-comparison', $fetch9, array( 'archive' => $tmp . '/archive.json' ) );
+eq( count( array_filter( $asked, function( $u ) { return strpos( $u, '/content/dam/' ) !== FALSE; } ) ), 0, 'compare: the picture of the cache is not asked again' );
+$put( PanwDataProductComparison::PAGE, '<html>new page</html>' );
+$err = null;
+try { PanwData::update( $c13, 'product-comparison', $fx ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( array( strpos( (string)$err, 'no featureMap' ) !== FALSE, PanwData::meta( $c13, 'product-comparison' )['rows'] ), array( TRUE, 74 ), 'compare: a changed page - error, the cache stays' );
+$put( PanwDataProductComparison::PAGE, $cmpPage );
+eq( is_file( dirname( __FILE__ ) . '/../' . PanwDataProductComparison::ARCHIVE ), TRUE, 'compare: the copy of 2021 is shipped' );
+list( $rc, $out ) = $cli( 'source=product-comparison dir=' . escapeshellarg( $c13 ) . ' products=pa-3440,pa-3430' );
+eq( array( $rc, strpos( $out, 'PA-3440: 35.0 Gbps' ) !== FALSE ), array( 0, TRUE ), 'cli: compare' );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

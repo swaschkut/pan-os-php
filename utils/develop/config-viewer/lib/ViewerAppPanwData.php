@@ -93,7 +93,7 @@ trait ViewerAppPanwData
             $where = $this->panwRoot( $id );
             $meta = PanwData::meta( $where['root'], $id );
             $src = array( 'id' => $id, 'title' => $s->title(), 'group' => $s->group(), 'label' => $s->label(), 'description' => $s->description(),
-                'columns' => $s->columns(), 'filters' => $s->filters(), 'facets' => $s->facets(),
+                'columns' => $s->columns(), 'filters' => $s->filters(), 'facets' => $s->facets(), 'layout' => $s->layout(),
                 'where' => $meta === null ? null : $where['where'], 'meta' => $meta === null ? null : array_intersect_key( $meta,
                     array_flip( array( 'updated', 'origin', 'by', 'installed', 'releases', 'issues', 'rows', 'warnings', 'versions', 'families', 'pictures' ) ) ) );
             if( $admin )
@@ -115,13 +115,17 @@ trait ViewerAppPanwData
         if( $s->mode() === 'live' )
             return $this->panwLive( $user, $s, $q );
         $filter = array();
-        foreach( array_keys( $s->filters() ) as $k )
+        foreach( $s->filters() as $k => $f )
             if( isset( $q[$k] ) && is_string( $q[$k] ) && $q[$k] !== '' )
-                $filter[$k] = mb_substr( $q[$k], 0, 200 );
+                $filter[$k] = mb_substr( $q[$k], 0, ( $f['kind'] ?? '' ) === 'multi' ? 2000 : 200 );
         $offset = isset( $q['offset'] ) && is_string( $q['offset'] ) && ctype_digit( $q['offset'] ) ? (int)$q['offset'] : 0;
         $limit = isset( $q['limit'] ) && is_string( $q['limit'] ) && ctype_digit( $q['limit'] ) ? (int)$q['limit'] : 100;
         $where = $this->panwRoot( $s->id() );
-        $t = PanwData::table( $where['root'], $s->id(), $filter, $offset, min( 500, max( 1, $limit ) ) );
+        // a source that shows the data of others (the comparison: hardware, vm-series) reads each where it is
+        $t = PanwData::table( $where['root'], $s->id(), $filter, $offset, min( 500, max( 1, $limit ) ), function( string $other ): ?string {
+            $w = $this->panwRoot( $other );
+            return PanwData::meta( $w['root'], $other ) !== null ? $w['root'] . '/' . $other : null;
+        } );
         $t['where'] = $t['meta'] === null ? null : $where['where'];
         return $t;
     }

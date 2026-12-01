@@ -789,7 +789,7 @@ async function openFromHash() {
     // where the user was (setPlace): the account page, a project with its tab
     if (h.get('page') === 'account') { await showAccount(); return true; }
     // the tab PANW data (js/panw-data.js): #page=panw-data&source=<source>
-    if (h.get('page') === 'panw-data') { await showPanwData(h.get('source')); return true; }
+    if (h.get('page') === 'panw-data') { await showPanwData(h.get('source'), Object.fromEntries([...h.entries()].filter(([k]) => k !== 'page' && k !== 'source'))); return true; }
     if (h.get('project')) {
         if (h.get('tab')) { state.projectTab = state.projectTab || {}; state.projectTab[h.get('project')] = h.get('tab'); }
         await showProject(h.get('project'));

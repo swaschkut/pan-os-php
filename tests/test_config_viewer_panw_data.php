@@ -286,6 +286,37 @@ eq( array( $img( 'panw-data/hardware/images/hardware.json' )[0], $img( 'panw-dat
 $r = (string)file_get_contents( $base . '/api.php/panw-data/hardware/images/pa-3400-series-front-1.png', FALSE, stream_context_create( array( 'http' => array( 'ignore_errors' => TRUE ) ) ) );
 eq( (int)substr( $http_response_header[0], 9, 3 ), 401, 'hardware: no picture without login' );
 
+// ---- 8b. compare firewalls: the data of the comparison together with the hardware (another source, read where it is)
+PanwData::source( 'product-comparison' );
+$put( PanwDataProductComparison::PAGE, '<html><script>var featureMap = {"1-0-2-1_dfi": {"name": "Product Series", "group": "Product"}, "5-0-6-1_dfi": {"name": "App-ID firewall throughput (Appmix)", "group": "Performance"}}; var groupMap = {};</script></html>' );
+$putQ = function( string $url, string $body ) use ( $pages ) {
+    $u = parse_url( $url );
+    $p = $pages . '/' . $u['host'] . $u['path'] . '?' . $u['query'];
+    @mkdir( dirname( $p ), 0755, TRUE );
+    file_put_contents( $p, $body );
+};
+$putQ( PanwDataProductComparison::SOLR . '&rows=70&start=0', 'var sliderData = ' . json_encode( array( 'response' => array( 'numFound' => 2, 'docs' => array(
+    array( 'product_name' => 'PA-3410', '1-0-2-1_dfi' => 'PA-3500/3400/3200', '5-0-6-1_dfi' => '18.0 Gbps', 'large-image-url' => '/content/dam/pan/en_US/images/products/pa-3410.png' ),
+    array( 'product_name' => 'PA-3420', '1-0-2-1_dfi' => 'PA-3500/3400/3200', '5-0-6-1_dfi' => '24.0 Gbps' ) ) ) ) ) . ';' );
+$put( 'https://www.paloaltonetworks.com/content/dam/pan/en_US/images/products/pa-3410.png', $png );
+$r = $root( 'POST', 'panw-data/product-comparison/runs', array() );
+$j = $wait( $root, (string)( $r[1]['jid'] ?? '' ) );
+eq( $j['state'] ?? null, 'done', 'compare: update run done' . ( isset( $j['error'] ) ? ' (' . $j['error'] . ')' : '' ) );
+$src = array_values( array_filter( $alice( 'GET', 'panw-data' )[1]['sources'], function( $s ) { return $s['id'] === 'product-comparison'; } ) )[0] ?? array();
+eq( array( $src['layout'] ?? null, $src['group'] ?? null, $src['filters']['products']['kind'] ?? null ), array( 'compare', 'Hardware', 'multi' ), 'compare: layout, group, the filter of the models' );
+$t = $alice( 'GET', 'panw-data/product-comparison?products=pa-3410,pa-3420&limit=500' )[1];
+$rows = array();
+foreach( $t['rows'] ?? array() as $x )
+    $rows[$x['feature']] = array( $x['p0'], $x['p1'] );
+eq( array( array_values( $t['columns'] ?? array() ), $rows['App-ID firewall throughput (Appmix)'] ?? null, $rows['Front panel'] ?? null, $rows['State'] ?? null ),
+    array( array( 'Group', 'Feature', 'PA-3410', 'PA-3420' ), array( '18.0 Gbps', '24.0 Gbps' ),
+        array( array( array( 'source' => 'hardware', 'image' => 'pa-3400-series-front-1.png' ) ), array( array( 'source' => 'hardware', 'image' => 'pa-3400-series-front-1.png' ) ) ),
+        array( 'announced', 'current' ) ),
+    'compare (user): values of the comparison, front panel and state of the hardware source' );
+eq( count( array_filter( $t['choices']['products'] ?? array(), function( $c ) { return strpos( $c['value'], 'vm-series-' ) === 0; } ) ) > 0, TRUE, 'compare: PA-VM of the copy of 2021 to choose' );
+$r = $img( 'panw-data/product-comparison/images/' . ( $rows['Picture'][0][0]['image'] ?? 'x' ) );
+eq( array( $r[0], $r[2]['content-type'] ?? null ), array( 200, 'image/png' ), 'compare: the picture of the model' );
+
 // ---- 9. maintenance mode: the job runner starts no run from the queue; off: the run starts
 $r = $root( 'POST', 'update/maintenance', array( 'on' => TRUE, 'reason' => 'test' ) );
 eq( array( $r[0], $r[1]['maintenance']['on'] ?? null ), array( 200, TRUE ), 'maintenance mode on (administrator)' );
