@@ -29,6 +29,8 @@
 trait ViewerAppPanwData
 {
     const PANW_UPLOAD_MAX = 104857600;
+    /** an export of all sources (pictures of the hardware): the upload limit of the viewer decides as well (PANOSPHP_VIEWER_MAX_UPLOAD_MB) */
+    const PANW_IMPORT_MAX = 1073741824;
 
     private function panwLoad(): void
     {
@@ -408,6 +410,63 @@ trait ViewerAppPanwData
             throw new ViewerException( 'file: ' . $e->getMessage(), 400 );
         }
         return array( 'source' => $s->id(), 'meta' => $meta );
+    }
+
+    /**
+     * GET panw-data/export: every source with a local copy as one zip, with the date of the export (every user - it is the
+     * public data the tab shows). The data the viewer reads: the installation's, else the one of the image. Never in it:
+     * Threat Vault (asked live), the sign-in, sessions, keys (key store). @return array{path:string,name:string}
+     */
+    public function panwExport( array $user ): array
+    {
+        $this->panwLoad();
+        self::needZip();
+        $at = time();
+        $dir = $this->dataDir . '/central/panw-data-export';
+        if( !is_dir( $dir ) && !mkdir( $dir, 0700, TRUE ) )
+            throw new ViewerException( 'the folder of the export can not be made', 500 );
+        // exports of before (a download that was cut off): not kept
+        foreach( (array)glob( $dir . '/*.zip' ) as $old )
+            if( is_file( $old ) && time() - (int)filemtime( $old ) > 3600 )
+                @unlink( $old );
+        $path = $dir . '/' . bin2hex( random_bytes( 8 ) ) . '.zip';
+        try
+        {
+            PanwData::export( $path, function( string $id ): string { return $this->panwRoot( $id )['root']; },
+                array( 'by' => (string)$user['name'], 'version' => PH::frameworkVersion() ), $at );
+        }
+        catch( RuntimeException $e )
+        {
+            @unlink( $path );
+            throw new ViewerException( $e->getMessage(), 409 );
+        }
+        return array( 'path' => $path, 'name' => PanwData::exportName( $at ) );
+    }
+
+    /**
+     * POST panw-data/import (file, newer, only): an export back into the installation (administrator / user allowed to
+     * update PANW data). Every source is checked first; an error changes nothing.
+     */
+    public function panwImport( array $user, ?array $upload, array $in ): array
+    {
+        $this->panwAdmin( $user );
+        $this->panwLoad();
+        if( $upload === null || ( $upload['error'] ?? 1 ) !== UPLOAD_ERR_OK || !is_uploaded_file( $upload['tmp_name'] ) || filesize( $upload['tmp_name'] ) < 1 )
+            throw new ViewerException( 'file: an export of PANW data (panw-data-export-<date>.zip)', 400 );
+        if( filesize( $upload['tmp_name'] ) > self::PANW_IMPORT_MAX )
+            throw new ViewerException( 'file: larger than ' . ( self::PANW_IMPORT_MAX >> 20 ) . ' MB', 413 );
+        self::needZip();
+        $opt = array( 'newer' => !empty( $in['newer'] ) && $in['newer'] !== 'false' );
+        if( isset( $in['only'] ) && is_string( $in['only'] ) && $in['only'] !== '' )
+            $opt['only'] = array_values( array_filter( explode( ',', $in['only'] ) ) );
+        try
+        {
+            return PanwData::import( $upload['tmp_name'], $this->panwCentral(), $opt, array( 'by' => (string)$user['name'] ) );
+        }
+        catch( RuntimeException $e )
+        {
+            throw new ViewerException( 'file: ' . $e->getMessage(), 400 );
+        }
     }
 
     /** DELETE panw-data/<source>: back to the data of the image */

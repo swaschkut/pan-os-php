@@ -207,26 +207,55 @@ class PanwData
         $z = new ZipArchive();
         if( $z->open( $zip ) !== TRUE )
             throw new RuntimeException( 'PANW data: not a zip file' );
-        if( $z->numFiles < 1 || $z->numFiles > self::UNPACK_FILES_MAX )
-            throw new RuntimeException( 'PANW data: the zip has ' . $z->numFiles . ' files (1 - ' . self::UNPACK_FILES_MAX . ')' );
-        $files = array();
-        $total = 0;
-        for( $i = 0; $i < $z->numFiles; $i++ )
+        try
         {
-            $st = $z->statIndex( $i );
-            $name = (string)$st['name'];
-            if( substr( $name, -1 ) === '/' )
-                continue;
-            if( strpos( $name, $id . '/' ) !== 0 || !preg_match( self::FILE_RE, substr( $name, strlen( $id ) + 1 ) ) )
-                throw new RuntimeException( 'PANW data: the zip is not one of source ' . $id . ' (file "' . substr( $name, 0, 100 ) . '")' );
-            $total += (int)$st['size'];
-            if( $total > self::UNPACK_MAX )
-                throw new RuntimeException( 'PANW data: the zip is larger than ' . ( self::UNPACK_MAX >> 20 ) . ' MB unpacked' );
-            $files[substr( $name, strlen( $id ) + 1 )] = $i;
+            if( $z->numFiles < 1 || $z->numFiles > self::UNPACK_FILES_MAX )
+                throw new RuntimeException( 'PANW data: the zip has ' . $z->numFiles . ' files (1 - ' . self::UNPACK_FILES_MAX . ')' );
+            $files = array();
+            for( $i = 0; $i < $z->numFiles; $i++ )
+            {
+                $name = (string)$z->statIndex( $i )['name'];
+                if( substr( $name, -1 ) === '/' )
+                    continue;
+                if( strpos( $name, $id . '/' ) !== 0 || !preg_match( self::FILE_RE, substr( $name, strlen( $id ) + 1 ) ) )
+                    throw new RuntimeException( 'PANW data: the zip is not one of source ' . $id . ' (file "' . substr( $name, 0, 100 ) . '")' );
+                $files[substr( $name, strlen( $id ) + 1 )] = $i;
+            }
+            if( !is_dir( $root ) && !mkdir( $root, 0755, TRUE ) )
+                throw new RuntimeException( 'PANW data: can not create ' . $root );
+            $new = $root . '/' . $id . '.new';
+            $meta = self::unpackInto( $z, $files, $new, $id, $by );
+            try
+            {
+                self::swap( $new, $root . '/' . $id );
+            }
+            catch( Throwable $e )
+            {
+                self::rmTree( $new );
+                throw $e;
+            }
+            return $meta;
         }
+        finally
+        {
+            $z->close();
+        }
+    }
+
+    /** the files of one source of an open zip (relative name => index) checked and written to $new; @return array meta.json */
+    private static function unpackInto( ZipArchive $z, array $files, string $new, string $id, array $by ): array
+    {
+        $total = 0;
+        foreach( $files as $i )
+        {
+            $total += (int)$z->statIndex( $i )['size'];
+            if( $total > self::UNPACK_MAX )
+                throw new RuntimeException( 'PANW data: ' . $id . ' is larger than ' . ( self::UNPACK_MAX >> 20 ) . ' MB unpacked' );
+        }
+        if( count( $files ) > self::UNPACK_FILES_MAX )
+            throw new RuntimeException( 'PANW data: ' . $id . ' has more than ' . self::UNPACK_FILES_MAX . ' files' );
         if( !isset( $files['meta.json'] ) )
             throw new RuntimeException( 'PANW data: the zip has no ' . $id . '/meta.json' );
-        $new = $root . '/' . $id . '.new';
         self::rmTree( $new );
         mkdir( $new . '/data', 0755, TRUE );
         try
@@ -238,12 +267,12 @@ class PanwData
                 {
                     // a picture: what its name says, not larger than IMAGE_MAX
                     if( !is_string( $content ) || strlen( $content ) > self::IMAGE_MAX || self::imageType( $content ) !== strtolower( pathinfo( $rel, PATHINFO_EXTENSION ) ) )
-                        throw new RuntimeException( 'PANW data: ' . $rel . ' is no ' . pathinfo( $rel, PATHINFO_EXTENSION ) . ' picture' );
+                        throw new RuntimeException( 'PANW data: ' . $id . '/' . $rel . ' is no ' . pathinfo( $rel, PATHINFO_EXTENSION ) . ' picture' );
                     file_put_contents( $new . '/' . $rel, $content );
                     continue;
                 }
                 if( !is_string( $content ) || !is_array( json_decode( $content, TRUE ) ) )
-                    throw new RuntimeException( 'PANW data: ' . $rel . ' is no JSON' );
+                    throw new RuntimeException( 'PANW data: ' . $id . '/' . $rel . ' is no JSON' );
                 file_put_contents( $new . '/' . $rel, $content );
             }
             $meta = json_decode( (string)file_get_contents( $new . '/meta.json' ), TRUE );
@@ -255,18 +284,179 @@ class PanwData
             foreach( $by as $k => $v )
                 $meta[$k] = $v;
             file_put_contents( $new . '/meta.json', json_encode( $meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
-            self::swap( $new, $root . '/' . $id );
+            return $meta;
         }
         catch( Throwable $e )
         {
             self::rmTree( $new );
             throw $e;
         }
-        finally
+    }
+
+    // ------------------------------------------------------------------ export / import of all sources
+
+    /** the file of an export: what it is, its format */
+    const EXPORT_FILE = 'export.json';
+    const EXPORT_KIND = 'pan-os-php panw-data export';
+    const EXPORT_FORMAT = 1;
+    const EXPORT_MAX = 1073741824;   // 1 GB unpacked, the whole export
+    const EXPORT_FILES_MAX = 200000;
+
+    /**
+     * every source with a local copy (mode cache) and data into one zip: export.json (kind, format, date of the export,
+     * the sources with the date of their data) and <source>/meta.json, <source>/data/... as pack() writes them.
+     * Never in it: the sources asked live (Threat Vault API / website) - they have no data - and no key, no sign-in, no
+     * session (those are in the key store, not in PANW data).
+     * $rootOf: function( string $id ): string - the cache a source is read from (default: path()); $info: added to
+     * export.json (e.g. 'by', 'version'). @return array export.json
+     */
+    public static function export( string $zip, ?callable $rootOf = null, array $info = array(), ?int $at = null ): array
+    {
+        $at = $at ?? time();
+        $rootOf = $rootOf ?? function( string $id ): string { return self::path(); };
+        $manifest = array( 'kind' => self::EXPORT_KIND, 'format' => self::EXPORT_FORMAT, 'exported' => $at,
+            'date' => gmdate( 'Y-m-d\TH:i:s\Z', $at ) ) + $info + array( 'sources' => array() );
+        $z = new ZipArchive();
+        if( $z->open( $zip, ZipArchive::CREATE | ZipArchive::OVERWRITE ) !== TRUE )
+            throw new RuntimeException( 'PANW data: can not write ' . $zip );
+        foreach( self::sources() as $id => $src )
+        {
+            if( $src->mode() !== 'cache' )
+                continue;
+            $root = $rootOf( $id );
+            $meta = self::meta( $root, $id );
+            if( $meta === null )
+                continue;
+            $dir = $root . '/' . $id;
+            $z->addFile( $dir . '/meta.json', $id . '/meta.json' );
+            $n = 0;
+            foreach( self::files( $dir . '/data' ) as $f )
+                if( preg_match( self::FILE_RE, 'data/' . $f ) && is_file( $dir . '/data/' . $f ) )
+                {
+                    $z->addFile( $dir . '/data/' . $f, $id . '/data/' . $f );
+                    $n++;
+                }
+            $manifest['sources'][$id] = array( 'title' => $src->title(), 'updated' => isset( $meta['updated'] ) ? (int)$meta['updated'] : null,
+                'origin' => is_string( $meta['origin'] ?? null ) ? $meta['origin'] : null, 'files' => $n );
+        }
+        if( !count( $manifest['sources'] ) )
         {
             $z->close();
+            @unlink( $zip );
+            throw new RuntimeException( 'PANW data: nothing to export - no source has data' );
         }
-        return $meta;
+        $z->addFromString( self::EXPORT_FILE, json_encode( $manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+        if( !$z->close() )
+            throw new RuntimeException( 'PANW data: can not write ' . $zip );
+        return $manifest;
+    }
+
+    /** the file name of an export: panw-data-export-<date>.zip (UTC) */
+    public static function exportName( int $at ): string
+    {
+        return 'panw-data-export-' . gmdate( 'Y-m-d-His', $at ) . 'Z.zip';
+    }
+
+    /** export.json of a zip (checked: kind, format) */
+    public static function exportManifest( ZipArchive $z ): array
+    {
+        $m = json_decode( (string)$z->getFromName( self::EXPORT_FILE ), TRUE );
+        if( !is_array( $m ) || ( $m['kind'] ?? null ) !== self::EXPORT_KIND )
+            throw new RuntimeException( 'PANW data: not an export of PANW data (no ' . self::EXPORT_FILE . ') - a zip of one source: upload it in its tab' );
+        if( (int)( $m['format'] ?? 0 ) < 1 || (int)$m['format'] > self::EXPORT_FORMAT )
+            throw new RuntimeException( 'PANW data: an export of format ' . (int)( $m['format'] ?? 0 ) . ' - this pan-os-php reads format ' . self::EXPORT_FORMAT . ' (update pan-os-php)' );
+        if( !is_array( $m['sources'] ?? null ) )
+            throw new RuntimeException( 'PANW data: ' . self::EXPORT_FILE . ' lists no sources' );
+        return $m;
+    }
+
+    /**
+     * an export() into $root: every source of it is checked first (in a folder of its own); only when all are valid the
+     * sources replace the ones in $root - an error changes nothing. A source this pan-os-php does not know is skipped
+     * (an export of a newer release); a source asked live, or any other file, refuses the whole zip.
+     * $opt: 'only' => array of source ids, 'newer' => TRUE: a source only when its data is newer than the one in $root;
+     * $by: into meta.json of every source (e.g. 'by').
+     * @return array{exported:int,date:string,sources:array} sources: id => {state: installed|older|unknown|not selected, updated}
+     */
+    public static function import( string $zip, string $root, array $opt = array(), array $by = array() ): array
+    {
+        $z = new ZipArchive();
+        if( $z->open( $zip ) !== TRUE )
+            throw new RuntimeException( 'PANW data: not a zip file' );
+        $tmp = null;
+        try
+        {
+            $m = self::exportManifest( $z );
+            if( $z->numFiles > self::EXPORT_FILES_MAX )
+                throw new RuntimeException( 'PANW data: the export has more than ' . self::EXPORT_FILES_MAX . ' files' );
+            $per = array();
+            $total = 0;
+            for( $i = 0; $i < $z->numFiles; $i++ )
+            {
+                $st = $z->statIndex( $i );
+                $name = (string)$st['name'];
+                if( substr( $name, -1 ) === '/' || $name === self::EXPORT_FILE )
+                    continue;
+                $total += (int)$st['size'];
+                if( $total > self::EXPORT_MAX )
+                    throw new RuntimeException( 'PANW data: the export is larger than ' . ( self::EXPORT_MAX >> 20 ) . ' MB unpacked' );
+                if( !preg_match( '#^([a-z0-9][a-z0-9-]{0,40})/(.+)$#', $name, $mm ) || !preg_match( self::FILE_RE, $mm[2] ) || !isset( $m['sources'][$mm[1]] ) )
+                    throw new RuntimeException( 'PANW data: a file that is not part of an export: "' . substr( $name, 0, 100 ) . '"' );
+                $per[$mm[1]][$mm[2]] = $i;
+            }
+            $out = array( 'exported' => (int)( $m['exported'] ?? 0 ), 'date' => (string)( $m['date'] ?? '' ), 'sources' => array() );
+            $known = self::sources();
+            $do = array();
+            foreach( array_keys( $m['sources'] ) as $id )
+            {
+                $id = (string)$id;
+                $updated = isset( $m['sources'][$id]['updated'] ) ? (int)$m['sources'][$id]['updated'] : null;
+                if( !isset( $known[$id] ) )
+                {
+                    $out['sources'][$id] = array( 'state' => 'unknown', 'updated' => $updated );
+                    continue;
+                }
+                if( $known[$id]->mode() !== 'cache' )
+                    throw new RuntimeException( 'PANW data: ' . $id . ' is asked live - it is never part of an export' );
+                if( !isset( $per[$id] ) )
+                    throw new RuntimeException( 'PANW data: the export lists ' . $id . ' but has no files of it' );
+                if( isset( $opt['only'] ) && !in_array( $id, (array)$opt['only'], TRUE ) )
+                {
+                    $out['sources'][$id] = array( 'state' => 'not selected', 'updated' => $updated );
+                    continue;
+                }
+                $have = self::meta( $root, $id );
+                if( !empty( $opt['newer'] ) && $have !== null && (int)( $have['updated'] ?? 0 ) >= (int)$updated )
+                {
+                    $out['sources'][$id] = array( 'state' => 'older', 'updated' => $updated, 'installed' => (int)( $have['updated'] ?? 0 ) );
+                    continue;
+                }
+                $do[] = $id;
+                $out['sources'][$id] = array( 'state' => 'installed', 'updated' => $updated );
+            }
+            if( !count( $do ) )
+                return $out;
+            if( !is_dir( $root ) && !mkdir( $root, 0755, TRUE ) )
+                throw new RuntimeException( 'PANW data: can not create ' . $root );
+            // first all into a folder of their own: one invalid source - nothing is replaced
+            $tmp = $root . '/.import-' . bin2hex( random_bytes( 6 ) );
+            mkdir( $tmp, 0755 );
+            $by += array( 'origin' => 'import (export of ' . ( $out['date'] !== '' ? $out['date'] : '?' ) . ')' );
+            foreach( $do as $id )
+            {
+                $meta = self::unpackInto( $z, $per[$id], $tmp . '/' . $id, $id, $by );
+                $out['sources'][$id]['updated'] = isset( $meta['updated'] ) ? (int)$meta['updated'] : $out['sources'][$id]['updated'];
+            }
+            foreach( $do as $id )
+                self::swap( $tmp . '/' . $id, $root . '/' . $id );
+            return $out;
+        }
+        finally
+        {
+            if( $tmp !== null )
+                self::rmTree( $tmp );
+            $z->close();
+        }
     }
 
     /**

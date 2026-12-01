@@ -22,7 +22,7 @@
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT offline (admin: offline mode, no internet), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
- *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/images/<name>; POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
+ *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/images/<name>; GET panw-data/export (all sources with data as one zip), POST panw-data/import (file, newer, only), POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
  *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
@@ -434,6 +434,20 @@ try
         $n = count( $route );
         if( $method === 'GET' && $n === 1 )
             viewerOut( $app->panwList( $user ) );
+        // export of every source with a local copy (every user), import of such an export (administrator / user allowed to update)
+        if( $method === 'GET' && $n === 2 && $route[1] === 'export' )
+        {
+            $d = $app->panwExport( $user );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: application/zip' );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( 'Content-Length: ' . filesize( $d['path'] ) );
+            readfile( $d['path'] );
+            @unlink( $d['path'] );
+            exit;
+        }
         if( $method === 'GET' && $n === 2 )
             viewerOut( $app->panwTable( $user, $route[1], $_GET ) );
         if( $method === 'GET' && $n === 4 && $route[2] === 'images' )
@@ -448,6 +462,11 @@ try
             header( 'Content-Length: ' . filesize( $path ) );
             readfile( $path );
             exit;
+        }
+        if( $method === 'POST' && $n === 2 && $route[1] === 'import' )
+        {
+            $viewerAudit['body'] = array( 'newer' => !empty( $_POST['newer'] ) && $_POST['newer'] !== 'false', 'only' => is_string( $_POST['only'] ?? null ) ? substr( $_POST['only'], 0, 300 ) : '' );
+            viewerOut( $app->panwImport( $user, $_FILES['file'] ?? null, $_POST ) );
         }
         // "Update all": an update of every source with a local copy (administrator / user allowed to update)
         if( $method === 'POST' && $n === 2 && $route[1] === 'runs' )

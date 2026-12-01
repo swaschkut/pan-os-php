@@ -97,7 +97,11 @@ $session = function( string $user ) use ( $base ) {
         if( $file !== null )
         {
             $b = '----panw' . bin2hex( random_bytes( 6 ) );
-            $content = '--' . $b . "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"data.zip\"\r\nContent-Type: application/zip\r\n\r\n" . file_get_contents( $file ) . "\r\n--" . $b . "--\r\n";
+            $content = '';
+            // further fields of the form (e.g. newer)
+            foreach( (array)$body as $k => $v )
+                $content .= '--' . $b . "\r\nContent-Disposition: form-data; name=\"" . $k . "\"\r\n\r\n" . $v . "\r\n";
+            $content .= '--' . $b . "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"data.zip\"\r\nContent-Type: application/zip\r\n\r\n" . file_get_contents( $file ) . "\r\n--" . $b . "--\r\n";
             $h[] = 'Content-Type: multipart/form-data; boundary=' . $b;
         }
         else
@@ -109,7 +113,7 @@ $session = function( string $user ) use ( $base ) {
             'header' => implode( "\r\n", $h ), 'content' => $content, 'ignore_errors' => TRUE ) ) ) );
         foreach( $http_response_header as $l )
             if( preg_match( '/^Set-Cookie:\s*([^;]+)/i', $l, $m ) ) $cookie = $m[1];
-        return array( (int)substr( $http_response_header[0], 9, 3 ), json_decode( $raw, TRUE ) );
+        return array( (int)substr( $http_response_header[0], 9, 3 ), json_decode( $raw, TRUE ), $raw, $http_response_header );
     };
     $csrf = $api( 'POST', 'login', array( 'user' => $user, 'password' => $user . '-secret-12' ) )[1]['csrf'] ?? '';
     return $api;
@@ -433,6 +437,26 @@ eq( array( $r[0], $st, $m['queued'] ?? null, $m['idle'] ?? null ), array( 202, '
 $root( 'POST', 'update/maintenance', array( 'on' => FALSE ) );
 $j = $wait( $root, $jid );
 eq( $j['state'] ?? null, 'done', 'maintenance mode off: the run of the queue starts' );
+
+// ---- export of all PANW data (every user, one zip with the date) and import (administrator / user allowed to update)
+$r = $alice( 'GET', 'panw-data/export' );
+$disp = implode( "\n", preg_grep( '/^Content-Disposition:/i', $r[3] ) );
+$ex = $tmp . '/export.zip';
+file_put_contents( $ex, $r[2] );
+$z = new ZipArchive();
+$names = array();
+if( $z->open( $ex ) === TRUE ) { for( $i = 0; $i < $z->numFiles; $i++ ) $names[] = $z->getNameIndex( $i ); $man = json_decode( (string)$z->getFromName( 'export.json' ), TRUE ); $z->close(); }
+eq( array( $r[0], preg_match( '/filename="panw-data-export-\d{4}-\d{2}-\d{2}-\d{6}Z\.zip"/', $disp ), $man['by'] ?? null, isset( $man['sources'][$id] ),
+        count( preg_grep( '#^threat-vault#', $names ) ), count( preg_grep( '#sso|keystore|key#i', $names ) ), count( glob( $data . '/central/panw-data-export/*.zip' ) ) ),
+    array( 200, 1, 'alice', TRUE, 0, 0, 0 ), 'export: every user, a zip with the date in its name; no Threat Vault, no sign-in, no key; nothing left on the server' );
+eq( $alice( 'POST', 'panw-data/import', array(), $ex )[0], 403, 'import: not for a user without the permission PANW data' );
+$before = $root( 'GET', 'panw-data' )[1];
+$r = $root( 'POST', 'panw-data/import', array( 'newer' => '1' ), $ex );
+$r2 = $root( 'POST', 'panw-data/import', array( 'newer' => '' ), $ex );
+$after = array_values( array_filter( $root( 'GET', 'panw-data' )[1]['sources'], function( $s ) use ( $id ) { return $s['id'] === $id; } ) )[0];
+eq( array( $r[0], $r[1]['sources'][$id]['state'] ?? null, $r2[0], $r2[1]['sources'][$id]['state'] ?? null, $after['where'], strpos( (string)$after['meta']['origin'], 'import (export of ' ) === 0, $after['meta']['by'] ),
+    array( 200, 'older', 200, 'installed', 'installation', TRUE, 'root' ), 'import: newer - the same data kept; without newer - installed (origin: the export, by)' );
+eq( $root( 'POST', 'panw-data/import', array(), __FILE__ )[0], 400, 'import: no export - refused' );
 
 // ---- offline mode (no internet): every host of PANW data / Threat Vault / the sign-in is internet; updates, live
 // queries and the sign-in refused; the button only for administrators

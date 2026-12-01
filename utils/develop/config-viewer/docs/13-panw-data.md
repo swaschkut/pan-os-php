@@ -92,9 +92,39 @@ pan-os-php type=panw-data source=panos-release-notes update dir=panw-data
 pan-os-php type=panw-data source=panos-release-notes pack=release-notes.zip dir=panw-data
 ```
 
-and upload the zip (**Upload zip**). Only a zip of this source is taken (its `meta.json` and `data/*.json`, every file
+and upload the zip (**Upload zip**) - or all sources at once: [Export and import](#export-and-import-of-all-panw-data). Only a zip of this source is taken (its `meta.json` and `data/*.json`, every file
 JSON). **Back to the image** removes the data of the installation - then the data shipped with pan-os-php is shown
 (if there is any).
+
+## Export and import of all PANW data
+
+**Export** (at the top of the tab, every user) downloads every source with data as one zip:
+`panw-data-export-<date>-<time>Z.zip`, e.g. `panw-data-export-2026-12-01-083000Z.zip` (UTC). It holds `export.json` (the
+date of the export, who made it, the pan-os-php version, every source with the date of its data) and each source as
+**Upload zip** takes it (`<source>/meta.json`, `<source>/data/…`, the pictures of the hardware too). It has the data the
+tab shows: the installation's, else the one of the image.
+
+**Never in an export:** Threat Vault (API and website - asked live, there is no data), the Palo Alto Networks sign-in
+(user name, password, session) and any API key - those are in the key store of the user, not in PANW data.
+
+**Import** (administrator, user allowed to update PANW data): choose an export and **Import**.
+
+* every source of the export is checked first (only `meta.json`, JSON files and pictures of its own sources, sizes
+  limited); one invalid file - nothing is replaced
+* **only newer sources** (on by default): a source is taken only when its data is newer than the installed one;
+  without it every source of the export replaces the installed one
+* the date of the data stays the one of the export; the origin says `import (export of <date>)`
+* a source this pan-os-php does not know (an export of a newer release) is skipped and named; a zip of one source
+  (`pack=`) is refused - it is uploaded in the tab of its source
+* the import works in the offline mode as well (nothing goes to the internet) - the way to bring the data into a viewer
+  without internet
+
+Command line, the same files:
+
+```
+pan-os-php type=panw-data export=<file.zip | folder> [dir=<folder>]          a folder: panw-data-export-<date>Z.zip in it
+pan-os-php type=panw-data import=<file.zip> [newer] [source=<id>] [dir=<folder>]
+```
 
 ## Command line
 
@@ -107,6 +137,7 @@ pan-os-php type=panw-data source=eol-software product="PAN-OS & Panorama" [versi
 pan-os-php type=panw-data source=product-comparison products=pa-3440,pa-3220,vm-series-4-vcpu-9-gb [differences=1] [search=throughput]
 pan-os-php type=panw-data source=vm-series | eol-policy | eol-announcements | eol-hardware
 pan-os-php type=panw-data source=… update [full] | pack=<zip> | unpack=<zip> | json-out=<file>
+pan-os-php type=panw-data export=<zip|folder> | import=<zip> [newer] [source=<id>]       all sources (see above)
 pan-os-php type=panw-data source=threat-vault cve=CVE-2024-3400 [category=vulnerability] [threatvault-apikey=<key>]
 pan-os-php type=panw-data source=threat-vault what=cve-coverage cve=CVE-2024-3400
 pan-os-php type=panw-data source=threat-vault what=history id=<signature> history_type=antivirus|wildfire

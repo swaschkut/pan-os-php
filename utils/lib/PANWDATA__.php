@@ -35,12 +35,16 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *   pan-os-php type=panw-data source=panos-release-notes update [full] [start=<url>]
  *   pan-os-php type=panw-data source=panos-release-notes pack=<file.zip>
  *   pan-os-php type=panw-data source=panos-release-notes unpack=<file.zip>
+ *   pan-os-php type=panw-data export=<file.zip>                 every source with data into one zip (export.json: date of the
+ *       export, the sources with the date of their data) - never Threat Vault (live), never a key / sign-in
+ *   pan-os-php type=panw-data import=<file.zip> [newer] [source=<id>]   an export back: every source checked first, then
+ *       all replaced (an error changes nothing); newer: only sources newer than the ones in dir=; source=: only this one
  *   dir=<folder>: the cache (default PANOSPHP_PANW_DATA_DIR, else lib/resources/panw-data - the data shipped with pan-os-php)
  *   pages-dir=<folder>: read the pages from a folder (<folder>/<host>/<path>) instead of the internet (tests)
  */
 class PANWDATA__
 {
-    const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
+    const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'export', 'import', 'newer', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
         'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'user', 'source_type',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
@@ -67,6 +71,16 @@ class PANWDATA__
             if( isset( PH::$args['sso'] ) )
             {
                 $this->sso( (string)PH::$args['sso'] );
+                return;
+            }
+            if( isset( PH::$args['export'] ) )
+            {
+                $this->export( $root, (string)PH::$args['export'] );
+                return;
+            }
+            if( isset( PH::$args['import'] ) )
+            {
+                $this->import( $root, (string)PH::$args['import'], $id === null || $id === '' ? null : (string)$id );
                 return;
             }
             if( $id === null || $id === '' )
@@ -111,7 +125,32 @@ class PANWDATA__
             PH::print_stdout( "   filters: " . implode( ' ', array_map( function( $k ) { return ( $k === 'q' ? 'search' : $k ) . '='; }, array_keys( $s->filters() ) ) ) );
         }
         PH::print_stdout( " update [full] [start=<url>] | pack=<zip> | unpack=<zip> | limit= offset= json-out=<file>" );
+        PH::print_stdout( " export=<zip> (all sources with data, dated) | import=<zip> [newer] [source=<id>]" );
         PH::print_stdout( " dir=<folder> (default: PANOSPHP_PANW_DATA_DIR, else " . PanwData::path() . ")" );
+    }
+
+    private function export( string $root, string $zip ): void
+    {
+        if( $zip === '' || is_dir( $zip ) )
+            $zip = ( $zip === '' ? '.' : rtrim( $zip, '/' ) ) . '/' . PanwData::exportName( time() );
+        $m = PanwData::export( $zip, function( string $id ) use ( $root ): string { return $root; }, array( 'version' => PH::frameworkVersion() ) );
+        PH::print_stdout( "exported " . count( $m['sources'] ) . " sources (export of " . $m['date'] . ") into " . $zip . ":" );
+        foreach( $m['sources'] as $id => $one )
+            PH::print_stdout( " - " . str_pad( $id, 22 ) . " updated " . ( $one['updated'] ? date( 'Y-m-d H:i', $one['updated'] ) : '?' ) . " (" . $one['files'] . " files)" );
+    }
+
+    private function import( string $root, string $zip, ?string $only ): void
+    {
+        if( $only !== null )
+            PanwData::source( $only );
+        $opt = array( 'newer' => isset( PH::$args['newer'] ) );
+        if( $only !== null )
+            $opt['only'] = array( $only );
+        $r = PanwData::import( $zip, $root, $opt );
+        PH::print_stdout( "export of " . ( $r['date'] !== '' ? $r['date'] : '?' ) . " - " . $zip . " into " . $root . ":" );
+        foreach( $r['sources'] as $id => $one )
+            PH::print_stdout( " - " . str_pad( $id, 22 ) . " " . str_pad( $one['state'], 13 ) . " updated " . ( $one['updated'] ? date( 'Y-m-d H:i', $one['updated'] ) : '?' )
+                . ( $one['state'] === 'older' ? ' (installed: ' . date( 'Y-m-d H:i', (int)$one['installed'] ) . ')' : '' ) . ( $one['state'] === 'unknown' ? ' (not known to this pan-os-php)' : '' ) );
     }
 
     private function listSources( string $root ): void

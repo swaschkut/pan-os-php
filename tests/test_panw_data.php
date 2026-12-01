@@ -799,6 +799,73 @@ list( $rc3, $out3 ) = $cliIn( 'sso=forget', '' );
 $ks = (string)@file_get_contents( $home . '/.panconfkeystore' );
 eq( array( $rc3, strpos( $ks, 'panw-sso' ) ), array( 0, FALSE ), 'cli: sso=forget' );
 
+// ---- export / import of all sources (one zip with the date of the export)
+$rootOf = function( string $sid ) use ( $root, $id, $root9, $tmp ): string { return $sid === $id ? $root : ( $sid === 'hardware' ? $root9 : $tmp . '/none' ); };
+$ex = $tmp . '/export.zip';
+$at = gmmktime( 8, 30, 0, 12, 1, 2026 );
+$m = PanwData::export( $ex, $rootOf, array( 'by' => 'tester' ), $at );
+$z = new ZipArchive(); $z->open( $ex );
+$names = array(); for( $i = 0; $i < $z->numFiles; $i++ ) $names[] = $z->getNameIndex( $i );
+$z->close();
+eq( array( $m['kind'], $m['date'], array_keys( $m['sources'] ), $m['sources'][$id]['updated'] === PanwData::meta( $root, $id )['updated'], in_array( 'export.json', $names, TRUE ),
+        count( preg_grep( '#^(threat-vault|threat-vault-web)/#', $names ) ), count( preg_grep( '#^hardware/data/.*\.(png|jpg|gif)$#', $names ) ) > 0, PanwData::exportName( $at ) ),
+    array( PanwData::EXPORT_KIND, '2026-12-01T08:30:00Z', array( $id, 'hardware' ), TRUE, TRUE, 0, TRUE, 'panw-data-export-2026-12-01-083000Z.zip' ),
+    'export: every source with data (with pictures), the date of the export and of each source; never Threat Vault' );
+$err = null;
+try { PanwData::export( $tmp . '/empty-export.zip', function( $sid ) use ( $tmp ) { return $tmp . '/none'; } ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( array( strpos( (string)$err, 'nothing to export' ) !== FALSE, is_file( $tmp . '/empty-export.zip' ) ), array( TRUE, FALSE ), 'export: no data - an error, no file' );
+$r = PanwData::import( $ex, $tmp . '/imp', array(), array( 'by' => 'tester' ) );
+eq( array( $r['date'], $r['sources'][$id]['state'], $r['sources']['hardware']['state'], PanwData::table( $tmp . '/imp', $id )['total'], PanwData::meta( $tmp . '/imp', 'hardware' )['origin'],
+        PanwData::meta( $tmp . '/imp', $id )['by'], PanwData::meta( $tmp . '/imp', $id )['updated'], count( glob( $tmp . '/imp/.import-*' ) ) ),
+    array( '2026-12-01T08:30:00Z', 'installed', 'installed', PanwData::table( $root, $id )['total'], 'import (export of 2026-12-01T08:30:00Z)', 'tester', PanwData::meta( $root, $id )['updated'], 0 ),
+    'import: every source of the export, its date kept, origin names the export; no work folder left' );
+$r = PanwData::import( $ex, $tmp . '/imp', array( 'newer' => TRUE ) );
+eq( array( $r['sources'][$id]['state'], $r['sources']['hardware']['state'] ), array( 'older', 'older' ), 'import newer: the installed data is as new - kept' );
+$r = PanwData::import( $ex, $tmp . '/imp2', array( 'only' => array( 'hardware' ) ) );
+eq( array( $r['sources'][$id]['state'], $r['sources']['hardware']['state'], PanwData::meta( $tmp . '/imp2', $id ) ), array( 'not selected', 'installed', null ), 'import only=hardware' );
+// a broken export: one source with a file that is no JSON - nothing is replaced
+$bad = function( callable $change ) use ( $ex, $tmp ): string {
+    $f = $tmp . '/bad-' . bin2hex( random_bytes( 3 ) ) . '.zip';
+    copy( $ex, $f );
+    $z = new ZipArchive(); $z->open( $f ); $change( $z ); $z->close();
+    return $f;
+};
+$before = PanwData::meta( $tmp . '/imp', $id )['serial'];
+$errs = array();
+foreach( array(
+    'no JSON' => function( $z ) { $z->addFromString( 'hardware/data/zz.json', 'nope' ); },
+    'not part of an export' => function( $z ) { $z->addFromString( 'keys/panconfkeystore.json', '{}' ); },
+    'asked live' => function( $z ) { $m = json_decode( $z->getFromName( 'export.json' ), TRUE ); $m['sources']['threat-vault-web'] = array(); $z->addFromString( 'export.json', json_encode( $m ) ); $z->addFromString( 'threat-vault-web/meta.json', '{}' ); },
+    'not an export' => function( $z ) { $z->deleteName( 'export.json' ); },
+    'format' => function( $z ) { $m = json_decode( $z->getFromName( 'export.json' ), TRUE ); $m['format'] = 99; $z->addFromString( 'export.json', json_encode( $m ) ); },
+) as $want => $change )
+{
+    $err = null;
+    try { PanwData::import( $bad( $change ), $tmp . '/imp' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+    $errs[] = strpos( (string)$err, $want ) !== FALSE ? $want : 'got: ' . $err;
+}
+eq( array( $errs, PanwData::meta( $tmp . '/imp', $id )['serial'], count( glob( $tmp . '/imp/.import-*' ) ) ),
+    array( array( 'no JSON', 'not part of an export', 'asked live', 'not an export', 'format' ), $before, 0 ),
+    'import refused: a file that is no JSON, a file outside the sources, Threat Vault, no export.json, a newer format - nothing replaced' );
+$r = PanwData::import( $bad( function( $z ) { $m = json_decode( $z->getFromName( 'export.json' ), TRUE ); $m['sources']['later-source'] = array( 'updated' => 1 ); $z->addFromString( 'export.json', json_encode( $m ) );
+    $z->addFromString( 'later-source/meta.json', '{}' ); } ), $tmp . '/imp3' );
+eq( array( $r['sources']['later-source']['state'], $r['sources']['hardware']['state'] ), array( 'unknown', 'installed' ), 'import: a source of a newer release is skipped' );
+$err = null;
+try { PanwData::import( $zip, $tmp . '/imp' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( strpos( (string)$err, 'a zip of one source: upload it in its tab' ) !== FALSE, TRUE, 'import: a zip of one source (pack) - the hint' );
+// command line
+@mkdir( $tmp . '/exp-dir' );
+foreach( array( $id => $root, 'hardware' => $root9 ) as $sid => $from )
+    exec( 'cp -r ' . escapeshellarg( $from . '/' . $sid ) . ' ' . escapeshellarg( $tmp . '/exp-dir/' ) );
+@mkdir( $tmp . '/cli-export' );
+list( $rc, $out ) = $cli( 'export=' . escapeshellarg( $tmp . '/cli-export' ) . ' dir=' . escapeshellarg( $tmp . '/exp-dir' ) );
+$made = glob( $tmp . '/cli-export/panw-data-export-*Z.zip' );
+list( $rc2, $out2 ) = $cli( 'import=' . escapeshellarg( (string)( $made[0] ?? '' ) ) . ' dir=' . escapeshellarg( $tmp . '/cli-imp' ) );
+list( $rc3, $out3 ) = $cli( 'import=' . escapeshellarg( (string)( $made[0] ?? '' ) ) . ' newer source=hardware dir=' . escapeshellarg( $tmp . '/cli-imp' ) );
+eq( array( $rc, count( $made ), strpos( $out, 'exported 2 sources' ) !== FALSE, $rc2, preg_match( '/hardware\s+installed/', $out2 ), PanwData::meta( $tmp . '/cli-imp', $id ) !== null,
+        $rc3, preg_match( '/hardware\s+older/', $out3 ), preg_match( '/' . preg_quote( $id, '/' ) . '\s+not selected/', $out3 ) ),
+    array( 0, 1, TRUE, 0, 1, TRUE, 0, 1, 1 ), 'cli: export=<folder> (file name with the date), import=, import= newer source=' );
+
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )
     print " - " . $f . "\n";
