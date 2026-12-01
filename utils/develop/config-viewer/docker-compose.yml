@@ -72,6 +72,10 @@ services:
       - data:/data
       - "${VIEWER_PLUGINS_DIR:-./plugins}:/plugins:ro"
       - /var/run/docker.sock:/var/run/docker.sock
+    # SELinux (Podman Desktop / Podman machine, Fedora, RHEL) does not let a container open the socket of the host
+    # ("permission denied while trying to connect to the docker API") - not for this one: it is the only part with the
+    # socket (whoever has it can start containers anyway); ignored where there is no SELinux (Docker Desktop, Colima)
+    security_opt: [ "label=disable" ]
     environment:
       PANOSPHP_VIEWER_DATA: "/data"
       PANOSPHP_VIEWER_PLUGINS: "/plugins"

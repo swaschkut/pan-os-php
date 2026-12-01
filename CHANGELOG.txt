@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* config-viewer docker-compose.yml | Podman Desktop / Podman machine (SELinux): the job runner could not open the socket of the host ("permission denied while trying to connect to the docker API"), restarted all the time and every run stayed queued - the container jobs runs with security_opt label=disable now (ignored without SELinux)
 * type=panw-data source=security-advisories / config-viewer tab PANW data | Affected and Fixed were one line for all PAN-OS versions ("PAN-OS 12.2: …; PAN-OS 12.1: …") - one line per version now, in the page (nothing cut off) and on the command line (below the row)
 * config-viewer tab PANW data, Threat Vault website | the sign-in was only under Account (and hidden when it could not be loaded) - it is in the tab Threat Vault, Website (sign-in) now as well; Account shows the reason when it is not available
 * config-viewer | the header showed "null" next to the version when the registry had no newer image

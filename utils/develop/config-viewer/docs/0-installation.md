@@ -72,6 +72,14 @@ brew services start colima
 Colima must be running whenever the viewer runs (`colima status`; after a restart of the Mac without
 `brew services`: `colima start`). Change memory later: `colima stop` then `colima start --memory 12`.
 
+### C) Podman Desktop (not checked yet)
+
+Podman Desktop with its Docker compatibility (`/var/run/docker.sock` points to the socket of the Podman machine) is not
+checked yet - Docker Desktop or Colima are. Known: the Podman machine has SELinux; the job runner (container `jobs`)
+runs with `label=disable` so that it can open the socket (before: `permission denied while trying to connect to the
+docker API`, runs stayed queued - `./panosphp-viewer logs jobs`). Something else does not work: `./panosphp-viewer
+diagnostics` and the `run.log` of the run tell what.
+
 ---
 
 ## Windows
