@@ -450,6 +450,15 @@ class PanwDataProductComparison extends PanwDataSource
                     $l[] = $x;
             return $l;
         } );
+        // the data ports of the hardware reference (one line per range) and the physical ports by connector
+        $add( 'Data ports', 'Data ports', 'ethernet1/x of the front panel table of the hardware reference; "numbered by order": the page gives no numbers', function( $c ) {
+            return (string)( $c['hardware']['ports'] ?? '' );
+        } );
+        foreach( PanwDataPorts::KIND_ORDER as $kind )
+            $add( 'Data ports', $kind, 'physical ports', function( $c ) use ( $kind ) {
+                $n = PanwDataPorts::counts( (array)( $c['hardware']['port_list'] ?? array() ) )[$kind] ?? 0;
+                return $n ? (string)$n : '';
+            } );
         // PA-VM
         foreach( array( 'vcpu' => 'vCPUs', 'memory' => 'Memory', 'disk' => 'Disk', 'hypervisors' => 'Hypervisors', 'details' => 'Details' ) as $col => $label )
             $add( 'VM-Series', $label, '', function( $c ) use ( $col ) { return (string)( $c['vm'][$col] ?? '' ); } );

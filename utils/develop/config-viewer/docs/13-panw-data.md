@@ -7,8 +7,8 @@ every user, searchable, also without internet:
 |---|---|---|
 | PAN-OS release notes | known and addressed issues of every PAN-OS release and hotfix; for a known issue the releases that address it | docs.paloaltonetworks.com |
 | Security advisories | the advisories of every product: severity, score, affected / fixed versions; filter **Affects version** checks one version exactly (e.g. `PAN-OS 11.2.5-h2`) | security.paloaltonetworks.com |
-| Hardware - firewalls & appliances | every hardware family (current and old: PA-Series, M, WF, ION) with its models; per model the **front panel** of the hardware reference (pictures kept by the installation, click for the large view), state (current / announced / end of sale / end of life), end of sale / end of life, last supported PAN-OS, replacement, hardware reference (HTML / PDF), datasheet, quick start. Choose a **family** (buttons), then the model | docs.paloaltonetworks.com, www.paloaltonetworks.com |
-| Hardware - Compare | firewalls side by side (up to 8): choose them in the list (search a model or family, grouped by family; Enter / double-click / Add), one column each. The rows of the **product comparison of Palo Alto Networks** (performance, sessions, policies, objects, User-ID, decryption, URL filtering, EDL, interfaces, routing, NAT, HA, VPN, …, with the notes of the page) and of the hardware (family, state, end of sale / end of life, last supported PAN-OS, replacement, front panel, documents); PA-VM: vCPUs, memory, disk. Models no longer in the comparison (VM-Series by vCPU / memory, CN-Series, older hardware) from the copy of 2021 shipped with pan-os-php - the row **Data** says where the values come from; old hardware without any capacity data: its hardware rows only. Rows with different values are marked; **only rows with differences**; the address of the page keeps the models (`#page=panw-data&source=product-comparison&products=pa-3440,pa-3220`) | www.paloaltonetworks.com |
+| Hardware - firewalls & appliances | every hardware family (current and old: PA-Series, M, WF, ION) with its models; per model the **front panel** of the hardware reference (pictures kept by the installation, click for the large view), the **data ports** (see below), state (current / announced / end of sale / end of life), end of sale / end of life, last supported PAN-OS, replacement, hardware reference (HTML / PDF), datasheet, quick start. Choose a **family** (buttons), then the model | docs.paloaltonetworks.com, www.paloaltonetworks.com |
+| Hardware - Compare | firewalls side by side (up to 8): choose them in the list (search a model or family, grouped by family; Enter / double-click / Add), one column each. The rows of the **product comparison of Palo Alto Networks** (performance, sessions, policies, objects, User-ID, decryption, URL filtering, EDL, interfaces, routing, NAT, HA, VPN, …, with the notes of the page) and of the hardware (family, state, end of sale / end of life, last supported PAN-OS, replacement, front panel, documents, **data ports** with the physical ports by connector); PA-VM: vCPUs, memory, disk. Models no longer in the comparison (VM-Series by vCPU / memory, CN-Series, older hardware) from the copy of 2021 shipped with pan-os-php - the row **Data** says where the values come from; old hardware without any capacity data: its hardware rows only. Rows with different values are marked; **only rows with differences**; the address of the page keeps the models (`#page=panw-data&source=product-comparison&products=pa-3440,pa-3220`) | www.paloaltonetworks.com |
 | Hardware - PA-VM (VM-Series) | the fixed vCPU models (VM-50 … VM-1000-HV): vCPUs, memory, disk, sessions, hypervisors, capacity; end of sale / end of life of the fixed models | docs.paloaltonetworks.com, www.paloaltonetworks.com |
 | End of life - policy | the end-of-life policy of Palo Alto Networks, one row per section: hardware and software products (notice before the end of sale, years of technical assistance), Panorama / Prisma Access plugins, Cortex XDR, GlobalProtect, SaaS, ION, key terms | www.paloaltonetworks.com |
 | End of life - announcements | the end-of-sale / end-of-life announcements, newest first: effective date, the dates named, text, links | www.paloaltonetworks.com |
@@ -24,6 +24,36 @@ life**) share a button with their tabs below it. **open** opens the page of the 
 The pictures (front panel, family) are only those of the public hardware documentation: png / jpg / gif (no SVG),
 checked by their content, kept with the data and shown by the viewer itself (no request of the browser to Palo Alto
 Networks). Old families whose HTML documentation is gone have their PDF only - no picture.
+
+## Data ports of a firewall
+
+Per model (not per family) the data ports of the front panel table of its hardware reference - one line per range:
+
+```
+ethernet1/1-1/12: 12x RJ-45 10M/100M/1G
+ethernet1/13-1/16: 4x SFP 1G
+ethernet1/17-1/20: 4x SFP/SFP+ 10G
+ethernet1/21-1/24: 4x QSFP+ 40G
+```
+
+* **RJ-45**: copper; **SFP / SFP+ / SFP28 / QSFP+ / QSFP28 / QSFP-DD**: a transceiver (fiber or copper / DAC, as
+  installed); the transceivers a port takes as the page names them (SFP/SFP+: 1G or 10G)
+* the differences of the models of a family as the page describes them ("PA-3220 firewall - ports 13 through 16 are SFP
+  (1Gbps) …", "(PA-3260 only)"); the table of a model group (PA-3410 and PA-3420 / PA-3430 and PA-3440)
+* notes: ZTP port, PoE, fail-open, breakout (a QSFP28 range with its breakout interfaces: the physical ports are counted
+  once), SFP ports that can be HA1
+* **[numbered by order]**: the page gives no port numbers (e.g. "Eight SFP28 ports") - numbered in the order of the
+  table; check it against the device (`show interface all`)
+* not data ports: MGT, HA1, HSCI, console, USB, log ports. Chassis with line cards (PA-7000 / PA-7500 / PA-5450) and
+  families with a PDF only are not covered.
+
+**Compare** has them as rows: **Data ports** (the lines above) and the physical ports per connector (RJ-45 (copper),
+SFP (1G), SFP+ (10G), SFP28 (25G), QSFP+ (40G), QSFP28 (100G), QSFP-DD (400G)) - e.g. the old firewall next to the new one
+for a migration. On the command line the lines are below the row (`type=panw-data source=hardware search=PA-3260`); the
+API has them as a list too (`port_list`: interfaces, from, to, count, physical, types, connector, speed, notes, source
+page / derived).
+
+The data ports come with the next **Update** of Hardware.
 
 ## Threat Vault website: your Palo Alto Networks sign-in
 

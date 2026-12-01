@@ -117,7 +117,7 @@ function panwRows(t, sourceId) {
         k === 'url' ? el('td', {}, link(r.url, 'open'))
             : k === 'links' ? el('td', { class: 'wrap' }, (Array.isArray(r.links) ? r.links : []).map(l => el('div', {}, link(l && l.url, (l && l.text) || 'open'))))
             : k === 'front' ? el('td', {}, (Array.isArray(r.front) ? r.front : []).map(n => panwImage(sourceId, n, 'panw-front')))
-            : el('td', { class: k === 'policy' ? 'wrap panw-lines' : ['affected', 'fixed'].includes(k) ? 'panw-lines panw-versions' : ['text', 'description', 'title', 'name', 'products', 'details', 'last_os', 'replacement', 'notes'].includes(k) ? 'wrap' : '',
+            : el('td', { class: k === 'policy' ? 'wrap panw-lines' : ['affected', 'fixed', 'ports'].includes(k) ? 'panw-lines panw-versions' : ['text', 'description', 'title', 'name', 'products', 'details', 'last_os', 'replacement', 'notes'].includes(k) ? 'wrap' : '',
                 text: Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] === undefined || r[k] === null ? '' : r[k]) })))));
 }
 
@@ -274,7 +274,8 @@ async function panwComparePage(src, tabs, info, meta, preset) {
                 if (v.length && v[0] && v[0].url) return el('td', { class: 'wrap' }, v.map(l => el('div', {}, /^https:\/\//.test(l.url) ? el('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.text || 'open' }) : null)));
                 return el('td', { class: 'wrap', text: v.join(', ') });
             }
-            return el('td', { class: 'wrap', text: v === '' || v === null || v === undefined ? '–' : String(v) });
+            // a value of more lines (the data ports): one line each
+            return el('td', { class: typeof v === 'string' && v.includes('\n') ? 'wrap panw-lines panw-versions' : 'wrap', text: v === '' || v === null || v === undefined ? '–' : String(v) });
         };
         const head = el('tr', {}, el('th', { text: 'Feature' }), cols.map((k, i) => el('th', {}, t.columns[k], ' ',
             el('button', { type: 'button', class: 'small', text: '×', title: 'remove', 'aria-label': 'remove ' + t.columns[k], onclick: () => run(async () => { chosen.splice(i, 1); await load(); }) }))));

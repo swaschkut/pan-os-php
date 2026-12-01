@@ -36,6 +36,8 @@ require_once __DIR__ . '/PanwDataEolHardware.php';
  * Cached: data/hardware.json, data/<family>-picture.<ext>, data/<family>-front-<n>.<ext>. A picture of the cache is not
  * downloaded again while its address stays the same (full: everything again).
  */
+require_once dirname( __FILE__ ) . '/PanwDataPorts.php';
+
 class PanwDataHardware extends PanwDataSource
 {
     const DOCS = 'docs.paloaltonetworks.com';
@@ -85,7 +87,7 @@ class PanwDataHardware extends PanwDataSource
     public function columns(): array
     {
         return array( 'family' => 'Family', 'model' => 'Model', 'state' => 'State', 'end_of_sale' => 'End of sale', 'end_of_life' => 'End of life',
-            'last_os' => 'Last supported OS', 'replacement' => 'Replacement', 'front' => 'Front panel', 'links' => 'Documents' );
+            'last_os' => 'Last supported OS', 'replacement' => 'Replacement', 'ports' => 'Data ports', 'front' => 'Front panel', 'links' => 'Documents' );
     }
 
     public function filters(): array
@@ -147,6 +149,7 @@ class PanwDataHardware extends PanwDataSource
             }
             unset( $f['image'] );
             $f['front'] = array();
+            $f['ports'] = array();
             if( $f['reference'] === '' )
                 continue;
             try
@@ -166,6 +169,10 @@ class PanwDataHardware extends PanwDataSource
                 $page = self::frontPage( $html );
                 foreach( $page['models'] as $m )
                     $f['models'][$m] = TRUE;
+                // the data ports of the front panel table (firewalls)
+                if( self::prefix( $f['name'] ) === 'PA' )
+                    foreach( PanwDataPorts::sections( $html ) as $sec )
+                        $f['ports'][] = $sec + array( 'page' => $url );
                 foreach( $page['images'] as $img )
                 {
                     if( ( $file = $picture( $img['url'], $f['key'] . '-front-' . ( ++$n ) ) ) === null )
@@ -174,7 +181,7 @@ class PanwDataHardware extends PanwDataSource
                     $pictures++;
                 }
             }
-            $log( $f['name'] . ': ' . count( $f['front'] ) . ' front panel pictures' );
+            $log( $f['name'] . ': ' . count( $f['front'] ) . ' front panel pictures, ' . count( $f['ports'] ) . ' port tables' );
         }
         unset( $f );
         // the end-of-life dates (models without a family on the docs page: a family of their own)
@@ -296,7 +303,8 @@ class PanwDataHardware extends PanwDataSource
             foreach( PanwData::nodeLinks( $x, $x->document, 'https://' . self::DOCS ) as $l )
             {
                 $path = (string)parse_url( $l['url'], PHP_URL_PATH );
-                if( strpos( $path, $book ) === 0 && preg_match( '#/[^/]*front-panel[^/]*$#', $path ) )
+                // front panel pages, and the pages of the components (PA-3500 / PA-5500: front panel per model group)
+                if( strpos( $path, $book ) === 0 && preg_match( '#/[^/]*(front-panel|components)[^/]*$#', $path ) )
                     $found[preg_replace( '/#.*$/', '', $l['url'] )] = TRUE;
             }
             if( count( $found ) )
@@ -497,7 +505,10 @@ class PanwDataHardware extends PanwDataSource
                     if( !in_array( $l, $mlinks, TRUE ) )
                         $mlinks[] = $l;
                 }
+                $ports = PanwDataPorts::forModel( $m, (array)( $f['ports'] ?? array() ) );
                 $rows[] = array( 'kind' => $f['kind'], 'family' => $f['name'], 'model' => $m, 'state' => self::state( $e ),
+                    // data ports: one line per range for the page, the list for the API / the comparison
+                    'ports' => PanwDataPorts::text( $ports ), 'port_list' => $ports,
                     'end_of_sale' => (string)( $e['end_of_sale'] ?? '' ), 'end_of_life' => (string)( $e['end_of_life'] ?? '' ),
                     'last_os' => str_replace( "\n", ' ', (string)( $e['last_os'] ?? '' ) ), 'replacement' => str_replace( "\n", ', ', (string)( $e['replacement'] ?? '' ) ),
                     // the pictures of the model, else every picture of the family
@@ -516,7 +527,7 @@ class PanwDataHardware extends PanwDataSource
         $families = array();
         foreach( (array)( $j['families'] ?? array() ) as $f )
             if( is_array( $f ) && isset( $f['name'], $f['key'] ) )
-                $families[] = $f + array( 'kind' => '', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array(), 'front' => array() );
+                $families[] = $f + array( 'kind' => '', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array(), 'front' => array(), 'ports' => array() );
         $rows = self::build( $families, array_values( array_filter( (array)( $j['eol'] ?? array() ), 'is_array' ) ) );
         // only https links, only pictures of the cache
         foreach( $rows as &$r )
@@ -540,6 +551,7 @@ class PanwDataHardware extends PanwDataSource
         $search = $row;
         $search['links'] = implode( ' ', array_map( function( $l ) { return $l['text']; }, $row['links'] ) );
         $search['front'] = $search['picture'] = '';
+        unset( $search['port_list'] );
         return parent::match( $search, $filter );
     }
 }

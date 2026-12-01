@@ -444,12 +444,31 @@ $toc = function( string $book, array $pages ) use ( $B ) {
         $o .= '<a href="' . $B . $book . '/' . $p . '.html">' . $p . '</a>';
     return $o . '</nav>';
 };
+$portTable = function( string $before, array $rows ) {
+    $o = '<div class="p">' . $before . '</div><table class="table"><thead class="thead"><tr class="row"><div style="display: inline;"><th class="entry"><div class="p">Item</div></th>'
+        . '<th class="entry"><div class="p">Component</div></th><th class="entry"><div class="p">Description</div></th></div></tr></thead><tbody class="tbody">';
+    foreach( $rows as $i => $r )
+        $o .= '<tr class="row"><div style="display: inline;"><td class="entry"><div class="p">' . ( $i + 1 ) . '</div></td><td class="entry"><div class="p">' . $r[0] . '</div></td>'
+            . '<td class="entry"><div class="p">' . $r[1] . '</div></td></div></tr>';
+    return $o . '</tbody></table>';
+};
 $put( $D . $B . 'pa-3400-hardware-reference.html', '<html><body>' . $toc( 'pa-3400-hardware-reference', array( 'pa-3400-series-overview', 'pa-3400-series-overview/front-panel-3400-series', 'pa-3400-series-overview/back-panel-3400-series' ) )
     . '<div class="book-pdf-content"><h1 class="title">PA-3400 Series Hardware Reference</h1></div></body></html>' );
 $put( $D . $B . 'pa-3400-hardware-reference/pa-3400-series-overview/front-panel-3400-series.html', '<html><body><div class="book-pdf-content"><h1 class="title">PA-3400 Series Front Panel</h1>'
     . '<p>The PA-3400 Series firewall front panel.</p><p id="a">PA-3410 and PA-3420</p><figure class="fig"><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3410-3420-front.png" loading="lazy" class="image lazy" alt=""></figure>'
     . '<p id="b">PA-3430 and PA-3440</p><figure class="fig"><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png" class="image lazy"></figure>'
-    . '<img src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/missing.png"></div></body></html>' );
+    . '<img src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/missing.png">'
+    // the port tables as the docs site writes them: <div class="p"> paragraphs, the cells in a <div> of the row
+    . $portTable( 'The following image shows the front panel of the PA-3410 and PA-3420 firewalls and the table describes each front panel component.', array(
+        array( 'Ethernet ports 1 through 8', 'Eight RJ-45 10Mbps/100Mbps/1Gbps ports for network traffic. Port 1 is a Zero Touch Provisioning (ZTP) port.' ),
+        array( 'SFP+ ports 9 through 12', 'Ports 9 through 12 are SFP (1Gbps) or SFP+ (10Gbps) based on the installed transceiver.' ),
+        array( 'HSCI port', 'One SFP+ (10Gbps) port for HA2.' ), array( 'MGT port', 'An Ethernet 10Mbps/100Mbps/1000Mbps port for management.' ) ) )
+    . $portTable( 'The following image shows the front panel of the PA-3430 and PA-3440 firewalls.', array(
+        array( 'Ethernet ports 1 through 8', 'Eight RJ-45 10Mbps/100Mbps/1Gbps ports for network traffic.' ),
+        array( 'SFP+ ports 9 through 12', 'Ports 9 through 12 are SFP (1Gbps) or SFP+ (10Gbps) based on the installed transceiver.' ),
+        array( 'QSFP28 ports 13 through 22', 'Two QSFP28 40Gbps/100Gbps ports. Ports 13, 14, 15, and 16 break out from port 21 Ports 17, 18, 19, and 20 break out from port 22' ) ) )
+    . $portTable( 'The following image shows the back panel of the PA-3400 Series firewalls.', array( array( 'SFP ports 1 through 2', 'Two SFP ports - not on the front.' ) ) )
+    . '</div></body></html>' );
 $put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3410-3420-front.png', $png );
 $put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png', $png );
 // PA-3200: no link to the front panel on the start page - the next pages of the book; one picture of every model
@@ -458,7 +477,16 @@ $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html', '<htm
     . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html">Front panel</a></body></html>' );
 $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 Series Front Panel</h1>'
     . '<p>The only differences between the PA-3220, PA-3250, and PA-3260 (shown) front panels are the ports. Connect two PA-3200 Series firewalls in HA.</p>'
-    . '<figure><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/front-panel-3260.png"></figure></div></body></html>' );
+    . '<figure><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/front-panel-3260.png"></figure>'
+    // per model in the description, a row for one model only, rows without port numbers (numbered by order)
+    . '<table><tr><th>Item</th><th>Component</th><th>Description</th></tr>'
+    . '<tr><td>1</td><td>Ethernet ports 1 through 4</td><td>Four RJ-45 10Mbps/100Mpbs/1Gbps ports for network traffic.</td></tr>'
+    . '<tr><td>2</td><td>SFP ports 5 through 8</td><td>These ports vary: PA-3220 firewall' . "\u{2014}" . 'Ports 5 through 6 are SFP (1Gbps) and ports 7 through 8 are SFP or SFP+ (10Gbps) based on the transceiver. '
+    . 'PA-3250 and PA-3260 firewalls' . "\u{2014}" . 'Ports 5 through 8 are SFP (1Gbps) or SFP+ (10Gbps) based on the installed transceiver.</td></tr>'
+    . '<tr><td>3</td><td>QSFP+ ports</td><td>(PA-3260 only) Two QSFP+ (40Gbps) ports.</td></tr>'
+    . '<tr><td>4</td><td>SFP28 Ports</td><td>Four 25Gbps SFP28 ports.</td></tr>'
+    . '<tr><td>5</td><td>HA1-A and HA1-B ports</td><td>Two RJ-45 10Mbps/100Mbps/1000Mbps ports for HA control.</td></tr></table>'
+    . '</div></body></html>' );
 $put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/front-panel-3260.png', $png );
 // M-200 / M-600: the start page does not exist (warning, the family stays)
 $eolHw = '<html><body><table class="table"><tbody><tr><th><b>End-of-Sale Product</b></th><th><b>End-of-Sale Date</b></th><th><b>End-of-Life Date</b></th><th>Resources</th>'
@@ -506,6 +534,25 @@ eq( array_map( function( $r ) { return $r['model'] . ':' . ( $r['front'] === arr
 eq( array_map( function( $r ) { return $r['model'] . ':' . $r['state']; }, PanwData::table( $root9, 'hardware', array( 'family' => 'M-200 and M-600' ) )['rows'] ), array( 'M-200:end of sale', 'M-600:end of sale' ),
     'hardware: M-200 / M-600 (named in the family)' );
 eq( PanwData::table( $root9, 'hardware', array( 'q' => 'M-100' ) )['total'], 0, 'hardware: LightCyber M-100 is no Panorama' );
+// the data ports of every model (front panel tables)
+$ports = array();
+foreach( PanwData::table( $root9, 'hardware', array( 'kind' => 'Firewall' ), 0, 100 )['rows'] as $r )
+    if( $r['ports'] !== '' )
+        $ports[$r['model']] = $r['ports'];
+eq( $ports, array(
+    'PA-3410' => "ethernet1/1-1/8: 8x RJ-45 10M/100M/1G (port 1: ZTP)\nethernet1/9-1/12: 4x SFP/SFP+ 1G, 10G",
+    'PA-3420' => "ethernet1/1-1/8: 8x RJ-45 10M/100M/1G (port 1: ZTP)\nethernet1/9-1/12: 4x SFP/SFP+ 1G, 10G",
+    'PA-3430' => "ethernet1/1-1/8: 8x RJ-45 10M/100M/1G\nethernet1/9-1/12: 4x SFP/SFP+ 1G, 10G\nethernet1/13-1/22: 2x QSFP28 40G/100G (breakout of 21: 13-16; breakout of 22: 17-20; 2 physical port(s) - the range includes breakout interfaces)",
+    'PA-3440' => "ethernet1/1-1/8: 8x RJ-45 10M/100M/1G\nethernet1/9-1/12: 4x SFP/SFP+ 1G, 10G\nethernet1/13-1/22: 2x QSFP28 40G/100G (breakout of 21: 13-16; breakout of 22: 17-20; 2 physical port(s) - the range includes breakout interfaces)",
+    'PA-3220' => "ethernet1/1-1/4: 4x RJ-45 10M/100M/1G\nethernet1/5-1/6: 2x SFP 1G\nethernet1/7-1/8: 2x SFP/SFP+ 10G\nethernet1/9-1/12: 4x SFP28 25G [numbered by order]",
+    'PA-3250' => "ethernet1/1-1/4: 4x RJ-45 10M/100M/1G\nethernet1/5-1/8: 4x SFP/SFP+ 1G, 10G\nethernet1/9-1/12: 4x SFP28 25G [numbered by order]",
+    'PA-3260' => "ethernet1/1-1/4: 4x RJ-45 10M/100M/1G\nethernet1/5-1/8: 4x SFP/SFP+ 1G, 10G\nethernet1/9-1/10: 2x QSFP+ 40G [numbered by order]\nethernet1/11-1/14: 4x SFP28 25G [numbered by order]" ),
+    'hardware: data ports per model - the table of its models, per model in the text, "only", numbered by order where the page has no numbers; no HSCI / MGT / HA1, no back panel' );
+$r3440 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3440' ) )['rows'][0];
+eq( array( PanwDataPorts::counts( $r3440['port_list'] ), $r3440['port_list'][2]['physical'], $r3440['port_list'][0]['source'] ),
+    array( array( 'RJ-45 (copper)' => 8, 'SFP+ (10G)' => 4, 'QSFP28 (100G)' => 2 ), 2, 'page' ), 'hardware: the port list (physical ports by connector, breakout counted once)' );
+list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' search=PA-3260' );
+eq( array( $rc, (bool)preg_match( "/Data ports:\\n\\s+ethernet1\\/1-1\\/4: 4x RJ-45/", $out ) ), array( 0, TRUE ), 'hardware, cli: the data ports below the row' );
 eq( array( PanwData::image( $root9, 'hardware', 'pa-3200-series-picture.gif' )[1] ?? null, PanwData::image( $root9, 'hardware', 'hardware.json' ), PanwData::image( $root9, 'hardware', '../meta.json' ),
     PanwData::image( $root9, 'hardware', 'none.png' ) ), array( 'image/gif', null, null, null ), 'hardware: image() - pictures only, of the cache only' );
 // second update: the pictures of the cache are not asked again; full: again
@@ -688,6 +735,8 @@ eq( array( $vals( 'Picture' )[0], $vals( 'Front panel' )[1], $vals( 'vCPUs' ), a
     array( array( array( 'source' => 'product-comparison', 'image' => 'product-pa-3440.png' ) ), array( array( 'source' => 'hardware', 'image' => 'pa-3200-series-front-1.png' ) ),
         array( '', '', '', '', '2, 4' ), array( 'Datasheet', 'Hardware reference', 'Hardware reference (PDF)', 'PA-3400 Series Next-Gen Firewall Quick Start' ) ),
     'compare: pictures (product, front panel of the hardware), PA-VM rows, documents' );
+eq( array( $vals( 'Data ports' )[0] === PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3440' ) )['rows'][0]['ports'], $vals( 'RJ-45 (copper)' ), $vals( 'QSFP28 (100G)' ), $row( 'Data ports' )['group'] ),
+    array( TRUE, array( '8', '4', '', '', '' ), array( '2', '', '', '', '' ), 'Data ports' ), 'compare: the data ports of the hardware (one line per range) and the physical ports by connector' );
 eq( array( $row( 'Product Series' )['p0'] ?? null, $row( 'FACETProduct Series' ), $row( 'Max sessions' ) ), array( 'PA-3500/3400/3200', null, null ), 'compare: FACET rows of the page left out' );
 eq( array( $row( 'App-ID firewall throughput (Appmix)' )['differs'], $t['groups']['Performance'] ?? null ), array( TRUE, '1. measured with AppMix' ), 'compare: differences marked, notes of a group' );
 $t2 = PanwData::table( $c13, 'product-comparison', array( 'products' => 'pa-3440,pa-3430', 'differences' => '1' ), 0, 500, $dirOf );
