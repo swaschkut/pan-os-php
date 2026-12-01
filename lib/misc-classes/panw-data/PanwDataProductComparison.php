@@ -328,7 +328,10 @@ class PanwDataProductComparison extends PanwDataSource
                 continue;
             $l = mb_strtolower( (string)$label );
             $l = self::ALIASES[$l] ?? $l;
-            $values[$byName[$l] ?? 'old:' . $label] = trim( (string)$v );
+            // the first value of a row wins (the archive: a value of the comparison before one of the copy of 2021)
+            $key = $byName[$l] ?? 'old:' . $label;
+            if( !isset( $values[$key] ) )
+                $values[$key] = trim( (string)$v );
         }
         return $values;
     }

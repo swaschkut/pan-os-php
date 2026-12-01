@@ -28,6 +28,22 @@ PANOSPHP_PANW_DATA_DIR=/tmp/panw php -S 127.0.0.1:8095 utils/develop/panw-archiv
 
 Only on this computer (127.0.0.1; a request with another Host is refused).
 
+## Freeze: the archive complete
+
+**Freeze PANW data into the archive** (button of the overview) or on the command line:
+
+```bash
+php utils/develop/panw-archive/freeze.php data=/tmp/panw
+```
+
+writes into the archive what PANW data has: every firewall (PA-…) of the product comparison with its values (document
+"PANW product comparison (as of <date>)"; a model the comparison no longer lists: the date it dropped out), the data
+ports of the hardware references ("Hardware reference (as of <date>)") and the values of the copy of 2021 ("PANW product
+comparison (copy of 2021)") the model has nowhere else. A value entered from another document (a spec sheet) is never
+replaced; the values of an earlier freeze are. A model of copied values only is marked checked (nothing was typed).
+Freeze again after each update of PANW data - then pan-os-php has the values of every firewall also without internet
+and after Palo Alto Networks removes a model.
+
 ## A local check file (never in git)
 
 `PANW_ARCHIVE_CHECK=<file.json>`: values to check against, shown in the column **check**, never saved -

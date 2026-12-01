@@ -209,6 +209,22 @@ if( $_SERVER['REQUEST_METHOD'] === 'POST' && $a === 'save' )
     exit;
 }
 
+// ------------------------------------------------------------------ freeze: everything PANW data has into the archive
+
+if( $_SERVER['REQUEST_METHOD'] === 'POST' && $a === 'freeze' )
+{
+    if( !hash_equals( $_SESSION['csrf'], (string)( $_POST['csrf'] ?? '' ) ) )
+    {
+        http_response_code( 403 );
+        print 'the form is too old - reload the page';
+        exit;
+    }
+    list( $frozen, $c ) = PanwDataArchive::freeze( $archive, $dataDir, $repo );
+    PanwDataArchive::save( $frozen, $archiveFile );
+    header( 'Location: ' . self_url( array( 'frozen' => $c['models'] . ' models (' . $c['new'] . ' new), ' . $c['values'] . ' values of the comparison, ' . $c['ports'] . ' with data ports, ' . $c['copy'] . ' values of the copy of 2021' ) ) );
+    exit;
+}
+
 // ------------------------------------------------------------------ the models and their state
 
 $models = array();
@@ -384,7 +400,12 @@ if( $a === 'edit' )
 $filter = (string)( $_GET['f'] ?? 'all' );
 $q = trim( (string)( $_GET['q'] ?? '' ) );
 $head( 'every firewall' );
-print '<main><p>';
+print '<main>';
+if( isset( $_GET['frozen'] ) )
+    print '<p class="ok">frozen into the archive: ' . h( $_GET['frozen'] ) . ' - commit lib/resources/panw-archive/firewalls.json as usual</p>';
+print '<form method="post" action="' . h( self_url( array( 'a' => 'freeze' ) ) ) . '" style="float:right"><input type="hidden" name="csrf" value="' . h( $_SESSION['csrf'] ) . '">'
+    . '<button type="submit"' . ( count( $products ) || count( $hardware ) ? '' : ' disabled' ) . ' title="every firewall of the product comparison (values), the data ports of the hardware references and the copy of 2021 into the archive - values entered from other documents stay">Freeze PANW data into the archive</button></form>';
+print '<p>';
 foreach( array( 'all' => 'all', 'missing' => 'no values', 'ports' => 'no data ports', 'archive' => 'in the archive', 'check' => 'to check', 'present' => 'with values' ) as $k => $label )
     print '<a class="btn' . ( $filter === $k ? ' on' : '' ) . '" href="' . h( self_url( array( 'f' => $k, 'q' => $q ) ) ) . '">' . h( $label ) . '</a> ';
 print '<form style="display:inline" method="get"><input type="hidden" name="f" value="' . h( $filter ) . '"><input type="text" name="q" value="' . h( $q ) . '" placeholder="model / family"> <button>Search</button></form></p>'

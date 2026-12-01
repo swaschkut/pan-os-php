@@ -169,6 +169,138 @@ class PanwDataArchive
         return $out;
     }
 
+    const COMPARISON = 'https://www.paloaltonetworks.com/products/product-comparison';
+    /** the titles of the documents a freeze writes (a value of such a document is replaced by the next freeze) */
+    const FROZEN_TITLES = '/^(PANW product comparison|Hardware reference) \((as of|copy of)\b/';
+
+    /**
+     * freezes what PANW data has into the archive: every firewall (PA-…) of the product comparison of $dataDir with its
+     * values (document "PANW product comparison (as of <date>)"), the data ports of the hardware references ("Hardware
+     * reference (as of <date>)") and the values of the copy of 2021 ("PANW product comparison (copy of 2021)") the model
+     * has nowhere else. A value entered from another document is never replaced; a value of an earlier freeze is.
+     * @return array( archive, counts: models, values, ports, new )
+     */
+    public static function freeze( array $archive, string $dataDir, string $repo, ?string $date = null ): array
+    {
+        $date = $date ?? date( 'Y-m-d' );
+        $counts = array( 'models' => 0, 'values' => 0, 'ports' => 0, 'new' => 0, 'copy' => 0 );
+        $touched = array();
+        $entry = function( string $m, string $family ) use ( &$archive, &$counts ) {
+            if( !isset( $archive['models'][$m] ) )
+            {
+                $archive['models'][$m] = array( 'family' => $family, 'sources' => array(), 'values' => array() );
+                $counts['new']++;
+            }
+            elseif( trim( (string)( $archive['models'][$m]['family'] ?? '' ) ) === '' && $family !== '' )
+                $archive['models'][$m]['family'] = $family;
+        };
+        $source = function( string $m, string $title, string $url ) use ( &$archive ): int {
+            $list = (array)( $archive['models'][$m]['sources'] ?? array() );
+            foreach( $list as $i => $s )
+                if( $s['url'] === $url && preg_match( self::FROZEN_TITLES, (string)$s['title'] ) && preg_replace( '/\(.*$/', '', (string)$s['title'] ) === preg_replace( '/\(.*$/', '', $title )
+                    && ( strpos( $title, 'copy of' ) !== FALSE ) === ( strpos( (string)$s['title'], 'copy of' ) !== FALSE ) )
+                {
+                    $archive['models'][$m]['sources'][$i]['title'] = $title;
+                    return $i;
+                }
+            $archive['models'][$m]['sources'][] = array( 'title' => $title, 'url' => $url );
+            return count( $archive['models'][$m]['sources'] ) - 1;
+        };
+        // may a value of this model be (re)written: not there, or from a freeze
+        $mayWrite = function( string $m, string $label ) use ( &$archive ): bool {
+            $v = $archive['models'][$m]['values'][$label] ?? null;
+            if( $v === null )
+                return TRUE;
+            $s = $archive['models'][$m]['sources'][(int)( $v['source'] ?? -1 )] ?? null;
+            return isset( $v['source'] ) && $s !== null && preg_match( self::FROZEN_TITLES, (string)$s['title'] );
+        };
+        // 1. the product comparison (models of now and the ones it no longer lists)
+        $pc = json_decode( (string)@file_get_contents( $dataDir . '/product-comparison/data/product-comparison.json' ), TRUE );
+        $names = array();
+        foreach( (array)( $pc['features'] ?? array() ) as $f )
+            if( is_array( $f ) && isset( $f['key'], $f['name'] ) && !preg_match( '/^FACET/', (string)$f['name'] ) )
+                $names[(string)$f['key']] = (string)$f['name'];
+        foreach( (array)( $pc['products'] ?? array() ) as $p )
+        {
+            $m = trim( (string)( $p['name'] ?? '' ) );
+            if( !is_array( $p ) || !preg_match( '/^PA-\d{2,4}[A-Z0-9-]*$/', $m ) || !in_array( $p['data'] ?? '', array( 'current', 'gone' ), TRUE ) )
+                continue;
+            $entry( $m, (string)( $p['series'] ?? '' ) );
+            $asOf = ( $p['data'] ?? '' ) === 'gone' ? date( 'Y-m-d', (int)( $p['gone_since'] ?? 0 ) ) : $date;
+            $si = null;
+            foreach( (array)( $p['values'] ?? array() ) as $k => $v )
+            {
+                $v = trim( (string)$v );
+                if( !isset( $names[$k] ) || $v === '' || $v === '-' || $names[$k] === 'Product Series' || !$mayWrite( $m, $names[$k] ) )
+                    continue;
+                $si = $si ?? $source( $m, 'PANW product comparison (as of ' . $asOf . ')', self::COMPARISON );
+                $archive['models'][$m]['values'][$names[$k]] = array( 'value' => $v, 'source' => $si );
+                $counts['values']++;
+            }
+            $touched[$m] = TRUE;
+        }
+        // 2. the data ports of the hardware references
+        if( PanwData::meta( $dataDir, 'hardware' ) !== null )
+            foreach( PanwData::table( $dataDir, 'hardware', array( 'kind' => 'Firewall' ), 0, 5000 )['rows'] as $r )
+            {
+                $m = (string)$r['model'];
+                if( !preg_match( '/^PA-\d{2,4}[A-Z0-9-]*$/', $m ) || trim( (string)$r['ports'] ) === '' )
+                    continue;
+                $ref = '';
+                foreach( (array)$r['links'] as $l )
+                    if( $ref === '' && ( $l['text'] ?? '' ) === 'Hardware reference' && self::https( (string)$l['url'] ) )
+                        $ref = (string)$l['url'];
+                if( $ref === '' )
+                    continue;
+                $entry( $m, (string)$r['family'] );
+                $ps = (array)( $archive['models'][$m]['ports_source'] ?? array() );
+                $old = $archive['models'][$m]['sources'][(int)( $ps['source'] ?? -1 )] ?? null;
+                if( trim( (string)( $archive['models'][$m]['ports'] ?? '' ) ) !== '' && !( $old !== null && preg_match( self::FROZEN_TITLES, (string)$old['title'] ) ) )
+                    continue;
+                $archive['models'][$m]['ports'] = (string)$r['ports'];
+                $archive['models'][$m]['ports_source'] = array( 'source' => $source( $m, 'Hardware reference (as of ' . $date . ')', $ref ), 'page' => '' );
+                $counts['ports']++;
+                $touched[$m] = TRUE;
+            }
+        // 3. the copy of 2021: what the model has nowhere else
+        foreach( self::copy2021( $repo ) as $m => $vals )
+        {
+            if( !preg_match( '/^PA-\d{2,4}[A-Z0-9-]*$/', $m ) )
+                continue;
+            $have = array_change_key_case( (array)( $archive['models'][$m]['values'] ?? array() ) );
+            $si = null;
+            foreach( $vals as $label => $v )
+            {
+                if( isset( $have[mb_strtolower( $label )] ) && !$mayWrite( $m, $label ) )
+                    continue;
+                if( isset( $have[mb_strtolower( $label )] ) && !isset( $archive['models'][$m]['values'][$label] ) )
+                    continue;
+                $entry( $m, '' );
+                $si = $si ?? $source( $m, 'PANW product comparison (copy of 2021)', self::COMPARISON );
+                $cur = $archive['models'][$m]['values'][$label] ?? null;
+                $curSrc = $cur !== null ? (string)( $archive['models'][$m]['sources'][(int)( $cur['source'] ?? -1 )]['title'] ?? '' ) : '';
+                // a value of a newer freeze stays
+                if( $cur !== null && strpos( $curSrc, 'copy of 2021' ) === FALSE )
+                    continue;
+                $archive['models'][$m]['values'][$label] = array( 'value' => $v, 'source' => $si );
+                $counts['copy']++;
+            }
+            $touched[$m] = TRUE;
+        }
+        foreach( array_keys( $touched ) as $m )
+        {
+            $archive['models'][$m]['updated'] = $date;
+            // a model of values copied by the machine only (no hand-entered value): nothing to check
+            $manual = FALSE;
+            foreach( (array)$archive['models'][$m]['values'] as $v )
+                $manual = $manual || !preg_match( self::FROZEN_TITLES, (string)( $archive['models'][$m]['sources'][(int)( $v['source'] ?? -1 )]['title'] ?? '' ) );
+            if( !$manual && empty( $archive['models'][$m]['checked'] ) )
+                $archive['models'][$m]['checked'] = $date;
+        }
+        $counts['models'] = count( $touched );
+        return array( self::clean( $archive ), $counts );
+    }
+
     /** the rows of the copy of 2021 by model (label => value) */
     public static function copy2021( string $repo ): array
     {

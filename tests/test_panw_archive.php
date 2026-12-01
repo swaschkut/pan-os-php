@@ -82,6 +82,53 @@ eq( array( $bad, isset( $repoArchive['models']['PA-3020'], $repoArchive['models'
         $repoArchive['models']['PA-3050']['values']['Max sessions (IPv4 or IPv6)']['value'] ?? null ),
     array( array(), TRUE, '250,000', '500,000' ), 'the archive of the repository: documents of Palo Alto Networks only, every value with its document, one entry per model (PA-3020 and PA-3050 apart)' );
 
+// ---- 1b. freeze: PANW data (product comparison, hardware ports) and the copy of 2021 into the archive
+$dd = $tmp . '/panw';
+@mkdir( $dd . '/product-comparison/data', 0755, TRUE );
+@mkdir( $dd . '/hardware/data', 0755, TRUE );
+file_put_contents( $dd . '/product-comparison/meta.json', json_encode( array( 'format' => PanwData::FORMAT, 'source' => 'product-comparison', 'updated' => time() ) ) );
+file_put_contents( $dd . '/product-comparison/data/product-comparison.json', json_encode( array( 'fetched' => time(),
+    'features' => array( array( 'key' => 'k1', 'name' => 'Product Series', 'group' => 'Product' ), array( 'key' => 'k2', 'name' => 'App-ID firewall throughput (Appmix)', 'group' => 'Performance' ),
+        array( 'key' => 'k3', 'name' => 'Security rulebase', 'group' => 'Policies' ) ),
+    'products' => array( array( 'key' => 'pa-9910', 'name' => 'PA-9910', 'series' => 'PA-9900 Series', 'values' => array( 'k1' => 'PA-9900', 'k2' => '99 Gbps', 'k3' => '99,000' ), 'data' => 'current' ),
+        array( 'key' => 'pa-9810', 'name' => 'PA-9810', 'series' => 'PA-9800 Series', 'values' => array( 'k2' => '9 Gbps', 'k3' => '-' ), 'data' => 'gone', 'gone_since' => mktime( 0, 0, 0, 6, 1, 2026 ) ),
+        array( 'key' => 'pa-3050', 'name' => 'PA-3050', 'series' => 'PA-3000', 'values' => array( 'k3' => '1' ), 'data' => 'current' ),
+        array( 'key' => 'vm-50', 'name' => 'VM-50', 'series' => 'VM-Series', 'values' => array( 'k2' => '1 Gbps' ), 'data' => 'current' ) ) ) ) );
+file_put_contents( $dd . '/hardware/meta.json', json_encode( array( 'format' => PanwData::FORMAT, 'source' => 'hardware', 'updated' => time() ) ) );
+PanwData::source( 'hardware' );
+file_put_contents( $dd . '/hardware/data/hardware.json', json_encode( array( 'fetched' => time(), 'eol' => array(), 'families' => array(
+    array( 'key' => 'pa-9900-series', 'name' => 'PA-9900 Series', 'kind' => 'Firewall', 'section' => '', 'reference' => 'https://docs.paloaltonetworks.com/content/techdocs/en_US/hardware/pa-9900-hardware-reference.html',
+        'pdf' => '', 'docs' => array(), 'models' => array( 'PA-9910' ), 'front' => array(),
+        'ports' => array( array( 'models' => array(), 'entries' => PanwDataPorts::row( 'Ethernet ports 1 through 4', 'Four RJ-45 10Mbps/100Mbps/1Gbps ports.' ), 'page' => 'x' ) ) ) ) ) ) );
+$base0 = PanwDataArchive::clean( array( 'models' => array( 'PA-3050' => array( 'family' => 'PA-3000 Series',
+    'sources' => array( array( 'title' => 'PA-3000 Series spec sheet', 'url' => 'https://media.paloaltonetworks.com/documents/specsheet-pa-3000.pdf' ) ),
+    'values' => array( 'Security rulebase' => array( 'value' => '5,000', 'source' => 0, 'page' => '1' ) ) ) ) ) );
+list( $fz, $cnt ) = PanwDataArchive::freeze( $base0, $dd, $repo, '2026-12-01' );
+$e9910 = $fz['models']['PA-9910'] ?? array();
+eq( array( $e9910['values'] ?? null, $e9910['sources'][0]['title'] ?? null, $e9910['ports'] ?? null, $e9910['sources'][(int)( $e9910['ports_source']['source'] ?? -1 )]['title'] ?? null,
+        $e9910['checked'] ?? null, isset( $fz['models']['VM-50'] ) ),
+    array( array( 'App-ID firewall throughput (Appmix)' => array( 'value' => '99 Gbps', 'source' => 0 ), 'Security rulebase' => array( 'value' => '99,000', 'source' => 0 ) ),
+        'PANW product comparison (as of 2026-12-01)', 'ethernet1/1-1/4: 4x RJ-45 10M/100M/1G', 'Hardware reference (as of 2026-12-01)', '2026-12-01', FALSE ),
+    'freeze: a firewall of the comparison with its values and the data ports of its hardware reference - copied, so checked; no VM-Series (not PA-)' );
+eq( array( $fz['models']['PA-9810']['values']['App-ID firewall throughput (Appmix)']['value'] ?? null, $fz['models']['PA-9810']['sources'][0]['title'] ?? null,
+        isset( $fz['models']['PA-9810']['values']['Security rulebase'] ), $fz['models']['PA-3050']['values']['Security rulebase'], empty( $fz['models']['PA-3050']['checked'] ) ),
+    array( '9 Gbps', 'PANW product comparison (as of 2026-06-01)', FALSE, array( 'value' => '5,000', 'source' => 0, 'page' => '1' ), TRUE ),
+    'freeze: a model no longer listed with the date it dropped out, "-" left out; a value entered from a spec sheet stays (and the model stays to check)' );
+$c21 = PanwDataArchive::copy2021( $repo );
+$any = array_keys( array_filter( $c21, function( $v, $k ) { return strpos( $k, 'PA-' ) === 0; }, ARRAY_FILTER_USE_BOTH ) )[0];
+eq( array( count( $fz['models'][$any]['values'] ?? array() ) === count( $c21[$any] ), $fz['models'][$any]['sources'][0]['title'] ?? null, $cnt['new'] >= 3 ),
+    array( TRUE, 'PANW product comparison (copy of 2021)', TRUE ), 'freeze: the models of the copy of 2021 with all their values' );
+// again, with a newer comparison: the values of the first freeze are replaced, no second document
+$pcj = json_decode( file_get_contents( $dd . '/product-comparison/data/product-comparison.json' ), TRUE );
+$pcj['products'][0]['values']['k2'] = '100 Gbps';
+file_put_contents( $dd . '/product-comparison/data/product-comparison.json', json_encode( $pcj ) );
+list( $fz2 ) = PanwDataArchive::freeze( $fz, $dd, $repo, '2026-12-24' );
+eq( array( $fz2['models']['PA-9910']['values']['App-ID firewall throughput (Appmix)']['value'], array_column( $fz2['models']['PA-9910']['sources'], 'title' ), $fz2['models']['PA-3050']['values']['Security rulebase']['value'] ),
+    array( '100 Gbps', array( 'PANW product comparison (as of 2026-12-24)', 'Hardware reference (as of 2026-12-24)' ), '5,000' ), 'freeze again: frozen values renewed (one document per kind, its date), entered values stay' );
+$cl = proc_open( array( PHP_BINARY, $repo . '/utils/develop/panw-archive/freeze.php', 'data=' . $dd, 'archive=' . $tmp . '/frozen.json' ), array( 1 => array( 'pipe', 'w' ), 2 => array( 'pipe', 'w' ) ), $pp );
+$clo = stream_get_contents( $pp[1] ) . stream_get_contents( $pp[2] );
+eq( array( proc_close( $cl ), strpos( $clo, 'frozen into ' ) === 0, isset( PanwDataArchive::load( $tmp . '/frozen.json' )['models']['PA-9910'] ) ), array( 0, TRUE, TRUE ), 'freeze on the command line' );
+
 // ---- 2. the page: overview, form, save, PDF
 $s = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int)substr( strrchr( stream_socket_get_name( $s, FALSE ), ':' ), 1 );
