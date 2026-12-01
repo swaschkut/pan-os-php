@@ -271,6 +271,57 @@ eq( strpos( (string)$err, 'no API key' ) !== FALSE, TRUE, 'threat vault: no key 
 $err = null;
 try { PanwData::unpack( $zip, $root2, 'threat-vault' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( strpos( (string)$err, 'asked live' ) !== FALSE, TRUE, 'threat vault: nothing to unpack' );
+// the other queries: their requests, their rows (answers in the format of the examples of pan.dev, synthetic values)
+foreach( array(
+             array( array( 'what' => 'cve-coverage', 'cve' => 'cve-2099-0001' ), '/threats/cve-coverage?cve_id=CVE-2099-0001' ),
+             array( array( 'what' => 'history', 'id' => '93680069', 'history_type' => 'wildfire' ), '/threats/history?id=93680069&type=wildfire&offset=0&limit=50' ),
+             array( array( 'what' => 'history', 'id' => '93680069' ), '/threats/history?id=93680069&type=antivirus&offset=0&limit=50' ),
+             array( array( 'what' => 'release-notes', 'content_version' => '8580-7429' ), '/release-notes?type=content&version=8580-7429' ),
+             array( array( 'what' => 'edl', 'edl' => 'panw-torexit-ip-list' ), '/edl?name=panw-torexit-ip-list&version=latest&offset=0&limit=50' ),
+         ) as $c )
+    eq( $tv->request( $c[0], 'k', 0, 50 )[0], 'https://api.threatvault.paloaltonetworks.com/service/v1' . $c[1], 'threat vault: request ' . json_encode( $c[0] ) );
+foreach( array( 'what unknown' => array( 'what' => 'all' ), 'cve coverage without CVE' => array( 'what' => 'cve-coverage', 'cve' => 'CVE-2099' ),
+             'history without ID' => array( 'what' => 'history' ), 'history package' => array( 'what' => 'history', 'id' => '1', 'history_type' => 'dns' ),
+             'release notes version' => array( 'what' => 'release-notes', 'content_version' => 'x;1' ), 'edl name' => array( 'what' => 'edl', 'edl' => 'my-list' ),
+             'edl version' => array( 'what' => 'edl', 'content_version' => '../1' ) ) as $what => $q )
+{
+    $err = null;
+    try { $tv->request( $q, 'k', 0, 1 ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
+    eq( $err !== null, TRUE, 'threat vault: refused - ' . $what . ' (' . $err . ')' );
+}
+$t = PanwData::live( 'threat-vault', array( 'what' => 'cve-coverage', 'cve' => 'CVE-2099-0001' ), 'k', $req( 200, array( 'success' => TRUE, 'count' => 1, 'message' => 'Successful',
+    'data' => array( 'cve_id' => 'CVE-2099-0001', 'cve_status' => 'covered', 'nvd_link' => 'https://nvd.nist.gov/vuln/detail/CVE-2099-0001',
+        'antivirus' => array( array( 'id' => '700001', 'name' => 'Virus/Synthetic', 'severity' => 'medium', 'action' => 'reset-both', 'release' => array( 'antivirus' => array( 'last_release_version' => '5001' ) ) ) ),
+        'vulnerability' => array( array( 'id' => '90001', 'name' => 'Synthetic RCE', 'severity' => 'critical', 'default_action' => 'reset-both', 'latest_release_version' => '9001' ) ) ) ) ) );
+eq( array( array_keys( $t['columns'] ), array_map( function( $r ) { return $r['cve'] . ' ' . $r['status'] . ' ' . $r['category'] . ' ' . $r['id'] . ' ' . $r['release']; }, $t['rows'] ), $t['info']['cve_status'], $t['info']['link'] ),
+    array( array( 'cve', 'status', 'category', 'id', 'name', 'severity', 'action', 'release', 'description' ), array( 'CVE-2099-0001 covered antivirus 700001 5001', 'CVE-2099-0001 covered vulnerability 90001 9001' ),
+        'covered', 'https://nvd.nist.gov/vuln/detail/CVE-2099-0001' ), 'threat vault: CVE coverage - the signatures, the state, the NVD link' );
+$t = PanwData::live( 'threat-vault', array( 'what' => 'cve-coverage', 'cve' => 'CVE-2099-0002' ), 'k', $req( 200, array( 'success' => TRUE, 'count' => 1,
+    'data' => array( array( 'cve_id' => 'CVE-2099-0002', 'nvd_link' => 'javascript:alert(1)', 'cve_status' => 'cannot be covered', 'release_week' => null, 'not_cover_reason' => 'local only', 'response_text' => 'no network traffic' ) ) ) ) );
+eq( array( count( $t['rows'] ), $t['rows'][0]['status'], $t['rows'][0]['description'], isset( $t['info']['link'] ) ), array( 1, 'cannot be covered', 'local only no network traffic', FALSE ),
+    'threat vault: CVE not covered - the state and the reason (no link that is not https)' );
+$t = PanwData::live( 'threat-vault', array( 'what' => 'history', 'id' => '93680069' ), 'k', $req( 200, array( 'success' => TRUE, 'count' => 27,
+    'data' => array( array( 'version' => '4107', 'build_time' => '2099-06-07T13:35:32Z', 'release_time' => '2099-06-07T13:35:32Z' ), array( 'version' => '4141-4654', 'build_time' => 'b', 'release_time' => 'r' ) ) ) ) );
+eq( array( $t['total'], array_keys( $t['columns'] ), $t['rows'][1] ), array( 27, array( 'version', 'build_time', 'release_time' ), array( 'version' => '4141-4654', 'build_time' => 'b', 'release_time' => 'r' ) ),
+    'threat vault: signature history' );
+$rn = array( 'success' => TRUE, 'count' => 1, 'data' => array( array( 'release_version' => 8580, 'content_version' => '8580-7429', 'type' => 'content', 'release_time' => '2099-06-07T14:44:10Z',
+    'release_notes' => array( 'notes' => array( '<p><strong>Reminders:</strong></p><ul><li>Synthetic reminder.</li></ul><script>x()</script>' ),
+        'spyware' => array( 'new' => array(), 'disabled' => array(), 'modified' => array( array( 'severity' => 'critical', 'pan_id' => 13952, 'attack_name' => 'Synthetic C2', 'category' => 'spyware',
+            'action' => 'reset-both', 'change_data' => 'improved detection logic', 'min_version' => '8.1.0', 'max_version' => '' ) ) ),
+        'vulnerability' => array( 'new' => array( array( 'vendor' => '', 'attack_name' => 'Synthetic SQL Injection', 'category' => 'sql-injection', 'severity' => 'medium', 'action' => 'alert',
+            'max_version' => '', 'min_version' => '8.1.0', 'cve' => 'CVE-2099-0003', 'pan_id' => 92636, 'change_data' => 'new coverage' ) ), 'modified' => array(), 'disabled' => array() ),
+        'applications' => array( 'new' => array(), 'modified' => array(), 'obsoleted' => array() ) ) ) ) );
+$t = PanwData::live( 'threat-vault', array( 'what' => 'release-notes', 'content_version' => '8580-7429' ), 'k', $req( 200, $rn ) );
+eq( array( $t['total'], array_map( function( $r ) { return $r['release'] . ' ' . $r['section'] . ' ' . $r['change'] . ' ' . $r['id'] . ' ' . $r['name'] . ' ' . $r['cve']; }, $t['rows'] ), $t['info']['notes'], $t['info']['release_time'] ),
+    array( 2, array( '8580-7429 spyware modified 13952 Synthetic C2 ', '8580-7429 vulnerability new 92636 Synthetic SQL Injection CVE-2099-0003' ), array( 'Reminders: Synthetic reminder.' ), '2099-06-07T14:44:10Z' ),
+    'threat vault: content release notes - one row per change, the notes as text' );
+eq( count( PanwData::live( 'threat-vault', array( 'what' => 'release-notes', 'content_version' => '8580' ), 'k', $req( 200, $rn ), 1, 1 )['rows'] ), 1, 'threat vault: release notes - offset / limit' );
+$t = PanwData::live( 'threat-vault', array( 'what' => 'edl', 'edl' => 'panw-known-ip-list' ), 'k', $req( 200, array( 'success' => TRUE, 'count' => 2,
+    'data' => array( array( 'version' => '4024', 'name' => 'panw-known-ip-list', 'ipaddr' => '192.0.2.1' ), array( 'version' => '4024', 'name' => 'panw-known-ip-list', 'ipaddr' => '198.51.100.0/24' ) ) ) ) );
+eq( array_column( $t['rows'], 'ipaddr' ), array( '192.0.2.1', '198.51.100.0/24' ), 'threat vault: EDL entries' );
+$t = PanwData::live( 'threat-vault', array( 'what' => 'edl' ), 'k', $req( 200, array( 'success' => TRUE, 'count' => 2,
+    'data' => array( 'version' => '4024', 'name' => 'panw-known-ip-list', 'ipaddr' => array( '192.0.2.1', '192.0.2.2' ) ) ) ) );
+eq( array_column( $t['rows'], 'ipaddr' ), array( '192.0.2.1', '192.0.2.2' ), 'threat vault: EDL entries (list format)' );
 // command line: the key as argument (stored in the key store of the user - here a HOME of the test), the answer from a folder
 $tvDir = $tmp . '/tvpages/api.threatvault.paloaltonetworks.com/service/v1';
 @mkdir( $tvDir, 0755, TRUE );
@@ -287,6 +338,10 @@ eq( array( $rc, strpos( $out, 'Threat Vault (live) - 2 rows' ) !== FALSE, strpos
 eq( strpos( (string)@file_get_contents( $tmp . '/home/.panconfkeystore' ), 'threatvault-apikey' ) !== FALSE, TRUE, 'cli: the key is stored in the key store' );
 list( $rc, $out ) = $run( 'cve=CVE-2099-0001' );
 eq( array( $rc, strpos( $out, '2 rows' ) !== FALSE ), array( 0, TRUE ), 'cli: threat vault with the key of the key store' );
+file_put_contents( $tvDir . '/../../../api.threatvault.paloaltonetworks.com/service/v1/release-notes?type=content&version=8580-7429', json_encode( $rn ) );
+list( $rc, $out ) = $run( 'what=release-notes content_version=8580-7429' );
+eq( array( $rc, strpos( $out, 'Note: Reminders: Synthetic reminder.' ) !== FALSE, strpos( $out, 'Section: vulnerability | Change: new | ID: 92636' ) !== FALSE ), array( 0, TRUE, TRUE ),
+    'cli: threat vault content release notes' );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

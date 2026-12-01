@@ -7,7 +7,7 @@ every user, searchable, also without internet:
 |---|---|---|
 | PAN-OS release notes | known and addressed issues of every PAN-OS release and hotfix; for a known issue the releases that address it | docs.paloaltonetworks.com |
 | Security advisories | the advisories of every product: severity, score, affected / fixed versions; filter **Affects version** checks one version exactly (e.g. `PAN-OS 11.2.5-h2`) | security.paloaltonetworks.com |
-| Threat Vault | threat signatures (vulnerability, spyware, file format, antivirus, DNS, …) by ID, name, CVE or sample hash - **live, with your own key** (below) | api.threatvault.paloaltonetworks.com |
+| Threat Vault | **live, with your own key** (below) - **Query**: signatures (by ID, name, CVE, sample hash, category); CVE coverage (the signatures that cover a CVE, or its state: under testing, monitored, can not be covered + reason); signature history (content versions of an antivirus / WildFire signature); content release notes (new / modified / disabled signatures, applications, decoders of a content version, with the notes); predefined EDLs (`panw-known-ip-list`, `panw-highrisk-ip-list`, `panw-torexit-ip-list`, `panw-bulletproof-ip-list`) | api.threatvault.paloaltonetworks.com |
 
 Each source is a tab of its own with its filters (search, version, kind, …); **open** opens the page of the entry at
 Palo Alto Networks.
@@ -60,6 +60,10 @@ pan-os-php type=panw-data source=panos-release-notes release=11.2 kind=known sea
 pan-os-php type=panw-data source=security-advisories affects="PAN-OS 11.2.5-h2"
 pan-os-php type=panw-data source=… update [full] | pack=<zip> | unpack=<zip> | json-out=<file>
 pan-os-php type=panw-data source=threat-vault cve=CVE-2024-3400 [category=vulnerability] [threatvault-apikey=<key>]
+pan-os-php type=panw-data source=threat-vault what=cve-coverage cve=CVE-2024-3400
+pan-os-php type=panw-data source=threat-vault what=history id=<signature> history_type=antivirus|wildfire
+pan-os-php type=panw-data source=threat-vault what=release-notes content_version=8446
+pan-os-php type=panw-data source=threat-vault what=edl edl=panw-known-ip-list [content_version=latest]
 ```
 
 Threat Vault on the command line takes the key of the key store entry `threatvault-apikey` (`threatvault-apikey=<key>`

@@ -70,22 +70,38 @@ function panwLivePage(list, src, tabs, preset) {
     const state = !src.key_ok ? 'Your API key is missing: Account, My API keys - named entry ' + src.key + '.'
         : refused.length ? 'Not possible now: ' + refused.map(h => h.refused).join('; ')
         : 'Asked live with your API key (' + src.key + ').';
-    const inputs = {};
+    // the fields: a choice 'what' (the kind of query) shows only the fields that belong to it ('for')
+    const inputs = {}, labels = {};
     const filterNodes = Object.entries(src.filters).map(([k, f]) => {
         const v = (preset && preset[k]) || '';
-        inputs[k] = f.kind === 'choice' ? el('select', {}, el('option', { value: '', text: 'any' }), (f.choices || []).map(c => el('option', { value: c, text: c, selected: c === v })))
+        inputs[k] = f.kind === 'choice' ? el('select', {}, f.required ? null : el('option', { value: '', text: 'any' }),
+            (f.choices || []).map((c, n) => el('option', { value: c, text: (f.labels && f.labels[n]) || c, selected: c === v })))
             : el('input', { value: v, autocomplete: 'off' });
-        return field(f.label, inputs[k]);
+        labels[k] = field(f.label, inputs[k]);
+        return labels[k];
     });
+    const shown = () => {
+        const what = inputs.what ? inputs.what.value : null;
+        for (const [k, f] of Object.entries(src.filters)) labels[k].hidden = !!(what !== null && f.for && !f.for.includes(what));
+    };
+    if (inputs.what) inputs.what.addEventListener('change', shown);
+    shown();
     const body = el('div', {});
     let offset = 0;
     async function load() {
         const q = new URLSearchParams({ offset: String(offset), limit: String(PANW_LIMIT) });
-        for (const [k, i] of Object.entries(inputs)) if (i.value.trim() !== '') q.set(k, i.value.trim());
+        for (const [k, i] of Object.entries(inputs)) if (!labels[k].hidden && i.value.trim() !== '') q.set(k, i.value.trim());
         body.replaceChildren(el('p', { class: 'muted', text: 'asking ...' }));
         const t = await api('GET', 'panw-data/' + encodeURIComponent(src.id) + '?' + q.toString());
-        const left = t.info && t.info.day_remaining !== undefined ? ' - ' + t.info.day_remaining + ' queries of your key left today' : '';
-        body.replaceChildren(el('div', { class: 'row' },
+        const info = t.info || {};
+        const left = info.day_remaining !== undefined ? ' - ' + info.day_remaining + ' queries of your key left today' : '';
+        // what the answer says besides the rows: the state of a CVE, a link (https only), notes of a release
+        const facts = el('div', {},
+            info.cve_status ? el('p', {}, 'CVE status: ', el('b', { text: info.cve_status }), info.link && /^https:\/\//.test(info.link)
+                ? el('span', {}, ' - ', el('a', { href: info.link, target: '_blank', rel: 'noopener noreferrer', text: 'NVD' })) : null) : null,
+            info.release_time ? el('p', { class: 'muted', text: 'released ' + info.release_time }) : null,
+            Array.isArray(info.notes) && info.notes.length ? el('details', {}, el('summary', { text: 'Notes of the release' }), info.notes.map(n => el('p', { class: 'wrap', text: n }))) : null);
+        body.replaceChildren(facts, el('div', { class: 'row' },
             el('span', { class: 'muted', text: (t.total === 0 ? 'nothing found' : (t.offset + 1) + ' - ' + (t.offset + t.rows.length) + ' of ' + t.total) + left }),
             t.offset > 0 ? el('button', { type: 'button', text: 'Previous', onclick: () => run(async () => { offset = Math.max(0, offset - PANW_LIMIT); await load(); }) }) : null,
             t.offset + t.rows.length < t.total ? el('button', { type: 'button', text: 'Next', onclick: () => run(async () => { offset += PANW_LIMIT; await load(); }) }) : null),

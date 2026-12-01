@@ -223,6 +223,12 @@ $r = $alice( 'GET', 'panw-data/threat-vault?cve=CVE-2099-0001' );
 eq( array( $r[0], $r[1]['total'] ?? null, $r[1]['rows'][0]['id'] ?? null, $r[1]['live'] ?? null ), array( 200, 1, '90001', TRUE ), 'threat vault: alice asks with her key' );
 eq( strpos( json_encode( array( $r, $alice( 'GET', 'panw-data' ), $alice( 'GET', 'keys' ) ) ), 'ALICE-TV-KEY-1' ), FALSE, 'threat vault: the key never comes back' );
 eq( $alice( 'GET', 'panw-data/threat-vault?id=12a' )[0], 400, 'threat vault: a wrong query - 400' );
+@mkdir( $tvDir . '/threats', 0755, TRUE );
+file_put_contents( $tvDir . '/threats/history?id=93680069&type=wildfire&offset=0&limit=100', json_encode( array( 'success' => TRUE, 'count' => 1,
+    'data' => array( array( 'version' => '4107', 'build_time' => '2099-06-07T13:35:32Z', 'release_time' => '2099-06-07T13:35:32Z' ) ) ) ) );
+$r = $alice( 'GET', 'panw-data/threat-vault?what=history&id=93680069&history_type=wildfire' );
+eq( array( $r[0], array_keys( $r[1]['columns'] ?? array() ), $r[1]['rows'][0]['version'] ?? null ), array( 200, array( 'version', 'build_time', 'release_time' ), '4107' ),
+    'threat vault: signature history - with the columns of the query' );
 eq( $root( 'GET', 'panw-data/threat-vault?cve=CVE-2099-0001' )[0], 400, 'threat vault: root has no key - the key of alice is not used' );
 eq( array( $root( 'POST', 'panw-data/threat-vault/runs', array() )[0], $root( 'DELETE', 'panw-data/threat-vault' )[0] ), array( 400, 404 ), 'threat vault: no update, no reset' );
 

@@ -325,7 +325,8 @@ class PanwData
         if( $key === '' )
             throw new InvalidArgumentException( 'PANW data ' . $id . ': no API key (' . $src->keyName() . ')' );
         $res = $src->query( $q, $key, $request ?? self::requester(), max( 0, $offset ), max( 1, min( 1000, $limit ) ) );
-        return array( 'source' => $id, 'title' => $src->title(), 'columns' => $src->columns(), 'filters' => $src->filters(),
+        // a query may answer with columns of its own (e.g. Threat Vault: signatures, history, release notes, …)
+        return array( 'source' => $id, 'title' => $src->title(), 'columns' => $res['columns'] ?? $src->columns(), 'filters' => $src->filters(),
             'total' => $res['total'], 'offset' => max( 0, $offset ), 'rows' => $res['rows'], 'info' => $res['info'] ?? array() );
     }
 
@@ -449,7 +450,10 @@ abstract class PanwDataSource
     /** key => label of the columns of a row; a column 'url' is shown as a link */
     abstract public function columns(): array;
 
-    /** key => array( 'label', 'kind' => 'text' | 'choice', 'choices' ) - 'q' searches every column */
+    /**
+     * key => array( 'label', 'kind' => 'text' | 'choice', 'choices' [, 'labels' of the choices] [, 'required' => TRUE: no
+     * empty choice] [, 'for' => the values of the filter 'what' the field belongs to] ) - 'q' searches every column
+     */
     public function filters(): array
     {
         return array( 'q' => array( 'label' => 'Search', 'kind' => 'text' ) );

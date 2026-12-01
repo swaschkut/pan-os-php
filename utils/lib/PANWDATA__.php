@@ -27,6 +27,8 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *   pan-os-php type=panw-data source=panos-release-notes [release=11.2] [kind=known|addressed] [id=PAN-123] [search=text] [limit=50] [offset=0] [json-out=<file>]
  *   pan-os-php type=panw-data source=security-advisories [affects="PAN-OS 11.2.5-h2"] [product=PAN-OS] [severity=CRITICAL] [id=CVE-…] [search=text]
  *   pan-os-php type=panw-data source=threat-vault [id=<signature>] [name=<words>] [cve=CVE-2024-3400] [hash=<sha256|md5>] [category=vulnerability]
+ *   pan-os-php type=panw-data source=threat-vault what=cve-coverage cve=CVE-2024-3400 | what=history id=<signature> history_type=antivirus|wildfire
+ *       | what=release-notes content_version=8446 | what=edl edl=panw-known-ip-list [content_version=latest]
  *       live, with the key store entry threatvault-apikey (threatvault-apikey=<key> stores it)
  *   pan-os-php type=panw-data source=panos-release-notes update [full] [start=<url>]
  *   pan-os-php type=panw-data source=panos-release-notes pack=<file.zip>
@@ -37,7 +39,7 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
 class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
-        'name', 'cve', 'hash', 'category', 'threatvault-apikey',
+        'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
     function __construct()
@@ -141,6 +143,11 @@ class PANWDATA__
                 $q[$k] = PH::$args[$k];
         $limit = isset( PH::$args['limit'] ) ? (int)PH::$args['limit'] : 50;
         $t = PanwData::live( $src->id(), $q, $key, null, (int)( PH::$args['offset'] ?? 0 ), $limit );
+        foreach( array( 'cve_status' => 'CVE status', 'link' => 'Link', 'release_time' => 'Released' ) as $k => $label )
+            if( isset( $t['info'][$k] ) && $t['info'][$k] !== '' )
+                PH::print_stdout( $label . ": " . $t['info'][$k] );
+        foreach( (array)( $t['info']['notes'] ?? array() ) as $note )
+            PH::print_stdout( "Note: " . ( mb_strlen( $note ) > 1000 ? mb_substr( $note, 0, 1000 ) . ' ...' : $note ) );
         $this->printTable( $t, $src->title() . ' (live)' . ( isset( $t['info']['day_remaining'] ) ? ' - ' . $t['info']['day_remaining'] . ' queries left today' : '' ) );
     }
 
@@ -176,6 +183,8 @@ class PANWDATA__
         }
         PH::print_stdout( $head . " - " . $t['total'] . " rows" . ( $t['total'] > count( $t['rows'] ) ? ", shown " . ( $t['offset'] + 1 ) . "-" . ( $t['offset'] + count( $t['rows'] ) ) . " (limit= offset=)" : "" ) );
         $long = array( 'text', 'description' );
+        if( !isset( $t['columns']['text'] ) && !isset( $t['columns']['description'] ) )
+            $long = array();
         foreach( $t['rows'] as $row )
         {
             $line = array();
