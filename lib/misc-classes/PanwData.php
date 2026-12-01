@@ -44,6 +44,7 @@ class PanwData
     /** @var string[] source id => class name */
     private static $sources = array(
         'panos-release-notes' => 'PanwDataPanosReleaseNotes',
+        'panos-features' => 'PanwDataPanosFeatures',
         'security-advisories' => 'PanwDataSecurityAdvisories',
         'threat-vault' => 'PanwDataThreatVault',
         'threat-vault-web' => 'PanwDataThreatVaultWeb',

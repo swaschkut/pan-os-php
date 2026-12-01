@@ -59,6 +59,16 @@ class PanwDataPanosReleaseNotes extends PanwDataSource
         return 'PAN-OS release notes - known and addressed issues';
     }
 
+    public function group(): string
+    {
+        return 'PAN-OS release notes';
+    }
+
+    public function label(): string
+    {
+        return 'Known & addressed issues';
+    }
+
     public function description(): string
     {
         return 'Known and addressed issues of every PAN-OS release and hotfix from the release notes on docs.paloaltonetworks.com. '

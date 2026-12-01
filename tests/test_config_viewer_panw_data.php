@@ -204,8 +204,8 @@ $j = $wait( $root, (string)( $r[1]['jid'] ?? '' ) );
 eq( $j['state'] ?? null, 'done', 'advisories: update run done' . ( isset( $j['error'] ) ? ' (' . $j['error'] . ')' : '' ) );
 eq( array( $alice( 'GET', 'panw-data/security-advisories?affects=' . rawurlencode( 'PAN-OS 12.2.4' ) )[1]['total'] ?? null,
     $alice( 'GET', 'panw-data/security-advisories?affects=' . rawurlencode( 'PAN-OS 12.2.5' ) )[1]['total'] ?? null ), array( 1, 0 ), 'advisories: filter affects (user)' );
-$r = $alice( 'GET', 'panw-data' )[1]['sources'];
-eq( array( array_key_exists( 'meta', $r[0] ) ? $r[0]['meta'] : 'x', $r[1]['meta']['rows'] ?? null ), array( null, 1 ), 'each source has its own data (release notes back to the image, advisories of the installation)' );
+$r = array_column( $alice( 'GET', 'panw-data' )[1]['sources'], null, 'id' );
+eq( array( array_key_exists( 'meta', $r['panos-release-notes'] ) ? $r['panos-release-notes']['meta'] : 'x', $r['security-advisories']['meta']['rows'] ?? null ), array( null, 1 ), 'each source has its own data (release notes back to the image, advisories of the installation)' );
 
 // ---- 7. Threat Vault (live): every user with his own key; the key never comes back
 $tvDir = $pages . '/api.threatvault.paloaltonetworks.com/service/v1';
@@ -260,7 +260,7 @@ $put( PanwDataEolHardware::URL, '<html><body><table><tr><th>End-of-Sale Product<
 $r = $alice( 'GET', 'panw-data' )[1]['sources'];
 $hws = array_values( array_filter( $r, function( $s ) { return $s['id'] === 'hardware'; } ) )[0] ?? array();
 eq( array( $hws['group'] ?? null, $hws['label'] ?? null, $hws['facets'] ?? null ), array( 'Hardware', 'Firewalls & appliances', array( 'family' ) ), 'hardware: group, label, facets of the source' );
-eq( array_values( array_unique( array_column( $r, 'group' ) ) ), array( 'PAN-OS release notes - known and addressed issues', 'Security advisories', 'Threat Vault', 'Hardware', 'End of life' ),
+eq( array_values( array_unique( array_column( $r, 'group' ) ) ), array( 'PAN-OS release notes', 'Security advisories', 'Threat Vault', 'Hardware', 'End of life' ),
     'the groups of the tab (a source without a group is one of its own)' );
 eq( $root( 'POST', 'panw-data/hardware/runs', array() )[0], 403, 'hardware: www.paloaltonetworks.com not on the allow list - no update' );
 $root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com', 'deny' => '', 'users' => 'all' ) );
@@ -422,7 +422,7 @@ $u2 = $root( 'POST', 'panw-data/runs', array() );
 foreach( $u2[1]['queued'] ?? array() as $x )
     $wait( $root, (string)$x['jid'] );
 eq( array( $r[0], $u[0], $q, count( $u[1]['skipped'] ?? array( 1 ) ), in_array( 'threat-vault', $q, TRUE ) ),
-    array( 403, 202, array( 'eol-announcements', 'eol-hardware', 'eol-policy', 'eol-software', 'hardware', 'panos-release-notes', 'product-comparison', 'security-advisories', 'vm-series' ), 0, FALSE ),
+    array( 403, 202, array( 'eol-announcements', 'eol-hardware', 'eol-policy', 'eol-software', 'hardware', 'panos-features', 'panos-release-notes', 'product-comparison', 'security-advisories', 'vm-series' ), 0, FALSE ),
     'update all: a run for every source with a local copy (not the live ones); not without the permission' );
 
 // ---- 9. maintenance mode: the job runner starts no run from the queue; off: the run starts

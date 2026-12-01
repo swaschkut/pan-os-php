@@ -30,6 +30,8 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *   pan-os-php type=panw-data source=threat-vault what=cve-coverage cve=CVE-2024-3400 | what=history id=<signature> history_type=antivirus|wildfire
  *       | what=release-notes content_version=8446 | what=edl edl=panw-known-ip-list [content_version=latest]
  *       live, with the key store entry threatvault-apikey (threatvault-apikey=<key> stores it)
+ *   pan-os-php type=panw-data source=panos-features [panos=12.1] [kind="new feature"|"changed default"] [search=text]   new features and
+ *       changes to default behavior per PAN-OS version
  *   pan-os-php type=panw-data source=hardware [family="PA-3400 Series"] [kind=Firewall] [state=end of sale] [search=PA-3220]
  *   pan-os-php type=panw-data source=vm-series | eol-announcements | eol-hardware [state=…] | eol-software [product="PAN-OS & Panorama"] [version=11.2] [state=…]
  *   pan-os-php type=panw-data source=panos-release-notes update [full] [start=<url>]

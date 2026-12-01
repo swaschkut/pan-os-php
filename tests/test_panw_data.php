@@ -282,7 +282,7 @@ eq( array( $rc, (bool)preg_match( "/Affected:\\n\\s+PAN-OS 12\\.2: < 12\\.2\\.4-
     array( 0, TRUE, TRUE ), 'advisories, cli: affected / fixed below the row, one line per version' );
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault', 'threat-vault-web', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -651,8 +651,8 @@ eq( array_map( function( $r ) { return implode( '|', array( $r['model'], $r['vcp
 eq( array( $t['rows'][0]['details'], count( $t['rows'][0]['links'] ), count( $t['rows'][2]['links'] ) ), array( 'Security Rules: 250; Minimum Memory with GTP Enabled: 6GB', 2, 1 ), 'vm-series: details, documents' );
 // the sources of a group
 eq( array_map( function( $s ) { return $s->group() . '/' . $s->label(); }, array_values( array_filter( PanwData::sources(), function( $s ) { return $s->group() !== $s->title(); } ) ) ),
-    array( 'Threat Vault/Website (sign-in)', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
-    'groups of the tab: Hardware, End of life' );
+    array( 'PAN-OS release notes/Known & addressed issues', 'PAN-OS release notes/New features & changed defaults', 'Threat Vault/Website (sign-in)', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
+    'groups of the tab: PAN-OS release notes, Hardware, End of life' );
 // command line: links / lists as text
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' family=' . escapeshellarg( 'PA-3200 Series' ) );
 eq( array( $rc, strpos( $out, 'Model: PA-3220 | State: end of sale' ) !== FALSE, strpos( $out, 'Documents: Hardware reference <https://docs.paloaltonetworks.com/' ) !== FALSE ), array( 0, TRUE, TRUE ), 'cli: hardware rows (lists as text)' );
@@ -850,6 +850,53 @@ eq( array( strpos( $out0, 'sign in first - pan-os-php type=panw-data sso=login' 
 list( $rc3, $out3 ) = $cliIn( 'sso=forget', '' );
 $ks = (string)@file_get_contents( $home . '/.panconfkeystore' );
 eq( array( $rc3, strpos( $ks, 'panw-sso' ) ), array( 0, FALSE ), 'cli: sso=forget' );
+
+// ---- new features and changes to default behavior per PAN-OS version
+$fs = $tmp . '/feat/docs.paloaltonetworks.com';
+$fput = function( string $path, string $html ) use ( $fs ) { @mkdir( dirname( $fs . $path ), 0755, TRUE ); file_put_contents( $fs . $path, $html ); };
+$T = '/content/techdocs/en_US/';
+$fput( $T . 'ngfw/release-notes/12-1.html', '<html><body><ul><li class="version-switcher-version" data-toc-path-switcher="/content/techdocs/en_US/ngfw/release-notes/12-1" data-toc-version-label="12.1"></li>'
+    . '<li class="version-switcher-version" data-toc-path-switcher="/content/techdocs/en_US/pan-os/11-2/pan-os-release-notes" data-toc-version-label="11.2"></li>'
+    . '<li class="version-switcher-version" data-toc-path-switcher="/content/techdocs/en_US/pan-os/10-2/pan-os-release-notes" data-toc-version-label="10.2 (EoL)"></li></ul></body></html>' );
+// 12.1: the page of the changes is linked from its parent (another address); the row with the release in brackets
+$fput( $T . 'ngfw/release-notes/12-1/changes-to-default-behavior.html', '<html><body><a href="/content/techdocs/en_US/ngfw/release-notes/12-1/changes-to-default-behavior/changes-to-default-behavior-in-pan-os-12-1-x.html">x</a>'
+    . '<a href="/content/techdocs/en_US/ngfw/release-notes/12-1/defaults/changes-to-default-behavior-in-pan-os-12-1.html">Changes to Default Behavior in PAN-OS 12.1</a></body></html>' );
+$fput( $T . 'ngfw/release-notes/12-1/defaults/changes-to-default-behavior-in-pan-os-12-1.html', '<html><body><table><tr class="row rowsep"><th class="entry">Feature</th><th class="entry">Change</th></tr>'
+    . '<tr class="row"><td class="entry"><div class="p"><b class="ph b">Example protocol default</b></div>(<tt class="ph tt">PAN-OS 12.1.2 and later releases</tt>)</td>'
+    . '<td class="entry relcol"><div class="p">The default changes from A to B.</div><ul class="ul"><li class="li">Without a setting B is used.</li><li class="li">Option C is removed.</li></ul></td></tr></table></body></html>' );
+// 11.2: at its address; a row without a release in brackets
+$fput( $T . 'pan-os/11-2/pan-os-release-notes/changes-to-default-behavior/changes-to-default-behavior-in-pan-os-11-2.html', '<html><body><table><tr><th>Feature</th><th>Change</th></tr>'
+    . '<tr class="row"><td class="entry"><div class="p"><b>Example timer</b></div></td><td class="entry"><div class="p">In 11.2.2 and earlier the timer is one second.</div><div class="p">In 11.2.3 and later it is 30 seconds.</div></td></tr></table></body></html>' );
+// the New Features site: cards (12.1: two, 11.2: one, 10.2: not there)
+$card = function( string $title, string $rel, string $upd, string $body ) {
+    return '<div class="coveo-results-card"><div class="coveo-results-title-container"><h2 class="coveo-results-title">' . $title . '</h2></div>'
+        . '<div class="coveo-results-dates-container"><span class="coveo-results-release-date">Release Date: ' . $rel . ' </span><span class="coveo-results-dates-separator">|</span>'
+        . '<span class="coveo-results-last-update">Last Updated: ' . $upd . '</span></div><div class="coveo-results-content"><div class="coveo-results-content-excerpts"><section class="section"><p> </p>' . $body . '</section></div></div>'
+        . '<div class="tags"><a href="https://docs.paloaltonetworks.com/search?x=1">PAN-OS 12.1</a></div></div>';
+};
+$fput( '/ngfw/new-features/by-version/panos/12-1', '<html><body><h1>New Features - PAN-OS - 12.1</h1>'
+    . $card( 'Example Feature One', 'August 2025', 'May 2026', '<p>The NGFW can now do one thing. See <a href="https://docs.paloaltonetworks.com/ngfw/admin/one">the guide</a>.</p><p>A second paragraph.</p>' )
+    . $card( 'Example Feature Two', 'March 2026', 'March 2026', '<p>Another thing.</p>' ) . '</body></html>' );
+$fput( '/ngfw/new-features/by-version/panos/11-2', '<html><body>' . $card( 'Example Feature Old', 'May 2024', 'May 2026', '<p>Old thing.</p>' ) . '</body></html>' );
+$froot = $tmp . '/cache-feat';
+$meta = PanwData::update( $froot, 'panos-features', PanwData::folderFetcher( $tmp . '/feat' ), array( 'start' => array( 'https://docs.paloaltonetworks.com' . $T . 'ngfw/release-notes/12-1.html' ) ) );
+$t = PanwData::table( $froot, 'panos-features', array(), 0, 100 );
+$by = array();
+foreach( $t['rows'] as $r )
+    $by[] = $r['panos'] . '|' . $r['kind'] . '|' . $r['feature'] . '|' . $r['applies'] . '|' . $r['date'];
+eq( $by, array( '12.1|changed default|Example protocol default|PAN-OS 12.1.2 and later releases|', '12.1|new feature|Example Feature One||August 2025 / May 2026', '12.1|new feature|Example Feature Two||March 2026',
+        '11.2|changed default|Example timer||', '11.2|new feature|Example Feature Old||May 2024 / May 2026' ),
+    'features: per version the changed defaults (the release in brackets as "applies to") and the new features (released / updated); 10.2: nothing found - left out' );
+eq( array( $t['rows'][0]['text'], $t['rows'][1]['text'], $t['rows'][1]['url'], $t['rows'][2]['url'], $t['rows'][0]['url'] ),
+    array( "The default changes from A to B.\n- Without a setting B is used.\n- Option C is removed.", "The NGFW can now do one thing. See the guide.\nA second paragraph.", 'https://docs.paloaltonetworks.com/ngfw/admin/one',
+        'https://docs.paloaltonetworks.com/ngfw/new-features/by-version/panos/12-1', 'https://docs.paloaltonetworks.com' . $T . 'ngfw/release-notes/12-1/defaults/changes-to-default-behavior-in-pan-os-12-1.html' ),
+    'features: the text one line per paragraph / list item, the link of a feature (else the page), the page of the changes (found from its parent)' );
+eq( array( array_column( PanwData::table( $froot, 'panos-features', array( 'panos' => '11.2' ) )['rows'], 'feature' ), PanwData::table( $froot, 'panos-features', array( 'kind' => 'changed default' ) )['total'],
+        array_column( $t['choices']['panos'] ?? array(), 'label' ) ),
+    array( array( 'Example timer', 'Example Feature Old' ), 2, array( 'PAN-OS 12.1 (3)', 'PAN-OS 11.2 (2)' ) ), 'features: filter version / kind, the versions for the drop-down' );
+list( $rc, $out ) = $cli( 'source=panos-features dir=' . escapeshellarg( $froot ) . ' kind=' . escapeshellarg( 'changed default' ) . ' panos=12.1' );
+eq( array( $rc, strpos( $out, 'Example protocol default' ) !== FALSE, strpos( $out, 'Option C is removed.' ) !== FALSE, strpos( $out, 'Example timer' ) ), array( 0, TRUE, TRUE, FALSE ),
+    'features, cli: filter kind / version, the text below the row' );
 
 // ---- export / import of all sources (one zip with the date of the export)
 $rootOf = function( string $sid ) use ( $root, $id, $root9, $tmp ): string { return $sid === $id ? $root : ( $sid === 'hardware' ? $root9 : $tmp . '/none' ); };
