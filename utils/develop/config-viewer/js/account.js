@@ -139,9 +139,13 @@ function versionBadge(u) {
     if (!span) return;
     const show = (x) => {
         state.update = x;
-        span.replaceChildren(el('span', { text: versionText(x) }), x.check && x.check.state === 'new'
+        const m = x.maintenance;
+        // (null is no node: replaceChildren would show the text "null")
+        span.replaceChildren(...[el('span', { text: versionText(x) }), m ? el('button', { type: 'button', class: 'small badge dirty', text: 'maintenance',
+            title: 'maintenance mode since ' + fmtTime(m.at) + (m.reason ? ' (' + m.reason + ')' : '') + ': runs you start wait in the queue and start when it ends',
+            onclick: () => run(showAccount) }) : null, x.check && x.check.state === 'new'
             ? el('button', { type: 'button', class: 'small badge dirty', text: 'new version', title: 'the registry has a newer image' + (x.check.remote && x.check.remote.created ? ' (built ' + new Date(x.check.remote.created).toLocaleString() + ')' : '') + ' - Account, Version',
-                onclick: () => run(showAccount) }) : null);
+                onclick: () => run(showAccount) }) : null].filter(Boolean));
     };
     if (u) { show(u); return; }
     api('GET', 'update').then(show).catch(() => {});
@@ -187,13 +191,40 @@ async function versionCard() {
                 up.possible && st.state === 'waiting' && !st.force ? el('button', { type: 'button', class: 'danger', text: 'Update now - stop the runs', onclick: () => start(true) }) : null),
                 up.possible ? null : el('p', { class: 'muted', text: 'Update from the browser not possible here: ' + up.why + '. On the computer of the viewer: ./panosphp-viewer update' }),
                 el('p', { class: 'muted', text: 'The same as ./panosphp-viewer update on the computer of the viewer: newer images, the files of the installation from the new image (settings, plug-ins and data stay), restart; the replaced image is removed.' }));
+            nodes.push(...maintenanceNodes(u));
             if (up.log) nodes.push(el('details', { open: busy || st.state === 'failed' }, el('summary', { text: 'Log of the update' }), el('pre', { class: 'log', text: up.log })));
-            if (busy && !timer) poll();
-            if (!busy) stop();
+            if ((busy || u.maintenance) && !timer) poll();
+            if (!busy && !u.maintenance) stop();
         }
         card.replaceChildren(...nodes.filter(Boolean));
     };
-    // while an update runs: every 3 seconds; the viewer is away for a moment while it restarts
+    // maintenance mode (administrator, user allowed to update): on / off, the runs that still run
+    const maintenanceNodes = (u) => {
+        const m = u.maintenance;
+        const st = (u.update.state || {}).state;
+        const updating = ['requested', 'waiting', 'pulling', 'updating'].includes(st);
+        if (!m) {
+            const reason = el('input', { type: 'text', maxlength: '200', placeholder: 'reason (optional)', 'aria-label': 'reason of the maintenance' });
+            return [el('h3', { text: 'Maintenance mode' }),
+                el('p', { class: 'muted', text: 'Before an update: no new runs start from the queue (runs can still be started, they wait); you see the runs that still run. A successful update ends it.' }),
+                el('div', { class: 'row' }, reason, el('button', { type: 'button', text: 'Maintenance mode on', onclick: () => run(async () => {
+                    render(await api('POST', 'update/maintenance', { on: true, reason: reason.value }));
+                }) }))];
+        }
+        const out = [el('h3', { text: 'Maintenance mode on' }),
+            el('p', { class: 'muted', text: 'Since ' + fmtTime(m.at) + (m.by ? ' by ' + m.by : '') + (m.reason ? ' - ' + m.reason : '') + '. No new runs start; '
+                + m.queued + ' run(s) wait in the queue. ' + (updating ? 'It ends with the update.' : 'It ends with a successful update or here.') })];
+        if (m.idle) out.push(el('p', {}, el('span', { class: 'ok', text: 'All runs are finished - the update can start.' })));
+        else out.push(el('p', { text: (m.running || []).length + ' run(s) still run:' }),
+            table(['Run', 'Type', 'User', 'Project', 'Since'], (m.running || []).map(r => el('tr', {}, el('td', { text: r.jid }), el('td', { text: r.type }),
+                el('td', { text: r.user || '' }), el('td', { text: r.project }), el('td', { text: r.started ? fmtTime(r.started) : '' })))));
+        if (!updating) out.push(el('div', { class: 'row' }, el('button', { type: 'button', text: 'Maintenance mode off - the queue goes on', onclick: () => run(async () => {
+            if (!confirm('End the maintenance mode? The runs of the queue start again.')) return;
+            render(await api('POST', 'update/maintenance', { on: false }));
+        }) })));
+        return out;
+    };
+    // while an update runs (or the maintenance mode is on: the runs that still run): every 3 seconds; the viewer is away for a moment while it restarts
     const poll = () => {
         stop();
         timer = setInterval(async () => {
@@ -212,7 +243,7 @@ async function versionCard() {
         state.timers.push(timer);
     };
     render(await api('GET', 'update'));
-    card.poll = () => { const st = state.update && state.update.update && state.update.update.state; if (st && ['requested', 'waiting', 'pulling', 'updating'].includes(st.state)) poll(); };
+    card.poll = () => { const st = state.update && state.update.update && state.update.update.state; if ((st && ['requested', 'waiting', 'pulling', 'updating'].includes(st.state)) || (state.update && state.update.maintenance)) poll(); };
     return card;
 }
 // administrators: use of the command line since the last login - a refused try can mean someone tried to get in

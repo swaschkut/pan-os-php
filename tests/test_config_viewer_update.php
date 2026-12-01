@@ -246,7 +246,7 @@ eq( array( strpos( $log, 'update requested by boss' ) !== FALSE, strpos( $log, '
 $u = $app->updateInfo( FALSE );
 eq( array( $u['image']['id'], $u['check']['state'] ), array( str_repeat( 'b', 12 ), 'current' ), 'after the update: the new image, current' );
 $audit = $app->auditList( array( 'name' => 'boss', 'is_admin' => 1 ) + $admin, null, array() );
-$a0 = array_values( array_filter( $audit, function( $a ) { return $a['method'] === 'UPDATE'; } ) );
+$a0 = array_values( array_filter( $audit, function( $a ) { return $a['method'] === 'UPDATE' && $a['route'] === 'update'; } ) );
 eq( array( count( $a0 ), $a0[0]['user'] ?? null, $a0[0]['status'] ?? null ), array( 1, 'boss', 200 ), 'audit log: the end of the update, with who started it' );
 
 // the viewer restarts while the helper runs: a new job runner (no pull process) waits for the result of the helper
@@ -373,6 +373,11 @@ eq( array( $rc, trim( (string)@file_get_contents( $out . '/exit' ) ), file_get_c
     array( 0, '0', TRUE, TRUE, TRUE, "VIEWER_PORT=8080\nVIEWER_IMAGE=swaschkut/pan-os-php:alpha\n", 'plug-in', '600' ),
     'helper: the files of the installation from the image; settings and plug-ins stay; exit code for the job runner' );
 eq( array( in_array( 'compose -f docker-compose.yml pull', $calls, TRUE ), in_array( 'compose -f docker-compose.yml up -d', $calls, TRUE ) ), array( TRUE, TRUE ), 'helper: ./panosphp-viewer update (pull, up -d)' );
+$web = 'compose -f docker-compose.yml exec -T -u ubuntu -w /tools/pan-os-php/utils/develop/config-viewer web php bin/maintenance.php ';
+eq( array( in_array( $web . 'on --update', $calls, TRUE ), in_array( $web . 'off --update', $calls, TRUE ),
+        array_search( $web . 'on --update', $calls, TRUE ) < array_search( 'compose -f docker-compose.yml pull', $calls, TRUE ),
+        array_search( $web . 'off --update', $calls, TRUE ) > array_search( 'compose -f docker-compose.yml up -d', $calls, TRUE ) ),
+    array( TRUE, TRUE, TRUE, TRUE ), 'helper / ./panosphp-viewer update: maintenance mode on before, off after the update that worked' );
 $hl = (string)file_get_contents( $out . '/update.log' );
 eq( array( strpos( $hl, 'new: panosphp-viewer' ) !== FALSE, strpos( $hl, 'done (exit code 0)' ) !== FALSE ), array( TRUE, TRUE ), 'helper: its log' );
 file_put_contents( $inst . '/docker-compose.yml', "own\n" );
@@ -384,10 +389,88 @@ eq( array( $helper(), trim( (string)file_get_contents( $out . '/exit' ) ) ), arr
 
 // ---- 8. the job runner holds new runs during an update; Dockerfile has the Compose plugin
 $jobs = (string)file_get_contents( $viewer . '/bin/jobs.php' );
-eq( array( strpos( $jobs, "while( \$update === '' && count( \$running ) < \$parallel" ) !== FALSE, strpos( $jobs, "'stopped for the update of the viewer" ) !== FALSE ), array( TRUE, TRUE ),
-    'job runner: no new runs during an update; "stop the runs" stops them' );
+eq( array( strpos( $jobs, "while( \$update === '' && !\$app->maintenanceOn() && count( \$running ) < \$parallel" ) !== FALSE, strpos( $jobs, "'stopped for the update of the viewer" ) !== FALSE ), array( TRUE, TRUE ),
+    'job runner: no new runs during an update or in maintenance mode; "stop the runs" stops them' );
 eq( (bool)preg_match( '#COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-compose#', (string)file_get_contents( $repo . '/docker/Dockerfile' ) ), TRUE,
     'image: the Compose plugin (the helper runs docker compose)' );
+
+// ---- 9. maintenance mode: no new runs from the queue, the runs that still run, ended by an update that worked
+@unlink( $data . '/update/maintenance.json' );
+@unlink( $data . '/update/request.json' );
+file_put_contents( $data . '/update/state.json', json_encode( array( 'state' => 'idle' ) ) );
+$db = new PDO( 'sqlite:' . $data . '/viewer.sqlite' );
+$db->exec( "INSERT INTO projects (pid, name, owner_id, created) VALUES ('p-maint', 'Maint project', (SELECT id FROM users WHERE name = 'alice'), 1)" );
+$pidRow = (int)$db->query( "SELECT id FROM projects WHERE pid = 'p-maint'" )->fetchColumn();
+$addJob = function( string $jid, string $state ) use ( $db, $pidRow ) {
+    $db->exec( "INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created, started) VALUES ('" . $jid . "', " . $pidRow . ", 0,
+        (SELECT id FROM users WHERE name = 'alice'), 'rule', '[]', '" . $state . "', " . time() . ", " . ( $state === 'running' ? time() : 'NULL' ) . ")" );
+};
+$addJob( 'j-run-1', 'running' );
+$addJob( 'j-q-1', 'queued' );
+$addJob( 'j-q-2', 'waiting' );
+$r = call( $alice, 'GET', 'update' )[1];
+eq( array( $app->maintenanceOn(), array_key_exists( 'maintenance', $r ), $r['maintenance'] ?? 'x' ), array( FALSE, TRUE, 'x' ), 'maintenance mode: off' );
+eq( call( $alice, 'POST', 'update/maintenance', array( 'on' => TRUE ) )[0], 404, 'a user without the permission "update": no maintenance mode' );
+list( $c, $r ) = call( $boss, 'POST', 'update/maintenance', array( 'on' => TRUE, 'reason' => "update to 2.1.65\nnext line" ) );
+$m = $r['maintenance'] ?? array();
+eq( array( $c, $app->maintenanceOn(), $m['by'] ?? null, $m['reason'] ?? null, $m['queued'] ?? null, array_column( $m['running'] ?? array(), 'jid' ), $m['running'][0]['project'] ?? null, $m['idle'] ?? null ),
+    array( 200, TRUE, 'boss', 'update to 2.1.65 next line', 2, array( 'j-run-1' ), 'Maint project', FALSE ),
+    'administrator: maintenance mode on - the runs that still run (run, project), the runs that wait' );
+$m = call( $alice, 'GET', 'update' )[1]['maintenance'] ?? array();
+eq( array( $m['on'] ?? null, $m['queued'] ?? null, isset( $m['by'] ), isset( $m['running'] ) ), array( TRUE, 2, FALSE, FALSE ), 'a user sees that it is on (runs wait) - not who, not the runs of others' );
+$db->exec( "UPDATE jobs SET state = 'done' WHERE jid = 'j-run-1'" );
+eq( array( call( $boss, 'GET', 'update' )[1]['maintenance']['idle'] ?? null, count( call( $boss, 'GET', 'update' )[1]['maintenance']['running'] ?? array( 1 ) ) ), array( TRUE, 0 ),
+    'administrator: all runs are finished' );
+// an update while it is on: it stays (the first reason), can not be turned off while the update runs
+file_put_contents( $data . '/update/request.json', json_encode( array( 'id' => 'x', 'by' => 'boss', 'at' => time() ) ) );
+list( $c, $r ) = call( $boss, 'POST', 'update/maintenance', array( 'on' => FALSE ) );
+eq( array( $c, $app->maintenanceOn() ), array( 409, TRUE ), 'maintenance mode can not be turned off while an update is requested / runs' );
+@unlink( $data . '/update/request.json' );
+// the job runner: an update that worked ends it; one that failed leaves it on (message)
+$st = array( 'state' => 'updating', 'by' => 'boss', 'at' => time(), 'started' => time(), 'helper_at' => time() - 60, 'old' => null );
+file_put_contents( $data . '/update/state.json', json_encode( $st ) );
+file_put_contents( $data . '/update/exit', "1\n" );
+$app->runnerUpdate( $container, 0, $proc );
+$s9 = $app->updateInfo( TRUE )['update']['state'];
+eq( array( $s9['state'], $app->maintenanceOn(), strpos( (string)$s9['message'], 'the maintenance mode stays on' ) !== FALSE ), array( 'failed', TRUE, TRUE ), 'update failed: the maintenance mode stays on' );
+file_put_contents( $data . '/update/state.json', json_encode( $st ) );
+file_put_contents( $data . '/update/exit', "0\n" );
+$app->runnerUpdate( $container, 0, $proc );
+eq( array( $app->updateInfo( TRUE )['update']['state']['state'], $app->maintenanceOn(), strpos( (string)file_get_contents( $data . '/update/update.log' ), 'maintenance mode ended' ) !== FALSE ),
+    array( 'done', FALSE, TRUE ), 'update done: the maintenance mode ends, the queue goes on' );
+// an update requested from the page turns it on (and the job runner ends it, above)
+file_put_contents( $data . '/update/state.json', json_encode( array( 'state' => 'idle' ) ) );
+call( $boss, 'POST', 'update', array() );
+$m = call( $boss, 'GET', 'update' )[1]['maintenance'] ?? array();
+eq( array( $m['on'] ?? null, $m['by'] ?? null, $m['reason'] ?? null ), array( TRUE, 'boss', 'update of the viewer' ), 'an update from the page: maintenance mode on' );
+@unlink( $data . '/update/request.json' );
+list( $c, $r ) = call( $boss, 'POST', 'update/maintenance', array( 'on' => FALSE ) );
+eq( array( $c, array_key_exists( 'maintenance', $r ) && $r['maintenance'] === null, $app->maintenanceOn() ), array( 200, TRUE, FALSE ), 'administrator: maintenance mode off' );
+$audit = $app->auditList( array( 'name' => 'boss', 'is_admin' => 1 ), null, array() );
+eq( array( count( array_filter( $audit, function( $a ) { return $a['route'] === '/update/maintenance' && $a['user'] === 'boss' && (int)$a['status'] === 200; } ) ),
+        count( array_filter( $audit, function( $a ) { return $a['route'] === 'maintenance' && $a['ip'] === 'job runner'; } ) ),
+        count( array_filter( $audit, function( $a ) { return $a['route'] === '/update/maintenance' && ( $a['detail']['reason'] ?? '' ) !== ''; } ) ) ),
+    array( 2, 2, 1 ), 'audit log: on / off of the page (with the reason), the end by the job runner (two updates that worked)' );
+// the command line: status, on, wait, off
+$cli = function( array $args ) use ( $viewer, $env ) {
+    $p = proc_open( array_merge( array( PHP_BINARY, $viewer . '/bin/maintenance.php' ), $args ), array( 0 => array( 'file', '/dev/null', 'r' ), 1 => array( 'pipe', 'w' ), 2 => array( 'pipe', 'w' ) ), $pipes, null, $env );
+    $o = stream_get_contents( $pipes[1] ) . stream_get_contents( $pipes[2] );
+    return array( proc_close( $p ), $o );
+};
+$addJob( 'j-run-2', 'running' );
+$r1 = $cli( array( 'status' ) );
+$r2 = $cli( array( 'on', 'disk', 'swap' ) );
+$r3 = $cli( array( 'wait', '1' ) );
+$db->exec( "UPDATE jobs SET state = 'done' WHERE jid = 'j-run-2'" );
+$r4 = $cli( array( 'wait', '5' ) );
+$r5 = $cli( array( 'on', '--update' ) );
+$r6 = $cli( array( 'off', '--update' ) );
+$r7 = $cli( array( 'wait' ) );
+eq( array( $r1[0], strpos( $r1[1], 'maintenance mode: off' ) !== FALSE, $r2[0], strpos( $r2[1], 'by (command line): disk swap' ) !== FALSE, strpos( $r2[1], 'j-run-2' ) !== FALSE,
+        $r3[0], $r4[0], strpos( $r5[1], 'on already' ) !== FALSE, $r6[0], $app->maintenanceOn(), $r7[0] ),
+    array( 0, TRUE, 0, TRUE, TRUE, 3, 0, TRUE, 0, FALSE, 1 ), 'command line: status, on (reason), the runs that run, wait (3: still running, 0: none), off; wait while off: 1' );
+$audit = $app->auditList( array( 'name' => 'boss', 'is_admin' => 1 ), null, array() );
+eq( count( array_filter( $audit, function( $a ) { return $a['method'] === 'CLI' && $a['route'] === 'cli/maintenance'; } ) ), 2, 'command line: on / off shown to the administrators (audit CLI)' );
 
 print $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

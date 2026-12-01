@@ -268,6 +268,12 @@ try
         }
         if( !$mayUpdate )
             throw new ViewerException( 'not found', 404 );
+        if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'maintenance' )
+        {
+            $b = viewerBody();
+            $viewerAudit['body'] = array( 'maintenance' => !empty( $b['on'] ) ? 'on' : 'off', 'reason' => is_string( $b['reason'] ?? null ) ? substr( $b['reason'], 0, 200 ) : '' );
+            viewerOut( $app->maintenanceRequest( $user, !empty( $b['on'] ), is_string( $b['reason'] ?? null ) ? $b['reason'] : '' ) );
+        }
         if( $method === 'POST' && count( $route ) === 1 )
         {
             $b = viewerBody();

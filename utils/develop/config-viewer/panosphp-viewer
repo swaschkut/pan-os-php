@@ -12,6 +12,10 @@
 #   ./panosphp-viewer update             newer images (images.tar.gz next to this script, else from Docker Hub), restart;
 #                                        an image an update replaced is removed (VIEWER_KEEP_OLD_IMAGES=yes keeps it)
 #                                        (an administrator can start the same in the browser: Account, Version)
+#                                        maintenance mode meanwhile: waits for the runs that run (--now: does not wait);
+#                                        ends it when the update worked
+#   ./panosphp-viewer maintenance [on [reason] | off | status | wait]   no new runs from the queue (they wait), the runs
+#                                        that still run; off: the queue goes on (Account, Version in the browser)
 #
 # The answers are kept in .env next to this script; plug-ins in the folder plugins/ next to it.
 # Data (users, projects, versions, licence) is in the Docker volume panosphp-viewer-data and stays on stop / update.
@@ -423,8 +427,26 @@ plugin|plugins)
     chmod 644 "$PLUGINS/$name"
     say "plug-in $name added - it is on when the licence holds its feature (./panosphp-viewer license)"
     ;;
+maintenance)
+    need_docker
+    case "${1:-status}" in
+        on|off|status|wait) in_web php bin/maintenance.php "$@" || fail "the viewer does not run (./panosphp-viewer start)" ;;
+        *) fail "maintenance [on [reason] | off | status | wait [seconds]]" ;;
+    esac
+    ;;
 update)
     need_docker
+    now=no
+    for a in "$@"; do
+        case "$a" in --now) now=yes ;; *) fail "update [--now]" ;; esac
+    done
+    # maintenance mode: no new runs from the queue; the runs that run are waited for (not when the job runner started
+    # this update from the browser: it waited already) - the viewer not running: nothing runs
+    if in_web php bin/maintenance.php on --update 2>/dev/null; then
+        if [ -z "${VIEWER_UPDATE_OLD:-}" ] && [ "$now" = no ]; then
+            in_web php bin/maintenance.php wait || fail "stopped - the maintenance mode stays on (./panosphp-viewer maintenance off, or update again)"
+        fi
+    fi
     # the ids of the images of this installation before - an image an update replaced is removed afterwards
     before="$(our_image_ids)"
     # an update from the browser: the job runner pulled the image of the viewer already and names the one before
@@ -444,6 +466,13 @@ update)
     configured || setup
     compose up -d
     remove_replaced_images "$before"
+    # the update worked: maintenance mode off - the runs of the queue go on (the viewer needs a moment after the start)
+    ended=no
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        if in_web php bin/maintenance.php off --update 2>/dev/null; then ended=yes; break; fi
+        sleep 2
+    done
+    [ "$ended" = yes ] || say "the maintenance mode could not be ended (the viewer does not answer yet): ./panosphp-viewer maintenance off"
     say "config viewer: $(url)"
     ;;
 help|-h|--help)

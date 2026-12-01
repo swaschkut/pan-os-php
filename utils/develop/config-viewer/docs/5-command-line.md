@@ -9,7 +9,8 @@ On the computer the viewer runs on, in the folder of `panosphp-viewer`:
 | `./panosphp-viewer status` | containers, address, licence, plug-ins |
 | `./panosphp-viewer logs [web\|service\|jobs\|proxy]` | the last lines of the log |
 | `./panosphp-viewer setup` | the questions again, then `restart` |
-| `./panosphp-viewer update` | newer version (from the internet, or `images.tar.gz` of an air-gap bundle) - an administrator can do the same in the browser: [Version and update](12-update.md) |
+| `./panosphp-viewer update [--now]` | newer version (from the internet, or `images.tar.gz` of an air-gap bundle) - maintenance mode meanwhile: waits for the runs that run (`--now`: does not wait), the queue goes on after the update; an administrator can do the same in the browser: [Version and update](12-update.md) |
+| `./panosphp-viewer maintenance [on [reason] \| off \| status \| wait]` | maintenance mode: no new runs from the queue (they wait), the runs that still run; `off`: the queue goes on - [Maintenance mode](12-update.md#maintenance-mode) |
 | `./panosphp-viewer user add <name> admin` | the first administrator without a browser - only while there is none |
 | `./panosphp-viewer user list` | users |
 | `./panosphp-viewer projects <user>` | projects of a user |

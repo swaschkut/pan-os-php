@@ -256,7 +256,8 @@ while( !$stop )
         }
     }
 
-    while( $update === '' && count( $running ) < $parallel && ( $job = $app->runnerTake() ) !== null )
+    // maintenance mode (an administrator, or an update): no new runs - they wait in the queue until it ends
+    while( $update === '' && !$app->maintenanceOn() && count( $running ) < $parallel && ( $job = $app->runnerTake() ) !== null )
     {
         $proc = jobsStart( $job, 0 );
         if( $proc === null )

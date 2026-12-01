@@ -32,7 +32,7 @@ A proxy for the check: `HTTPS_PROXY` (and `NO_PROXY`) in `.env` - the web part g
 An administrator - and every user an administrator allows it: Account, Users, column **Update** - sees the state and the
 log of the update and has **Update now**. Account, Version, **Update now** does the same as `./panosphp-viewer update` on the computer of the viewer:
 
-1. new runs wait; runs that run are waited for ("waiting for the runs that run"). **Update now - stop the runs** stops
+1. maintenance mode on (below): new runs wait; runs that run are waited for ("waiting for the runs that run"). **Update now - stop the runs** stops
    them instead (they have to be started again)
 2. the job runner downloads the image of the viewer (`docker pull`)
 3. it starts a short helper container from the new image (`panosphp-viewer-update`) with the docker socket in the
@@ -47,6 +47,40 @@ log of the update and has **Update now**. Account, Version, **Update now** does 
 
 The card shows the state (requested, waiting, downloading, updated / failed) and the **log of the update**. The audit
 log has who requested it (`POST /update`) and how it ended (`UPDATE update`, with the result).
+
+## Maintenance mode
+
+Before an update - or any work on the computer of the viewer - an administrator (or a user who may update) turns on
+**Maintenance mode** in Account, Version (with a reason, optional):
+
+- the job runner starts **no run from the queue** any more. Runs can still be started (also by scripts and plans): they
+  wait in the queue
+- the card shows the runs that **still run** (run, type, user, project, since) and then **All runs are finished - the
+  update can start**. It is refreshed every few seconds
+- every user sees **maintenance** next to the version (runs wait); not who turned it on, not the runs of others
+- **a successful update ends it** - the job runner that starts again after the update takes the queue. An update that
+  failed leaves it on (the card says so): the runs wait until the administrator turns it off. A restart without update
+  keeps it as well
+- **Maintenance mode off - the queue goes on**: the job runner takes the runs again within a second, no restart
+- **Update now** turns it on as well (if it is not on yet) and ends it the same way. While an update runs it can not be
+  turned off
+
+On the computer of the viewer:
+
+```
+./panosphp-viewer maintenance on [reason]     no new runs from the queue
+./panosphp-viewer maintenance status          on / off, the runs that still run, the runs that wait
+./panosphp-viewer maintenance wait [seconds]  waits until no run runs any more (exit code 3: still running after <seconds>)
+./panosphp-viewer maintenance off             the queue goes on
+./panosphp-viewer update [--now]              turns it on, waits for the runs that run (--now: does not wait), updates,
+                                              turns it off when the update worked
+```
+
+Ctrl-C while `update` waits stops the update; the maintenance mode stays on. The audit log has every change
+(`POST /update/maintenance` with the reason, `UPDATE maintenance` of the job runner, `CLI maintenance` of the command line -
+shown to the administrators after their next login).
+
+Only the runs of the queue wait: pages, objects, changes in the browser and live queries go on during maintenance.
 
 **When Update now is not offered**, the card says why:
 

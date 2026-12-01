@@ -28,7 +28,13 @@
  *    line). The helper restarts the viewer; the job runner that starts again reads the result.
  *
  * Files in <data>/update/: request.json (web -> job runner), state.json (job runner), local.json (the image of the
- * viewer as the runtime has it, job runner), check.json (registry, web part), update.log (pull + helper), exit (helper).
+ * viewer as the runtime has it, job runner), check.json (registry, web part), update.log (pull + helper), exit (helper),
+ * maintenance.json (maintenance mode).
+ *
+ * Maintenance mode (an administrator, Account, Version - or ./panosphp-viewer maintenance on / update): the job runner
+ * starts no run from the queue any more; runs can still be started and wait in the queue. The administrator sees the
+ * runs that still run, then that all are finished (the update can start). A successful update ends it (also one on
+ * the command line); a failed one leaves it on - the administrator turns it off. A restart without update keeps it.
  */
 // the version of pan-os-php (PH::frameworkVersion / frameworkRelease) without the whole framework
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/PH.php';
@@ -42,6 +48,8 @@ trait ViewerAppUpdate
     /** the name of the helper container */
     const UPDATE_HELPER = 'panosphp-viewer-update';
     const UPDATE_ACTIVE = array( 'waiting', 'pulling', 'updating' );
+    const MAINTENANCE_FILE = 'maintenance.json';
+    const MAINTENANCE_KEPT = ' - the maintenance mode stays on (the runs of the queue wait): turn it off when the viewer works';
 
     private function updateDir(): string
     {
@@ -111,6 +119,8 @@ trait ViewerAppUpdate
                 'created' => $local['created'] ?? null ),
             'check' => $this->updateCheckView( $check, $local ),
             'auto_check' => self::updateAutoCheck(),
+            // maintenance mode: everybody sees that it is on (runs wait); who / which runs run: the administrator
+            'maintenance' => $this->maintenanceInfo( $admin ),
         );
         if( $admin )
         {
@@ -374,6 +384,89 @@ trait ViewerAppUpdate
         if( $st === 'requested' || in_array( $st, self::UPDATE_ACTIVE, TRUE ) )
             throw new ViewerException( 'an update is already ' . ( $st === 'requested' ? 'requested' : 'running' ), 409 );
         $this->updateWrite( 'request.json', array( 'id' => bin2hex( random_bytes( 8 ) ), 'by' => (string)$user['name'], 'at' => time(), 'force' => $force ) );
+        // the update puts the viewer into maintenance mode (if it is not yet): ended by the update when it worked
+        $this->maintenanceStart( (string)$user['name'], 'update of the viewer' );
+        return $this->updateInfo( TRUE );
+    }
+
+    // ------------------------------------------------------------------ maintenance mode
+
+    /** is the viewer in maintenance mode (the job runner asks on every turn: a file, no database) */
+    public function maintenanceOn(): bool
+    {
+        clearstatcache( TRUE, $this->updateDir() . '/' . self::MAINTENANCE_FILE );
+        return is_file( $this->updateDir() . '/' . self::MAINTENANCE_FILE );
+    }
+
+    /** a reason as it is kept and shown: one line, at most 200 characters */
+    private static function maintenanceReason( string $r ): string
+    {
+        $r = trim( (string)preg_replace( '/[\x00-\x1F\x7F]+/u', ' ', $r ) );
+        return function_exists( 'mb_substr' ) ? mb_substr( $r, 0, 200 ) : substr( $r, 0, 200 );
+    }
+
+    /**
+     * maintenance mode on (nothing changes when it is on already - the first one is kept). $by: the user, or
+     * '(command line)'. @return TRUE: turned on now
+     */
+    public function maintenanceStart( string $by, string $reason = '' ): bool
+    {
+        if( $this->maintenanceOn() )
+            return FALSE;
+        // the audit log: the request of the page (POST update/maintenance, POST update), the command line (cliDone)
+        $this->updateWrite( self::MAINTENANCE_FILE, array( 'by' => $by, 'at' => time(), 'reason' => self::maintenanceReason( $reason ) ) );
+        return TRUE;
+    }
+
+    /** maintenance mode off: the job runner takes the runs of the queue again on its next turn. @return TRUE: was on */
+    public function maintenanceEnd( string $by, string $why = '' ): bool
+    {
+        if( !$this->maintenanceOn() )
+            return FALSE;
+        @unlink( $this->updateDir() . '/' . self::MAINTENANCE_FILE );
+        // the audit log: the job runner here (the page and the command line log their request themselves)
+        if( $by === 'job runner' )
+            $this->auditWrite( null, null, 'job runner', null, 'UPDATE', 'maintenance', 200, array( 'maintenance' => 'off', 'reason' => self::maintenanceReason( $why ) ) );
+        return TRUE;
+    }
+
+    /**
+     * the maintenance mode as the page shows it: null when off; else since, reason, the runs that wait (queued); for an
+     * administrator also who turned it on and the runs that still run (run, type, user, project, since) - 'idle': none
+     */
+    public function maintenanceInfo( bool $admin ): ?array
+    {
+        if( !$this->maintenanceOn() )
+            return null;
+        $m = $this->updateRead( self::MAINTENANCE_FILE ) ?? array();
+        $out = array( 'on' => TRUE, 'at' => (int)( $m['at'] ?? 0 ), 'reason' => (string)( $m['reason'] ?? '' ),
+            'queued' => (int)$this->q( "SELECT COUNT(*) AS c FROM jobs WHERE state IN ('queued','waiting')" )->fetch()['c'] );
+        if( $admin )
+        {
+            $out['by'] = (string)( $m['by'] ?? '' );
+            $out['running'] = array();
+            foreach( $this->q( "SELECT j.jid, j.type, j.started, u.name AS user, p.pid, p.name AS project FROM jobs j JOIN projects p ON p.id = j.project_id
+                LEFT JOIN users u ON u.id = j.user_id WHERE j.state = 'running' ORDER BY j.started, j.id" )->fetchAll() as $r )
+                $out['running'][] = array( 'jid' => $r['jid'], 'type' => $r['type'], 'user' => $r['user'], 'pid' => $r['pid'], 'project' => $r['project'], 'started' => (int)$r['started'] );
+            $out['idle'] = count( $out['running'] ) === 0;
+        }
+        return $out;
+    }
+
+    /** POST update/maintenance {"on": true|false, "reason": "…"} - an administrator (or a user allowed to update) */
+    public function maintenanceRequest( array $user, bool $on, string $reason ): array
+    {
+        if( !$this->updateAllowed( $user ) )
+            throw new ViewerException( 'not found', 404 );
+        if( $on )
+            $this->maintenanceStart( (string)$user['name'], $reason );
+        else
+        {
+            $st = (string)( ( $this->updateRead( 'state.json' ) ?? array() )['state'] ?? 'idle' );
+            if( in_array( $st, self::UPDATE_ACTIVE, TRUE ) || $this->updateRead( 'request.json' ) !== null )
+                throw new ViewerException( 'an update is running - the maintenance mode ends with it', 409 );
+            $this->maintenanceEnd( (string)$user['name'], 'turned off' );
+        }
         return $this->updateInfo( TRUE );
     }
 
@@ -405,6 +498,9 @@ trait ViewerAppUpdate
 
     private function runnerUpdateState( array $s ): void
     {
+        // failed: the maintenance mode stays on - the runs of the queue wait until the administrator turns it off
+        if( ( $s['state'] ?? '' ) === 'failed' && $this->maintenanceOn() && strpos( (string)( $s['message'] ?? '' ), self::MAINTENANCE_KEPT ) === FALSE )
+            $s['message'] = (string)( $s['message'] ?? '' ) . self::MAINTENANCE_KEPT;
         $this->updateWrite( 'state.json', $s + array( 'changed' => time() ) );
         // a failure before the helper ran: in the audit log as well (the end of the helper is written below)
         if( ( $s['state'] ?? '' ) === 'failed' && !isset( $s['finished'] ) )
@@ -541,6 +637,9 @@ trait ViewerAppUpdate
             $now = $container->imageId( '' );
             $msg = $now !== null && $now === ( $s['old'] ?? null ) ? 'no newer image of the viewer - files and further images checked' : 'updated';
             $this->runnerUpdateState( array( 'state' => 'done', 'message' => $msg, 'finished' => time() ) + $s );
+            // the update worked: the runs of the queue go on (a failed one leaves the maintenance mode on)
+            if( $this->maintenanceEnd( 'job runner', 'update done' ) )
+                $this->updateLog( 'maintenance mode ended - the runs of the queue go on' );
         }
         else
         {

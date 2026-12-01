@@ -286,6 +286,19 @@ eq( array( $img( 'panw-data/hardware/images/hardware.json' )[0], $img( 'panw-dat
 $r = (string)file_get_contents( $base . '/api.php/panw-data/hardware/images/pa-3400-series-front-1.png', FALSE, stream_context_create( array( 'http' => array( 'ignore_errors' => TRUE ) ) ) );
 eq( (int)substr( $http_response_header[0], 9, 3 ), 401, 'hardware: no picture without login' );
 
+// ---- 9. maintenance mode: the job runner starts no run from the queue; off: the run starts
+$r = $root( 'POST', 'update/maintenance', array( 'on' => TRUE, 'reason' => 'test' ) );
+eq( array( $r[0], $r[1]['maintenance']['on'] ?? null ), array( 200, TRUE ), 'maintenance mode on (administrator)' );
+$r = $root( 'POST', 'panw-data/eol-hardware/runs', array() );
+$jid = (string)( $r[1]['jid'] ?? '' );
+sleep( 3 );
+$st = $root( 'GET', 'projects/00000000000000000000000000000000/runs/' . $jid )[1]['state'] ?? null;
+$m = $root( 'GET', 'update' )[1]['maintenance'] ?? array();
+eq( array( $r[0], $st, $m['queued'] ?? null, $m['idle'] ?? null ), array( 202, 'queued', 1, TRUE ), 'maintenance mode: the run is accepted and waits in the queue, nothing runs' );
+$root( 'POST', 'update/maintenance', array( 'on' => FALSE ) );
+$j = $wait( $root, $jid );
+eq( $j['state'] ?? null, 'done', 'maintenance mode off: the run of the queue starts' );
+
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )
     print " - " . $f . "\n";
