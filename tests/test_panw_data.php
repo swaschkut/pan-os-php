@@ -279,7 +279,7 @@ file_put_contents( $tmp . '/site/security.paloaltonetworks.com/json', '{"not":"a
 $err = null;
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault', 'threat-vault-web', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -601,7 +601,7 @@ eq( array_map( function( $r ) { return implode( '|', array( $r['model'], $r['vcp
 eq( array( $t['rows'][0]['details'], count( $t['rows'][0]['links'] ), count( $t['rows'][2]['links'] ) ), array( 'Security Rules: 250; Minimum Memory with GTP Enabled: 6GB', 2, 1 ), 'vm-series: details, documents' );
 // the sources of a group
 eq( array_map( function( $s ) { return $s->group() . '/' . $s->label(); }, array_values( array_filter( PanwData::sources(), function( $s ) { return $s->group() !== $s->title(); } ) ) ),
-    array( 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
+    array( 'Threat Vault/Website (sign-in)', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
     'groups of the tab: Hardware, End of life' );
 // command line: links / lists as text
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' family=' . escapeshellarg( 'PA-3200 Series' ) );
@@ -704,6 +704,100 @@ $put( PanwDataProductComparison::PAGE, $cmpPage );
 eq( is_file( dirname( __FILE__ ) . '/../' . PanwDataProductComparison::ARCHIVE ), TRUE, 'compare: the copy of 2021 is shipped' );
 list( $rc, $out ) = $cli( 'source=product-comparison dir=' . escapeshellarg( $c13 ) . ' products=pa-3440,pa-3430' );
 eq( array( $rc, strpos( $out, 'PA-3440: 35.0 Gbps' ) !== FALSE ), array( 0, TRUE ), 'cli: compare' );
+
+// ---- 11. sign-in at the PANW single sign-on (stand-in of Okta Identity Engine + Threat Vault website), the website as a source
+require_once dirname( __FILE__ ) . '/panw_sso_mock.php';
+PanwSso::$testClient = ssoMock();
+PanwData::source( 'threat-vault-web' );
+$tv = PanwDataThreatVaultWeb::URL;
+$err = null;
+try { ( new PanwSso() )->start( $tv, 'sven@example.com', 'wrong' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( $err, 'sign-in: Password is incorrect', 'sso: wrong password - the message of the sign-in' );
+$sso = new PanwSso();
+$st = $sso->start( $tv, 'sven@example.com', 'Secret-pw-1' );
+eq( array( $st['step'], array_column( $st['options'], 'label' ), $GLOBALS['ssoMock']['user'], strpos( json_encode( $st ), 'Secret-pw-1' ) ),
+    array( 'select', array( 'Email', 'Okta Verify (code of the app)' ), 'sven@example.com', FALSE ),
+    'sso: user name, password (taken without asking) - the second factors that take a code (push only left out); the state holds no password' );
+$st2 = ( new PanwSso() )->select( $st, $st['options'][0]['id'] );
+eq( array( $st2['step'], $st2['label'], !empty( $GLOBALS['ssoMock']['mail_sent'] ) ), array( 'code', 'Email (s***@example.com)', TRUE ), 'sso: email chosen - the code is sent' );
+$err = null;
+try { ( new PanwSso() )->answer( $st2, '999999' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( $err, 'sign-in: Invalid code. Try again.', 'sso: wrong code - the message of the sign-in' );
+$err = null;
+try { ( new PanwSso() )->answer( $st2, '12; rm' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( $err, 'sign-in: the code - 4 to 12 letters / digits', 'sso: the code is checked before it is sent' );
+$sso = new PanwSso();
+$done = $sso->answer( $st2, ' 123456 ' );
+$session = $sso->session();
+$names = array_column( json_decode( base64_decode( substr( $session, 5 ) ), TRUE )['cookies'], 2 );
+sort( $names );
+eq( array( $done['step'], strpos( $session, 'sso1.' ), $names ), array( 'done', 0, array( 'DT', 'csrftoken', 'sessionid', 'sid' ) ), 'sso: signed in - the session holds the cookies of the sign-in and of the website' );
+$st3 = ( new PanwSso() )->select( $st, $st['options'][1]['id'] );
+eq( array( $st3['step'], $GLOBALS['ssoMock']['factor'] ), array( 'code', array( 'id' => 'aut-ov', 'methodType' => 'totp' ) ), 'sso: the app chosen - its code (totp), not the push' );
+// the website with the session
+$GLOBALS['ssoMock']['answer'] = array( 'cve_id' => array(), 'vulnerability' => array( array( 'id' => '95187', 'name' => 'GlobalProtect OS Command Injection', 'severity' => 'critical',
+    'category' => 'code-execution', 'default_action' => 'reset-server', 'cve' => array( 'CVE-2024-3400' ), 'status' => 'released', 'min_version' => '8.1.0',
+    'details' => array( 'change_data' => 'improved detection' ), 'ori_release_version' => '8833', 'latest_release_version' => '8835',
+    'ori_release_time' => '2024-04-11T23:15:07Z', 'latest_release_time' => '2024-04-15T19:00:15Z' ) ),
+    'ip_feed' => array( array( 'ipaddr' => '8.8.8.8', 'name' => null, 'status' => 'N/A', 'release' => array(), 'geo' => 'US (United States)', 'asn' => '15169 (GOOGLE)' ) ),
+    'url_filtering' => array( array( 'url' => 'example.com', 'category' => 'Computer-And-Internet-Info', 'risk_level' => 'Low Risk' ) ),
+    'antivirus' => array( array( 'name' => 'Virus/Win32.x', 'id' => '20840161', 'status' => 'active', 'related_sha256_hashes' => array( str_repeat( 'a', 64 ) ),
+        'release' => array( 'antivirus' => array( 'first_release_version' => '1240', 'first_release_time' => '2014-03-25T17:13:52Z', 'last_release_version' => '1241', 'last_release_time' => '2014-03-26T17:13:52Z' ) ) ) ) );
+$t = PanwData::live( 'threat-vault-web', array( 'source_type' => 'vulnerability-protection-signatures', 'q' => 'CVE-2024-3400' ), $session );
+eq( array( $t['total'], array_column( $t['rows'], 'kind' ), $t['rows'][0]['first_release'], $t['rows'][0]['cve'], $t['rows'][1]['details'], $t['rows'][3]['latest_release'],
+        end( $GLOBALS['ssoMock']['searches'] ), $t['key'] ),
+    array( 4, array( 'vulnerability', 'IP feed', 'PAN-DB URL', 'antivirus' ), '8833 2024-04-11', 'CVE-2024-3400', 'IP: 8.8.8.8; geo: US (United States); ASN: 15169 (GOOGLE)',
+        'antivirus 1241 2014-03-26', array( 'source_type' => 'vulnerability-protection-signatures', 'search_query' => 'CVE-2024-3400' ), null ),
+    'website: search with the session (CSRF token of the page), rows of every kind' );
+eq( PanwDataThreatVaultWeb::answerRows( array( 'cve_id' => array( 'CVE-2099-1' ), 'cve_status' => array( 'under testing' ), 'nvd_link' => array( 'https://nvd.nist.gov/vuln/detail/CVE-2099-1' ) ), 'u' )[0]['status'],
+    'under testing', 'website: upcoming CVE coverage (parallel lists)' );
+// the session of the website ended: the sign-in still holds - signed in again without asking, the new session is handed back
+$GLOBALS['ssoMock']['tv'] = array();
+$t = PanwData::live( 'threat-vault-web', array( 'q' => '8.8.8.8' ), $session );
+eq( array( $t['total'], $t['key'] !== null, strpos( (string)$t['key'], 'sso1.' ) ), array( 4, TRUE, 0 ), 'website: the session ended, the sign-in still holds - again without asking, the new session back' );
+// the sign-in ended as well: sign in again
+$GLOBALS['ssoMock']['tv'] = array();
+$GLOBALS['ssoMock']['okta'] = array();
+$err = null;
+try { PanwData::live( 'threat-vault-web', array( 'q' => '8.8.8.8' ), $session ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( strpos( (string)$err, 'sign-in has expired' ) !== FALSE, TRUE, 'website: the sign-in ended - sign in again' );
+$err = null;
+try { PanwData::live( 'threat-vault-web', array( 'q' => 'ab' ), $session ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
+eq( $err, 'What: 3 to 300 characters', 'website: the query is checked' );
+// only paloaltonetworks.com is followed; cookies of other domains are not taken
+$evil = new PanwSso( null, function( $m, $u, $h, $b ) { return array( 302, array( 'Location: https://evil.example.com/x', 'Set-Cookie: a=1; Domain=example.com' ), '' ); } );
+$err = null;
+try { $evil->request( 'GET', $tv ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( array( $err, json_decode( base64_decode( substr( $evil->session(), 5 ) ), TRUE )['cookies'] ),
+    array( 'the sign-in led to evil.example.com - only paloaltonetworks.com is followed', array( array( 'threatvault.paloaltonetworks.com', '/', 'a', '1', 0, TRUE ) ) ),
+    'sso: other sites are not followed; a cookie for another domain stays with the host that set it' );
+PanwSso::$testClient = null;
+
+// the command line: sso=login (password, choice and code typed), the website with the session of the key store
+$home = $tmp . '/home';
+@mkdir( $home, 0700, TRUE );
+$mockState = $tmp . '/sso-cli.json';
+file_put_contents( $mockState, json_encode( array( 'password' => 'Secret-pw-1', 'code' => '123456', 'okta' => array(), 'tv' => array(), 'log' => array(), 'searches' => array(),
+    'answer' => array( 'url_filtering' => array( array( 'url' => 'example.com', 'category' => 'Computer-And-Internet-Info', 'risk_level' => 'Low Risk' ) ) ) ) ) );
+$cliIn = function( string $args, string $stdin ) use ( $home, $mockState ) {
+    $p = proc_open( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( dirname( __FILE__ ) . '/../utils/pan-os-php.php' ) . ' type=panw-data ' . $args . ' 2>&1',
+        array( 0 => array( 'pipe', 'r' ), 1 => array( 'pipe', 'w' ) ), $pipes, null,
+        array( 'HOME' => $home, 'PATH' => (string)getenv( 'PATH' ), 'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_mock.php' ), 'PANOSPHP_PANW_SSO_MOCK_STATE' => $mockState ) );
+    fwrite( $pipes[0], $stdin );
+    fclose( $pipes[0] );
+    $out = stream_get_contents( $pipes[1] );
+    return array( proc_close( $p ), $out );
+};
+list( $rc0, $out0 ) = $cliIn( 'source=threat-vault-web search=example.com', '' );
+list( $rc, $out ) = $cliIn( 'sso=login user=sven@example.com', "Secret-pw-1\n1\n123456\n" );
+$ks = (string)@file_get_contents( $home . '/.panconfkeystore' );
+list( $rc2, $out2 ) = $cliIn( 'source=threat-vault-web search=example.com source_type=pan-db-url-classifications', '' );
+eq( array( strpos( $out0, 'sign in first - pan-os-php type=panw-data sso=login' ) !== FALSE, $rc, strpos( $out, 'signed in at Palo Alto Networks as sven@example.com' ) !== FALSE,
+        strpos( $out, 'Secret-pw-1' ), strpos( $ks, 'panw-sso-session:sso1.' ) !== FALSE, strpos( $ks, 'Secret-pw-1' ), $rc2, strpos( $out2, 'Computer-And-Internet-Info' ) !== FALSE ),
+    array( TRUE, 0, TRUE, FALSE, TRUE, FALSE, 0, TRUE ), 'cli: sso=login (password, factor, code typed) - session in the key store; the website with it' );
+list( $rc3, $out3 ) = $cliIn( 'sso=forget', '' );
+$ks = (string)@file_get_contents( $home . '/.panconfkeystore' );
+eq( array( $rc3, strpos( $ks, 'panw-sso' ) ), array( 0, FALSE ), 'cli: sso=forget' );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

@@ -78,7 +78,9 @@ $port = (int)substr( strrchr( stream_socket_get_name( $s, FALSE ), ':' ), 1 );
 fclose( $s );
 // the live source (Threat Vault) is asked by the API itself: its answers from the folder too
 $server = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $viewer, $viewer . '/router.php' ), $null, $pipes, $viewer,
-    $env + array( 'PHP_CLI_SERVER_WORKERS' => '4', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages ) );
+    $env + array( 'PHP_CLI_SERVER_WORKERS' => '4', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages,
+        // the sign-in at Palo Alto Networks and the Threat Vault website: a stand-in (its state in a file)
+        'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_mock.php' ), 'PANOSPHP_PANW_SSO_MOCK_STATE' => $tmp . '/sso-mock.json' ) );
 $jobs = proc_open( array( PHP_BINARY, $viewer . '/bin/jobs.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_JOBS' => '1', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages ) );
 register_shutdown_function( function() use ( $server, $jobs, $tmp ) {
     foreach( array( $server, $jobs ) as $p ) { proc_terminate( $p ); proc_close( $p ); }
@@ -264,7 +266,7 @@ eq( $j['state'] ?? null, 'done', 'hardware: update run done' . ( isset( $j['erro
 $t = $alice( 'GET', 'panw-data/hardware?family=' . rawurlencode( 'PA-3400 Series' ) )[1];
 eq( array( $t['facets']['family'] ?? null, array_column( $t['rows'] ?? array(), 'model' ), $t['rows'][0]['front'] ?? null, $t['rows'][0]['picture'] ?? null, $t['rows'][0]['state'] ?? null ),
     array( array( 'PA-3400 Series' ), array( 'PA-3410', 'PA-3420' ), array( 'pa-3400-series-front-1.png' ), 'pa-3400-series-picture.png', 'announced' ), 'hardware: the rows of a family (user)' );
-eq( $alice( 'GET', 'panw-data' )[1]['sources'][3]['meta']['pictures'] ?? null, 2, 'hardware: the number of pictures in the list' );
+eq( ( array_values( array_filter( $alice( 'GET', 'panw-data' )[1]['sources'], function( $s ) { return $s['id'] === 'hardware'; } ) )[0]['meta']['pictures'] ?? null ), 2, 'hardware: the number of pictures in the list' );
 // the picture: raw bytes, its type, nothing of it runs; only pictures of the cache
 $img = function( string $path ) use ( $base ) {
     $c = '';
@@ -356,6 +358,50 @@ $r7 = $alice( 'PUT', 'users/alice', array( 'admin' => FALSE ) );
 $db->exec( "UPDATE users SET is_admin = 1 WHERE name = 'root'" );
 $db->exec( "UPDATE users SET is_admin = 0 WHERE name = 'alice'" );
 eq( $r7[0], 400, 'the last administrator stays one' );
+
+// ---- 8d. the sign-in at Palo Alto Networks (stand-in) and the Threat Vault website
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com, security.paloaltonetworks.com, sso.paloaltonetworks.com, threatvault.paloaltonetworks.com',
+    'deny' => '', 'users' => 'all' ) );
+file_put_contents( $tmp . '/sso-mock.json', json_encode( array( 'password' => 'Secret-pw-1', 'code' => '123456', 'okta' => array(), 'tv' => array(), 'log' => array(), 'searches' => array(),
+    'answer' => array( 'url_filtering' => array( array( 'url' => 'example.com', 'category' => 'Computer-And-Internet-Info', 'risk_level' => 'Low Risk' ) ) ) ) ) );
+$i0 = $alice( 'GET', 'panw-sso' )[1];
+$t0 = $alice( 'GET', 'panw-data/threat-vault-web?q=example.com' );
+$w = $alice( 'POST', 'panw-sso', array( 'user' => 'alice@example.com', 'password' => 'wrong-pw' ) );
+$s1 = $alice( 'POST', 'panw-sso', array( 'user' => 'alice@example.com', 'password' => 'Secret-pw-1' ) );
+$i1 = $alice( 'GET', 'panw-sso' )[1];
+eq( array( $i0['session'], $i0['user'], $t0[0], strpos( (string)( $t0[1]['error'] ?? '' ), 'sign in first' ) !== FALSE, $w[0], $w[1]['error'] ?? null, $s1[0], $s1[1]['step'] ?? null,
+        array_column( $s1[1]['options'] ?? array(), 'label' ), $i1['pending']['step'] ?? null, $i1['user'] ),
+    array( FALSE, null, 400, TRUE, 400, 'sign-in: Password is incorrect', 200, 'select', array( 'Email', 'Okta Verify (code of the app)' ), 'select', 'alice@example.com' ),
+    'sso (viewer): not signed in, wrong password, user name + password - the second factors to choose' );
+$s2 = $alice( 'POST', 'panw-sso/select', array( 'id' => $s1[1]['options'][0]['id'] ) );
+$s3 = $alice( 'POST', 'panw-sso/code', array( 'code' => '000000' ) );
+$s4 = $alice( 'POST', 'panw-sso/code', array( 'code' => '123456' ) );
+$i2 = $alice( 'GET', 'panw-sso' )[1];
+eq( array( $s2[1]['step'] ?? null, $s2[1]['label'] ?? null, $s3[0], $s4[1]['step'] ?? null, $i2['session'], $i2['pending'] ),
+    array( 'code', 'Email (s***@example.com)', 400, 'done', TRUE, null ), 'sso (viewer): email chosen, wrong code, right code - signed in, session kept' );
+$t1 = $alice( 'GET', 'panw-data/threat-vault-web?q=example.com&source_type=pan-db-url-classifications' );
+eq( array( $t1[0], $t1[1]['rows'][0]['category'] ?? null, isset( $t1[1]['key'] ), $root( 'GET', 'panw-data/threat-vault-web?q=example.com' )[0] ),
+    array( 200, 'Computer-And-Internet-Info', FALSE, 400 ), 'Threat Vault website: searched with the session of alice (never handed out); root has none' );
+$keys = $alice( 'GET', 'keys' )[1]['keys'] ?? array();
+$k = array();
+foreach( $keys as $x )
+    $k[$x['target']] = $x['hint'];
+$db = new PDO( 'sqlite:' . $data . '/viewer.sqlite' );
+$audit = json_encode( $db->query( 'SELECT * FROM audit' )->fetchAll( PDO::FETCH_ASSOC ) );
+eq( array( isset( $k['panw-sso-session'], $k['panw-sso-login'] ), strpos( json_encode( $k ), 'Secret' ), strpos( $audit, 'Secret-pw-1' ), strpos( $audit, '123456' ),
+        strpos( (string)file_get_contents( $data . '/viewer.sqlite' ), 'Secret-pw-1' ) ),
+    array( TRUE, FALSE, FALSE, FALSE, FALSE ), 'sso (viewer): session and login in the key store (encrypted, hint without the password); no password / code in the audit log or the database' );
+// with the kept user name and password; the session ended at the sign-in and at the website: the second factor again
+$m = json_decode( (string)file_get_contents( $tmp . '/sso-mock.json' ), TRUE );
+$m['okta'] = array(); $m['tv'] = array();
+file_put_contents( $tmp . '/sso-mock.json', json_encode( $m ) );
+$t2 = $alice( 'GET', 'panw-data/threat-vault-web?q=example.com' );
+$s5 = $alice( 'POST', 'panw-sso', array() );
+eq( array( $t2[0], strpos( (string)( $t2[1]['error'] ?? '' ), 'sign in again' ) !== FALSE, $s5[1]['step'] ?? null ), array( 502, TRUE, 'select' ),
+    'sso (viewer): the sign-in ended - the search says so; sign in with the kept user name / password' );
+$alice( 'DELETE', 'panw-sso?all=1' );
+$i3 = $alice( 'GET', 'panw-sso' )[1];
+eq( array( $i3['user'], $i3['session'], $i3['pending'] ), array( null, FALSE, null ), 'sso (viewer): forget user name, password and session' );
 
 // ---- 9. maintenance mode: the job runner starts no run from the queue; off: the run starts
 $r = $root( 'POST', 'update/maintenance', array( 'on' => TRUE, 'reason' => 'test' ) );

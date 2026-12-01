@@ -187,7 +187,8 @@ trait ViewerAppPanwData
                 throw new ViewerException( $why, 403 );
         $key = $this->panwKey( $user, $s );
         if( $key === null )
-            throw new ViewerException( $s->title() . ': your API key is missing - Account, My API keys: named entry ' . $s->keyName(), 400 );
+            throw new ViewerException( $s->keyName() === self::SSO_SESSION ? $s->title() . ': sign in first - Account, Palo Alto Networks sign-in'
+                : $s->title() . ': your API key is missing - Account, My API keys: named entry ' . $s->keyName(), 400 );
         $in = array();
         foreach( array_keys( $s->filters() ) as $k )
             if( isset( $q[$k] ) && is_string( $q[$k] ) )
@@ -206,8 +207,152 @@ trait ViewerAppPanwData
         {
             throw new ViewerException( $e->getMessage(), 502 );
         }
+        // the key changed by the query (the session of the sign-in: new cookies) - kept, never shown
+        if( isset( $t['key'] ) && is_string( $t['key'] ) && $t['key'] !== '' )
+            $this->keyStore( $user, 'named', (string)$s->keyName(), null, 'Palo Alto Networks sign-in (session)', $t['key'] );
+        unset( $t['key'] );
         $t['live'] = TRUE;
         return $t;
+    }
+
+    // ------------------------------------------------------------------ the sign-in at Palo Alto Networks (PanwSso)
+
+    /** key store entries of the sign-in: the session (cookies), the user name + password, the sign-in under way */
+    const SSO_SESSION = 'panw-sso-session';
+    const SSO_LOGIN = 'panw-sso-login';
+    const SSO_PENDING = 'panw-sso-pending';
+    /** a sign-in under way (waiting for the second factor) ends after */
+    const SSO_PENDING_TTL = 600;
+
+    private function panwSecret( array $user, string $name ): ?string
+    {
+        $k = $this->q( "SELECT secret FROM user_keys WHERE user_id = ? AND kind = 'named' AND lower(target) = ?", array( $user['id'], $name ) )->fetch();
+        if( !$k )
+            return null;
+        $s = $this->unseal( $k['secret'] );
+        return $s === null || $s === '' ? null : $s;
+    }
+
+    private function panwSecretDrop( array $user, string $name ): void
+    {
+        $this->q( "DELETE FROM user_keys WHERE user_id = ? AND kind = 'named' AND lower(target) = ?", array( $user['id'], $name ) );
+    }
+
+    /** the sign-in is personal: never with an API token; the hosts by the network rules of the user */
+    private function panwSsoCheck( array $user ): void
+    {
+        $this->panwLoad();
+        PanwData::source( 'threat-vault-web' );
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'the Palo Alto Networks sign-in is personal - not with an API token', 403 );
+        foreach( array( PanwSso::SSO_HOST, PanwDataThreatVaultWeb::HOST ) as $h )
+            if( ( $why = $this->networkRefusal( 'panos', $h, $user ) ) !== null )
+                throw new ViewerException( $why, 403 );
+    }
+
+    /** GET panw-sso: the state of the sign-in of the user (the user name only - never the password or the session) */
+    public function panwSsoInfo( array $user ): array
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not found', 404 );
+        $this->panwLoad();
+        PanwData::source( 'threat-vault-web' );
+        $login = json_decode( (string)$this->panwSecret( $user, self::SSO_LOGIN ), TRUE );
+        $pending = json_decode( (string)$this->panwSecret( $user, self::SSO_PENDING ), TRUE );
+        $pendingOk = is_array( $pending ) && time() - (int)( $pending['at'] ?? 0 ) < self::SSO_PENDING_TTL;
+        $hosts = array();
+        foreach( array( PanwSso::SSO_HOST, PanwDataThreatVaultWeb::HOST ) as $h )
+            $hosts[] = array( 'host' => $h, 'refused' => $this->networkRefusal( 'panos', $h, $user ) );
+        return array( 'user' => is_array( $login ) ? (string)( $login['u'] ?? '' ) : null, 'session' => $this->panwSecret( $user, self::SSO_SESSION ) !== null,
+            'pending' => $pendingOk ? self::panwSsoPublic( $pending['st'] ) : null, 'hosts' => $hosts );
+    }
+
+    /** what the page sees of a step: step, options (id / label) or label - never cookies or state handles */
+    private static function panwSsoPublic( array $st ): array
+    {
+        $out = array( 'step' => (string)( $st['step'] ?? '' ) );
+        if( isset( $st['options'] ) )
+            $out['options'] = array_map( function( $o ) { return array( 'id' => (string)$o['id'], 'label' => (string)$o['label'] ); }, (array)$st['options'] );
+        if( isset( $st['label'] ) )
+            $out['label'] = (string)$st['label'];
+        return $out;
+    }
+
+    /** a step done: signed in (session kept, nothing under way) or the next step under way */
+    private function panwSsoStep( array $user, PanwSso $sso, array $st ): array
+    {
+        if( $st['step'] === 'done' )
+        {
+            $this->keyStore( $user, 'named', self::SSO_SESSION, null, 'Palo Alto Networks sign-in (session)', $sso->session() );
+            $this->panwSecretDrop( $user, self::SSO_PENDING );
+        }
+        else
+            $this->keyStore( $user, 'named', self::SSO_PENDING, null, 'Palo Alto Networks sign-in (under way)', json_encode( array( 'at' => time(), 'st' => $st ), JSON_UNESCAPED_SLASHES ) );
+        return self::panwSsoPublic( $st );
+    }
+
+    /**
+     * POST panw-sso {user, password, save}: sign in (the user name / password given, else the ones kept); save (default):
+     * they are kept for the next sign-in. Answers step 'done', 'select' (options) or 'code' (label)
+     */
+    public function panwSsoStart( array $user, array $in ): array
+    {
+        $this->panwSsoCheck( $user );
+        $this->panwLoad();
+        $u = is_string( $in['user'] ?? null ) ? trim( $in['user'] ) : '';
+        $p = is_string( $in['password'] ?? null ) ? $in['password'] : '';
+        if( $u === '' && $p === '' )
+        {
+            $kept = json_decode( (string)$this->panwSecret( $user, self::SSO_LOGIN ), TRUE );
+            $u = (string)( $kept['u'] ?? '' );
+            $p = (string)( $kept['p'] ?? '' );
+        }
+        if( $u === '' || $p === '' || strlen( $u ) > 254 || strlen( $p ) > 512 )
+            throw new ViewerException( 'user name and password of your Palo Alto Networks account', 400 );
+        if( !array_key_exists( 'save', $in ) || !empty( $in['save'] ) )
+            // the password first: the hint of the key list (last characters) shows a part of the user name, not of the password
+            $this->keyStore( $user, 'named', self::SSO_LOGIN, null, 'Palo Alto Networks sign-in (user name, password)', json_encode( array( 'p' => $p, 'u' => $u ), JSON_UNESCAPED_SLASHES ) );
+        try
+        {
+            $sso = new PanwSso( $this->panwSecret( $user, self::SSO_SESSION ) );
+            return $this->panwSsoStep( $user, $sso, $sso->start( PanwDataThreatVaultWeb::URL, $u, $p ) );
+        }
+        catch( RuntimeException $e )
+        {
+            throw new ViewerException( $e->getMessage(), 400 );
+        }
+    }
+
+    /** POST panw-sso/select {id} | panw-sso/code {code}: the second factor */
+    public function panwSsoNext( array $user, string $what, array $in ): array
+    {
+        $this->panwSsoCheck( $user );
+        $this->panwLoad();
+        $pending = json_decode( (string)$this->panwSecret( $user, self::SSO_PENDING ), TRUE );
+        if( !is_array( $pending ) || time() - (int)( $pending['at'] ?? 0 ) >= self::SSO_PENDING_TTL )
+            throw new ViewerException( 'no sign-in under way (or it took longer than ' . ( self::SSO_PENDING_TTL / 60 ) . ' minutes) - sign in again', 409 );
+        try
+        {
+            $sso = new PanwSso();
+            $st = $what === 'select' ? $sso->select( (array)$pending['st'], is_string( $in['id'] ?? null ) ? $in['id'] : '' )
+                : $sso->answer( (array)$pending['st'], is_string( $in['code'] ?? null ) ? $in['code'] : '' );
+            return $this->panwSsoStep( $user, $sso, $st );
+        }
+        catch( RuntimeException $e )
+        {
+            throw new ViewerException( $e->getMessage(), 400 );
+        }
+    }
+
+    /** DELETE panw-sso[?all=1]: the session (and the sign-in under way) away; all: also user name and password */
+    public function panwSsoForget( array $user, bool $all ): void
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not found', 404 );
+        $this->panwSecretDrop( $user, self::SSO_SESSION );
+        $this->panwSecretDrop( $user, self::SSO_PENDING );
+        if( $all )
+            $this->panwSecretDrop( $user, self::SSO_LOGIN );
     }
 
     /** POST panw-data/<source> (file): a zip of type=panw-data pack into the installation */

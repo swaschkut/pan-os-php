@@ -41,7 +41,7 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
 class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
-        'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey',
+        'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'user', 'source_type',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
     function __construct()
@@ -64,6 +64,11 @@ class PANWDATA__
         $id = PH::$args['source'] ?? null;
         try
         {
+            if( isset( PH::$args['sso'] ) )
+            {
+                $this->sso( (string)PH::$args['sso'] );
+                return;
+            }
             if( $id === null || $id === '' )
             {
                 $this->listSources( $root );
@@ -139,18 +144,120 @@ class PANWDATA__
             PH::print_stdout( "  WARNING " . $w );
     }
 
+    /** an entry of the key store (null: none) - without asking */
+    private static function keyGet( string $name ): ?string
+    {
+        PanAPIConnector::loadConnectorsFromUserHome();
+        foreach( PanAPIConnector::$savedConnectors as $c )
+            if( strtolower( (string)$c->apihost ) === $name && (string)$c->apikey !== '' )
+                return (string)$c->apikey;
+        return null;
+    }
+
+    /** an entry of the key store set (one line: no ':' or line break in the value) */
+    private static function keySet( string $name, ?string $value ): void
+    {
+        PanAPIConnector::loadConnectorsFromUserHome();
+        PanAPIConnector::$savedConnectors = array_values( array_filter( PanAPIConnector::$savedConnectors, function( $c ) use ( $name ) {
+            return strtolower( (string)$c->apihost ) !== $name;
+        } ) );
+        if( $value !== null )
+            PanAPIConnector::$savedConnectors[] = new PanAPIConnector( $name, $value );
+        PanAPIConnector::saveConnectorsToUserHome();
+    }
+
+    /** a line typed by the user (hidden: a password) */
+    private static function ask( string $prompt, bool $hidden = FALSE ): string
+    {
+        fwrite( STDOUT, $prompt );
+        $tty = $hidden && function_exists( 'posix_isatty' ) && posix_isatty( STDIN );
+        if( $tty )
+            shell_exec( 'stty -echo' );
+        $line = fgets( STDIN );
+        if( $tty )
+        {
+            shell_exec( 'stty echo' );
+            fwrite( STDOUT, "\n" );
+        }
+        return trim( (string)$line );
+    }
+
+    /**
+     * sso=login [user=<email>]: the sign-in at Palo Alto Networks - the password is asked (or the kept one), the second
+     * factor chosen and its code typed here; the session goes into the key store (panw-sso-session), user name + password
+     * as well (panw-sso-login). sso=logout: the session away; sso=forget: also user name + password
+     */
+    private function sso( string $what ): void
+    {
+        PanwData::source( 'threat-vault-web' );
+        if( $what === 'logout' || $what === 'forget' )
+        {
+            self::keySet( 'panw-sso-session', null );
+            if( $what === 'forget' )
+                self::keySet( 'panw-sso-login', null );
+            PH::print_stdout( "Palo Alto Networks sign-in: " . ( $what === 'forget' ? 'session, user name and password' : 'session' ) . " removed from the key store" );
+            return;
+        }
+        if( $what !== 'login' )
+            throw new InvalidArgumentException( 'sso=login | logout | forget' );
+        $kept = json_decode( (string)base64_decode( substr( (string)self::keyGet( 'panw-sso-login' ), 4 ), TRUE ), TRUE );
+        $user = isset( PH::$args['user'] ) && is_string( PH::$args['user'] ) && PH::$args['user'] !== '' ? PH::$args['user'] : (string)( $kept['u'] ?? '' );
+        if( $user === '' )
+            $user = self::ask( 'Palo Alto Networks user name (email): ' );
+        $pw = $user === (string)( $kept['u'] ?? '' ) ? (string)( $kept['p'] ?? '' ) : '';
+        if( $pw === '' )
+            $pw = self::ask( 'password of ' . $user . ': ', TRUE );
+        $sso = new PanwSso( self::keyGet( 'panw-sso-session' ) );
+        $st = $sso->start( PanwDataThreatVaultWeb::URL, $user, $pw );
+        for( $i = 0; $i < 5 && $st['step'] !== 'done'; $i++ )
+        {
+            if( $st['step'] === 'select' )
+            {
+                foreach( $st['options'] as $n => $o )
+                    PH::print_stdout( "  " . ( $n + 1 ) . ") " . $o['label'] );
+                $n = (int)self::ask( 'second factor (number): ' ) - 1;
+                if( !isset( $st['options'][$n] ) )
+                    throw new InvalidArgumentException( 'no such choice' );
+                $st = $sso->select( $st, $st['options'][$n]['id'] );
+            }
+            else
+                $st = $sso->answer( $st, self::ask( 'code - ' . ( $st['label'] ?? 'second factor' ) . ': ' ) );
+        }
+        if( $st['step'] !== 'done' )
+            throw new RuntimeException( 'sign-in not finished' );
+        self::keySet( 'panw-sso-session', $sso->session() );
+        self::keySet( 'panw-sso-login', 'b64.' . base64_encode( json_encode( array( 'p' => $pw, 'u' => $user ), JSON_UNESCAPED_SLASHES ) ) );
+        PH::print_stdout( "signed in at Palo Alto Networks as " . $user . " - session in the key store (panw-sso-session)" );
+    }
+
     /** a live source: one query with the user's key from the key store (an argument <keyName>= stores it there) */
     private function live( PanwDataSource $src ): void
     {
         $name = (string)$src->keyName();
-        $given = isset( PH::$args[$name] ) && is_string( PH::$args[$name] ) && PH::$args[$name] !== '' ? PH::$args[$name] : null;
-        $key = (string)PanAPIConnector::findOrCreateConnectorFromHost( $name, $given )->apikey;
+        if( $name === 'panw-sso-session' )
+        {
+            // the session of the sign-in: written by sso=login, never typed
+            $key = (string)self::keyGet( $name );
+            if( $key === '' )
+                throw new InvalidArgumentException( $src->title() . ': sign in first - pan-os-php type=panw-data sso=login' );
+        }
+        else
+        {
+            $given = isset( PH::$args[$name] ) && is_string( PH::$args[$name] ) && PH::$args[$name] !== '' ? PH::$args[$name] : null;
+            $key = (string)PanAPIConnector::findOrCreateConnectorFromHost( $name, $given )->apikey;
+        }
         $q = array();
         foreach( array_keys( $src->filters() ) as $k )
-            if( isset( PH::$args[$k] ) && is_string( PH::$args[$k] ) )
-                $q[$k] = PH::$args[$k];
+        {
+            $arg = $k === 'q' ? 'search' : $k;
+            if( isset( PH::$args[$arg] ) && is_string( PH::$args[$arg] ) )
+                $q[$k] = PH::$args[$arg];
+        }
         $limit = isset( PH::$args['limit'] ) ? (int)PH::$args['limit'] : 50;
         $t = PanwData::live( $src->id(), $q, $key, null, (int)( PH::$args['offset'] ?? 0 ), $limit );
+        // the session changed (cookies): kept
+        if( isset( $t['key'] ) && is_string( $t['key'] ) )
+            self::keySet( $name, $t['key'] );
         foreach( array( 'cve_status' => 'CVE status', 'link' => 'Link', 'release_time' => 'Released' ) as $k => $label )
             if( isset( $t['info'][$k] ) && $t['info'][$k] !== '' )
                 PH::print_stdout( $label . ": " . $t['info'][$k] );

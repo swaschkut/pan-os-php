@@ -62,6 +62,16 @@ class PanwDataThreatVault extends PanwDataSource
         return 'Threat Vault';
     }
 
+    public function group(): string
+    {
+        return 'Threat Vault';
+    }
+
+    public function label(): string
+    {
+        return 'API (own key)';
+    }
+
     public function description(): string
     {
         return 'Threat Vault of Palo Alto Networks: signatures (by ID, name, CVE, sample hash, category), CVE coverage, the history of an '

@@ -457,6 +457,10 @@ async function showAccount() {
                         await api('DELETE', 'keys/' + k.kid); await showAccount();
                     }) }))))))));
     }
+    // ---- the sign-in at Palo Alto Networks (Threat Vault website, later the support portal)
+    // (an error is shown in the card - never a missing card)
+    nodes.push(await panwSsoCard().catch(e => el('div', { class: 'card', id: 'panw-sso-card' }, el('h2', { text: 'Palo Alto Networks sign-in' }),
+        el('p', { class: 'error', text: 'not available: ' + ((e && e.message) || e) }))));
     // ---- network access and requests (every user): what I may, ask the administrators for more, the connection test
     {
         const ks = await api('GET', 'keys');
@@ -643,4 +647,55 @@ async function showAccount() {
     main(nodes);
     // an update that runs: on (main() stopped the timers of the page before)
     if (versionNode) versionNode.poll();
+}
+
+// the sign-in of the user at Palo Alto Networks (customer account): user name + password (kept encrypted if wanted, never
+// shown again), then the second factor - a code by email or of the authenticator app - entered here. The session is
+// kept (encrypted) and used by the Threat Vault website (PANW data); it is never shown
+// onDone: after sign-in / sign-out (default: the Account page again; the Threat Vault website tab: that tab)
+async function panwSsoCard(onDone) {
+    const done = onDone || (() => showAccount());
+    const s = await api('GET', 'panw-sso');
+    const card = el('div', { class: 'card', id: 'panw-sso-card' });
+    const refused = (s.hosts || []).filter(h => h.refused);
+    const user = el('input', { autocomplete: 'off', value: s.user || '', size: 30 });
+    const pw = el('input', { type: 'password', autocomplete: 'new-password', size: 24, placeholder: s.user ? 'empty: the kept password' : '' });
+    const save = el('input', { type: 'checkbox', checked: true });
+    const stepBox = el('div', {});
+    const after = async (r) => {
+        pw.value = '';
+        if (r.step === 'done') { message('signed in at Palo Alto Networks'); await done(); return; }
+        showStep(r);
+    };
+    function showStep(r) {
+        if (r.step === 'select') {
+            const pick = el('select', {}, r.options.map(o => el('option', { value: o.id, text: o.label })));
+            stepBox.replaceChildren(el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => after(await api('POST', 'panw-sso/select', { id: pick.value }))); } },
+                field('Second factor', pick), el('button', { class: 'primary', type: 'submit', text: 'Send / use' })));
+            return;
+        }
+        if (r.step === 'code') {
+            const code = el('input', { autocomplete: 'one-time-code', inputmode: 'numeric', size: 12, maxlength: 12, required: true });
+            stepBox.replaceChildren(el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => { const c = code.value; code.value = ''; await after(await api('POST', 'panw-sso/code', { code: c })); }); } },
+                field('Code - ' + (r.label || 'second factor'), code), el('button', { class: 'primary', type: 'submit', text: 'Confirm' })));
+            code.focus();
+        }
+    }
+    card.append(...[el('h2', { text: 'Palo Alto Networks sign-in' }),
+        el('p', { class: 'muted', text: 'Your customer account at Palo Alto Networks (sso.paloaltonetworks.com) for the pages that need it - the Threat Vault website in PANW data. '
+            + 'User name and password are kept encrypted for you only (if you want) and never shown again; the second factor (a code by email or of your authenticator app) you enter here each time the sign-in asks for it.' }),
+        el('p', {}, 'State: ', el('strong', { text: s.session ? 'signed in (session kept)' : 'not signed in' }), s.user ? ' - user name kept: ' + s.user : ''),
+        refused.length ? el('p', { class: 'muted', text: 'Not possible now: ' + refused.map(h => h.refused).join('; ') }) : null,
+        el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => after(await api('POST', 'panw-sso', pw.value === '' && s.user && user.value === s.user ? {} : { user: user.value.trim(), password: pw.value, save: save.checked }))); } },
+            field('User name (email)', user), field('Password', pw), el('label', {}, save, ' keep user name and password'),
+            el('button', { class: 'primary', type: 'submit', disabled: refused.length > 0, text: 'Sign in' })),
+        stepBox,
+        el('div', { class: 'row' },
+            s.session ? el('button', { type: 'button', text: 'Sign out (forget the session)', onclick: () => run(async () => { await api('DELETE', 'panw-sso'); await done(); }) }) : null,
+            s.user ? el('button', { class: 'danger', type: 'button', text: 'Forget user name and password', onclick: () => run(async () => {
+                if (!confirm('Forget user name, password and session of the Palo Alto Networks sign-in?')) return;
+                await api('DELETE', 'panw-sso?all=1'); await done();
+            }) }) : null)].filter(Boolean));
+    if (s.pending) showStep(s.pending);
+    return card;
 }

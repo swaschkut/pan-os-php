@@ -402,7 +402,9 @@ class PanAPIConnector
      * @return PanAPIConnector
      */
     /** named entries of the key store: no device behind them (no connectivity check, no key generation) */
-    const NAMED_ENTRIES = array( 'bpa-apikey', 'license-apikey', 'ldap-password', 'maxmind-licensekey', 'gcp-mysql-password', 'threatvault-apikey' );
+    const NAMED_ENTRIES = array( 'bpa-apikey', 'license-apikey', 'ldap-password', 'maxmind-licensekey', 'gcp-mysql-password', 'threatvault-apikey',
+        // the sign-in at Palo Alto Networks (type=panw-data sso=login): its session, user name + password (base64 - one line)
+        'panw-sso-session', 'panw-sso-login' );
 
     static public function isNamedEntry( $host )
     {

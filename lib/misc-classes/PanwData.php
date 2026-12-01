@@ -46,6 +46,7 @@ class PanwData
         'panos-release-notes' => 'PanwDataPanosReleaseNotes',
         'security-advisories' => 'PanwDataSecurityAdvisories',
         'threat-vault' => 'PanwDataThreatVault',
+        'threat-vault-web' => 'PanwDataThreatVaultWeb',
         'hardware' => 'PanwDataHardware',
         'vm-series' => 'PanwDataVmSeries',
         'eol-policy' => 'PanwDataEolPolicy',
@@ -368,7 +369,9 @@ class PanwData
         $res = $src->query( $q, $key, $request ?? self::requester(), max( 0, $offset ), max( 1, min( 1000, $limit ) ) );
         // a query may answer with columns of its own (e.g. Threat Vault: signatures, history, release notes, …)
         return array( 'source' => $id, 'title' => $src->title(), 'columns' => $res['columns'] ?? $src->columns(), 'filters' => $src->filters(),
-            'total' => $res['total'], 'offset' => max( 0, $offset ), 'rows' => $res['rows'], 'info' => $res['info'] ?? array() );
+            'total' => $res['total'], 'offset' => max( 0, $offset ), 'rows' => $res['rows'], 'info' => $res['info'] ?? array(),
+            // the key afterwards when the query changed it (a session: its cookies) - the caller keeps it, never shows it
+            'key' => isset( $res['key'] ) && is_string( $res['key'] ) && $res['key'] !== $key ? $res['key'] : null );
     }
 
     /**

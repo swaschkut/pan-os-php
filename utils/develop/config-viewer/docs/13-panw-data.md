@@ -25,6 +25,25 @@ The pictures (front panel, family) are only those of the public hardware documen
 checked by their content, kept with the data and shown by the viewer itself (no request of the browser to Palo Alto
 Networks). Old families whose HTML documentation is gone have their PDF only - no picture.
 
+## Threat Vault website: your Palo Alto Networks sign-in
+
+The Threat Vault **website** (tab Threat Vault, **Website (sign-in)**) offers more than the API: anti-spyware C2 and
+DNS signatures, file-format signatures, IP feed, PAN-DB URL category, real-time DNS detection, upcoming CVE coverage. It
+needs your customer account at Palo Alto Networks:
+
+* **in the tab itself** (Threat Vault, Website (sign-in)) or under Account, **Palo Alto Networks sign-in**: user name (email) and password - kept encrypted for you only if you want
+  (never shown again, never in the audit log) - then the second factor: choose it (email, authenticator app), type the
+  code. A push without a code can not be used here
+* the session of the sign-in is kept (encrypted, key store entry `panw-sso-session`, never shown) and used by your
+  searches; when the website session ends while the sign-in still holds, it is renewed without asking. When the sign-in
+  itself has ended, the search says so: sign in again (with the kept user name / password only the code is asked)
+* network: `sso.paloaltonetworks.com` and `threatvault.paloaltonetworks.com` allowed for you; not with an API token
+* **Sign out** forgets the session; **Forget user name and password** everything
+
+Command line: `pan-os-php type=panw-data sso=login [user=<email>]` (password, second factor and code are typed),
+`type=panw-data source=threat-vault-web search=CVE-2024-3400 [source_type=vulnerability-protection-signatures]`,
+`sso=logout` / `sso=forget`.
+
 ## Threat Vault: your own key
 
 Threat Vault is not kept by the installation - every **Ask** asks Palo Alto Networks with **your** Threat Vault API key:

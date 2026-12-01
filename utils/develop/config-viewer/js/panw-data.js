@@ -124,8 +124,9 @@ function panwRows(t, sourceId) {
 // a live source: the user's own key (named entry of My API keys) - every query asks Palo Alto Networks
 function panwLivePage(list, src, tabs, preset) {
     const refused = (src.hosts || []).filter(h => h.refused);
-    const state = !src.key_ok ? 'Your API key is missing: Account, My API keys - named entry ' + src.key + '.'
+    const state = !src.key_ok ? (src.key === 'panw-sso-session' ? 'Not signed in - sign in below (the same as Account, Palo Alto Networks sign-in).' : 'Your API key is missing: Account, My API keys - named entry ' + src.key + '.')
         : refused.length ? 'Not possible now: ' + refused.map(h => h.refused).join('; ')
+        : src.key === 'panw-sso-session' ? 'Asked live with your Palo Alto Networks sign-in (Account, Palo Alto Networks sign-in).'
         : 'Asked live with your API key (' + src.key + ').';
     // the fields: a choice 'what' (the kind of query) shows only the fields that belong to it ('for')
     const inputs = {}, labels = {};
@@ -166,8 +167,13 @@ function panwLivePage(list, src, tabs, preset) {
     }
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }), tabs,
         el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description }), el('p', { text: state })),
+        // the Threat Vault website: the sign-in right here (the same card as in Account)
+        src.key === 'panw-sso-session' ? el('div', { id: 'panw-sso-slot' }) : [],
         src.key_ok && !refused.length ? [el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; try { await load(); } catch (e) { body.replaceChildren(); throw e; } }); } },
             el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Ask' })), body)] : []);
+    const slot = document.getElementById('panw-sso-slot');
+    if (slot) panwSsoCard(() => showPanwData(src.id)).then(c => slot.replaceWith(c))
+        .catch(e => slot.replaceWith(el('div', { class: 'card' }, el('p', { class: 'error', text: 'Palo Alto Networks sign-in not available: ' + ((e && e.message) || e) }))));
 }
 
 // administrators: update (run of the installation), upload (zip of type=panw-data pack), back to the image, last run

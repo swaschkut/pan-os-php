@@ -51,6 +51,25 @@ Still to check: the old `lib/resources/panos_release_notes` +
 | B3 | **register firewalls with auth codes** - also several firewalls / auth codes at once (bundle / batch); the **address** (location of the device) is needed |
 | B4 | per serial: **download the licences** (for air-gapped firewalls: upload into the device / a project) |
 
+Sven, 2026-12-01 (later): the sign-in exists now for the Threat Vault website (`lib/misc-classes/PanwSso.php`: Okta
+Identity Engine of sso.paloaltonetworks.com - user name, password, the second factor - code by email or of the
+authenticator app - typed by the user; session in the key store `panw-sso-session`); the support portal uses the same.
+For the support portal (Sven, 2026-12-01):
+
+* a user may reach **several CSP accounts** (customers): switched in the portal under **Resources** (left menu) or the
+  **drop-down at the top** - pan-os-php has to list them and to switch
+* **every action needs a CSP ID**: the account where software is downloaded from and where a firewall is registered -
+  always chosen explicitly, never "the current one"
+* **bundle registration is required**: per site address **two firewalls** (HA pair) with **different support licence
+  auth codes** and **one or more licence auth codes** - registered together
+* **Updates** (left menu, Updates): choose the platform, all releases, filter, **download** (software images into the
+  viewer: a project / the installation)
+* **Devices** (left menu, Devices): **every registered device** of the chosen CSP account visible in the config viewer;
+  the **licences per firewall** to download
+* the **location (address) per firewall**: read and changed **in bulk** - first an **export**; later an **import**, compared
+  with the portal, and for each difference the firewall updated on support.paloaltonetworks.com
+* **everything through the API of pan-os-php in the Docker container** (the viewer API - also for scripts), not only the page
+
 Sven, 2026-12-01: there is no API - the wish is to log in to support.paloaltonetworks.com with the user's own login
 (also 2FA) and let pan-os-php do the work: give only serial - address - auth code / CSP ID / login, and the
 registration runs by itself; read the registered firewalls for the documentation.

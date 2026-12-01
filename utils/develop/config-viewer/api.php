@@ -392,6 +392,33 @@ try
     }
     // tab "PANW data": public data of Palo Alto Networks (release notes, …) - read: every user; update (a run of the
     // project of the installation), upload (zip of type=panw-data pack), back to the image: administrators
+    // the sign-in of the user at Palo Alto Networks (Threat Vault website, later the support portal): user name +
+    // password (kept encrypted, never shown), the second factor entered here; GET state, POST start, POST select / code,
+    // DELETE (session; ?all=1 also user name and password)
+    if( $r0 === 'panw-sso' )
+    {
+        $n = count( $route );
+        if( $method === 'GET' && $n === 1 )
+            viewerOut( $app->panwSsoInfo( $user ) );
+        if( $method === 'POST' && $n === 1 )
+        {
+            $b = viewerBody();
+            $viewerAudit['body'] = array( 'user' => is_string( $b['user'] ?? null ) ? substr( $b['user'], 0, 254 ) : '' );
+            viewerOut( $app->panwSsoStart( $user, $b ) );
+        }
+        if( $method === 'POST' && $n === 2 && in_array( $route[1], array( 'select', 'code' ), TRUE ) )
+        {
+            // never the code in the audit log
+            $viewerAudit['body'] = array();
+            viewerOut( $app->panwSsoNext( $user, $route[1], viewerBody() ) );
+        }
+        if( $method === 'DELETE' && $n === 1 )
+        {
+            $app->panwSsoForget( $user, ( $_GET['all'] ?? '' ) === '1' );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+    }
+
     if( $r0 === 'panw-data' )
     {
         $n = count( $route );
