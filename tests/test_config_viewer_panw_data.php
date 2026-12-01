@@ -317,6 +317,46 @@ eq( count( array_filter( $t['choices']['products'] ?? array(), function( $c ) { 
 $r = $img( 'panw-data/product-comparison/images/' . ( $rows['Picture'][0][0]['image'] ?? 'x' ) );
 eq( array( $r[0], $r[2]['content-type'] ?? null ), array( 200, 'image/png' ), 'compare: the picture of the model' );
 
+// ---- 8c. a user allowed to update (Account, Users: Update) updates PANW data; an existing user becomes administrator
+eq( $root( 'PUT', 'users/alice', array( 'update' => TRUE ) )[0], 200, 'administrator: alice may update' );
+$l = $alice( 'GET', 'panw-data' )[1];
+$r = $alice( 'POST', 'panw-data/eol-hardware/runs', array() );
+$j = $wait( $alice, (string)( $r[1]['jid'] ?? '' ) );
+$l2 = $alice( 'GET', 'panw-data' )[1];
+$eh = array_values( array_filter( $l2['sources'], function( $s ) { return $s['id'] === 'eol-hardware'; } ) )[0] ?? array();
+eq( array( $l['admin'], $l['is_admin'], $r[0], $eh['runs'][0]['state'] ?? null, isset( $eh['hosts'] ) ),
+    array( TRUE, FALSE, 202, 'done', TRUE ), 'user allowed to update: sees the update part, starts an update (a run of the installation), sees its state' );
+eq( array( $alice( 'GET', 'projects/00000000000000000000000000000000/runs/' . ( $r[1]['jid'] ?? '' ) . '/files/run.log' )[0], isset( $alice( 'GET', 'projects' )[1]['projects'] ) ),
+    array( 404, TRUE ), 'user allowed to update: no other access to the project of the installation' );
+$z = $tmp . '/eolhw.zip';
+PanwData::pack( $data . '/central/panw-data', 'eol-hardware', $z );
+eq( array( $alice( 'POST', 'panw-data/eol-hardware', null, $z )[0], $alice( 'DELETE', 'panw-data/eol-hardware' )[0], $alice( 'POST', 'panw-data/threat-vault/runs', array() )[0] ),
+    array( 200, 200, 400 ), 'user allowed to update: upload, back to the image; a live source has nothing to update' );
+$root( 'PUT', 'users/alice', array( 'update' => FALSE ) );
+eq( array( $alice( 'POST', 'panw-data/eol-hardware/runs', array() )[0], $alice( 'GET', 'panw-data' )[1]['admin'] ), array( 403, FALSE ), 'permission taken back: no update' );
+// administrator afterwards: on / off, not oneself, never the last one
+$r1 = $root( 'PUT', 'users/alice', array( 'admin' => TRUE ) );
+$adm = $alice( 'GET', 'panw-data' )[1]['is_admin'] ?? null;
+$r2 = $root( 'PUT', 'users/root', array( 'admin' => FALSE ) );
+$r3 = $alice( 'PUT', 'users/root', array( 'admin' => FALSE ) );
+$r4 = $root( 'PUT', 'users/alice', array( 'admin' => FALSE ) );
+$r5 = $alice( 'PUT', 'users/alice', array( 'admin' => FALSE ) );
+eq( array( $r1[0], $r1[1]['admin'] ?? null, $adm, $r2[0], strpos( (string)( $r2[1]['error'] ?? '' ), 'own administrator role' ) !== FALSE, $r3[0], $r3[1]['admin'] ?? null ),
+    array( 200, 1, TRUE, 400, TRUE, 200, 0 ), 'administrator afterwards: alice becomes one (at once), root can not change himself, alice takes it from root' );
+eq( array( $r4[0], strpos( (string)( $r4[1]['error'] ?? '' ), 'own administrator role' ) !== FALSE, $r5[0] ), array( 404, FALSE, 400 ),
+    'root (no administrator any more) can not change users; alice can not change herself' );
+$db = new PDO( 'sqlite:' . $data . '/viewer.sqlite' );
+$db->exec( "UPDATE users SET is_admin = 1 WHERE name = 'root'" );
+$db->exec( "UPDATE users SET is_admin = 0 WHERE name = 'alice'" );
+$r6 = $root( 'PUT', 'users/alice', array( 'admin' => FALSE ) );
+eq( $r6[0], 200, 'taking the role from a user who has none: nothing to do' );
+$db->exec( "UPDATE users SET is_admin = 1 WHERE name = 'alice'" );
+$db->exec( "UPDATE users SET is_admin = 0 WHERE name = 'root'" );
+$r7 = $alice( 'PUT', 'users/alice', array( 'admin' => FALSE ) );
+$db->exec( "UPDATE users SET is_admin = 1 WHERE name = 'root'" );
+$db->exec( "UPDATE users SET is_admin = 0 WHERE name = 'alice'" );
+eq( $r7[0], 400, 'the last administrator stays one' );
+
 // ---- 9. maintenance mode: the job runner starts no run from the queue; off: the run starts
 $r = $root( 'POST', 'update/maintenance', array( 'on' => TRUE, 'reason' => 'test' ) );
 eq( array( $r[0], $r[1]['maintenance']['on'] ?? null ), array( 200, TRUE ), 'maintenance mode on (administrator)' );

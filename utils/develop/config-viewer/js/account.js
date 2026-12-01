@@ -495,8 +495,16 @@ async function showAccount() {
             }); } }, field('User name', name), field('Initial password', pw), field('Admin', adm), el('button', { class: 'primary', type: 'submit', text: 'Create user' })),
             el('table', { class: 'plain' }, el('thead', {}, el('tr', {}, el('th', { text: 'User' }), el('th', { text: 'Admin' }), el('th', { text: 'Created' }),
                     el('th', { text: 'Network', title: 'may use the allow list (when it is for selected users)' }), el('th', { text: 'Conn. test' }),
-                    el('th', { text: 'Update', title: 'may start the update of the viewer (Account, Version: Update now)' }), el('th', { text: 'Own hosts' }), el('th', {}))),
-                el('tbody', {}, users.map(u => el('tr', {}, el('td', { text: u.name }), el('td', { text: u.admin ? 'yes' : '' }), el('td', { text: fmtTime(u.created) }),
+                    el('th', { text: 'Update', title: 'may start the update of the viewer (Account, Version: Update now) and update the data of PANW data' }), el('th', { text: 'Own hosts' }), el('th', {}))),
+                el('tbody', {}, users.map(u => el('tr', {}, el('td', { text: u.name }), el('td', {}, u.name === state.user ? el('span', { text: u.admin ? 'yes' : '' })
+                        : el('input', { type: 'checkbox', checked: !!u.admin, 'aria-label': 'administrator ' + u.name,
+                            onchange: (ev) => run(async () => {
+                                const on = ev.target.checked;
+                                if (!confirm(on ? 'Make "' + u.name + '" an administrator? An administrator manages users, network and the installation.' : 'Take the administrator role from "' + u.name + '"?')) { ev.target.checked = !on; return; }
+                                try { await api('PUT', 'users/' + encodeURIComponent(u.name), { admin: on }); } catch (e) { ev.target.checked = !on; throw e; }
+                                await showAccount(); message(u.name + (on ? ' is administrator now' : ' is no administrator any more'));
+                            }) })),
+                    el('td', { text: fmtTime(u.created) }),
                     el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: u.network, 'aria-label': 'network for ' + u.name,
                         onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { network: ev.target.checked }); message('saved'); }) })),
                     el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: u.conntest, 'aria-label': 'connection test for ' + u.name,

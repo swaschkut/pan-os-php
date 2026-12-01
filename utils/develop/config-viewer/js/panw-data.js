@@ -37,8 +37,11 @@ async function showPanwData(sourceId, preset) {
     const inputs = {};
     const filterNodes = Object.entries(src.filters).map(([k, f]) => {
         const v = (preset && preset[k]) || '';
-        inputs[k] = f.kind === 'choice' ? el('select', {}, el('option', { value: '', text: 'all' }), (f.choices || []).map(c => el('option', { value: c, text: c, selected: c === v })))
+        inputs[k] = f.kind === 'choice' ? el('select', {}, el('option', { value: '', text: 'all' }), (f.choices || []).map(c => el('option', { value: c, text: (f.labels || {})[c] || c, selected: c === v })))
+            // 'list': the values of the data as a drop-down (filled by the first answer, grouped), e.g. the PAN-OS versions
+            : f.list ? el('select', {}, el('option', { value: '', text: 'all' }), v ? el('option', { value: v, text: v, selected: true }) : null)
             : el('input', { value: v, autocomplete: 'off' });
+        if (f.list) inputs[k].addEventListener('change', () => run(async () => { offset = 0; await load(); }));
         return field(f.label, inputs[k]);
     });
     const body = el('div', {});
@@ -48,6 +51,17 @@ async function showPanwData(sourceId, preset) {
         const q = new URLSearchParams({ offset: String(offset), limit: String(PANW_LIMIT) });
         for (const [k, i] of Object.entries(inputs)) if (i.value.trim() !== '') q.set(k, i.value.trim());
         const t = await api('GET', 'panw-data/' + encodeURIComponent(src.id) + '?' + q.toString());
+        // the drop-downs of the values of the data (filter with 'list')
+        for (const [k, f] of Object.entries(src.filters)) {
+            if (!f.list || !t.choices || !t.choices[k]) continue;
+            const sel = inputs[k];
+            const cur = sel.value;
+            const groups = new Map();
+            for (const c of t.choices[k]) { if (!groups.has(c.group)) groups.set(c.group, []); groups.get(c.group).push(c); }
+            sel.replaceChildren(el('option', { value: '', text: 'all' }), ...[...groups.entries()].map(([g, list]) => el('optgroup', { label: g },
+                list.map(c => el('option', { value: c.value, text: c.label, selected: c.value === cur })))));
+            if (cur && sel.value !== cur) sel.append(el('option', { value: cur, text: cur, selected: true }));
+        }
         // facets: one button per value (e.g. a family of the hardware) - sets the filter of the same name
         facetBox.replaceChildren(...Object.entries(t.facets || {}).filter(([k]) => inputs[k]).map(([k, vals]) => el('div', { class: 'panw-facets' },
             el('span', { class: 'muted', text: (src.filters[k] || {}).label || k }),
@@ -163,7 +177,7 @@ function panwAdminPart(list, src) {
     const refused = (src.hosts || []).filter(h => h.refused);
     const reload = async (msg) => { await showPanwData(src.id); if (msg) message(msg); };
     const last = (src.runs || [])[0];
-    return el('div', {}, el('h3', { text: 'Update (admin)' }),
+    return el('div', {}, el('h3', { text: 'Update' + (list.is_admin ? ' (admin)' : ' (you may update)') }),
         el('p', { class: 'muted', text: 'Downloads from ' + (src.hosts || []).map(h => h.host).join(', ') + ' (network for runs, the host on the allow list). Without internet: on a computer with internet '
             + 'pan-os-php type=panw-data source=' + src.id + ' update, then pack=<file.zip> - and upload the zip here.' }),
         refused.length ? el('p', { class: 'muted', text: 'Update not possible now: ' + refused.map(h => h.refused).join('; ') }) : null,
@@ -180,7 +194,7 @@ function panwAdminPart(list, src) {
                 await api('DELETE', 'panw-data/' + encodeURIComponent(src.id)); await reload();
             }) }) : null),
         last ? el('div', { class: 'muted' }, 'last run ' + fmtTime(last.created) + ': ', el('span', { class: 'badge' + (last.state === 'failed' ? ' oom' : ''), text: last.state }),
-            last.error ? ' ' + last.error : '', ' ', last.state === 'done' || last.state === 'failed'
+            last.error ? ' ' + last.error : '', ' ', list.is_admin && (last.state === 'done' || last.state === 'failed')
                 ? el('a', { href: API + '/projects/' + list.pid + '/runs/' + last.jid + '/files/run.log', text: 'run.log' }) : null,
             last.state === 'queued' || last.state === 'running' ? el('button', { type: 'button', text: 'Refresh', onclick: () => run(() => showPanwData(src.id)) }) : null) : null);
 }

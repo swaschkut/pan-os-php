@@ -22,7 +22,7 @@
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
- *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/images/<name>; POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin)
+ *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/images/<name>; POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
  *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
@@ -314,7 +314,7 @@ try
         }
         // what the user may beyond projects: network, connection test, own hosts
         if( $method === 'PUT' && count( $route ) == 2 )
-            viewerOut( $app->userPermissions( $route[1], viewerBody() ) );
+            viewerOut( $app->userPermissions( $route[1], viewerBody(), $user ) );
         // a new password for a user (made by the viewer, shown once to the administrator)
         if( $method === 'POST' && count( $route ) == 3 && $route[2] === 'password' )
             viewerOut( array( 'user' => $route[1], 'password' => $app->userNewPassword( $route[1] ) ) );
@@ -414,10 +414,10 @@ try
         }
         if( $method === 'POST' && $n === 3 && $route[2] === 'runs' )
         {
-            if( empty( $user['is_admin'] ) || isset( $user['token'] ) )
-                throw new ViewerException( 'only an administrator (not with an API token)', 403 );
-            $app->systemProject( $user );
-            viewerOut( $app->jobCreate( $user, ViewerApp::SYSTEM_PID, null, 'panw-data', array( 'source' => $route[1] ) + viewerBody() ), 202 );
+            // an administrator or a user allowed to update (Account, Users: Update): a run of the installation
+            $runUser = $app->panwRunUser( $user );
+            $app->systemProject( $runUser );
+            viewerOut( $app->jobCreate( $runUser, ViewerApp::SYSTEM_PID, null, 'panw-data', array( 'source' => $route[1] ) + viewerBody() ), 202 );
         }
         if( $method === 'POST' && $n === 2 )
             viewerOut( $app->panwUpload( $user, $route[1], $_FILES['file'] ?? null ) );

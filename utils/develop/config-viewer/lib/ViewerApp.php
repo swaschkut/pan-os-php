@@ -616,11 +616,24 @@ class ViewerApp
     }
 
     /** administrator: what a user may beyond the projects - network (runs, key from a device), the connection test */
-    public function userPermissions( string $name, array $in ): array
+    public function userPermissions( string $name, array $in, ?array $by = null ): array
     {
         $u = $this->userByName( $name );
         if( $u === null )
             throw new ViewerException( 'not found', 404 );
+        // admin: an existing user becomes administrator / is one no more - not oneself (an administrator can not lock
+        // himself out), never the last administrator
+        if( array_key_exists( 'admin', $in ) )
+        {
+            if( !is_bool( $in['admin'] ) && !in_array( $in['admin'], array( 0, 1, '0', '1' ), TRUE ) )
+                throw new ViewerException( 'admin: true or false', 400 );
+            $make = (bool)$in['admin'];
+            if( $by !== null && isset( $by['id'] ) && (int)$by['id'] === (int)$u['id'] && $make !== !empty( $u['is_admin'] ) )
+                throw new ViewerException( 'you can not change your own administrator role - another administrator does it', 400 );
+            if( !$make && !empty( $u['is_admin'] ) && (int)$this->q( 'SELECT COUNT(*) AS c FROM users WHERE is_admin = 1' )->fetch()['c'] <= 1 )
+                throw new ViewerException( 'the last administrator stays administrator', 400 );
+            $this->q( 'UPDATE users SET is_admin = ? WHERE id = ?', array( $make ? 1 : 0, $u['id'] ) );
+        }
         // update: may start the update of the viewer (Account, Version)
         foreach( array( 'network' => 'network', 'conntest' => 'conntest', 'update' => 'can_update' ) as $k => $col )
             if( array_key_exists( $k, $in ) )
@@ -2296,14 +2309,14 @@ class ViewerApp
                 throw new ViewerException( 'the uploaded zip is not there any more' );
             return array( $step( 'maxmind-update', array( 'maxmind-zip=%JOB%/GeoLite2-Country-CSV-upload.zip' ), FALSE, array( 'PANOSPHP_GEOIP_DIR' => '%JOB%/geoip' ) ) );
         }
-        // PANW data (tab "PANW data"): no key; the hosts of the source again for the user who started it
+        // PANW data (tab "PANW data"): no key; the hosts of the source again - the lists of the installation (the data is
+        // the installation's: an administrator or a user allowed to update started it)
         if( $type === 'panw-data' )
         {
             $this->panwLoad();
             $src = $this->panwSource( (string)( $x['source'] ?? '' ) );
-            $ju = array( 'id' => (int)$j['user_id'] );
             foreach( $src->hosts() as $h )
-                if( ( $why = $this->networkRefusal( 'panos', $h, $ju ) ) !== null )
+                if( ( $why = $this->networkRefusal( 'panos', $h ) ) !== null )
                     throw new ViewerException( $why );
             return array( $step( 'panw-data', array_merge( array( 'source=' . $src->id(), 'update', 'dir=%JOB%/panw-data' ),
                 ( $x['full'] ?? '' ) === 'yes' ? array( 'full' ) : array() ), TRUE ) );

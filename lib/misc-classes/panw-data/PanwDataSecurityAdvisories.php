@@ -63,7 +63,8 @@ class PanwDataSecurityAdvisories extends PanwDataSource
         return array(
             'q' => array( 'label' => 'Search', 'kind' => 'text' ),
             'affects' => array( 'label' => 'Affects version (e.g. PAN-OS 11.2.5-h2)', 'kind' => 'text' ),
-            'product' => array( 'label' => 'Product (e.g. PAN-OS, GlobalProtect App)', 'kind' => 'text' ),
+            // the page offers the products of the data as a list (choices())
+            'product' => array( 'label' => 'Product (e.g. PAN-OS, GlobalProtect App)', 'kind' => 'text', 'list' => TRUE ),
             'severity' => array( 'label' => 'Severity', 'kind' => 'choice', 'choices' => self::SEVERITIES ),
             'id' => array( 'label' => 'Advisory (CVE-… / PAN-SA-…)', 'kind' => 'text' ),
         );
@@ -90,6 +91,21 @@ class PanwDataSecurityAdvisories extends PanwDataSource
                     $products[$p] = TRUE;
         ksort( $products );
         return array( 'rows' => count( $out ), 'products' => array_keys( $products ), 'warnings' => array() );
+    }
+
+    /** the products of the data for the filter 'product' (with the number of advisories), by name */
+    public function choices( string $dir ): array
+    {
+        $n = array();
+        foreach( $this->allRows( $dir ) as $r )
+            foreach( array_map( 'trim', explode( ',', $r['product'] ) ) as $p )
+                if( $p !== '' )
+                    $n[$p] = ( $n[$p] ?? 0 ) + 1;
+        uksort( $n, 'strnatcasecmp' );
+        $out = array();
+        foreach( $n as $p => $c )
+            $out[] = array( 'value' => $p, 'label' => $p . ' (' . $c . ')', 'group' => 'Products' );
+        return array( 'product' => $out );
     }
 
     public function allRows( string $dir ): array

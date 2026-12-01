@@ -79,7 +79,8 @@ class PanwDataPanosReleaseNotes extends PanwDataSource
     {
         return array(
             'q' => array( 'label' => 'Search', 'kind' => 'text' ),
-            'release' => array( 'label' => 'Version (e.g. 11.2, 11.2.5, 11.2.5-h2)', 'kind' => 'text' ),
+            // the page offers the versions of the data as a list (choices()); the command line takes any text
+            'release' => array( 'label' => 'Version (e.g. 11.2, 11.2.5, 11.2.5-h2)', 'kind' => 'text', 'list' => TRUE ),
             'kind' => array( 'label' => 'Kind', 'kind' => 'choice', 'choices' => array( 'known', 'addressed' ) ),
             'id' => array( 'label' => 'Issue (e.g. PAN-123456)', 'kind' => 'text' ),
         );
@@ -381,6 +382,53 @@ class PanwDataPanosReleaseNotes extends PanwDataSource
     }
 
     // ------------------------------------------------------------------ rows
+
+    /**
+     * the versions of the data for the filter 'release', newest first, grouped by x.y: the x.y itself (every release of
+     * it), each release x.y.z (with its hotfixes) and each hotfix x.y.z-hN
+     */
+    public function choices( string $dir ): array
+    {
+        $rel = array();
+        foreach( $this->allRows( $dir ) as $r )
+            if( preg_match( '/^(\d+\.\d+)\.\d+(-h\d+)?$/', $r['release'], $m ) )
+            {
+                $rel[$m[1]] = TRUE;
+                $rel[$r['release']] = TRUE;
+                if( isset( $m[2] ) && $m[2] !== '' )
+                    $rel[substr( $r['release'], 0, -strlen( $m[2] ) )] = TRUE;
+            }
+        $list = array_keys( $rel );
+        usort( $list, function( $a, $b ) {
+            // newest x.y first; within it the x.y itself first, then its releases newest first
+            $ma = array_slice( PanwData::versionKey( $a ), 0, 2 );
+            $mb = array_slice( PanwData::versionKey( $b ), 0, 2 );
+            if( $ma !== $mb )
+                return $mb <=> $ma;
+            $ta = substr_count( $a, '.' ) === 1;
+            $tb = substr_count( $b, '.' ) === 1;
+            if( $ta !== $tb )
+                return $ta ? -1 : 1;
+            // x.y.z newest first; each x.y.z before its hotfixes (newest hotfix first)
+            $ra = array_slice( PanwData::versionKey( $a ), 0, 3 );
+            $rb = array_slice( PanwData::versionKey( $b ), 0, 3 );
+            if( $ra !== $rb )
+                return $rb <=> $ra;
+            $ha = strpos( $a, '-h' ) !== FALSE;
+            $hb = strpos( $b, '-h' ) !== FALSE;
+            if( $ha !== $hb )
+                return $ha ? 1 : -1;
+            return PanwData::versionKey( $b ) <=> PanwData::versionKey( $a );
+        } );
+        $out = array();
+        foreach( $list as $v )
+        {
+            $major = implode( '.', array_slice( explode( '.', $v ), 0, 2 ) );
+            $label = $v === $major ? $v . ' - every release' : ( strpos( $v, '-h' ) === FALSE ? $v . ' (with hotfixes)' : $v );
+            $out[] = array( 'value' => $v, 'label' => $label, 'group' => 'PAN-OS ' . $major );
+        }
+        return array( 'release' => $out );
+    }
 
     public function allRows( string $dir ): array
     {

@@ -280,14 +280,14 @@ trait ViewerAppJobs
         }
         if( $type === 'panw-data' )
         {
-            // PANW data (tab "PANW data"): download of a source into the installation - administrator, network for runs,
-            // the hosts of the source on the allow list; no key
-            self::panwAdmin( $user );
+            // PANW data (tab "PANW data"): download of a source into the installation - administrator or user allowed to
+            // update, network for runs, the hosts of the source on the allow list of the installation; no key
+            $this->panwAdmin( $user );
             $src = $this->panwSource( $in['source'] ?? '' );
             if( $src->mode() !== 'cache' )
                 throw new ViewerException( $src->title() . ' is asked live - nothing to update', 400 );
             foreach( $src->hosts() as $h )
-                if( ( $why = $this->networkRefusal( 'panos', $h, $user ) ) !== null )
+                if( ( $why = $this->networkRefusal( 'panos', $h ) ) !== null )
                     throw new ViewerException( $why, 403 );
             if( $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = 'panw-data' AND state IN ('queued', 'running') AND args LIKE ?",
                 array( $p['id'], '%"x-panw-source=' . $src->id() . '"%' ) )->fetch() )

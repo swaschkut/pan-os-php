@@ -108,6 +108,11 @@ foreach( array( array( array( 'release' => '12.2' ), 3 ), array( array( 'release
              array( array( 'kind' => 'known' ), 4 ), array( array( 'id' => 'pan-300001' ), 2 ), array( array( 'q' => 'fixed 12.1.2' ), 3 ), array( array( 'q' => 'nothing-like-this' ), 0 ) ) as $f )
     eq( PanwData::table( $root, $id, $f[0] )['total'], $f[1], 'filter ' . json_encode( $f[0] ) );
 eq( count( PanwData::table( $root, $id, array(), 2, 3 )['rows'] ), 3, 'offset / limit' );
+eq( array_map( function( $c ) { return $c['group'] . '|' . $c['value'] . '|' . $c['label']; }, $t['choices']['release'] ),
+    array( 'PAN-OS 12.2|12.2|12.2 - every release', 'PAN-OS 12.2|12.2.4|12.2.4 (with hotfixes)', 'PAN-OS 12.2|12.2.4-h3|12.2.4-h3', 'PAN-OS 12.1|12.1|12.1 - every release',
+        'PAN-OS 12.1|12.1.2|12.1.2 (with hotfixes)', 'PAN-OS 11.2|11.2|11.2 - every release', 'PAN-OS 11.2|11.2.5|11.2.5 (with hotfixes)', 'PAN-OS 11.2|11.2.5-h2|11.2.5-h2',
+        'PAN-OS 10.1|10.1|10.1 - every release', 'PAN-OS 10.1|10.1.14|10.1.14 (with hotfixes)' ),
+    'the versions of the data for the drop-down: x.y, each release (newest first) with its hotfixes after it' );
 
 // ---- 2. second update: EoL version cached (not asked again), addressed pages kept, known pages again, a new hotfix
 $asked = array();
@@ -259,6 +264,8 @@ file_put_contents( $tmp . '/site/security.paloaltonetworks.com/json', json_encod
 $meta = PanwData::update( $root, $adv, $fetch );
 eq( array( $meta['rows'], $meta['products'] ), array( 3, array( 'GlobalProtect App', 'PAN-OS' ) ), 'advisories: update (an entry without ID ignored)' );
 $t = PanwData::table( $root, $adv );
+eq( $t['choices']['product'] ?? null, array( array( 'value' => 'GlobalProtect App', 'label' => 'GlobalProtect App (1)', 'group' => 'Products' ),
+    array( 'value' => 'PAN-OS', 'label' => 'PAN-OS (2)', 'group' => 'Products' ) ), 'advisories: the products of the data for the drop-down (with the number of advisories)' );
 eq( array_map( function( $r ) { return $r['id']; }, $t['rows'] ), array( 'CVE-2099-0002', 'PAN-SA-2099-0001', 'CVE-2099-0003' ), 'advisories: newest update first' );
 eq( array( $t['rows'][0]['severity'], $t['rows'][0]['score'], $t['rows'][0]['affected'], $t['rows'][0]['fixed'], $t['rows'][0]['url'], isset( $t['rows'][0]['affected_list'] ) ),
     array( 'CRITICAL', '9.2', 'PAN-OS 12.2: < 12.2.4-h3; PAN-OS 11.2: None', 'PAN-OS 12.2: >= 12.2.4-h3; PAN-OS 11.2: All', 'https://security.paloaltonetworks.com/CVE-2099-0002', FALSE ),

@@ -6,6 +6,11 @@ Administrators manage users under **Account → Users (admin)**: name, password,
 administrator, and **New password** for a user who forgot it (shown once). Not on the command line: there, only
 `./panosphp-viewer user list`, and `user add <name> admin` for the very first administrator.
 
+**Admin** in the list of users makes an existing user an administrator or takes the role back (at once, also for a
+user who is logged in; in the audit log). Not for oneself - another administrator does it - and never for the last
+administrator. The column **Update** allows a user the update of the viewer (Account, Version) and of the data of PANW
+data (update, upload, back to the image) without making him an administrator.
+
 An administrator manages users, the licence and plug-ins. What a user sees in a project is set in the project.
 
 ## Projects

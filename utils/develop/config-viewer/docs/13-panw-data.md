@@ -16,7 +16,9 @@ every user, searchable, also without internet:
 | End of life - software | the End-of-Life Summary: every product and version (PAN-OS & Panorama with end of standard and extended support, plugins, GlobalProtect, Cortex XDR agent, Prisma SD-WAN, …); choose a **product** (buttons) | www.paloaltonetworks.com |
 | Threat Vault | **live, with your own key** (below) - **Query**: signatures (by ID, name, CVE, sample hash, category); CVE coverage (the signatures that cover a CVE, or its state: under testing, monitored, can not be covered + reason); signature history (content versions of an antivirus / WildFire signature); content release notes (new / modified / disabled signatures, applications, decoders of a content version, with the notes); predefined EDLs (`panw-known-ip-list`, `panw-highrisk-ip-list`, `panw-torexit-ip-list`, `panw-bulletproof-ip-list`) | api.threatvault.paloaltonetworks.com |
 
-Each source is a tab of its own with its filters (search, version, kind, …); sources of one group (**Hardware**, **End of
+Each source is a tab of its own with its filters (search, version, kind, …) - **Version** of the release notes and
+**Product** of the security advisories are drop-downs of what the data holds (a version x.y with all its releases, each
+release x.y.z with its hotfixes, each hotfix; the products with their number of advisories); sources of one group (**Hardware**, **End of
 life**) share a button with their tabs below it. **open** opens the page of the entry at Palo Alto Networks.
 
 The pictures (front panel, family) are only those of the public hardware documentation: png / jpg / gif (no SVG),
@@ -43,7 +45,13 @@ published (a release Palo Alto Networks withdrew, e.g. 12.1.0, is simply not the
 13.0) appears as soon as Palo Alto Networks publishes its release notes. If the pages cannot be read any more (the site
 changed), the update ends with an error and the data stays as it was.
 
-## Update (administrator)
+## Update (administrator, user allowed to update)
+
+Administrators and the users an administrator allows the update (Account, Users: **Update**) see **Update**, upload
+and **Back to the image** for every source with a local copy (release notes, security advisories, hardware, PA-VM,
+compare, end of life); Threat Vault is asked live and has nothing to update. The run is a run of the installation: the
+lists of the installation (allow / deny) decide, not the network permissions of the user; its run.log is for
+administrators.
 
 **Update now** downloads a source - a run of the installation, like App-ID and MaxMind:
 

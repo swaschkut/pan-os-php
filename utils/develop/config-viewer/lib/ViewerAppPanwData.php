@@ -62,20 +62,40 @@ trait ViewerAppPanwData
         }
     }
 
-    private static function panwAdmin( array $user ): void
+    /**
+     * may this user update the data of PANW data (update run, upload, back to the image): an administrator, or a user an
+     * administrator allows the update (Account, Users: Update - the same permission as the update of the viewer); never
+     * with an API token
+     */
+    public function panwMayUpdate( array $user ): bool
     {
-        if( empty( $user['is_admin'] ) || isset( $user['token'] ) )
-            throw new ViewerException( 'only an administrator (not with an API token)', 403 );
+        return !isset( $user['token'] ) && $this->updateAllowed( $user );
+    }
+
+    private function panwAdmin( array $user ): void
+    {
+        if( !$this->panwMayUpdate( $user ) )
+            throw new ViewerException( 'only an administrator or a user allowed to update (Account, Users: Update) - not with an API token', 403 );
+    }
+
+    /**
+     * the update of PANW data is a run of the project of the installation, which only administrators open: a user allowed
+     * to update starts it (and sees its runs) as the installation - for PANW data runs only. @return the user for that
+     */
+    public function panwRunUser( array $user ): array
+    {
+        $this->panwAdmin( $user );
+        return array( 'is_admin' => 1 ) + $user;
     }
 
     /** GET panw-data: every source with the state of its data; administrators: the last runs, the hosts and their network state */
     public function panwList( array $user ): array
     {
         $this->panwLoad();
-        $admin = !empty( $user['is_admin'] ) && !isset( $user['token'] );
+        $admin = $this->panwMayUpdate( $user );
         $runs = array();
         if( $admin && $this->q( 'SELECT 1 FROM projects WHERE pid = ?', array( self::SYSTEM_PID ) )->fetch() )
-            foreach( $this->jobList( $user, self::SYSTEM_PID ) as $r )
+            foreach( $this->jobList( $this->panwRunUser( $user ), self::SYSTEM_PID ) as $r )
                 if( ( $r['type'] ?? '' ) === 'panw-data' )
                     $runs[] = $r;
         $out = array();
@@ -98,14 +118,16 @@ trait ViewerAppPanwData
                     array_flip( array( 'updated', 'origin', 'by', 'installed', 'releases', 'issues', 'rows', 'warnings', 'versions', 'families', 'pictures' ) ) ) );
             if( $admin )
             {
+                // the lists of the installation decide (the data is the installation's, not a user's)
                 $src['hosts'] = array();
                 foreach( $s->hosts() as $h )
-                    $src['hosts'][] = array( 'host' => $h, 'refused' => $this->networkRefusal( 'panos', $h, $user ) );
+                    $src['hosts'][] = array( 'host' => $h, 'refused' => $this->networkRefusal( 'panos', $h ) );
                 $src['runs'] = array_values( array_slice( array_filter( $runs, function( $r ) use ( $id ) { return in_array( 'x-panw-source=' . $id, (array)$r['args'], TRUE ); } ), 0, 3 ) );
             }
             $out[] = $src;
         }
-        return array( 'sources' => $out, 'admin' => $admin, 'pid' => self::SYSTEM_PID );
+        // admin: may update (administrator or user allowed to update); is_admin: may open the run.log of a run
+        return array( 'sources' => $out, 'admin' => $admin, 'is_admin' => !empty( $user['is_admin'] ) && !isset( $user['token'] ), 'pid' => self::SYSTEM_PID );
     }
 
     /** GET panw-data/<source>?<filter>=…&offset=&limit= - the rows */
@@ -191,7 +213,7 @@ trait ViewerAppPanwData
     /** POST panw-data/<source> (file): a zip of type=panw-data pack into the installation */
     public function panwUpload( array $user, $id, ?array $upload ): array
     {
-        self::panwAdmin( $user );
+        $this->panwAdmin( $user );
         $s = $this->panwSource( $id );
         if( $upload === null || ( $upload['error'] ?? 1 ) !== UPLOAD_ERR_OK || !is_uploaded_file( $upload['tmp_name'] ) || filesize( $upload['tmp_name'] ) < 1 )
             throw new ViewerException( 'file: a zip of pan-os-php type=panw-data source=' . $s->id() . ' pack=<file.zip>', 400 );
@@ -212,7 +234,7 @@ trait ViewerAppPanwData
     /** DELETE panw-data/<source>: back to the data of the image */
     public function panwReset( array $user, $id ): void
     {
-        self::panwAdmin( $user );
+        $this->panwAdmin( $user );
         $s = $this->panwSource( $id );
         if( $s->mode() !== 'cache' )
             throw new ViewerException( 'not found', 404 );
