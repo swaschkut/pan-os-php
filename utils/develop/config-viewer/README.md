@@ -114,7 +114,7 @@ cd utils/develop/config-viewer          # or the unpacked air-gap bundle
 
 **Version and update in the browser:** every user sees the version in the header and under Account, Version, and a
 **new version** when the registry has a newer image of the same name (read-only check of the digest every 6 hours,
-`VIEWER_UPDATE_CHECK=no`: only "Check now"). An administrator starts the update there: the job runner waits for the
+`VIEWER_UPDATE_CHECK=no`: only "Check now"; without internet: the button **online** / **offline** at the top - offline mode, nothing to the internet, firewalls as before; `VIEWER_OFFLINE=yes`: always). An administrator starts the update there: the job runner waits for the
 runs that run (or stops them), pulls the image of the viewer and starts a helper container from it
 (`panosphp-viewer-update`, `docker/update.sh`) that takes the files of the installation from the image
 (`VIEWER_UPDATE_FILES=no` keeps them) and runs `./panosphp-viewer update` in the folder of the installation

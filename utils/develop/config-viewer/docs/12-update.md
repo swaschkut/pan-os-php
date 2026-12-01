@@ -25,6 +25,7 @@ air-gapped installation does not wait at every page), and when a user clicks **C
 no administrator: at most every 5 minutes - a click within that time shows the last result).
 
 `VIEWER_UPDATE_CHECK=no` in `.env` (then `./panosphp-viewer restart`): no automatic check, only Check now.
+Without internet: the offline mode (below) - no check at all, no waiting for time-outs.
 A proxy for the check: `HTTPS_PROXY` (and `NO_PROXY`) in `.env` - the web part gets it.
 
 ## Update now (administrators, and users who may)
@@ -99,6 +100,27 @@ bundle on the command line (`./install.sh` of the bundle, or `images.tar.gz` nex
 **Failed?** The log of the card names the step. The viewer keeps running with the old image when the download fails.
 On the computer: `./panosphp-viewer update` shows everything in the terminal; `docker logs panosphp-viewer-update`
 works only while the helper runs (it removes itself).
+
+## Offline mode (no internet)
+
+Without internet (only the internal network, e.g. to reach one firewall) the viewer would wait for time-outs where it
+talks to the internet. An administrator turns the **offline mode** on with the button **online** at the top (next to
+the version; it shows **offline** then, for every user). Nothing goes to the internet any more:
+
+| | in offline mode |
+|---|---|
+| version check against the registry (automatic and Check now), Update now | not done - an update with an air-gap bundle on the command line |
+| PANW data: update, Update all | refused |
+| Threat Vault (API and website), the Palo Alto Networks sign-in, later the support portal (`*.paloaltonetworks.com`, `*.prismaaccess.com`) | refused |
+| SCM tenants (TSG): import, SCM tab, PSK list, egress IPs | refused |
+| MaxMind download (`download.maxmind.com`) | refused - the upload of the zip works |
+| firewalls / Panoramas, LDAP servers, own hosts of users (IP address or name) | **as before** (Network for runs, allow / deny lists) |
+
+The internet hosts are refused without a DNS query (that waits as well without internet). Runs in the queue are checked
+again when they start. Click **offline** again: the internet is used again.
+
+`VIEWER_OFFLINE=yes` in `.env` (then `./panosphp-viewer restart`): always offline - the button can not turn it off
+(e.g. an air-gapped installation). The audit log names who turned it on / off (`/offline`).
 
 ## Security
 

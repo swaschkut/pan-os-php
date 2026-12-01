@@ -434,6 +434,29 @@ $root( 'POST', 'update/maintenance', array( 'on' => FALSE ) );
 $j = $wait( $root, $jid );
 eq( $j['state'] ?? null, 'done', 'maintenance mode off: the run of the queue starts' );
 
+// ---- offline mode (no internet): every host of PANW data / Threat Vault / the sign-in is internet; updates, live
+// queries and the sign-in refused; the button only for administrators
+require_once $viewer . '/lib/ViewerApp.php';
+PanwData::source( 'threat-vault-web' );
+$all = array( PanwSso::SSO_HOST, 'support.paloaltonetworks.com' );
+foreach( PanwData::sources() as $s )
+    $all = array_merge( $all, $s->hosts() );
+eq( array_values( array_filter( array_unique( $all ), function( $h ) { return !ViewerApp::internetTarget( 'panos', $h ); } ) ), array(),
+    'offline mode: every host of PANW data, Threat Vault, the sign-in and the support portal counts as internet' );
+eq( array( $alice( 'PUT', 'offline', array( 'on' => TRUE ) )[0], $alice( 'GET', 'update' )[1]['offline_set'] ), array( 404, FALSE ), 'offline mode: not for a user' );
+$r = $root( 'PUT', 'offline', array( 'on' => TRUE ) );
+eq( array( $r[0], $r[1]['offline']['on'], $r[1]['offline_set'], $alice( 'GET', 'update' )[1]['offline']['on'] ), array( 200, TRUE, TRUE, TRUE ), 'offline mode: the administrator turns it on, everybody sees it' );
+$l = $root( 'GET', 'panw-data' )[1];
+$refused = array();
+foreach( $l['sources'] as $s )
+    foreach( (array)( $s['hosts'] ?? array() ) as $h )
+        $refused[] = $h['refused'];
+$ua = $root( 'POST', 'panw-data/runs', array() );
+eq( array( count( array_unique( $refused ) ), $refused[0] ?? null, $root( 'POST', 'panw-data/hardware/runs', array() )[0], count( $ua[1]['queued'] ?? array( 1 ) ),
+        $root( 'GET', 'panw-data/threat-vault?q=x' )[0], $root( 'POST', 'panw-sso', array( 'user' => 'a@example.com', 'password' => 'x' ) )[0] ),
+    array( 1, ViewerApp::OFFLINE_WHY, 403, 0, 403, 403 ), 'offline mode: PANW data update / update all, Threat Vault and the sign-in refused' );
+eq( $root( 'PUT', 'offline', array( 'on' => FALSE ) )[1]['offline']['on'], FALSE, 'offline mode: off again' );
+
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )
     print " - " . $f . "\n";

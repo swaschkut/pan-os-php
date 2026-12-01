@@ -212,6 +212,34 @@ eq( array( $u['update']['possible'], strpos( (string)$u['update']['why'], './pan
 putenv( 'PANOSPHP_VIEWER_HOST_DIR=' . $inst );
 $app->runnerUpdateLocal( $container );
 eq( $app->updateInfo( TRUE )['update']['possible'], TRUE, 'administrator: update possible (Docker, job runner reported, folder of the installation known)' );
+// ---- 4b. offline mode (no internet): no registry, no update; the internet refused for runs, firewalls not
+$boss = array( 'id' => 1, 'name' => 'boss', 'is_admin' => 1 );
+$app->networkSet( array( 'enabled' => TRUE, 'allow' => array( '*' ), 'deny' => array() ) );
+$app->offlineSet( $boss, TRUE );
+$n = count( file( $reg . '/requests.log' ) );
+$tried = json_decode( (string)file_get_contents( $data . '/update/check.json' ), TRUE )['tried'] ?? null;
+$app->updateCheck( TRUE );
+$u = $app->updateInfo( TRUE );
+eq( array( count( file( $reg . '/requests.log' ) ), $u['check']['state'], $u['offline']['on'], $u['offline']['by'], $u['update']['possible'], strpos( (string)$u['update']['why'], 'offline mode' ) === 0,
+        json_decode( (string)file_get_contents( $data . '/update/check.json' ), TRUE )['tried'] ?? null ),
+    array( $n, 'offline', TRUE, 'boss', FALSE, TRUE, $tried ), 'offline mode: "Check now" does not ask the registry, no update from the browser, everybody sees it' );
+$e = null;
+try { $app->updateRequest( $boss, FALSE ); } catch( ViewerException $x ) { $e = $x->getCode(); }
+eq( $e, 409, 'offline mode: an update request is refused' );
+eq( array( $app->networkRefusal( 'scm', '1234567890' ), $app->networkRefusal( 'egressip', 'x' ), $app->networkRefusal( 'panos', 'threatvault.paloaltonetworks.com' ),
+        $app->networkRefusal( 'panos', 'support.paloaltonetworks.com', $boss ), $app->networkRefusal( 'panos', ViewerApp::MAXMIND_HOST ),
+        $app->networkRefusal( 'panos', '10.1.1.1' ), $app->networkRefusal( 'panos', 'fw1.example.com', $boss ), $app->networkRefusal( 'panos', '203.0.113.7' ) ),
+    array( ViewerApp::OFFLINE_WHY, ViewerApp::OFFLINE_WHY, ViewerApp::OFFLINE_WHY, ViewerApp::OFFLINE_WHY, ViewerApp::OFFLINE_WHY, null, null, null ),
+    'offline mode: SCM / TSG, egress IP, PANW (Threat Vault, support portal), MaxMind refused; firewalls / Panoramas (IP or name) as before' );
+$app->offlineSet( $boss, FALSE );
+eq( array( $app->offlineOn(), $app->networkRefusal( 'scm', '1234567890' ), $app->networkRefusal( 'panos', 'threatvault.paloaltonetworks.com' ) ), array( FALSE, null, null ),
+    'offline mode off: the lists decide again' );
+putenv( 'PANOSPHP_VIEWER_OFFLINE=yes' );
+$e = null;
+try { $app->offlineSet( $boss, FALSE ); } catch( ViewerException $x ) { $e = $x->getCode(); }
+eq( array( $app->offlineGet()['on'], $app->offlineGet()['fixed'], $e, $app->updateInfo( FALSE )['check']['state'] ), array( TRUE, TRUE, 409, 'offline' ),
+    'VIEWER_OFFLINE=yes: always offline, the button can not turn it off' );
+putenv( 'PANOSPHP_VIEWER_OFFLINE' );
 // own build: no digest - can not be compared
 file_put_contents( $bin . '/images.json', json_encode( array( 'swaschkut/pan-os-php:alpha' => array( 'digests' => array() ) + $oldImg ) ) );
 $app->runnerUpdateLocal( $container );

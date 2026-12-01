@@ -47,6 +47,8 @@ services:
       # (.env VIEWER_UPDATE_CHECK=no: only when an administrator clicks "Check now"); a proxy for that: HTTPS_PROXY
       PANOSPHP_VIEWER_IMAGE: "${VIEWER_IMAGE:-swaschkut/pan-os-php:alpha}"
       PANOSPHP_VIEWER_UPDATE_CHECK: "${VIEWER_UPDATE_CHECK:-yes}"
+      # offline mode always on (no internet: no update check, PANW data, Threat Vault, SCM); else the button at the top
+      PANOSPHP_VIEWER_OFFLINE: "${VIEWER_OFFLINE:-}"
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
       NO_PROXY: "${NO_PROXY:-}"
       VIEWER_ADMIN_PASSWORD: "${VIEWER_ADMIN_PASSWORD:-}"
@@ -74,6 +76,7 @@ services:
       PANOSPHP_VIEWER_DATA: "/data"
       PANOSPHP_VIEWER_PLUGINS: "/plugins"
       PANOSPHP_VIEWER_CONTAINER: "docker"
+      PANOSPHP_VIEWER_OFFLINE: "${VIEWER_OFFLINE:-}"
       PANOSPHP_VIEWER_CONTAINER_IMAGE: "${VIEWER_IMAGE:-swaschkut/pan-os-php:alpha}"
       # further images a run may use, by name (a run type of a plug-in with a field of kind "image"), e.g.
       # VIEWER_RUN_IMAGES=main=swaschkut/pan-os-php:latest,dev=swaschkut/pan-os-php:develop,beta=swaschkut/pan-os-php:beta

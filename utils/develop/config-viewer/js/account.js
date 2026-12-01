@@ -139,16 +139,31 @@ function versionBadge(u) {
     if (!span) return;
     const show = (x) => {
         state.update = x;
+        if (x.offline_set !== undefined) state.offlineSet = x.offline_set;
         const m = x.maintenance;
         // (null is no node: replaceChildren would show the text "null")
         span.replaceChildren(...[el('span', { text: versionText(x) }), m ? el('button', { type: 'button', class: 'small badge dirty', text: 'maintenance',
             title: 'maintenance mode since ' + fmtTime(m.at) + (m.reason ? ' (' + m.reason + ')' : '') + ': runs you start wait in the queue and start when it ends',
-            onclick: () => run(showAccount) }) : null, x.check && x.check.state === 'new'
+            onclick: () => run(showAccount) }) : null, offlineButton(x, show), x.check && x.check.state === 'new'
             ? el('button', { type: 'button', class: 'small badge dirty', text: 'new version', title: 'the registry has a newer image' + (x.check.remote && x.check.remote.created ? ' (built ' + new Date(x.check.remote.created).toLocaleString() + ')' : '') + ' - Account, Version',
                 onclick: () => run(showAccount) }) : null].filter(Boolean));
     };
     if (u) { show(u); return; }
     api('GET', 'update').then(show).catch(() => {});
+}
+// offline mode (no internet): the badge "offline" for everybody; an administrator turns it on / off with this button
+function offlineButton(x, show) {
+    const o = x.offline || {};
+    const may = state.offlineSet && !o.fixed;
+    if (!o.on && !state.offlineSet) return null;
+    const what = 'update check, PANW data, Threat Vault, Palo Alto Networks sign-in, SCM / TSG, MaxMind';
+    return el('button', { type: 'button', class: 'small badge' + (o.on ? ' dirty' : ''), text: o.on ? 'offline' : 'online', disabled: o.on && !may,
+        title: o.on ? 'offline mode' + (o.fixed ? ' (VIEWER_OFFLINE=yes on the computer of the viewer)' : (o.by ? ' since ' + fmtTime(o.at) + ' by ' + o.by : '')) + ': nothing goes to the internet (' + what + '); firewalls / Panoramas are reached as before' + (may ? ' - click: internet again' : '')
+            : 'the viewer uses the internet (' + what + ') - click: offline mode (no internet, no waiting for time-outs; firewalls / Panoramas are reached as before)',
+        onclick: () => run(async () => {
+            if (!confirm(o.on ? 'Use the internet again (update check, PANW data, Threat Vault, SCM)?' : 'Offline mode: nothing goes to the internet any more (update check, PANW data, Threat Vault, SCM / TSG, MaxMind) - for all users. Firewalls / Panoramas are reached as before.')) return;
+            show(await api('PUT', 'offline', { on: !o.on }));
+        }) });
 }
 async function versionCard() {
     const card = el('div', { class: 'card', id: 'version-card' });
@@ -162,6 +177,7 @@ async function versionCard() {
             new: 'a new version is available' + (c.remote && c.remote.created ? ' (built ' + new Date(c.remote.created).toLocaleString() + ')' : ''),
             other: 'the registry has another image of this name, built before this one',
             off: 'not checked automatically (VIEWER_UPDATE_CHECK=no)',
+            offline: 'not checked - offline mode (no internet)',
             unknown: 'not known',
         }[c.state] || c.state;
         const rows = [['Version', versionText(u)], ['Image', (u.image.name || '?') + (u.image.id ? ' - ' + u.image.id : '')],

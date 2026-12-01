@@ -11,6 +11,9 @@ nothing is written to the device. The result becomes a new version of the projec
    - `tsg:1234567890`, `tsg:*` - SCM tenants
    - `*` - everything
 
+   The offline mode (button at the top, [12-update.md](12-update.md#offline-mode-no-internet)) refuses SCM tenants and
+   the internet hosts of the viewer; firewalls / Panoramas stay reachable.
+
    A target must be on the allow list and not on the deny list (the deny list wins; an empty allow list allows
    nothing). Off by default.
 

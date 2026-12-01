@@ -20,7 +20,7 @@
 /**
  * config-viewer API. JSON only. Routes (api.php/<route>):
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
- *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
+ *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT offline (admin: offline mode, no internet), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
  *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/images/<name>; POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
@@ -182,7 +182,7 @@ try
         $user['is_admin'] = 0;
         $csrf = null;
         $viewerAudit['token'] = $user['token']['tid'];
-        if( in_array( $r0, array( 'logout', 'password', 'users', 'license', 'keys', 'network', 'ldap', 'conntest', 'requests' ), TRUE ) )
+        if( in_array( $r0, array( 'logout', 'password', 'users', 'license', 'keys', 'network', 'offline', 'ldap', 'conntest', 'requests' ), TRUE ) )
             throw new ViewerException( 'not found', 404 );
     }
     else
@@ -260,11 +260,11 @@ try
     {
         $mayUpdate = $app->updateAllowed( $user );
         if( $method === 'GET' && count( $route ) === 1 )
-            viewerOut( $app->updateInfo( $mayUpdate ) );
+            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) );
         if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'check' )
         {
             $app->updateCheck( TRUE, $admin ? 0 : ViewerApp::$updateCheckUser );
-            viewerOut( $app->updateInfo( $mayUpdate ) );
+            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) );
         }
         if( !$mayUpdate )
             throw new ViewerException( 'not found', 404 );
@@ -352,6 +352,16 @@ try
                 throw new ViewerException( 'not found', 404 );
             viewerOut( $app->requestDecide( $user, $route[1], viewerBody() ) );
         }
+    }
+    // offline mode (administrator): nothing to the internet - update check, PANW data, Threat Vault, SCM / TSG, MaxMind
+    if( $r0 === 'offline' && count( $route ) === 1 && $method === 'PUT' )
+    {
+        if( !$admin )
+            throw new ViewerException( 'not found', 404 );
+        $b = viewerBody();
+        $viewerAudit['body'] = array( 'offline' => !empty( $b['on'] ) && $b['on'] !== 'false' ? 'on' : 'off' );
+        $app->offlineSet( $user, $b['on'] ?? FALSE );
+        viewerOut( $app->updateInfo( $app->updateAllowed( $user ) ) + array( 'offline_set' => TRUE ) );
     }
     // network for runs (administrator): on / off, allow list, deny list
     if( $r0 === 'network' && count( $route ) === 1 )

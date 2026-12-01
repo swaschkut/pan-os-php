@@ -66,6 +66,9 @@ changed), the update ends with an error and the data stays as it was.
 
 ## Update (administrator, user allowed to update)
 
+In the offline mode (button **offline** at the top, [12-update.md](12-update.md#offline-mode-no-internet)) every
+source of this tab is refused - updates, Update all, Threat Vault and the sign-in: they all need the internet.
+
 Administrators and the users an administrator allows it (Account, Users: **PANW data** - not the same as **Update**, the
 update of the viewer) see **Update all** at the top (a run for every source with a local copy) and **Update**, upload
 and **Back to the image** for every source with a local copy (release notes, security advisories, hardware, PA-VM,

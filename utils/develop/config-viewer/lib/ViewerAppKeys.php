@@ -41,6 +41,58 @@ trait ViewerAppKeys
             'conntest' => ( $n['conntest'] ?? 'selected' ) === 'all' ? 'all' : 'selected' );
     }
 
+    // ------------------------------------------------------------------ offline mode (no internet)
+
+    /**
+     * the hosts of the internet the viewer itself talks to (besides the SCM tenants, kind scm = TSG): PANW data, Threat
+     * Vault, the sign-in at Palo Alto Networks, MaxMind. Firewalls / Panoramas, LDAP servers and the hosts of users are no
+     * internet here - the offline mode does not touch them.
+     */
+    const INTERNET_HOSTS = array( '*.paloaltonetworks.com', '*.prismaaccess.com', 'download.maxmind.com' );
+    const OFFLINE_WHY = 'offline mode: the viewer does not use the internet (an administrator turns it off: the button "offline" at the top)';
+
+    /**
+     * offline mode: nothing goes to the internet (update check of the image, PANW data, Threat Vault, SCM / TSG, MaxMind),
+     * so the viewer does not wait for time-outs without internet. Firewalls / Panoramas stay reachable as before.
+     * An administrator turns it on / off; PANOSPHP_VIEWER_OFFLINE=yes (.env VIEWER_OFFLINE=yes) keeps it on.
+     */
+    public function offlineGet(): array
+    {
+        $fixed = in_array( strtolower( (string)getenv( 'PANOSPHP_VIEWER_OFFLINE' ) ), array( 'yes', 'on', '1', 'true' ), TRUE );
+        $row = $this->q( "SELECT value FROM settings WHERE name = 'offline'" )->fetch();
+        $o = $row ? json_decode( $row['value'], TRUE ) : null;
+        return array( 'on' => $fixed || !empty( $o['on'] ), 'fixed' => $fixed,
+            'by' => is_string( $o['by'] ?? null ) ? $o['by'] : null, 'at' => isset( $o['at'] ) ? (int)$o['at'] : null );
+    }
+
+    public function offlineOn(): bool
+    {
+        return $this->offlineGet()['on'];
+    }
+
+    /** PUT offline (administrator) */
+    public function offlineSet( array $user, $on ): array
+    {
+        $on = !empty( $on ) && $on !== 'false';
+        if( !$on && $this->offlineGet()['fixed'] )
+            throw new ViewerException( 'the offline mode is set on the computer of the viewer (VIEWER_OFFLINE=yes in .env)', 409 );
+        $this->q( "INSERT INTO settings (name, value) VALUES ('offline', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+            array( json_encode( array( 'on' => $on, 'by' => (string)$user['name'], 'at' => time() ) ) ) );
+        return $this->offlineGet();
+    }
+
+    /** is this target in the internet (offline mode): an SCM tenant, or one of INTERNET_HOSTS */
+    public static function internetTarget( string $kind, string $target ): bool
+    {
+        if( $kind === 'scm' || $kind === 'egressip' )
+            return TRUE;
+        $target = strtolower( $target );
+        foreach( self::INTERNET_HOSTS as $e )
+            if( self::networkMatch( $e, 'panos', $target, array() ) )
+                return TRUE;
+        return FALSE;
+    }
+
     public function networkSet( array $in ): array
     {
         $lists = array();
@@ -133,6 +185,9 @@ trait ViewerAppKeys
      */
     public function networkRefusal( string $kind, string $target, ?array $user = null ): ?string
     {
+        // offline mode: the internet first - without a DNS query (that waits without internet)
+        if( self::internetTarget( $kind, $target ) && $this->offlineOn() )
+            return self::OFFLINE_WHY;
         $n = $this->networkGet();
         if( !$n['enabled'] )
             return 'network for runs is off (an administrator turns it on: Account, Network for runs)';

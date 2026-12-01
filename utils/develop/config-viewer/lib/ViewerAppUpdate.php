@@ -108,7 +108,8 @@ trait ViewerAppUpdate
     {
         $local = $this->updateRead( 'local.json' );
         $check = $this->updateRead( 'check.json' );
-        if( self::updateAutoCheck() && time() - (int)( $check['tried'] ?? 0 ) >= self::$updateCheckEvery )
+        $offline = $this->offlineGet();
+        if( !$offline['on'] && self::updateAutoCheck() && time() - (int)( $check['tried'] ?? 0 ) >= self::$updateCheckEvery )
             $check = $this->updateCheck( FALSE ) ?? $check;
         $rel = PH::frameworkRelease();
         $out = array(
@@ -117,7 +118,9 @@ trait ViewerAppUpdate
             'image' => array( 'name' => self::updateImageName() ?: ( $local['image'] ?? null ),
                 'id' => isset( $local['id'] ) && self::isImageId( (string)$local['id'] ) ? substr( preg_replace( '/^sha256:/', '', (string)$local['id'] ), 0, 12 ) : null,
                 'created' => $local['created'] ?? null ),
-            'check' => $this->updateCheckView( $check, $local ),
+            'check' => $offline['on'] ? array( 'state' => 'offline' ) + $this->updateCheckView( $check, $local ) : $this->updateCheckView( $check, $local ),
+            // offline mode (no internet): everybody sees it, an administrator turns it on / off
+            'offline' => $offline,
             'auto_check' => self::updateAutoCheck(),
             // maintenance mode: everybody sees that it is on (runs wait); who / which runs run: the administrator
             'maintenance' => $this->maintenanceInfo( $admin ),
@@ -130,8 +133,8 @@ trait ViewerAppUpdate
                 $state = array( 'state' => 'requested', 'by' => $req['by'] ?? null, 'at' => $req['at'] ?? null, 'force' => !empty( $req['force'] ) );
             $fresh = $local !== null && time() - (int)( $local['checked'] ?? 0 ) < 900;
             $out['update'] = array(
-                'possible' => $fresh && !empty( $local['possible'] ),
-                'why' => !$fresh ? 'the job runner has not reported for 15 minutes (is it running? ./panosphp-viewer status)' : ( empty( $local['possible'] ) ? (string)( $local['why'] ?? 'not possible' ) : null ),
+                'possible' => !$offline['on'] && $fresh && !empty( $local['possible'] ),
+                'why' => $offline['on'] ? 'offline mode - the update needs the registry in the internet (or an air-gap bundle on the command line)' : ( !$fresh ? 'the job runner has not reported for 15 minutes (is it running? ./panosphp-viewer status)' : ( empty( $local['possible'] ) ? (string)( $local['why'] ?? 'not possible' ) : null ) ),
                 'state' => $state,
                 'log' => self::updateTail( $this->updateDir() . '/update.log', 6000 ),
             );
@@ -187,6 +190,9 @@ trait ViewerAppUpdate
         try
         {
             $old = $this->updateRead( 'check.json' );
+            // offline mode: no registry (the last result stays)
+            if( $this->offlineOn() )
+                return $old;
             // $force: now, unless the last check is younger than $minAge (a user who is no administrator: 5 minutes)
             if( $old !== null && time() - (int)( $old['tried'] ?? 0 ) < ( $force ? $minAge : self::$updateCheckEvery ) )
                 return $old;
