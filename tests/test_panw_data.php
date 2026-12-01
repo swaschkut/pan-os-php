@@ -119,11 +119,57 @@ $page( $rn . '12-2/pan-os-12-2-4-known-and-addressed-issues.html', '<a href="pan
 $page( $rn . '12-2/pan-os-12-2-4-known-and-addressed-issues/pan-os-12-2-4-h4-addressed-issues.html', $table( array( 'PAN-310010' => 'Hotfix four.' ) ) );
 $meta = PanwData::update( $root, $id, $fetch );
 eq( count( array_filter( $asked, function( $u ) { return strpos( $u, '/10-1/' ) !== FALSE; } ) ), 0, 'EoL version in the cache: not downloaded again' );
-eq( count( array_filter( $asked, function( $u ) { return strpos( $u, '12-2-4-addressed-issues' ) !== FALSE; } ) ), 0, 'addressed page in the cache: not downloaded again' );
 eq( array( $meta['releases'], $meta['issues'] ), array( 7, 11 ), 'new hotfix and new known issue' );
-eq( PanwData::table( $root, $id, array( 'id' => 'PAN-399999' ) )['total'], 0, 'the kept addressed page' );
+eq( PanwData::table( $root, $id, array( 'id' => 'PAN-399999' ) )['total'], 0, 'addressed issues in the cache are kept (they do not change)' );
 $meta = PanwData::update( $root, $id, $fetch, array( 'full' => TRUE ) );
 eq( PanwData::table( $root, $id, array( 'id' => 'PAN-399999' ) )['total'], 1, 'full: every page again' );
+
+// ---- 2b. books whose pages do not link the issues pages (the table of contents comes by JavaScript):
+// 12.1 - only previous / next of the book; 10.0 - the old layout (…/known-issues/known-issues-related-to-…/pan-os-10-0-1-known-issues);
+// 9.1 - no links at all: the parents of the maintenance releases by their name
+$site2 = $tmp . '/site2/docs.paloaltonetworks.com/content/techdocs/en_US';
+$page2 = function( string $path, string $body ) use ( $site2 ) {
+    @mkdir( dirname( $site2 . '/' . $path ), 0755, TRUE );
+    file_put_contents( $site2 . '/' . $path, '<html><body>' . $body . '</body></html>' );
+};
+$pager = function( ?string $prev, ?string $next ) {
+    return '<div class="btm-pagination">' . ( $prev !== null ? '<a target="_self" class="prev" href="/content/techdocs/en_US/' . $prev . '.html">prev</a>' : '' )
+        . ( $next !== null ? '<a target="_self" class="next" href="/content/techdocs/en_US/' . $next . '.html">next</a>' : '' ) . '</div>';
+};
+$sw2 = '<li class="version-switcher-version" data-toc-path-switcher="/content/techdocs/en_US/ngfw/release-notes/12-1" data-toc-version-label="12.1"></li>'
+    . '<li class="version-switcher-version" data-toc-path-switcher="/content/techdocs/en_US/pan-os/10-0/pan-os-release-notes" data-toc-version-label="PAN-OS 10.0 (EoL)"></li>'
+    . '<li class="version-switcher-version" data-toc-path-switcher="/content/techdocs/en_US/pan-os/9-1/pan-os-release-notes" data-toc-version-label="PAN-OS 9.1 (EoL)"></li>';
+$b = 'ngfw/release-notes/12-1';
+$page2( $b . '.html', $sw2 . '<ul class="nested-list versioned" data-toc-path="/content/techdocs/en_US/ngfw/release-notes/12-1"></ul>' . $pager( null, $b . '/features' ) );
+$page2( $b . '/features.html', 'features' . $pager( $b, $b . '/pan-os-12-1-2-known-and-addressed-issues' ) );
+$page2( $b . '/pan-os-12-1-2-known-and-addressed-issues.html', 'parent' . $pager( $b . '/features', $b . '/pan-os-12-1-2-known-and-addressed-issues/pan-os-12-1-2-known-issues' ) );
+$page2( $b . '/pan-os-12-1-2-known-and-addressed-issues/pan-os-12-1-2-known-issues.html', $table( array( 'PAN-600001' => 'known 12.1.2' ) )
+    . $pager( $b . '/pan-os-12-1-2-known-and-addressed-issues', $b . '/pan-os-12-1-2-known-and-addressed-issues/pan-os-12-1-2-h3-addressed-issues' ) );
+$page2( $b . '/pan-os-12-1-2-known-and-addressed-issues/pan-os-12-1-2-h3-addressed-issues.html', $table( array( 'PAN-600002' => 'h3' ) )
+    . $pager( $b . '/pan-os-12-1-2-known-and-addressed-issues/pan-os-12-1-2-known-issues', $b . '/pan-os-12-1-2-known-and-addressed-issues/pan-os-12-1-2-addressed-issues' ) );
+$page2( $b . '/pan-os-12-1-2-known-and-addressed-issues/pan-os-12-1-2-addressed-issues.html', $table( array( 'PAN-600003' => 'addressed 12.1.2' ) )
+    . $pager( $b . '/pan-os-12-1-2-known-and-addressed-issues/pan-os-12-1-2-h3-addressed-issues', $b . '/related-documentation' ) );
+$page2( $b . '/related-documentation.html', 'end' . $pager( $b . '/pan-os-12-1-2-known-and-addressed-issues/pan-os-12-1-2-addressed-issues', null ) . '<a href="/content/techdocs/en_US/ngfw/admin.html">other book</a>' );
+$o = 'pan-os/10-0/pan-os-release-notes';
+$k = $o . '/pan-os-10-0-release-information/known-issues/known-issues-related-to-pan-os-10-0-releases';
+$page2( $o . '.html', $sw2 . $pager( null, $o . '/pan-os-10-0-release-information' ) );
+$page2( $o . '/pan-os-10-0-release-information.html', $pager( $o, $k ) );
+$page2( $k . '.html', '<a href="known-issues-related-to-pan-os-10-0-releases/pan-os-10-0-1-known-issues.html#id9da3829e">10.0.1</a>' . $pager( $o . '/pan-os-10-0-release-information', null ) );
+$page2( $k . '/pan-os-10-0-1-known-issues.html', $table( array( 'PAN-100001' => 'known 10.0.1' ) ) );
+$n9 = 'pan-os/9-1/pan-os-release-notes';
+$page2( $n9 . '.html', $sw2 );
+$page2( $n9 . '/pan-os-9-1-3-known-and-addressed-issues.html', '<a href="/content/techdocs/en_US/' . $n9 . '/pan-os-9-1-3-known-and-addressed-issues/pan-os-9-1-3-addressed-issues.html">a</a>' );
+$page2( $n9 . '/pan-os-9-1-3-known-and-addressed-issues/pan-os-9-1-3-addressed-issues.html', $table( array( 'PAN-910001' => 'addressed 9.1.3' ) ) );
+$asked = array();
+$folder2 = PanwData::folderFetcher( $tmp . '/site2' );
+$fetch2 = function( string $url ) use ( $folder2, &$asked ) { $asked[] = $url; return $folder2( $url ); };
+$root2b = $tmp . '/cache2b';
+$m = PanwData::update( $root2b, $id, $fetch2, array( 'start' => array( 'https://docs.paloaltonetworks.com/content/techdocs/en_US/ngfw/release-notes/12-1.html' ) ) );
+eq( array( $m['warnings'], array_map( function( $r ) { return $r['release'] . ' ' . $r['kind'] . ' ' . $r['id']; }, PanwData::table( $root2b, $id )['rows'] ) ),
+    array( array(), array( '12.1.2-h3 addressed PAN-600002', '12.1.2 known PAN-600001', '12.1.2 addressed PAN-600003', '10.0.1 known PAN-100001', '9.1.3 addressed PAN-910001' ) ),
+    'books without links to the issues pages: previous / next (12.1), the old layout (10.0), by name (9.1)' );
+eq( count( array_filter( $asked, function( $u ) { return strpos( $u, '/ngfw/admin' ) !== FALSE; } ) ), 0, 'a link out of the book is not followed' );
+eq( count( array_filter( $asked, function( $u ) { return strpos( $u, '/12-1/pan-os-12-1-' ) !== FALSE && strpos( $u, 'known-and-addressed-issues.html' ) !== FALSE; } ) ), 1, 'the parents are asked by name only where nothing else was found' );
 
 // ---- 3. an error leaves the cache as it was
 $before = PanwData::meta( $root, $id );

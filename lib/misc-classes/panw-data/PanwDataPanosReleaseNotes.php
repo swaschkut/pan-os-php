@@ -23,8 +23,9 @@
  * Which versions exist is read from the documentation itself - nothing is guessed (no probing of 13.0, 13.1, …):
  *  - the version switcher of a release notes page lists every PAN-OS version with release notes (also EoL ones) and
  *    the address of its release notes (until 11.2: /pan-os/<x-y>/pan-os-release-notes, from 12.1: /ngfw/release-notes/<x-y>)
- *  - the pages of a version link its maintenance releases ("PAN-OS 12.2.4 Known and Addressed Issues") and these their
- *    known / addressed issues pages, also of the hotfixes (…-12-2-4-h3-addressed-issues)
+ *  - the pages of a version: its book is followed page by page (previous / next) and through the links to issues pages -
+ *    the table of contents is loaded by JavaScript, a page holds only some links (crawl()); the known / addressed
+ *    issues pages of every maintenance release and hotfix (…-12-2-4-h3-addressed-issues)
  * A version that is not in the switcher has no release notes yet. Nothing found at all (the pages changed): the update
  * stops with an error and the cache stays as it was.
  *
@@ -41,7 +42,7 @@ class PanwDataPanosReleaseNotes extends PanwDataSource
         'https://docs.paloaltonetworks.com/content/techdocs/en_US/ngfw/release-notes/12-1.html',
         'https://docs.paloaltonetworks.com/content/techdocs/en_US/pan-os/11-2/pan-os-release-notes.html',
     );
-    const PAGES_MAX = 800;          // pages of one version
+    const PAGES_MAX = 1500;         // pages of one version (the whole book is followed)
     /** the issues pages of a release: pan-os-<x>-<y>-<z>[-h<n>]-(known|addressed)-issues and their parent */
     const PAGE_RE = '#/pan-os-(\d+)-(\d+)-(\d+)(?:-h(\d+))?-(known-and-addressed|known|addressed)-issues(?:\.html)?$#';
 
@@ -139,7 +140,7 @@ class PanwDataPanosReleaseNotes extends PanwDataSource
             }
             try
             {
-                $leaves = $this->crawl( $v, $fetch, $log );
+                $leaves = $this->crawl( $v, $fetch, $log, $opt );
             }
             catch( Throwable $e )
             {
@@ -152,21 +153,12 @@ class PanwDataPanosReleaseNotes extends PanwDataSource
             foreach( $leaves as $name => $leaf )
             {
                 $releases[$leaf['release']] = TRUE;
+                // addressed issues of a release do not change: the cached ones stay (full: read again)
                 if( !$full && $leaf['kind'] === 'addressed' && in_array( $name, $cached, TRUE ) )
                     continue;
-                try
-                {
-                    $issues = self::issuesOf( $fetch( $leaf['url'] ) );
-                }
-                catch( Throwable $e )
-                {
-                    $warnings[] = $leaf['release'] . ' ' . $leaf['kind'] . ': ' . $e->getMessage();
-                    $log( 'WARNING ' . $leaf['release'] . ' ' . $leaf['kind'] . ': ' . $e->getMessage() );
-                    continue;
-                }
                 $this->writeData( $dir, $name, array( 'release' => $leaf['release'], 'version' => $k, 'kind' => $leaf['kind'],
-                    'url' => $leaf['url'], 'fetched' => time(), 'issues' => $issues ) );
-                $log( $leaf['release'] . ' ' . $leaf['kind'] . ': ' . count( $issues ) . ' issues' );
+                    'url' => $leaf['url'], 'fetched' => time(), 'issues' => $leaf['issues'] ) );
+                $log( $leaf['release'] . ' ' . $leaf['kind'] . ': ' . count( $leaf['issues'] ) . ' issues' );
             }
             $v['releases'] = count( $releases );
         }
@@ -229,10 +221,15 @@ class PanwDataPanosReleaseNotes extends PanwDataSource
     }
 
     /**
-     * the issues pages of a version: from its release notes root, every page of a maintenance release (known and
-     * addressed issues) and from these the known / addressed issues pages. name => array( release, kind, url )
+     * the issues pages of a version, with their issues: name => array( release, kind, url, issues ).
+     * The table of contents of a release notes book is loaded by JavaScript - a page holds only some links. So every page
+     * of the book is followed that is linked as an issues page (pan-os-<x>-<y>-<z>[-h<n>]-(known|addressed)-issues, or
+     * its parent …-known-and-addressed-issues) or as the previous / next page of the book (class "prev" / "next") - from
+     * the root of the book through all of it. Older books (e.g. 10.0) have the issues pages deeper
+     * (…/known-issues/known-issues-related-to-pan-os-10-0-releases/pan-os-10-0-1-known-issues) - the same name, found
+     * the same way. Nothing found: the parents of the maintenance releases are asked by their name (x.y.0 - x.y.40).
      */
-    private function crawl( array $v, callable $fetch, callable $log ): array
+    private function crawl( array $v, callable $fetch, callable $log, array $opt = array() ): array
     {
         $root = self::versionRoot( $v['url'] );
         $base = self::PREFIX . $root['path'];
@@ -241,58 +238,101 @@ class PanwDataPanosReleaseNotes extends PanwDataSource
         $seen = array( $v['url'] => TRUE );
         $leaves = array();
         $pages = 0;
+        $probed = FALSE;
+        $delay = (int)( $opt['delay_ms'] ?? 0 );
         while( count( $queue ) > 0 )
         {
             $url = array_shift( $queue );
             if( ++$pages > self::PAGES_MAX )
                 throw new RuntimeException( 'more than ' . self::PAGES_MAX . ' pages' );
+            if( $delay > 0 && $pages > 1 )
+                usleep( $delay * 1000 );
             try
             {
                 $html = $fetch( $url );
             }
             catch( Throwable $e )
             {
-                // the root of the version: this version is not read; a page of a maintenance release: the others are
+                // the root of the version: this version is not read; another page: the others are
                 if( $url === $v['url'] )
                     throw $e;
-                $log( 'WARNING ' . $url . ': ' . $e->getMessage() );
-                continue;
+                if( !( $e instanceof PanwDataNotFound ) )
+                    $log( 'WARNING ' . $url . ': ' . $e->getMessage() );
+                $html = null;
             }
-            if( !preg_match_all( '#href\s*=\s*"([^"]+)"#i', $html, $m ) )
-                continue;
-            foreach( $m[1] as $href )
+            if( $html !== null )
             {
-                $u = parse_url( html_entity_decode( $href, ENT_QUOTES | ENT_HTML5 ) );
-                if( isset( $u['host'] ) && strcasecmp( $u['host'], self::HOST ) !== 0 )
-                    continue;
-                $path = $u['path'] ?? '';
-                if( $path === '' || isset( $u['scheme'] ) && strcasecmp( $u['scheme'], 'https' ) !== 0 )
-                    continue;
-                // relative to the page
-                if( $path[0] !== '/' )
-                    $path = dirname( (string)parse_url( $url, PHP_URL_PATH ) ) . '/' . $path;
-                if( strpos( $path, self::PREFIX ) !== 0 )
-                    $path = rtrim( self::PREFIX, '/' ) . $path;
-                if( strpos( $path, $base . '/' ) !== 0 || !preg_match( self::PAGE_RE, $path, $p ) || $p[1] !== $x || $p[2] !== $y )
-                    continue;
-                $page = 'https://' . self::HOST . preg_replace( '#(\.html)?$#', '.html', $path, 1 );
-                $release = $p[1] . '.' . $p[2] . '.' . $p[3] . ( isset( $p[4] ) && $p[4] !== '' ? '-h' . $p[4] : '' );
-                if( $p[5] === 'known-and-addressed' )
+                if( preg_match( self::PAGE_RE, (string)parse_url( $url, PHP_URL_PATH ), $p ) && $p[5] !== 'known-and-addressed' && $p[1] === $x && $p[2] === $y )
                 {
+                    $release = $p[1] . '.' . $p[2] . '.' . $p[3] . ( isset( $p[4] ) && $p[4] !== '' ? '-h' . $p[4] : '' );
+                    $leaves[$release . '-' . $p[5]] = array( 'release' => $release, 'kind' => $p[5], 'url' => $url, 'issues' => self::issuesOf( $html ) );
+                }
+                foreach( self::links( $html, $url ) as $link )
+                {
+                    list( $path, $pager ) = $link;
+                    if( strpos( $path, $base . '/' ) !== 0 && $path !== $base )
+                        continue;
+                    $isIssues = preg_match( self::PAGE_RE, $path, $p ) && $p[1] === $x && $p[2] === $y;
+                    if( !$isIssues && !$pager )
+                        continue;
+                    $page = 'https://' . self::HOST . preg_replace( '#(\.html)?$#', '.html', $path, 1 );
+                    if( isset( $seen[$page] ) )
+                        continue;
+                    $seen[$page] = TRUE;
+                    $queue[] = $page;
+                }
+            }
+            // nothing found through the links: the parents of the maintenance releases by their name
+            if( count( $queue ) === 0 && count( $leaves ) === 0 && !$probed )
+            {
+                $probed = TRUE;
+                for( $z = 0; $z <= 40; $z++ )
+                {
+                    $page = 'https://' . self::HOST . $base . '/pan-os-' . $x . '-' . $y . '-' . $z . '-known-and-addressed-issues.html';
                     if( !isset( $seen[$page] ) )
                     {
                         $seen[$page] = TRUE;
                         $queue[] = $page;
                     }
-                    continue;
                 }
-                $leaves[$release . '-' . $p[5]] = array( 'release' => $release, 'kind' => $p[5], 'url' => $page );
             }
         }
         if( count( $leaves ) === 0 )
-            throw new RuntimeException( 'no known / addressed issues page linked from ' . $v['url'] );
+            throw new RuntimeException( 'no known / addressed issues page found from ' . $v['url'] . ' (' . $pages . ' pages read)' );
         uksort( $leaves, function( $a, $b ) { return PanwData::versionKey( $b ) <=> PanwData::versionKey( $a ) ?: strcmp( $a, $b ); } );
         return $leaves;
+    }
+
+    /** the links of a page as paths below /content/techdocs/en_US/: array( path, TRUE when it is the previous / next page ) */
+    private static function links( string $html, string $pageUrl ): array
+    {
+        $out = array();
+        if( !preg_match_all( '#<a\b([^>]*)>#i', $html, $m ) )
+            return $out;
+        foreach( $m[1] as $attrs )
+        {
+            if( !preg_match( '#\bhref\s*=\s*"([^"]+)"#i', $attrs, $h ) )
+                continue;
+            $pager = preg_match( '#\bclass\s*=\s*"[^"]*\b(prev|next)\b[^"]*"#i', $attrs ) === 1;
+            $u = parse_url( html_entity_decode( $h[1], ENT_QUOTES | ENT_HTML5 ) );
+            if( $u === FALSE || ( isset( $u['host'] ) && strcasecmp( $u['host'], self::HOST ) !== 0 && strcasecmp( $u['host'], 'origin-' . self::HOST ) !== 0 ) )
+                continue;
+            if( isset( $u['scheme'] ) && strcasecmp( $u['scheme'], 'https' ) !== 0 )
+                continue;
+            $path = $u['path'] ?? '';
+            if( $path === '' )
+                continue;
+            // relative to the page
+            if( $path[0] !== '/' )
+                $path = dirname( (string)parse_url( $pageUrl, PHP_URL_PATH ) ) . '/' . $path;
+            if( strpos( $path, self::PREFIX ) !== 0 && strpos( $path, '/content/' ) !== 0 )
+                $path = rtrim( self::PREFIX, '/' ) . $path;
+            $path = preg_replace( '#\.html$#', '', $path );
+            if( strpos( $path, '..' ) !== FALSE )
+                continue;
+            $out[] = array( $path, $pager );
+        }
+        return $out;
     }
 
     /** the issues of a known / addressed issues page: every table row whose first cell starts with an issue ID */

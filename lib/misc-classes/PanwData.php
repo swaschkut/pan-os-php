@@ -103,6 +103,9 @@ class PanwData
         $log = $log ?? function( string $line ) {};
         // tests only: the pages from a folder (PANOSPHP_PANW_DATA_TEST_PAGES) instead of the internet
         $testPages = getenv( 'PANOSPHP_PANW_DATA_TEST_PAGES' );
+        // the internet: a short pause between the pages of a source (many pages of one site)
+        if( $fetch === null && !( is_string( $testPages ) && $testPages !== '' ) && !isset( $opt['delay_ms'] ) )
+            $opt['delay_ms'] = 100;
         $fetch = $fetch ?? ( is_string( $testPages ) && $testPages !== '' ? self::folderFetcher( $testPages ) : self::fetcher() );
         if( !is_dir( $root ) && !mkdir( $root, 0755, TRUE ) )
             throw new RuntimeException( 'PANW data: can not create ' . $root );

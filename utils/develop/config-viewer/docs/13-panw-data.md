@@ -26,7 +26,9 @@ Threat Vault is not kept by the installation - every **Ask** asks Palo Alto Netw
 ## Which PAN-OS versions
 
 The release notes are not guessed: the version switcher of the release notes lists every PAN-OS version with release
-notes (also the EoL ones), and the pages of a version link its maintenance releases and hotfixes. A new version (e.g.
+notes (also the EoL ones). The table of contents of a book is loaded by JavaScript, so the update follows the book page
+by page (previous / next) and the links to the issues pages; it finds the maintenance releases and hotfixes that are
+published (a release Palo Alto Networks withdrew, e.g. 12.1.0, is simply not there). A new version (e.g.
 13.0) appears as soon as Palo Alto Networks publishes its release notes. If the pages cannot be read any more (the site
 changed), the update ends with an error and the data stays as it was.
 
