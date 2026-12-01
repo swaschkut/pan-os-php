@@ -125,7 +125,8 @@ class PanwDataSecurityAdvisories extends PanwDataSource
                 foreach( array_values( $list ) as $i => $v )
                     if( is_string( $v ) && $v !== '' )
                         $o[] = ( isset( $versions[$i] ) && is_string( $versions[$i] ) ? $versions[$i] . ': ' : '' ) . $v;
-                return implode( '; ', $o );
+                // one line per version (PAN-OS 12.2: …, PAN-OS 12.1: …) - the page shows them one below the other
+                return implode( "\n", $o );
             };
             $id = (string)$a['ID'];
             $rows[] = array( 'id' => $id,

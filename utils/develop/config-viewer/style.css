@@ -350,3 +350,5 @@ table.panw-compare tr.panw-diff td { background: #fff8e1; }
 table.panw-compare tr.panw-diff td:first-child { font-weight: 600; }
 /* tab PANW data: a text of several lines (the end-of-life policy: paragraphs, list items) */
 td.panw-lines { white-space: pre-line; min-width: 420px; }
+/* affected / fixed of an advisory: one line per version (a long one wraps, nothing cut off) */
+td.panw-lines.panw-versions { min-width: 260px; max-width: 460px; white-space: pre-line; overflow: visible; text-overflow: clip; }

@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* type=panw-data source=security-advisories / config-viewer tab PANW data | Affected and Fixed were one line for all PAN-OS versions ("PAN-OS 12.2: …; PAN-OS 12.1: …") - one line per version now, in the page (nothing cut off) and on the command line (below the row)
 * config-viewer tab PANW data, Threat Vault website | the sign-in was only under Account (and hidden when it could not be loaded) - it is in the tab Threat Vault, Website (sign-in) now as well; Account shows the reason when it is not available
 * config-viewer | the header showed "null" next to the version when the registry had no newer image
 * type=panw-data source=panos-release-notes | "no known / addressed issues page linked from …" for 12.1, 11.2, 10.0 and others: the table of contents of a release notes book is loaded by JavaScript - the start page has no link to the issues pages. The update now follows the book page by page (previous / next) and the links to issues pages, also the old layout (…/known-issues/known-issues-related-to-pan-os-10-0-releases/pan-os-10-0-1-known-issues); nothing found: the pages of the maintenance releases by their name. A short pause between the pages

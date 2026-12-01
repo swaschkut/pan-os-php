@@ -268,8 +268,8 @@ eq( $t['choices']['product'] ?? null, array( array( 'value' => 'GlobalProtect Ap
     array( 'value' => 'PAN-OS', 'label' => 'PAN-OS (2)', 'group' => 'Products' ) ), 'advisories: the products of the data for the drop-down (with the number of advisories)' );
 eq( array_map( function( $r ) { return $r['id']; }, $t['rows'] ), array( 'CVE-2099-0002', 'PAN-SA-2099-0001', 'CVE-2099-0003' ), 'advisories: newest update first' );
 eq( array( $t['rows'][0]['severity'], $t['rows'][0]['score'], $t['rows'][0]['affected'], $t['rows'][0]['fixed'], $t['rows'][0]['url'], isset( $t['rows'][0]['affected_list'] ) ),
-    array( 'CRITICAL', '9.2', 'PAN-OS 12.2: < 12.2.4-h3; PAN-OS 11.2: None', 'PAN-OS 12.2: >= 12.2.4-h3; PAN-OS 11.2: All', 'https://security.paloaltonetworks.com/CVE-2099-0002', FALSE ),
-    'advisories: a row (affected / fixed per version, the page)' );
+    array( 'CRITICAL', '9.2', "PAN-OS 12.2: < 12.2.4-h3\nPAN-OS 11.2: None", "PAN-OS 12.2: >= 12.2.4-h3\nPAN-OS 11.2: All", 'https://security.paloaltonetworks.com/CVE-2099-0002', FALSE ),
+    'advisories: a row (affected / fixed one line per version, the page)' );
 foreach( array( array( array( 'affects' => 'PAN-OS 12.2.4-h2' ), array( 'CVE-2099-0002' ) ), array( array( 'affects' => 'pan-os 12.2.4-h3' ), array() ),
              array( array( 'affects' => '12.2.4' ), array( 'CVE-2099-0002', 'CVE-2099-0003' ) ), array( array( 'affects' => 'PAN-OS 12.2.4', 'product' => 'PAN-OS' ), array( 'CVE-2099-0002' ) ),
              array( array( 'product' => 'globalprotect app' ), array( 'CVE-2099-0003' ) ), array( array( 'product' => 'PAN' ), array() ),
@@ -277,6 +277,9 @@ foreach( array( array( array( 'affects' => 'PAN-OS 12.2.4-h2' ), array( 'CVE-209
     eq( array_map( function( $r ) { return $r['id']; }, PanwData::table( $root, $adv, $f[0] )['rows'] ), $f[1], 'advisories: filter ' . json_encode( $f[0] ) );
 file_put_contents( $tmp . '/site/security.paloaltonetworks.com/json', '{"not":"a list"}' );
 $err = null;
+list( $rc, $out ) = $cli( 'source=' . $adv . ' dir=' . escapeshellarg( $root ) . ' id=CVE-2099-0002' );
+eq( array( $rc, (bool)preg_match( "/Affected:\\n\\s+PAN-OS 12\\.2: < 12\\.2\\.4-h3\\n\\s+PAN-OS 11\\.2: None/", $out ), (bool)preg_match( "/Fixed:\\n\\s+PAN-OS 12\\.2: >= 12\\.2\\.4-h3\\n\\s+PAN-OS 11\\.2: All/", $out ) ),
+    array( 0, TRUE, TRUE ), 'advisories, cli: affected / fixed below the row, one line per version' );
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
 eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault', 'threat-vault-web', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );

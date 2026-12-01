@@ -352,10 +352,19 @@ class PANWDATA__
         foreach( $t['rows'] as $row )
         {
             $line = array();
+            $lines = array();
             foreach( $t['columns'] as $k => $label )
                 if( $k !== 'url' && !in_array( $k, $long, TRUE ) && ( $v = self::cell( $row[$k] ?? '' ) ) !== '' )
-                    $line[] = $label . ': ' . $v;
+                {
+                    // a value of more lines (affected / fixed of an advisory: one line per version): below the row
+                    if( strpos( $v, "\n" ) !== FALSE )
+                        $lines[] = $label . ':' . "\n" . implode( "\n", array_map( function( $l ) { return '       ' . $l; }, explode( "\n", $v ) ) );
+                    else
+                        $line[] = $label . ': ' . $v;
+                }
             PH::print_stdout( " - " . implode( ' | ', $line ) );
+            foreach( $lines as $l )
+                PH::print_stdout( "     " . $l );
             foreach( $long as $k )
                 if( isset( $row[$k] ) && $row[$k] !== '' )
                     PH::print_stdout( "     " . ( mb_strlen( $row[$k] ) > 400 ? mb_substr( $row[$k], 0, 400 ) . ' ...' : $row[$k] ) );

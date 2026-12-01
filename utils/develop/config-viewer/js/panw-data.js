@@ -117,7 +117,7 @@ function panwRows(t, sourceId) {
         k === 'url' ? el('td', {}, link(r.url, 'open'))
             : k === 'links' ? el('td', { class: 'wrap' }, (Array.isArray(r.links) ? r.links : []).map(l => el('div', {}, link(l && l.url, (l && l.text) || 'open'))))
             : k === 'front' ? el('td', {}, (Array.isArray(r.front) ? r.front : []).map(n => panwImage(sourceId, n, 'panw-front')))
-            : el('td', { class: k === 'policy' ? 'wrap panw-lines' : ['text', 'description', 'title', 'name', 'affected', 'fixed', 'products', 'details', 'last_os', 'replacement', 'notes'].includes(k) ? 'wrap' : '',
+            : el('td', { class: k === 'policy' ? 'wrap panw-lines' : ['affected', 'fixed'].includes(k) ? 'panw-lines panw-versions' : ['text', 'description', 'title', 'name', 'products', 'details', 'last_os', 'replacement', 'notes'].includes(k) ? 'wrap' : '',
                 text: Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] === undefined || r[k] === null ? '' : r[k]) })))));
 }
 
