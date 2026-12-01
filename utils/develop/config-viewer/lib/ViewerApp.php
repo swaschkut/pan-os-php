@@ -1271,11 +1271,11 @@ class ViewerApp
      */
     const KEY_KINDS = array( 'panos' => 'PAN-OS firewall / Panorama (XML API key)', 'scm' => 'SCM / SASE tenant (client id + secret)',
         'egressip' => 'Prisma Access egress-IP API key (tenant)', 'ldap' => 'LDAP account (bind user + password)',
-        'named' => 'named entry (BPA / licence / MaxMind key, GCP MySQL password, old ldap-password)',
+        'named' => 'named entry (BPA / licence / MaxMind / Threat Vault key, GCP MySQL password, old ldap-password)',
         'other' => 'other entry (name as in .panconfkeystore)' );
 
     /** named entries pan-os-php knows (PanAPIConnector::findOrCreateConnectorFromHost) */
-    const KEY_NAMED = array( 'ldap-password', 'bpa-apikey', 'license-apikey', 'maxmind-licensekey', 'gcp-mysql-password' );
+    const KEY_NAMED = array( 'ldap-password', 'bpa-apikey', 'license-apikey', 'maxmind-licensekey', 'gcp-mysql-password', 'threatvault-apikey' );
 
     // ------------------------------------------------------------------ LDAP queries of a user (type=ldap-query, user-check-ldap)
     // the methods: trait ViewerAppLdap (lib/ViewerAppLdap.php); its constants (a trait holds none before PHP 8.2):

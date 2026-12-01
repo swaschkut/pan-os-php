@@ -35,6 +35,7 @@ class KEYMANGER extends UTIL
     - php " . basename(__FILE__) . " add=ldap-password 'apikey=[ LDAP password to interact with organisational ldap server ]'  (old - LDAP uses ldap_user<bind user>)
     - php " . basename(__FILE__) . " add=gcp-mysql-password 'apikey=[ mysql password to interact with organisational GCP mysql server ]'
     - php " . basename(__FILE__) . " add=maxmind-licensekey apikey=[ Maxmind license to download Maxmind geo2ip lite database. create free account: https://www.maxmind.com ]'
+    - php " . basename(__FILE__) . " add=threatvault-apikey 'apikey=[ your Threat Vault API key (Customer Support Portal, Assets, API Key Management) - type=panw-data source=threat-vault ]'
     - php " . basename(__FILE__) . " add=tsg_id{{TSGID}} 'apikey={{CLIENT_ID}}%{{CLIENT_SECRET}}'  | character '%' must be used as separator between client_id and client_secret'
     - php " . basename(__FILE__) . " add=scm-service-account 'file=FILENAME.csv'  | as file argument please provide SCM created Service Account file";
 

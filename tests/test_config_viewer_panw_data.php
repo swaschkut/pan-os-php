@@ -75,7 +75,9 @@ foreach( array( array( 'alice' ), array( 'root', 'admin' ) ) as $u )
 $s = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int)substr( strrchr( stream_socket_get_name( $s, FALSE ), ':' ), 1 );
 fclose( $s );
-$server = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $viewer, $viewer . '/router.php' ), $null, $pipes, $viewer, $env + array( 'PHP_CLI_SERVER_WORKERS' => '4' ) );
+// the live source (Threat Vault) is asked by the API itself: its answers from the folder too
+$server = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $viewer, $viewer . '/router.php' ), $null, $pipes, $viewer,
+    $env + array( 'PHP_CLI_SERVER_WORKERS' => '4', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages ) );
 $jobs = proc_open( array( PHP_BINARY, $viewer . '/bin/jobs.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_JOBS' => '1', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages ) );
 register_shutdown_function( function() use ( $server, $jobs, $tmp ) {
     foreach( array( $server, $jobs ) as $p ) { proc_terminate( $p ); proc_close( $p ); }
@@ -197,6 +199,32 @@ eq( array( $alice( 'GET', 'panw-data/security-advisories?affects=' . rawurlencod
     $alice( 'GET', 'panw-data/security-advisories?affects=' . rawurlencode( 'PAN-OS 12.2.5' ) )[1]['total'] ?? null ), array( 1, 0 ), 'advisories: filter affects (user)' );
 $r = $alice( 'GET', 'panw-data' )[1]['sources'];
 eq( array( array_key_exists( 'meta', $r[0] ) ? $r[0]['meta'] : 'x', $r[1]['meta']['rows'] ?? null ), array( null, 1 ), 'each source has its own data (release notes back to the image, advisories of the installation)' );
+
+// ---- 7. Threat Vault (live): every user with his own key; the key never comes back
+$tvDir = $pages . '/api.threatvault.paloaltonetworks.com/service/v1';
+@mkdir( $tvDir, 0755, TRUE );
+file_put_contents( $tvDir . '/threats?cve=CVE-2099-0001&offset=0&limit=100', json_encode( array( 'success' => TRUE, 'message' => 'Successful', 'count' => 1,
+    'data' => array( 'vulnerability' => array( array( 'id' => '90001', 'name' => 'Synthetic <img src=x onerror=alert(1)>', 'severity' => 'critical', 'cve' => array( 'CVE-2099-0001' ) ) ) ) ) ) );
+$r = $alice( 'GET', 'panw-data' )[1]['sources'];
+$tvs = array_values( array_filter( $r, function( $s ) { return $s['id'] === 'threat-vault'; } ) )[0] ?? array();
+eq( array( $tvs['live'] ?? null, $tvs['key'] ?? null, $tvs['key_ok'] ?? null, is_string( $tvs['hosts'][0]['refused'] ?? null ) ), array( TRUE, 'threatvault-apikey', FALSE, TRUE ),
+    'threat vault: live, no key yet, host not allowed yet' );
+$r = $alice( 'GET', 'panw-data/threat-vault?cve=CVE-2099-0001' );
+eq( $r[0], 403, 'threat vault: host not on the allow list - not asked' );
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, security.paloaltonetworks.com, api.threatvault.paloaltonetworks.com', 'deny' => '', 'users' => 'all' ) );
+$r = $alice( 'GET', 'panw-data/threat-vault?cve=CVE-2099-0001' );
+eq( array( $r[0], strpos( (string)( $r[1]['error'] ?? '' ), 'your API key is missing' ) !== FALSE ), array( 400, TRUE ), 'threat vault: no key - not asked' );
+$k = $alice( 'POST', 'keys', array( 'kind' => 'named', 'target' => 'threatvault-apikey', 'key' => 'ALICE-TV-KEY-1' ) );
+eq( $k[0] < 300, TRUE, 'threat vault: alice stores her key (named entry threatvault-apikey)' );
+$r = $alice( 'GET', 'panw-data' );
+$tvs = array_values( array_filter( $r[1]['sources'], function( $s ) { return $s['id'] === 'threat-vault'; } ) )[0] ?? array();
+eq( array( $tvs['key_ok'] ?? null, array_key_exists( 'refused', $tvs['hosts'][0] ?? array() ) ? $tvs['hosts'][0]['refused'] : 'x' ), array( TRUE, null ), 'threat vault: key there, host allowed' );
+$r = $alice( 'GET', 'panw-data/threat-vault?cve=CVE-2099-0001' );
+eq( array( $r[0], $r[1]['total'] ?? null, $r[1]['rows'][0]['id'] ?? null, $r[1]['live'] ?? null ), array( 200, 1, '90001', TRUE ), 'threat vault: alice asks with her key' );
+eq( strpos( json_encode( array( $r, $alice( 'GET', 'panw-data' ), $alice( 'GET', 'keys' ) ) ), 'ALICE-TV-KEY-1' ), FALSE, 'threat vault: the key never comes back' );
+eq( $alice( 'GET', 'panw-data/threat-vault?id=12a' )[0], 400, 'threat vault: a wrong query - 400' );
+eq( $root( 'GET', 'panw-data/threat-vault?cve=CVE-2099-0001' )[0], 400, 'threat vault: root has no key - the key of alice is not used' );
+eq( array( $root( 'POST', 'panw-data/threat-vault/runs', array() )[0], $root( 'DELETE', 'panw-data/threat-vault' )[0] ), array( 400, 404 ), 'threat vault: no update, no reset' );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

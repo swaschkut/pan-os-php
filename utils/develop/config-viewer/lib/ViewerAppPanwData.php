@@ -20,7 +20,8 @@
 /**
  * Part of ViewerApp (trait: the same class - $this, private methods and self:: are those of ViewerApp):
  * the tab "PANW data" - public data of Palo Alto Networks (PanwData of pan-os-php: release notes, …), the same for
- * every user. Read: every user. Update (a run of the project of the installation: type=panw-data update, network for
+ * every user. Read: every user. A live source (Threat Vault): every query asks Palo Alto Networks with the user's own
+ * key (named entry of My API keys, never sent to the browser) - from this process, with the network rules of the user. Update (a run of the project of the installation: type=panw-data update, network for
  * runs, the hosts of the source on the allow list), upload (a zip of type=panw-data pack - without internet), back to
  * the data shipped with pan-os-php: administrators.
  * Where: <data>/central/panw-data/<source>; nothing there: the data of the image (lib/resources/panw-data).
@@ -80,6 +81,15 @@ trait ViewerAppPanwData
         $out = array();
         foreach( PanwData::sources() as $id => $s )
         {
+            if( $s->mode() === 'live' )
+            {
+                $hosts = array();
+                foreach( $s->hosts() as $h )
+                    $hosts[] = array( 'host' => $h, 'refused' => $this->networkRefusal( 'panos', $h, $user ) );
+                $out[] = array( 'id' => $id, 'title' => $s->title(), 'description' => $s->description(), 'columns' => $s->columns(), 'filters' => $s->filters(),
+                    'live' => TRUE, 'key' => $s->keyName(), 'key_ok' => !isset( $user['token'] ) && $this->panwKey( $user, $s ) !== null, 'hosts' => $hosts );
+                continue;
+            }
             $where = $this->panwRoot( $id );
             $meta = PanwData::meta( $where['root'], $id );
             $src = array( 'id' => $id, 'title' => $s->title(), 'description' => $s->description(), 'columns' => $s->columns(), 'filters' => $s->filters(),
@@ -101,6 +111,8 @@ trait ViewerAppPanwData
     public function panwTable( array $user, $id, array $q ): array
     {
         $s = $this->panwSource( $id );
+        if( $s->mode() === 'live' )
+            return $this->panwLive( $user, $s, $q );
         $filter = array();
         foreach( array_keys( $s->filters() ) as $k )
             if( isset( $q[$k] ) && is_string( $q[$k] ) && $q[$k] !== '' )
@@ -110,6 +122,49 @@ trait ViewerAppPanwData
         $where = $this->panwRoot( $s->id() );
         $t = PanwData::table( $where['root'], $s->id(), $filter, $offset, min( 500, max( 1, $limit ) ) );
         $t['where'] = $t['meta'] === null ? null : $where['where'];
+        return $t;
+    }
+
+    /** the user's API key of a live source (named entry of My API keys), null: none / can not be read */
+    private function panwKey( array $user, PanwDataSource $s ): ?string
+    {
+        $k = $this->q( "SELECT secret FROM user_keys WHERE user_id = ? AND kind = 'named' AND lower(target) = ?", array( $user['id'], (string)$s->keyName() ) )->fetch();
+        if( !$k )
+            return null;
+        $secret = $this->unseal( $k['secret'] );
+        return $secret === null || $secret === '' ? null : $secret;
+    }
+
+    /** a query of a live source with the user's own key (no API token: the key is personal) */
+    private function panwLive( array $user, PanwDataSource $s, array $q ): array
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( $s->title() . ' is asked with your own key - not with an API token', 403 );
+        foreach( $s->hosts() as $h )
+            if( ( $why = $this->networkRefusal( 'panos', $h, $user ) ) !== null )
+                throw new ViewerException( $why, 403 );
+        $key = $this->panwKey( $user, $s );
+        if( $key === null )
+            throw new ViewerException( $s->title() . ': your API key is missing - Account, My API keys: named entry ' . $s->keyName(), 400 );
+        $in = array();
+        foreach( array_keys( $s->filters() ) as $k )
+            if( isset( $q[$k] ) && is_string( $q[$k] ) )
+                $in[$k] = mb_substr( $q[$k], 0, 300 );
+        $offset = isset( $q['offset'] ) && is_string( $q['offset'] ) && ctype_digit( $q['offset'] ) ? (int)$q['offset'] : 0;
+        $limit = isset( $q['limit'] ) && is_string( $q['limit'] ) && ctype_digit( $q['limit'] ) ? (int)$q['limit'] : 100;
+        try
+        {
+            $t = PanwData::live( $s->id(), $in, $key, null, $offset, min( 500, max( 1, $limit ) ) );
+        }
+        catch( InvalidArgumentException $e )
+        {
+            throw new ViewerException( $e->getMessage(), 400 );
+        }
+        catch( RuntimeException $e )
+        {
+            throw new ViewerException( $e->getMessage(), 502 );
+        }
+        $t['live'] = TRUE;
         return $t;
     }
 
@@ -139,6 +194,8 @@ trait ViewerAppPanwData
     {
         self::panwAdmin( $user );
         $s = $this->panwSource( $id );
+        if( $s->mode() !== 'cache' )
+            throw new ViewerException( 'not found', 404 );
         PanwData::rmTree( $this->panwCentral() . '/' . $s->id() );
     }
 

@@ -24,6 +24,8 @@
  *
  * A source is a class of its own (PanwDataSource); PanwData::register() adds one - the command line and the viewer show
  * every registered source the same way (columns, filters, rows), so a new source needs no other change.
+ * Two kinds of sources: 'cache' (downloaded on request, the same for every user) and 'live' (every query asks Palo Alto
+ * Networks with the user's own API key - e.g. Threat Vault; nothing is kept, PanwData::live()).
  *
  * Standalone: no pan-os-php framework needed (the config viewer reads the cache without loading it).
  *
@@ -42,6 +44,7 @@ class PanwData
     private static $sources = array(
         'panos-release-notes' => 'PanwDataPanosReleaseNotes',
         'security-advisories' => 'PanwDataSecurityAdvisories',
+        'threat-vault' => 'PanwDataThreatVault',
     );
 
     /** a further source (e.g. of a plug-in): $class extends PanwDataSource */
@@ -187,7 +190,8 @@ class PanwData
      */
     public static function unpack( string $zip, string $root, string $id, array $by = array() ): array
     {
-        self::source( $id );
+        if( self::source( $id )->mode() !== 'cache' )
+            throw new RuntimeException( 'PANW data: ' . $id . ' is asked live - it has no data to unpack' );
         $z = new ZipArchive();
         if( $z->open( $zip ) !== TRUE )
             throw new RuntimeException( 'PANW data: not a zip file' );
@@ -309,6 +313,80 @@ class PanwData
         return is_dir( $dir ) ? array_values( array_diff( (array)scandir( $dir ), array( '.', '..' ) ) ) : array();
     }
 
+    /**
+     * a live query of source $id (mode 'live') with API key $key: array( 'source', 'title', 'columns', 'filters', 'total',
+     * 'offset', 'rows', 'info' ). $request: function( string $url, array $headers ): array( status, headers, body )
+     */
+    public static function live( string $id, array $q, string $key, ?callable $request = null, int $offset = 0, int $limit = 100 ): array
+    {
+        $src = self::source( $id );
+        if( $src->mode() !== 'live' )
+            throw new InvalidArgumentException( 'PANW data: ' . $id . ' is no live source' );
+        if( $key === '' )
+            throw new InvalidArgumentException( 'PANW data ' . $id . ': no API key (' . $src->keyName() . ')' );
+        $res = $src->query( $q, $key, $request ?? self::requester(), max( 0, $offset ), max( 1, min( 1000, $limit ) ) );
+        return array( 'source' => $id, 'title' => $src->title(), 'columns' => $src->columns(), 'filters' => $src->filters(),
+            'total' => $res['total'], 'offset' => max( 0, $offset ), 'rows' => $res['rows'], 'info' => $res['info'] ?? array() );
+    }
+
+    /**
+     * an HTTPS request with headers (TLS verification, proxy of the environment, time and size limit):
+     * function( string $url, array $headers ): array( 'status' => int, 'headers' => array( lower name => value ), 'body' => string )
+     */
+    public static function requester( int $timeout = 30, int $maxBytes = 20971520 ): callable
+    {
+        // tests only: the answers from a folder (<folder>/<host>/<path>?<query>) instead of the internet
+        $testPages = getenv( 'PANOSPHP_PANW_DATA_TEST_PAGES' );
+        if( is_string( $testPages ) && $testPages !== '' )
+        {
+            $folder = self::folderFetcher( $testPages );
+            return function( string $url, array $headers ) use ( $folder ): array {
+                try
+                {
+                    return array( 'status' => 200, 'headers' => array(), 'body' => $folder( $url ) );
+                }
+                catch( PanwDataNotFound $e )
+                {
+                    return array( 'status' => 404, 'headers' => array(), 'body' => '' );
+                }
+            };
+        }
+        return function( string $url, array $headers ) use ( $timeout, $maxBytes ): array {
+            if( !preg_match( '#^https://[A-Za-z0-9.-]+(/|$)#', $url ) )
+                throw new RuntimeException( 'only https:// addresses' );
+            $body = '';
+            $head = array();
+            $ch = curl_init( $url );
+            curl_setopt_array( $ch, array(
+                CURLOPT_FOLLOWLOCATION => FALSE, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+                CURLOPT_SSL_VERIFYPEER => TRUE, CURLOPT_SSL_VERIFYHOST => 2, CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_TIMEOUT => $timeout,
+                CURLOPT_USERAGENT => 'pan-os-php panw-data', CURLOPT_ENCODING => '', CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_HEADERFUNCTION => function( $ch, $line ) use ( &$head ) {
+                    if( strpos( $line, ':' ) !== FALSE )
+                    {
+                        list( $k, $v ) = explode( ':', $line, 2 );
+                        $head[strtolower( trim( $k ) )] = trim( $v );
+                    }
+                    return strlen( $line );
+                },
+                CURLOPT_WRITEFUNCTION => function( $ch, $chunk ) use ( &$body, $maxBytes ) {
+                    $body .= $chunk;
+                    return strlen( $body ) > $maxBytes ? 0 : strlen( $chunk );
+                },
+            ) );
+            $ok = curl_exec( $ch );
+            $status = (int)curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
+            $err = curl_error( $ch );
+            curl_close( $ch );
+            if( strlen( $body ) > $maxBytes )
+                throw new RuntimeException( 'answer larger than ' . ( $maxBytes >> 20 ) . ' MB' );
+            // never the address (it may hold a key of another API) - the host only
+            if( $ok === FALSE )
+                throw new RuntimeException( parse_url( $url, PHP_URL_HOST ) . ': ' . $err );
+            return array( 'status' => $status, 'headers' => $head, 'body' => $body );
+        };
+    }
+
     /** text of an HTML fragment: tags removed, entities decoded, white space as one blank */
     public static function text( string $html ): string
     {
@@ -344,8 +422,29 @@ abstract class PanwDataSource
     /** one or two sentences for the page / the help */
     abstract public function description(): string;
 
-    /** hosts the update downloads from (the allow list of the config viewer) */
+    /** hosts the update / a query connects to (the allow list of the config viewer) */
     abstract public function hosts(): array;
+
+    /** 'cache': downloaded by update(), the same for every user; 'live': every query() asks with the user's own key */
+    public function mode(): string
+    {
+        return 'cache';
+    }
+
+    /** live: the named entry of the user's key store with the API key (e.g. threatvault-apikey) */
+    public function keyName(): ?string
+    {
+        return null;
+    }
+
+    /**
+     * live: one query with API key $key. $request: PanwData::requester(). @return array( 'total', 'rows', 'info' )
+     * Errors: InvalidArgumentException (the query), RuntimeException (the answer) - never with the key in the text.
+     */
+    public function query( array $q, string $key, callable $request, int $offset, int $limit ): array
+    {
+        throw new RuntimeException( $this->id() . ': no live source' );
+    }
 
     /** key => label of the columns of a row; a column 'url' is shown as a link */
     abstract public function columns(): array;

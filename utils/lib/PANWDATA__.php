@@ -26,6 +26,8 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *   pan-os-php type=panw-data                                   the sources and the state of their cache
  *   pan-os-php type=panw-data source=panos-release-notes [release=11.2] [kind=known|addressed] [id=PAN-123] [search=text] [limit=50] [offset=0] [json-out=<file>]
  *   pan-os-php type=panw-data source=security-advisories [affects="PAN-OS 11.2.5-h2"] [product=PAN-OS] [severity=CRITICAL] [id=CVE-…] [search=text]
+ *   pan-os-php type=panw-data source=threat-vault [id=<signature>] [name=<words>] [cve=CVE-2024-3400] [hash=<sha256|md5>] [category=vulnerability]
+ *       live, with the key store entry threatvault-apikey (threatvault-apikey=<key> stores it)
  *   pan-os-php type=panw-data source=panos-release-notes update [full] [start=<url>]
  *   pan-os-php type=panw-data source=panos-release-notes pack=<file.zip>
  *   pan-os-php type=panw-data source=panos-release-notes unpack=<file.zip>
@@ -35,6 +37,7 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
 class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
+        'name', 'cve', 'hash', 'category', 'threatvault-apikey',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
     function __construct()
@@ -56,8 +59,10 @@ class PANWDATA__
                 $this->listSources( $root );
                 return;
             }
-            PanwData::source( (string)$id );
-            if( isset( PH::$args['update'] ) )
+            $src = PanwData::source( (string)$id );
+            if( $src->mode() === 'live' )
+                $this->live( $src );
+            elseif( isset( PH::$args['update'] ) )
                 $this->update( $root, (string)$id );
             elseif( isset( PH::$args['pack'] ) )
             {
@@ -99,8 +104,13 @@ class PANWDATA__
         PH::print_stdout( "PANW data in " . $root . ":" );
         foreach( PanwData::sources() as $id => $s )
         {
-            $m = PanwData::meta( $root, $id );
             PH::print_stdout( " - " . str_pad( $id, 22 ) . " " . $s->title() );
+            if( $s->mode() === 'live' )
+            {
+                PH::print_stdout( "   live - asked with your key (key store entry " . $s->keyName() . ")" );
+                continue;
+            }
+            $m = PanwData::meta( $root, $id );
             PH::print_stdout( "   " . ( $m === null ? 'no data - update or unpack=' : 'updated ' . date( 'Y-m-d H:i', (int)( $m['updated'] ?? 0 ) ) . ' (' . ( $m['origin'] ?? '?' ) . ')'
                     . ( isset( $m['issues'] ) ? ', ' . $m['issues'] . ' rows' : ( isset( $m['rows'] ) ? ', ' . $m['rows'] . ' rows' : '' ) ) . ( !empty( $m['warnings'] ) ? ', ' . count( $m['warnings'] ) . ' warnings' : '' ) ) );
         }
@@ -117,6 +127,21 @@ class PANWDATA__
         PH::print_stdout( "done: " . json_encode( array_intersect_key( $meta, array_flip( array( 'releases', 'issues', 'rows' ) ) ) ) );
         foreach( (array)( $meta['warnings'] ?? array() ) as $w )
             PH::print_stdout( "  WARNING " . $w );
+    }
+
+    /** a live source: one query with the user's key from the key store (an argument <keyName>= stores it there) */
+    private function live( PanwDataSource $src ): void
+    {
+        $name = (string)$src->keyName();
+        $given = isset( PH::$args[$name] ) && is_string( PH::$args[$name] ) && PH::$args[$name] !== '' ? PH::$args[$name] : null;
+        $key = (string)PanAPIConnector::findOrCreateConnectorFromHost( $name, $given )->apikey;
+        $q = array();
+        foreach( array_keys( $src->filters() ) as $k )
+            if( isset( PH::$args[$k] ) && is_string( PH::$args[$k] ) )
+                $q[$k] = PH::$args[$k];
+        $limit = isset( PH::$args['limit'] ) ? (int)PH::$args['limit'] : 50;
+        $t = PanwData::live( $src->id(), $q, $key, null, (int)( PH::$args['offset'] ?? 0 ), $limit );
+        $this->printTable( $t, $src->title() . ' (live)' . ( isset( $t['info']['day_remaining'] ) ? ' - ' . $t['info']['day_remaining'] . ' queries left today' : '' ) );
     }
 
     private function show( string $root, string $id ): void
@@ -138,16 +163,29 @@ class PANWDATA__
             PH::print_stdout( "written: " . PH::$args['json-out'] . " (" . count( $t['rows'] ) . " of " . $t['total'] . " rows)" );
             return;
         }
-        PH::print_stdout( $t['title'] . " - updated " . date( 'Y-m-d H:i', (int)( $t['meta']['updated'] ?? 0 ) ) . " - " . $t['total'] . " rows" . ( $t['total'] > count( $t['rows'] ) ? ", shown " . ( $t['offset'] + 1 ) . "-" . ( $t['offset'] + count( $t['rows'] ) ) . " (limit= offset=)" : "" ) );
+        $this->printTable( $t, $t['title'] . " - updated " . date( 'Y-m-d H:i', (int)( $t['meta']['updated'] ?? 0 ) ) );
+    }
+
+    private function printTable( array $t, string $head ): void
+    {
+        if( isset( PH::$args['json-out'] ) && ( $t['meta'] ?? null ) === null )
+        {
+            file_put_contents( (string)PH::$args['json-out'], json_encode( $t, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+            PH::print_stdout( "written: " . PH::$args['json-out'] . " (" . count( $t['rows'] ) . " of " . $t['total'] . " rows)" );
+            return;
+        }
+        PH::print_stdout( $head . " - " . $t['total'] . " rows" . ( $t['total'] > count( $t['rows'] ) ? ", shown " . ( $t['offset'] + 1 ) . "-" . ( $t['offset'] + count( $t['rows'] ) ) . " (limit= offset=)" : "" ) );
+        $long = array( 'text', 'description' );
         foreach( $t['rows'] as $row )
         {
             $line = array();
             foreach( $t['columns'] as $k => $label )
-                if( $k !== 'url' && (string)( $row[$k] ?? '' ) !== '' )
-                    $line[] = $k === 'text' ? '' : $label . ': ' . $row[$k];
-            PH::print_stdout( " - " . implode( ' | ', array_filter( $line ) ) );
-            if( isset( $row['text'] ) && $row['text'] !== '' )
-                PH::print_stdout( "     " . ( mb_strlen( $row['text'] ) > 400 ? mb_substr( $row['text'], 0, 400 ) . ' ...' : $row['text'] ) );
+                if( $k !== 'url' && !in_array( $k, $long, TRUE ) && (string)( $row[$k] ?? '' ) !== '' )
+                    $line[] = $label . ': ' . $row[$k];
+            PH::print_stdout( " - " . implode( ' | ', $line ) );
+            foreach( $long as $k )
+                if( isset( $row[$k] ) && $row[$k] !== '' )
+                    PH::print_stdout( "     " . ( mb_strlen( $row[$k] ) > 400 ? mb_substr( $row[$k], 0, 400 ) . ' ...' : $row[$k] ) );
         }
     }
 }

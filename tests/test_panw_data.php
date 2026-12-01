@@ -226,7 +226,67 @@ file_put_contents( $tmp . '/site/security.paloaltonetworks.com/json', '{"not":"a
 $err = null;
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault' ), 'the sources' );
+
+// ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
+$tv = PanwData::source( 'threat-vault' );
+eq( array( $tv->mode(), $tv->keyName(), $tv->hosts() ), array( 'live', 'threatvault-apikey', array( 'api.threatvault.paloaltonetworks.com' ) ), 'threat vault: live, key, host' );
+list( $u, $h ) = $tv->request( array( 'cve' => 'cve-2099-0001', 'category' => 'vulnerability', 'name' => 'Web <script> Shell!', 'unknown' => 'x' ), 'KEY-123', 0, 50 );
+eq( array( $u, $h ), array( 'https://api.threatvault.paloaltonetworks.com/service/v1/threats?name=Web+script+Shell&cve=CVE-2099-0001&type=vulnerability&offset=0&limit=50',
+    array( 'X-API-KEY: KEY-123', 'Accept: application/json' ) ), 'threat vault: the request (key in the header, never in the address; only letters / digits of a name)' );
+eq( strpos( $tv->request( array( 'hash' => str_repeat( 'A', 64 ) ), 'k', 0, 1 )[0], 'sha256=' . str_repeat( 'a', 64 ) ) !== FALSE
+    && strpos( $tv->request( array( 'hash' => str_repeat( 'b', 32 ) ), 'k', 0, 1 )[0], 'md5=' . str_repeat( 'b', 32 ) ) !== FALSE, TRUE, 'threat vault: hash as sha256 / md5' );
+foreach( array( 'nothing' => array(), 'id not digits' => array( 'id' => '12a' ), 'name too short' => array( 'name' => 'a-b' ), 'cve' => array( 'cve' => 'CVE-20' ),
+             'hash' => array( 'hash' => 'xyz' ), 'category' => array( 'category' => 'all' ) ) as $what => $q )
+{
+    $err = null;
+    try { $tv->request( $q, 'k', 0, 1 ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
+    eq( $err !== null, TRUE, 'threat vault: refused - ' . $what . ' (' . $err . ')' );
+}
+$err = null;
+try { $tv->request( array( 'id' => '1' ), "KEY\nX-Other: 1", 0, 1 ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
+eq( $err, 'the API key has blanks / control characters', 'threat vault: a key with a line break is not sent (no header injection)' );
+$answer = array( 'success' => TRUE, 'message' => 'Successful', 'count' => 2, 'link' => array( 'next' => null, 'previous' => null ), 'data' => array(
+    'vulnerability' => array( array( 'id' => '90001', 'name' => 'Synthetic Remote Code Execution', 'severity' => 'critical', 'default_action' => 'reset-both',
+        'cve' => array( 'CVE-2099-0001' ), 'status' => 'released', 'latest_release_version' => '9001', 'description' => 'A synthetic signature.' ) ),
+    'antivirus' => array( array( 'id' => '700001', 'name' => 'Virus/Synthetic.gen', 'severity' => array( 'value' => 'medium' ), 'subtype' => 'virus' ) ) ) );
+$seen = array();
+$req = function( int $status, $body, array $headers = array() ) use ( &$seen ) {
+    return function( string $url, array $h ) use ( $status, $body, $headers, &$seen ) { $seen = array( $url, $h ); return array( 'status' => $status, 'headers' => $headers, 'body' => is_string( $body ) ? $body : json_encode( $body ) ); };
+};
+$t = PanwData::live( 'threat-vault', array( 'cve' => 'CVE-2099-0001' ), 'KEY-123', $req( 200, $answer, array( 'x-day-ratelimit-remaining' => '1990' ) ), 0, 50 );
+eq( array( $t['total'], array_map( function( $r ) { return $r['id'] . ' ' . $r['category'] . ' ' . $r['severity'] . ' ' . $r['cve']; }, $t['rows'] ), $t['info'], $seen[1][0] ),
+    array( 2, array( '90001 vulnerability critical CVE-2099-0001', '700001 antivirus / virus medium ' ), array( 'day_remaining' => 1990 ), 'X-API-KEY: KEY-123' ), 'threat vault: rows of every category, the limits of the key' );
+foreach( array( array( 401, array( 'message' => 'Invalid key' ), 'refused the API key' ), array( 429, '', 'too many requests' ), array( 500, 'oops', 'HTTP 500' ),
+             array( 200, array( 'success' => FALSE, 'message' => 'Something broke' ), 'Something broke' ) ) as $c )
+{
+    $err = null;
+    try { PanwData::live( 'threat-vault', array( 'id' => '1' ), 'SECRET-KEY-9', $req( $c[0], $c[1] ) ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+    eq( array( strpos( (string)$err, $c[2] ) !== FALSE, strpos( (string)$err, 'SECRET-KEY-9' ) ), array( TRUE, FALSE ), 'threat vault: HTTP ' . $c[0] . ' - "' . $err . '" (never the key)' );
+}
+eq( PanwData::live( 'threat-vault', array( 'id' => '1' ), 'k', $req( 404, '' ) )['total'], 0, 'threat vault: not found - no rows' );
+$err = null;
+try { PanwData::live( 'threat-vault', array( 'id' => '1' ), '', $req( 200, $answer ) ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
+eq( strpos( (string)$err, 'no API key' ) !== FALSE, TRUE, 'threat vault: no key - not asked' );
+$err = null;
+try { PanwData::unpack( $zip, $root2, 'threat-vault' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( strpos( (string)$err, 'asked live' ) !== FALSE, TRUE, 'threat vault: nothing to unpack' );
+// command line: the key as argument (stored in the key store of the user - here a HOME of the test), the answer from a folder
+$tvDir = $tmp . '/tvpages/api.threatvault.paloaltonetworks.com/service/v1';
+@mkdir( $tvDir, 0755, TRUE );
+file_put_contents( $tvDir . '/threats?cve=CVE-2099-0001&offset=0&limit=50', json_encode( $answer ) );
+@mkdir( $tmp . '/home' );
+$run = function( string $args ) use ( $tmp ) {
+    exec( 'HOME=' . escapeshellarg( $tmp . '/home' ) . ' PANOSPHP_PANW_DATA_TEST_PAGES=' . escapeshellarg( $tmp . '/tvpages' ) . ' ' . escapeshellarg( PHP_BINARY ) . ' '
+        . escapeshellarg( dirname( __FILE__ ) . '/../utils/pan-os-php.php' ) . ' type=panw-data source=threat-vault ' . $args . ' 2>&1', $out, $rc );
+    return array( $rc, implode( "\n", $out ) );
+};
+list( $rc, $out ) = $run( 'cve=CVE-2099-0001 threatvault-apikey=KEY-TEST-1' );
+eq( array( $rc, strpos( $out, 'Threat Vault (live) - 2 rows' ) !== FALSE, strpos( $out, 'ID: 90001 | Category: vulnerability' ) !== FALSE, strpos( $out, 'KEY-TEST-1' ) ),
+    array( 0, TRUE, TRUE, FALSE ), 'cli: threat vault with the key as argument (the key is not printed)' );
+eq( strpos( (string)@file_get_contents( $tmp . '/home/.panconfkeystore' ), 'threatvault-apikey' ) !== FALSE, TRUE, 'cli: the key is stored in the key store' );
+list( $rc, $out ) = $run( 'cve=CVE-2099-0001' );
+eq( array( $rc, strpos( $out, '2 rows' ) !== FALSE ), array( 0, TRUE ), 'cli: threat vault with the key of the key store' );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

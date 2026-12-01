@@ -402,7 +402,7 @@ class PanAPIConnector
      * @return PanAPIConnector
      */
     /** named entries of the key store: no device behind them (no connectivity check, no key generation) */
-    const NAMED_ENTRIES = array( 'bpa-apikey', 'license-apikey', 'ldap-password', 'maxmind-licensekey', 'gcp-mysql-password' );
+    const NAMED_ENTRIES = array( 'bpa-apikey', 'license-apikey', 'ldap-password', 'maxmind-licensekey', 'gcp-mysql-password', 'threatvault-apikey' );
 
     static public function isNamedEntry( $host )
     {

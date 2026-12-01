@@ -124,7 +124,8 @@ registry).
 
 **PANW data:** the tab PANW data shows public data of Palo Alto Networks kept by the installation (pan-os-php
 `type=panw-data`, `lib/misc-classes/PanwData.php`: PAN-OS release notes - known / addressed issues, security advisories),
-the same for every user. An administrator updates a source (a run of the installation: network for runs, its host on the
+the same for every user; Threat Vault is asked live by the API with the user's own key (named entry `threatvault-apikey`
+of My API keys, the network rules of the user, never with an API token). An administrator updates a source (a run of the installation: network for runs, its host on the
 allow list) or uploads a zip of `type=panw-data pack` (without internet); data in `<data>/central/panw-data/<source>`.
 A new source is a class of pan-os-php (`PanwDataSource`) - the tab shows it with its columns and filters without a
 change of the page. Help page [docs/13-panw-data.md](docs/13-panw-data.md); tests: `tests/test_panw_data.php`,

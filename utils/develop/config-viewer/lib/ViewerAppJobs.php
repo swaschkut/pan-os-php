@@ -284,6 +284,8 @@ trait ViewerAppJobs
             // the hosts of the source on the allow list; no key
             self::panwAdmin( $user );
             $src = $this->panwSource( $in['source'] ?? '' );
+            if( $src->mode() !== 'cache' )
+                throw new ViewerException( $src->title() . ' is asked live - nothing to update', 400 );
             foreach( $src->hosts() as $h )
                 if( ( $why = $this->networkRefusal( 'panos', $h, $user ) ) !== null )
                     throw new ViewerException( $why, 403 );

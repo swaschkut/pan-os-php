@@ -7,9 +7,21 @@ every user, searchable, also without internet:
 |---|---|---|
 | PAN-OS release notes | known and addressed issues of every PAN-OS release and hotfix; for a known issue the releases that address it | docs.paloaltonetworks.com |
 | Security advisories | the advisories of every product: severity, score, affected / fixed versions; filter **Affects version** checks one version exactly (e.g. `PAN-OS 11.2.5-h2`) | security.paloaltonetworks.com |
+| Threat Vault | threat signatures (vulnerability, spyware, file format, antivirus, DNS, …) by ID, name, CVE or sample hash - **live, with your own key** (below) | api.threatvault.paloaltonetworks.com |
 
 Each source is a tab of its own with its filters (search, version, kind, …); **open** opens the page of the entry at
 Palo Alto Networks.
+
+## Threat Vault: your own key
+
+Threat Vault is not kept by the installation - every **Ask** asks Palo Alto Networks with **your** Threat Vault API key:
+
+* store it under Account, My API keys: kind **named entry**, name `threatvault-apikey` (the key of your Customer
+  Support Portal account, Assets, API Key Management; it needs a Threat Prevention / Advanced Threat Prevention
+  subscription). It is stored encrypted, never shown again and used only for your queries - nobody else uses it.
+* network for runs is on and `api.threatvault.paloaltonetworks.com` is on the allow list (for you)
+* Palo Alto Networks allows 200 queries per minute and 2,000 per day per key; the page shows how many are left today
+* not with an API token of a project (the key is personal)
 
 ## Which PAN-OS versions
 
@@ -47,6 +59,10 @@ pan-os-php type=panw-data                                                    the
 pan-os-php type=panw-data source=panos-release-notes release=11.2 kind=known search=commit
 pan-os-php type=panw-data source=security-advisories affects="PAN-OS 11.2.5-h2"
 pan-os-php type=panw-data source=… update [full] | pack=<zip> | unpack=<zip> | json-out=<file>
+pan-os-php type=panw-data source=threat-vault cve=CVE-2024-3400 [category=vulnerability] [threatvault-apikey=<key>]
 ```
+
+Threat Vault on the command line takes the key of the key store entry `threatvault-apikey` (`threatvault-apikey=<key>`
+stores it there once).
 
 `dir=` is the folder of the data (default `PANOSPHP_PANW_DATA_DIR`, else `lib/resources/panw-data`).

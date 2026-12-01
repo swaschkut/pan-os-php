@@ -4,6 +4,7 @@
  * user: a table with the filters the source names. Administrators: update (a run of the installation - network for runs,
  * the hosts on the allow list), upload of a zip of type=panw-data pack (without internet), back to the data of the image.
  * A new source in pan-os-php appears here without a change of this page (columns / filters come with the data).
+ * A live source (Threat Vault) is asked with the user's own key on every query: no update, no upload - only the query.
  */
 'use strict';
 
@@ -16,6 +17,7 @@ async function showPanwData(sourceId, preset) {
     setPlace({ page: 'panw-data', source: src.id });
     const tabs = el('div', { class: 'tabs' }, list.sources.map(s => el('button', { type: 'button', class: s.id === src.id ? 'on' : '', text: s.title,
         onclick: () => run(() => showPanwData(s.id)) })));
+    if (src.live) { panwLivePage(list, src, tabs, preset); return; }
     const meta = src.meta;
     const state = meta ? (src.where === 'installation' ? 'Data of this installation' : 'Data shipped with pan-os-php') + ' - updated ' + fmtTime(meta.updated)
         + (meta.origin ? ' (' + meta.origin + (meta.by ? ', ' + meta.by : '') + ')' : '')
@@ -41,20 +43,58 @@ async function showPanwData(sourceId, preset) {
         const q = new URLSearchParams({ offset: String(offset), limit: String(PANW_LIMIT) });
         for (const [k, i] of Object.entries(inputs)) if (i.value.trim() !== '') q.set(k, i.value.trim());
         const t = await api('GET', 'panw-data/' + encodeURIComponent(src.id) + '?' + q.toString());
-        const cols = Object.entries(t.columns);
         const pager = el('div', { class: 'row' },
             el('span', { class: 'muted', text: t.total === 0 ? 'nothing found' : (t.offset + 1) + ' - ' + (t.offset + t.rows.length) + ' of ' + t.total }),
             t.offset > 0 ? el('button', { type: 'button', text: 'Previous', onclick: () => run(async () => { offset = Math.max(0, offset - PANW_LIMIT); await load(); }) }) : null,
             t.offset + t.rows.length < t.total ? el('button', { type: 'button', text: 'Next', onclick: () => run(async () => { offset += PANW_LIMIT; await load(); }) }) : null);
-        body.replaceChildren(pager, t.rows.length === 0 ? el('p', {}) : table(cols.map(c => c[1]), t.rows.map(r => el('tr', {}, cols.map(([k]) =>
-            k === 'url' ? el('td', {}, r.url && /^https:\/\//.test(r.url) ? el('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer', text: 'open' }) : null)
-                : el('td', { class: k === 'text' ? 'wrap' : '', text: Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] === undefined || r[k] === null ? '' : r[k]) }))))));
+        body.replaceChildren(pager, t.rows.length === 0 ? el('p', {}) : panwRows(t));
     }
     const search = el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; await load(); }); } },
         el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Show' })), body);
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }),
-        tabs, info, meta ? search : null);
+        tabs, info, meta ? [search] : []);
     if (meta) await load();
+}
+
+// the rows of a table of PANW data (columns of the source; 'url': a link)
+function panwRows(t) {
+    const cols = Object.entries(t.columns);
+    return table(cols.map(c => c[1]), t.rows.map(r => el('tr', {}, cols.map(([k]) =>
+        k === 'url' ? el('td', {}, r.url && /^https:\/\//.test(r.url) ? el('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer', text: 'open' }) : null)
+            : el('td', { class: ['text', 'description', 'title', 'name', 'affected', 'fixed'].includes(k) ? 'wrap' : '', text: Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] === undefined || r[k] === null ? '' : r[k]) })))));
+}
+
+// a live source: the user's own key (named entry of My API keys) - every query asks Palo Alto Networks
+function panwLivePage(list, src, tabs, preset) {
+    const refused = (src.hosts || []).filter(h => h.refused);
+    const state = !src.key_ok ? 'Your API key is missing: Account, My API keys - named entry ' + src.key + '.'
+        : refused.length ? 'Not possible now: ' + refused.map(h => h.refused).join('; ')
+        : 'Asked live with your API key (' + src.key + ').';
+    const inputs = {};
+    const filterNodes = Object.entries(src.filters).map(([k, f]) => {
+        const v = (preset && preset[k]) || '';
+        inputs[k] = f.kind === 'choice' ? el('select', {}, el('option', { value: '', text: 'any' }), (f.choices || []).map(c => el('option', { value: c, text: c, selected: c === v })))
+            : el('input', { value: v, autocomplete: 'off' });
+        return field(f.label, inputs[k]);
+    });
+    const body = el('div', {});
+    let offset = 0;
+    async function load() {
+        const q = new URLSearchParams({ offset: String(offset), limit: String(PANW_LIMIT) });
+        for (const [k, i] of Object.entries(inputs)) if (i.value.trim() !== '') q.set(k, i.value.trim());
+        body.replaceChildren(el('p', { class: 'muted', text: 'asking ...' }));
+        const t = await api('GET', 'panw-data/' + encodeURIComponent(src.id) + '?' + q.toString());
+        const left = t.info && t.info.day_remaining !== undefined ? ' - ' + t.info.day_remaining + ' queries of your key left today' : '';
+        body.replaceChildren(el('div', { class: 'row' },
+            el('span', { class: 'muted', text: (t.total === 0 ? 'nothing found' : (t.offset + 1) + ' - ' + (t.offset + t.rows.length) + ' of ' + t.total) + left }),
+            t.offset > 0 ? el('button', { type: 'button', text: 'Previous', onclick: () => run(async () => { offset = Math.max(0, offset - PANW_LIMIT); await load(); }) }) : null,
+            t.offset + t.rows.length < t.total ? el('button', { type: 'button', text: 'Next', onclick: () => run(async () => { offset += PANW_LIMIT; await load(); }) }) : null),
+            t.rows.length ? panwRows(t) : null);
+    }
+    main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }), tabs,
+        el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description }), el('p', { text: state })),
+        src.key_ok && !refused.length ? [el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; try { await load(); } catch (e) { body.replaceChildren(); throw e; } }); } },
+            el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Ask' })), body)] : []);
 }
 
 // administrators: update (run of the installation), upload (zip of type=panw-data pack), back to the image, last run
