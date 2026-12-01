@@ -756,6 +756,27 @@ $put( PanwDataProductComparison::PAGE, $cmpPage );
 eq( is_file( dirname( __FILE__ ) . '/../' . PanwDataProductComparison::ARCHIVE ), TRUE, 'compare: the copy of 2021 is shipped' );
 list( $rc, $out ) = $cli( 'source=product-comparison dir=' . escapeshellarg( $c13 ) . ' products=pa-3440,pa-3430' );
 eq( array( $rc, strpos( $out, 'PA-3440: 35.0 Gbps' ) !== FALSE ), array( 0, TRUE ), 'cli: compare' );
+// the archive of pan-os-php (values from the datasheets) and models no longer listed
+require_once dirname( __FILE__ ) . '/../lib/misc-classes/PanwDataArchive.php';
+PanwDataArchive::save( array( 'models' => array(
+    'PA-3050' => array( 'family' => 'PA-3000 Series', 'sources' => array( array( 'title' => 'PA-3000 Series spec sheet', 'url' => 'https://media.paloaltonetworks.com/documents/specsheet-pa-3000.pdf' ) ),
+        'values' => array( 'App-ID firewall throughput (Appmix)' => array( 'value' => '4 Gbps', 'source' => 0, 'page' => '1' ), 'Security rules' => array( 'value' => '5,000', 'source' => 0 ),
+            'Max sessions' => array( 'value' => '500,000' ) ),
+        'ports' => "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G\nethernet1/13-1/20: 8x SFP 1G" ),
+    'PA-3220' => array( 'values' => array( 'Security rulebase' => array( 'value' => '9,999' ), 'Old only row' => array( 'value' => 'x' ) ) ) ) ), $tmp . '/panw-archive.json' );
+$docs = array_values( array_filter( $docs, function( $d ) { return $d['product_name'] !== 'PA-3430'; } ) );
+$put( PanwDataProductComparison::SOLR . '&rows=70&start=0', $solr( array_slice( $docs, 0, 70 ), count( $docs ) ) );
+$put( PanwDataProductComparison::SOLR . '&rows=70&start=70', $solr( array_slice( $docs, 70 ), count( $docs ) ) );
+$meta = PanwData::update( $c13, 'product-comparison', $fetch9, array( 'archive' => $tmp . '/archive.json', 'panw-archive' => $tmp . '/panw-archive.json' ) );
+$t = PanwData::table( $c13, 'product-comparison', array( 'products' => 'pa-3050,pa-3220,pa-3430' ), 0, 500, $dirOf );
+$row = function( string $feature ) use ( $t ) { foreach( $t['rows'] as $r ) if( $r['feature'] === $feature ) return array( $r['p0'], $r['p1'], $r['p2'] ); return null; };
+eq( array( $meta['rows'], $row( 'Data' )[0], strpos( $row( 'Data' )[2], 'product comparison until ' ) === 0, $row( 'App-ID firewall throughput (Appmix)' ), $row( 'Security rulebase' ),
+        $row( 'Max sessions' )[0], $row( 'Old only row' )[1] ),
+    array( 75, 'archive of pan-os-php (datasheets / hardware references of Palo Alto Networks)', TRUE, array( '4 Gbps', '4.2 Gbps', '29.0 Gbps' ), array( '5,000', '10,000', '30,000' ), '500,000', 'x' ),
+    'compare: a model of the archive (its values by the name of the row, "Security rules" = Security rulebase), the comparison wins over the archive; a model no longer listed keeps its values' );
+eq( array( $row( 'Data ports' )[0], $row( 'RJ-45 (copper)' )[0], $row( 'SFP (1G)' )[0], array_column( $row( 'Documents' )[0], 'text' ) ),
+    array( "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G\nethernet1/13-1/20: 8x SFP 1G\n[archive]", '12', '8', array( 'PA-3000 Series spec sheet (archive)' ) ),
+    'compare: the data ports and documents of the archive' );
 
 // ---- 11. sign-in at the PANW single sign-on (stand-in of Okta Identity Engine + Threat Vault website), the website as a source
 require_once dirname( __FILE__ ) . '/panw_sso_mock.php';

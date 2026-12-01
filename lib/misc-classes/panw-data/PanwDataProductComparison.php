@@ -20,6 +20,7 @@
 
 require_once __DIR__ . '/PanwDataHardware.php';
 require_once __DIR__ . '/PanwDataVmSeries.php';
+require_once __DIR__ . '/../PanwDataArchive.php';
 
 /**
  * PANW data source: the firewall comparison - the data of the public product comparison of Palo Alto Networks
@@ -145,8 +146,46 @@ class PanwDataProductComparison extends PanwDataSource
         }
         else
             $warnings[] = 'the copy of 2021 (' . self::ARCHIVE . ') is missing - no VM-Series / older models';
-        // the pictures (the same address: not again)
         $prev = $this->readData( $dir, 'product-comparison' );
+        // models of the last update that the comparison does not list any more: kept with their values ("no longer listed")
+        $gone = 0;
+        foreach( (array)( $prev['products'] ?? array() ) as $p )
+            if( is_array( $p ) && isset( $p['key'], $p['name'] ) && in_array( $p['data'] ?? '', array( 'current', 'gone' ), TRUE ) && !isset( $products[$p['key']] ) )
+            {
+                $products[$p['key']] = array( 'data' => 'gone', 'gone_since' => (int)( $p['gone_since'] ?? ( $prev['fetched'] ?? time() ) ) ) + $p;
+                $gone++;
+            }
+        // the archive of pan-os-php (PA-200, PA-3000, PA-5000, …: from the datasheets / hardware references)
+        $inArchive = 0;
+        try
+        {
+            $arch = PanwDataArchive::load( isset( $opt['panw-archive'] ) ? (string)$opt['panw-archive'] : null );
+        }
+        catch( RuntimeException $e )
+        {
+            $arch = PanwDataArchive::empty();
+            $warnings[] = $e->getMessage();
+        }
+        foreach( $arch['models'] as $name => $m )
+        {
+            $k = self::key( (string)$name );
+            $labelled = array();
+            foreach( (array)( $m['values'] ?? array() ) as $label => $v )
+                $labelled[(string)$label] = (string)( is_array( $v ) ? ( $v['value'] ?? '' ) : $v );
+            $vals = self::byName( $labelled, $features );
+            $current = isset( $products[$k] ) && $products[$k]['data'] === 'current';
+            $p = $products[$k] ?? array( 'key' => $k, 'name' => (string)$name, 'series' => (string)( $m['family'] ?? '' ), 'datasheet' => '', 'image' => '', 'values' => array(), 'data' => '' );
+            // the comparison of now wins; the archive fills what it does not have
+            $p['values'] = $current ? $p['values'] + $vals : array_merge( (array)$p['values'], $vals );
+            if( !$current )
+                $p['data'] = $p['data'] === '' ? 'archive' : $p['data'] . '+archive';
+            if( trim( (string)( $m['ports'] ?? '' ) ) !== '' )
+                $p['ports'] = (string)$m['ports'];
+            $p['archive_sources'] = array_values( array_filter( (array)( $m['sources'] ?? array() ), function( $s ) { return is_array( $s ) && PanwDataArchive::https( (string)( $s['url'] ?? '' ) ); } ) );
+            $products[$k] = $p;
+            $inArchive++;
+        }
+        // the pictures (the same address: not again)
         $cached = array();
         foreach( (array)( $prev['products'] ?? array() ) as $p )
             if( is_array( $p ) && !empty( $p['picture'] ) && !empty( $p['image'] ) && is_file( $dir . '/data/' . $p['picture'] ) )
@@ -190,7 +229,7 @@ class PanwDataProductComparison extends PanwDataSource
             if( preg_match( '/\.(png|jpg|gif)$/', $f ) && !isset( $used[$f] ) )
                 unlink( $dir . '/data/' . $f );
         $this->writeData( $dir, 'product-comparison', array( 'fetched' => time(), 'features' => $features, 'groups' => $groups, 'products' => array_values( $products ) ) );
-        $log( count( $products ) . ' models (' . $archived . ' of the copy of 2021), ' . count( $features ) . ' rows, ' . $pictures . ' pictures' );
+        $log( count( $products ) . ' models (' . $archived . ' of the copy of 2021, ' . $inArchive . ' of the archive, ' . $gone . ' no longer listed), ' . count( $features ) . ' rows, ' . $pictures . ' pictures' );
         return array( 'rows' => count( $products ), 'pictures' => $pictures, 'warnings' => $warnings );
     }
 
@@ -274,6 +313,24 @@ class PanwDataProductComparison extends PanwDataSource
         return array( 'key' => self::key( $name ), 'name' => $name, 'series' => (string)( $d['1-0-2-1_dfi'] ?? '' ),
             'datasheet' => preg_match( '#^/content/pan/en_US/(.+)\.html$#', $url, $m ) ? 'https://' . self::HOST . '/' . $m[1] : '',
             'image' => preg_match( '#^/content/dam/[A-Za-z0-9/._ -]+$#', $img ) ? str_replace( ' ', '%20', $img ) : '', 'values' => $values );
+    }
+
+    /** values named by their row (copy of 2021, archive): by the key of the row of the comparison, else 'old:<name>' */
+    private static function byName( array $labelled, array $features ): array
+    {
+        $byName = array();
+        foreach( $features as $f )
+            $byName[mb_strtolower( $f['name'] )] = $f['key'];
+        $values = array();
+        foreach( $labelled as $label => $v )
+        {
+            if( trim( (string)$v ) === '' )
+                continue;
+            $l = mb_strtolower( (string)$label );
+            $l = self::ALIASES[$l] ?? $l;
+            $values[$byName[$l] ?? 'old:' . $label] = trim( (string)$v );
+        }
+        return $values;
     }
 
     /** a model of the copy of 2021: its values are named (no keys) - by the name of the row now, or a row of its own */
@@ -428,7 +485,12 @@ class PanwDataProductComparison extends PanwDataSource
         $add( 'Product', 'Data', 'where the values below come from', function( $c ) use ( $prod ) {
             $p = $prod( $c );
             if( $p !== null )
-                return $p['data'] === '2021' ? 'product comparison of 2021 (no longer listed by Palo Alto Networks)' : 'product comparison (current)';
+            {
+                $what = array( 'current' => 'product comparison (current)', '2021' => 'product comparison of 2021 (no longer listed by Palo Alto Networks)',
+                    'gone' => 'product comparison until ' . date( 'Y-m-d', (int)( $p['gone_since'] ?? 0 ) ) . ' (no longer listed by Palo Alto Networks)',
+                    'archive' => 'archive of pan-os-php (datasheets / hardware references of Palo Alto Networks)' );
+                return implode( ' + ', array_map( function( $d ) use ( $what ) { return $what[$d] ?? $d; }, explode( '+', (string)$p['data'] ) ) );
+            }
             return $c['vm'] !== null ? 'VM-Series documentation' : 'no capacity data (hardware only)';
         } );
         $add( 'Product', 'State', '', $hw( 'state' ) );
@@ -444,6 +506,8 @@ class PanwDataProductComparison extends PanwDataSource
             $l = array();
             if( $p !== null && $p['datasheet'] !== '' )
                 $l[] = array( 'text' => 'Datasheet', 'url' => $p['datasheet'] );
+            foreach( (array)( $p['archive_sources'] ?? array() ) as $s )
+                $l[] = array( 'text' => (string)( $s['title'] ?: 'Document' ) . ' (archive)', 'url' => (string)$s['url'] );
             foreach( array_merge( (array)( $c['hardware']['links'] ?? array() ), (array)( $c['vm']['links'] ?? array() ) ) as $x )
                 // the datasheet of the comparison replaces the one the hardware names after the family
                 if( !in_array( $x['url'], array_column( $l, 'url' ), TRUE ) && !( $x['text'] === 'Datasheet' && count( $l ) && $l[0]['text'] === 'Datasheet' ) )
@@ -451,12 +515,22 @@ class PanwDataProductComparison extends PanwDataSource
             return $l;
         } );
         // the data ports of the hardware reference (one line per range) and the physical ports by connector
-        $add( 'Data ports', 'Data ports', 'ethernet1/x of the front panel table of the hardware reference; "numbered by order": the page gives no numbers', function( $c ) {
-            return (string)( $c['hardware']['ports'] ?? '' );
+        // (a model without them in the hardware reference: the ports of the archive)
+        $portList = function( $c ) use ( $prod ) {
+            if( !empty( $c['hardware']['port_list'] ) )
+                return (array)$c['hardware']['port_list'];
+            $p = $prod( $c );
+            return $p !== null && trim( (string)( $p['ports'] ?? '' ) ) !== '' ? PanwDataArchive::ports( (string)$p['ports'] ) : array();
+        };
+        $add( 'Data ports', 'Data ports', 'ethernet1/x of the front panel table of the hardware reference (else of the archive); "numbered by order": the page gives no numbers', function( $c ) use ( $prod ) {
+            if( (string)( $c['hardware']['ports'] ?? '' ) !== '' )
+                return (string)$c['hardware']['ports'];
+            $p = $prod( $c );
+            return $p !== null && trim( (string)( $p['ports'] ?? '' ) ) !== '' ? trim( (string)$p['ports'] ) . "\n[archive]" : '';
         } );
         foreach( PanwDataPorts::KIND_ORDER as $kind )
-            $add( 'Data ports', $kind, 'physical ports', function( $c ) use ( $kind ) {
-                $n = PanwDataPorts::counts( (array)( $c['hardware']['port_list'] ?? array() ) )[$kind] ?? 0;
+            $add( 'Data ports', $kind, 'physical ports', function( $c ) use ( $kind, $portList ) {
+                $n = PanwDataPorts::counts( $portList( $c ) )[$kind] ?? 0;
                 return $n ? (string)$n : '';
             } );
         // PA-VM

@@ -1,0 +1,125 @@
+<?php
+/**
+ * ISC License
+ *
+ * Copyright (c) 2026, Sven Waschkut - pan-os-php@waschkut.net
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/**
+ * The archive of firewall data (lib/misc-classes/PanwDataArchive.php) and its page (utils/develop/panw-archive):
+ * clean / save / load, the data ports as text, the overview (with / without values, data ports), the form next to the PDF,
+ * saving, the PDF copy (documents of Palo Alto Networks only), only this computer. Synthetic data only.
+ *   php tests/test_panw_archive.php
+ */
+$repo = dirname( __FILE__, 2 );
+require_once $repo . '/lib/misc-classes/PanwDataArchive.php';
+$failed = array(); $checks = 0;
+function eq( $actual, $expected, $msg )
+{
+    global $failed, $checks;
+    $checks++;
+    print ( $actual === $expected ? "ok   " : "FAIL " ) . $msg . "\n";
+    if( $actual !== $expected )
+        $failed[] = $msg . "\n      expected " . json_encode( $expected ) . "\n      got      " . json_encode( $actual );
+}
+$tmp = sys_get_temp_dir() . '/panw-archive-' . getmypid();
+mkdir( $tmp, 0700, TRUE );
+$procs = array();
+register_shutdown_function( function() use ( $tmp, &$procs ) {
+    foreach( $procs as $p ) if( is_resource( $p ) ) { proc_terminate( $p ); proc_close( $p ); }
+    exec( 'rm -rf ' . escapeshellarg( $tmp ) );
+} );
+
+// ---- 1. the archive: only what belongs into it
+$c = PanwDataArchive::clean( array( 'models' => array(
+    'PA-3050' => array( 'family' => 'PA-3000 Series', 'sources' => array( array( 'title' => 'spec', 'url' => 'https://media.paloaltonetworks.com/documents/specsheet-pa-3000.pdf' ),
+        array( 'title' => 'plain http', 'url' => 'http://example.com/x.pdf' ) ),
+        'values' => array( 'Security rules' => array( 'value' => ' 5,000 ', 'source' => '0', 'page' => '1' ), 'Empty' => array( 'value' => '' ), 'Bad source' => array( 'value' => '1', 'source' => '7' ) ),
+        'ports' => "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G\r\n" ),
+    'not a model' => array( 'values' => array( 'x' => '1' ) ) ) ) );
+eq( array( array_keys( $c['models'] ), count( $c['models']['PA-3050']['sources'] ), $c['models']['PA-3050']['values'], $c['models']['PA-3050']['ports'] ),
+    array( array( 'PA-3050' ), 1, array( 'Security rules' => array( 'value' => '5,000', 'source' => 0, 'page' => '1' ), 'Bad source' => array( 'value' => '1' ) ), 'ethernet1/1-1/12: 12x RJ-45 10M/100M/1G' ),
+    'clean: model names only, https documents only, empty values left out, a document number that does not exist dropped' );
+PanwDataArchive::save( $c, $tmp . '/a.json' );
+$l = PanwDataArchive::load( $tmp . '/a.json' );
+file_put_contents( $tmp . '/new.json', json_encode( array( 'format' => 99, 'models' => array() ) ) );
+$e = null;
+try { PanwDataArchive::load( $tmp . '/new.json' ); } catch( RuntimeException $x ) { $e = $x->getMessage(); }
+eq( array( $l['models'] === $c['models'], PanwDataArchive::load( $tmp . '/none.json' )['models'], strpos( (string)$e, 'format 99' ) !== FALSE,
+        strpos( (string)file_get_contents( $repo . '/' . PanwDataArchive::FILE ), '"format": 1' ) !== FALSE ),
+    array( TRUE, array(), TRUE, TRUE ), 'save / load; a missing file: empty; a newer format refused; the archive of the repository is there' );
+$p = PanwDataArchive::ports( "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G\nethernet1/13-1/14: 2x SFP+ 10G (can be HA1)\nethernet1/27-1/36: 2x QSFP28 100G\nrubbish" );
+eq( array( count( $p ), $p[1]['types'], $p[1]['notes'], $p[2]['physical'], PanwDataPorts::counts( $p ) ),
+    array( 3, array( 'SFP+' ), array( 'can be HA1' ), 2, array( 'RJ-45 (copper)' => 12, 'SFP+ (10G)' => 2, 'QSFP28 (100G)' => 2 ) ), 'ports as text: ranges, connector, notes, physical ports; a line that does not fit left out' );
+
+// ---- 2. the page: overview, form, save, PDF
+$s = stream_socket_server( 'tcp://127.0.0.1:0' );
+$port = (int)substr( strrchr( stream_socket_get_name( $s, FALSE ), ':' ), 1 );
+fclose( $s );
+@mkdir( $tmp . '/pages/media.paloaltonetworks.com/documents', 0755, TRUE );
+file_put_contents( $tmp . '/pages/media.paloaltonetworks.com/documents/specsheet-pa-3000.pdf', "%PDF-1.4\nsynthetic\n" );
+file_put_contents( $tmp . '/pages/media.paloaltonetworks.com/documents/page.pdf', '<html>no pdf</html>' );
+file_put_contents( $tmp . '/check.json', json_encode( array( '_about' => 'local', 'PA-3050' => array( 'Security rules' => '5000', 'Only in check' => '7' ) ) ) );
+$null = array( 0 => array( 'file', '/dev/null', 'r' ), 1 => array( 'file', '/dev/null', 'w' ), 2 => array( 'file', '/dev/null', 'w' ) );
+$procs[] = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, $repo . '/utils/develop/panw-archive/index.php' ), $null, $pipes, $tmp,
+    array( 'PATH' => (string)getenv( 'PATH' ), 'PANW_ARCHIVE_FILE' => $tmp . '/archive.json', 'PANW_ARCHIVE_CACHE' => $tmp . '/cache', 'PANW_ARCHIVE_PAGES' => $tmp . '/pages',
+        'PANW_ARCHIVE_CHECK' => $tmp . '/check.json', 'PANOSPHP_PANW_DATA_DIR' => $tmp . '/nodata' ) );
+$base = 'http://127.0.0.1:' . $port;
+for( $i = 0; $i < 50 && @file_get_contents( $base . '/' ) === FALSE; $i++ )
+    usleep( 100000 );
+$cookie = '';
+$get = function( string $path, ?array $post = null, string $host = '' ) use ( $base, &$cookie ) {
+    $h = 'Cookie: ' . $cookie . ( $host !== '' ? "\r\nHost: " . $host : '' ) . ( $post !== null ? "\r\nContent-Type: application/x-www-form-urlencoded" : '' );
+    $raw = (string)@file_get_contents( $base . $path, FALSE, stream_context_create( array( 'http' => array( 'method' => $post !== null ? 'POST' : 'GET', 'header' => $h,
+        'content' => $post !== null ? http_build_query( $post ) : '', 'ignore_errors' => TRUE, 'follow_location' => 0 ) ) ) );
+    foreach( $http_response_header as $l )
+        if( preg_match( '/^Set-Cookie:\s*([^;]+)/i', $l, $m ) ) $cookie = $m[1];
+    return array( (int)substr( $http_response_header[0], 9, 3 ), $raw, $http_response_header );
+};
+$o = $get( '/' );
+eq( array( $o[0], strpos( $o[1], '>PA-3050</a>' ) !== FALSE, strpos( $o[1], '>PA-3220</a>' ) !== FALSE, substr_count( $get( '/?f=missing' )[1], 'class="miss">no values' ) >= 13,
+        strpos( $get( '/?f=missing' )[1], '>PA-3220</a>' ), strpos( $get( '/?q=PA-50' )[1], '>PA-5060</a>' ) !== FALSE ),
+    array( 200, TRUE, TRUE, TRUE, FALSE, TRUE ), 'overview: the old models, the models of the copy of 2021; filter "no values" (PA-3220 has the copy of 2021), search' );
+eq( $get( '/', null, 'evil.example.com' )[0], 403, 'only this computer (Host header)' );
+$f = $get( '/?a=edit&m=PA-3050' );
+preg_match( '/name="csrf" value="([0-9a-f]+)"/', $f[1], $cs );
+eq( array( $f[0], strpos( $f[1], 'specsheet-pa-3000.pdf' ) !== FALSE, strpos( $f[1], '<iframe id="pdf" src="/?a=pdf&amp;u=' ) !== FALSE, strpos( $f[1], 'Only in check' ) !== FALSE,
+        (bool)preg_match( '/Security rules<input type="hidden" name="label\[(\d+)\]"/', $f[1] ) ),
+    array( 200, TRUE, TRUE, TRUE, TRUE ), 'form: the known document of the family proposed and shown, the rows of the copy of 2021, check values without a row listed' );
+preg_match( '/Security rules<input type="hidden" name="label\[(\d+)\]"/', $f[1], $ri );
+$i = (int)$ri[1];
+$r = $get( '/?a=save&m=PA-3050', array( 'csrf' => 'wrong' ) );
+eq( $r[0], 403, 'save: without the token of the form refused' );
+$r = $get( '/?a=save&m=PA-3050', array( 'csrf' => $cs[1], 'family' => 'PA-3000 Series', 'src_title' => array( 'spec', '' ), 'src_url' => array( 'https://media.paloaltonetworks.com/documents/specsheet-pa-3000.pdf', 'https://evil.example.com/x.pdf' ),
+    'label' => array( $i => 'Security rules' ), 'value' => array( $i => '5,000' ), 'vsrc' => array( $i => '0' ), 'page' => array( $i => '2' ),
+    'new_label' => 'Own row', 'new_value' => '42', 'ports' => "ethernet1/1-1/12: 12x RJ-45 10M/100M/1G", 'ports_src' => '0', 'ports_page' => '3', 'note' => 'from the spec sheet' ) );
+$a = PanwDataArchive::load( $tmp . '/archive.json' );
+eq( array( $r[0], $a['models']['PA-3050']['values'], count( $a['models']['PA-3050']['sources'] ), $a['models']['PA-3050']['ports_source'], $a['models']['PA-3050']['note'] ),
+    array( 302, array( 'Security rules' => array( 'value' => '5,000', 'source' => 0, 'page' => '2' ), 'Own row' => array( 'value' => '42' ) ), 1,
+        array( 'source' => 0, 'page' => '3' ), 'from the spec sheet' ), 'save: values with document and page, a row of its own, ports; a document not of Palo Alto Networks left out' );
+$f = $get( '/?a=edit&m=PA-3050&saved=1' );
+eq( array( strpos( $f[1], 'saved in panw-archive' ) !== FALSE || strpos( $f[1], 'saved in ' ) !== FALSE, (bool)preg_match( '/<tr class="diff"><td>Security rules/', $f[1] ),
+        strpos( $get( '/?f=archive' )[1], '>PA-3050</a>' ) !== FALSE ),
+    array( TRUE, TRUE, TRUE ), 'after saving: the values in the form, a value that differs from the check file marked, the model in "in the archive"' );
+$pdf = $get( '/?a=pdf&u=' . rawurlencode( 'https://media.paloaltonetworks.com/documents/specsheet-pa-3000.pdf' ) );
+eq( array( $pdf[0], strncmp( $pdf[1], '%PDF', 4 ), count( preg_grep( '#^Content-Type: application/pdf#i', $pdf[2] ) ), count( glob( $tmp . '/cache/*.pdf' ) ),
+        $get( '/?a=pdf&u=' . rawurlencode( 'https://evil.example.com/x.pdf' ) )[0], $get( '/?a=pdf&u=' . rawurlencode( 'https://media.paloaltonetworks.com/documents/page.pdf' ) )[0],
+        $get( '/?a=pdf&u=' . rawurlencode( 'http://media.paloaltonetworks.com/documents/specsheet-pa-3000.pdf' ) )[0] ),
+    array( 200, 0, 1, 1, 400, 415, 400 ), 'PDF: a copy here (same origin for the frame); only https documents of Palo Alto Networks; not a PDF: refused' );
+
+print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
+foreach( $failed as $f )
+    print " - " . $f . "\n";
+exit( count( $failed ) ? 1 : 0 );

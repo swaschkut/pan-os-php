@@ -1,0 +1,5 @@
+{
+    "format": 1,
+    "about": "Values of firewalls Palo Alto Networks no longer lists, from its public datasheets / hardware references - every value with its document and page. Entered with utils/develop/panw-archive.",
+    "models": {}
+}
