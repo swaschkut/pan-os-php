@@ -280,7 +280,8 @@
                             "!allow"
                         ],
                         "local-deep-learning": [
-                            "enable"
+                            "enable",
+                            "disable"
                         ]
                     }
                 ]
@@ -350,7 +351,8 @@
                             "!allow"
                         ],
                         "local-deep-learning": [
-                            "enable"
+                            "enable",
+                            "disable"
                         ]
                     }
                 ]
