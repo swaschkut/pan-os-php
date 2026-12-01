@@ -35,8 +35,9 @@
 class PanwData
 {
     const FORMAT = 1;
-    /** a file of the cache: meta.json or data/<name>.json */
-    const FILE_RE = '#^(meta\.json|data/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.json)$#';
+    /** a file of the cache: meta.json, data/<name>.json or a picture data/<name>.png|jpg|gif (never SVG: it can hold script) */
+    const FILE_RE = '#^(meta\.json|data/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(json|png|jpg|gif))$#';
+    const IMAGE_MAX = 5242880;   // 5 MB a picture
     const UNPACK_MAX = 209715200;   // 200 MB unpacked
     const UNPACK_FILES_MAX = 20000;
 
@@ -45,6 +46,11 @@ class PanwData
         'panos-release-notes' => 'PanwDataPanosReleaseNotes',
         'security-advisories' => 'PanwDataSecurityAdvisories',
         'threat-vault' => 'PanwDataThreatVault',
+        'hardware' => 'PanwDataHardware',
+        'vm-series' => 'PanwDataVmSeries',
+        'eol-announcements' => 'PanwDataEolAnnouncements',
+        'eol-hardware' => 'PanwDataEolHardware',
+        'eol-software' => 'PanwDataEolSoftware',
     );
 
     /** a further source (e.g. of a plug-in): $class extends PanwDataSource */
@@ -225,6 +231,14 @@ class PanwData
             foreach( $files as $rel => $i )
             {
                 $content = $z->getFromIndex( $i );
+                if( substr( $rel, -5 ) !== '.json' )
+                {
+                    // a picture: what its name says, not larger than IMAGE_MAX
+                    if( !is_string( $content ) || strlen( $content ) > self::IMAGE_MAX || self::imageType( $content ) !== strtolower( pathinfo( $rel, PATHINFO_EXTENSION ) ) )
+                        throw new RuntimeException( 'PANW data: ' . $rel . ' is no ' . pathinfo( $rel, PATHINFO_EXTENSION ) . ' picture' );
+                    file_put_contents( $new . '/' . $rel, $content );
+                    continue;
+                }
                 if( !is_string( $content ) || !is_array( json_decode( $content, TRUE ) ) )
                     throw new RuntimeException( 'PANW data: ' . $rel . ' is no JSON' );
                 file_put_contents( $new . '/' . $rel, $content );
@@ -306,8 +320,18 @@ class PanwData
         $src = self::source( $id );
         $meta = self::meta( $root, $id );
         $res = $meta === null ? array( 'total' => 0, 'rows' => array() ) : $src->rows( $root . '/' . $id, $filter, max( 0, $offset ), max( 1, min( 1000, $limit ) ) );
+        $facets = array();
+        if( $meta !== null )
+            foreach( $src->facets() as $col )
+            {
+                $vals = array();
+                foreach( $src->allRows( $root . '/' . $id ) as $r )
+                    if( isset( $r[$col] ) && is_string( $r[$col] ) && $r[$col] !== '' )
+                        $vals[$r[$col]] = TRUE;
+                $facets[$col] = array_keys( $vals );
+            }
         return array( 'source' => $id, 'title' => $src->title(), 'columns' => $src->columns(), 'filters' => $src->filters(),
-            'meta' => $meta, 'total' => $res['total'], 'offset' => max( 0, $offset ), 'rows' => $res['rows'] );
+            'meta' => $meta, 'total' => $res['total'], 'offset' => max( 0, $offset ), 'rows' => $res['rows'], 'facets' => $facets );
     }
 
     /** the file names of a folder (none: empty) - no warning (the error handler of pan-os-php stops on one) */
@@ -391,6 +415,108 @@ class PanwData
         };
     }
 
+    /** 'png' / 'jpg' / 'gif' by the first bytes, null: none of them */
+    public static function imageType( string $bytes ): ?string
+    {
+        if( strncmp( $bytes, "\x89PNG\r\n\x1a\n", 8 ) === 0 )
+            return 'png';
+        if( strncmp( $bytes, "\xFF\xD8\xFF", 3 ) === 0 )
+            return 'jpg';
+        if( strncmp( $bytes, 'GIF87a', 6 ) === 0 || strncmp( $bytes, 'GIF89a', 6 ) === 0 )
+            return 'gif';
+        return null;
+    }
+
+    /** a picture of the cache of source $id: array( path, mime ) - null: no such picture */
+    public static function image( string $root, string $id, string $name ): ?array
+    {
+        self::source( $id );
+        if( !preg_match( self::FILE_RE, 'data/' . $name ) || substr( $name, -5 ) === '.json' )
+            return null;
+        $path = $root . '/' . $id . '/data/' . $name;
+        if( !is_file( $path ) )
+            return null;
+        $mime = array( 'png' => 'image/png', 'jpg' => 'image/jpeg', 'gif' => 'image/gif' );
+        $type = self::imageType( (string)file_get_contents( $path, FALSE, null, 0, 16 ) );
+        return $type === null || $type !== strtolower( pathinfo( $name, PATHINFO_EXTENSION ) ) ? null : array( $path, $mime[$type] );
+    }
+
+    /** an HTML page as DOMXPath (no network, no entities; errors of the page do not count) */
+    public static function dom( string $html ): DOMXPath
+    {
+        $d = new DOMDocument();
+        $prev = libxml_use_internal_errors( TRUE );
+        $d->loadHTML( '<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_COMPACT );
+        libxml_clear_errors();
+        libxml_use_internal_errors( $prev );
+        return new DOMXPath( $d );
+    }
+
+    /** text of a node: white space as one blank, each <br> as $br (empty lines dropped) */
+    public static function nodeText( DOMNode $n, string $br = ' ' ): string
+    {
+        $html = (string)preg_replace( '#<br\b[^>]*>#i', "\x01", (string)$n->ownerDocument->saveHTML( $n ) );
+        $parts = array();
+        foreach( explode( "\x01", $html ) as $p )
+        {
+            $p = trim( str_replace( "\xc2\xa0", ' ', self::text( $p ) ) );
+            if( $p !== '' )
+                $parts[] = $p;
+        }
+        return trim( implode( $br, $parts ) );
+    }
+
+    /** the links of a node: list of array( text, url ) - https only, relative to $base (e.g. https://www.paloaltonetworks.com) */
+    public static function nodeLinks( DOMXPath $x, DOMNode $n, string $base ): array
+    {
+        $out = array();
+        foreach( $x->query( './/a[@href]', $n ) as $a )
+        {
+            $href = trim( $a->getAttribute( 'href' ) );
+            if( $href === '' || $href[0] === '#' )
+                continue;
+            if( $href[0] === '/' && ( $href[1] ?? '' ) !== '/' )
+                $href = rtrim( $base, '/' ) . $href;
+            if( !preg_match( '#^https://[A-Za-z0-9.-]+(/|$)#', $href ) )
+                continue;
+            $out[] = array( 'text' => self::text( $a->ownerDocument->saveHTML( $a ) ), 'url' => $href );
+        }
+        return $out;
+    }
+
+    /** the rows of the tables of a page that hold no table themselves: list of DOMElement <tr> */
+    public static function leafRows( DOMXPath $x, ?DOMNode $in = null ): array
+    {
+        $out = array();
+        foreach( $in === null ? $x->query( '//tr[not(.//tr)]' ) : $x->query( './/tr[not(.//tr)]', $in ) as $tr )
+            $out[] = $tr;
+        return $out;
+    }
+
+    /** the cells of a row: list of DOMElement <td> / <th> */
+    public static function cells( DOMXPath $x, DOMNode $tr ): array
+    {
+        $out = array();
+        foreach( $x->query( './td|./th', $tr ) as $c )
+            $out[] = $c;
+        return $out;
+    }
+
+    /** a date in the text ("November 16, 2026", "Nov 1, 2026", "July 30th, 2026", "06/30/2028", "31 Dec 2025") as Y-m-d, '' when none */
+    public static function date( string $t ): string
+    {
+        $m = array();
+        if( preg_match( '/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i', $t, $m ) )
+            $ts = strtotime( substr( $m[1], 0, 3 ) . ' ' . $m[2] . ' ' . $m[3] );
+        elseif( preg_match( '/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{4})\b/i', $t, $m ) )
+            $ts = strtotime( $m[2] . ' ' . $m[1] . ' ' . $m[3] );
+        elseif( preg_match( '#\b(\d{1,2})/(\d{1,2})/(\d{4})\b#', $t, $m ) )
+            $ts = mktime( 0, 0, 0, (int)$m[1], (int)$m[2], (int)$m[3] );
+        else
+            return '';
+        return $ts === FALSE ? '' : date( 'Y-m-d', $ts );
+    }
+
     /** text of an HTML fragment: tags removed, entities decoded, white space as one blank */
     public static function text( string $html ): string
     {
@@ -428,6 +554,24 @@ abstract class PanwDataSource
 
     /** hosts the update / a query connects to (the allow list of the config viewer) */
     abstract public function hosts(): array;
+
+    /** the button of the tab "PANW data" the source is shown under (sources of one group: tabs below it) */
+    public function group(): string
+    {
+        return $this->title();
+    }
+
+    /** the title of the source under its group (default: the title) */
+    public function label(): string
+    {
+        return $this->title();
+    }
+
+    /** columns whose values are offered as buttons above the table (e.g. the families of the hardware) */
+    public function facets(): array
+    {
+        return array();
+    }
 
     /** 'cache': downloaded by update(), the same for every user; 'live': every query() asks with the user's own key */
     public function mode(): string
@@ -512,6 +656,19 @@ abstract class PanwDataSource
         if( !preg_match( PanwData::FILE_RE, 'data/' . $name . '.json' ) )
             throw new RuntimeException( 'bad file name ' . $name );
         file_put_contents( $dir . '/data/' . $name . '.json', json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+    }
+
+    /** a picture data/<name>.<png|jpg|gif> of folder $dir (checked: the bytes are what the name says); @return the file name */
+    protected function writeImage( string $dir, string $name, string $bytes ): string
+    {
+        $type = PanwData::imageType( $bytes );
+        if( $type === null || strlen( $bytes ) > PanwData::IMAGE_MAX )
+            throw new RuntimeException( 'no png / jpg / gif picture (or larger than ' . ( PanwData::IMAGE_MAX >> 20 ) . ' MB)' );
+        $file = $name . '.' . $type;
+        if( !preg_match( PanwData::FILE_RE, 'data/' . $file ) )
+            throw new RuntimeException( 'bad file name ' . $file );
+        file_put_contents( $dir . '/data/' . $file, $bytes );
+        return $file;
     }
 
     protected function readData( string $dir, string $name ): ?array

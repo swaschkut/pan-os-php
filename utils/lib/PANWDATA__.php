@@ -30,6 +30,8 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *   pan-os-php type=panw-data source=threat-vault what=cve-coverage cve=CVE-2024-3400 | what=history id=<signature> history_type=antivirus|wildfire
  *       | what=release-notes content_version=8446 | what=edl edl=panw-known-ip-list [content_version=latest]
  *       live, with the key store entry threatvault-apikey (threatvault-apikey=<key> stores it)
+ *   pan-os-php type=panw-data source=hardware [family="PA-3400 Series"] [kind=Firewall] [state=end of sale] [search=PA-3220]
+ *   pan-os-php type=panw-data source=vm-series | eol-announcements | eol-hardware [state=…] | eol-software [product="PAN-OS & Panorama"] [version=11.2] [state=…]
  *   pan-os-php type=panw-data source=panos-release-notes update [full] [start=<url>]
  *   pan-os-php type=panw-data source=panos-release-notes pack=<file.zip>
  *   pan-os-php type=panw-data source=panos-release-notes unpack=<file.zip>
@@ -44,9 +46,15 @@ class PANWDATA__
 
     function __construct()
     {
+        // the arguments of the tool and the filters of every source (a new source brings its filters)
+        $allowed = self::ARGS;
+        foreach( PanwData::sources() as $s )
+            foreach( array_keys( $s->filters() ) as $k )
+                if( $k !== 'q' && !in_array( $k, $allowed, TRUE ) )
+                    $allowed[] = $k;
         foreach( array_keys( PH::$args ) as $a )
-            if( !in_array( $a, self::ARGS, TRUE ) )
-                derr( "type=panw-data: unsupported argument '" . $a . "' (" . implode( ', ', self::ARGS ) . ")", null, FALSE );
+            if( !in_array( $a, $allowed, TRUE ) )
+                derr( "type=panw-data: unsupported argument '" . $a . "' (" . implode( ', ', $allowed ) . ")", null, FALSE );
         if( isset( PH::$args['help'] ) )
         {
             $this->help();
@@ -173,6 +181,16 @@ class PANWDATA__
         $this->printTable( $t, $t['title'] . " - updated " . date( 'Y-m-d H:i', (int)( $t['meta']['updated'] ?? 0 ) ) );
     }
 
+    /** a value of a row as text: a list joined by ', ', a link as "text <url>" */
+    private static function cell( $v ): string
+    {
+        if( !is_array( $v ) )
+            return (string)$v;
+        if( isset( $v['url'] ) && is_string( $v['url'] ) )
+            return trim( (string)( $v['text'] ?? '' ) . ' <' . $v['url'] . '>' );
+        return implode( ', ', array_filter( array_map( array( 'self', 'cell' ), $v ), 'strlen' ) );
+    }
+
     private function printTable( array $t, string $head ): void
     {
         if( isset( PH::$args['json-out'] ) && ( $t['meta'] ?? null ) === null )
@@ -189,8 +207,8 @@ class PANWDATA__
         {
             $line = array();
             foreach( $t['columns'] as $k => $label )
-                if( $k !== 'url' && !in_array( $k, $long, TRUE ) && (string)( $row[$k] ?? '' ) !== '' )
-                    $line[] = $label . ': ' . $row[$k];
+                if( $k !== 'url' && !in_array( $k, $long, TRUE ) && ( $v = self::cell( $row[$k] ?? '' ) ) !== '' )
+                    $line[] = $label . ': ' . $v;
             PH::print_stdout( " - " . implode( ' | ', $line ) );
             foreach( $long as $k )
                 if( isset( $row[$k] ) && $row[$k] !== '' )

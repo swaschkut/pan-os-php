@@ -86,15 +86,16 @@ trait ViewerAppPanwData
                 $hosts = array();
                 foreach( $s->hosts() as $h )
                     $hosts[] = array( 'host' => $h, 'refused' => $this->networkRefusal( 'panos', $h, $user ) );
-                $out[] = array( 'id' => $id, 'title' => $s->title(), 'description' => $s->description(), 'columns' => $s->columns(), 'filters' => $s->filters(),
-                    'live' => TRUE, 'key' => $s->keyName(), 'key_ok' => !isset( $user['token'] ) && $this->panwKey( $user, $s ) !== null, 'hosts' => $hosts );
+                $out[] = array( 'id' => $id, 'title' => $s->title(), 'group' => $s->group(), 'label' => $s->label(), 'description' => $s->description(),
+                    'columns' => $s->columns(), 'filters' => $s->filters(), 'facets' => $s->facets(), 'live' => TRUE, 'key' => $s->keyName(), 'key_ok' => !isset( $user['token'] ) && $this->panwKey( $user, $s ) !== null, 'hosts' => $hosts );
                 continue;
             }
             $where = $this->panwRoot( $id );
             $meta = PanwData::meta( $where['root'], $id );
-            $src = array( 'id' => $id, 'title' => $s->title(), 'description' => $s->description(), 'columns' => $s->columns(), 'filters' => $s->filters(),
+            $src = array( 'id' => $id, 'title' => $s->title(), 'group' => $s->group(), 'label' => $s->label(), 'description' => $s->description(),
+                'columns' => $s->columns(), 'filters' => $s->filters(), 'facets' => $s->facets(),
                 'where' => $meta === null ? null : $where['where'], 'meta' => $meta === null ? null : array_intersect_key( $meta,
-                    array_flip( array( 'updated', 'origin', 'by', 'installed', 'releases', 'issues', 'rows', 'warnings', 'versions' ) ) ) );
+                    array_flip( array( 'updated', 'origin', 'by', 'installed', 'releases', 'issues', 'rows', 'warnings', 'versions', 'families', 'pictures' ) ) ) );
             if( $admin )
             {
                 $src['hosts'] = array();
@@ -123,6 +124,21 @@ trait ViewerAppPanwData
         $t = PanwData::table( $where['root'], $s->id(), $filter, $offset, min( 500, max( 1, $limit ) ) );
         $t['where'] = $t['meta'] === null ? null : $where['where'];
         return $t;
+    }
+
+    /**
+     * GET panw-data/<source>/images/<name> - a picture of the cache (png / jpg / gif, checked by its bytes): array( path, mime );
+     * every user (the data is the same for everybody)
+     */
+    public function panwImage( array $user, $id, $name ): array
+    {
+        $s = $this->panwSource( $id );
+        if( $s->mode() !== 'cache' || !is_string( $name ) )
+            throw new ViewerException( 'not found', 404 );
+        $img = PanwData::image( $this->panwRoot( $s->id() )['root'], $s->id(), $name );
+        if( $img === null )
+            throw new ViewerException( 'not found', 404 );
+        return $img;
     }
 
     /** the user's API key of a live source (named entry of My API keys), null: none / can not be read */

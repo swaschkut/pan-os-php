@@ -27,14 +27,19 @@ Next sources (each a `PanwDataSource`; Sven, 2026-12-01):
 
 | # | Source | Address | Note |
 |---|---|---|---|
-| A6 | EoL announcements | https://www.paloaltonetworks.com/services/support/end-of-life-announcements | public |
-| A7 | EoL summary (software) | https://www.paloaltonetworks.com/services/support/end-of-life-announcements/end-of-life-summary | public; mark the versions of the project's configurations |
-| A8 | hardware EoL dates | https://www.paloaltonetworks.com/services/support/end-of-life-announcements/hardware-end-of-life-dates | public |
-| A9 | hardware documentation: list of every model, front / back panel per model | e.g. https://docs.paloaltonetworks.com/hardware/pa-3400-hardware-reference/pa-3400-series-overview/front-panel-3400-series | old series are deleted by PANW (PA-3000 gone, PA-3200 still there) - the local copy keeps them; the list of models has to be found first; pictures: terms of use |
+| A6 ✅ 2026-12-01 | EoL announcements (`eol-announcements`) | https://www.paloaltonetworks.com/services/support/end-of-life-announcements | public |
+| A7 ✅ 2026-12-01 | EoL summary (software, `eol-software`) | https://www.paloaltonetworks.com/services/support/end-of-life-announcements/end-of-life-summary | public; mark the versions of the project's configurations |
+| A8 ✅ 2026-12-01 | hardware EoL dates (`eol-hardware`) | https://www.paloaltonetworks.com/services/support/end-of-life-announcements/hardware-end-of-life-dates | public |
+| A9 ✅ 2026-12-01 (front panel; back panel open) | hardware documentation: list of every model, front / back panel per model (`hardware`, `vm-series`) | e.g. https://docs.paloaltonetworks.com/hardware/pa-3400-hardware-reference/pa-3400-series-overview/front-panel-3400-series | old series are deleted by PANW (PA-3000 gone, PA-3200 still there) - the local copy keeps them; the list of models has to be found first; pictures: terms of use |
 | A10 ✅ 2026-12-01 | **Threat Vault** (signatures: `/threats` - by ID, name, CVE, hash, category) | https://pan.dev/threat-vault/api/ (`api.threatvault.paloaltonetworks.com/service/v1`, header `X-API-KEY`) | **personal** API key per user (Threat Prevention / Advanced TP subscription; each user stores his own, encrypted, never back to the browser); built (live, own key): signatures, CVE coverage, signature history, content release notes, predefined EDLs; open: ATP reports (Advanced Threat Prevention), batch queries (POST, up to 100), IP feed |
 | A11 | **DNS Security API** | https://pan.dev/dns-security/api/ (header `X-DNS-API-APIKEY`) | **personal** API key per user, like A10 (Sven has one); domain lookups - live queries |
 
-Still to check: the terms of use of each source (download, pictures); the old `lib/resources/panos_release_notes` +
+Built 2026-12-01 (A6-A9): group **Hardware** (firewalls & appliances: families of docs.paloaltonetworks.com/hardware.html →
+models, front panel pictures cached and served by the viewer, EoL dates; PA-VM) and group **End of life** (announcements,
+hardware, software). Open: back panel / ports per model (A4 compare), mark the models / versions of the project's
+configurations (A1, A7). Sven 2026-12-01: only public pages are used - pan-os-php (public) reads them like a browser.
+
+Still to check: the old `lib/resources/panos_release_notes` +
 `utils/develop/panos-release-notes` go when the first data of `type=panw-data` is shipped in `lib/resources/panw-data`.
 
 ## B. Support portal (support.paloaltonetworks.com) with the user's login

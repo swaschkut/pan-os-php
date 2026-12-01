@@ -32,6 +32,7 @@ foreach( array( 'pdo_sqlite', 'zip' ) as $ext )
         exit( 0 );
     }
 require_once $repo . '/lib/misc-classes/PanwData.php';
+PanwData::source( 'eol-hardware' );
 $failed = array(); $checks = 0;
 function eq( $actual, $expected, $msg )
 {
@@ -231,6 +232,59 @@ eq( array( $r[0], array_keys( $r[1]['columns'] ?? array() ), $r[1]['rows'][0]['v
     'threat vault: signature history - with the columns of the query' );
 eq( $root( 'GET', 'panw-data/threat-vault?cve=CVE-2099-0001' )[0], 400, 'threat vault: root has no key - the key of alice is not used' );
 eq( array( $root( 'POST', 'panw-data/threat-vault/runs', array() )[0], $root( 'DELETE', 'panw-data/threat-vault' )[0] ), array( 400, 404 ), 'threat vault: no update, no reset' );
+
+// ---- 8. hardware (groups of the tab, facets, the front panel pictures served by the viewer)
+$put = function( string $url, string $body ) use ( $pages ) {
+    $u = parse_url( $url );
+    @mkdir( dirname( $pages . '/' . $u['host'] . $u['path'] ), 0755, TRUE );
+    file_put_contents( $pages . '/' . $u['host'] . $u['path'], $body );
+};
+$png = "\x89PNG\r\n\x1a\n" . str_repeat( "\0", 24 );
+$D = 'https://docs.paloaltonetworks.com';
+$put( $D . '/content/techdocs/en_US/hardware.html', '<html><body><h3>PA-3400 Series</h3><div class="content-tile"><img src="/content/dam/techdocs/en_US/images/hardware/pa-3410.png">'
+    . '<h4>PA-3400 Series Next-Gen Firewall Hardware Reference</h4><a href="/content/techdocs/en_US/hardware/pa-3400-hardware-reference.html">Reference</a>'
+    . '<a href="/content/dam/techdocs/en_US/pdf/hardware/pa-3400-series/pa-3400-hardware-reference.pdf">pdf</a></div></body></html>' );
+$put( $D . '/content/dam/techdocs/en_US/images/hardware/pa-3410.png', $png );
+$put( $D . '/content/techdocs/en_US/hardware/pa-3400-hardware-reference.html', '<html><body><a href="/content/techdocs/en_US/hardware/pa-3400-hardware-reference/o/front-panel-3400-series.html">f</a></body></html>' );
+$put( $D . '/content/techdocs/en_US/hardware/pa-3400-hardware-reference/o/front-panel-3400-series.html', '<html><body><div class="book-pdf-content"><h1>PA-3400 Series Front Panel</h1>'
+    . '<p>PA-3410 and PA-3420</p><figure><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3410-3420-front.png"></figure></div></body></html>' );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3410-3420-front.png', $png );
+$put( PanwDataEolHardware::URL, '<html><body><table><tr><th>End-of-Sale Product</th><th>End-of-Sale Date</th><th>End-of-Life Date</th><th>Resources</th><th>Last Supported OS</th><th>Recommended Replacement</th></tr>'
+    . '<tr><td>PA-3410</td><td>Jan 1, 2098</td><td>Jan 1, 2099</td><td></td><td>PAN-OS 13.1</td><td>PA-3500 Series</td></tr></table></body></html>' );
+$r = $alice( 'GET', 'panw-data' )[1]['sources'];
+$hws = array_values( array_filter( $r, function( $s ) { return $s['id'] === 'hardware'; } ) )[0] ?? array();
+eq( array( $hws['group'] ?? null, $hws['label'] ?? null, $hws['facets'] ?? null ), array( 'Hardware', 'Firewalls & appliances', array( 'family' ) ), 'hardware: group, label, facets of the source' );
+eq( array_values( array_unique( array_column( $r, 'group' ) ) ), array( 'PAN-OS release notes - known and addressed issues', 'Security advisories', 'Threat Vault', 'Hardware', 'End of life' ),
+    'the groups of the tab (a source without a group is one of its own)' );
+eq( $root( 'POST', 'panw-data/hardware/runs', array() )[0], 403, 'hardware: www.paloaltonetworks.com not on the allow list - no update' );
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com', 'deny' => '', 'users' => 'all' ) );
+$r = $root( 'POST', 'panw-data/hardware/runs', array() );
+$j = $wait( $root, (string)( $r[1]['jid'] ?? '' ) );
+eq( $j['state'] ?? null, 'done', 'hardware: update run done' . ( isset( $j['error'] ) ? ' (' . $j['error'] . ')' : '' ) );
+$t = $alice( 'GET', 'panw-data/hardware?family=' . rawurlencode( 'PA-3400 Series' ) )[1];
+eq( array( $t['facets']['family'] ?? null, array_column( $t['rows'] ?? array(), 'model' ), $t['rows'][0]['front'] ?? null, $t['rows'][0]['picture'] ?? null, $t['rows'][0]['state'] ?? null ),
+    array( array( 'PA-3400 Series' ), array( 'PA-3410', 'PA-3420' ), array( 'pa-3400-series-front-1.png' ), 'pa-3400-series-picture.png', 'announced' ), 'hardware: the rows of a family (user)' );
+eq( $alice( 'GET', 'panw-data' )[1]['sources'][3]['meta']['pictures'] ?? null, 2, 'hardware: the number of pictures in the list' );
+// the picture: raw bytes, its type, nothing of it runs; only pictures of the cache
+$img = function( string $path ) use ( $base ) {
+    $c = '';
+    $login = (string)file_get_contents( $base . '/api.php/login', FALSE, stream_context_create( array( 'http' => array( 'method' => 'POST', 'header' => 'Content-Type: application/json',
+        'content' => json_encode( array( 'user' => 'alice', 'password' => 'alice-secret-12' ) ), 'ignore_errors' => TRUE ) ) ) );
+    foreach( $http_response_header as $l )
+        if( preg_match( '/^Set-Cookie:\s*([^;]+)/i', $l, $m ) ) $c = $m[1];
+    $body = (string)file_get_contents( $base . '/api.php/' . $path, FALSE, stream_context_create( array( 'http' => array( 'header' => 'Cookie: ' . $c, 'ignore_errors' => TRUE ) ) ) );
+    $h = array();
+    foreach( $http_response_header as $l )
+        if( preg_match( '/^(Content-Type|X-Content-Type-Options|Content-Security-Policy):\s*(.*)$/i', $l, $m ) ) $h[strtolower( $m[1] )] = trim( $m[2] );
+    return array( (int)substr( $http_response_header[0], 9, 3 ), $body, $h );
+};
+$r = $img( 'panw-data/hardware/images/pa-3400-series-front-1.png' );
+eq( array( $r[0], $r[1] === $png, $r[2]['content-type'] ?? null, $r[2]['x-content-type-options'] ?? null, strpos( $r[2]['content-security-policy'] ?? '', "default-src 'none'" ) === 0 ),
+    array( 200, TRUE, 'image/png', 'nosniff', TRUE ), 'hardware: a front panel picture (type by its bytes, nosniff, CSP)' );
+eq( array( $img( 'panw-data/hardware/images/hardware.json' )[0], $img( 'panw-data/hardware/images/..%2Fmeta.json' )[0], $img( 'panw-data/hardware/images/none.png' )[0],
+    $img( 'panw-data/threat-vault/images/x.png' )[0], $img( 'panw-data/no-such/images/x.png' )[0] ), array( 404, 404, 404, 404, 404 ), 'hardware: pictures only, of the cache only' );
+$r = (string)file_get_contents( $base . '/api.php/panw-data/hardware/images/pa-3400-series-front-1.png', FALSE, stream_context_create( array( 'http' => array( 'ignore_errors' => TRUE ) ) ) );
+eq( (int)substr( $http_response_header[0], 9, 3 ), 401, 'hardware: no picture without login' );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

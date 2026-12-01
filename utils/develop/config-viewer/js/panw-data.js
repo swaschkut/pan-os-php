@@ -5,6 +5,9 @@
  * the hosts on the allow list), upload of a zip of type=panw-data pack (without internet), back to the data of the image.
  * A new source in pan-os-php appears here without a change of this page (columns / filters come with the data).
  * A live source (Threat Vault) is asked with the user's own key on every query: no update, no upload - only the query.
+ * Sources of one group (Hardware, End of life) share a button; their labels are tabs below it. Facets of a source
+ * (e.g. the families of the hardware) are buttons above the table; pictures of the data (front panel) are shown from
+ * GET panw-data/<source>/images/<name>.
  */
 'use strict';
 
@@ -15,14 +18,14 @@ async function showPanwData(sourceId, preset) {
     if (!list.sources.length) { main(el('div', { class: 'card' }, el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'No sources.' }))); return; }
     const src = list.sources.find(s => s.id === sourceId) || list.sources[0];
     setPlace({ page: 'panw-data', source: src.id });
-    const tabs = el('div', { class: 'tabs' }, list.sources.map(s => el('button', { type: 'button', class: s.id === src.id ? 'on' : '', text: s.title,
-        onclick: () => run(() => showPanwData(s.id)) })));
+    const tabs = panwTabs(list, src);
     if (src.live) { panwLivePage(list, src, tabs, preset); return; }
     const meta = src.meta;
     const state = meta ? (src.where === 'installation' ? 'Data of this installation' : 'Data shipped with pan-os-php') + ' - updated ' + fmtTime(meta.updated)
         + (meta.origin ? ' (' + meta.origin + (meta.by ? ', ' + meta.by : '') + ')' : '')
         + (meta.releases !== undefined ? ' - ' + meta.releases + ' releases' : '') + (meta.issues !== undefined ? ', ' + meta.issues + ' issues' : '')
-        + (meta.rows !== undefined ? ' - ' + meta.rows + ' rows' : '')
+        + (meta.rows !== undefined ? ' - ' + meta.rows + ' rows' : '') + (meta.families !== undefined ? ', ' + meta.families + ' families' : '')
+        + (meta.pictures !== undefined ? ', ' + meta.pictures + ' pictures' : '')
         : 'No data yet' + (list.admin ? ' - update or upload below.' : ' - an administrator updates it.');
     const info = el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description }), el('p', { text: state }),
         meta && meta.versions && meta.versions.length ? el('p', { class: 'muted', text: 'Versions: ' + meta.versions.map(v => v.version + (v.eol ? ' (EoL)' : '') + (v.listed === false ? ' (not listed any more)' : '')).join(', ') }) : null,
@@ -38,30 +41,69 @@ async function showPanwData(sourceId, preset) {
         return field(f.label, inputs[k]);
     });
     const body = el('div', {});
+    const facetBox = el('div', {});
     let offset = 0;
     async function load() {
         const q = new URLSearchParams({ offset: String(offset), limit: String(PANW_LIMIT) });
         for (const [k, i] of Object.entries(inputs)) if (i.value.trim() !== '') q.set(k, i.value.trim());
         const t = await api('GET', 'panw-data/' + encodeURIComponent(src.id) + '?' + q.toString());
+        // facets: one button per value (e.g. a family of the hardware) - sets the filter of the same name
+        facetBox.replaceChildren(...Object.entries(t.facets || {}).filter(([k]) => inputs[k]).map(([k, vals]) => el('div', { class: 'panw-facets' },
+            el('span', { class: 'muted', text: (src.filters[k] || {}).label || k }),
+            el('button', { type: 'button', class: inputs[k].value === '' ? 'on' : '', text: 'all', onclick: () => run(async () => { inputs[k].value = ''; offset = 0; await load(); }) }),
+            vals.map(v => el('button', { type: 'button', class: inputs[k].value === v ? 'on' : '', text: v,
+                onclick: () => run(async () => { inputs[k].value = v; offset = 0; await load(); }) })))));
+        // one facet chosen: the picture of its rows (e.g. the family) above the table
+        const chosen = Object.keys(t.facets || {}).some(k => inputs[k] && inputs[k].value !== '');
+        const pic = chosen && t.rows.length && t.rows[0].picture ? t.rows[0].picture : '';
         const pager = el('div', { class: 'row' },
             el('span', { class: 'muted', text: t.total === 0 ? 'nothing found' : (t.offset + 1) + ' - ' + (t.offset + t.rows.length) + ' of ' + t.total }),
             t.offset > 0 ? el('button', { type: 'button', text: 'Previous', onclick: () => run(async () => { offset = Math.max(0, offset - PANW_LIMIT); await load(); }) }) : null,
             t.offset + t.rows.length < t.total ? el('button', { type: 'button', text: 'Next', onclick: () => run(async () => { offset += PANW_LIMIT; await load(); }) }) : null);
-        body.replaceChildren(pager, t.rows.length === 0 ? el('p', {}) : panwRows(t));
+        body.replaceChildren(...[pic ? el('div', { class: 'panw-family' }, panwImage(src.id, pic, 'panw-picture'),
+            el('h3', { text: Object.keys(t.facets).map(k => inputs[k] && inputs[k].value).filter(Boolean).join(' / ') })) : null,
+            pager, t.rows.length === 0 ? null : panwRows(t, src.id)].filter(Boolean));
     }
     const search = el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; await load(); }); } },
-        el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Show' })), body);
+        el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Show' })), facetBox, body);
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }),
         tabs, info, meta ? [search] : []);
     if (meta) await load();
 }
 
-// the rows of a table of PANW data (columns of the source; 'url': a link)
-function panwRows(t) {
+// the tabs: one button per group of sources; the sources of the chosen group as a second row (their labels)
+function panwTabs(list, src) {
+    const groups = [];
+    for (const s of list.sources) {
+        const g = s.group || s.title;
+        let e = groups.find(x => x.name === g);
+        if (!e) groups.push(e = { name: g, sources: [] });
+        e.sources.push(s);
+    }
+    const mine = groups.find(g => g.sources.includes(src));
+    return el('div', {},
+        el('div', { class: 'tabs' }, groups.map(g => el('button', { type: 'button', class: g === mine ? 'on' : '', text: g.name,
+            onclick: () => run(() => showPanwData(g.sources[0].id)) }))),
+        mine && mine.sources.length > 1 ? el('div', { class: 'tabs panw-sub' }, mine.sources.map(s => el('button', { type: 'button', class: s.id === src.id ? 'on' : '',
+            text: s.label || s.title, onclick: () => run(() => showPanwData(s.id)) }))) : null);
+}
+
+// a picture of the data of a source (served by the viewer; click: larger)
+function panwImage(sourceId, name, cls) {
+    return el('img', { src: API + '/panw-data/' + encodeURIComponent(sourceId) + '/images/' + encodeURIComponent(name), alt: name, loading: 'lazy',
+        class: cls, onclick: (ev) => ev.target.classList.toggle('big') });
+}
+
+// the rows of a table of PANW data (columns of the source; 'url': a link; 'links': list of text / url; 'front': pictures)
+function panwRows(t, sourceId) {
     const cols = Object.entries(t.columns);
+    const link = (url, text) => url && /^https:\/\//.test(url) ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: text }) : null;
     return table(cols.map(c => c[1]), t.rows.map(r => el('tr', {}, cols.map(([k]) =>
-        k === 'url' ? el('td', {}, r.url && /^https:\/\//.test(r.url) ? el('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer', text: 'open' }) : null)
-            : el('td', { class: ['text', 'description', 'title', 'name', 'affected', 'fixed'].includes(k) ? 'wrap' : '', text: Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] === undefined || r[k] === null ? '' : r[k]) })))));
+        k === 'url' ? el('td', {}, link(r.url, 'open'))
+            : k === 'links' ? el('td', { class: 'wrap' }, (Array.isArray(r.links) ? r.links : []).map(l => el('div', {}, link(l && l.url, (l && l.text) || 'open'))))
+            : k === 'front' ? el('td', {}, (Array.isArray(r.front) ? r.front : []).map(n => panwImage(sourceId, n, 'panw-front')))
+            : el('td', { class: ['text', 'description', 'title', 'name', 'affected', 'fixed', 'products', 'details', 'last_os', 'replacement', 'notes'].includes(k) ? 'wrap' : '',
+                text: Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] === undefined || r[k] === null ? '' : r[k]) })))));
 }
 
 // a live source: the user's own key (named entry of My API keys) - every query asks Palo Alto Networks
@@ -105,7 +147,7 @@ function panwLivePage(list, src, tabs, preset) {
             el('span', { class: 'muted', text: (t.total === 0 ? 'nothing found' : (t.offset + 1) + ' - ' + (t.offset + t.rows.length) + ' of ' + t.total) + left }),
             t.offset > 0 ? el('button', { type: 'button', text: 'Previous', onclick: () => run(async () => { offset = Math.max(0, offset - PANW_LIMIT); await load(); }) }) : null,
             t.offset + t.rows.length < t.total ? el('button', { type: 'button', text: 'Next', onclick: () => run(async () => { offset += PANW_LIMIT; await load(); }) }) : null),
-            t.rows.length ? panwRows(t) : null);
+            t.rows.length ? panwRows(t, src.id) : null);
     }
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }), tabs,
         el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description }), el('p', { text: state })),

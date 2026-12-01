@@ -22,7 +22,7 @@
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
- *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=; POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin)
+ *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/images/<name>; POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
  *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
@@ -393,6 +393,19 @@ try
             viewerOut( $app->panwList( $user ) );
         if( $method === 'GET' && $n === 2 )
             viewerOut( $app->panwTable( $user, $route[1], $_GET ) );
+        if( $method === 'GET' && $n === 4 && $route[2] === 'images' )
+        {
+            // a picture of the data (front panel of a firewall): its type by its bytes, nothing else of the page can run in it
+            list( $path, $mime ) = $app->panwImage( $user, $route[1], $route[3] );
+            viewerAudit( 200 );
+            header( 'Content-Type: ' . $mime );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( "Content-Security-Policy: default-src 'none'; sandbox" );
+            header( 'Cache-Control: private, max-age=3600' );
+            header( 'Content-Length: ' . filesize( $path ) );
+            readfile( $path );
+            exit;
+        }
         if( $method === 'POST' && $n === 3 && $route[2] === 'runs' )
         {
             if( empty( $user['is_admin'] ) || isset( $user['token'] ) )

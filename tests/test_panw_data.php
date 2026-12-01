@@ -272,7 +272,7 @@ file_put_contents( $tmp . '/site/security.paloaltonetworks.com/json', '{"not":"a
 $err = null;
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'security-advisories', 'threat-vault', 'hardware', 'vm-series', 'eol-announcements', 'eol-hardware', 'eol-software' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -388,6 +388,216 @@ file_put_contents( $tvDir . '/../../../api.threatvault.paloaltonetworks.com/serv
 list( $rc, $out ) = $run( 'what=release-notes content_version=8580-7429' );
 eq( array( $rc, strpos( $out, 'Note: Reminders: Synthetic reminder.' ) !== FALSE, strpos( $out, 'Section: vulnerability | Change: new | ID: 92636' ) !== FALSE ), array( 0, TRUE, TRUE ),
     'cli: threat vault content release notes' );
+
+// ---- 9. hardware, PA-VM, end of life (synthetic pages in the markup of docs.paloaltonetworks.com / www.paloaltonetworks.com)
+foreach( array( 'hardware', 'vm-series', 'eol-announcements', 'eol-hardware', 'eol-software' ) as $sid )
+    PanwData::source( $sid );
+$hw = $tmp . '/hw';
+$put = function( string $url, string $body ) use ( $hw ) {
+    $u = parse_url( $url );
+    $p = $hw . '/' . $u['host'] . $u['path'];
+    if( !is_dir( dirname( $p ) ) )
+        mkdir( dirname( $p ), 0755, TRUE );
+    file_put_contents( $p, $body );
+};
+$png = "\x89PNG\r\n\x1a\n" . str_repeat( "\0", 24 );
+$gif = "GIF89a" . str_repeat( "\0", 20 );
+$D = 'https://docs.paloaltonetworks.com';
+$W = 'https://www.paloaltonetworks.com';
+$tile = function( string $title, string $img, string $ref, string $pdf ) {
+    return '<div class="content-tile baseComponent parbase section"><div class="image-theme-manual content-tile__inner--image">'
+        . ( $ref !== '' ? '<a href="' . $ref . '" class="content-tile__image-link lazy">' : '<a href="' . $pdf . '">' ) . '<img class="content-tile__image" src="' . $img . '" alt="Book Image"></a>'
+        . '<h4 class="content-tile__title">' . $title . '</h4><div class="content-tile__buttons">'
+        . ( $ref !== '' ? '<div class="content-tile__button"><a href="' . $ref . '" class="td-button"><span>Reference</span></a></div>' : '' )
+        . '<a href="' . $pdf . '" title="Download Book" class="td-button"><i class="icon-cloud-download"></i></a></div></div></div>';
+};
+$B = '/content/techdocs/en_US/hardware/';
+$P = '/content/dam/techdocs/en_US/pdf/hardware/';
+$G = '/content/dam/techdocs/en_US/images/hardware/';
+$put( PanwDataHardware::START, '<html><body><div class="title"><h3>PA-3400 and PA-1400 Series</h3></div><div class="row">'
+    . $tile( 'PA-3400 Series Next-Gen Firewall Hardware Reference', $G . 'pa-3410.png', $B . 'pa-3400-hardware-reference.html', $P . 'pa-3400-series/pa-3400-hardware-reference.pdf' )
+    . $tile( 'PA-3400 Series Next-Gen Firewall Quick Start', $G . 'pa-3410.png', '', $P . 'pa-3400-series/PA-3400-Quick-Start.pdf' )
+    . '</div><h3>More of Our Firewall Family</h3><div class="row">'
+    . $tile( 'PA-3200 Series Next-Gen Firewall Hardware Reference', $G . 'pa-3200.gif', $B . 'pa-3200-hardware-reference.html', $P . 'pa-3200-series/pa-3200-hardware-reference.pdf' )
+    . $tile( 'PA-3000 Series Next-Gen Firewall Hardware Reference', $G . 'pa-3050.svg', '', $P . 'pa-3000-series/pa-3000-series-hardware-reference-guide.pdf' )
+    . $tile( 'M-200 and M-600 Appliance Hardware Reference', $G . 'm-200.png', $B . 'm-200-m-600-appliances-hardware-reference.html', $P . 'm-200-m-600/m-200-m-600-appliances-hardware-reference.pdf' )
+    . $tile( 'Compare Firewalls', $G . 'x.png', '', 'https://www.paloaltonetworks.com/products/product-selection.html' )
+    . '</div></body></html>' );
+$put( $D . $G . 'pa-3410.png', $png );
+$put( $D . $G . 'pa-3200.gif', $gif );
+$put( $D . $G . 'pa-3050.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' );
+$put( $D . $G . 'm-200.png', '<html>not a picture</html>' );
+// PA-3400: the table of contents names the front panel page; two pictures, each of two models (the paragraph before it)
+$toc = function( string $book, array $pages ) use ( $B ) {
+    $o = '<nav class="toc">';
+    foreach( $pages as $p )
+        $o .= '<a href="' . $B . $book . '/' . $p . '.html">' . $p . '</a>';
+    return $o . '</nav>';
+};
+$put( $D . $B . 'pa-3400-hardware-reference.html', '<html><body>' . $toc( 'pa-3400-hardware-reference', array( 'pa-3400-series-overview', 'pa-3400-series-overview/front-panel-3400-series', 'pa-3400-series-overview/back-panel-3400-series' ) )
+    . '<div class="book-pdf-content"><h1 class="title">PA-3400 Series Hardware Reference</h1></div></body></html>' );
+$put( $D . $B . 'pa-3400-hardware-reference/pa-3400-series-overview/front-panel-3400-series.html', '<html><body><div class="book-pdf-content"><h1 class="title">PA-3400 Series Front Panel</h1>'
+    . '<p>The PA-3400 Series firewall front panel.</p><p id="a">PA-3410 and PA-3420</p><figure class="fig"><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3410-3420-front.png" loading="lazy" class="image lazy" alt=""></figure>'
+    . '<p id="b">PA-3430 and PA-3440</p><figure class="fig"><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png" class="image lazy"></figure>'
+    . '<img src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/missing.png"></div></body></html>' );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3410-3420-front.png', $png );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png', $png );
+// PA-3200: no link to the front panel on the start page - the next pages of the book; one picture of every model
+$put( $D . $B . 'pa-3200-hardware-reference.html', '<html><body><a class="next" href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html">next</a></body></html>' );
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html', '<html><body><a class="prev" href="' . $B . 'pa-3200-hardware-reference.html">prev</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html">Front panel</a></body></html>' );
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 Series Front Panel</h1>'
+    . '<p>The only differences between the PA-3220, PA-3250, and PA-3260 (shown) front panels are the ports. Connect two PA-3200 Series firewalls in HA.</p>'
+    . '<figure><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/front-panel-3260.png"></figure></div></body></html>' );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/front-panel-3260.png', $png );
+// M-200 / M-600: the start page does not exist (warning, the family stays)
+$eolHw = '<html><body><table class="table"><tbody><tr><th><b>End-of-Sale Product</b></th><th><b>End-of-Sale Date</b></th><th><b>End-of-Life Date</b></th><th>Resources</th>'
+    . '<th><a href="/x">Last Supported OS ^</a></th><th><b>Recommended Replacement</b></th></tr>'
+    . '<tr><td>PA-3200 Series<br> (PA-3220, PA-3250, PA-3260)<br>(PA-3220-ZTP, PA-3250-ZTP, PA-3260-ZTP)</td><td>Aug 31, 2023</td><td>Aug 31, 2098</td>'
+    . '<td><a href="/resources/datasheets/pa-3200-series">PA-3200 Series Datasheet</a><a href="javascript:alert(1)">bad</a></td><td>PAN-OS 11.1<br><br>Standard Support:<br> May 3, 2027</td><td>PA-3400 Series</td></tr>'
+    . '<tr><td>PA-5450 Series<br>PAN-PA-5450-AC-SYS<br>PAN-PA-5400-DPC-A<br>PAN-PWR-2200W-AC</td><td>Nov 22, 2098</td><td>Nov 21, 2099</td><td>&nbsp;</td><td>PAN-OS 12.2</td><td>PA-5500 Series</td></tr>'
+    . '<tr><td>PA-2000 Series<br>(PA-2020, PA-2050)</td><td>Apr 30, 2015</td><td>Apr 30, 2020</td><td></td><td>PAN-OS 7.1 (EOL)</td><td>PA-1400 Series</td></tr>'
+    . '<tr><td>M-200 and M-600</td><td>Feb 15, 2024</td><td>Feb 15, 2029</td><td></td><td>PAN-OS 11.2</td><td>M-300 and M-700</td></tr>'
+    . '<tr><td>ION 1200-C-ROW<br>ION 1200-S-C-NA</td><td>Sep 1, 2026</td><td>Aug 31, 2031</td><td></td><td>6.8.x</td><td>ION 1200-C5G-WW</td></tr>'
+    . '<tr><td>LightCyber Magna Master (M-100)</td><td>Dec 31, 2017</td><td>Dec 31, 2020</td><td></td><td>Magna 3.9</td><td></td></tr>'
+    . '</tbody></table></body></html>';
+$put( PanwDataEolHardware::URL, $eolHw );
+$root9 = $tmp . '/cache9';
+$fx = PanwData::folderFetcher( $hw );
+$asked = array();
+$fetch9 = function( string $url ) use ( $fx, &$asked ) { $asked[] = $url; return $fx( $url ); };
+$meta = PanwData::update( $root9, 'hardware', $fetch9 );
+eq( array( $meta['families'], $meta['pictures'] ), array( 4, 5 ), 'hardware: 4 families (the quick start a document, the comparison no family), 5 pictures' );
+eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'pa-3050.svg' ) !== FALSE && strpos( $w, 'no png / jpg / gif' ) !== FALSE; } ) ), 1, 'hardware: an SVG is no picture (warning)' );
+eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'm-200.png' ) !== FALSE; } ) ), 1, 'hardware: an HTML page named .png is no picture (warning)' );
+eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'M-200 and M-600: ' ) === 0 && strpos( $w, 'not found' ) !== FALSE; } ) ), 1, 'hardware: a missing reference is a warning' );
+$files = PanwData::files( $root9 . '/hardware/data' );
+sort( $files );
+eq( $files, array( 'hardware.json', 'pa-3200-series-front-1.png', 'pa-3200-series-picture.gif', 'pa-3400-series-front-1.png', 'pa-3400-series-front-2.png', 'pa-3400-series-picture.png' ), 'hardware: the pictures in the cache (by their bytes: .gif)' );
+$t = PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3400 Series' ) );
+eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ) . ':' . $r['state']; }, $t['rows'] ),
+    array( 'PA-3410:pa-3400-series-front-1.png:current', 'PA-3420:pa-3400-series-front-1.png:current', 'PA-3430:pa-3400-series-front-2.png:current', 'PA-3440:pa-3400-series-front-2.png:current' ),
+    'hardware: PA-3400 - a picture per model (the paragraph before it, the file name)' );
+eq( array_column( $t['rows'][0]['links'], 'text' ), array( 'Hardware reference', 'Hardware reference (PDF)', 'Datasheet', 'PA-3400 Series Next-Gen Firewall Quick Start' ), 'hardware: the documents of a family' );
+eq( $t['facets']['family'], array( 'PA-3400 Series', 'PA-3200 Series', 'PA-3000 Series', 'M-200 and M-600', 'PA-5400 Series', 'PA-2000 Series', 'ION 1200', 'ION 1200-S' ),
+    'hardware: the families as facets (models of the end-of-life list without a family: one of their own)' );
+$t = PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3200 Series' ) );
+eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ) . ':' . $r['state'] . ':' . $r['end_of_life'] . ':' . $r['last_os']; }, $t['rows'] ),
+    array( 'PA-3220:pa-3200-series-front-1.png:end of sale:2098-08-31:PAN-OS 11.1 Standard Support: May 3, 2027',
+        'PA-3250:pa-3200-series-front-1.png:end of sale:2098-08-31:PAN-OS 11.1 Standard Support: May 3, 2027',
+        'PA-3260:pa-3200-series-front-1.png:end of sale:2098-08-31:PAN-OS 11.1 Standard Support: May 3, 2027' ),
+    'hardware: PA-3200 - the pages after the start page, one picture of every model, dates of the end-of-life list' );
+eq( array_column( $t['rows'][0]['links'], 'url' ), array( $D . $B . 'pa-3200-hardware-reference.html', $D . $P . 'pa-3200-series/pa-3200-hardware-reference.pdf', $W . '/resources/datasheets/pa-3200-series' ),
+    'hardware: the datasheet of the end-of-life list, no javascript: link' );
+eq( array_map( function( $r ) { return $r['family'] . ':' . $r['model'] . ':' . $r['state']; }, PanwData::table( $root9, 'hardware', array( 'state' => 'end of life' ) )['rows'] ),
+    array( 'PA-2000 Series:PA-2020:end of life', 'PA-2000 Series:PA-2050:end of life' ), 'hardware: old models of the end-of-life list in a family of their own' );
+eq( array_map( function( $r ) { return $r['model'] . ':' . ( $r['front'] === array() ? 1 : 0 ) . ':' . count( $r['links'] ); }, PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3000 Series' ) )['rows'] ),
+    array( 'PA-3000 Series:1:2' ), 'hardware: a family with a PDF only (no model known): one row, the PDF, the datasheet' );
+eq( array_map( function( $r ) { return $r['model'] . ':' . $r['state']; }, PanwData::table( $root9, 'hardware', array( 'family' => 'M-200 and M-600' ) )['rows'] ), array( 'M-200:end of sale', 'M-600:end of sale' ),
+    'hardware: M-200 / M-600 (named in the family)' );
+eq( PanwData::table( $root9, 'hardware', array( 'q' => 'M-100' ) )['total'], 0, 'hardware: LightCyber M-100 is no Panorama' );
+eq( array( PanwData::image( $root9, 'hardware', 'pa-3200-series-picture.gif' )[1] ?? null, PanwData::image( $root9, 'hardware', 'hardware.json' ), PanwData::image( $root9, 'hardware', '../meta.json' ),
+    PanwData::image( $root9, 'hardware', 'none.png' ) ), array( 'image/gif', null, null, null ), 'hardware: image() - pictures only, of the cache only' );
+// second update: the pictures of the cache are not asked again; full: again
+$asked = array();
+PanwData::update( $root9, 'hardware', $fetch9 );
+eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif)$/', $u ); } ) ), 2, 'hardware: second update - only the pictures that failed (svg, m-200.png) are asked again' );
+$asked = array();
+PanwData::update( $root9, 'hardware', $fetch9, array( 'full' => TRUE ) );
+eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif|svg)$/', $u ); } ) ), 8, 'hardware: full - every picture again' );
+// a picture that is gone: removed from the cache
+$fp = $hw . '/docs.paloaltonetworks.com' . $B . 'pa-3400-hardware-reference/pa-3400-series-overview/front-panel-3400-series.html';
+file_put_contents( $fp, str_replace( '<figure class="fig"><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png" class="image lazy"></figure>', '', (string)file_get_contents( $fp ) ) );
+PanwData::update( $root9, 'hardware', $fetch9 );
+eq( is_file( $root9 . '/hardware/data/pa-3400-series-front-2.png' ), FALSE, 'hardware: a picture not used any more is removed' );
+eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ); }, PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3400 Series' ) )['rows'] ),
+    array( 'PA-3410:pa-3400-series-front-1.png', 'PA-3420:pa-3400-series-front-1.png', 'PA-3430:pa-3400-series-front-1.png', 'PA-3440:pa-3400-series-front-1.png' ),
+    'hardware: models without a picture of their own get every picture of the family' );
+// pack / unpack with pictures; a zip with a picture that is none: refused
+PanwData::pack( $root9, 'hardware', $tmp . '/hw.zip' );
+$m2 = PanwData::unpack( $tmp . '/hw.zip', $tmp . '/cache10', 'hardware' );
+eq( array( $m2['origin'], is_file( $tmp . '/cache10/hardware/data/pa-3200-series-picture.gif' ) ), array( 'upload', TRUE ), 'hardware: pack / unpack with the pictures' );
+$z = new ZipArchive();
+$z->open( $tmp . '/hw.zip' );
+$z->addFromString( 'hardware/data/evil.png', '<script>alert(1)</script>' );
+$z->close();
+$err = null;
+try { PanwData::unpack( $tmp . '/hw.zip', $tmp . '/cache11', 'hardware' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( array( strpos( (string)$err, 'data/evil.png is no png picture' ) !== FALSE, is_dir( $tmp . '/cache11/hardware' ) ), array( TRUE, FALSE ), 'hardware: unpack refuses a picture that is none' );
+$z->open( $tmp . '/hw.zip' );
+$z->deleteName( 'hardware/data/evil.png' );
+$z->addFromString( 'hardware/data/x.svg', '<svg/>' );
+$z->close();
+$err = null;
+try { PanwData::unpack( $tmp . '/hw.zip', $tmp . '/cache11', 'hardware' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( strpos( (string)$err, 'is not one of source hardware' ) !== FALSE, TRUE, 'hardware: unpack refuses an SVG' );
+
+// end of life: hardware (the table), software (the summary), announcements
+$meta = PanwData::update( $tmp . '/cache12', 'eol-hardware', $fx );
+$t = PanwData::table( $tmp . '/cache12', 'eol-hardware', array(), 0, 100 );
+eq( array( $meta['rows'], array_map( function( $r ) { return implode( ',', $r['models'] ) . ':' . $r['state']; }, $t['rows'] ) ),
+    array( 6, array( 'PA-3220,PA-3250,PA-3260:end of sale', 'PA-5450:announced', 'PA-2020,PA-2050:end of life', 'M-200,M-600:end of sale', 'ION 1200,ION 1200-S:end of sale', ':end of life' ) ),
+    'eol-hardware: the models of the products (parts and series names are none), the state' );
+eq( array( $t['rows'][1]['products'], $t['rows'][0]['links'] ), array( 'PA-5450 Series, PAN-PA-5450-AC-SYS, PAN-PA-5400-DPC-A, PAN-PWR-2200W-AC', array( array( 'text' => 'PA-3200 Series Datasheet', 'url' => $W . '/resources/datasheets/pa-3200-series' ) ) ),
+    'eol-hardware: products, links (https only)' );
+eq( PanwData::table( $tmp . '/cache12', 'eol-hardware', array( 'q' => 'PA-2050' ) )['total'], 1, 'eol-hardware: search for a model' );
+$put( PanwDataEolSoftware::URL, '<html><body><h1>End-of-Life Summary</h1><table><tbody><tr><td><table><tbody>'
+    . '<tr><td>&nbsp;</td></tr><tr><td colspan="3"><b>PAN-OS &amp; Panorama</b></td></tr>'
+    . '<tr><th>Version</th><th>Release Date</th><th colspan="2">End-of-Life Date</th></tr><tr><td></td><td></td><td>Standard Support</td><td>Extended Support+</td></tr>'
+    . '<tr><td>12.1</td><td>August 28, 2025</td><td>August 28, 2098</td><td>August 28, 2099</td></tr>'
+    . '<tr><td>11.2</td><td>May 2, 2024</td><td>May 2, 2025</td><td>August 31, 2099</td></tr>'
+    . '<tr><td>10.0</td><td>July 16, 2020</td><td>July 16, 2022</td></tr></tbody></table></td></tr></tbody></table>'
+    . '<p><b>Panorama Plugins</b></p><table><tr><th>AWS Version</th><th>Release Date</th><th>End-of-Life Date</th></tr><tr><td>5.4.3</td><td>March 12, 2026</td><td>Latest</td></tr></table>'
+    . '<table><tr><th>Azure Version</th><th>Release Date</th><th>End-of-Life Date</th></tr><tr><td>5.2.3</td><td>January 21, 2026</td><td>Latest</td></tr></table>'
+    . '<p><b>Prisma Access Panorama Cloud Services Plugins</b></p><table><tr><td>Versions</td><td>End-of-Life Date(18 months from Launch Date)</td><td>Launch Date</td></tr>'
+    . '<tr><td>6.2.0 (incl.hotfixes)</td><td>December 31, 2097</td><td>June 2026</td></tr></table>'
+    . '<table><tr><td><b>GlobalProtect</b>™</td></tr><tr><td>GlobalProtect App version</td><td>Release Date</td><td>End-of-Engineering Date</td><td>End-of-Life Date</td></tr>'
+    . '<tr><td>6.3</td><td>06/13/2024</td><td>06/30/2028</td><td>06/30/2028</td></tr></table>'
+    . '<table><tr><td><b>VM-Series Models</b></td></tr><tr><td>End-of-Sale Product</td><td>End-of-Sale Date</td><td>End-of-Life Date</td><td>Resources</td><td>Last Supported OS</td></tr>'
+    . '<tr><td>VM-Series Models (VM-50, VM-100, VM-300, VM-1000-HV)</td><td>July 31, 2021</td><td>July 31, 2024</td><td>Use Software NGFW Credits instead.</td><td>TBD</td></tr></table>'
+    . '</body></html>' );
+$meta = PanwData::update( $tmp . '/cache12', 'eol-software', $fx );
+$t = PanwData::table( $tmp . '/cache12', 'eol-software', array(), 0, 100 );
+eq( array_map( function( $r ) { return $r['product'] . '|' . $r['version'] . '|' . $r['released'] . '|' . $r['end_of_life'] . '|' . $r['extended'] . '|' . $r['state']; }, $t['rows'] ),
+    array( 'PAN-OS & Panorama|12.1|2025-08-28|2098-08-28|2099-08-28|supported', 'PAN-OS & Panorama|11.2|2024-05-02|2025-05-02|2099-08-31|extended support',
+        'PAN-OS & Panorama|10.0|2020-07-16|2022-07-16||end of life', 'Panorama Plugins - AWS|5.4.3|2026-03-12|Latest||supported', 'Panorama Plugins - Azure|5.2.3|2026-01-21|Latest||supported',
+        'Prisma Access Panorama Cloud Services Plugins|6.2.0 (incl.hotfixes)|June 2026|2097-12-31||supported', 'GlobalProtect|6.3|2024-06-13|2028-06-30||supported',
+        'VM-Series Models|VM-Series Models (VM-50, VM-100, VM-300, VM-1000-HV)||2024-07-31||end of life' ),
+    'eol-software: products (one-cell row, bold text before, sub tables), standard / extended support, launch date, state' );
+eq( $t['rows'][6]['notes'], 'end-of-engineering date: 06/30/2028', 'eol-software: further columns as notes' );
+eq( array( PanwData::table( $tmp . '/cache12', 'eol-software', array( 'product' => 'Panorama Plugins' ) )['total'], PanwData::table( $tmp . '/cache12', 'eol-software', array( 'product' => 'PAN-OS & Panorama', 'version' => '11.2' ) )['total'],
+    $t['facets']['product'] ), array( 2, 1, array( 'PAN-OS & Panorama', 'Panorama Plugins - AWS', 'Panorama Plugins - Azure', 'Prisma Access Panorama Cloud Services Plugins', 'GlobalProtect', 'VM-Series Models' ) ),
+    'eol-software: product filter (also its parts), version, products as facets' );
+$put( $W . '/test/eol-announcements', '<html><body><div class="mainParsys parsys"><div class="title"><h1>End-of-Life Announcements</h1></div>'
+    . '<div class="text baseComponent parbase section"><p>&nbsp;</p><p><b>End of Life for Example Product</b></p><p>Effective <b>March 2, 2098</b> Palo Alto Networks announces the End-of-Life of the example product. '
+    . 'Support continues through <b>March 1, 2099</b>. See <a href="/services/support/end-of-life-announcements/end-of-life-policy">the policy</a>.</p><hr></div>'
+    . '<div class="text baseComponent parbase section"><p>Palo Alto Networks is announcing the End-of-Sale of an example program. More text follows here.</p><p><b>Key Dates</b></p><ul><li>End-of-Sale: April 1, 2097</li></ul></div>'
+    . '<div class="text baseComponent parbase section"><p>&nbsp;</p></div></div></body></html>' );
+// (the address of the page is a folder of the other pages here: start=)
+$meta = PanwData::update( $tmp . '/cache12', 'eol-announcements', $fx, array( 'start' => array( $W . '/test/eol-announcements' ) ) );
+$t = PanwData::table( $tmp . '/cache12', 'eol-announcements' );
+eq( array_map( function( $r ) { return $r['effective'] . '|' . $r['title'] . '|' . implode( ',', $r['dates'] ) . '|' . count( $r['links'] ); }, $t['rows'] ),
+    array( '2098-03-02|End of Life for Example Product|2098-03-02,2099-03-01|1', '2097-04-01|Palo Alto Networks is announcing the End-of-Sale of an example program.|2097-04-01|0' ),
+    'eol-announcements: title (bold first paragraph, else the first sentence), effective date, dates, newest first' );
+// PA-VM: the tables of the two documentation pages, the end of the fixed models from the summary
+$put( PanwDataVmSeries::MODELS, '<html><body><table><tr><th>Model</th><th>Max Sessions</th><th>Security Rules</th></tr>'
+    . '<tr><td>VM-50</td><td>50,000</td><td>250</td></tr><tr><td>VM-300</td><td>250,000</td><td>1,500</td></tr><tr><td>VM-1000-HV</td><td>250,000</td><td>1,500</td></tr><tr><td>Note</td><td>x</td></tr></table></body></html>' );
+$put( PanwDataVmSeries::REQUIREMENTS, '<html><body><table><tr><th>VM-Series Model</th><th>Supported Hypervisors</th><th>Supported vCPUs</th><th>Minimum Memory</th><th>Minimum Memory with GTP Enabled</th><th>Minimum Hard Drive</th></tr>'
+    . '<tr><td>VM-50</td><td>ESXi, KVM</td><td>2</td><td>5.5GB</td><td>6GB</td><td>32GB</td></tr><tr><td>VM-300</td><td>AWS, Azure<br>KVM</td><td>2, 4</td><td>9GB</td><td>10GB</td><td>60GB</td></tr>'
+    . '<tr><td>VM-700</td><td>ESXi</td><td>8, 16</td><td>56GB</td><td>56GB</td><td>60GB</td></tr></table></body></html>' );
+$meta = PanwData::update( $tmp . '/cache12', 'vm-series', $fx );
+$t = PanwData::table( $tmp . '/cache12', 'vm-series' );
+eq( array_map( function( $r ) { return implode( '|', array( $r['model'], $r['vcpu'], $r['memory'], $r['disk'], $r['sessions'], $r['hypervisors'], $r['state'], $r['end_of_sale'], $r['end_of_life'] ) ); }, $t['rows'] ),
+    array( 'VM-50|2|5.5GB|32GB|50,000|ESXi, KVM|end of life|2021-07-31|2024-07-31', 'VM-300|2, 4|9GB|60GB|250,000|AWS, Azure, KVM|end of life|2021-07-31|2024-07-31',
+        'VM-700|8, 16|56GB|60GB||ESXi|current||', 'VM-1000-HV||||250,000||end of life|2021-07-31|2024-07-31' ),
+    'vm-series: models of both pages, end of the fixed models named in the summary' );
+eq( array( $t['rows'][0]['details'], count( $t['rows'][0]['links'] ), count( $t['rows'][2]['links'] ) ), array( 'Security Rules: 250; Minimum Memory with GTP Enabled: 6GB', 2, 1 ), 'vm-series: details, documents' );
+// the sources of a group
+eq( array_map( function( $s ) { return $s->group() . '/' . $s->label(); }, array_values( array_filter( PanwData::sources(), function( $s ) { return $s->group() !== $s->title(); } ) ) ),
+    array( 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software' ), 'groups of the tab: Hardware, End of life' );
+// command line: links / lists as text
+list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' family=' . escapeshellarg( 'PA-3200 Series' ) );
+eq( array( $rc, strpos( $out, 'Model: PA-3220 | State: end of sale' ) !== FALSE, strpos( $out, 'Documents: Hardware reference <https://docs.paloaltonetworks.com/' ) !== FALSE ), array( 0, TRUE, TRUE ), 'cli: hardware rows (lists as text)' );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

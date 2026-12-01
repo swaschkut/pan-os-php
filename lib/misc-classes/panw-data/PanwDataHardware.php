@@ -1,0 +1,545 @@
+<?php
+/**
+ * ISC License
+ *
+ * Copyright (c) 2026, Sven Waschkut - pan-os-php@waschkut.net
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+
+require_once __DIR__ . '/PanwDataEolHardware.php';
+
+/**
+ * PANW data source: the hardware of Palo Alto Networks - every family of firewalls and appliances (current and old) with
+ * its models, the front panel pictures of the hardware reference and the end-of-sale / end-of-life dates.
+ *
+ *  - families: the tiles of docs.paloaltonetworks.com/hardware.html (a hardware reference each: HTML book and / or PDF);
+ *    the other tiles of a family (quick start, guides) are its documents, their titles name further models
+ *  - front panel: the pages of the HTML book whose address names the front panel (from the table of contents of the
+ *    book, else the next pages); their pictures (png / jpg / gif) are cached and shown by the config viewer. A picture
+ *    belongs to the models the text before it names, else to every model of the family
+ *  - models and dates: the front panel text, the titles and the hardware end-of-life dates (www.paloaltonetworks.com);
+ *    a model of the end-of-life list without a family on the docs page gets its own (e.g. PA-2000 Series)
+ *
+ * Old families have a PDF only (PA-3000, PA-5000, M-100, …): their row links the PDF, without front panel picture.
+ * Cached: data/hardware.json, data/<family>-picture.<ext>, data/<family>-front-<n>.<ext>. A picture of the cache is not
+ * downloaded again while its address stays the same (full: everything again).
+ */
+class PanwDataHardware extends PanwDataSource
+{
+    const DOCS = 'docs.paloaltonetworks.com';
+    const WWW = 'www.paloaltonetworks.com';
+    const START = 'https://docs.paloaltonetworks.com/content/techdocs/en_US/hardware.html';
+    const BOOK = '/content/techdocs/en_US/hardware/';
+    const FRONT_MAX = 8;        // front panel pages of one family
+    const PAGER_MAX = 6;        // pages followed (next) when the start page links no front panel page
+    const KINDS = array( 'PA' => 'Firewall', 'M' => 'Panorama / Log Collector (M)', 'WF' => 'WildFire appliance', 'ION' => 'Prisma SD-WAN ION' );
+    const STATES = array( 'current', 'announced', 'end of sale', 'end of life' );
+    const MODEL_RE = '/(?<![A-Za-z0-9-])((?:PA|M|WF)-\d{2,4}R?(?:-5G)?(?:-B)?)(?![A-Za-z0-9])(?!\s+(?:Series|series|Firewall Series))|\bION\s+\d{4}H?(?:-S)?\b/';
+
+    /** @var array dir => rows */
+    private static $rowCache = array();
+
+    public function id(): string
+    {
+        return 'hardware';
+    }
+
+    public function title(): string
+    {
+        return 'Hardware - firewalls and appliances';
+    }
+
+    public function group(): string
+    {
+        return 'Hardware';
+    }
+
+    public function label(): string
+    {
+        return 'Firewalls & appliances';
+    }
+
+    public function description(): string
+    {
+        return 'Every hardware family of Palo Alto Networks (current and old) with its models: front panel of the hardware reference, '
+            . 'end of sale / end of life, last supported PAN-OS, hardware reference (HTML / PDF), datasheet. Choose a family, then the model.';
+    }
+
+    public function hosts(): array
+    {
+        return array( self::DOCS, self::WWW );
+    }
+
+    public function columns(): array
+    {
+        return array( 'family' => 'Family', 'model' => 'Model', 'state' => 'State', 'end_of_sale' => 'End of sale', 'end_of_life' => 'End of life',
+            'last_os' => 'Last supported OS', 'replacement' => 'Replacement', 'front' => 'Front panel', 'links' => 'Documents' );
+    }
+
+    public function filters(): array
+    {
+        return array(
+            'q' => array( 'label' => 'Search (e.g. PA-3220)', 'kind' => 'text' ),
+            'kind' => array( 'label' => 'Kind', 'kind' => 'choice', 'choices' => array_values( self::KINDS ) ),
+            'family' => array( 'label' => 'Family', 'kind' => 'text' ),
+            'state' => array( 'label' => 'State', 'kind' => 'choice', 'choices' => self::STATES ),
+        );
+    }
+
+    public function facets(): array
+    {
+        return array( 'family' );
+    }
+
+    public function update( string $dir, callable $fetch, array $opt, callable $log, ?array $old ): array
+    {
+        $warnings = array();
+        $start = (string)( $opt['start'][0] ?? self::START );
+        $families = self::families( $fetch( $start ) );
+        if( count( $families ) === 0 )
+            throw new RuntimeException( $start . ': no hardware reference found (the page may have changed)' );
+        $log( count( $families ) . ' families on ' . $start );
+        $prev = $this->readData( $dir, 'hardware' );
+        $cached = array();
+        foreach( (array)( $prev['families'] ?? array() ) as $f )
+            foreach( array_merge( array( $f['picture'] ?? null ), (array)( $f['front'] ?? array() ) ) as $p )
+                if( is_array( $p ) && isset( $p['url'], $p['file'] ) && is_file( $dir . '/data/' . $p['file'] ) )
+                    $cached[$p['url']] = $p['file'];
+        $used = array();
+        $picture = function( string $url, string $name ) use ( $dir, $fetch, $opt, &$cached, &$used, &$warnings ): ?string {
+            if( empty( $opt['full'] ) && isset( $cached[$url] ) )
+            {
+                $used[$cached[$url]] = TRUE;
+                return $cached[$url];
+            }
+            try
+            {
+                $this->pause( $opt );
+                $file = $this->writeImage( $dir, $name, $fetch( $url ) );
+                $used[$file] = TRUE;
+                return $file;
+            }
+            catch( RuntimeException $e )
+            {
+                $warnings[] = $url . ': ' . $e->getMessage();
+                return null;
+            }
+        };
+        $pictures = 0;
+        foreach( $families as &$f )
+        {
+            if( $f['image'] !== '' && ( $file = $picture( $f['image'], $f['key'] . '-picture' ) ) !== null )
+            {
+                $f['picture'] = array( 'url' => $f['image'], 'file' => $file );
+                $pictures++;
+            }
+            unset( $f['image'] );
+            $f['front'] = array();
+            if( $f['reference'] === '' )
+                continue;
+            try
+            {
+                $pages = $this->frontPages( $f['reference'], $fetch, $opt );
+            }
+            catch( RuntimeException $e )
+            {
+                $warnings[] = $f['name'] . ': ' . $e->getMessage();
+                continue;
+            }
+            if( count( $pages ) === 0 )
+                $warnings[] = $f['name'] . ': no front panel page in ' . $f['reference'];
+            $n = 0;
+            foreach( $pages as $url => $html )
+            {
+                $page = self::frontPage( $html );
+                foreach( $page['models'] as $m )
+                    $f['models'][$m] = TRUE;
+                foreach( $page['images'] as $img )
+                {
+                    if( ( $file = $picture( $img['url'], $f['key'] . '-front-' . ( ++$n ) ) ) === null )
+                        continue;
+                    $f['front'][] = array( 'url' => $img['url'], 'file' => $file, 'label' => $page['title'], 'models' => $img['models'], 'page' => $url );
+                    $pictures++;
+                }
+            }
+            $log( $f['name'] . ': ' . count( $f['front'] ) . ' front panel pictures' );
+        }
+        unset( $f );
+        // the end-of-life dates (models without a family on the docs page: a family of their own)
+        $eol = array();
+        try
+        {
+            $this->pause( $opt );
+            $eol = PanwDataEolHardware::parse( $fetch( (string)( $opt['start'][1] ?? PanwDataEolHardware::URL ) ) );
+            if( count( $eol ) === 0 )
+                $warnings[] = PanwDataEolHardware::URL . ': no end-of-life table';
+        }
+        catch( RuntimeException $e )
+        {
+            $warnings[] = 'end-of-life dates: ' . $e->getMessage();
+        }
+        foreach( $families as &$f )
+            $f['models'] = array_keys( $f['models'] );
+        unset( $f );
+        // pictures of the cache that are not used any more
+        foreach( PanwData::files( $dir . '/data' ) as $file )
+            if( preg_match( '/\.(png|jpg|gif)$/', $file ) && !isset( $used[$file] ) )
+                unlink( $dir . '/data/' . $file );
+        $this->writeData( $dir, 'hardware', array( 'url' => $start, 'fetched' => time(), 'families' => $families, 'eol' => $eol ) );
+        $rows = count( self::build( $families, $eol ) );
+        $log( $rows . ' models, ' . $pictures . ' pictures' );
+        return array( 'rows' => $rows, 'families' => count( $families ), 'pictures' => $pictures, 'warnings' => $warnings );
+    }
+
+    private function pause( array $opt ): void
+    {
+        if( !empty( $opt['delay_ms'] ) )
+            usleep( 1000 * (int)$opt['delay_ms'] );
+    }
+
+    /**
+     * the families of hardware.html: list of array( key, name, kind, section, reference (HTML book), pdf, image (tile
+     * picture), docs (other tiles: text / url), models (model => TRUE) )
+     */
+    public static function families( string $html ): array
+    {
+        $x = PanwData::dom( $html );
+        $base = 'https://' . self::DOCS;
+        $tiles = array();
+        $section = '';
+        foreach( $x->query( '//h3|//div[contains(concat(" ", normalize-space(@class), " "), " content-tile ")]' ) as $n )
+        {
+            if( $n->nodeName === 'h3' )
+            {
+                $section = PanwData::nodeText( $n );
+                continue;
+            }
+            $title = '';
+            foreach( $x->query( './/h4', $n ) as $h )
+                $title = PanwData::nodeText( $h );
+            $img = '';
+            foreach( $x->query( './/img', $n ) as $i )
+                if( $img === '' )
+                    $img = trim( $i->getAttribute( 'data-src' ) ?: $i->getAttribute( 'src' ) );
+            $ref = $pdf = '';
+            foreach( PanwData::nodeLinks( $x, $n, $base ) as $l )
+            {
+                $path = (string)parse_url( $l['url'], PHP_URL_PATH );
+                if( parse_url( $l['url'], PHP_URL_HOST ) !== self::DOCS )
+                    continue;
+                if( $ref === '' && preg_match( '#^' . preg_quote( self::BOOK, '#' ) . '[a-z0-9-]+-hardware-(reference|guide)\.html$#', $path ) )
+                    $ref = $l['url'];
+                elseif( $pdf === '' && preg_match( '#/pdf/hardware/[^/]+/[^/]+\.pdf$#i', $path ) )
+                    $pdf = $l['url'];
+            }
+            if( $title === '' || ( $ref === '' && $pdf === '' ) )
+                continue;
+            $tiles[] = array( 'title' => $title, 'section' => $section, 'ref' => $ref, 'pdf' => $pdf,
+                'img' => preg_match( '#^/[^/]#', $img ) ? $base . $img : ( preg_match( '#^https://#', $img ) ? $img : '' ) );
+        }
+        $families = array();
+        $byFolder = array();
+        foreach( $tiles as $t )
+        {
+            if( !preg_match( '/hardware (reference|guide)/i', $t['title'] ) )
+                continue;
+            $name = preg_replace( '/\s+(Next[- ]Gen|Firewall|Appliances?|Hardware)\b.*$/i', '', $t['title'] );
+            $name = trim( (string)preg_replace( '/\s+Next$/', '', (string)$name ) );
+            $key = strtolower( trim( (string)preg_replace( '/[^A-Za-z0-9]+/', '-', $name ), '-' ) );
+            if( $key === '' || isset( $families[$key] ) )
+                continue;
+            $folder = preg_match( '#/pdf/hardware/([^/]+)/#', $t['pdf'], $m ) ? $m[1] : '';
+            $families[$key] = array( 'key' => $key, 'name' => $name, 'kind' => self::kind( $name ), 'section' => $t['section'],
+                'reference' => $t['ref'], 'pdf' => $t['pdf'], 'image' => $t['img'], 'docs' => array(), 'models' => array() );
+            foreach( self::modelsIn( $name ) as $mod )
+                $families[$key]['models'][$mod] = TRUE;
+            if( $folder !== '' )
+                $byFolder[$folder] = $key;
+        }
+        // the other tiles (quick start, guides): documents of the family of the same PDF folder
+        foreach( $tiles as $t )
+        {
+            if( preg_match( '/hardware (reference|guide)/i', $t['title'] ) || !preg_match( '#/pdf/hardware/([^/]+)/#', $t['pdf'], $m ) || !isset( $byFolder[$m[1]] ) )
+                continue;
+            $k = $byFolder[$m[1]];
+            $families[$k]['docs'][] = array( 'text' => $t['title'], 'url' => $t['pdf'] );
+            foreach( self::modelsIn( $t['title'] ) as $mod )
+                if( self::sameFamily( $mod, $families[$k]['name'] ) )
+                    $families[$k]['models'][$mod] = TRUE;
+        }
+        return array_values( $families );
+    }
+
+    /** the front panel pages of a hardware reference: url => html (start page: links of its table of contents, else the next pages) */
+    private function frontPages( string $reference, callable $fetch, array $opt ): array
+    {
+        $book = (string)preg_replace( '#\.html$#', '/', (string)parse_url( $reference, PHP_URL_PATH ) );
+        $this->pause( $opt );
+        $html = $fetch( $reference );
+        $found = array();
+        $url = $reference;
+        for( $i = 0; $i <= self::PAGER_MAX && count( $found ) === 0; $i++ )
+        {
+            $x = PanwData::dom( $html );
+            foreach( PanwData::nodeLinks( $x, $x->document, 'https://' . self::DOCS ) as $l )
+            {
+                $path = (string)parse_url( $l['url'], PHP_URL_PATH );
+                if( strpos( $path, $book ) === 0 && preg_match( '#/[^/]*front-panel[^/]*$#', $path ) )
+                    $found[preg_replace( '/#.*$/', '', $l['url'] )] = TRUE;
+            }
+            if( count( $found ) )
+                break;
+            $next = '';
+            foreach( $x->query( '//a[contains(concat(" ", normalize-space(@class), " "), " next ")][@href]' ) as $a )
+                if( $next === '' )
+                    $next = $a->getAttribute( 'href' );
+            if( $next === '' || strpos( $next, $book ) !== 0 )
+                break;
+            $this->pause( $opt );
+            $html = $fetch( $url = 'https://' . self::DOCS . $next );
+        }
+        $out = array();
+        foreach( array_slice( array_keys( $found ), 0, self::FRONT_MAX ) as $u )
+        {
+            $this->pause( $opt );
+            try
+            {
+                $out[$u] = $fetch( $u );
+            }
+            catch( PanwDataNotFound $e )
+            {
+            }
+        }
+        return $out;
+    }
+
+    /** a front panel page: array( title, models (named in the text), images: list of array( url, models ) ) */
+    public static function frontPage( string $html ): array
+    {
+        $x = PanwData::dom( $html );
+        $content = $x->query( '//div[contains(concat(" ", normalize-space(@class), " "), " book-pdf-content ")]' )->item( 0 ) ?? $x->document;
+        $title = '';
+        foreach( $x->query( './/h1', $content ) as $h )
+            if( $title === '' )
+                $title = PanwData::nodeText( $h );
+        $text = PanwData::nodeText( $content );
+        $images = array();
+        foreach( $x->query( './/img', $content ) as $img )
+        {
+            $src = trim( $img->getAttribute( 'data-src' ) ?: $img->getAttribute( 'src' ) );
+            if( !preg_match( '#^/[^/].*\.(png|jpe?g|gif)$#i', $src ) )
+                continue;
+            // the models of the picture: its file name, alt text, caption and the paragraph before its figure
+            $around = basename( $src ) . ' ' . $img->getAttribute( 'alt' );
+            $fig = $img;
+            while( $fig->parentNode !== null && !in_array( $fig->nodeName, array( 'figure', 'p', 'div', 'li' ), TRUE ) )
+                $fig = $fig->parentNode;
+            foreach( $x->query( './/figcaption', $fig ) as $c )
+                $around .= ' ' . PanwData::nodeText( $c );
+            for( $p = $fig->previousSibling, $i = 0; $p !== null && $i < 3; $p = $p->previousSibling )
+                if( $p instanceof DOMElement )
+                {
+                    $around .= ' ' . PanwData::nodeText( $p );
+                    $i++;
+                    if( $p->nodeName === 'figure' )
+                        break;
+                }
+            $models = self::modelsIn( (string)preg_replace( '/(\d{3,4})-(\d{3,4})/', '$1 PA-$2', (string)preg_replace( '/^(?:PA-)?(\d{3,4})/i', 'PA-$1', basename( $src ) ) ) . ' ' . $around );
+            $images[] = array( 'url' => 'https://' . self::DOCS . $src, 'models' => $models );
+        }
+        return array( 'title' => $title, 'models' => self::modelsIn( $text ), 'images' => $images );
+    }
+
+    /** the models named in a text (PA-3220, M-600, WF-500-B, ION 1200-S - not "PA-3200 Series") */
+    public static function modelsIn( string $text ): array
+    {
+        $out = array();
+        if( preg_match_all( self::MODEL_RE, $text, $m ) )
+            foreach( $m[0] as $v )
+                $out[(string)preg_replace( '/\s+/', ' ', $v )] = TRUE;
+        return array_keys( $out );
+    }
+
+    /** PA / M / WF / ION */
+    private static function prefix( string $model ): string
+    {
+        return preg_match( '/^(PA|M|WF|ION)\b/', $model, $m ) ? $m[1] : '';
+    }
+
+    private static function kind( string $name ): string
+    {
+        return self::KINDS[self::prefix( $name )] ?? 'Other';
+    }
+
+    /** a model of family $name: PA-3220 of "PA-3200 Series" (two digits of four, one of three), M-600 of "M-200 and M-600" (named) */
+    public static function sameFamily( string $model, string $name ): bool
+    {
+        if( in_array( $model, self::modelsIn( $name ), TRUE ) )
+            return TRUE;
+        if( self::prefix( $model ) !== 'PA' || !preg_match( '/^PA-(\d{2,4})(R?)/', $model, $a ) )
+            return FALSE;
+        if( !preg_match_all( '/PA-(\d{2,4})(R?)\s+Series/i', $name, $s, PREG_SET_ORDER ) && !preg_match_all( '/PA-(\d{2,4})(R?)\b/', $name, $s, PREG_SET_ORDER ) )
+            return FALSE;
+        foreach( $s as $f )
+        {
+            if( strlen( $f[1] ) !== strlen( $a[1] ) || $f[2] !== $a[2] )
+                continue;
+            // a family named by one model (PA-220, PA-7500): that model only - a series (PA-3400, PA-400, PA-50R): the leading digits
+            if( !preg_match( '/Series/i', $name ) && !preg_match( '/0{2}$/', $f[1] ) )
+                continue;
+            $lead = strlen( $f[1] ) === 4 ? 2 : 1;
+            if( substr( $f[1], 0, $lead ) === substr( $a[1], 0, $lead ) )
+                return TRUE;
+        }
+        return FALSE;
+    }
+
+    /** the family of a model that no family of the docs page has: PA-2020 -> PA-2000 Series */
+    private static function ownFamily( string $model ): string
+    {
+        if( preg_match( '/^PA-(\d{2,4})(R?)/', $model, $m ) )
+        {
+            $lead = strlen( $m[1] ) === 4 ? 2 : 1;
+            return 'PA-' . str_pad( substr( $m[1], 0, $lead ), strlen( $m[1] ), '0' ) . $m[2] . ' Series';
+        }
+        return $model;
+    }
+
+    /** the state of a model: current (no end of sale), announced, end of sale, end of life */
+    private static function state( ?array $e ): string
+    {
+        if( $e === null )
+            return 'current';
+        return PanwDataEolHardware::state( (string)$e['end_of_sale'], (string)$e['end_of_life'] ) ?: 'current';
+    }
+
+    /** the rows: one per model (a family without a model: one row) */
+    private static function build( array $families, array $eol ): array
+    {
+        $eolOf = array();
+        foreach( $eol as $e )
+            foreach( (array)( $e['models'] ?? array() ) as $m )
+                if( !isset( $eolOf[$m] ) )
+                    $eolOf[$m] = $e;
+        // models of the end-of-life list: into the family they belong to, else a family of their own
+        $byName = array();
+        foreach( $families as $i => $f )
+            $byName[$f['name']] = $i;
+        foreach( array_keys( $eolOf ) as $m )
+        {
+            $home = null;
+            foreach( $families as $i => $f )
+                if( in_array( $m, $f['models'], TRUE ) )
+                    $home = $i;
+            if( $home === null )
+                foreach( $families as $i => $f )
+                    if( $home === null && self::sameFamily( $m, $f['name'] ) )
+                        $home = $i;
+            if( $home === null )
+            {
+                $name = self::ownFamily( $m );
+                if( !isset( $byName[$name] ) )
+                {
+                    $families[] = array( 'key' => strtolower( (string)preg_replace( '/[^A-Za-z0-9]+/', '-', $name ) ), 'name' => $name, 'kind' => self::kind( $name ),
+                        'section' => '', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array(), 'front' => array() );
+                    $byName[$name] = count( $families ) - 1;
+                }
+                $home = $byName[$name];
+            }
+            if( !in_array( $m, $families[$home]['models'], TRUE ) )
+                $families[$home]['models'][] = $m;
+        }
+        $rows = array();
+        foreach( $families as $f )
+        {
+            $models = array_values( array_filter( (array)$f['models'], function( $m ) use ( $f ) { return self::prefix( $m ) === self::prefix( $f['name'] ); } ) );
+            usort( $models, function( $a, $b ) { return PanwData::versionKey( $a ) <=> PanwData::versionKey( $b ) ?: strcmp( $a, $b ); } );
+            if( count( $models ) === 0 )
+                $models = array( $f['name'] );
+            $links = array();
+            if( $f['reference'] !== '' )
+                $links[] = array( 'text' => 'Hardware reference', 'url' => $f['reference'] );
+            if( $f['pdf'] !== '' )
+                $links[] = array( 'text' => 'Hardware reference (PDF)', 'url' => $f['pdf'] );
+            if( preg_match( '/^PA-\d+R? Series$/', $f['name'] ) )
+                $links[] = array( 'text' => 'Datasheet', 'url' => 'https://' . self::WWW . '/resources/datasheets/' . strtolower( str_replace( ' ', '-', $f['name'] ) ) );
+            foreach( (array)( $f['docs'] ?? array() ) as $d )
+                $links[] = $d;
+            foreach( $models as $m )
+            {
+                $e = $eolOf[$m] ?? null;
+                $front = array();
+                $all = array();
+                foreach( (array)( $f['front'] ?? array() ) as $p )
+                {
+                    $all[] = $p['file'];
+                    if( in_array( $m, (array)$p['models'], TRUE ) )
+                        $front[] = $p['file'];
+                }
+                $mlinks = $links;
+                foreach( (array)( $e['links'] ?? array() ) as $l )
+                {
+                    // a datasheet of the end-of-life list replaces the one named after the family
+                    if( is_array( $l ) && stripos( (string)( $l['text'] ?? '' ), 'datasheet' ) !== FALSE )
+                        $mlinks = array_values( array_filter( $mlinks, function( $o ) { return $o['text'] !== 'Datasheet'; } ) );
+                    if( !in_array( $l, $mlinks, TRUE ) )
+                        $mlinks[] = $l;
+                }
+                $rows[] = array( 'kind' => $f['kind'], 'family' => $f['name'], 'model' => $m, 'state' => self::state( $e ),
+                    'end_of_sale' => (string)( $e['end_of_sale'] ?? '' ), 'end_of_life' => (string)( $e['end_of_life'] ?? '' ),
+                    'last_os' => str_replace( "\n", ' ', (string)( $e['last_os'] ?? '' ) ), 'replacement' => str_replace( "\n", ', ', (string)( $e['replacement'] ?? '' ) ),
+                    // the pictures of the model, else every picture of the family
+                    'front' => count( $front ) ? $front : $all, 'picture' => (string)( $f['picture']['file'] ?? '' ), 'links' => $mlinks );
+            }
+        }
+        return $rows;
+    }
+
+    public function allRows( string $dir ): array
+    {
+        $key = $dir . '|' . ( is_file( $dir . '/meta.json' ) ? md5_file( $dir . '/meta.json' ) : '' );
+        if( isset( self::$rowCache[$key] ) )
+            return self::$rowCache[$key];
+        $j = $this->readData( $dir, 'hardware' );
+        $families = array();
+        foreach( (array)( $j['families'] ?? array() ) as $f )
+            if( is_array( $f ) && isset( $f['name'], $f['key'] ) )
+                $families[] = $f + array( 'kind' => '', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array(), 'front' => array() );
+        $rows = self::build( $families, array_values( array_filter( (array)( $j['eol'] ?? array() ), 'is_array' ) ) );
+        // only https links, only pictures of the cache
+        foreach( $rows as &$r )
+        {
+            $r['links'] = array_values( array_filter( $r['links'], function( $l ) { return is_array( $l ) && preg_match( '#^https://#', (string)( $l['url'] ?? '' ) ); } ) );
+            $r['front'] = array_values( array_filter( $r['front'], function( $f ) { return is_string( $f ) && preg_match( PanwData::FILE_RE, 'data/' . $f ); } ) );
+            if( $r['picture'] !== '' && !preg_match( PanwData::FILE_RE, 'data/' . $r['picture'] ) )
+                $r['picture'] = '';
+        }
+        unset( $r );
+        self::$rowCache = array( $key => $rows );
+        return $rows;
+    }
+
+    public function match( array $row, array $filter ): bool
+    {
+        $family = trim( (string)( $filter['family'] ?? '' ) );
+        unset( $filter['family'] );
+        if( $family !== '' && strcasecmp( $row['family'], $family ) !== 0 )
+            return FALSE;
+        $search = $row;
+        $search['links'] = implode( ' ', array_map( function( $l ) { return $l['text']; }, $row['links'] ) );
+        $search['front'] = $search['picture'] = '';
+        return parent::match( $search, $filter );
+    }
+}

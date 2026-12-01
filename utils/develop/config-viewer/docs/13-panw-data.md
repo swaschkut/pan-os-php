@@ -7,10 +7,19 @@ every user, searchable, also without internet:
 |---|---|---|
 | PAN-OS release notes | known and addressed issues of every PAN-OS release and hotfix; for a known issue the releases that address it | docs.paloaltonetworks.com |
 | Security advisories | the advisories of every product: severity, score, affected / fixed versions; filter **Affects version** checks one version exactly (e.g. `PAN-OS 11.2.5-h2`) | security.paloaltonetworks.com |
+| Hardware - firewalls & appliances | every hardware family (current and old: PA-Series, M, WF, ION) with its models; per model the **front panel** of the hardware reference (pictures kept by the installation, click for the large view), state (current / announced / end of sale / end of life), end of sale / end of life, last supported PAN-OS, replacement, hardware reference (HTML / PDF), datasheet, quick start. Choose a **family** (buttons), then the model | docs.paloaltonetworks.com, www.paloaltonetworks.com |
+| Hardware - PA-VM (VM-Series) | the fixed vCPU models (VM-50 … VM-1000-HV): vCPUs, memory, disk, sessions, hypervisors, capacity; end of sale / end of life of the fixed models | docs.paloaltonetworks.com, www.paloaltonetworks.com |
+| End of life - announcements | the end-of-sale / end-of-life announcements, newest first: effective date, the dates named, text, links | www.paloaltonetworks.com |
+| End of life - hardware | the hardware end-of-life dates: products, models, end of sale / end of life, last supported OS (end of standard / extended support), replacement | www.paloaltonetworks.com |
+| End of life - software | the End-of-Life Summary: every product and version (PAN-OS & Panorama with end of standard and extended support, plugins, GlobalProtect, Cortex XDR agent, Prisma SD-WAN, …); choose a **product** (buttons) | www.paloaltonetworks.com |
 | Threat Vault | **live, with your own key** (below) - **Query**: signatures (by ID, name, CVE, sample hash, category); CVE coverage (the signatures that cover a CVE, or its state: under testing, monitored, can not be covered + reason); signature history (content versions of an antivirus / WildFire signature); content release notes (new / modified / disabled signatures, applications, decoders of a content version, with the notes); predefined EDLs (`panw-known-ip-list`, `panw-highrisk-ip-list`, `panw-torexit-ip-list`, `panw-bulletproof-ip-list`) | api.threatvault.paloaltonetworks.com |
 
-Each source is a tab of its own with its filters (search, version, kind, …); **open** opens the page of the entry at
-Palo Alto Networks.
+Each source is a tab of its own with its filters (search, version, kind, …); sources of one group (**Hardware**, **End of
+life**) share a button with their tabs below it. **open** opens the page of the entry at Palo Alto Networks.
+
+The pictures (front panel, family) are only those of the public hardware documentation: png / jpg / gif (no SVG),
+checked by their content, kept with the data and shown by the viewer itself (no request of the browser to Palo Alto
+Networks). Old families whose HTML documentation is gone have their PDF only - no picture.
 
 ## Threat Vault: your own key
 
@@ -60,6 +69,9 @@ JSON). **Back to the image** removes the data of the installation - then the dat
 pan-os-php type=panw-data                                                    the sources and their data
 pan-os-php type=panw-data source=panos-release-notes release=11.2 kind=known search=commit
 pan-os-php type=panw-data source=security-advisories affects="PAN-OS 11.2.5-h2"
+pan-os-php type=panw-data source=hardware family="PA-3400 Series" | state="end of sale" | search=PA-3220
+pan-os-php type=panw-data source=eol-software product="PAN-OS & Panorama" [version=11.2] [state="extended support"]
+pan-os-php type=panw-data source=vm-series | eol-announcements | eol-hardware
 pan-os-php type=panw-data source=… update [full] | pack=<zip> | unpack=<zip> | json-out=<file>
 pan-os-php type=panw-data source=threat-vault cve=CVE-2024-3400 [category=vulnerability] [threatvault-apikey=<key>]
 pan-os-php type=panw-data source=threat-vault what=cve-coverage cve=CVE-2024-3400
