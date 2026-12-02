@@ -912,6 +912,49 @@ $err = null;
 try { PanwData::live( 'support-members', array(), 'sso1.' . base64_encode( '{"cookies":[]}' ) ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( $err, 'support portal: not signed in - sign in for the support portal (Account, Palo Alto Networks sign-in: Support portal)', 'portal: not signed in - the message says what to do' );
 eq( array( PanwSso::appUrl( 'support-portal' ), array_keys( PanwSso::APPS ) ), array( PanwSupportPortal::URL, array( 'threat-vault', 'support-portal' ) ), 'sso: the sign-in for the Threat Vault website and for the support portal' );
+// the copy of the user (PanwSupportStore): sync (list, details many at once, members), read fast, again only what is old
+require_once dirname( __FILE__ ) . '/../lib/misc-classes/panw-data/PanwSupportStore.php';
+$GLOBALS['portalMock'] = array( 'signed' => TRUE, 'assets' => 45, 'base' => 0, 'calls' => array() );
+$storeDir = $tmp . '/support-store';
+$seal = function( string $s ) { return 'X' . base64_encode( $s ); };
+$unseal = function( string $s ) { return strpos( $s, 'X' ) === 0 ? (string)base64_decode( substr( $s, 1 ) ) : null; };
+$st = new PanwSupportStore( $storeDir, $seal, $unseal );
+$progress = array();
+$m = $st->sync( new PanwSso( 'sso1.' . base64_encode( '{"cookies":[]}' ) ), '', array(), function( $l ) use ( &$progress ) { $progress[] = $l; } );
+$countCalls = function( string $path ) { return count( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) use ( $path ) { return $c[1] === $path; } ) ); };
+$files = array_map( function( $f ) use ( $storeDir ) { return substr( $f, strlen( $storeDir ) + 1 ); }, array_merge( glob( $storeDir . '/*.json' ), glob( $storeDir . '/*/*.json' ) ) );
+sort( $files );
+eq( array( $m['csp'], $m['state'], $m['assets'], $m['with_details'], $m['members'], $countCalls( '/api/AssetLicenseApi/GetAssetLicense' ), $files,
+        strpos( (string)file_get_contents( $storeDir . '/222/assets.json' ), 'sealed:X' ), strpos( (string)file_get_contents( $storeDir . '/222/assets.json' ), '0123456789' ),
+        strpos( (string)file_get_contents( $storeDir . '/222/meta.json' ), 'sealed:' ), end( $progress ) ),
+    array( '222', 'ok', 45, 45, 2, 45, array( '222/assets.json', '222/members.json', '222/meta.json', 'accounts.json' ), 0, FALSE, FALSE, 'members: 2' ),
+    'store: sync of the default account - accounts, 45 assets with their details (in batches), members; the data sealed (meta plain, no data of the account in it)' );
+$t = $st->table( 'assets', '', array( 'q' => 'fw-4' ), 0, 100 );
+eq( array( $t['csp'], $t['total'], array_column( $t['rows'], 'name' ), $t['rows'][0]['address'], array_keys( $t['rows'][0] ) === array_keys( $t['columns'] ),
+        count( $t['choices']['serial'] ), $t['choices']['csp'][0]['label'], $t['meta']['with_details'] ),
+    array( '222', 7, array( 'fw-4', 'fw-40', 'fw-41', 'fw-42', 'fw-43', 'fw-44', 'fw-45' ), 'Example Street 1, 12345 Example City, BY, DE', TRUE, 45, '222 - ACME Lab (default)', 45 ),
+    'store: the table from the copy (no portal) - search, the columns of the source and "Details as of", the drop-downs' );
+$GLOBALS['portalMock']['calls'] = array();
+$GLOBALS['portalMock']['assets'] = 46;
+$m2 = $st->sync( new PanwSso( 'sso1.' . base64_encode( '{"cookies":[]}' ) ), '222' );
+$lic2 = $countCalls( '/api/AssetLicenseApi/GetAssetLicense' );
+$GLOBALS['portalMock']['calls'] = array();
+$m3 = $st->sync( new PanwSso( 'sso1.' . base64_encode( '{"cookies":[]}' ) ), '222', array( 'full' => TRUE ) );
+$lic3 = $countCalls( '/api/AssetLicenseApi/GetAssetLicense' );
+eq( array( $m2['assets'], $m2['with_details'], $lic2, $lic3, $st->accounts()['default'] ), array( 46, 46, 1, 46, '222' ),
+    'store: a sync again fetches only the details of the new asset; full: every one; the default account stays' );
+$GLOBALS['portalMock']['calls'] = array();
+$r = $st->refresh( new PanwSso( 'sso1.' . base64_encode( '{"cookies":[]}' ) ), '222', '012345678903' );
+eq( array( $r['name'], $countCalls( '/api/AssetLicenseApi/GetAssetLicense' ), $countCalls( '/api/NetworkSecurity/GetAssetData' ), $st->table( 'members', '222', array(), 0, 10 )['total'],
+        $st->table( 'accounts', '', array(), 0, 10 )['total'] ),
+    array( 'fw-3', 1, 0, 2, 2 ), 'store: one asset refreshed (its details only); members and accounts from the copy' );
+$GLOBALS['portalMock']['signed'] = FALSE;
+$err = null;
+try { $st->sync( new PanwSso( 'sso1.' . base64_encode( '{"cookies":[]}' ) ), '222' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( array( strpos( (string)$err, 'not signed in' ) !== FALSE, $st->table( 'assets', '222', array(), 0, 1 )['total'] ), array( TRUE, 46 ), 'store: not signed in - the sync fails, the copy stays' );
+$GLOBALS['portalMock']['signed'] = TRUE;
+eq( ( new PanwSupportStore( $storeDir ) )->assets( '222' ), array(), 'store: a sealed copy without the key - nothing (never the plain data)' );
+
 // CSV of a table (the command line csv-out= and the export of the config viewer)
 $csv = PanwData::csv( array( 'columns' => array( 'a' => 'A', 'b' => 'B "x"' ), 'rows' => array( array( 'a' => "one\ntwo", 'b' => '=1+1' ), array( 'a' => array( 'p', 'q' ), 'b' => TRUE ) ) ) );
 eq( $csv, "\xEF\xBB\xBF" . "A,\"B \"\"x\"\"\"\n\"one\ntwo\",'=1+1\n\"p, q\",yes\n", 'CSV: header of the labels, a line break stays in its field, no formula, lists joined' );

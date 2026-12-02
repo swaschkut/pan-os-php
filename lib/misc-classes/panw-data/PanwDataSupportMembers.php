@@ -98,7 +98,22 @@ class PanwDataSupportMembers extends PanwDataSource
         $search = mb_strtolower( trim( is_string( $q['q'] ?? null ) ? $q['q'] : '' ) );
         $sso = new PanwSso( $key );
         $p = PanwSupportPortal::open( $sso, $csp !== '' ? PanwSupportPortal::cspId( $csp ) : '' );
-        // the list as the page asks for it (action=Get, requestParameters; pages from 0)
+        $list = self::fetch( $p );
+        $rows = array();
+        foreach( $list as $m )
+            if( is_array( $m ) )
+            {
+                $r = self::row( $m, $p->supportAccountId );
+                if( $search === '' || strpos( mb_strtolower( $r['name'] . ' ' . $r['email'] . ' ' . $r['roles'] ), $search ) !== FALSE )
+                    $rows[] = $r;
+            }
+        return array( 'total' => count( $rows ), 'rows' => array_slice( $rows, $offset, $limit ), 'key' => $p->session(),
+            'choices' => array( 'csp' => $p->accountChoices() ), 'info' => array( 'csp' => $p->supportAccountId, 'accounts' => $p->accounts ) );
+    }
+
+    /** every member of the account as the page asks for them (ManageUsers action=Get, requestParameters; pages from 0) */
+    public static function fetch( PanwSupportPortal $p ): array
+    {
         $list = array();
         for( $page = 0; $page < 100; $page++ )
         {
@@ -111,16 +126,7 @@ class PanwDataSupportMembers extends PanwDataSource
             if( count( $part ) === 0 || $page + 1 >= (int)( $j['data']['totalPages'] ?? 1 ) )
                 break;
         }
-        $rows = array();
-        foreach( $list as $m )
-            if( is_array( $m ) )
-            {
-                $r = self::row( $m, $p->supportAccountId );
-                if( $search === '' || strpos( mb_strtolower( $r['name'] . ' ' . $r['email'] . ' ' . $r['roles'] ), $search ) !== FALSE )
-                    $rows[] = $r;
-            }
-        return array( 'total' => count( $rows ), 'rows' => array_slice( $rows, $offset, $limit ), 'key' => $p->session(),
-            'choices' => array( 'csp' => $p->accountChoices() ), 'info' => array( 'csp' => $p->supportAccountId, 'accounts' => $p->accounts ) );
+        return $list;
     }
 
     /** one member as a row */

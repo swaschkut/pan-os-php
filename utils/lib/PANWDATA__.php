@@ -42,9 +42,11 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *   pan-os-php type=panw-data import=<file.zip> [newer] [source=<id>]   an export back: every source checked first, then
  *       all replaced (an error changes nothing); newer: only sources newer than the ones in dir=; source=: only this one
  *   pan-os-php type=panw-data sso=login app=support-portal   the sign-in for the customer support portal (its own)
- *   pan-os-php type=panw-data source=support-assets [csp=<CSP account>] [search=<serial / name>] [details=no] [csv-out=<file>]
- *   pan-os-php type=panw-data source=support-members [csp=<CSP account>] [search=<name / email / role>] [csv-out=<file>]
- *       the support portal with your sign-in (read only): assets with licences, auth codes, address / members of the account
+ *   pan-os-php type=panw-data source=support-assets sync [full] [csp=<CSP account>] [parallel=8] [store=<folder>]
+ *       the copy of the support portal for you (store=, default ~/.pan-os-php/support-portal): accounts, assets with
+ *       licences / auth codes / address, members - the details of 8 assets at once; again only what is older than 24 h
+ *   pan-os-php type=panw-data source=support-assets|support-members|support-accounts [csp=] [serial=] [search=] [csv-out=]
+ *       the rows of the copy (fast, no portal); refresh serial=<sn>: the details of one asset again; live: ask the portal
  *   csv-out=<file>: the rows as CSV (header: the labels of the columns) - next to json-out=<file>
  *   dir=<folder>: the cache (default PANOSPHP_PANW_DATA_DIR, else lib/resources/panw-data - the data shipped with pan-os-php)
  *   pages-dir=<folder>: read the pages from a folder (<folder>/<host>/<path>) instead of the internet (tests)
@@ -52,7 +54,7 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
 class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'export', 'import', 'newer', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
-        'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'app', 'user', 'source_type', 'csv-out',
+        'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'app', 'user', 'source_type', 'csv-out', 'sync', 'refresh', 'store', 'live', 'parallel', 'serial',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
     function __construct()
@@ -96,7 +98,10 @@ class PANWDATA__
                 return;
             }
             $src = PanwData::source( (string)$id );
-            if( $src->mode() === 'live' )
+            // the support portal: the copy of the user (store=), filled by sync - live= asks the portal directly
+            if( in_array( $src->id(), array( 'support-accounts', 'support-assets', 'support-members' ), TRUE ) && !isset( PH::$args['live'] ) )
+                $this->support( $src );
+            elseif( $src->mode() === 'live' )
                 $this->live( $src );
             elseif( isset( PH::$args['update'] ) )
                 $this->update( $root, (string)$id );
@@ -276,6 +281,57 @@ class PANWDATA__
         self::keySet( 'panw-sso-session', $sso->session() );
         self::keySet( 'panw-sso-login', 'b64.' . base64_encode( json_encode( array( 'p' => $pw, 'u' => $user ), JSON_UNESCAPED_SLASHES ) ) );
         PH::print_stdout( "signed in at Palo Alto Networks as " . $user . " for " . PanwSso::APPS[$app]['title'] . " - session in the key store (panw-sso-session)" );
+    }
+
+    /**
+     * the support portal from the copy of the user (PanwSupportStore, store=<folder>, default ~/.pan-os-php/support-portal):
+     * sync [full] - fills it from the portal (the session of sso=login app=support-portal); refresh serial=<sn> - the
+     * details of one asset again; else the rows of the copy (fast; csp= serial= search= csv-out= json-out=)
+     */
+    private function support( PanwDataSource $src ): void
+    {
+        require_once dirname( __FILE__ ) . '/../../lib/misc-classes/panw-data/PanwSupportStore.php';
+        $dir = isset( PH::$args['store'] ) && is_string( PH::$args['store'] ) && PH::$args['store'] !== '' ? PH::$args['store'] : rtrim( (string)getenv( 'HOME' ), '/' ) . '/.pan-os-php/support-portal';
+        $store = new PanwSupportStore( $dir );
+        $csp = isset( PH::$args['csp'] ) && is_string( PH::$args['csp'] ) ? trim( PH::$args['csp'] ) : '';
+        if( isset( PH::$args['sync'] ) || isset( PH::$args['refresh'] ) )
+        {
+            $key = (string)self::keyGet( 'panw-sso-session' );
+            if( $key === '' )
+                throw new InvalidArgumentException( 'support portal: sign in first - pan-os-php type=panw-data sso=login app=support-portal' );
+            $sso = new PanwSso( $key );
+            try
+            {
+                if( isset( PH::$args['refresh'] ) )
+                {
+                    $r = $store->refresh( $sso, PanwSupportPortal::cspId( $csp ), (string)( PH::$args['serial'] ?? '' ) );
+                    PH::print_stdout( "refreshed: " . $r['serial'] . " - " . $r['model'] );
+                }
+                else
+                {
+                    $m = $store->sync( $sso, $csp, array( 'full' => isset( PH::$args['full'] ), 'parallel' => (int)( PH::$args['parallel'] ?? 8 ) ),
+                        function( string $line ) { PH::print_stdout( " - " . $line ); } );
+                    PH::print_stdout( "support portal, CSP account " . $m['csp'] . ": " . $m['state'] . " - " . $m['assets'] . " assets (" . $m['with_details'] . " with details), "
+                        . ( $m['members'] ?? '?' ) . " members, " . $m['seconds'] . " s - copy in " . $dir );
+                }
+            }
+            finally
+            {
+                // the session afterwards (its cookies change)
+                self::keySet( 'panw-sso-session', $sso->session() );
+            }
+            return;
+        }
+        $what = array( 'support-accounts' => 'accounts', 'support-assets' => 'assets', 'support-members' => 'members' )[$src->id()];
+        $t = $store->table( $what, $csp, array( 'serial' => (string)( PH::$args['serial'] ?? '' ), 'q' => (string)( PH::$args['search'] ?? '' ) ),
+            (int)( PH::$args['offset'] ?? 0 ), isset( PH::$args['limit'] ) ? (int)PH::$args['limit'] : 100000 );
+        if( $t['csp'] === '' && $what !== 'accounts' )
+            throw new InvalidArgumentException( 'support portal: no copy yet - pan-os-php type=panw-data source=' . $src->id() . ' sync [csp=<CSP account>]' );
+        $t['title'] = $src->title();
+        $head = $src->title() . ( $what !== 'accounts' ? ' - CSP account ' . $t['csp'] : '' ) . ( !empty( $t['meta']['synced_at'] ) ? ' - as of ' . date( 'Y-m-d H:i', (int)$t['meta']['synced_at'] ) : '' );
+        // the copy is no cache of PANW data: printed / written as the rows of a live source (csv-out=, json-out=)
+        $t['meta'] = null;
+        $this->printTable( $t, $head );
     }
 
     /** a live source: one query with the user's key from the key store (an argument <keyName>= stores it there) */

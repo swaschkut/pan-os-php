@@ -203,6 +203,38 @@ class PanwSupportPortal
         return $j;
     }
 
+    /**
+     * several endpoints at once (PanwSso::requestMany, up to $parallel at a time): list of array( method, path, query,
+     * body ) - the answers in the same order, each the JSON (array) or a RuntimeException
+     */
+    public function apiMany( array $calls, int $parallel = 8 ): array
+    {
+        $reqs = array();
+        foreach( $calls as $i => $c )
+        {
+            list( $method, $path, $query, $body ) = $c + array( 'GET', '', array(), null );
+            if( !preg_match( '#^/api/[A-Za-z0-9/_-]+$#', $path ) )
+                throw new InvalidArgumentException( 'support portal: not an endpoint: ' . $path );
+            $h = array( 'Accept: application/json, text/plain, */*', 'Authorization: Bearer ' . $this->token, 'Referer: ' . self::BASE . '/' );
+            if( $body !== null )
+                $h[] = 'Content-Type: application/json';
+            $reqs[$i] = array( $method, self::BASE . $path . ( count( (array)$query ) ? '?' . http_build_query( $query ) : '' ), $h,
+                $body !== null ? ( count( $body ) ? json_encode( $body, JSON_UNESCAPED_SLASHES ) : '{}' ) : null );
+        }
+        $out = array();
+        foreach( $this->sso->requestMany( $reqs, $parallel ) as $i => $r )
+        {
+            if( $r instanceof Throwable )
+            {
+                $out[$i] = $r instanceof RuntimeException ? $r : new RuntimeException( $r->getMessage() );
+                continue;
+            }
+            $j = json_decode( (string)$r[3], TRUE );
+            $out[$i] = $r[0] === 200 && is_array( $j ) ? $j : new RuntimeException( 'support portal: ' . $calls[$i][1] . ' answered HTTP ' . $r[0] . ( is_array( $j ) ? '' : ' (no JSON)' ) );
+        }
+        return $out;
+    }
+
     /** a value of an answer as text (scalars; lists joined) */
     public static function text( $v ): string
     {

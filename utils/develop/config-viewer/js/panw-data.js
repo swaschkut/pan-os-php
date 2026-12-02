@@ -5,6 +5,8 @@
  * the hosts on the allow list), upload of a zip of type=panw-data pack (without internet), back to the data of the image.
  * A new source in pan-os-php appears here without a change of this page (columns / filters come with the data).
  * A live source (Threat Vault) is asked with the user's own key on every query: no update, no upload - only the query.
+ * The support portal (accounts, assets, members) is shown from the user's own copy (fast): a sync (a run in the
+ * background, with the user's sign-in) fills it - now, in full, or automatically every 24 h per CSP account.
  * Sources of one group (Hardware, End of life) share a button; their labels are tabs below it. Facets of a source
  * (e.g. the families of the hardware) are buttons above the table; pictures of the data (front panel) are shown from
  * GET panw-data/<source>/images/<name>.
@@ -19,6 +21,7 @@ async function showPanwData(sourceId, preset) {
     const src = list.sources.find(s => s.id === sourceId) || list.sources[0];
     setPlace({ page: 'panw-data', source: src.id });
     const tabs = el('div', {}, panwUpdateAll(list, src), panwTabs(list, src));
+    if (src.store) { panwStorePage(list, src, tabs, preset); return; }
     if (src.live) { panwLivePage(list, src, tabs, preset); return; }
     const meta = src.meta;
     const state = meta ? (src.where === 'installation' ? 'Data of this installation' : 'Data shipped with pan-os-php') + ' - updated ' + fmtTime(meta.updated)
@@ -248,6 +251,94 @@ function panwLivePage(list, src, tabs, preset) {
         run(async () => { try { await load(); } catch (e) { body.replaceChildren(el('p', { class: 'error', text: (e && e.message) || String(e) })); } finally { traceBox.refresh(); } });
     const slot = document.getElementById('panw-sso-slot');
     if (slot) panwSsoCard(() => showPanwData(src.id), src.group === 'Support portal (sign-in)' ? 'support-portal' : 'threat-vault').then(c => slot.replaceWith(c))
+        .catch(e => slot.replaceWith(el('div', { class: 'card' }, el('p', { class: 'error', text: 'Palo Alto Networks sign-in not available: ' + ((e && e.message) || e) }))));
+}
+
+// the support portal: the user's own copy (synced) - its state per CSP account, the sync (now / full / automatic), the
+// table with drop-downs (CSP account, asset) and search, export of the copy, one asset again (live)
+function panwStorePage(list, src, tabs, preset) {
+    const traceBox = panwTraceBox(src.id);
+    const inputs = {}, labels = {};
+    const v = (k) => (preset && preset[k]) || '';
+    if (src.id !== 'support-accounts') inputs.csp = el('select', {}, el('option', { value: v('csp'), text: v('csp') || 'default account' }));
+    if (src.id === 'support-assets') inputs.serial = el('select', {}, el('option', { value: '', text: 'every asset' }), v('serial') ? el('option', { value: v('serial'), text: v('serial'), selected: true }) : null);
+    inputs.q = el('input', { value: v('q'), autocomplete: 'off', placeholder: 'any field' });
+    if (inputs.csp) labels.csp = field('CSP account', inputs.csp);
+    if (inputs.serial) labels.serial = field('Asset', inputs.serial);
+    labels.q = field('Search', inputs.q);
+    const status = el('div', { class: 'card' });
+    const body = el('div', {});
+    let offset = 0, timer = null, shownCsp = '';
+    const fill = (sel, offers, empty) => {
+        const cur = sel.value, groups = new Map();
+        for (const c of offers || []) { const g = c.group || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
+        const opt = (c) => el('option', { value: c.value, text: c.label || c.value, selected: c.value === cur });
+        sel.replaceChildren(el('option', { value: '', text: empty }), ...[...groups.entries()].map(([g, l]) => g ? el('optgroup', { label: g }, l.map(opt)) : l.map(opt)).flat());
+        if (cur && sel.value !== cur) sel.append(el('option', { value: cur, text: cur, selected: true }));
+    };
+    const ago = (t) => t ? fmtTime(t) : 'never';
+    async function showStatus() {
+        const st = await api('GET', 'panw-data/support');
+        const csp = shownCsp || st.default || '';
+        const m = (st.copies && st.copies[csp]) || {};
+        const runs = st.runs || [];
+        const busy = runs.filter(r => r.state === 'queued' || r.state === 'running' || r.state === 'waiting');
+        const refused = (st.hosts || []).filter(h => h.refused);
+        const canSync = st.signed_in && !refused.length;
+        const sync = (full) => run(async () => { await api('POST', 'panw-data/support/sync', { csp: inputs.csp ? inputs.csp.value : '', full }); await showStatus(); });
+        const last = runs.find(r => r.csp === csp || (r.csp === '' && csp === st.default));
+        status.replaceChildren(...[el('h2', { text: 'Your copy of the support portal' + (csp ? ' - CSP account ' + csp : '') }),
+            el('p', { class: 'muted', text: 'Shown and exported from your copy (encrypted, only for you) - not asked at the portal on every view. A sync reads the portal in the background with your sign-in; '
+                + 'it goes on where it stopped and asks only for what is missing or older than a day. Full sync: everything again.' }),
+            el('p', {}, el('b', { text: 'As of: ' }), ago(m.synced_at), m.state ? ' (' + m.state + ')' : '',
+                m.assets !== undefined ? ' - ' + m.assets + ' assets, ' + (m.with_details || 0) + ' with licences / address' + (m.details_failed ? ', ' + m.details_failed + ' failed' : '') : '',
+                m.members !== undefined ? ', ' + m.members + ' members' : '', m.seconds !== undefined ? ' - took ' + m.seconds + ' s' : ''),
+            st.accounts_at ? el('p', { class: 'muted', text: 'Accounts as of ' + ago(st.accounts_at) + ' (' + (st.accounts || []).length + ')' }) : null,
+            m.error ? el('p', { class: 'error', text: m.error }) : null,
+            !st.signed_in ? el('p', { class: 'error', text: 'Not signed in - sign in below for the sync (Sign in for: Customer support portal). Your copy stays readable.' }) : null,
+            refused.length ? el('p', { class: 'error', text: 'Sync not possible now: ' + refused.map(h => h.refused).join('; ') }) : null,
+            busy.length ? el('p', {}, el('b', { text: 'Sync ' + busy[0].state + ' ' }), busy[0].csp ? '(CSP ' + busy[0].csp + ') ' : '', 'since ' + fmtTime(busy[0].started || busy[0].created) + ' - the page follows it.')
+                : last && last.state === 'failed' ? el('p', { class: 'error', text: 'Last sync failed ' + fmtTime(last.finished) + (last.error ? ': ' + last.error : '') }) : null,
+            Array.isArray(m.log) && m.log.length ? el('details', {}, el('summary', { text: 'Log of the last sync' }), el('pre', { class: 'wrap', text: m.log.join('\n') })) : null,
+            el('div', { class: 'row' },
+                el('button', { type: 'button', class: 'primary', text: 'Sync now', disabled: !canSync || busy.length > 0, onclick: () => sync(false) }),
+                el('button', { type: 'button', text: 'Full sync', disabled: !canSync || busy.length > 0, title: 'every asset with its licences and address again', onclick: () => sync(true) }),
+                csp ? el('label', { class: 'row', title: 'a sync of this CSP account every ' + Math.round((st.every || 86400) / 3600) + ' h (with your sign-in - while it is valid)' },
+                    el('input', { type: 'checkbox', checked: !!m.auto, onchange: (ev) => run(async () => { await api('PUT', 'panw-data/support/auto', { csp, on: ev.target.checked }); await showStatus(); }) }),
+                    'automatic sync every ' + Math.round((st.every || 86400) / 3600) + ' h') : null)].filter(x => x));
+        clearTimeout(timer);
+        if (busy.length) timer = setTimeout(() => { if (status.isConnected) run(async () => { await showStatus(); await load(); }); }, 4000);
+    }
+    async function load() {
+        const q = new URLSearchParams({ offset: String(offset), limit: String(PANW_LIMIT) });
+        for (const [k, i] of Object.entries(inputs)) if (i.value.trim() !== '') q.set(k, i.value.trim());
+        const t = await api('GET', 'panw-data/' + encodeURIComponent(src.id) + '?' + q.toString());
+        if (inputs.csp && t.choices && t.choices.csp) fill(inputs.csp, t.choices.csp, 'default account');
+        if (inputs.serial && t.choices && t.choices.serial) fill(inputs.serial, t.choices.serial, 'every asset');
+        shownCsp = t.csp || '';
+        const serial = inputs.serial ? inputs.serial.value : '';
+        body.replaceChildren(el('div', { class: 'row' },
+            el('span', { class: 'muted', text: t.total === 0 ? (t.meta && t.meta.synced_at ? 'nothing found' : 'nothing in your copy yet - Sync now') : (t.offset + 1) + ' - ' + (t.offset + t.rows.length) + ' of ' + t.total }),
+            t.offset > 0 ? el('button', { type: 'button', text: 'Previous', onclick: () => run(async () => { offset = Math.max(0, offset - PANW_LIMIT); await load(); }) }) : null,
+            t.offset + t.rows.length < t.total ? el('button', { type: 'button', text: 'Next', onclick: () => run(async () => { offset += PANW_LIMIT; await load(); }) }) : null,
+            serial && shownCsp ? el('button', { type: 'button', text: 'Refresh this asset', title: 'its licences and address again from the portal, now',
+                onclick: () => run(async () => { try { await api('POST', 'panw-data/support/refresh', { csp: shownCsp, serial }); } finally { traceBox.refresh(); } await load(); }) }) : null),
+            t.rows.length ? panwRows(t, src.id) : null);
+    }
+    const reload = () => run(async () => { offset = 0; await load(); await showStatus(); });
+    main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the support portal: your own copy.' }), tabs,
+        el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description })),
+        status, el('div', { id: 'panw-sso-slot' }),
+        el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); reload(); } },
+            el('div', { class: 'row' }, Object.values(labels), el('button', { class: 'primary', type: 'submit', text: 'Show' }), panwExportLinks(src.id, inputs, {})), body), traceBox);
+    if (inputs.csp) inputs.csp.addEventListener('change', () => { if (inputs.serial) inputs.serial.value = ''; reload(); });
+    if (inputs.serial) inputs.serial.addEventListener('change', reload);
+    run(async () => {
+        try { await load(); } catch (e) { body.replaceChildren(el('p', { class: 'error', text: (e && e.message) || String(e) })); }
+        try { await showStatus(); } catch (e) { status.replaceChildren(el('p', { class: 'error', text: (e && e.message) || String(e) })); }
+    });
+    const slot = document.getElementById('panw-sso-slot');
+    if (slot) panwSsoCard(() => showPanwData(src.id), 'support-portal').then(c => slot.replaceWith(c))
         .catch(e => slot.replaceWith(el('div', { class: 'card' }, el('p', { class: 'error', text: 'Palo Alto Networks sign-in not available: ' + ((e && e.message) || e) }))));
 }
 

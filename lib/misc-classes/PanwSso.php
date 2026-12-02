@@ -80,6 +80,21 @@ class PanwSso
         return $v === null ? 'null' : gettype( $v );
     }
 
+    /** a request done, for the troubleshooting (when on): no header, no value */
+    private function traceResponse( string $method, string $url, ?string $body, int $status, array $lines, string $out, float $t0 ): void
+    {
+        if( !is_array( self::$trace ) )
+            return;
+        $type = '';
+        foreach( $lines as $l )
+            if( stripos( $l, 'content-type:' ) === 0 )
+                $type = trim( substr( $l, 13 ) );
+        $j = json_decode( $out, TRUE );
+        self::traceNote( array( 'request' => $method . ' ' . self::traceUrl( $url ), 'status' => $status, 'ms' => (int)round( ( microtime( TRUE ) - $t0 ) * 1000 ),
+            'bytes' => strlen( $out ), 'type' => $type, 'sent' => $body !== null ? ( is_array( $bj = json_decode( $body, TRUE ) ) ? self::shape( $bj ) : 'form (' . strlen( $body ) . ' bytes)' ) : null,
+            'answer' => is_array( $j ) ? self::shape( $j ) : null ) );
+    }
+
     /** an address for the troubleshooting: host and path, the values of the query masked */
     public static function traceUrl( string $url ): string
     {
@@ -108,9 +123,14 @@ class PanwSso
     /** @var callable */
     private $http;
 
+    /** @var bool the HTTP client of pan-os-php (requestMany: several at once) */
+    private $multi = FALSE;
+
     public function __construct( ?string $session = null, ?callable $http = null )
     {
-        $this->http = $http ?? self::$testClient ?? self::envTestClient() ?? self::client();
+        $test = $http ?? self::$testClient ?? self::envTestClient();
+        $this->multi = $test === null;
+        $this->http = $test ?? self::client();
         // sso1.<base64 of the JSON> (the key store of pan-os-php keeps one line host:key - no ':' of JSON in it)
         if( $session !== null && strpos( $session, 'sso1.' ) === 0 )
             $session = (string)base64_decode( substr( $session, 5 ), TRUE );
@@ -145,35 +165,118 @@ class PanwSso
     public static function client( int $timeout = 30, int $maxBytes = 20971520 ): callable
     {
         return function( string $method, string $url, array $headers, ?string $body ) use ( $timeout, $maxBytes ): array {
-            if( !preg_match( self::HOST_RE, $url ) )
-                throw new RuntimeException( 'only https addresses of paloaltonetworks.com' );
-            $out = '';
-            $lines = array();
-            $ch = curl_init( $url );
-            $opt = array( CURLOPT_FOLLOWLOCATION => FALSE, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_SSL_VERIFYPEER => TRUE, CURLOPT_SSL_VERIFYHOST => 2,
-                CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_TIMEOUT => $timeout, CURLOPT_USERAGENT => 'Mozilla/5.0 (pan-os-php)', CURLOPT_ENCODING => '',
-                CURLOPT_HTTPHEADER => $headers, CURLOPT_CUSTOMREQUEST => $method,
-                CURLOPT_HEADERFUNCTION => function( $ch, $line ) use ( &$lines ) {
-                    if( preg_match( '#^HTTP/#', $line ) )
-                        $lines = array();
-                    elseif( trim( $line ) !== '' )
-                        $lines[] = rtrim( $line, "\r\n" );
-                    return strlen( $line );
-                },
-                CURLOPT_WRITEFUNCTION => function( $ch, $chunk ) use ( &$out, $maxBytes ) {
-                    $out .= $chunk;
-                    return strlen( $out ) > $maxBytes ? 0 : strlen( $chunk );
-                } );
-            if( $body !== null )
-                $opt[CURLOPT_POSTFIELDS] = $body;
-            curl_setopt_array( $ch, $opt );
+            $res = array();
+            $ch = self::curlHandle( $method, $url, $headers, $body, $timeout, $maxBytes, $res );
             $ok = curl_exec( $ch );
             $status = (int)curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
             $err = curl_error( $ch );
             if( $ok === FALSE )
                 throw new RuntimeException( parse_url( $url, PHP_URL_HOST ) . ': ' . $err );
-            return array( $status, $lines, $out );
+            return array( $status, $res['lines'], $res['out'] );
         };
+    }
+
+    /** a curl handle of a request (https of paloaltonetworks.com only); $res gets 'lines' (header lines) and 'out' (body) */
+    private static function curlHandle( string $method, string $url, array $headers, ?string $body, int $timeout, int $maxBytes, array &$res )
+    {
+        if( !preg_match( self::HOST_RE, $url ) )
+            throw new RuntimeException( 'only https addresses of paloaltonetworks.com' );
+        $res = array( 'lines' => array(), 'out' => '' );
+        $ch = curl_init( $url );
+        $opt = array( CURLOPT_FOLLOWLOCATION => FALSE, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_SSL_VERIFYPEER => TRUE, CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_TIMEOUT => $timeout, CURLOPT_USERAGENT => 'Mozilla/5.0 (pan-os-php)', CURLOPT_ENCODING => '',
+            CURLOPT_HTTPHEADER => $headers, CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_HEADERFUNCTION => function( $ch, $line ) use ( &$res ) {
+                if( preg_match( '#^HTTP/#', $line ) )
+                    $res['lines'] = array();
+                elseif( trim( $line ) !== '' )
+                    $res['lines'][] = rtrim( $line, "\r\n" );
+                return strlen( $line );
+            },
+            CURLOPT_WRITEFUNCTION => function( $ch, $chunk ) use ( &$res, $maxBytes ) {
+                $res['out'] .= $chunk;
+                return strlen( $res['out'] ) > $maxBytes ? 0 : strlen( $chunk );
+            } );
+        if( $body !== null )
+            $opt[CURLOPT_POSTFIELDS] = $body;
+        curl_setopt_array( $ch, $opt );
+        return $ch;
+    }
+
+    /**
+     * several requests at once (no redirects followed): list of array( method, url, headers, body ) - answers in the same
+     * order, each array( status, url, header lines, body ) or a RuntimeException. With the HTTP client of pan-os-php up to
+     * $parallel at a time (curl_multi); with another client (tests) one after the other.
+     */
+    public function requestMany( array $reqs, int $parallel = 8 ): array
+    {
+        $out = array();
+        if( !$this->multi )
+        {
+            foreach( $reqs as $i => $r )
+                try
+                {
+                    $out[$i] = $this->request( $r[0], $r[1], $r[2] ?? array(), $r[3] ?? null, FALSE );
+                }
+                catch( RuntimeException $e )
+                {
+                    $out[$i] = $e;
+                }
+            return $out;
+        }
+        $mh = curl_multi_init();
+        $queue = array_keys( $reqs );
+        $active = array();
+        $add = function() use ( &$queue, &$active, $reqs, $mh, &$out ) {
+            $i = array_shift( $queue );
+            $r = $reqs[$i];
+            $h = $r[2] ?? array();
+            if( ( $c = $this->cookieHeader( $r[1] ) ) !== null )
+                $h[] = $c;
+            try
+            {
+                $res = array();
+                $ch = self::curlHandle( $r[0], $r[1], $h, $r[3] ?? null, 60, 20971520, $res );
+            }
+            catch( RuntimeException $e )
+            {
+                $out[$i] = $e;
+                return;
+            }
+            curl_multi_add_handle( $mh, $ch );
+            $active[(int)$ch] = array( $i, $ch, &$res, microtime( TRUE ) );
+        };
+        while( count( $queue ) || count( $active ) )
+        {
+            while( count( $queue ) && count( $active ) < max( 1, $parallel ) )
+                $add();
+            do
+                $st = curl_multi_exec( $mh, $running );
+            while( $st === CURLM_CALL_MULTI_PERFORM );
+            while( ( $info = curl_multi_info_read( $mh ) ) !== FALSE )
+            {
+                $ch = $info['handle'];
+                $a = $active[(int)$ch];
+                unset( $active[(int)$ch] );
+                list( $i, , $res, $t0 ) = array( $a[0], $a[1], $a[2], $a[3] );
+                $r = $reqs[$i];
+                if( $info['result'] !== CURLE_OK )
+                    $out[$i] = new RuntimeException( parse_url( $r[1], PHP_URL_HOST ) . ': ' . curl_error( $ch ) );
+                else
+                {
+                    $status = (int)curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
+                    $this->storeCookies( $r[1], $res['lines'] );
+                    $out[$i] = array( $status, $r[1], $res['lines'], $res['out'] );
+                    $this->traceResponse( $r[0], $r[1], $r[3] ?? null, $status, $res['lines'], $res['out'], $t0 );
+                }
+                curl_multi_remove_handle( $mh, $ch );
+            }
+            if( count( $active ) )
+                curl_multi_select( $mh, 1.0 );
+        }
+        curl_multi_close( $mh );
+        ksort( $out );
+        return $out;
     }
 
     private static function validCookies( array $list ): array
@@ -262,17 +365,7 @@ class PanwSso
                 $h[] = $c;
             $t0 = microtime( TRUE );
             list( $status, $lines, $out ) = ( $this->http )( $method, $url, $h, $body );
-            if( is_array( self::$trace ) )
-            {
-                $type = '';
-                foreach( $lines as $l )
-                    if( stripos( $l, 'content-type:' ) === 0 )
-                        $type = trim( substr( $l, 13 ) );
-                $j = json_decode( (string)$out, TRUE );
-                self::traceNote( array( 'request' => $method . ' ' . self::traceUrl( $url ), 'status' => $status, 'ms' => (int)round( ( microtime( TRUE ) - $t0 ) * 1000 ),
-                    'bytes' => strlen( (string)$out ), 'type' => $type, 'sent' => $body !== null ? ( is_array( $bj = json_decode( $body, TRUE ) ) ? self::shape( $bj ) : 'form (' . strlen( $body ) . ' bytes)' ) : null,
-                    'answer' => is_array( $j ) ? self::shape( $j ) : null ) );
-            }
+            $this->traceResponse( $method, $url, $body, $status, $lines, (string)$out, $t0 );
             $this->storeCookies( $url, $lines );
             $loc = null;
             foreach( $lines as $l )

@@ -96,7 +96,9 @@ $server = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $viewe
         'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_portal_mock.php' ), 'PANOSPHP_PANW_SSO_MOCK_STATE' => $tmp . '/sso-mock.json',
         'PANOSPHP_PANW_PORTAL_MOCK_STATE' => $tmp . '/portal-mock.json' ) );
 file_put_contents( $tmp . '/portal-mock.json', json_encode( array( 'signed' => TRUE, 'assets' => 3, 'base' => 0, 'calls' => array() ) ) );
-$jobs = proc_open( array( PHP_BINARY, $viewer . '/bin/jobs.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_JOBS' => '1', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages ) );
+$jobs = proc_open( array( PHP_BINARY, $viewer . '/bin/jobs.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_JOBS' => '1', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages, 'PANOSPHP_VIEWER_SUPPORT_CHECK' => '1',
+    'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_portal_mock.php' ), 'PANOSPHP_PANW_SSO_MOCK_STATE' => $tmp . '/sso-mock.json',
+    'PANOSPHP_PANW_PORTAL_MOCK_STATE' => $tmp . '/portal-mock.json' ) );
 register_shutdown_function( function() use ( $server, $jobs, $tmp ) {
     foreach( array( $server, $jobs ) as $p ) { proc_terminate( $p ); proc_close( $p ); }
     exec( 'rm -rf ' . escapeshellarg( $tmp ) );
@@ -435,10 +437,50 @@ $root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetw
     'deny' => '', 'users' => 'all' ) );
 $p2 = $alice( 'POST', 'panw-sso', array( 'app' => 'support-portal' ) );
 $ia = $alice( 'GET', 'panw-sso' )[1];
-$a1 = $alice( 'GET', 'panw-data/support-assets?csp=333&details=yes' );
-$m1 = $alice( 'GET', 'panw-data/support-members' );
-$ec = $alice( 'GET', 'panw-data/support-assets/export?format=csv&csp=333&details=yes' );
-$ej = $alice( 'GET', 'panw-data/support-members/export?format=json' );
+// the copy of alice: empty until a sync; a sync is a run (every user, not only administrators) with her sign-in
+$e0 = $alice( 'GET', 'panw-data/support-assets?csp=333' );
+$st0 = $alice( 'GET', 'panw-data/support' );
+$sy = $alice( 'POST', 'panw-data/support/sync', array( 'csp' => '333' ) );
+$sy2 = $alice( 'POST', 'panw-data/support/sync', array( 'csp' => '333' ) );
+// the run of a user in the project of the installation: its state on the page of the copy (GET panw-data/support)
+$waitSupport = function( $api, string $jid ) {
+    for( $i = 0; $i < 300; $i++ )
+    {
+        foreach( (array)( $api( 'GET', 'panw-data/support' )[1]['runs'] ?? array() ) as $r )
+            if( $r['jid'] === $jid && in_array( $r['state'], array( 'done', 'failed', 'cancelled' ), TRUE ) )
+                return $r;
+        usleep( 200000 );
+    }
+    return null;
+};
+$jr = $waitSupport( $alice, (string)( $sy[1]['jid'] ?? '' ) );
+$a1 = $alice( 'GET', 'panw-data/support-assets?csp=333' );
+$m1 = $alice( 'GET', 'panw-data/support-members?csp=333' );
+$ac = $alice( 'GET', 'panw-data/support-accounts' );
+$st1 = $alice( 'GET', 'panw-data/support' );
+$runDir = $data . '/projects/00000000000000000000000000000000/jobs/' . ( $sy[1]['jid'] ?? 'x' );
+$copy = '';
+foreach( glob( $data . '/support-portal/*/*/*.json' ) ?: array() as $f )
+    $copy .= file_get_contents( $f );
+foreach( glob( $data . '/support-portal/*/*.json' ) ?: array() as $f )
+    $copy .= file_get_contents( $f );
+eq( array( $p0[0], $p1[0], $p2[0], $p2[1]['step'] ?? null, array_column( $ia['apps'] ?? array(), 'id' ), $e0[0], $e0[1]['total'] ?? null, $st0[1]['signed_in'] ?? null,
+        $sy[0], $sy2[0], $jr['state'] ?? null, $jr['error'] ?? null ),
+    array( 403, 400, 200, 'done', array( 'threat-vault', 'support-portal' ), 200, 0, TRUE, 202, 409, 'done', null ),
+    'support portal (viewer): the sign-in for the portal (its host allowed); the copy empty; a sync run of alice (a second one refused while it runs)' );
+eq( array( $a1[0], $a1[1]['total'] ?? null, $a1[1]['rows'][0]['address'] ?? null, $a1[1]['csp'] ?? null, count( $a1[1]['choices']['csp'] ?? array() ), count( $a1[1]['choices']['serial'] ?? array() ),
+        $a1[1]['meta']['state'] ?? null, $m1[1]['rows'][0]['email'] ?? null, $ac[1]['total'] ?? null, isset( $a1[1]['key'] ), $st1[1]['copies']['333']['assets'] ?? null,
+        ( $st1[1]['runs'][0]['state'] ?? null ), is_dir( $runDir . '/.sensitive' ), is_file( $runDir . '/.panconfkeystore' ),
+        strpos( $copy, '012345678901' ), strpos( $copy, 'Example Street' ), strpos( $copy, 'ann@example.com' ) ),
+    array( 200, 3, 'Example Street 1, 12345 Example City, BY, DE', '333', 2, 3, 'ok', 'ann@example.com', 2, FALSE, 3, 'done', FALSE, FALSE, FALSE, FALSE, FALSE ),
+    'support portal (viewer): after the sync - assets with licences / address, members, accounts from the copy (drop-downs); the run leaves no copy / key store; the copy is encrypted' );
+// from the copy - the portal is not asked again for a view / export
+$mk = json_decode( (string)file_get_contents( $tmp . '/portal-mock.json' ), TRUE );
+$calls0 = count( $mk['calls'] ?? array() );
+$a2 = $alice( 'GET', 'panw-data/support-assets?csp=333&q=PA-' );
+$ec = $alice( 'GET', 'panw-data/support-assets/export?format=csv&csp=333' );
+$ej = $alice( 'GET', 'panw-data/support-members/export?format=json&csp=333' );
+$mk = json_decode( (string)file_get_contents( $tmp . '/portal-mock.json' ), TRUE );
 $fh = fopen( 'php://temp', 'w+' );
 fwrite( $fh, substr( (string)$ec[2], 3 ) );
 rewind( $fh );
@@ -448,31 +490,50 @@ while( ( $l = fgetcsv( $fh, 0, ',', '"', '' ) ) !== FALSE )
 $ctype = '';
 foreach( (array)$ec[3] as $l )
     if( preg_match( '/^(Content-Type|Content-Disposition):\s*(.*)$/i', $l, $mm ) ) $ctype .= strtolower( $mm[1] ) . '=' . trim( $mm[2] ) . ';';
-eq( array( $p0[0], $p1[0], $p2[0], $p2[1]['step'] ?? null, array_column( $ia['apps'] ?? array(), 'id' ), $a1[0], $a1[1]['total'] ?? null, $a1[1]['rows'][0]['address'] ?? null,
-        $a1[1]['info']['csp'] ?? null, count( $a1[1]['info']['accounts'] ?? array() ), $m1[1]['rows'][0]['email'] ?? null, isset( $a1[1]['key'] ),
-        $root( 'GET', 'panw-data/support-assets' )[0] ),
-    array( 403, 400, 200, 'done', array( 'threat-vault', 'support-portal' ), 200, 3, 'Example Street 1, 12345 Example City, BY, DE', '333', 2, 'ann@example.com', FALSE, 400 ),
-    'support portal (viewer): the sign-in for the portal (its host allowed), assets of the CSP account chosen, members; the session never handed out; root has none' );
-eq( array( $ec[0], count( $lines ), $lines[0][0] ?? null, $lines[1][0] ?? null, strpos( $ctype, 'content-type=text/csv' ) !== FALSE, (bool)preg_match( '/filename="support-assets-[0-9-]+Z\.csv"/', $ctype ),
-        $ej[0], $ej[1]['total'] ?? null, count( $ej[1]['rows'] ?? array() ), $alice( 'GET', 'panw-data/' . $id . '/export?format=csv' )[0] ),
-    array( 200, 4, 'Serial number', '012345678901', TRUE, TRUE, 200, 2, 2, 200 ),
-    'export of a table: every row of the query as CSV (labels of the columns) or JSON - the live portal and a source of the installation' );
-
-// troubleshooting: the last live queries of the user - requests without values, no token / password / cookie; root sees only own ones
+eq( array( $a2[0], count( $mk['calls'] ?? array() ) - $calls0, $ec[0], count( $lines ), $lines[0][0] ?? null, $lines[1][0] ?? null, strpos( $ctype, 'content-type=text/csv' ) !== FALSE,
+        (bool)preg_match( '/filename="support-assets-[0-9-]+Z\.csv"/', $ctype ), $ej[0], $ej[1]['total'] ?? null, count( $ej[1]['rows'] ?? array() ), $alice( 'GET', 'panw-data/' . $id . '/export?format=csv' )[0] ),
+    array( 200, 0, 200, 4, 'Serial number', '012345678901', TRUE, TRUE, 200, 2, 2, 200 ),
+    'support portal (viewer): search and export (CSV / JSON) from the copy - no call to the portal; export of a source of the installation' );
+// the copy is personal: root has none; with an API token: refused
+$rt = $root( 'GET', 'panw-data/support-assets?csp=333' );
+$rs = $root( 'POST', 'panw-data/support/sync', array( 'csp' => '333' ) );
+eq( array( $rt[0], $rt[1]['total'] ?? null, $rs[0], strpos( (string)( $rs[1]['error'] ?? '' ), 'sign in first' ) !== FALSE, $alice( 'POST', 'panw-data/support/sync', array( 'csp' => 'x' ) )[0] ),
+    array( 200, 0, 400, TRUE, 400 ), 'support portal (viewer): the copy is personal - root has none and is not signed in; a wrong CSP account refused' );
+// automatic sync: on for the account; due (last sync older than a day) - the job runner queues a run
+$au = $alice( 'PUT', 'panw-data/support/auto', array( 'csp' => '333', 'on' => TRUE ) );
+require_once $viewer . '/lib/ViewerApp.php';
+$uid = (int)$db->query( "SELECT id FROM users WHERE name = 'alice'" )->fetchColumn();
+$mf = $data . '/support-portal/' . $uid . '/333/meta.json';
+$mm = json_decode( (string)file_get_contents( $mf ), TRUE );
+$mm['synced_at'] = time() - 90000; $mm['last_run_at'] = time() - 90000;
+file_put_contents( $mf, json_encode( $mm ) );
+$n = 0;
+for( $i = 0; $i < 100 && $n === 0; $i++ )
+{
+    usleep( 200000 );
+    $n = (int)$db->query( "SELECT count(*) FROM jobs WHERE type = 'panw-support' AND args LIKE '%x-panws-csp=333%'" )->fetchColumn();
+    $n = $n >= 2 ? $n : 0;
+}
+$st2 = $alice( 'GET', 'panw-data/support' );
+$ar = $st2[1]['runs'][0] ?? array();
+if( isset( $ar['jid'] ) ) $waitSupport( $alice, $ar['jid'] );
+eq( array( $au[0], $au[1]['auto'] ?? null, $n >= 2 ), array( 200, TRUE, TRUE ), 'support portal (viewer): automatic sync on - when due, the job runner queues a sync run of alice' );
+// one asset again (live, with the session) - the trace of the query without values
+$rf = $alice( 'POST', 'panw-data/support/refresh', array( 'csp' => '333', 'serial' => '012345678901' ) );
+$rf2 = $alice( 'POST', 'panw-data/support/refresh', array( 'csp' => '333', 'serial' => 'NOPE' ) );
 $tr = $alice( 'GET', 'panw-data/trace' );
 $trd = $alice( 'GET', 'panw-data/trace?download=1' );
-$q0 = $tr[1]['queries'][0] ?? array();
+$q0 = $tr[1]['queries'][1] ?? array();
 $reqs = array_column( $q0['requests'] ?? array(), 'request' );
-$page = array_values( array_filter( $q0['requests'] ?? array(), function( $r ) { return isset( $r['note'] ); } ) )[0] ?? array();
 $disp = '';
 foreach( (array)$trd[3] as $l )
     if( stripos( $l, 'Content-Disposition:' ) === 0 ) $disp = $l;
-eq( array( $tr[0], count( $tr[1]['queries'] ?? array() ) >= 4, $q0['source'] ?? null, strpos( (string)( $q0['outcome'] ?? '' ), 'ok: ' ) === 0,
-        in_array( 'POST support.paloaltonetworks.com/api/UserProfile/ManageUsers?supportAccountId=…&userAccountId=…&action=…', $reqs, TRUE ), $page['token'] ?? null,
-        $page['marks']['userAccountId'] ?? null, strpos( $tr[2], 'aaa.bbb.ccc' ), strpos( $tr[2], 'Secret-pw-1' ), strpos( $tr[2], 'ASP.NET_SessionId' ), strpos( $tr[2], '012345678901' ),
+eq( array( $rf[0], $rf[1]['serial'] ?? null, $rf[1]['address'] ?? null, $rf2[0], $tr[0], $q0['source'] ?? null, strpos( (string)( $q0['outcome'] ?? '' ), 'ok: ' ) === 0,
+        count( preg_grep( '#^GET support\.paloaltonetworks\.com/api/AssetLicenseApi/GetAssetLicense\?#', $reqs ) ) > 0,
+        strpos( $tr[2], 'aaa.bbb.ccc' ), strpos( $tr[2], 'Secret-pw-1' ), strpos( $tr[2], 'ASP.NET_SessionId' ), strpos( $tr[2], '012345678901' ),
         (bool)preg_match( '/filename="panw-live-trace-/', $disp ), strpos( json_encode( $root( 'GET', 'panw-data/trace' )[1] ), 'support-' ) ),
-    array( 200, TRUE, 'support-members', TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE ),
-    'troubleshooting: the last live queries of the user - each request (values masked), what the portal page holds; never a token, password, cookie or value of an answer' );
+    array( 200, '012345678901', 'Example Street 1, 12345 Example City, BY, DE', 400, 200, 'support-assets', TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE ),
+    'support portal (viewer): one asset again (live); troubleshooting of the query - requests (values masked), never a token, password, cookie, serial or value of an answer' );
 
 $alice( 'DELETE', 'panw-sso?all=1' );
 $i3 = $alice( 'GET', 'panw-sso' )[1];

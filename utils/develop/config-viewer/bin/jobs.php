@@ -145,6 +145,10 @@ function jobsStart( array $job, int $n )
     // tests only: the pages of type=panw-data from a folder instead of the internet (lib/misc-classes/PanwData.php)
     if( getenv( 'PANOSPHP_PANW_DATA_TEST_PAGES' ) )
         $env['PANOSPHP_PANW_DATA_TEST_PAGES'] = (string)getenv( 'PANOSPHP_PANW_DATA_TEST_PAGES' );
+    // tests only: the stand-ins of the sign-in at Palo Alto Networks and of the support portal (lib/misc-classes/PanwSso.php)
+    foreach( array( 'PANOSPHP_PANW_SSO_TEST', 'PANOSPHP_PANW_SSO_MOCK_STATE', 'PANOSPHP_PANW_PORTAL_MOCK_STATE' ) as $k )
+        if( getenv( $k ) )
+            $env[$k] = (string)getenv( $k );
     // tests only: the support key of the test (lib/misc-classes/SupportFile.php)
     if( getenv( 'PANOSPHP_SUPPORT_TEST_KEYS' ) )
         $env['PANOSPHP_SUPPORT_TEST_KEYS'] = (string)getenv( 'PANOSPHP_SUPPORT_TEST_KEYS' );
@@ -191,6 +195,9 @@ function jobsStart( array $job, int $n )
 // the ids of the images now (for "outdated" on pages of plug-ins): at the start, after a run and every 5 minutes;
 // with them the image of the viewer for Account, Version (and whether an update from the browser is possible here)
 $imageIdsAt = 0;
+// the automatic sync of the support portal: checked every minute (tests only: PANOSPHP_VIEWER_SUPPORT_CHECK seconds)
+$supportAt = 0;
+$supportEvery = max( 1, (int)( getenv( 'PANOSPHP_VIEWER_SUPPORT_CHECK' ) ?: 60 ) );
 // an update from the browser (lib/ViewerAppUpdate.php): the pull while it runs
 $updateProc = null;
 while( !$stop )
@@ -199,6 +206,13 @@ while( !$stop )
   // runner (its runs would be lost)
   try
   {
+    // the support portal: the automatic sync of the copies of the users that are due (every minute; tests: sooner)
+    if( time() - $supportAt >= $supportEvery )
+    {
+        $supportAt = time();
+        if( ( $due = $app->panwSupportDue() ) > 0 )
+            $app->runnerLog( 'support portal: ' . $due . ' automatic sync run(s) queued' );
+    }
     if( time() - $imageIdsAt >= 300 )
     {
         if( $container !== null )

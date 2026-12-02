@@ -77,33 +77,43 @@ Command line: `pan-os-php type=panw-data sso=login [user=<email>]` (password, se
 
 ## Support portal: assets and members of your CSP account
 
-The tab **Support portal (sign-in)** reads the customer support portal (support.paloaltonetworks.com) with your own
-sign-in - read only, asked live, shown to you only (never kept by the installation, not in the export of PANW data):
+The tab **Support portal (sign-in)** shows the customer support portal (support.paloaltonetworks.com) from **your own
+copy**: a sync reads the portal with your sign-in (read only) and keeps what it read for you - per CSP account, with the
+time it was read, encrypted with the key of the installation (`<data>/support-portal/<your user>/`). Showing, searching
+and exporting never ask the portal again - also for hundreds of assets. Never kept for other users, not in the export
+of PANW data, not with an API token.
 
+* **Your copy** (top of the page): **As of** (when the account was read), the state (ok / partial / failed), how many
+  assets, how many with licences and address, members; the log of the last sync
+* **Sync now**: a run in the background (job runner): the accounts, the asset list, then licences and address of every
+  asset that is new or older than a day (8 at once, saved every 40 - a sync that stops goes on from there next time),
+  then the members. **Full sync**: every asset again. The page follows the run
+* **Automatic sync every 24 h**: per CSP account, on / off - the job runner starts it when it is due (with your sign-in,
+  while it is valid; when it is not, the page says so)
 * **Assets**: serial number, model, asset name and type, SKU, support, the licences (one per line: status and until
-  when), the auth codes, the first expiry, the address (location) - **Licences and address**: "the list only" is faster
+  when), the auth codes, the first expiry, the address (location), **Details as of**
 * **My accounts**: every CSP account you can open (Account, My Accounts of the portal) - account id, name, type, your
   roles, MFA
 * **Members**: name, email, roles, state, MFA, activated, last sign-in
-* **CSP account**: a drop-down of every account you can open (My Accounts of the portal; filled by the first answer) -
-  first your default account. Every query
-  names the account; there is no "current account"
-* **Firewall / asset**: a drop-down of the assets of the account (serial - model - name); one chosen: with its licences
-  and address. The list alone is fast; "every asset with licences and address" asks the portal twice per asset
-* **Troubleshooting: the last queries** (below the table): each request of your last 10 queries - address without
-  values, status, time, size, the field names of the answer; never a password, token, cookie or value. **Download** it
-  as a file for the support (also when a query stops without an answer)
+* **CSP account**: a drop-down of the accounts of your copy (first your default account); **Asset**: a drop-down of
+  the assets (serial - model - name); **Search**: any field
+* **Refresh this asset** (one asset chosen): its licences and address again from the portal, now
+* **Troubleshooting: the last queries** (below the table): each request of your last 10 live queries (refresh of an
+  asset) - address without values, status, time, size, the field names of the answer; never a password, token, cookie or
+  value. **Download** it as a file for the support
 * the sign-in: the same card as for the Threat Vault website, **Sign in for: Customer support portal** - the portal asks
   for the sign-in of its own (often only the second factor again)
-* network: `sso.paloaltonetworks.com` and `support.paloaltonetworks.com` allowed for you; not with an API token
-* **Export**: CSV or JSON of every row of the query (this works for every table of PANW data)
+* network: `sso.paloaltonetworks.com` and `support.paloaltonetworks.com` allowed for you
+* **Export**: CSV or JSON of every row of the query, from the copy
 
-Command line: `pan-os-php type=panw-data sso=login app=support-portal`, then
-`type=panw-data source=support-assets [csp=<number>] [search=<serial>] [details=no] [csv-out=assets.csv]`,
-`type=panw-data source=support-members [csp=<number>] [csv-out=members.csv]`, `type=panw-data source=support-accounts`.
+Command line (the copy in `~/.pan-os-php/support-portal`, or `store=<folder>`): `pan-os-php type=panw-data sso=login
+app=support-portal`, then `type=panw-data source=support-assets sync [csp=<number>] [full] [parallel=8]`; reading the
+copy: `type=panw-data source=support-assets [csp=<number>] [serial=<serial>] [search=<text>] [csv-out=assets.csv]`,
+`source=support-members`, `source=support-accounts`; one asset again: `source=support-assets refresh csp=<number>
+serial=<serial>`; `live` asks the portal directly as before.
 
 The portal has no public API: pan-os-php reads it as its pages do (the token of the page, its JSON endpoints). When
-Palo Alto Networks changes the portal, the tab says so - see `todo/config-viewer-panw-data-and-live.md` (B).
+Palo Alto Networks changes the portal, the sync says so - see `todo/config-viewer-panw-data-and-live.md` (B).
 
 ## Threat Vault: your own key
 

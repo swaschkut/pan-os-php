@@ -143,7 +143,9 @@ trait ViewerAppPanwData
                 foreach( $s->hosts() as $h )
                     $hosts[] = array( 'host' => $h, 'refused' => $this->networkRefusal( 'panos', $h, $user ) );
                 $out[] = array( 'id' => $id, 'title' => $s->title(), 'group' => $s->group(), 'label' => $s->label(), 'description' => $s->description(),
-                    'columns' => $s->columns(), 'filters' => $s->filters(), 'facets' => $s->facets(), 'live' => TRUE, 'key' => $s->keyName(), 'key_ok' => !isset( $user['token'] ) && $this->panwKey( $user, $s ) !== null, 'hosts' => $hosts );
+                    'columns' => $s->columns(), 'filters' => $s->filters(), 'facets' => $s->facets(), 'live' => TRUE, 'key' => $s->keyName(), 'key_ok' => !isset( $user['token'] ) && $this->panwKey( $user, $s ) !== null, 'hosts' => $hosts,
+                    // the support portal: shown from the copy of the user (synced), not asked on every query
+                    'store' => isset( self::PANW_SUPPORT[$id] ) );
                 continue;
             }
             $where = $this->panwRoot( $id );
@@ -199,6 +201,8 @@ trait ViewerAppPanwData
     public function panwTable( array $user, $id, array $q ): array
     {
         $s = $this->panwSource( $id );
+        if( isset( self::PANW_SUPPORT[$s->id()] ) )
+            return $this->panwSupportTable( $user, $s, $q );
         if( $s->mode() === 'live' )
             return $this->panwLive( $user, $s, $q );
         $filter = array();
@@ -327,6 +331,281 @@ trait ViewerAppPanwData
         unset( $t['key'] );
         $t['live'] = TRUE;
         return $t;
+    }
+
+    // ------------------------------------------------------------------ the support portal: the copy of each user
+
+    /** the sources of the support portal shown from the copy of the user: source => part of the copy */
+    const PANW_SUPPORT = array( 'support-accounts' => 'accounts', 'support-assets' => 'assets', 'support-members' => 'members' );
+    /** the automatic sync of a CSP account (when the user turned it on): this long after the last one */
+    const PANW_SUPPORT_EVERY = 86400;
+
+    /** the copy of the support portal of a user (PanwSupportStore), encrypted with the key of the installation */
+    private function panwSupportStore( array $user ): PanwSupportStore
+    {
+        $this->panwSupportLoad();
+        return new PanwSupportStore( $this->dataDir . '/support-portal/' . (int)$user['id'],
+            function( string $plain ): string { return $this->seal( $plain ); },
+            function( string $sealed ): ?string { return $this->unseal( $sealed ); } );
+    }
+
+    /** the classes of the support portal: PanwData, PanwSso, the sources, PanwSupportStore */
+    private function panwSupportLoad(): void
+    {
+        $this->panwLoad();
+        PanwData::source( 'threat-vault-web' );
+        PanwData::source( 'support-assets' );
+        if( !class_exists( 'PanwSupportStore', FALSE ) )
+            require_once $this->repoDir . '/lib/misc-classes/panw-data/PanwSupportStore.php';
+    }
+
+    /** the support portal is personal: never with an API token */
+    private function panwSupportUser( array $user ): void
+    {
+        $this->panwSupportLoad();
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'the copy of the support portal is personal - not with an API token', 403 );
+    }
+
+    /** GET panw-data/support-<part>?csp=&serial=&q=&offset=&limit= - the rows of the copy (fast, no portal) */
+    private function panwSupportTable( array $user, PanwDataSource $s, array $q ): array
+    {
+        $this->panwSupportUser( $user );
+        $csp = is_string( $q['csp'] ?? null ) ? trim( $q['csp'] ) : '';
+        if( $csp !== '' && !preg_match( '/^[0-9]{1,15}$/', $csp ) )
+            throw new ViewerException( 'csp: the number of a CSP account', 400 );
+        $offset = isset( $q['offset'] ) && is_string( $q['offset'] ) && ctype_digit( $q['offset'] ) ? (int)$q['offset'] : 0;
+        $limit = isset( $q['limit'] ) && is_string( $q['limit'] ) && ctype_digit( $q['limit'] ) ? (int)$q['limit'] : 100;
+        $t = $this->panwSupportStore( $user )->table( self::PANW_SUPPORT[$s->id()], $csp, array( 'serial' => is_string( $q['serial'] ?? null ) ? mb_substr( $q['serial'], 0, 64 ) : '',
+            'q' => is_string( $q['q'] ?? null ) ? mb_substr( $q['q'], 0, 200 ) : '' ), $offset, min( 500, max( 1, $limit ) ) );
+        $t['source'] = $s->id();
+        $t['title'] = $s->title();
+        $t['store'] = TRUE;
+        $t['info'] = array( 'csp' => $t['csp'] );
+        return $t;
+    }
+
+    /** the runs of the sync of the user (queued / running first, then the last ones): jid, csp, state, times, error */
+    private function panwSupportRuns( array $user, int $max = 10 ): array
+    {
+        $out = array();
+        if( !$this->q( 'SELECT 1 FROM projects WHERE pid = ?', array( self::SYSTEM_PID ) )->fetch() )
+            return $out;
+        foreach( $this->q( "SELECT j.jid, j.state, j.created, j.started, j.finished, j.error, j.args FROM jobs j JOIN projects p ON p.id = j.project_id WHERE p.pid = ? AND j.type = 'panw-support' AND j.user_id = ? ORDER BY j.id DESC LIMIT " . (int)$max,
+            array( self::SYSTEM_PID, $user['id'] ) )->fetchAll() as $r )
+        {
+            $csp = '';
+            foreach( (array)json_decode( $r['args'], TRUE ) as $a )
+                if( is_string( $a ) && preg_match( '/^x-panws-csp=([0-9]*)$/', $a, $m ) )
+                    $csp = $m[1];
+            $out[] = array( 'jid' => $r['jid'], 'csp' => $csp, 'full' => in_array( 'x-panws-full=yes', (array)json_decode( $r['args'], TRUE ), TRUE ), 'state' => $r['state'],
+                'created' => (int)$r['created'], 'started' => $r['started'] !== null ? (int)$r['started'] : null, 'finished' => $r['finished'] !== null ? (int)$r['finished'] : null,
+                'error' => $r['error'] );
+        }
+        return $out;
+    }
+
+    /** GET panw-data/support - the copy of the user: accounts, per CSP account its state (meta), the runs of the sync */
+    public function panwSupportStatus( array $user ): array
+    {
+        $this->panwSupportUser( $user );
+        $st = $this->panwSupportStore( $user );
+        $acc = $st->accounts();
+        $copies = array();
+        foreach( $st->csps() as $c )
+            $copies[$c] = $st->meta( $c );
+        $hosts = array();
+        foreach( array( PanwSso::SSO_HOST, 'support.paloaltonetworks.com' ) as $h )
+            $hosts[] = array( 'host' => $h, 'refused' => $this->networkRefusal( 'panos', $h, $user ) );
+        return array( 'accounts' => $acc['accounts'] ?? array(), 'accounts_at' => $acc['at'] ?? null, 'default' => $acc['default'] ?? '', 'copies' => (object)$copies,
+            'runs' => $this->panwSupportRuns( $user ), 'signed_in' => $this->panwSecret( $user, self::SSO_SESSION ) !== null, 'hosts' => $hosts,
+            'every' => self::PANW_SUPPORT_EVERY );
+    }
+
+    /**
+     * POST panw-data/support/sync {csp, full} - a run of the sync (job runner, project of the installation) for the user:
+     * the copy of the CSP account ('' : the default account) from the portal, with the user's sign-in
+     */
+    public function panwSupportSync( array $user, array $in ): array
+    {
+        $this->panwSupportUser( $user );
+        $csp = is_string( $in['csp'] ?? null ) ? trim( $in['csp'] ) : '';
+        if( $csp !== '' && !preg_match( '/^[0-9]{1,15}$/', $csp ) )
+            throw new ViewerException( 'csp: the number of a CSP account', 400 );
+        return $this->jobCreate( $this->panwSupportRunUser( $user ), self::SYSTEM_PID, null, 'panw-support', array( 'csp' => $csp, 'full' => !empty( $in['full'] ) ) );
+    }
+
+    /**
+     * a run of the sync is a run of the project of the installation for every user (not only administrators): it reads only
+     * the user's own copy with the user's own sign-in (user_id of the run: the user himself)
+     */
+    private function panwSupportRunUser( array $user ): array
+    {
+        $this->panwSupportUser( $user );
+        $run = array( 'is_admin' => 1 ) + $user;
+        $this->systemProject( $run );
+        return $run;
+    }
+
+    /** the checks of a run of the sync (when it is queued and when it starts): signed in, the hosts allowed for the user */
+    private function panwSupportCheck( array $user ): void
+    {
+        $this->panwSupportUser( $user );
+        if( $this->panwSecret( $user, self::SSO_SESSION ) === null )
+            throw new ViewerException( 'support portal: sign in first - Palo Alto Networks sign-in, Sign in for: Customer support portal', 400 );
+        foreach( array( PanwSso::SSO_HOST, 'support.paloaltonetworks.com' ) as $h )
+            if( ( $why = $this->networkRefusal( 'panos', $h, $user ) ) !== null )
+                throw new ViewerException( $why, 403 );
+    }
+
+    /** jobCreate of a run of the sync: its arguments (no secret); the copy of the account into the run (to go on from it) */
+    private function panwSupportJobArgs( array $user, array $p, array $in ): array
+    {
+        $this->panwSupportCheck( $user );
+        $csp = is_string( $in['csp'] ?? null ) ? trim( $in['csp'] ) : '';
+        if( $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = 'panw-support' AND user_id = ? AND state IN ('waiting', 'queued', 'running') AND args LIKE ?",
+            array( $p['id'], $user['id'], '%"x-panws-csp=' . $csp . '"%' ) )->fetch() )
+            throw new ViewerException( 'a sync of this account is queued / running already', 409 );
+        return array_merge( array( 'x-panws-csp=' . $csp ), !empty( $in['full'] ) ? array( 'x-panws-full=yes' ) : array() );
+    }
+
+    /** the copy of the user into the run (plain, in .sensitive of the run - removed when the run ends) */
+    private function panwSupportSeed( array $user, string $jobDir, string $csp ): void
+    {
+        $from = $this->panwSupportStore( $user );
+        $to = new PanwSupportStore( $jobDir . '/.sensitive/support-store' );
+        $to->copyFrom( $from, $csp );
+    }
+
+    /** the steps of a run of the sync: pan-os-php type=panw-data sync into the copy of the run; the key store: the session */
+    private function panwSupportSteps( array $j, array $args, string $jobDir, callable $step ): array
+    {
+        $u = $this->userById( (int)$j['user_id'] );
+        if( !$u )
+            throw new ViewerException( 'the user of the run does not exist any more' );
+        $this->panwSupportCheck( $u );
+        $session = $this->panwSecret( $u, self::SSO_SESSION );
+        $old = umask( 0077 );
+        $ok = file_put_contents( $jobDir . '/.panconfkeystore', self::keystoreLine( 'named', self::SSO_SESSION, null, (string)$session ) . "\n" ) !== FALSE;
+        umask( $old );
+        if( !$ok )
+            throw new ViewerException( 'the key store of the run can not be written' );
+        $csp = '';
+        foreach( $args as $a )
+            if( preg_match( '/^x-panws-csp=([0-9]*)$/', $a, $m ) )
+                $csp = $m[1];
+        return array( $step( 'panw-data', array_merge( array( 'source=support-assets', 'sync', 'store=%JOB%/.sensitive/support-store' ), $csp !== '' ? array( 'csp=' . $csp ) : array(),
+            in_array( 'x-panws-full=yes', $args, TRUE ) ? array( 'full' ) : array() ), TRUE ) );
+    }
+
+    /**
+     * the end of a run of the sync: the session afterwards (its cookies) back to the user, the copy of the run into the copy
+     * of the user (also of a run that stopped - what it has; the error into the state), the files of the run away
+     */
+    private function panwSupportFinish( array $j, string $dir, ?string $session ): void
+    {
+        $u = $this->userById( (int)$j['user_id'] );
+        if( !$u )
+        {
+            self::rmTree( $dir . '/.sensitive' );
+            return;
+        }
+        if( $session !== null && strpos( $session, 'sso1.' ) === 0 )
+            $this->keyStore( $u, 'named', self::SSO_SESSION, null, 'Palo Alto Networks sign-in (session)', $session );
+        $st = $this->panwSupportStore( $u );
+        $from = new PanwSupportStore( $dir . '/.sensitive/support-store' );
+        $csps = $from->csps();
+        foreach( $csps as $c )
+            $st->copyFrom( $from, $c );
+        $log = is_file( $dir . '/run.log' ) ? (string)file_get_contents( $dir . '/run.log' ) : '';
+        preg_match_all( '/^ - (.{1,200})$/m', $log, $lines );
+        $tail = array_slice( $lines[1], -12 );
+        $x = '';
+        foreach( (array)json_decode( $j['args'], TRUE ) as $a )
+            if( is_string( $a ) && preg_match( '/^x-panws-csp=([0-9]*)$/', $a, $m ) )
+                $x = $m[1];
+        foreach( count( $csps ) ? $csps : ( $x !== '' ? array( $x ) : array() ) as $c )
+            $st->setMeta( $c, array( 'last_run' => $j['jid'], 'last_run_state' => $j['state'], 'last_run_at' => time(), 'log' => $tail )
+                + ( $j['state'] !== 'done' ? array( 'state' => 'failed', 'error' => mb_substr( (string)( $j['error'] ?? 'the run failed' ) . ( count( $tail ) ? ' - ' . end( $tail ) : '' ), 0, 500 ) ) : array() ) );
+        self::rmTree( $dir . '/.sensitive' );
+    }
+
+    /** PUT panw-data/support/auto {csp, on} - the automatic sync of a CSP account (every PANW_SUPPORT_EVERY) on / off */
+    public function panwSupportAuto( array $user, array $in ): array
+    {
+        $this->panwSupportUser( $user );
+        $csp = is_string( $in['csp'] ?? null ) ? trim( $in['csp'] ) : '';
+        if( !preg_match( '/^[0-9]{1,15}$/', $csp ) )
+            throw new ViewerException( 'csp: the number of a CSP account', 400 );
+        return $this->panwSupportStore( $user )->setMeta( $csp, array( 'auto' => !empty( $in['on'] ) ) );
+    }
+
+    /** POST panw-data/support/refresh {csp, serial} - the details of one asset again, now (its licences, address) */
+    public function panwSupportRefresh( array $user, array $in ): array
+    {
+        $this->panwSupportCheck( $user );
+        $csp = is_string( $in['csp'] ?? null ) ? trim( $in['csp'] ) : '';
+        $serial = is_string( $in['serial'] ?? null ) ? trim( $in['serial'] ) : '';
+        if( !preg_match( '/^[0-9]{1,15}$/', $csp ) || !preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $serial ) )
+            throw new ViewerException( 'csp and serial of an asset of the copy', 400 );
+        $sso = new PanwSso( (string)$this->panwSecret( $user, self::SSO_SESSION ) );
+        PanwSso::$trace = array();
+        $t0 = microtime( TRUE );
+        $s = PanwData::source( 'support-assets' );
+        try
+        {
+            $row = $this->panwSupportStore( $user )->refresh( $sso, $csp, $serial );
+        }
+        catch( InvalidArgumentException $e )
+        {
+            $this->panwTraceSave( $user, $s, array( 'csp' => $csp, 'refresh' => 'one asset' ), $t0, 'error: ' . $e->getMessage() );
+            throw new ViewerException( $e->getMessage(), 400 );
+        }
+        catch( RuntimeException $e )
+        {
+            $this->panwTraceSave( $user, $s, array( 'csp' => $csp, 'refresh' => 'one asset' ), $t0, 'error: ' . $e->getMessage() );
+            throw new ViewerException( $e->getMessage(), 502 );
+        }
+        finally
+        {
+            $this->keyStore( $user, 'named', self::SSO_SESSION, null, 'Palo Alto Networks sign-in (session)', $sso->session() );
+        }
+        $this->panwTraceSave( $user, $s, array( 'csp' => $csp, 'refresh' => 'one asset' ), $t0, 'ok: refreshed' );
+        return $row;
+    }
+
+    /**
+     * job runner (every few minutes): the automatic sync - for every user and CSP account with "auto" on whose last sync
+     * is older than PANW_SUPPORT_EVERY a run (when none is queued / running). Answers how many were queued.
+     */
+    public function panwSupportDue(): int
+    {
+        $n = 0;
+        foreach( glob( $this->dataDir . '/support-portal/*/*/meta.json' ) ?: array() as $f )
+        {
+            if( !preg_match( '#/support-portal/([0-9]+)/([0-9]{1,15})/meta\.json$#', $f, $m ) )
+                continue;
+            $meta = json_decode( (string)@file_get_contents( $f ), TRUE );
+            if( !is_array( $meta ) || empty( $meta['auto'] ) )
+                continue;
+            $last = max( (int)( $meta['synced_at'] ?? 0 ), (int)( $meta['last_run_at'] ?? 0 ) );
+            if( $last > time() - self::PANW_SUPPORT_EVERY )
+                continue;
+            $u = $this->userById( (int)$m[1] );
+            if( !$u )
+                continue;
+            try
+            {
+                $this->jobCreate( $this->panwSupportRunUser( $u ), self::SYSTEM_PID, null, 'panw-support', array( 'csp' => $m[2], 'auto' => TRUE ) );
+                $n++;
+            }
+            catch( ViewerException $e )
+            {
+                // not signed in, network, one running already: noted in the state (the page shows it), again next turn / day
+                $this->panwSupportStore( $u )->setMeta( $m[2], array( 'last_run_at' => time(), 'last_run_state' => 'not started', 'error' => 'automatic sync: ' . $e->getMessage() ) );
+            }
+        }
+        return $n;
     }
 
     /** troubleshooting of the live queries: the last ones of each user */

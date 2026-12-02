@@ -38,13 +38,13 @@ trait ViewerAppJobs
         // a run works on the whole configuration
         self::needUnlimited( $p, 'a ' . $type . ' run' );
         // a run type of a plug-in with 'input' => 'none' has no version (its input is a project file); an import neither
-        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'panw-data' ), TRUE )
+        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'panw-data', 'panw-support' ), TRUE )
             // the PSK list: of a version and / or (with an SCM key) of the firewalls managed by SCM
             || ( $type === 'psk-list' && $cid === null );
         // the project of the installation-wide runs has only App-ID / MaxMind / PANW data runs; MaxMind and PANW data are
         // installation-wide only
-        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip', 'panw-data' ), TRUE ) )
-            || ( in_array( $type, array( 'geoip', 'panw-data' ), TRUE ) && $p['pid'] !== self::SYSTEM_PID ) )
+        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip', 'panw-data', 'panw-support' ), TRUE ) )
+            || ( in_array( $type, array( 'geoip', 'panw-data', 'panw-support' ), TRUE ) && $p['pid'] !== self::SYSTEM_PID ) )
             throw new ViewerException( 'not found', 404 );
         if( $noVersion !== ( $cid === null ) )
             throw new ViewerException( 'not found', 404 );
@@ -277,6 +277,13 @@ trait ViewerAppJobs
                 if( $remove )
                     $args[] = 'out=%JOB%/out.xml';
             }
+        }
+        if( $type === 'panw-support' )
+        {
+            // the support portal: the sync of the copy of the user (PanwSupportStore) with the user's sign-in - every user
+            // for himself; the session goes into the key store of the run when it starts (panwSupportSteps)
+            $this->panwLoad();
+            $args = $this->panwSupportJobArgs( $user, $p, $in );
         }
         if( $type === 'panw-data' )
         {
@@ -527,6 +534,15 @@ trait ViewerAppJobs
         // PANW data: the cache of the installation into the run (the update reuses what does not change)
         if( $type === 'panw-data' )
             $this->panwSeed( $this->jobDir( $p, $jid ), $src->id() );
+        // the support portal: the copy of the user into the run (it goes on from it)
+        if( $type === 'panw-support' )
+        {
+            $csp = '';
+            foreach( $args as $a )
+                if( preg_match( '/^x-panws-csp=([0-9]*)$/', $a, $m ) )
+                    $csp = $m[1];
+            $this->panwSupportSeed( $user, $this->jobDir( $p, $jid ), $csp );
+        }
         // a support file: what goes in is put next to the run now (hidden folder .support of the run)
         if( $type === 'support-file' )
             $args = $this->supportStage( $user, $p, $c, $jid, $in );

@@ -94,6 +94,18 @@ Open / to check first:
 * the login (password, session) is the user's: personal, never stored, never in the audit log - like the API keys
 * registering is a **write** on the PANW side: own switch of the administrator, a confirmation step, audit
 
+### B-store. The copy per user and CSP account (built, 2026-12-02)
+
+Sven: the portal is slow and not made for 500 devices on every view - per user and CSP account a store with a time
+stamp, a sync (also automatic every 24 h), reads fast from the store, export from the store. Built:
+`lib/misc-classes/panw-data/PanwSupportStore.php` (accounts.json, `<csp>/assets.json`, `<csp>/members.json` sealed;
+`<csp>/meta.json` plain - state, times, counts, auto); sync incremental (details older than a day), 8 requests at once
+(`PanwSso::requestMany`, curl_multi), saved every 40, resumable; viewer: `<data>/support-portal/<user id>/`, run type
+`panw-support` in the project of the installation (every user for himself, the session in the key store of the run,
+the copy of the run back into the user's copy), job runner checks the automatic sync every minute.
+Open: the speed against the real portal (8 parallel - the portal may limit it), the Devices page, licence files (B4),
+Updates.
+
 ### B0. What the portal does (step 0, 2026-12-02: read along in the browser with Sven's login, read only)
 
 Nothing was changed, downloaded or sent. Only addresses, parameters and the form of the answers (field names) were

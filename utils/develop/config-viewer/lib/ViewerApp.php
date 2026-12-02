@@ -1308,7 +1308,7 @@ class ViewerApp
      * path of the request. 'in=' is the version file, the working directory is the folder of the job.
      */
     const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover',
-        'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data' );
+        'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' );
     /** the mergers of the Merger tab: their arguments (checked here, the merger checks their combination again) */
     const MERGER_OBJECTTYPES = array( 'tag', 'address', 'service', 'edl', 'region', 'application-custom', 'application-filter', 'addressgroup',
         'servicegroup', 'application-group', 'custom-url-category', 'schedule', 'log-profile', 'decryption-profile', 'hip-object', 'hip-profile',
@@ -2162,12 +2162,12 @@ class ViewerApp
         $config = $j['file'] !== null && preg_match( '/^[0-9a-f]{32}\.xml$/', $j['file'] ) ? $dir . '/' . $j['file'] : null;
         $args = json_decode( $j['args'], TRUE );
         // a run type of a plug-in without a version: no in=
-        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data' ), TRUE ) ) && (int)$j['config_id'] === 0;
+        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), TRUE ) ) && (int)$j['config_id'] === 0;
         // type=diff: its versions are file1= / file2= (%PROJECT%), never in=
         $noIn = $noVersion || $j['type'] === 'diff';
         // App-ID database / MaxMind data of the installation or of the project: for every run (not for the runs that
         // fetch them) - %CENTRAL% / %PROJECT% / %JOB% become the folders of the run (ViewerContainer: /central, …)
-        $dataEnv = in_array( $j['type'], array( 'appid', 'geoip', 'panw-data' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
+        $dataEnv = in_array( $j['type'], array( 'appid', 'geoip', 'panw-data', 'panw-support' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
         if( ( !$noVersion && ( $config === null || !is_file( $config ) ) ) || !in_array( $j['type'], $this->jobTypes(), TRUE ) || !is_array( $args ) || !preg_match( '/^[0-9a-f]{32}$/', $j['jid'] ) )
         {
             $this->runnerFinish( (int)$j['id'], 'failed', 'the configuration version does not exist any more' );
@@ -2203,7 +2203,7 @@ class ViewerApp
         // an import: checked again now (the administrator / owner may have turned network off, the lists may have changed),
         // the key store of the run (only this one entry; removed when the run ends: runnerFinish), and its steps
         $steps = null;
-        if( in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data' ), TRUE ) )
+        if( in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), TRUE ) )
         {
             try
             {
@@ -2277,6 +2277,12 @@ class ViewerApp
                 'args' => array_map( function( $a ) use ( $jobDir, $projectDir ) {
                     return str_replace( array( '%FILES%', '%JOB%', '%PROJECT%' ), array( $projectDir . '/files', $jobDir, $projectDir ), $a ); }, $raw ) );
         };
+        // the support portal: the sync of the copy of the user (the key store of the run: the session of the sign-in)
+        if( $type === 'panw-support' )
+        {
+            $this->panwLoad();
+            return $this->panwSupportSteps( $j, $args, $jobDir, $step );
+        }
         // the PSK list: first the version (offline - the first step gets in=), then with a key the firewalls managed by SCM
         // (network), compared with the version
         $pskSteps = array();
@@ -2434,7 +2440,7 @@ class ViewerApp
         // sensitive inputs of the run (fields 'secret' of a plug-in): gone when the run ends
         if( $j )
             self::rmTree( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret' );
-        if( $j && in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data' ), TRUE ) )
+        if( $j && in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), TRUE ) )
             $this->importFinish( $j );
     }
 
@@ -2453,6 +2459,12 @@ class ViewerApp
             $secret = substr( $line, strpos( $line, ':' ) + 1 );
             @unlink( $store );
         }
+        // the support portal: the session afterwards and the copy of the run go to the user (panwSupportFinish)
+        if( $j['type'] === 'panw-support' )
+        {
+            $this->panwLoad();
+            $this->panwSupportFinish( $j, $dir, $secret );
+        }
         if( $secret !== null && $secret !== '' && is_file( $dir . '/run.log' ) )
         {
             $log = (string)file_get_contents( $dir . '/run.log' );
@@ -2460,6 +2472,9 @@ class ViewerApp
             if( $clean !== $log )
                 file_put_contents( $dir . '/run.log', $clean );
         }
+        // the support portal: taken over above (panwSupportFinish) - no configuration of it
+        if( $j['type'] === 'panw-support' )
+            return;
         // the egress-IP API key the SCM API gave (shared-infrastructure-settings api_key; scm_pa_export.php
         // egressip-key-out=): into the key store of the user who ran the import / live read, the file goes at once
         if( in_array( $j['type'], array( 'import', 'scm-pa' ), TRUE ) && is_file( $dir . '/.egress-key' ) )

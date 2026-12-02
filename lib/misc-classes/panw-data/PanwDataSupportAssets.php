@@ -176,16 +176,39 @@ class PanwDataSupportAssets extends PanwDataSource
     /** one asset as a row: with $details the licences (GetAssetLicense) and the address (GetAssetDetails) */
     public static function row( PanwSupportPortal $p, array $a, bool $details ): array
     {
+        $row = self::baseRow( $p->supportAccountId, $a );
+        if( !$details || $row['serial'] === '' )
+            return $row;
+        $calls = self::detailCalls( $p, $a );
+        return self::withDetails( $row, $p->api( ...$calls[0] ), $p->api( ...$calls[1] ) );
+    }
+
+    /** the row of an asset of the list (GetAssetData) - without licences and address */
+    public static function baseRow( string $csp, array $a ): array
+    {
         $t = array( 'PanwSupportPortal', 'text' );
-        $sn = $t( $a['serial_number'] ?? '' );
-        $row = array( 'serial' => $sn, 'model' => $t( $a['model_name'] ?? '' ), 'name' => $t( $a['name'] ?? '' ),
+        return array( 'serial' => $t( $a['serial_number'] ?? '' ), 'model' => $t( $a['model_name'] ?? '' ), 'name' => $t( $a['name'] ?? '' ),
             'type' => trim( $t( $a['type_name'] ?? '' ) . ( $t( $a['category_name'] ?? '' ) !== '' ? ' (' . $t( $a['category_name'] ) . ')' : '' ) ),
             'sku' => $t( $a['sku'] ?? '' ), 'support' => $t( $a['entitlement_type'] ?? '' ), 'licences' => '', 'auth_codes' => '', 'expires' => '',
-            'address' => '', 'csp' => $p->supportAccountId );
-        if( !$details || $sn === '' )
-            return $row;
-        $lic = $p->api( 'GET', '/api/AssetLicenseApi/GetAssetLicense', array( 'userAccountId' => $p->userAccountId, 'supportAccountId' => $p->supportAccountId,
-            'categoryId' => (string)(int)( $a['category_id'] ?? 1 ), 'serialNumber' => $sn ) );
+            'address' => '', 'csp' => $csp );
+    }
+
+    /** the two calls of the details of an asset: licences (GetAssetLicense) and details with the address (GetAssetDetails) */
+    public static function detailCalls( PanwSupportPortal $p, array $a ): array
+    {
+        $sn = PanwSupportPortal::text( $a['serial_number'] ?? '' );
+        return array(
+            array( 'GET', '/api/AssetLicenseApi/GetAssetLicense', array( 'userAccountId' => $p->userAccountId, 'supportAccountId' => $p->supportAccountId,
+                'categoryId' => (string)(int)( $a['category_id'] ?? 1 ), 'serialNumber' => $sn ), null ),
+            array( 'POST', '/api/NetworkSecurity/GetAssetDetails', array( 'userAccountId' => $p->userAccountId ), array(
+                'support_account_id' => $p->supportAccountId, 'user_account_id' => $p->userAccountId, 'serial_number' => $sn, 'type_id' => (int)( $a['type_id'] ?? 0 ) ) ),
+        );
+    }
+
+    /** a row with the answers of the two detail calls: licences (one per line), auth codes, first expiry, support, address */
+    public static function withDetails( array $row, array $lic, array $d ): array
+    {
+        $t = array( 'PanwSupportPortal', 'text' );
         $lines = $codes = array();
         $first = '';
         foreach( (array)( $lic['data']['licenses'] ?? array() ) as $l )
@@ -205,8 +228,6 @@ class PanwDataSupportAssets extends PanwDataSource
         $row['licences'] = implode( "\n", $lines );
         $row['auth_codes'] = implode( "\n", $codes );
         $row['expires'] = $first;
-        $d = $p->api( 'POST', '/api/NetworkSecurity/GetAssetDetails', array( 'userAccountId' => $p->userAccountId ), array(
-            'support_account_id' => $p->supportAccountId, 'user_account_id' => $p->userAccountId, 'serial_number' => $sn, 'type_id' => (int)( $a['type_id'] ?? 0 ) ) );
         $row['address'] = self::address( (array)( $d['data']['form_fields'] ?? array() ) );
         return $row;
     }
