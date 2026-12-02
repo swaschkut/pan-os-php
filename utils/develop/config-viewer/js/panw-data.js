@@ -103,10 +103,24 @@ function panwTabs(list, src) {
             text: s.label || s.title, onclick: () => run(() => showPanwData(s.id)) }))) : null);
 }
 
-// a picture of the data of a source (served by the viewer; click: larger)
+// a picture of the data of a source (served by the viewer; click: the picture large in a window of its own)
 function panwImage(sourceId, name, cls) {
-    return el('img', { src: API + '/panw-data/' + encodeURIComponent(sourceId) + '/images/' + encodeURIComponent(name), alt: name, loading: 'lazy',
-        class: cls, onclick: (ev) => ev.target.classList.toggle('big') });
+    const src = API + '/panw-data/' + encodeURIComponent(sourceId) + '/images/' + encodeURIComponent(name);
+    return el('img', { src, alt: name, loading: 'lazy', class: cls, title: 'click: show large', onclick: () => panwImageWindow(src, name) });
+}
+
+// the window with one picture: closed by Escape, the button, a click on the picture or next to the window
+function panwImageWindow(src, name) {
+    const onKey = (ev) => { if (ev.key === 'Escape') close(); };
+    function close() { document.removeEventListener('keydown', onKey); overlay.remove(); }
+    const box = el('div', { class: 'objwin panw-imagewin', role: 'dialog', 'aria-modal': 'true', 'aria-label': name },
+        el('div', { class: 'row' }, el('span', { class: 'muted', text: name }), el('span', { class: 'grow' }),
+            el('button', { type: 'button', text: 'Close', onclick: close })),
+        el('img', { src, alt: name, class: 'panw-large', title: 'click: close', onclick: close }));
+    const overlay = el('div', { class: 'objoverlay', onclick: (ev) => { if (ev.target === overlay) close(); } }, box);
+    document.addEventListener('keydown', onKey);
+    document.body.append(overlay);
+    box.querySelector('button').focus();
 }
 
 // the rows of a table of PANW data (columns of the source; 'url': a link; 'links': list of text / url; 'front': pictures)
