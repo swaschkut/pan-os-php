@@ -37,6 +37,9 @@ Notes:
 | `utils/develop/cyclePanorama_ssh.php` | ssh to all firewalls of a Panorama (see [TODO-develop-scripts.md](../TODO-develop-scripts.md)) |
 | `docker/Dockerfile*` | `COPY phpseclib …` |
 
+Needed first for the config viewer: `type=ssh-connector` as a run and the SSH console in the browser
+([config-viewer-device-access.md](config-viewer-device-access.md), I and J).
+
 ## Target
 
 phpseclib releases today (tags): 1.0.31, 2.0.56, **3.0.58**, **4.0.3**.
