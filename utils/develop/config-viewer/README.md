@@ -722,7 +722,7 @@ them from the description - a plug-in brings no script for the page. Plug-ins of
 | `text` (`max` up to 2000), `hostname` (lower case) | string |
 | `int` (`min`, `max`), `asn` (1 - 4294967295) | number |
 | `ipv4`, `ipv4-cidr` (network address), `ipv6-cidr` (network address, short form) | string |
-| `select` (`options` value => label), `bool` | string / true, false |
+| `select` (`options` value => label; in a form also a closure `function( ViewerPluginPage $page ) { return array( value => label ); }` - computed when the page is shown and again on Save, at most 500, e.g. the models of PANW data; not in a table), `bool` | string / true, false |
 | `list` (`item`: text, ipv4, ipv4-cidr, ipv6-cidr, hostname; at most 500) | list of strings |
 | `file` (`kind`: playbook, bp) - a project file of that kind; the form offers the files of the project | file id |
 | `images` - pan-os-php images of the installation (`PANOSPHP_VIEWER_CONTAINER_IMAGES`) and `@viewer` (the image of the viewer), a check box each | list of names |

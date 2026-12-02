@@ -86,6 +86,15 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
             array( 'name' => 'then', 'type' => 'file', 'kind' => 'playbook', 'label' => 'Then' ),
             array( 'name' => 'bp', 'type' => 'file', 'kind' => 'bp', 'label' => 'BP JSON' ),
             array( 'name' => 'images', 'type' => 'images', 'label' => 'Images', 'required' => TRUE ) ) ),
+        array( 'name' => 'pick', 'kind' => 'form', 'title' => 'Options of the page', 'fields' => array(
+            array( 'name' => 'model', 'type' => 'select', 'label' => 'Model', 'options' => function( ViewerPluginPage $page ) {
+                $o = array( 'pa-1' => 'PA-1', 'v' . count( $page->versions() ) => 'as many as versions' );
+                if( ( $page->values( 'pick' )['model'] ?? '' ) === 'pa-1' )
+                    $o['pa-2'] = 'PA-2';
+                return $o;
+            } ) ) ),
+        array( 'name' => 'pickbad', 'kind' => 'form', 'title' => 'Options not valid', 'fields' => array(
+            array( 'name' => 'broken', 'type' => 'select', 'label' => 'Broken', 'options' => function( ViewerPluginPage $page ) { return array( 'Not Valid' => 'x' ); } ) ) ),
         array( 'name' => 'grid', 'kind' => 'matrix', 'title' => 'Runs', 'cells' => function( ViewerPluginPage $page ) {
             $s = $page->values( 'settings' );
             $out = array( 'columns' => array(), 'rows' => array(), 'cells' => array() );
@@ -2120,6 +2129,23 @@ $scmOnly = count( array_filter( $visCmd, function( $st ) { return strtolower( $s
 eq( array( $rb[1]['args'][0] ?? null, $withKeys, count( $rbj['command'] ?? array() ), $scmOnly > 0 ),
     array( 'json=%JOB%/playbook.json', 0, $visSteps + 2 - $scmOnly, TRUE ),
     'playbook run with another image: SCM variants resolved for the version - no "scm" / "platform" left, the SCM-only steps left out' );
+// a select whose options come with the page (a closure): computed when shown, checked again on save; a closure never
+// reaches the browser; options that are not valid: the error of the block, the field refused
+$pick = array_column( array_column( $alice->call( 'GET', $MX )[1]['blocks'] ?? array(), null, 'name' )['pick']['fields'] ?? array(), null, 'name' );
+$nv = count( array_filter( array_keys( (array)( $pick['model']['options'] ?? array() ) ), function( $k ) { return (bool)preg_match( '/^v[1-9][0-9]*$/', $k ); } ) ) === 1
+    ? substr( (string)array_keys( (array)$pick['model']['options'] )[1], 1 ) : 'none';
+$putPick = function( $b, $v ) use ( $alice, $MX ) { return $alice->call( 'PUT', $MX . '/blocks/' . $b, array( 'values' => $v ) ); };
+$p1 = $putPick( 'pick', array( 'model' => 'pa-2' ) );
+$p2 = $putPick( 'pick', array( 'model' => 'pa-1' ) );
+$p3 = $putPick( 'pickbad', array( 'broken' => 'x' ) );
+$blocksNow = array_column( $alice->call( 'GET', $MX )[1]['blocks'] ?? array(), null, 'name' );
+$after = array_column( $blocksNow['pick']['fields'] ?? array(), null, 'name' );
+eq( array( (array)( $pick['model']['options'] ?? array() ), isset( $pick['model']['optionsOf'] ), status( $p1 ), $p1[1]['fields']['model'] ?? null, status( $p2 ),
+        $p3[1]['fields']['broken'] ?? null, array_keys( (array)( $after['model']['options'] ?? array() ) ), $blocksNow['pickbad']['error'] ?? null ),
+    array( array( 'pa-1' => 'PA-1', 'v' . $nv => 'as many as versions' ), FALSE, 400, 'not one of the options', 200,
+        'options of the plug-in: option values with lower case letters, digits and . _ -: Not Valid', array( 'pa-1', 'v' . $nv, 'pa-2' ),
+        'options of broken: option values with lower case letters, digits and . _ -: Not Valid' ),
+    'plug-in page: a select with the options of the page (closure, with the data of the project: computed for the page and for the save, never sent; not valid options: refused)' );
 $pgm = $alice->call( 'GET', $MX );
 $blk = array_column( $pgm[1]['blocks'] ?? array(), null, 'name' );
 $opt = array_column( $blk['settings']['fields'] ?? array(), 'options', 'name' );

@@ -389,6 +389,8 @@ class ViewerPlugins
         foreach( (array)( $b['columns'] ?? array() ) as $c )
         {
             $f = self::checkField( $where, $c );
+            if( isset( $f['optionsOf'] ) )
+                throw new Exception( $where . ': column ' . $f['name'] . ': options of the page only in a form' );
             if( isset( $cols[$f['name']] ) )
                 throw new Exception( $where . ': column ' . $f['name'] . ' twice' );
             $f['edit'] = !empty( $c['edit'] );
@@ -416,7 +418,14 @@ class ViewerPlugins
             throw new Exception( $where . ': field ' . $f['name'] . ': "type" one of ' . implode( ', ', self::FIELD_TYPES ) );
         $out = array( 'name' => $f['name'], 'type' => $type, 'label' => self::text( $f['label'] ?? $f['name'], 'label', 80 ),
             'help' => self::text( $f['help'] ?? '', 'help', 300 ), 'required' => !empty( $f['required'] ) );
-        if( $type === 'select' )
+        // a select of a form whose options come with the page: 'options' => function( ViewerPluginPage $page ) { … } (value => label,
+        // computed when the page is shown and again when the form is saved - e.g. the models of PANW data)
+        if( $type === 'select' && ( $f['options'] ?? null ) instanceof Closure )
+        {
+            $out['options'] = array();
+            $out['optionsOf'] = $f['options'];
+        }
+        elseif( $type === 'select' )
         {
             $out['options'] = array();
             foreach( (array)( $f['options'] ?? array() ) as $value => $label )
@@ -463,6 +472,27 @@ class ViewerPlugins
             if( !in_array( $item, self::LIST_ITEMS, TRUE ) )
                 throw new Exception( $where . ': field ' . $f['name'] . ': "item" one of ' . implode( ', ', self::LIST_ITEMS ) );
             $out['item'] = $item;
+        }
+        return $out;
+    }
+
+    /** options a page gives a select: at most this many */
+    const OPTIONS_MAX = 500;
+
+    /**
+     * the options of a select whose options come with the page (checkField: 'optionsOf'): value => label, checked as the
+     * fixed ones (values: lower case letters, digits, . _ -; at most OPTIONS_MAX). Throws Exception.
+     */
+    public static function pageOptions( array $f, ViewerPluginPage $page ): array
+    {
+        $out = array();
+        foreach( (array)( $f['optionsOf'] )( $page ) as $value => $label )
+        {
+            if( !preg_match( '/^[a-z0-9][a-z0-9_.-]{0,40}$/', (string)$value ) )
+                throw new Exception( 'option values with lower case letters, digits and . _ -: ' . substr( (string)$value, 0, 40 ) );
+            $out[(string)$value] = self::text( $label, 'option', 80 );
+            if( count( $out ) > self::OPTIONS_MAX )
+                throw new Exception( 'more than ' . self::OPTIONS_MAX . ' options' );
         }
         return $out;
     }

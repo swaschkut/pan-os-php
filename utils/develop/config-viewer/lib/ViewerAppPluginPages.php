@@ -705,6 +705,20 @@ trait ViewerAppPluginPages
         // the choices of a field "file" (the files of the project of its kind) and "images" (the images of the installation)
         foreach( $fields as $i => $f )
         {
+            // a select whose options come with the page (the callable is never sent)
+            if( isset( $f['optionsOf'] ) )
+            {
+                unset( $fields[$i]['optionsOf'] );
+                try
+                {
+                    $fields[$i]['options'] = (object)ViewerPlugins::pageOptions( $f, $view );
+                }
+                catch( Throwable $e )
+                {
+                    $fields[$i]['options'] = (object)array();
+                    $error = 'options of ' . $f['name'] . ': ' . substr( $e->getMessage(), 0, 300 );
+                }
+            }
             if( $f['type'] === 'file' && $p !== null )
             {
                 // the files of its kind, the newest first; with the time of the upload (two files can have one name)
@@ -774,10 +788,24 @@ trait ViewerAppPluginPages
         foreach( array_keys( $raw ) as $k )
             if( !isset( $b['fields'][$k] ) )
                 $errors[(string)$k] = 'not a field of this form';
+        // a select whose options come with the page: checked against the options of now
+        foreach( $b['fields'] as $name => $f )
+            if( isset( $f['optionsOf'] ) )
+                try
+                {
+                    $now = array_map( function( $s ) { return $s['values']; }, $this->pluginPageStored( $p, $key, $pg ) );
+                    $b['fields'][$name]['options'] = ViewerPlugins::pageOptions( $f, new ViewerPluginPage( $now, $this->pluginReader( $p, $pg, $now ) ) );
+                }
+                catch( Throwable $e )
+                {
+                    $errors[$name] = 'options of the plug-in: ' . substr( $e->getMessage(), 0, 300 );
+                }
         $values = array();
         foreach( $b['fields'] as $name => $f )
             try
             {
+                if( isset( $errors[$name] ) )
+                    continue;
                 $values[$name] = ViewerPlugins::fieldValue( $f, $raw[$name] ?? null );
             }
             catch( Exception $e )
