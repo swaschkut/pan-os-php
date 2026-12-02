@@ -84,10 +84,12 @@ class PanwDataSupportAssets extends PanwDataSource
     public function filters(): array
     {
         return array(
-            'csp' => array( 'label' => 'CSP account (number; empty: your default account)', 'kind' => 'text' ),
+            // 'list': the offers come with the answer (choices) - the accounts of the user, the assets of the account
+            'csp' => array( 'label' => 'CSP account', 'kind' => 'text', 'list' => TRUE, 'empty' => 'your default account' ),
+            'serial' => array( 'label' => 'Firewall / asset (serial - model - name)', 'kind' => 'text', 'list' => TRUE, 'empty' => 'all assets' ),
             'q' => array( 'label' => 'Search (serial, name, model)', 'kind' => 'text' ),
-            'details' => array( 'label' => 'Licences and address', 'kind' => 'choice', 'choices' => array( 'yes', 'no' ),
-                'labels' => array( 'with licences and address (slower)', 'the list only' ) ),
+            'details' => array( 'label' => 'Licences and address', 'kind' => 'choice', 'choices' => array( 'no', 'yes' ), 'required' => TRUE,
+                'labels' => array( 'the list (fast; one asset chosen: with licences and address)', 'every asset with licences and address (slow)' ) ),
         );
     }
 
@@ -105,17 +107,37 @@ class PanwDataSupportAssets extends PanwDataSource
     public function query( array $q, string $key, callable $request, int $offset, int $limit ): array
     {
         $csp = trim( is_string( $q['csp'] ?? null ) ? $q['csp'] : '' );
+        $serial = trim( is_string( $q['serial'] ?? null ) ? $q['serial'] : '' );
         $search = trim( is_string( $q['q'] ?? null ) ? $q['q'] : '' );
         if( mb_strlen( $search ) > 100 || preg_match( '/[\x00-\x1F]/', $search ) )
             throw new InvalidArgumentException( 'Search: at most 100 characters' );
-        $details = ( $q['details'] ?? 'yes' ) !== 'no';
+        if( $serial !== '' && !preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $serial ) )
+            throw new InvalidArgumentException( 'Firewall / asset: a serial number' );
         $sso = new PanwSso( $key );
         $p = PanwSupportPortal::open( $sso, $csp !== '' ? PanwSupportPortal::cspId( $csp ) : '' );
-        $assets = self::assets( $p, $search );
+        $all = self::assets( $p, '' );
+        $assets = $all;
+        if( $search !== '' )
+        {
+            $s = mb_strtolower( $search );
+            $assets = array_values( array_filter( $assets, function( $a ) use ( $s ) {
+                return strpos( mb_strtolower( PanwSupportPortal::text( $a['serial_number'] ?? '' ) . ' ' . PanwSupportPortal::text( $a['model_name'] ?? '' ) . ' '
+                    . PanwSupportPortal::text( $a['name'] ?? '' ) ), $s ) !== FALSE; } ) );
+        }
+        if( $serial !== '' )
+            $assets = array_values( array_filter( $assets, function( $a ) use ( $serial ) { return strcasecmp( PanwSupportPortal::text( $a['serial_number'] ?? '' ), $serial ) === 0; } ) );
+        // licences and address: for one asset chosen, or every asset when asked for (two requests per asset - slow)
+        $details = $serial !== '' || ( $q['details'] ?? 'no' ) === 'yes';
         $rows = array();
         foreach( array_slice( $assets, $offset, $limit ) as $a )
             $rows[] = self::row( $p, $a, $details );
+        $offers = array();
+        foreach( $all as $a )
+            $offers[] = array( 'value' => PanwSupportPortal::text( $a['serial_number'] ?? '' ), 'group' => PanwSupportPortal::text( $a['type_name'] ?? '' ),
+                'label' => implode( ' - ', array_filter( array( PanwSupportPortal::text( $a['serial_number'] ?? '' ), PanwSupportPortal::text( $a['model_name'] ?? '' ),
+                    PanwSupportPortal::text( $a['name'] ?? '' ) ), 'strlen' ) ) );
         return array( 'total' => count( $assets ), 'rows' => $rows, 'key' => $p->session(),
+            'choices' => array( 'csp' => $p->accountChoices(), 'serial' => $offers ),
             'info' => array( 'csp' => $p->supportAccountId, 'accounts' => $p->accounts ) );
     }
 

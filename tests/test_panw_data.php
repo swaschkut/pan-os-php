@@ -868,7 +868,7 @@ $err = null;
 try { PanwSupportPortal::cspId( '22; x' ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
 eq( $err, 'CSP account: the number of the account (Account Selector of the portal)', 'portal: the CSP account is a number' );
 $GLOBALS['portalMock']['calls'] = array();
-$t = PanwData::live( 'support-assets', array( 'csp' => '333' ), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
+$t = PanwData::live( 'support-assets', array( 'csp' => '333', 'details' => 'yes' ), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
 $r0 = $t['rows'][0];
 $api = array_values( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return strpos( $c[1], '/api/' ) === 0; } ) );
 eq( array( $t['total'], $r0['serial'], $r0['model'], $r0['type'], $r0['support'], $r0['licences'], $r0['auth_codes'], $r0['expires'], $r0['address'], $r0['csp'], $t['info']['csp'] ),
@@ -880,6 +880,17 @@ eq( array( $api[0][1], $api[0][2], $api[0][3], $api[0][4], array_column( $api, 1
     array( '/api/NetworkSecurity/GetAssetData', array( 'userAccountId' => '111' ), array( 'support_account_id' => '333', 'user_account_id' => '111', 'family_id' => null,
         'sort_by' => null, 'index' => 0, 'size' => 100, 'search_text' => '' ), TRUE, TRUE ),
     'portal assets: the list as the page asks for it (bearer token of the page, the CSP account chosen), then licences and details per asset' );
+// the drop-downs: the accounts of the user, the assets of the account; one asset chosen - with licences and address, the list alone without
+$t1 = PanwData::live( 'support-assets', array( 'csp' => '333', 'serial' => '012345678902' ), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
+$t2 = PanwData::live( 'support-assets', array(), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
+eq( array( $t1['total'], $t1['rows'][0]['name'], $t1['rows'][0]['address'] !== '', $t1['choices']['csp'], $t1['choices']['serial'][1],
+        $t2['total'], $t2['rows'][0]['licences'], $t2['info']['csp'], PanwData::source( 'support-assets' )->filters()['csp']['list'] ),
+    array( 1, 'fw-2', TRUE, array( array( 'value' => '222', 'label' => '222 - ACME Lab(Default)' ), array( 'value' => '333', 'label' => '333 - ACME Two' ) ),
+        array( 'value' => '012345678902', 'group' => 'PA Series', 'label' => '012345678902 - PA-3220 - fw-2' ), 3, '', '222', TRUE ),
+    'portal assets: offers of the drop-downs (CSP accounts, serial - model - name); one asset chosen: with licences and address; the list alone: fast, without' );
+$err = null;
+try { PanwData::live( 'support-assets', array( 'serial' => '1; x' ), 'sso1.' . base64_encode( '{"cookies":[]}' ) ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
+eq( $err, 'Firewall / asset: a serial number', 'portal assets: the serial number is checked' );
 // paging: 150 assets, the portal counts its pages from 1 (index 0 and 1: the first page)
 $GLOBALS['portalMock'] = array( 'signed' => TRUE, 'assets' => 150, 'base' => 1, 'calls' => array() );
 $t = PanwData::live( 'support-assets', array( 'details' => 'no' ), 'sso1.' . base64_encode( '{"cookies":[]}' ), null, 140, 50 );
@@ -889,9 +900,9 @@ $t = PanwData::live( 'support-members', array( 'q' => 'super' ), 'sso1.' . base6
 $GLOBALS['portalMock']['calls'] = array();
 $all = PanwData::live( 'support-members', array(), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
 $mu = array_values( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return $c[1] === '/api/UserProfile/ManageUsers'; } ) );
-eq( array( $t['total'], $t['rows'][0], $all['total'], $all['rows'][1]['name'], $all['rows'][1]['mfa'], $all['rows'][1]['last_login'], $mu[0][2] ),
+eq( array( $t['total'], $t['rows'][0], $all['total'], $all['rows'][1]['name'], $all['rows'][1]['mfa'], $all['rows'][1]['last_login'], $mu[0][2], count( $all['choices']['csp'] ) ),
     array( 1, array( 'name' => 'Ann Example', 'email' => 'ann@example.com', 'roles' => "Super User\nStandard User", 'state' => 'Active', 'mfa' => 'yes', 'activated' => '2022-02-15',
-        'last_login' => '2026-12-02', 'description' => 'admin', 'default' => 'yes', 'csp' => '222' ), 2, 'Bob Example', 'no', '', array( 'supportAccountId' => '222', 'userAccountId' => '111', 'action' => 'Get' ) ),
+        'last_login' => '2026-12-02', 'description' => 'admin', 'default' => 'yes', 'csp' => '222' ), 2, 'Bob Example', 'no', '', array( 'supportAccountId' => '222', 'userAccountId' => '111', 'action' => 'Get' ), 2 ),
     'portal members: name, email, roles one per line, state, MFA, dates; the search over name, email and role' );
 $GLOBALS['portalMock']['signed'] = FALSE;
 $err = null;

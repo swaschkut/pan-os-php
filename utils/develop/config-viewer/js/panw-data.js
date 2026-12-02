@@ -147,8 +147,32 @@ function panwRows(t, sourceId) {
                 text: Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] === undefined || r[k] === null ? '' : r[k]) })))));
 }
 
+// troubleshooting of the live queries (sign-in sources): the last queries of the user - each request with its status,
+// time, size and the field names of the answer (no secrets, no values); as a file for the support
+function panwTraceBox(srcId) {
+    const box = el('details', { class: 'card' });
+    const list = el('div', {});
+    box.append(el('summary', { text: 'Troubleshooting: the last queries' }),
+        el('p', { class: 'muted', text: 'What the last queries asked Palo Alto Networks: each request (address without values), status, time, size, the field names of the answer - '
+            + 'never a password, a token, a cookie or a value of an answer. Kept for you only (the last 10).' }),
+        el('a', { class: 'button', href: API + '/panw-data/trace?download=1', download: '', text: 'Download (JSON)' }), list);
+    box.refresh = async () => {
+        if (!box.open) return;
+        try {
+            const t = await api('GET', 'panw-data/trace');
+            list.replaceChildren(...(t.queries || []).map(q => el('details', {},
+                el('summary', { text: fmtTime(q.at) + ' - ' + q.source + ' - ' + q.outcome + ' (' + q.ms + ' ms, ' + (q.requests || []).length + ' requests)' }),
+                el('pre', { class: 'wrap', text: JSON.stringify(q, null, 1) }))));
+            if (!(t.queries || []).length) list.replaceChildren(el('p', { class: 'muted', text: 'no live query yet' }));
+        } catch (e) { list.replaceChildren(el('p', { class: 'error', text: (e && e.message) || String(e) })); }
+    };
+    box.addEventListener('toggle', () => box.refresh());
+    return box;
+}
+
 // a live source: the user's own key (named entry of My API keys) - every query asks Palo Alto Networks
 function panwLivePage(list, src, tabs, preset) {
+    const traceBox = panwTraceBox(src.id);
     const refused = (src.hosts || []).filter(h => h.refused);
     const state = !src.key_ok ? (src.key === 'panw-sso-session' ? 'Not signed in - sign in below (the same as Account, Palo Alto Networks sign-in).' : 'Your API key is missing: Account, My API keys - named entry ' + src.key + '.')
         : refused.length ? 'Not possible now: ' + refused.map(h => h.refused).join('; ')
@@ -160,6 +184,8 @@ function panwLivePage(list, src, tabs, preset) {
         const v = (preset && preset[k]) || '';
         inputs[k] = f.kind === 'choice' ? el('select', {}, f.required ? null : el('option', { value: '', text: 'any' }),
             (f.choices || []).map((c, n) => el('option', { value: c, text: (f.labels && f.labels[n]) || c, selected: c === v })))
+            // 'list': a drop-down filled by the answer (choices), e.g. the CSP accounts and the assets of the support portal
+            : f.list ? el('select', {}, el('option', { value: '', text: f.empty || 'any' }), v ? el('option', { value: v, text: v, selected: true }) : null)
             : el('input', { value: v, autocomplete: 'off' });
         labels[k] = field(f.label, inputs[k]);
         return labels[k];
@@ -177,6 +203,15 @@ function panwLivePage(list, src, tabs, preset) {
         for (const [k, i] of Object.entries(inputs)) if (!labels[k].hidden && i.value.trim() !== '') q.set(k, i.value.trim());
         body.replaceChildren(el('p', { class: 'muted', text: 'asking ...' }));
         const t = await api('GET', 'panw-data/' + encodeURIComponent(src.id) + '?' + q.toString());
+        // the drop-downs of 'list' filters: the offers of the answer (grouped where they have a group)
+        for (const [k, f] of Object.entries(src.filters)) {
+            if (!f.list || !t.choices || !Array.isArray(t.choices[k])) continue;
+            const sel = inputs[k], cur = sel.value, groups = new Map();
+            for (const c of t.choices[k]) { const g = c.group || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
+            const opt = (c) => el('option', { value: c.value, text: c.label || c.value, selected: c.value === cur });
+            sel.replaceChildren(el('option', { value: '', text: f.empty || 'any' }), ...[...groups.entries()].map(([g, list]) => g ? el('optgroup', { label: g }, list.map(opt)) : list.map(opt)).flat());
+            if (cur && sel.value !== cur) sel.append(el('option', { value: cur, text: cur, selected: true }));
+        }
         const info = t.info || {};
         const left = info.day_remaining !== undefined ? ' - ' + info.day_remaining + ' queries of your key left today' : '';
         // what the answer says besides the rows: the state of a CVE, a link (https only), notes of a release
@@ -198,8 +233,19 @@ function panwLivePage(list, src, tabs, preset) {
         el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description }), el('p', { text: state })),
         // the Threat Vault website, the support portal: the sign-in right here (the same card as in Account)
         src.key === 'panw-sso-session' ? el('div', { id: 'panw-sso-slot' }) : [],
-        src.key_ok && !refused.length ? [el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; try { await load(); } catch (e) { body.replaceChildren(); throw e; } }); } },
-            el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Ask' }), panwExportLinks(src.id, inputs, labels)), body)] : []);
+        src.key_ok && !refused.length ? [el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; try { await load(); } catch (e) { body.replaceChildren(el('p', { class: 'error', text: (e && e.message) || String(e) })); throw e; } finally { traceBox.refresh(); } }); } },
+            el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Ask' }), panwExportLinks(src.id, inputs, labels)), body), traceBox] : []);
+    // a drop-down of a 'list' filter changed: ask again (another account: its assets - the choice of an asset goes back to all)
+    for (const [k, f] of Object.entries(src.filters)) {
+        if (!f.list) continue;
+        inputs[k].addEventListener('change', () => run(async () => {
+            if (k === 'csp' && inputs.serial) inputs.serial.value = '';
+            offset = 0; await load();
+        }));
+    }
+    // nothing to type first (only drop-downs): asked right away - the drop-downs get their offers
+    if (src.key_ok && !refused.length && !Object.values(src.filters).some(f => f.required && f.kind !== 'choice'))
+        run(async () => { try { await load(); } catch (e) { body.replaceChildren(el('p', { class: 'error', text: (e && e.message) || String(e) })); } finally { traceBox.refresh(); } });
     const slot = document.getElementById('panw-sso-slot');
     if (slot) panwSsoCard(() => showPanwData(src.id), src.group === 'Support portal (sign-in)' ? 'support-portal' : 'threat-vault').then(c => slot.replaceWith(c))
         .catch(e => slot.replaceWith(el('div', { class: 'card' }, el('p', { class: 'error', text: 'Palo Alto Networks sign-in not available: ' + ((e && e.message) || e) }))));

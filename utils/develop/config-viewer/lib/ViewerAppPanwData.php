@@ -291,24 +291,74 @@ trait ViewerAppPanwData
                 $in[$k] = mb_substr( $q[$k], 0, 300 );
         $offset = isset( $q['offset'] ) && is_string( $q['offset'] ) && ctype_digit( $q['offset'] ) ? (int)$q['offset'] : 0;
         $limit = isset( $q['limit'] ) && is_string( $q['limit'] ) && ctype_digit( $q['limit'] ) ? (int)$q['limit'] : 100;
+        // troubleshooting: the requests of the query (PanwSso::$trace - no secrets, no values), kept for the user; also when the
+        // query ends with an error or PHP stops (time limit, fatal error)
+        PanwData::source( 'threat-vault-web' );   // PanwSso (also for the sources with an API key: nothing noted there)
+        PanwSso::$trace = array();
+        $t0 = microtime( TRUE );
+        $done = FALSE;
+        register_shutdown_function( function() use ( &$done, $user, $s, $in, $t0 ) {
+            if( $done )
+                return;
+            $e = error_get_last();
+            $this->panwTraceSave( $user, $s, $in, $t0, 'stopped: ' . ( is_array( $e ) ? $e['message'] . ' (' . basename( (string)$e['file'] ) . ':' . $e['line'] . ')' : 'no answer' ) );
+        } );
         try
         {
             $t = PanwData::live( $s->id(), $in, $key, null, $offset, min( 500, max( 1, $limit ) ) );
         }
         catch( InvalidArgumentException $e )
         {
+            $done = TRUE;
+            $this->panwTraceSave( $user, $s, $in, $t0, 'error: ' . $e->getMessage() );
             throw new ViewerException( $e->getMessage(), 400 );
         }
-        catch( RuntimeException $e )
+        catch( Throwable $e )
         {
+            $done = TRUE;
+            $this->panwTraceSave( $user, $s, $in, $t0, 'error: ' . $e->getMessage() . ( $e instanceof RuntimeException ? '' : ' (' . get_class( $e ) . ', ' . basename( $e->getFile() ) . ':' . $e->getLine() . ')' ) );
             throw new ViewerException( $e->getMessage(), 502 );
         }
+        $done = TRUE;
+        $this->panwTraceSave( $user, $s, $in, $t0, 'ok: ' . count( $t['rows'] ) . ' of ' . $t['total'] . ' rows' );
         // the key changed by the query (the session of the sign-in: new cookies) - kept, never shown
         if( isset( $t['key'] ) && is_string( $t['key'] ) && $t['key'] !== '' )
             $this->keyStore( $user, 'named', (string)$s->keyName(), null, 'Palo Alto Networks sign-in (session)', $t['key'] );
         unset( $t['key'] );
         $t['live'] = TRUE;
         return $t;
+    }
+
+    /** troubleshooting of the live queries: the last ones of each user */
+    const PANW_TRACE_KEEP = 10;
+
+    private function panwTraceFile( array $user ): string
+    {
+        return $this->dataDir . '/diagnostics/panw-live/' . (int)$user['id'] . '.json';
+    }
+
+    /** a live query done (or not): its requests (PanwSso::$trace), the outcome, kept for the user (the last PANW_TRACE_KEEP) */
+    private function panwTraceSave( array $user, PanwDataSource $s, array $in, float $t0, string $outcome ): void
+    {
+        $f = $this->panwTraceFile( $user );
+        if( !is_dir( dirname( $f ) ) )
+            @mkdir( dirname( $f ), 0700, TRUE );
+        $list = json_decode( (string)@file_get_contents( $f ), TRUE );
+        $list = is_array( $list ) ? $list : array();
+        array_unshift( $list, array( 'at' => time(), 'source' => $s->id(), 'filters' => $in, 'ms' => (int)round( ( microtime( TRUE ) - $t0 ) * 1000 ),
+            'outcome' => mb_substr( $outcome, 0, 600 ), 'php' => PHP_VERSION, 'time_limit' => (int)ini_get( 'max_execution_time' ), 'requests' => (array)PanwSso::$trace ) );
+        @file_put_contents( $f, json_encode( array_slice( $list, 0, self::PANW_TRACE_KEEP ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), LOCK_EX );
+        @chmod( $f, 0600 );
+        PanwSso::$trace = null;
+    }
+
+    /** GET panw-data/trace: the troubleshooting of the user's last live queries (own ones only; not with an API token) */
+    public function panwTrace( array $user ): array
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not found', 404 );
+        $list = json_decode( (string)@file_get_contents( $this->panwTraceFile( $user ) ), TRUE );
+        return array( 'queries' => is_array( $list ) ? $list : array() );
     }
 
     // ------------------------------------------------------------------ the sign-in at Palo Alto Networks (PanwSso)

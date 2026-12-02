@@ -598,6 +598,8 @@ class PanwData
         // a query may answer with columns of its own (e.g. Threat Vault: signatures, history, release notes, …)
         return array( 'source' => $id, 'title' => $src->title(), 'columns' => $res['columns'] ?? $src->columns(), 'filters' => $src->filters(),
             'total' => $res['total'], 'offset' => max( 0, $offset ), 'rows' => $res['rows'], 'info' => $res['info'] ?? array(),
+            // the offers of filters with 'list' (e.g. the CSP accounts, the serial numbers of the support portal): filter => list of value / label
+            'choices' => $res['choices'] ?? array(),
             // the key afterwards when the query changed it (a session: its cookies) - the caller keeps it, never shows it
             'key' => isset( $res['key'] ) && is_string( $res['key'] ) && $res['key'] !== $key ? $res['key'] : null );
     }

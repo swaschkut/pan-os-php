@@ -77,7 +77,7 @@ class PanwDataSupportMembers extends PanwDataSource
     public function filters(): array
     {
         return array(
-            'csp' => array( 'label' => 'CSP account (number; empty: your default account)', 'kind' => 'text' ),
+            'csp' => array( 'label' => 'CSP account', 'kind' => 'text', 'list' => TRUE, 'empty' => 'your default account' ),
             'q' => array( 'label' => 'Search (name, email, role)', 'kind' => 'text' ),
         );
     }
@@ -112,7 +112,7 @@ class PanwDataSupportMembers extends PanwDataSource
                     $rows[] = $r;
             }
         return array( 'total' => count( $rows ), 'rows' => array_slice( $rows, $offset, $limit ), 'key' => $p->session(),
-            'info' => array( 'csp' => $p->supportAccountId, 'accounts' => $p->accounts ) );
+            'choices' => array( 'csp' => $p->accountChoices() ), 'info' => array( 'csp' => $p->supportAccountId, 'accounts' => $p->accounts ) );
     }
 
     /** one member as a row */

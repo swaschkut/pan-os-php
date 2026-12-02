@@ -49,6 +49,48 @@ class PanwSso
         'support-portal' => array( 'title' => 'Customer support portal', 'url' => 'https://support.paloaltonetworks.com/SupportAccount/MyAccount' ),
     );
 
+    /**
+     * troubleshooting: when an array, every request is noted (PanwSso::traceNote): method, host and path (the values of
+     * the query masked), status, time, size, type of the answer, the field names of a JSON answer - never a header, a
+     * cookie, a token, a password or a value of an answer. Notes of the callers (e.g. what a portal page holds) as well.
+     */
+    public static $trace = null;
+
+    /** a note of the troubleshooting (when on) */
+    public static function traceNote( array $e ): void
+    {
+        if( is_array( self::$trace ) && count( self::$trace ) < 400 )
+            self::$trace[] = $e;
+    }
+
+    /** the field names of a JSON value (no values): keys, lists as [first element], depth 4 */
+    public static function shape( $v, int $d = 0 )
+    {
+        if( $d > 4 )
+            return '...';
+        if( is_array( $v ) )
+        {
+            if( array_keys( $v ) === range( 0, count( $v ) - 1 ) )
+                return count( $v ) ? array( self::shape( $v[0], $d + 1 ), 'n=' . count( $v ) ) : array();
+            $out = array();
+            foreach( array_slice( $v, 0, 60, TRUE ) as $k => $x )
+                $out[(string)$k] = self::shape( $x, $d + 1 );
+            return $out;
+        }
+        return $v === null ? 'null' : gettype( $v );
+    }
+
+    /** an address for the troubleshooting: host and path, the values of the query masked */
+    public static function traceUrl( string $url ): string
+    {
+        $u = parse_url( $url );
+        $q = array();
+        parse_str( (string)( $u['query'] ?? '' ), $qq );
+        foreach( array_keys( $qq ) as $k )
+            $q[] = $k . '=…';
+        return ( $u['host'] ?? '' ) . preg_replace( '#/\d{4,}#', '/<n>', (string)( $u['path'] ?? '' ) ) . ( count( $q ) ? '?' . implode( '&', $q ) : '' );
+    }
+
     /** the page that asks for the sign-in of an application (APPS) */
     public static function appUrl( string $app ): string
     {
@@ -218,7 +260,19 @@ class PanwSso
             $h = $headers;
             if( ( $c = $this->cookieHeader( $url ) ) !== null )
                 $h[] = $c;
+            $t0 = microtime( TRUE );
             list( $status, $lines, $out ) = ( $this->http )( $method, $url, $h, $body );
+            if( is_array( self::$trace ) )
+            {
+                $type = '';
+                foreach( $lines as $l )
+                    if( stripos( $l, 'content-type:' ) === 0 )
+                        $type = trim( substr( $l, 13 ) );
+                $j = json_decode( (string)$out, TRUE );
+                self::traceNote( array( 'request' => $method . ' ' . self::traceUrl( $url ), 'status' => $status, 'ms' => (int)round( ( microtime( TRUE ) - $t0 ) * 1000 ),
+                    'bytes' => strlen( (string)$out ), 'type' => $type, 'sent' => $body !== null ? ( is_array( $bj = json_decode( $body, TRUE ) ) ? self::shape( $bj ) : 'form (' . strlen( $body ) . ' bytes)' ) : null,
+                    'answer' => is_array( $j ) ? self::shape( $j ) : null ) );
+            }
             $this->storeCookies( $url, $lines );
             $loc = null;
             foreach( $lines as $l )

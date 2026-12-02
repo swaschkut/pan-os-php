@@ -72,6 +72,8 @@ class PanwSupportPortal
         if( $page === null )
             throw new RuntimeException( 'support portal: not signed in - sign in for the support portal (Account, Palo Alto Networks sign-in: Support portal)' );
         $p = self::page( $page[3] );
+        PanwSso::traceNote( array( 'note' => 'portal page ' . PanwSso::traceUrl( $page[1] ), 'token' => $p !== null,
+            'marks' => self::marks( $page[3] ), 'accounts' => $p !== null ? count( $p['accounts'] ) : null ) );
         if( $p === null )
             throw new RuntimeException( 'support portal: not signed in for the portal (its page has no token) - sign in for the support portal' );
         if( $csp !== '' && $p['csp'] !== '' && $p['csp'] !== $csp )
@@ -101,6 +103,27 @@ class PanwSupportPortal
             foreach( $o as $x )
                 $accounts[$x[1]] = array( 'id' => $x[1], 'name' => trim( html_entity_decode( $x[2], ENT_QUOTES | ENT_HTML5 ) ) );
         return array( 'token' => $token, 'user' => $user, 'csp' => $csp, 'accounts' => array_values( $accounts ) );
+    }
+
+    /** the CSP accounts as offers of a drop-down (value / label); at least the account of the page */
+    public function accountChoices(): array
+    {
+        $out = array();
+        foreach( $this->accounts as $a )
+            $out[$a['id']] = array( 'value' => $a['id'], 'label' => strpos( $a['name'], $a['id'] ) === 0 ? $a['name'] : $a['id'] . ' - ' . $a['name'] );
+        if( $this->supportAccountId !== '' && !isset( $out[$this->supportAccountId] ) )
+            $out[$this->supportAccountId] = array( 'value' => $this->supportAccountId, 'label' => $this->supportAccountId );
+        return array_values( $out );
+    }
+
+    /** troubleshooting: what a portal page holds (yes / no, counts - no values) */
+    public static function marks( string $html ): array
+    {
+        return array( 'bytes' => strlen( $html ), 'title' => preg_match( '#<title>([^<]{0,80})#i', $html, $m ) ? trim( html_entity_decode( $m[1] ) ) : '',
+            'unescapeHTML result' => (bool)preg_match( "#var\s+result\s*=\s*unescapeHTML#", $html ),
+            'AccessToken' => strpos( $html, 'AccessToken' ) !== FALSE, 'userAccountId' => (bool)preg_match( "#userAccountId\s*:\s*'[1-9][0-9]*'#", $html ),
+            'supportAccountId' => (bool)preg_match( "#supportAccountId\s*:\s*'[0-9]+'#", $html ),
+            'option tags' => preg_match_all( '#<option\b#i', $html ), 'sign-in form' => stripos( $html, 'okta' ) !== FALSE || stripos( $html, 'stateToken' ) !== FALSE );
     }
 
     /** the session of the sign-in afterwards (the cookies change) */

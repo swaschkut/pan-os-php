@@ -83,8 +83,13 @@ sign-in - read only, asked live, shown to you only (never kept by the installati
 * **Assets**: serial number, model, asset name and type, SKU, support, the licences (one per line: status and until
   when), the auth codes, the first expiry, the address (location) - **Licences and address**: "the list only" is faster
 * **Members**: name, email, roles, state, MFA, activated, last sign-in
-* **CSP account**: the number of the account (Account Selector of the portal) - empty: your default account. The
-  answer lists your accounts. Every query names the account; there is no "current account"
+* **CSP account**: a drop-down of your accounts (filled by the first answer) - first your default account. Every query
+  names the account; there is no "current account"
+* **Firewall / asset**: a drop-down of the assets of the account (serial - model - name); one chosen: with its licences
+  and address. The list alone is fast; "every asset with licences and address" asks the portal twice per asset
+* **Troubleshooting: the last queries** (below the table): each request of your last 10 queries - address without
+  values, status, time, size, the field names of the answer; never a password, token, cookie or value. **Download** it
+  as a file for the support (also when a query stops without an answer)
 * the sign-in: the same card as for the Threat Vault website, **Sign in for: Customer support portal** - the portal asks
   for the sign-in of its own (often only the second factor again)
 * network: `sso.paloaltonetworks.com` and `support.paloaltonetworks.com` allowed for you; not with an API token

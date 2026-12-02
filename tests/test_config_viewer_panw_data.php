@@ -435,9 +435,9 @@ $root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetw
     'deny' => '', 'users' => 'all' ) );
 $p2 = $alice( 'POST', 'panw-sso', array( 'app' => 'support-portal' ) );
 $ia = $alice( 'GET', 'panw-sso' )[1];
-$a1 = $alice( 'GET', 'panw-data/support-assets?csp=333' );
+$a1 = $alice( 'GET', 'panw-data/support-assets?csp=333&details=yes' );
 $m1 = $alice( 'GET', 'panw-data/support-members' );
-$ec = $alice( 'GET', 'panw-data/support-assets/export?format=csv&csp=333' );
+$ec = $alice( 'GET', 'panw-data/support-assets/export?format=csv&csp=333&details=yes' );
 $ej = $alice( 'GET', 'panw-data/support-members/export?format=json' );
 $fh = fopen( 'php://temp', 'w+' );
 fwrite( $fh, substr( (string)$ec[2], 3 ) );
@@ -457,6 +457,22 @@ eq( array( $ec[0], count( $lines ), $lines[0][0] ?? null, $lines[1][0] ?? null, 
         $ej[0], $ej[1]['total'] ?? null, count( $ej[1]['rows'] ?? array() ), $alice( 'GET', 'panw-data/' . $id . '/export?format=csv' )[0] ),
     array( 200, 4, 'Serial number', '012345678901', TRUE, TRUE, 200, 2, 2, 200 ),
     'export of a table: every row of the query as CSV (labels of the columns) or JSON - the live portal and a source of the installation' );
+
+// troubleshooting: the last live queries of the user - requests without values, no token / password / cookie; root sees only own ones
+$tr = $alice( 'GET', 'panw-data/trace' );
+$trd = $alice( 'GET', 'panw-data/trace?download=1' );
+$q0 = $tr[1]['queries'][0] ?? array();
+$reqs = array_column( $q0['requests'] ?? array(), 'request' );
+$page = array_values( array_filter( $q0['requests'] ?? array(), function( $r ) { return isset( $r['note'] ); } ) )[0] ?? array();
+$disp = '';
+foreach( (array)$trd[3] as $l )
+    if( stripos( $l, 'Content-Disposition:' ) === 0 ) $disp = $l;
+eq( array( $tr[0], count( $tr[1]['queries'] ?? array() ) >= 4, $q0['source'] ?? null, strpos( (string)( $q0['outcome'] ?? '' ), 'ok: ' ) === 0,
+        in_array( 'POST support.paloaltonetworks.com/api/UserProfile/ManageUsers?supportAccountId=…&userAccountId=…&action=…', $reqs, TRUE ), $page['token'] ?? null,
+        $page['marks']['userAccountId'] ?? null, strpos( $tr[2], 'aaa.bbb.ccc' ), strpos( $tr[2], 'Secret-pw-1' ), strpos( $tr[2], 'ASP.NET_SessionId' ), strpos( $tr[2], '012345678901' ),
+        (bool)preg_match( '/filename="panw-live-trace-/', $disp ), strpos( json_encode( $root( 'GET', 'panw-data/trace' )[1] ), 'support-' ) ),
+    array( 200, TRUE, 'support-members', TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE ),
+    'troubleshooting: the last live queries of the user - each request (values masked), what the portal page holds; never a token, password, cookie or value of an answer' );
 
 $alice( 'DELETE', 'panw-sso?all=1' );
 $i3 = $alice( 'GET', 'panw-sso' )[1];
