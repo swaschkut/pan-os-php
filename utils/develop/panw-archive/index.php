@@ -192,6 +192,12 @@ if( $_SERVER['REQUEST_METHOD'] === 'POST' && $a === 'save' )
     $values = array();
     foreach( (array)( $_POST['label'] ?? array() ) as $i => $label )
         $values[(string)$label] = array( 'value' => (string)( $_POST['value'][$i] ?? '' ), 'source' => (string)( $_POST['vsrc'][$i] ?? '' ), 'page' => (string)( $_POST['page'][$i] ?? '' ) );
+    // the values frozen from PANW data are not sent by the form (read only): they stay as they are
+    $oldEntry = $archive['models'][$m] ?? array();
+    foreach( (array)( $oldEntry['values'] ?? array() ) as $label => $v )
+        if( !isset( $values[(string)$label] ) && is_array( $v ) && isset( $v['source'] ) && (string)$v['source'] !== ''
+            && preg_match( PanwDataArchive::FROZEN_TITLES, (string)( $oldEntry['sources'][(int)$v['source']]['title'] ?? '' ) ) )
+            $values[(string)$label] = $v;
     $new = trim( (string)( $_POST['new_label'] ?? '' ) );
     if( $new !== '' )
         $values[$new] = array( 'value' => (string)( $_POST['new_value'] ?? '' ), 'source' => (string)( $_POST['new_vsrc'] ?? '' ), 'page' => (string)( $_POST['new_page'] ?? '' ) );
@@ -265,7 +271,7 @@ $css = 'body{font:14px system-ui,sans-serif;margin:0;color:#1d2433}header{paddin
     . '.split{display:grid;grid-template-columns:minmax(560px,1fr) 1fr;height:calc(100vh - 54px)}.left{overflow:auto;padding:12px 16px;border-right:1px solid #d8dde6}'
     . '.right{display:flex;flex-direction:column}.right iframe{flex:1;border:0;width:100%}.docs{padding:6px 10px;border-bottom:1px solid #d8dde6;display:flex;gap:6px;flex-wrap:wrap}'
     . 'input[type=text]{font:inherit;padding:2px 4px;border:1px solid #c5ccd8;border-radius:3px}td input.v{width:130px}td input.p{width:44px}textarea{font:12px ui-monospace,monospace;width:100%}'
-    . 'tr.grp th{background:#eef2f7;position:static}.cmp{font-size:12px}.diff{background:#fff4ce}';
+    . 'tr.grp th{background:#eef2f7;position:static}.cmp{font-size:12px}.diff{background:#fff4ce}tr.known input.v{background:#f1f3f6;color:#555;border-color:#dde2ea}td.from{font-size:12px;white-space:nowrap}';
 
 $head = function( string $title ) use ( $css ) {
     print '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' . h( $title ) . '</title><style>' . $css . '</style></head><body>'
@@ -330,32 +336,68 @@ if( $a === 'edit' )
             $o .= '<option value="' . $i . '"' . ( (string)$sel === (string)$i ? ' selected' : '' ) . '>' . $i . '</option>';
         return $o . '</select>';
     };
-    print '<h3>Values</h3><p class="muted">Value as the document writes it (e.g. 4 Gbps, 250,000), the document (#) and its page. Compare: the product comparison now / the copy of 2021 / your local check file (not saved). Empty: left out.</p>'
+    $isFrozen = function( $v ) use ( $sources ) {
+        return is_array( $v ) && isset( $v['source'] ) && (string)$v['source'] !== '' && preg_match( PanwDataArchive::FROZEN_TITLES, (string)( $sources[(int)$v['source']]['title'] ?? '' ) );
+    };
+    print '<h3>Values</h3><p class="muted">Value as the document writes it (e.g. 4 Gbps, 250,000), the document (#) and its page. Compare: the product comparison now / the copy of 2021 / your local check file (not saved). Empty: left out.'
+        . ' Grey, read only: PANW data has the value already (in the archive by Freeze, or the product comparison now / the copy of 2021 - they come in with Freeze); only the other rows are to enter.</p>'
         . '<table><tr><th>Feature</th><th>Value</th><th>#</th><th>Page</th><th class="cmp">now</th><th class="cmp">2021</th><th class="cmp">check</th></tr>';
     $group = null;
     $i = 0;
+    // a model with values (archive, comparison, copy of 2021): the rows without a value below, folded ("more rows to enter")
+    $hasData = count( $vals ) > 0 || count( $cmp ) > 0 || count( $cp ) > 0;
+    $more = '';
+    $moreGroup = null;
+    $moreCount = 0;
     foreach( $rows as $lk => $r )
     {
+        $v = $vals[$r['label']] ?? null;
+        foreach( $vals as $vl => $vv )
+            if( $v === null && mb_strtolower( $vl ) === $lk )
+                $v = $vv;
+        if( $hasData && (string)( $v['value'] ?? '' ) === '' && ( $cmp[$lk] ?? '' ) === '' && ( $cp[$lk] ?? '' ) === '' )
+        {
+            if( $r['group'] !== $moreGroup )
+            {
+                $moreGroup = $r['group'];
+                $more .= '<tr class="grp"><th colspan="7">' . h( $moreGroup ) . '</th></tr>';
+            }
+            $more .= '<tr><td>' . h( $r['label'] ) . '<input type="hidden" name="label[' . $i . ']" value="' . h( $r['label'] ) . '"></td>'
+                . '<td><input class="v" type="text" name="value[' . $i . ']" value="" data-row="' . $i . '"></td><td>' . $srcSelect( 'vsrc[' . $i . ']', '' ) . '</td>'
+                . '<td><input class="p" type="text" name="page[' . $i . ']" value=""></td><td class="cmp"></td><td class="cmp"></td><td class="cmp">' . h( $ck[$lk] ?? '' ) . '</td></tr>';
+            $i++;
+            $moreCount++;
+            continue;
+        }
         if( $r['group'] !== $group )
         {
             $group = $r['group'];
             print '<tr class="grp"><th colspan="7">' . h( $group ) . '</th></tr>';
         }
-        $v = $vals[$r['label']] ?? null;
-        foreach( $vals as $vl => $vv )
-            if( $v === null && mb_strtolower( $vl ) === $lk )
-                $v = $vv;
         $val = (string)( $v['value'] ?? '' );
         $other = array_filter( array( $cmp[$lk] ?? '', $cp[$lk] ?? '', $ck[$lk] ?? '' ), 'strlen' );
         $differs = $val !== '' && count( $other ) && !in_array( $val, $other, TRUE );
+        $tail = '<td class="cmp">' . h( $cmp[$lk] ?? '' ) . '</td><td class="cmp">' . h( $cp[$lk] ?? '' ) . '</td><td class="cmp">' . h( $ck[$lk] ?? '' ) . '</td></tr>';
+        // a value PANW data has already (frozen into the archive, the product comparison now, the copy of 2021): shown,
+        // read only, not sent - it comes into the archive with "Freeze" (a frozen one stays as it is on Save)
+        $known = $v !== null && $val !== '' && $isFrozen( $v ) ? array( $val, 'frozen' . ( preg_match( '/\(([^)]*)\)/', (string)( $sources[(int)$v['source']]['title'] ?? '' ), $fm ) ? ' (' . $fm[1] . ')' : '' ) )
+            : ( $val === '' && ( $cmp[$lk] ?? '' ) !== '' ? array( $cmp[$lk], 'comparison now (Freeze)' )
+            : ( $val === '' && ( $cp[$lk] ?? '' ) !== '' ? array( $cp[$lk], 'copy of 2021 (Freeze)' ) : null ) );
+        if( $known !== null )
+        {
+            print '<tr class="known' . ( $differs ? ' diff' : '' ) . '"><td>' . h( $r['label'] ) . '</td>'
+                . '<td><input class="v" type="text" value="' . h( $known[0] ) . '" readonly title="' . h( $known[1] ) . '"></td><td colspan="2" class="muted from">' . h( $known[1] ) . '</td>' . $tail;
+            continue;
+        }
         print '<tr' . ( $differs ? ' class="diff"' : '' ) . '><td>' . h( $r['label'] ) . '<input type="hidden" name="label[' . $i . ']" value="' . h( $r['label'] ) . '"></td>'
             . '<td><input class="v" type="text" name="value[' . $i . ']" value="' . h( $val ) . '" data-row="' . $i . '"></td><td>' . $srcSelect( 'vsrc[' . $i . ']', $v['source'] ?? '' ) . '</td>'
-            . '<td><input class="p" type="text" name="page[' . $i . ']" value="' . h( $v['page'] ?? '' ) . '"></td>'
-            . '<td class="cmp">' . h( $cmp[$lk] ?? '' ) . '</td><td class="cmp">' . h( $cp[$lk] ?? '' ) . '</td><td class="cmp">' . h( $ck[$lk] ?? '' ) . '</td></tr>';
+            . '<td><input class="p" type="text" name="page[' . $i . ']" value="' . h( $v['page'] ?? '' ) . '"></td>' . $tail;
         $i++;
     }
     print '<tr class="grp"><th colspan="7">A row of its own</th></tr><tr><td><input type="text" name="new_label" placeholder="feature" size="28"></td>'
         . '<td><input class="v" type="text" name="new_value"></td><td>' . $srcSelect( 'new_vsrc', '' ) . '</td><td><input class="p" type="text" name="new_page"></td><td colspan="3"></td></tr></table>';
+    if( $moreCount )
+        print '<details><summary>More rows to enter - no value anywhere yet (' . $moreCount . ')</summary><table>' . $more . '</table></details>';
     // check values without a row of the form
     $rest = array();
     foreach( (array)( $check[$m] ?? array() ) as $l => $v )
