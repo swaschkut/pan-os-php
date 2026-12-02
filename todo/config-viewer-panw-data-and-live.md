@@ -81,6 +81,83 @@ Open / to check first:
 * the login (password, session) is the user's: personal, never stored, never in the audit log - like the API keys
 * registering is a **write** on the PANW side: own switch of the administrator, a confirmation step, audit
 
+### B0. What the portal does (step 0, 2026-12-02: read along in the browser with Sven's login, read only)
+
+Nothing was changed, downloaded or sent. Only addresses, parameters and the form of the answers (field names) were
+read - no values of the account. `<user>` = userAccountId (the user), `<csp>` = supportAccountId (the CSP account).
+
+**Sign-in and token**
+* `support.paloaltonetworks.com` → `sso.paloaltonetworks.com` (Okta, SAML) - the SSO session of Threat Vault alone is
+  not enough: the portal asks for the password again (then the second factor). `PanwSso` has to open the portal as
+  an app of its own (its SAML app; `PanwSso::open()` / `start()` as for Threat Vault).
+* the pages call JSON endpoints under `/api/...` with **a bearer token**: the page holds
+  `jwtTokenResponse = { AccessToken, RefreshToken }` (JWT) and sends `authToken: jwtTokenResponse.AccessToken`. The
+  cookie alone gives **401**.
+* **where the token comes from** (2026-12-02, second round): **no request of its own** - the server writes it into the
+  HTML of every portal page (`/SupportAccount/MyAccount/<csp>` and the others), in an inline script:
+  `var result = unescapeHTML('{"AccessToken":"…","RefreshToken":"…"}'); var jwtTokenResponse = JSON.parse(result);`
+  (HTML entities), next to `portalData` (e-mail, display name of the user). So pan-os-php: `PanwSso` session (the
+  cookies of the portal) → `GET /SupportAccount/MyAccount/<csp>` → read `jwtTokenResponse` from the HTML (and the
+  userAccountId / the account list of the page) → `/api/...` with `Authorization: Bearer <AccessToken>` - each time a
+  page is loaded a fresh token; lifetime / refresh with `RefreshToken`: still to find (a new page load is enough).
+* the SAML app of the portal at sso.paloaltonetworks.com: `app/panw-ciam_csp_1/…/sso/saml` (Threat Vault has an app of
+  its own); with the Okta session of Threat Vault only the second factor was asked again, not the password
+* every call names `userAccountId` and `supportAccountId` - the CSP account is always explicit (as wished in B).
+
+**Accounts** - the account selector at the top: the list (`<csp> - <name>`, marks `(Default)`, `(Primary)`) comes
+with the HTML of the page (no request of its own); switching = a page with the other `<csp>` in the address
+(`/SupportAccount/MyAccount/<csp>`). Account → My Accounts: the same list.
+
+**Menu** - `GET /api/ExternalServices/GetSideNavigationMenuItems?userAccountId=&supportAccountId=` (`data.menuItems[]`:
+menuId, name, url `{0}/SupportAccount/<Page>/{1}`, hasSubItems), sub entries
+`GET .../GetSideNavigationSubMenuItems?...&menuItemId=` (Products 7, Members 4, Account Management 3, Tools 8,
+Resources 12). Pages: Products → `Assets`, `Devices`, `AssetHistory`, `BulkRegistration`, `LicensingApi` (API key
+management of the licensing API - to check: an official way?), `SiteLicenses`, `VM`, …; Members → `AccountUsers`;
+`/Updates/<csp>`.
+
+**Products → Assets** (React page, JSON):
+* `GET /api/AssetApi/AssetDataInitialLoad?userAccountId=&supportAccountId=` (status), 
+  `GET /api/NetworkSecurity/GetFilters?...&filter=asset_family|asset_filter` (label, filter, quantity),
+  `POST /api/NetworkSecurity/GetAssetDashBoardData?userAccountId=` (counters: total, expired, EoL HW / SW, …)
+* `POST /api/NetworkSecurity/GetAssetData?userAccountId=` → `data.assets[]`: category_id / _name, type_id / _name,
+  model_id, model_name, name, serial_number, support_account_id, sku, entitlement_type, device_id; `data.total_count`
+  (paged; the body of the POST: still to read)
+* per asset: `GET /api/AssetLicenseApi/GetAssetLicense?userAccountId=&supportAccountId=&categoryId=&serialNumber=` →
+  `data.licenses[]`: authorization_code, bundle_authorization_code, license_type, feature_name, sku, status,
+  start_date, expiration_date, license_key, is_trial_license, is_perpetual, capacity, quantity, description;
+  serial_number, support_type, has_four_hour_support
+* the asset page `/SupportAccount/Assets/<csp>/asset/?sn=<serial>&type=details` (tabs: Bootstrap Container, Day 1
+  Configuration, Transfer Asset, Licenses & Subscriptions, Edit): `POST /api/NetworkSecurity/GetAssetDetails` (the
+  address), writes: `POST /api/commonapi/ValidateAddress`, `PUT /api/AssetApi/UpdateLocation`,
+  `POST /api/AssetLicenseApi/ActivateLicense` - **writes, not used before B3**
+
+**Products → Devices** (older page, Kendo grid): the rows come with the HTML of `/SupportAccount/Devices/<csp>`
+(serial, model, device name, group, licence, auth code, expiration date, ASC, device tag, OS release, virtual
+platform) - read from the HTML, no JSON. Export to CSV: in the browser (`exportProductionAssetsToCsv()`).
+* **licence file per licence**: `GET /License/DownloadLicenseKey?licenseId=<id>` (the id is in the link of the row)
+* buttons: Register New Device (`/SupportAccount/RegisterDevice/<csp>`), Run Day 1 Config, Deactivate License(s),
+  Device Tag, Bulk Device Transfer - **writes, not used**
+
+**Members → Manage Users** - `POST /api/UserProfile/ManageUsers?supportAccountId=&userAccountId=&action=Get`
+(`&extension=true`: the members of the extension) → `data.membership[]`: displayName, firstName, lastName, email,
+phoneNumber, description, activationDate, membershipStatus, isMfaEnabled, multiFactorAuthType, isDefaultAccount,
+membershipRoles[], lastLoginDate; `totalElementsCount`, `totalPages`. Roles: `GET /api/UserProfile/GetAssignableRoles`,
+own rights: `GET /api/UserProfile/GetUserPrivileges` (`data.privileges[]`: name, permission). Export to CSV: in the page.
+
+**Updates** - `/Updates/<csp>`: Dynamic Updates, Software Updates, Cellular Updates
+* `POST /api/contentupdates/GetContentUpdatesFilters` - the content types (e.g. "PAN-OS for the PA-3200 Platform",
+  GlobalProtect, plug-ins); **only the platforms of the account's devices** are offered
+* `POST /api/contentupdates/GetContentUpdates` → list: versionNumber, releaseDate, releaseType (Preferred / all),
+  releaseNotesLink, platform, product, fileName, displayFileName, fileSize, mD5Checksum, shA256Checksum, sbomFile,
+  modelsSupported, contentType, label
+* download: a button per file - **not clicked** (0.5 - 0.9 GB); what it calls (a signed link?) still to read
+* Dynamic Updates: the same page with other content types - not looked at yet
+
+**Next (step 0, rest)**: the bodies of the POSTs (GetAssetData, GetContentUpdates,
+GetContentUpdatesFilters, ManageUsers); the download of a software file (Sven clicks one small file, it is read
+along); Dynamic Updates. Then decide: how pan-os-php gets the token (PanwSso → the portal page → the token) - the
+part that needs the most care, and the terms of use (B "Open / to check first").
+
 ## C. Live data of a device (XML API, read only, personal API key)
 
 | # | Type | In pan-os-php today | For the viewer |
