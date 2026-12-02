@@ -95,6 +95,12 @@ trait ViewerAppPluginPages
                 return $this->pageStatsCompare( $p, $args[0], $args[1] );
             if( $what === 'not-full' && count( $args ) === 1 )
                 return $this->pageNotFull( $p, $args[0] );
+            // the rows of a source of PANW data (read only; no live source)
+            if( $what === 'panw-data' && count( $args ) >= 1 && count( $args ) <= 3 )
+                return $this->pagePanwData( $args[0], $args[1] ?? array(), $args[2] ?? 0 );
+            // the figures of a finished run with a stats result, every statistics block (read only)
+            if( $what === 'stats' && count( $args ) === 1 )
+                return $this->pageStats( $p, $args[0] );
             // the differences of a finished diff run, one entry per XPath (read only)
             if( $what === 'diff-entries' && count( $args ) === 1 )
                 return $this->pageDiffEntries( $p, $args[0] );

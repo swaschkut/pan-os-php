@@ -77,8 +77,20 @@ $s = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int)substr( strrchr( stream_socket_get_name( $s, FALSE ), ':' ), 1 );
 fclose( $s );
 // the live source (Threat Vault) is asked by the API itself: its answers from the folder too
+// a plug-in page that reads PANW data (ViewerPluginPage::panwData)
+@mkdir( $tmp . '/plugins/pp', 0700, TRUE );
+file_put_contents( $tmp . '/plugins/pp/plugin.php', '<?php return array( "api" => 2, "name" => "pp", "pages" => array( "x" => array( "blocks" => array(
+    array( "name" => "m", "kind" => "matrix", "cells" => function( ViewerPluginPage $page ) {
+        $t = $page->panwData( "product-comparison", array( "products" => "pa-3410,pa-3420", "nope" => "x" ) );
+        $v = array();
+        foreach( (array)( $t["rows"] ?? array() ) as $r )
+            if( $r["feature"] === "App-ID firewall throughput (Appmix)" )
+                $v = array( $r["p0"], $r["p1"] );
+        return array( "columns" => array( array( "key" => "x" ) ), "rows" => array( array( "key" => "r", "label" => json_encode( array( $v, array_values( (array)( $t["columns"] ?? array() ) ),
+            count( (array)( $t["choices"]["products"] ?? array() ) ) > 0, $page->panwData( "threat-vault" ), $page->panwData( "no-such" ) ) ) ) ), "cells" => array() );
+    } ) ) ) ) );' );
 $server = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $viewer, $viewer . '/router.php' ), $null, $pipes, $viewer,
-    $env + array( 'PHP_CLI_SERVER_WORKERS' => '4', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages,
+    $env + array( 'PHP_CLI_SERVER_WORKERS' => '4', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages, 'PANOSPHP_VIEWER_PLUGINS' => $tmp . '/plugins',
         // the sign-in at Palo Alto Networks and the Threat Vault website: a stand-in (its state in a file)
         'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_mock.php' ), 'PANOSPHP_PANW_SSO_MOCK_STATE' => $tmp . '/sso-mock.json' ) );
 $jobs = proc_open( array( PHP_BINARY, $viewer . '/bin/jobs.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_JOBS' => '1', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages ) );
@@ -322,6 +334,12 @@ eq( array( array_values( $t['columns'] ?? array() ), $rows['App-ID firewall thro
 eq( count( array_filter( $t['choices']['products'] ?? array(), function( $c ) { return strpos( $c['value'], 'vm-series-' ) === 0; } ) ) > 0, TRUE, 'compare: PA-VM of the copy of 2021 to choose' );
 $r = $img( 'panw-data/product-comparison/images/' . ( $rows['Picture'][0][0]['image'] ?? 'x' ) );
 eq( array( $r[0], $r[2]['content-type'] ?? null ), array( 200, 'image/png' ), 'compare: the picture of the model' );
+
+$pid = (string)( $alice( 'POST', 'projects', array( 'name' => 'plug-in page' ) )[1]['pid'] ?? '' );
+$pp = $alice( 'GET', 'projects/' . $pid . '/pages/pp-x' );
+eq( array( $pp[0], json_decode( (string)( $pp[1]['blocks'][0]['rows'][0]['label'] ?? 'null' ), TRUE ), $pp[1]['blocks'][0]['error'] ?? null ),
+    array( 200, array( array( '18.0 Gbps', '24.0 Gbps' ), array( 'Group', 'Feature', 'PA-3410', 'PA-3420' ), TRUE, null, null ), null ),
+    'plug-in page: panwData() - the rows of a source as the tab has them (filters of the source only), its choices; null for a live source / an unknown one' );
 
 // ---- 8c. a user allowed to update (Account, Users: Update) updates PANW data; an existing user becomes administrator
 // the update of the viewer is not the update of PANW data

@@ -793,8 +793,13 @@ run `panosphp` (the pan-os-php version from its run.log, e.g. `2.1.62`). These a
 `imageIds()` - name => the id of the image now (null: not known); `statsCompare( <jid>, <jid> )` - the figures of two
 runs with a stats result compared (`StatsCompare::compare()`: equal, same, changed, only_a, only_b, blocks, …);
 `notFull( <jid> )` - the visibility not 100 % of a run (block, name, group, value; the exclusions of
-compare-stats-not-100). Both null for a run that is no stats run of the project. Both are kept in the hidden folder
+compare-stats-not-100); `stats( <jid> )` - the figures of a run, every statistics block as one level (header =>
+name => value, nested names with ` / `: `address objects / total`, `security rules`). Null for a run that is no
+stats run of the project. They are kept in the hidden folder
 of the run (`.cache/`, not a result file): the stats result of a finished run does not change, a page computes them once.
+`panwData( <source>, <filter> )` - the rows of a source of PANW data as the tab shows them (columns, rows, total, meta,
+choices of its filters; at most 500 rows; product-comparison: `array( 'products' => 'pa-3440,pa-3050' )`), the data
+of the installation, else of the image; null for a live source (Threat Vault), an unknown one or no data.
 `diffEntries( <jid> )` - the differences of a finished diff run as the diff view has them (`DiffLog`): final, count,
 truncated, entries (xpath, lines `+…` / `-…`, lines_cut); null for a run that is no finished diff run of the project; kept
 in `.cache/diff-entries.json` of the run.

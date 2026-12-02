@@ -166,6 +166,35 @@ trait ViewerAppPanwData
         return array( 'sources' => $out, 'admin' => $admin, 'is_admin' => !empty( $user['is_admin'] ) && !isset( $user['token'] ), 'pid' => self::SYSTEM_PID );
     }
 
+    /**
+     * for a page of a plug-in: the rows of a source of PANW data as the tab shows them (PanwData::table: columns, rows,
+     * total, meta, choices), at most 500 from $offset; null: no such source, a live source (it asks the internet) or no
+     * data. Read only - the data of the installation, else the one of the image.
+     */
+    private function pagePanwData( $id, $filter, $offset = 0 ): ?array
+    {
+        try
+        {
+            $s = $this->panwSource( $id );
+        }
+        catch( ViewerException $e )
+        {
+            return null;
+        }
+        if( $s->mode() === 'live' )
+            return null;
+        $f = array();
+        foreach( $s->filters() as $k => $x )
+            if( is_array( $filter ) && isset( $filter[$k] ) && is_string( $filter[$k] ) && $filter[$k] !== '' )
+                $f[$k] = mb_substr( $filter[$k], 0, ( $x['kind'] ?? '' ) === 'multi' ? 2000 : 200 );
+        $where = $this->panwRoot( $s->id() );
+        $t = PanwData::table( $where['root'], $s->id(), $f, is_int( $offset ) && $offset > 0 ? $offset : 0, 500, function( string $other ): ?string {
+            $w = $this->panwRoot( $other );
+            return PanwData::meta( $w['root'], $other ) !== null ? $w['root'] . '/' . $other : null;
+        } );
+        return $t['meta'] === null ? null : $t;
+    }
+
     /** GET panw-data/<source>?<filter>=…&offset=&limit= - the rows */
     public function panwTable( array $user, $id, array $q ): array
     {

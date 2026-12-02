@@ -163,6 +163,19 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
             $out['cells']['ids']['x'] = array( 'state' => 'ok', 'compare' => array( str_repeat( 'f', 32 ), str_repeat( 'e', 32 ) ), 'at' => -5 );
             return $out;
         } ),
+        array( 'name' => 'figs', 'kind' => 'matrix', 'title' => 'Figures', 'cells' => function( ViewerPluginPage $page ) {
+            $out = array( 'columns' => array( array( 'key' => 'x' ) ), 'rows' => array(), 'cells' => array() );
+            foreach( $page->runs() as $r )
+                if( !empty( $r['has_stats'] ) && $r['state'] === 'done' )
+                {
+                    $st = $page->stats( $r['jid'] );
+                    $first = is_array( $st ) ? reset( $st ) : null;
+                    $out['rows'][] = array( 'key' => $r['jid'], 'label' => 'stats', 'sub' => json_encode( array( is_array( $st ) && count( $st ) > 0, is_array( $first ),
+                        is_array( $first ) && count( array_filter( array_keys( $first ), function( $k ) { return strpos( $k, ' / ' ) !== FALSE; } ) ) > 0,
+                        $page->stats( str_repeat( 'f', 32 ) ) ) ) );
+                }
+            return $out;
+        } ),
         array( 'name' => 'broken', 'kind' => 'matrix', 'title' => 'Broken', 'cells' => function( ViewerPluginPage $page ) { throw new Exception( 'plug-in failure' ); } ) ) ) ) );
 MX
 );
@@ -2148,6 +2161,10 @@ eq( array( $metaT['panosphp'] ?? 'missing', is_file( $cdir . '/stats-compare-' .
         $again['rows'] ?? null ),
     array( $vm[1] ?? 'none', TRUE, TRUE, FALSE, $blk['cmp']['rows'] ?? 'x' ),
     'page readers: the pan-os-php version of a run; stats compare / not 100 % kept in .cache of the run (not a result file), the same on the next view' );
+$figs = array_column( $blk['figs']['rows'] ?? array(), null, 'key' );
+eq( array( json_decode( $figs[$tr[0]]['sub'] ?? 'null', TRUE ), is_file( $cdir . '/stats-flat.json' ) ),
+    array( array( TRUE, TRUE, TRUE, null ), TRUE ),
+    'page reader stats(): the figures of a run with a stats result (here: a playbook run with a stats step), every block as one level (nested names with " / "); null for a run that is no stats run of the project; kept in .cache of the run' );
 $has = function( $a, $k ) { return is_array( $a ) && array_key_exists( $k, $a ) ? $a[$k] : 'missing'; };
 eq( array( json_decode( $cmp['ids']['label'] ?? 'null', TRUE ), $has( $cmp['ids'] ?? null, 'at' ), $has( $cmp['ids']['cells'][0] ?? null, 'compare' ), $has( $cmp['ids']['cells'][0] ?? null, 'at' ) ),
     array( array( '@viewer' => null, 'beta' => null, 'main' => null ), null, null, null ),

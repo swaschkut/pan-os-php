@@ -1158,6 +1158,29 @@ trait ViewerAppJobs
     }
 
     /**
+     * for a page of a plug-in: the figures of a finished run with a stats result, every statistics block as one level
+     * (StatsCompare::blocks / flat): header => name => value ("address objects / total" => 12); null: no such run
+     */
+    private function pageStats( array $p, $jid ): ?array
+    {
+        try
+        {
+            if( !is_string( $jid ) )
+                return null;
+            return $this->statsCached( $p, $jid, 'stats-flat', array(), function() use ( $p, $jid ) {
+                $out = array();
+                foreach( StatsCompare::blocks( $this->statsRun( $p, $jid )['json'] ) as $header => $block )
+                    $out[(string)$header] = StatsCompare::flat( $block );
+                return $out;
+            } );
+        }
+        catch( ViewerException $e )
+        {
+            return null;
+        }
+    }
+
+    /**
      * Changes of a finished diff run accepted (the diff view): a NEW diff filter file of the project - the filter JSON
      * of type=diff (include, exclude, added, deleted, …), made from the entries of the run (never from the request):
      *   items   list of { entry: <index of the entry of the diff view>, mode: ignore | expected, anyname: bool }

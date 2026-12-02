@@ -885,6 +885,27 @@ class ViewerPluginPage
     }
 
     /**
+     * the figures of a finished run of the project with a stats result (a stats run, or a playbook run with a stats
+     * step), every statistics block as one level: header => name => value, nested names with " / " ("address objects /
+     * total" => 12, "security rules" => 40); null: no such run
+     */
+    public function stats( string $jid ): ?array
+    {
+        return ( $this->reader )( 'stats', $jid );
+    }
+
+    /**
+     * the rows of a source of PANW data as the tab PANW data shows them (the data of the installation, else of the
+     * image): columns, rows, total, meta, choices (the offers of the filters, e.g. every model of product-comparison) -
+     * at most 500 rows from $offset; $filter: the filters of the source (product-comparison: 'products' => 'pa-3440,pa-3050').
+     * null: no such source, a live source (Threat Vault) or no data
+     */
+    public function panwData( string $source, array $filter = array(), int $offset = 0 ): ?array
+    {
+        return ( $this->reader )( 'panw-data', $source, $filter, $offset );
+    }
+
+    /**
      * the differences of a finished diff run of the project (what the diff view shows, DiffLog): final (PASS / FAIL),
      * count, truncated (more than 5000 entries), entries: xpath, lines ('+…' only in the second file, '-…' only in the
      * first), lines_cut (lines of the entry not kept, above 300); null: no finished diff run
