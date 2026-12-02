@@ -49,6 +49,12 @@ the browser (its numbers in a script or a JSON of the page?), public (no sign-in
 update like the other public sources) and the calculation in pan-os-php (one implementation: tab and command line) -
 e.g. next to the hardware refresh (VM-Series / software firewall as replacement).
 
+Wish (Sven, 2026-12-02): **Training credits estimator** as a source of PANW data -
+https://www.paloaltonetworks.com/resources/tools/training-credits-estimator (training credits: which courses /
+certifications cost how many credits). The same way as the NGFW credits estimator: first look how the page holds its
+values (public, no sign-in), then the values as data of PANW data and the calculation in pan-os-php (tab and command
+line). The training credits of an account are in the support portal too (Products, Training Credits - B).
+
 ## B. Support portal (support.paloaltonetworks.com) with the user's login
 
 | # | Wish (Sven) |
