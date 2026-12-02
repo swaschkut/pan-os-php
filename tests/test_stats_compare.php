@@ -134,6 +134,14 @@ $onlyMore = $shadow; $onlyMore['statistic'][0][$blockA['header']]['new figure'] 
 $out = $cli( $shadow, $onlyMore );
 $eq( array( strpos( $out, 'stats: => diff for c.xml' ), strpos( $out, 'only in one of the two files' ) !== FALSE ), array( FALSE, TRUE ),
     'compare-stats-dev-beta: a figure only one file has is listed but is no difference (as before)' );
+// ---- type=stats stats-json=<file>: the statistics of the action as a JSON file (display: the object counts per location)
+$sj = $dir . '/sj/stats.json';
+exec( 'php ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=stats in=' . escapeshellarg( $repo . '/tests/input/nat-security-fw.xml' )
+    . ' location=any actions=display stats-json=' . escapeshellarg( $sj ) . ' 2>&1', $lines, $rc );
+$sjBlocks = StatsCompare::blocks( json_decode( (string)@file_get_contents( $sj ), TRUE ) );
+$vsys = StatsCompare::flat( $sjBlocks["Statistics for VirtualSystem 'vsys1' | 'PANConf: / VirtualSystem:vsys1'"] ?? array() );
+$eq( array( $rc, $vsys['statstype'] ?? null, $vsys['security rules'] ?? null, $vsys['nat rules'] ?? null, $vsys['address objects / total'] ?? null, $vsys['zones'] ?? null ),
+    array( 0, 'objects', 15, 9, 16, 4 ), 'type=stats actions=display stats-json=<file>: the object counts per location as JSON (folder made, read by StatsCompare::blocks)' );
 exec( 'rm -rf ' . escapeshellarg( $dir ) );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";

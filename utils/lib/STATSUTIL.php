@@ -90,6 +90,23 @@ class STATSUTIL extends RULEUTIL
         if( PH::$args['actions'] == "display" || PH::$args['actions'] == "display-bpa" || PH::$args['actions'] == "display-available")
             PH::print_stdout(PH::$JSON_TMP, false, "statistic");
 
+        // stats-json=<file>: the statistics of the action (display: the object counts) as a JSON file - the same blocks as
+        // "statistic" of shadow-json (e.g. for the config viewer: a run with this file has a stats result)
+        if( isset(PH::$args['stats-json']) )
+        {
+            $file = PH::$args['stats-json'];
+            if( !is_string($file) || $file === '' )
+                derr( "argument stats-json: a file name is needed", null, FALSE );
+            // a relative name: in the project folder (as json-to-folder)
+            if( $this->projectFolder !== null && $this->projectFolder !== "" && $file[0] !== '/' )
+                $file = $this->projectFolder."/".$file;
+            $dir = dirname($file);
+            if( !is_dir($dir) && !mkdir($dir, 0700, TRUE) && !is_dir($dir) )
+                derr( "argument stats-json: the folder of '".$file."' can not be created", null, FALSE );
+            file_put_contents( $file, json_encode( array( 'statistic' => PH::$JSON_TMP ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+            PH::print_stdout( " - statistics written to: ".$file );
+        }
+
         if( PH::$args['actions'] == "trending" )
         {
             $trendingArray = array();
@@ -467,6 +484,7 @@ class STATSUTIL extends RULEUTIL
     {
         parent::supportedArguments();
         $this->supportedArguments['exportcsv'] = array('niceName' => 'exportCsv', 'shortHelp' => 'export statistics to CSV file using jq', 'argDesc' => 'filename.csv');
+        $this->supportedArguments['stats-json'] = array('niceName' => 'Stats-Json', 'shortHelp' => 'write the statistics of the action (display: object and rule counts per location) to a JSON file ("statistic": list of blocks)', 'argDesc' => 'file.json');
         $this->supportedArguments['json-to-folder'] = array('niceName' => 'Json-To-Folder', 'shortHelp' => 'generate separate JSON files for adoption, visibility, and best-practice statistics for each PanoramaConf and DeviceGroup', 'argDesc' => '/path/to/output/folder');
         $this->supportedArguments['bp-create-diagram'] = array('niceName' => 'BP-create-diagram', 'shortHelp' => 'generate BP jpg diagram based on the JSON files for adoption, visibility, and best-practice statistics for each PanoramaConf and DeviceGroup', 'argDesc' => '');
     }
