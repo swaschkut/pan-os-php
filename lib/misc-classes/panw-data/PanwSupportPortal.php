@@ -78,7 +78,44 @@ class PanwSupportPortal
             throw new RuntimeException( 'support portal: not signed in for the portal (its page has no token) - sign in for the support portal' );
         if( $csp !== '' && $p['csp'] !== '' && $p['csp'] !== $csp )
             throw new RuntimeException( 'support portal: CSP account ' . $csp . ' is not one of yours (the portal opened ' . $p['csp'] . ')' );
-        return new self( $sso, $p['token'], $p['user'], $csp !== '' ? $csp : $p['csp'], $p['accounts'] );
+        $portal = new self( $sso, $p['token'], $p['user'], $csp !== '' ? $csp : $p['csp'], $p['accounts'] );
+        // the accounts of the user (Account, My Accounts - the Account Selector): every CSP account the user can open
+        try
+        {
+            $list = $portal->accountList();
+            if( count( $list ) )
+                $portal->accounts = array_map( function( $a ) { return array( 'id' => $a['id'], 'name' => $a['name'] ); }, $list );
+        }
+        catch( RuntimeException $e )
+        {
+            PanwSso::traceNote( array( 'note' => 'the account list failed: ' . mb_substr( $e->getMessage(), 0, 200 ) ) );
+        }
+        if( $csp !== '' && count( $portal->accounts ) && !in_array( $csp, array_column( $portal->accounts, 'id' ), TRUE ) )
+            throw new RuntimeException( 'support portal: CSP account ' . $csp . ' is not one of yours (Account, My Accounts)' );
+        return $portal;
+    }
+
+    /** the CSP accounts of the user as My Accounts lists them (GET /api/AccountApi/ChangeAccount, pages from 1): id, name, type, roles, mfa */
+    public function accountList(): array
+    {
+        $out = array();
+        for( $page = 1; $page <= 50; $page++ )
+        {
+            $j = $this->api( 'GET', '/api/AccountApi/ChangeAccount', array( 'page' => (string)$page, 'pageSize' => '100', 'userAccountId' => $this->userAccountId,
+                'supportAccountId' => $this->supportAccountId ) );
+            $list = $j['Data'] ?? $j['data'] ?? null;
+            if( !is_array( $list ) )
+                throw new RuntimeException( 'support portal: the account list has no accounts (the portal may have changed)' );
+            foreach( $list as $a )
+                if( is_array( $a ) && ( $id = self::text( $a['SupportAccountId'] ?? '' ) ) !== '' )
+                    $out[$id] = array( 'id' => $id, 'name' => self::text( $a['CompanyName'] ?? '' ), 'type' => self::text( $a['Type'] ?? '' ),
+                        'roles' => implode( "\n", array_filter( array_map( 'trim', preg_split( '/\s*[,;]\s*|\n/', self::text( $a['Roles'] ?? '' ) ) ), 'strlen' ) ),
+                        'mfa' => array_key_exists( 'IsMfaEnabled', $a ) ? ( !empty( $a['IsMfaEnabled'] ) ? 'yes' : 'no' ) . ( self::text( $a['MfaStatus'] ?? '' ) !== '' ? ' (' . self::text( $a['MfaStatus'] ) . ')' : '' ) : '' );
+            $total = (int)( $j['Total'] ?? $j['total'] ?? count( $out ) );
+            if( count( $list ) === 0 || count( $out ) >= $total )
+                break;
+        }
+        return array_values( $out );
     }
 
     /**
@@ -110,7 +147,8 @@ class PanwSupportPortal
     {
         $out = array();
         foreach( $this->accounts as $a )
-            $out[$a['id']] = array( 'value' => $a['id'], 'label' => strpos( $a['name'], $a['id'] ) === 0 ? $a['name'] : $a['id'] . ' - ' . $a['name'] );
+            $out[$a['id']] = array( 'value' => $a['id'], 'label' => strpos( $a['name'], $a['id'] ) === 0 ? $a['name'] : $a['id'] . ' - ' . $a['name']
+                . ( $a['id'] === $this->supportAccountId ? ' (this one)' : '' ) );
         if( $this->supportAccountId !== '' && !isset( $out[$this->supportAccountId] ) )
             $out[$this->supportAccountId] = array( 'value' => $this->supportAccountId, 'label' => $this->supportAccountId );
         return array_values( $out );
@@ -144,12 +182,24 @@ class PanwSupportPortal
         $h = array( 'Accept: application/json, text/plain, */*', 'Authorization: Bearer ' . $this->token, 'Referer: ' . self::BASE . '/' );
         if( $body !== null )
             $h[] = 'Content-Type: application/json';
-        $r = $this->sso->request( $method, $url, $h, $body !== null ? json_encode( $body, JSON_UNESCAPED_SLASHES ) : null, FALSE );
+        // an empty body is an empty JSON object {} (json_encode of an empty PHP array would give [])
+        $r = $this->sso->request( $method, $url, $h, $body !== null ? ( count( $body ) ? json_encode( $body, JSON_UNESCAPED_SLASHES ) : '{}' ) : null, FALSE );
         if( $r[0] === 401 || $r[0] === 403 )
             throw new RuntimeException( 'support portal: ' . $path . ' refused (HTTP ' . $r[0] . ') - sign in again, or the CSP account is not yours' );
         $j = json_decode( $r[3], TRUE );
         if( $r[0] !== 200 || !is_array( $j ) )
-            throw new RuntimeException( 'support portal: ' . $path . ' answered HTTP ' . $r[0] . ( is_array( $j ) ? '' : ' (no JSON - the portal may have changed)' ) );
+        {
+            // what came instead (troubleshooting): the type and the title of a page - no content
+            $type = '';
+            foreach( $r[2] as $l )
+                if( stripos( $l, 'content-type:' ) === 0 )
+                    $type = trim( substr( $l, 13 ) );
+            $title = preg_match( '#<title>([^<]{0,80})#i', (string)$r[3], $m ) ? trim( html_entity_decode( $m[1] ) ) : '';
+            PanwSso::traceNote( array( 'note' => 'no JSON from ' . $path, 'status' => $r[0], 'type' => $type, 'bytes' => strlen( (string)$r[3] ), 'title' => $title,
+                'final' => PanwSso::traceUrl( $r[1] ) ) );
+            throw new RuntimeException( 'support portal: ' . $path . ' answered HTTP ' . $r[0] . ( is_array( $j ) ? '' : ' (no JSON' . ( $title !== '' ? ': page "' . $title . '"' : '' )
+                . ( $type !== '' ? ', ' . $type : '' ) . ' - the portal may have changed)' ) );
+        }
         return $j;
     }
 

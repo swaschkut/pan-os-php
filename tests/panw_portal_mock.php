@@ -79,6 +79,12 @@ function portalMock(): callable
                     array( 'field' => 'country', 'label' => 'Country', 'value' => 'DE' ), array( 'field' => 'region', 'label' => 'Region', 'value' => 'BY' ),
                     array( 'field' => 'city', 'label' => 'City', 'value' => 'Example City' ), array( 'field' => 'zipcode', 'label' => 'ZipCode', 'value' => '12345' ),
                     array( 'field' => 'address1', 'label' => 'Address 1', 'value' => 'Example Street 1' ), array( 'field' => 'address2', 'label' => 'Address 2', 'value' => '' ) ) ) ) ) ) );
+        elseif( $path === '/api/AccountApi/ChangeAccount' )
+            $out = $json( array( 'Total' => 2, 'Data' => (int)( $q['page'] ?? 0 ) !== 1 ? array() : array(
+                array( 'SupportAccountId' => 222, 'CompanyName' => 'ACME Lab', 'Type' => 'Customer', 'AccountTypeId' => 1, 'Roles' => 'Super User, Standard User', 'IsMfaEnabled' => TRUE, 'MfaStatus' => 'Enabled' ),
+                array( 'SupportAccountId' => 333, 'CompanyName' => 'ACME Two', 'Type' => 'Customer', 'AccountTypeId' => 1, 'Roles' => 'Super User', 'IsMfaEnabled' => FALSE, 'MfaStatus' => '' ) ) ) );
+        elseif( $path === '/api/UserProfile/ManageUsers' && ( $q['action'] ?? '' ) === 'Get' && !isset( json_decode( (string)$body, TRUE )['requestParameters']['page'] ) )
+            $out = array( 200, array( 'Content-Type: text/html' ), '<html><head><title>Error</title></head></html>' );
         elseif( $path === '/api/UserProfile/ManageUsers' && ( $q['action'] ?? '' ) === 'Get' )
             $out = $json( array( 'data' => array( 'totalElementsCount' => 2, 'totalPages' => 1, 'membership' => array(
                 array( 'displayName' => 'Ann Example', 'email' => 'ann@example.com', 'membershipStatus' => 'Active', 'isMfaEnabled' => TRUE, 'activationDate' => '2022-02-15T00:00:00',

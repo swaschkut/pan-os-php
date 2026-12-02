@@ -48,6 +48,7 @@ class PanwData
         'security-advisories' => 'PanwDataSecurityAdvisories',
         'threat-vault' => 'PanwDataThreatVault',
         'threat-vault-web' => 'PanwDataThreatVaultWeb',
+        'support-accounts' => 'PanwDataSupportAccounts',
         'support-assets' => 'PanwDataSupportAssets',
         'support-members' => 'PanwDataSupportMembers',
         'hardware' => 'PanwDataHardware',

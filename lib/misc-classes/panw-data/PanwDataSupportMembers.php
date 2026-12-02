@@ -98,11 +98,19 @@ class PanwDataSupportMembers extends PanwDataSource
         $search = mb_strtolower( trim( is_string( $q['q'] ?? null ) ? $q['q'] : '' ) );
         $sso = new PanwSso( $key );
         $p = PanwSupportPortal::open( $sso, $csp !== '' ? PanwSupportPortal::cspId( $csp ) : '' );
-        // the list of the page (action=Get; the body the page sends is not known yet - an empty object)
-        $j = $p->api( 'POST', '/api/UserProfile/ManageUsers', array( 'supportAccountId' => $p->supportAccountId, 'userAccountId' => $p->userAccountId, 'action' => 'Get' ), array() );
-        $list = $j['data']['membership'] ?? null;
-        if( !is_array( $list ) )
-            throw new RuntimeException( 'support portal: the member list has no members (the portal may have changed)' );
+        // the list as the page asks for it (action=Get, requestParameters; pages from 0)
+        $list = array();
+        for( $page = 0; $page < 100; $page++ )
+        {
+            $j = $p->api( 'POST', '/api/UserProfile/ManageUsers', array( 'supportAccountId' => $p->supportAccountId, 'userAccountId' => $p->userAccountId, 'action' => 'Get' ),
+                array( 'requestParameters' => array( 'search_field' => null, 'search_value' => null, 'page' => $page, 'size' => 100, 'sort' => null ) ) );
+            $part = $j['data']['membership'] ?? null;
+            if( !is_array( $part ) )
+                throw new RuntimeException( 'support portal: the member list has no members (the portal may have changed)' );
+            $list = array_merge( $list, $part );
+            if( count( $part ) === 0 || $page + 1 >= (int)( $j['data']['totalPages'] ?? 1 ) )
+                break;
+        }
         $rows = array();
         foreach( $list as $m )
             if( is_array( $m ) )

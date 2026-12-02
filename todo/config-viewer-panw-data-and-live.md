@@ -175,9 +175,13 @@ viewer sign-in "Sign in for", CLI `sso=login app=support-portal`; export of ever
 (second round): `GetAssetData` body `support_account_id, user_account_id, family_id, sort_by, index, size,
 search_text`; `GetAssetDetails` body `support_account_id, user_account_id, serial_number, type_id` → `data.form_fields[]`,
 the address in `location.value[]` (country, region, city, zipcode, address1, address2); header
-`Authorization: Bearer <AccessToken>`. **Not seen**: the body of `ManageUsers` (the list is asked only when the page
-loads) - sent: an empty object; to check with the first real run. The account list of the selector: read from
-`<option>` markup where the page has it (to check).
+`Authorization: Bearer <AccessToken>`. Third round (2026-12-02, a recorder put into the page before its script runs): `ManageUsers` body
+`{"requestParameters": {"search_field": null, "search_value": null, "page": 0, "size": 10, "sort": null}}` (pages
+from 0; roles `{roleId, roleName}`); the accounts of the user: page `/Home/AccountSelector/<csp>` (Account, My
+Accounts) → `GET /api/AccountApi/ChangeAccount?page=1&pageSize=10&userAccountId=&supportAccountId=` →
+`{Data: [{SupportAccountId, CompanyName, Type, AccountTypeId, Roles, IsMfaEnabled, MfaStatus}], Total}` (pages from
+1) - source `support-accounts` and the drop-down of the CSP account. `portalData` of every page also holds
+`supportAccountId`, `userAccountId`, `hasMultipleAccounts`, `authToken`.
 
 **Next (step 0, rest)**: the bodies of the POSTs (GetContentUpdates, GetContentUpdatesFilters, ManageUsers); the download of a software file (Sven clicks one small file, it is read
 along); Dynamic Updates. Then decide: how pan-os-php gets the token (PanwSso → the portal page → the token) - the

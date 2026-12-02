@@ -82,8 +82,11 @@ sign-in - read only, asked live, shown to you only (never kept by the installati
 
 * **Assets**: serial number, model, asset name and type, SKU, support, the licences (one per line: status and until
   when), the auth codes, the first expiry, the address (location) - **Licences and address**: "the list only" is faster
+* **My accounts**: every CSP account you can open (Account, My Accounts of the portal) - account id, name, type, your
+  roles, MFA
 * **Members**: name, email, roles, state, MFA, activated, last sign-in
-* **CSP account**: a drop-down of your accounts (filled by the first answer) - first your default account. Every query
+* **CSP account**: a drop-down of every account you can open (My Accounts of the portal; filled by the first answer) -
+  first your default account. Every query
   names the account; there is no "current account"
 * **Firewall / asset**: a drop-down of the assets of the account (serial - model - name); one chosen: with its licences
   and address. The list alone is fast; "every asset with licences and address" asks the portal twice per asset
@@ -97,7 +100,7 @@ sign-in - read only, asked live, shown to you only (never kept by the installati
 
 Command line: `pan-os-php type=panw-data sso=login app=support-portal`, then
 `type=panw-data source=support-assets [csp=<number>] [search=<serial>] [details=no] [csv-out=assets.csv]`,
-`type=panw-data source=support-members [csp=<number>] [csv-out=members.csv]`.
+`type=panw-data source=support-members [csp=<number>] [csv-out=members.csv]`, `type=panw-data source=support-accounts`.
 
 The portal has no public API: pan-os-php reads it as its pages do (the token of the page, its JSON endpoints). When
 Palo Alto Networks changes the portal, the tab says so - see `todo/config-viewer-panw-data-and-live.md` (B).

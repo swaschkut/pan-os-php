@@ -286,7 +286,7 @@ eq( array( $rc, (bool)preg_match( "/Affected:\\n\\s+PAN-OS 12\\.2: < 12\\.2\\.4-
     array( 0, TRUE, TRUE ), 'advisories, cli: affected / fixed below the row, one line per version' );
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-assets', 'support-members', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-accounts', 'support-assets', 'support-members', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -655,7 +655,7 @@ eq( array_map( function( $r ) { return implode( '|', array( $r['model'], $r['vcp
 eq( array( $t['rows'][0]['details'], count( $t['rows'][0]['links'] ), count( $t['rows'][2]['links'] ) ), array( 'Security Rules: 250; Minimum Memory with GTP Enabled: 6GB', 2, 1 ), 'vm-series: details, documents' );
 // the sources of a group
 eq( array_map( function( $s ) { return $s->group() . '/' . $s->label(); }, array_values( array_filter( PanwData::sources(), function( $s ) { return $s->group() !== $s->title(); } ) ) ),
-    array( 'PAN-OS release notes/Known & addressed issues', 'PAN-OS release notes/New features & changed defaults', 'Threat Vault/Website (sign-in)', 'Support portal (sign-in)/Assets', 'Support portal (sign-in)/Members', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
+    array( 'PAN-OS release notes/Known & addressed issues', 'PAN-OS release notes/New features & changed defaults', 'Threat Vault/Website (sign-in)', 'Support portal (sign-in)/My accounts', 'Support portal (sign-in)/Assets', 'Support portal (sign-in)/Members', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
     'groups of the tab: PAN-OS release notes, Hardware, End of life' );
 // command line: links / lists as text
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' family=' . escapeshellarg( 'PA-3200 Series' ) );
@@ -858,19 +858,22 @@ PanwData::source( 'support-members' );
 $GLOBALS['portalMock'] = array( 'signed' => TRUE, 'assets' => 3, 'base' => 0, 'calls' => array() );
 $pp = PanwSupportPortal::open( new PanwSso(), '' );
 eq( array( $pp->userAccountId, $pp->supportAccountId, $pp->accounts, strpos( json_encode( $pp ), 'aaa.bbb.ccc' ) ), array( '111', '222',
-        array( array( 'id' => '222', 'name' => '222 - ACME Lab(Default)' ), array( 'id' => '333', 'name' => '333 - ACME Two' ) ), FALSE ),
-    'portal: the page of the default account - user and account ids, the accounts of the selector; the token stays inside (not public)' );
+        array( array( 'id' => '222', 'name' => 'ACME Lab' ), array( 'id' => '333', 'name' => 'ACME Two' ) ), FALSE ),
+    'portal: the page of the default account - user and account ids, the accounts of the user (My Accounts: ChangeAccount, pages from 1); the token stays inside (not public)' );
 eq( PanwSupportPortal::page( '<html>no token</html>' ), null, 'portal: a page without the token - not signed in' );
 $err = null;
 try { PanwSupportPortal::open( new PanwSso(), '999' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( $err, 'support portal: CSP account 999 is not one of yours (the portal opened 222)', 'portal: a CSP account the portal does not open for the user - refused' );
+$ta = PanwData::live( 'support-accounts', array(), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
+eq( array( $ta['total'], $ta['rows'][0] ), array( 2, array( 'id' => '222', 'name' => 'ACME Lab', 'type' => 'Customer', 'roles' => "Super User\nStandard User", 'mfa' => 'yes (Enabled)' ) ),
+    'portal: my accounts - id, name, type, the roles one per line, MFA' );
 $err = null;
 try { PanwSupportPortal::cspId( '22; x' ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
 eq( $err, 'CSP account: the number of the account (Account Selector of the portal)', 'portal: the CSP account is a number' );
 $GLOBALS['portalMock']['calls'] = array();
 $t = PanwData::live( 'support-assets', array( 'csp' => '333', 'details' => 'yes' ), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
 $r0 = $t['rows'][0];
-$api = array_values( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return strpos( $c[1], '/api/' ) === 0; } ) );
+$api = array_values( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return strpos( $c[1], '/api/' ) === 0 && $c[1] !== '/api/AccountApi/ChangeAccount'; } ) );
 eq( array( $t['total'], $r0['serial'], $r0['model'], $r0['type'], $r0['support'], $r0['licences'], $r0['auth_codes'], $r0['expires'], $r0['address'], $r0['csp'], $t['info']['csp'] ),
     array( 3, '012345678901', 'PA-3220', 'PA Series (NGFW)', 'Premium', "Threat Prevention - Active, 2027-06-13\nVirtual Systems - Active, perpetual\nPremium Support (trial) - Expired, 2024-06-01",
         "I1234567\nI7654321", '2024-06-01', 'Example Street 1, 12345 Example City, BY, DE', '333', '333' ),
@@ -885,7 +888,7 @@ $t1 = PanwData::live( 'support-assets', array( 'csp' => '333', 'serial' => '0123
 $t2 = PanwData::live( 'support-assets', array(), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
 eq( array( $t1['total'], $t1['rows'][0]['name'], $t1['rows'][0]['address'] !== '', $t1['choices']['csp'], $t1['choices']['serial'][1],
         $t2['total'], $t2['rows'][0]['licences'], $t2['info']['csp'], PanwData::source( 'support-assets' )->filters()['csp']['list'] ),
-    array( 1, 'fw-2', TRUE, array( array( 'value' => '222', 'label' => '222 - ACME Lab(Default)' ), array( 'value' => '333', 'label' => '333 - ACME Two' ) ),
+    array( 1, 'fw-2', TRUE, array( array( 'value' => '222', 'label' => '222 - ACME Lab' ), array( 'value' => '333', 'label' => '333 - ACME Two (this one)' ) ),
         array( 'value' => '012345678902', 'group' => 'PA Series', 'label' => '012345678902 - PA-3220 - fw-2' ), 3, '', '222', TRUE ),
     'portal assets: offers of the drop-downs (CSP accounts, serial - model - name); one asset chosen: with licences and address; the list alone: fast, without' );
 $err = null;
