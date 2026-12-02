@@ -368,11 +368,9 @@ trait ViewerAppUpdate
         if( $body === FALSE )
         {
             $err = curl_error( $ch );
-            curl_close( $ch );
             throw new Exception( 'registry not reachable (' . parse_url( $url, PHP_URL_HOST ) . '): ' . $err . ' - without internet: update with an air-gap bundle on the command line' );
         }
         $code = (int)curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
-        curl_close( $ch );
         if( strlen( (string)$body ) > 4000000 )
             throw new Exception( 'registry: answer too big' );
         return array( 'code' => $code, 'headers' => $hdr, 'body' => (string)$body );

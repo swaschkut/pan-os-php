@@ -447,7 +447,6 @@ trait ViewerAppKeys
         $sslv = curl_getinfo( $ch, CURLINFO_SSL_VERIFYRESULT );
         $certs = curl_getinfo( $ch, CURLINFO_CERTINFO );
         $https = stripos( $url, 'https:' ) === 0;
-        curl_close( $ch );
         rewind( $verbose );
         $vlog = (string)stream_get_contents( $verbose, 64000 );
         fclose( $verbose );

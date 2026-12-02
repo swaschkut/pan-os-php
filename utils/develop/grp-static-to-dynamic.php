@@ -441,7 +441,6 @@ class mycurl
 
 
         $this->_status = curl_getinfo($s, CURLINFO_HTTP_CODE);
-        curl_close($s);
 
         return TRUE;
 

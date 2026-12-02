@@ -483,7 +483,6 @@ class PanwData
             $ok = curl_exec( $ch );
             $status = (int)curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
             $err = curl_error( $ch );
-            curl_close( $ch );
             if( strlen( $body ) > $maxBytes )
                 throw new RuntimeException( $url . ': larger than ' . ( $maxBytes >> 20 ) . ' MB' );
             if( $ok === FALSE )
@@ -613,7 +612,6 @@ class PanwData
             $ok = curl_exec( $ch );
             $status = (int)curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
             $err = curl_error( $ch );
-            curl_close( $ch );
             if( strlen( $body ) > $maxBytes )
                 throw new RuntimeException( 'answer larger than ' . ( $maxBytes >> 20 ) . ' MB' );
             // never the address (it may hold a key of another API) - the host only
