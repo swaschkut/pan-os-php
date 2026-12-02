@@ -22,7 +22,8 @@
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT offline (admin: offline mode, no internet), GET diagnostics, GET diagnostics/file?note= (admin: encrypted for the support), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
- *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/images/<name>; GET panw-data/export (all sources with data as one zip), POST panw-data/import (file, newer, only), POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
+ *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…
+ *   (every row as a file), GET panw-data/<source>/images/<name>; GET panw-data/export (all sources with data as one zip), POST panw-data/import (file, newer, only), POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
  *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
@@ -455,6 +456,19 @@ try
         if( $method === 'GET' && $n === 1 )
             viewerOut( $app->panwList( $user ) );
         // export of every source with a local copy (every user), import of such an export (administrator / user allowed to update)
+        // the rows of one source as a file (CSV / JSON) - the same filters as the table; a live source with the user's own sign-in
+        if( $method === 'GET' && $n === 3 && $route[2] === 'export' )
+        {
+            $d = $app->panwTableExport( $user, $route[1], $_GET );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: ' . $d['type'] );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( 'Cache-Control: no-store' );
+            echo $d['body'];
+            exit;
+        }
         if( $method === 'GET' && $n === 2 && $route[1] === 'export' )
         {
             $d = $app->panwExport( $user );

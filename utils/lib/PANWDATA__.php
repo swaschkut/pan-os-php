@@ -41,13 +41,18 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *       export, the sources with the date of their data) - never Threat Vault (live), never a key / sign-in
  *   pan-os-php type=panw-data import=<file.zip> [newer] [source=<id>]   an export back: every source checked first, then
  *       all replaced (an error changes nothing); newer: only sources newer than the ones in dir=; source=: only this one
+ *   pan-os-php type=panw-data sso=login app=support-portal   the sign-in for the customer support portal (its own)
+ *   pan-os-php type=panw-data source=support-assets [csp=<CSP account>] [search=<serial / name>] [details=no] [csv-out=<file>]
+ *   pan-os-php type=panw-data source=support-members [csp=<CSP account>] [search=<name / email / role>] [csv-out=<file>]
+ *       the support portal with your sign-in (read only): assets with licences, auth codes, address / members of the account
+ *   csv-out=<file>: the rows as CSV (header: the labels of the columns) - next to json-out=<file>
  *   dir=<folder>: the cache (default PANOSPHP_PANW_DATA_DIR, else lib/resources/panw-data - the data shipped with pan-os-php)
  *   pages-dir=<folder>: read the pages from a folder (<folder>/<host>/<path>) instead of the internet (tests)
  */
 class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'export', 'import', 'newer', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
-        'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'user', 'source_type',
+        'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'app', 'user', 'source_type', 'csv-out',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
     function __construct()
@@ -126,7 +131,7 @@ class PANWDATA__
             PH::print_stdout( " source=" . $id . ": " . $s->description() . " (downloads from " . implode( ', ', $s->hosts() ) . ")" );
             PH::print_stdout( "   filters: " . implode( ' ', array_map( function( $k ) { return ( $k === 'q' ? 'search' : $k ) . '='; }, array_keys( $s->filters() ) ) ) );
         }
-        PH::print_stdout( " update [full] [start=<url>] | pack=<zip> | unpack=<zip> | limit= offset= json-out=<file>" );
+        PH::print_stdout( " update [full] [start=<url>] | pack=<zip> | unpack=<zip> | limit= offset= json-out=<file> csv-out=<file>" );
         PH::print_stdout( " export=<zip> (all sources with data, dated) | import=<zip> [newer] [source=<id>]" );
         PH::print_stdout( " dir=<folder> (default: PANOSPHP_PANW_DATA_DIR, else " . PanwData::path() . ")" );
     }
@@ -224,7 +229,8 @@ class PANWDATA__
     }
 
     /**
-     * sso=login [user=<email>]: the sign-in at Palo Alto Networks - the password is asked (or the kept one), the second
+     * sso=login [user=<email>] [app=threat-vault|support-portal]: the sign-in at Palo Alto Networks for an application
+     * (default threat-vault; the support portal asks for it again) - the password is asked (or the kept one), the second
      * factor chosen and its code typed here; the session goes into the key store (panw-sso-session), user name + password
      * as well (panw-sso-login). sso=logout: the session away; sso=forget: also user name + password
      */
@@ -249,7 +255,8 @@ class PANWDATA__
         if( $pw === '' )
             $pw = self::ask( 'password of ' . $user . ': ', TRUE );
         $sso = new PanwSso( self::keyGet( 'panw-sso-session' ) );
-        $st = $sso->start( PanwDataThreatVaultWeb::URL, $user, $pw );
+        $app = isset( PH::$args['app'] ) && is_string( PH::$args['app'] ) && PH::$args['app'] !== '' ? PH::$args['app'] : 'threat-vault';
+        $st = $sso->start( PanwSso::appUrl( $app ), $user, $pw );
         for( $i = 0; $i < 5 && $st['step'] !== 'done'; $i++ )
         {
             if( $st['step'] === 'select' )
@@ -268,7 +275,7 @@ class PANWDATA__
             throw new RuntimeException( 'sign-in not finished' );
         self::keySet( 'panw-sso-session', $sso->session() );
         self::keySet( 'panw-sso-login', 'b64.' . base64_encode( json_encode( array( 'p' => $pw, 'u' => $user ), JSON_UNESCAPED_SLASHES ) ) );
-        PH::print_stdout( "signed in at Palo Alto Networks as " . $user . " - session in the key store (panw-sso-session)" );
+        PH::print_stdout( "signed in at Palo Alto Networks as " . $user . " for " . PanwSso::APPS[$app]['title'] . " - session in the key store (panw-sso-session)" );
     }
 
     /** a live source: one query with the user's key from the key store (an argument <keyName>= stores it there) */
@@ -320,6 +327,8 @@ class PANWDATA__
         $t = PanwData::table( $root, $id, $filter, (int)( PH::$args['offset'] ?? 0 ), $limit );
         if( $t['meta'] === null )
             derr( "PANW data " . $id . ": no data in " . $root . " - type=panw-data source=" . $id . " update (or unpack=)", null, FALSE );
+        if( self::csvOut( $t ) )
+            return;
         if( isset( PH::$args['json-out'] ) )
         {
             file_put_contents( (string)PH::$args['json-out'], json_encode( $t, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
@@ -332,15 +341,23 @@ class PANWDATA__
     /** a value of a row as text: a list joined by ', ', a link as "text <url>" */
     private static function cell( $v ): string
     {
-        if( !is_array( $v ) )
-            return (string)$v;
-        if( isset( $v['url'] ) && is_string( $v['url'] ) )
-            return trim( (string)( $v['text'] ?? '' ) . ' <' . $v['url'] . '>' );
-        return implode( ', ', array_filter( array_map( array( 'self', 'cell' ), $v ), 'strlen' ) );
+        return PanwData::cellText( $v );
+    }
+
+    /** csv-out=<file>: the rows as CSV (PanwData::csv) - true when written */
+    private static function csvOut( array $t ): bool
+    {
+        if( !isset( PH::$args['csv-out'] ) )
+            return FALSE;
+        file_put_contents( (string)PH::$args['csv-out'], PanwData::csv( $t ) );
+        PH::print_stdout( "written: " . PH::$args['csv-out'] . " (" . count( $t['rows'] ) . " of " . $t['total'] . " rows, CSV)" );
+        return TRUE;
     }
 
     private function printTable( array $t, string $head ): void
     {
+        if( ( $t['meta'] ?? null ) === null && self::csvOut( $t ) )
+            return;
         if( isset( PH::$args['json-out'] ) && ( $t['meta'] ?? null ) === null )
         {
             file_put_contents( (string)PH::$args['json-out'], json_encode( $t, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );

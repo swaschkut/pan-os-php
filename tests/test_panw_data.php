@@ -237,6 +237,10 @@ list( $rc, $out ) = $cli( 'source=' . $id . ' dir=' . escapeshellarg( $root3 ) .
 eq( array( $rc, substr_count( $out, ' - Issue: ' ), strpos( $out, 'New known.' ) !== FALSE ), array( 0, 2, TRUE ), 'cli: show with filters' );
 list( $rc, $out ) = $cli( 'source=' . $id . ' dir=' . escapeshellarg( $root3 ) . ' json-out=' . escapeshellarg( $tmp . '/rows.json' ) . ' id=PAN-300001' );
 eq( count( json_decode( (string)@file_get_contents( $tmp . '/rows.json' ), TRUE )['rows'] ?? array() ), 1, 'cli: json-out (PAN-300001: known in 12.1.2 - the addressed page of 12.2.4 has changed)' );
+list( $rc, $out ) = $cli( 'source=' . $id . ' dir=' . escapeshellarg( $root3 ) . ' csv-out=' . escapeshellarg( $tmp . '/rows.csv' ) . ' id=PAN-300001' );
+$csvLines = array_map( 'str_getcsv', explode( "\n", trim( substr( (string)@file_get_contents( $tmp . '/rows.csv' ), 3 ) ) ) );
+eq( array( $rc, count( $csvLines ), $csvLines[0][0] ?? null, in_array( 'PAN-300001', $csvLines[1] ?? array(), TRUE ) ), array( 0, 2, PanwData::source( $id )->columns()[array_key_first( PanwData::source( $id )->columns() )], TRUE ),
+    'cli: csv-out - the labels of the columns, one line per row (PanwData::csv, the same as the export of the config viewer)' );
 list( $rc, $out ) = $cli( 'dir=' . escapeshellarg( $root3 ) );
 eq( strpos( $out, 'panos-release-notes' ) !== FALSE && strpos( $out, 'updated ' ) !== FALSE, TRUE, 'cli: list of the sources' );
 list( $rc, $out ) = $cli( 'source=' . $id . ' bogus=1' );
@@ -282,7 +286,7 @@ eq( array( $rc, (bool)preg_match( "/Affected:\\n\\s+PAN-OS 12\\.2: < 12\\.2\\.4-
     array( 0, TRUE, TRUE ), 'advisories, cli: affected / fixed below the row, one line per version' );
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-assets', 'support-members', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -651,7 +655,7 @@ eq( array_map( function( $r ) { return implode( '|', array( $r['model'], $r['vcp
 eq( array( $t['rows'][0]['details'], count( $t['rows'][0]['links'] ), count( $t['rows'][2]['links'] ) ), array( 'Security Rules: 250; Minimum Memory with GTP Enabled: 6GB', 2, 1 ), 'vm-series: details, documents' );
 // the sources of a group
 eq( array_map( function( $s ) { return $s->group() . '/' . $s->label(); }, array_values( array_filter( PanwData::sources(), function( $s ) { return $s->group() !== $s->title(); } ) ) ),
-    array( 'PAN-OS release notes/Known & addressed issues', 'PAN-OS release notes/New features & changed defaults', 'Threat Vault/Website (sign-in)', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
+    array( 'PAN-OS release notes/Known & addressed issues', 'PAN-OS release notes/New features & changed defaults', 'Threat Vault/Website (sign-in)', 'Support portal (sign-in)/Assets', 'Support portal (sign-in)/Members', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
     'groups of the tab: PAN-OS release notes, Hardware, End of life' );
 // command line: links / lists as text
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' family=' . escapeshellarg( 'PA-3200 Series' ) );
@@ -844,6 +848,59 @@ try { $evil->request( 'GET', $tv ); } catch( RuntimeException $e ) { $err = $e->
 eq( array( $err, json_decode( base64_decode( substr( $evil->session(), 5 ) ), TRUE )['cookies'] ),
     array( 'the sign-in led to evil.example.com - only paloaltonetworks.com is followed', array( array( 'threatvault.paloaltonetworks.com', '/', 'a', '1', 0, TRUE ) ) ),
     'sso: other sites are not followed; a cookie for another domain stays with the host that set it' );
+PanwSso::$testClient = null;
+
+// ---- 11b. the customer support portal (stand-in with synthetic data): the token of the page, assets, licences, address, members
+$portalClient = require dirname( __FILE__ ) . '/panw_portal_mock.php';
+PanwSso::$testClient = $portalClient;
+PanwData::source( 'support-assets' );
+PanwData::source( 'support-members' );
+$GLOBALS['portalMock'] = array( 'signed' => TRUE, 'assets' => 3, 'base' => 0, 'calls' => array() );
+$pp = PanwSupportPortal::open( new PanwSso(), '' );
+eq( array( $pp->userAccountId, $pp->supportAccountId, $pp->accounts, strpos( json_encode( $pp ), 'aaa.bbb.ccc' ) ), array( '111', '222',
+        array( array( 'id' => '222', 'name' => '222 - ACME Lab(Default)' ), array( 'id' => '333', 'name' => '333 - ACME Two' ) ), FALSE ),
+    'portal: the page of the default account - user and account ids, the accounts of the selector; the token stays inside (not public)' );
+eq( PanwSupportPortal::page( '<html>no token</html>' ), null, 'portal: a page without the token - not signed in' );
+$err = null;
+try { PanwSupportPortal::open( new PanwSso(), '999' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( $err, 'support portal: CSP account 999 is not one of yours (the portal opened 222)', 'portal: a CSP account the portal does not open for the user - refused' );
+$err = null;
+try { PanwSupportPortal::cspId( '22; x' ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
+eq( $err, 'CSP account: the number of the account (Account Selector of the portal)', 'portal: the CSP account is a number' );
+$GLOBALS['portalMock']['calls'] = array();
+$t = PanwData::live( 'support-assets', array( 'csp' => '333' ), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
+$r0 = $t['rows'][0];
+$api = array_values( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return strpos( $c[1], '/api/' ) === 0; } ) );
+eq( array( $t['total'], $r0['serial'], $r0['model'], $r0['type'], $r0['support'], $r0['licences'], $r0['auth_codes'], $r0['expires'], $r0['address'], $r0['csp'], $t['info']['csp'] ),
+    array( 3, '012345678901', 'PA-3220', 'PA Series (NGFW)', 'Premium', "Threat Prevention - Active, 2027-06-13\nVirtual Systems - Active, perpetual\nPremium Support (trial) - Expired, 2024-06-01",
+        "I1234567\nI7654321", '2024-06-01', 'Example Street 1, 12345 Example City, BY, DE', '333', '333' ),
+    'portal assets: serial, model, type, support; licences one per line (status, until), auth codes, the first expiry, the address of the location' );
+eq( array( $api[0][1], $api[0][2], $api[0][3], $api[0][4], array_column( $api, 1 ) === array_merge( array( '/api/NetworkSecurity/GetAssetData' ),
+        array_merge( ...array_fill( 0, 3, array( '/api/AssetLicenseApi/GetAssetLicense', '/api/NetworkSecurity/GetAssetDetails' ) ) ) ) ),
+    array( '/api/NetworkSecurity/GetAssetData', array( 'userAccountId' => '111' ), array( 'support_account_id' => '333', 'user_account_id' => '111', 'family_id' => null,
+        'sort_by' => null, 'index' => 0, 'size' => 100, 'search_text' => '' ), TRUE, TRUE ),
+    'portal assets: the list as the page asks for it (bearer token of the page, the CSP account chosen), then licences and details per asset' );
+// paging: 150 assets, the portal counts its pages from 1 (index 0 and 1: the first page)
+$GLOBALS['portalMock'] = array( 'signed' => TRUE, 'assets' => 150, 'base' => 1, 'calls' => array() );
+$t = PanwData::live( 'support-assets', array( 'details' => 'no' ), 'sso1.' . base64_encode( '{"cookies":[]}' ), null, 140, 50 );
+eq( array( $t['total'], count( $t['rows'] ), $t['rows'][9]['serial'], $t['rows'][0]['licences'], count( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return $c[1] === '/api/NetworkSecurity/GetAssetData'; } ) ) ),
+    array( 150, 10, '0123456789150', '', 3 ), 'portal assets: every page read (pages counted from 0 or 1), the list only without licences and address' );
+$t = PanwData::live( 'support-members', array( 'q' => 'super' ), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
+$GLOBALS['portalMock']['calls'] = array();
+$all = PanwData::live( 'support-members', array(), 'sso1.' . base64_encode( '{"cookies":[]}' ) );
+$mu = array_values( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return $c[1] === '/api/UserProfile/ManageUsers'; } ) );
+eq( array( $t['total'], $t['rows'][0], $all['total'], $all['rows'][1]['name'], $all['rows'][1]['mfa'], $all['rows'][1]['last_login'], $mu[0][2] ),
+    array( 1, array( 'name' => 'Ann Example', 'email' => 'ann@example.com', 'roles' => "Super User\nStandard User", 'state' => 'Active', 'mfa' => 'yes', 'activated' => '2022-02-15',
+        'last_login' => '2026-12-02', 'description' => 'admin', 'default' => 'yes', 'csp' => '222' ), 2, 'Bob Example', 'no', '', array( 'supportAccountId' => '222', 'userAccountId' => '111', 'action' => 'Get' ) ),
+    'portal members: name, email, roles one per line, state, MFA, dates; the search over name, email and role' );
+$GLOBALS['portalMock']['signed'] = FALSE;
+$err = null;
+try { PanwData::live( 'support-members', array(), 'sso1.' . base64_encode( '{"cookies":[]}' ) ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( $err, 'support portal: not signed in - sign in for the support portal (Account, Palo Alto Networks sign-in: Support portal)', 'portal: not signed in - the message says what to do' );
+eq( array( PanwSso::appUrl( 'support-portal' ), array_keys( PanwSso::APPS ) ), array( PanwSupportPortal::URL, array( 'threat-vault', 'support-portal' ) ), 'sso: the sign-in for the Threat Vault website and for the support portal' );
+// CSV of a table (the command line csv-out= and the export of the config viewer)
+$csv = PanwData::csv( array( 'columns' => array( 'a' => 'A', 'b' => 'B "x"' ), 'rows' => array( array( 'a' => "one\ntwo", 'b' => '=1+1' ), array( 'a' => array( 'p', 'q' ), 'b' => TRUE ) ) ) );
+eq( $csv, "\xEF\xBB\xBF" . "A,\"B \"\"x\"\"\"\n\"one\ntwo\",'=1+1\n\"p, q\",yes\n", 'CSV: header of the labels, a line break stays in its field, no formula, lists joined' );
 PanwSso::$testClient = null;
 
 // the command line: sso=login (password, choice and code typed), the website with the session of the key store

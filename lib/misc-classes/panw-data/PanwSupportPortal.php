@@ -1,0 +1,155 @@
+<?php
+/**
+ * ISC License
+ *
+ * Copyright (c) 2026, Sven Waschkut - pan-os-php@waschkut.net
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/**
+ * The customer support portal (support.paloaltonetworks.com) with the user's own sign-in (PanwSso) - read only.
+ *
+ * There is no public API: the pages of the portal call JSON endpoints under /api/ with a bearer token that the server
+ * writes into the HTML of every portal page (var result = unescapeHTML('{"AccessToken":…,"RefreshToken":…}')), next to
+ * the userAccountId of the user and the supportAccountId (CSP account) of the page. So: a portal page of the CSP
+ * account → the token and the ids → the endpoints. Every call names the CSP account - it is always chosen by the user.
+ * See todo/config-viewer-panw-data-and-live.md, B0.
+ */
+class PanwSupportPortal
+{
+    const HOST = 'support.paloaltonetworks.com';
+    /** the page that asks for the sign-in (the SAML application of the portal) */
+    const URL = 'https://support.paloaltonetworks.com/SupportAccount/MyAccount';
+    const BASE = 'https://support.paloaltonetworks.com';
+
+    /** @var PanwSso */
+    private $sso;
+    /** @var string */
+    private $token;
+    /** @var string */
+    public $userAccountId;
+    /** @var string the CSP account of the page */
+    public $supportAccountId;
+    /** @var array the CSP accounts of the user the page lists: list of array( id, name ) (may be empty) */
+    public $accounts = array();
+
+    private function __construct( PanwSso $sso, string $token, string $user, string $csp, array $accounts )
+    {
+        $this->sso = $sso;
+        $this->token = $token;
+        $this->userAccountId = $user;
+        $this->supportAccountId = $csp;
+        $this->accounts = $accounts;
+    }
+
+    /** a CSP account id: digits */
+    public static function cspId( string $csp ): string
+    {
+        $csp = trim( $csp );
+        if( !preg_match( '/^[0-9]{1,15}$/', $csp ) )
+            throw new InvalidArgumentException( 'CSP account: the number of the account (Account Selector of the portal)' );
+        return $csp;
+    }
+
+    /**
+     * opens the portal for a CSP account with the session of the sign-in ($session: PanwSso::session()); $csp '' :
+     * the default account of the user. Throws RuntimeException when not signed in (or the page has changed).
+     */
+    public static function open( PanwSso $sso, string $csp = '' ): self
+    {
+        $page = $sso->open( self::URL . ( $csp !== '' ? '/' . self::cspId( $csp ) : '' ) );
+        if( $page === null )
+            throw new RuntimeException( 'support portal: not signed in - sign in for the support portal (Account, Palo Alto Networks sign-in: Support portal)' );
+        $p = self::page( $page[3] );
+        if( $p === null )
+            throw new RuntimeException( 'support portal: not signed in for the portal (its page has no token) - sign in for the support portal' );
+        if( $csp !== '' && $p['csp'] !== '' && $p['csp'] !== $csp )
+            throw new RuntimeException( 'support portal: CSP account ' . $csp . ' is not one of yours (the portal opened ' . $p['csp'] . ')' );
+        return new self( $sso, $p['token'], $p['user'], $csp !== '' ? $csp : $p['csp'], $p['accounts'] );
+    }
+
+    /**
+     * what a portal page tells: token (AccessToken), user (userAccountId), csp (supportAccountId), accounts; null: no
+     * token in the page (not signed in)
+     */
+    public static function page( string $html ): ?array
+    {
+        if( !preg_match( "#var\s+result\s*=\s*unescapeHTML\(\s*'([^']*)'\s*\)#", $html, $m ) )
+            return null;
+        $j = json_decode( html_entity_decode( $m[1], ENT_QUOTES | ENT_HTML5 ), TRUE );
+        $token = is_array( $j ) && is_string( $j['AccessToken'] ?? null ) ? $j['AccessToken'] : '';
+        if( !preg_match( '/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/', $token ) )
+            return null;
+        $user = preg_match( "#userAccountId\s*:\s*'([0-9]+)'#", $html, $u ) ? $u[1] : '';
+        $csp = preg_match( "#supportAccountId\s*:\s*'([0-9]+)'#", $html, $c ) ? $c[1] : '';
+        if( $user === '' || $user === '0' )
+            return null;
+        // the account selector: options "<id> - <name>" where the page has them as markup
+        $accounts = array();
+        if( preg_match_all( '#<option[^>]*\bvalue="([0-9]{1,15})"[^>]*>\s*([^<]{1,200})</option>#i', $html, $o, PREG_SET_ORDER ) )
+            foreach( $o as $x )
+                $accounts[$x[1]] = array( 'id' => $x[1], 'name' => trim( html_entity_decode( $x[2], ENT_QUOTES | ENT_HTML5 ) ) );
+        return array( 'token' => $token, 'user' => $user, 'csp' => $csp, 'accounts' => array_values( $accounts ) );
+    }
+
+    /** the session of the sign-in afterwards (the cookies change) */
+    public function session(): string
+    {
+        return $this->sso->session();
+    }
+
+    /**
+     * an endpoint of the portal: GET (query) or POST (JSON body); the answer as array (the JSON, mostly {data: …}).
+     * Throws RuntimeException (HTTP error, no JSON).
+     */
+    public function api( string $method, string $path, array $query = array(), ?array $body = null ): array
+    {
+        if( !preg_match( '#^/api/[A-Za-z0-9/_-]+$#', $path ) )
+            throw new InvalidArgumentException( 'support portal: not an endpoint: ' . $path );
+        $url = self::BASE . $path . ( count( $query ) ? '?' . http_build_query( $query ) : '' );
+        $h = array( 'Accept: application/json, text/plain, */*', 'Authorization: Bearer ' . $this->token, 'Referer: ' . self::BASE . '/' );
+        if( $body !== null )
+            $h[] = 'Content-Type: application/json';
+        $r = $this->sso->request( $method, $url, $h, $body !== null ? json_encode( $body, JSON_UNESCAPED_SLASHES ) : null, FALSE );
+        if( $r[0] === 401 || $r[0] === 403 )
+            throw new RuntimeException( 'support portal: ' . $path . ' refused (HTTP ' . $r[0] . ') - sign in again, or the CSP account is not yours' );
+        $j = json_decode( $r[3], TRUE );
+        if( $r[0] !== 200 || !is_array( $j ) )
+            throw new RuntimeException( 'support portal: ' . $path . ' answered HTTP ' . $r[0] . ( is_array( $j ) ? '' : ' (no JSON - the portal may have changed)' ) );
+        return $j;
+    }
+
+    /** a value of an answer as text (scalars; lists joined) */
+    public static function text( $v ): string
+    {
+        if( is_bool( $v ) )
+            return $v ? 'yes' : 'no';
+        if( is_scalar( $v ) )
+            return trim( (string)$v );
+        if( is_array( $v ) )
+            return implode( ', ', array_filter( array_map( array( 'PanwSupportPortal', 'text' ), $v ), 'strlen' ) );
+        return '';
+    }
+
+    /** a date of the portal (2026-06-13T00:00:00, 6/13/2026, …) as YYYY-MM-DD where it can be read, else as given */
+    public static function day( $v ): string
+    {
+        $s = self::text( $v );
+        if( preg_match( '/^(\d{4}-\d\d-\d\d)/', $s, $m ) )
+            return $m[1];
+        if( preg_match( '#^(\d{1,2})/(\d{1,2})/(\d{4})#', $s, $m ) )
+            return sprintf( '%04d-%02d-%02d', $m[3], $m[1], $m[2] );
+        return $s;
+    }
+}

@@ -711,9 +711,11 @@ async function showAccount() {
 // shown again), then the second factor - a code by email or of the authenticator app - entered here. The session is
 // kept (encrypted) and used by the Threat Vault website (PANW data); it is never shown
 // onDone: after sign-in / sign-out (default: the Account page again; the Threat Vault website tab: that tab)
-async function panwSsoCard(onDone) {
+async function panwSsoCard(onDone, appWanted) {
     const done = onDone || (() => showAccount());
     const s = await api('GET', 'panw-sso');
+    // the application the sign-in is for (each asks for it on its own): Threat Vault website, support portal
+    const app = el('select', {}, (s.apps || [{ id: 'threat-vault', title: 'Threat Vault website' }]).map(a => el('option', { value: a.id, text: a.title, selected: a.id === (appWanted || 'threat-vault') })));
     const card = el('div', { class: 'card', id: 'panw-sso-card' });
     const refused = (s.hosts || []).filter(h => h.refused);
     const user = el('input', { autocomplete: 'off', value: s.user || '', size: 30 });
@@ -740,12 +742,13 @@ async function panwSsoCard(onDone) {
         }
     }
     card.append(...[el('h2', { text: 'Palo Alto Networks sign-in' }),
-        el('p', { class: 'muted', text: 'Your customer account at Palo Alto Networks (sso.paloaltonetworks.com) for the pages that need it - the Threat Vault website in PANW data. '
+        el('p', { class: 'muted', text: 'Your customer account at Palo Alto Networks (sso.paloaltonetworks.com) for the pages that need it - the Threat Vault website and the support portal (assets, members) in PANW data; each asks for the sign-in of its own. '
             + 'User name and password are kept encrypted for you only (if you want) and never shown again; the second factor (a code by email or of your authenticator app) you enter here each time the sign-in asks for it.' }),
         el('p', {}, 'State: ', el('strong', { text: s.session ? 'signed in (session kept)' : 'not signed in' }), s.user ? ' - user name kept: ' + s.user : ''),
         refused.length ? el('p', { class: 'muted', text: 'Not possible now: ' + refused.map(h => h.refused).join('; ') }) : null,
-        el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => after(await api('POST', 'panw-sso', pw.value === '' && s.user && user.value === s.user ? {} : { user: user.value.trim(), password: pw.value, save: save.checked }))); } },
-            field('User name (email)', user), field('Password', pw), el('label', {}, save, ' keep user name and password'),
+        el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => after(await api('POST', 'panw-sso', Object.assign({ app: app.value },
+            pw.value === '' && s.user && user.value === s.user ? {} : { user: user.value.trim(), password: pw.value, save: save.checked })))); } },
+            field('Sign in for', app), field('User name (email)', user), field('Password', pw), el('label', {}, save, ' keep user name and password'),
             el('button', { class: 'primary', type: 'submit', disabled: refused.length > 0, text: 'Sign in' })),
         stepBox,
         el('div', { class: 'row' },

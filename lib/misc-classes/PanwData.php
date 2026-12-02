@@ -48,6 +48,8 @@ class PanwData
         'security-advisories' => 'PanwDataSecurityAdvisories',
         'threat-vault' => 'PanwDataThreatVault',
         'threat-vault-web' => 'PanwDataThreatVaultWeb',
+        'support-assets' => 'PanwDataSupportAssets',
+        'support-members' => 'PanwDataSupportMembers',
         'hardware' => 'PanwDataHardware',
         'vm-series' => 'PanwDataVmSeries',
         'eol-policy' => 'PanwDataEolPolicy',
@@ -82,6 +84,42 @@ class PanwData
         if( !class_exists( $class ) )
             require_once dirname( __FILE__ ) . '/panw-data/' . $class . '.php';
         return new $class();
+    }
+
+    /** a value of a row as text: a list joined by ', ', a link as "text <url>" (the command line and the CSV export) */
+    public static function cellText( $v ): string
+    {
+        if( !is_array( $v ) )
+            return is_bool( $v ) ? ( $v ? 'yes' : 'no' ) : (string)$v;
+        if( isset( $v['url'] ) && is_string( $v['url'] ) )
+            return trim( (string)( $v['text'] ?? '' ) . ' <' . $v['url'] . '>' );
+        return implode( ', ', array_filter( array_map( array( 'PanwData', 'cellText' ), $v ), 'strlen' ) );
+    }
+
+    /**
+     * a table (PanwData::table / PanwData::live: columns, rows) as CSV - the header line with the labels of the columns,
+     * one line per row; a value with line breaks stays one field (quoted). The same for the command line (csv-out=) and
+     * the export of the config viewer. A value that starts with = + - @ gets a leading ' (no formula in a spreadsheet).
+     */
+    public static function csv( array $t ): string
+    {
+        $f = fopen( 'php://temp', 'w+' );
+        $cols = (array)( $t['columns'] ?? array() );
+        fputcsv( $f, array_values( $cols ), ',', '"', '' );
+        foreach( (array)( $t['rows'] ?? array() ) as $r )
+        {
+            $line = array();
+            foreach( array_keys( $cols ) as $k )
+            {
+                $v = self::cellText( $r[$k] ?? '' );
+                $line[] = preg_match( '/^[=+\-@\t\r]/', $v ) ? "'" . $v : $v;
+            }
+            fputcsv( $f, $line, ',', '"', '' );
+        }
+        rewind( $f );
+        $out = stream_get_contents( $f );
+        fclose( $f );
+        return "\xEF\xBB\xBF" . $out;
     }
 
     /** the cache root: PANOSPHP_PANW_DATA_DIR, else the data shipped with pan-os-php */

@@ -43,6 +43,20 @@ class PanwSso
     const IDX_TYPE = 'application/json; okta-version=1.0.0';
     const REDIRECTS = 15;
 
+    /** the applications the sign-in is for (each has its own SAML application; the session of sso.paloaltonetworks.com is shared) */
+    const APPS = array(
+        'threat-vault' => array( 'title' => 'Threat Vault website', 'url' => 'https://threatvault.paloaltonetworks.com/' ),
+        'support-portal' => array( 'title' => 'Customer support portal', 'url' => 'https://support.paloaltonetworks.com/SupportAccount/MyAccount' ),
+    );
+
+    /** the page that asks for the sign-in of an application (APPS) */
+    public static function appUrl( string $app ): string
+    {
+        if( !isset( self::APPS[$app] ) )
+            throw new InvalidArgumentException( 'sign-in for: ' . implode( ', ', array_keys( self::APPS ) ) );
+        return self::APPS[$app]['url'];
+    }
+
     /** @var callable|null tests: function( string $method, string $url, array $headers, ?string $body ): array( status, header lines, body ) */
     public static $testClient = null;
 

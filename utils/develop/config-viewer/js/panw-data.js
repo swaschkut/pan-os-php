@@ -80,10 +80,22 @@ async function showPanwData(sourceId, preset) {
             pager, t.rows.length === 0 ? null : panwRows(t, src.id)].filter(Boolean));
     }
     const search = el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; await load(); }); } },
-        el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Show' })), facetBox, body);
+        el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Show' }), panwExportLinks(src.id, inputs)), facetBox, body);
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }),
         tabs, info, meta ? [search] : []);
     if (meta) await load();
+}
+
+// export of the rows of the query (every row, not only the page shown): CSV / JSON - the same filters as the table
+function panwExportLinks(srcId, inputs, labels) {
+    const href = (format) => {
+        const q = new URLSearchParams({ format });
+        for (const [k, i] of Object.entries(inputs)) if (!(labels && labels[k] && labels[k].hidden) && i.value.trim() !== '') q.set(k, i.value.trim());
+        return API + '/panw-data/' + encodeURIComponent(srcId) + '/export?' + q.toString();
+    };
+    const a = (format, text) => el('a', { class: 'button', href: '#', text, title: 'every row of this query as a file (' + format.toUpperCase() + ')',
+        onclick: (ev) => { ev.currentTarget.href = href(format); } , download: '' });
+    return el('span', { class: 'row' }, el('span', { class: 'muted', text: 'Export:' }), a('csv', 'CSV'), a('json', 'JSON'));
 }
 
 // the tabs: one button per group of sources; the sources of the chosen group as a second row (their labels)
@@ -131,7 +143,7 @@ function panwRows(t, sourceId) {
         k === 'url' ? el('td', {}, link(r.url, 'open'))
             : k === 'links' ? el('td', { class: 'wrap' }, (Array.isArray(r.links) ? r.links : []).map(l => el('div', {}, link(l && l.url, (l && l.text) || 'open'))))
             : k === 'front' ? el('td', {}, (Array.isArray(r.front) ? r.front : []).map(n => panwImage(sourceId, n, 'panw-front')))
-            : el('td', { class: k === 'policy' ? 'wrap panw-lines' : ['affected', 'fixed', 'ports'].includes(k) ? 'panw-lines panw-versions' : ['text', 'applies'].includes(k) && typeof r[k] === 'string' && r[k].includes('\n') ? 'wrap panw-lines' : ['text', 'description', 'title', 'name', 'products', 'details', 'last_os', 'replacement', 'notes'].includes(k) ? 'wrap' : '',
+            : el('td', { class: k === 'policy' ? 'wrap panw-lines' : ['affected', 'fixed', 'ports'].includes(k) ? 'panw-lines panw-versions' : typeof r[k] === 'string' && r[k].includes('\n') ? 'wrap panw-lines' : ['text', 'description', 'title', 'name', 'products', 'details', 'last_os', 'replacement', 'notes'].includes(k) ? 'wrap' : '',
                 text: Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] === undefined || r[k] === null ? '' : r[k]) })))));
 }
 
@@ -172,6 +184,9 @@ function panwLivePage(list, src, tabs, preset) {
             info.cve_status ? el('p', {}, 'CVE status: ', el('b', { text: info.cve_status }), info.link && /^https:\/\//.test(info.link)
                 ? el('span', {}, ' - ', el('a', { href: info.link, target: '_blank', rel: 'noopener noreferrer', text: 'NVD' })) : null) : null,
             info.release_time ? el('p', { class: 'muted', text: 'released ' + info.release_time }) : null,
+            // the support portal: the CSP account asked and the accounts of the user (Account Selector of the portal)
+            info.csp ? el('p', { class: 'muted', text: 'CSP account ' + info.csp + (Array.isArray(info.accounts) && info.accounts.length
+                ? ' - your accounts: ' + info.accounts.map(a => a.name.indexOf(a.id) === 0 ? a.name : a.id + ' ' + a.name).join(', ') : '') }) : null,
             Array.isArray(info.notes) && info.notes.length ? el('details', {}, el('summary', { text: 'Notes of the release' }), info.notes.map(n => el('p', { class: 'wrap', text: n }))) : null);
         body.replaceChildren(facts, el('div', { class: 'row' },
             el('span', { class: 'muted', text: (t.total === 0 ? 'nothing found' : (t.offset + 1) + ' - ' + (t.offset + t.rows.length) + ' of ' + t.total) + left }),
@@ -181,12 +196,12 @@ function panwLivePage(list, src, tabs, preset) {
     }
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }), tabs,
         el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description }), el('p', { text: state })),
-        // the Threat Vault website: the sign-in right here (the same card as in Account)
+        // the Threat Vault website, the support portal: the sign-in right here (the same card as in Account)
         src.key === 'panw-sso-session' ? el('div', { id: 'panw-sso-slot' }) : [],
         src.key_ok && !refused.length ? [el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; try { await load(); } catch (e) { body.replaceChildren(); throw e; } }); } },
-            el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Ask' })), body)] : []);
+            el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Ask' }), panwExportLinks(src.id, inputs, labels)), body)] : []);
     const slot = document.getElementById('panw-sso-slot');
-    if (slot) panwSsoCard(() => showPanwData(src.id)).then(c => slot.replaceWith(c))
+    if (slot) panwSsoCard(() => showPanwData(src.id), src.group === 'Support portal (sign-in)' ? 'support-portal' : 'threat-vault').then(c => slot.replaceWith(c))
         .catch(e => slot.replaceWith(el('div', { class: 'card' }, el('p', { class: 'error', text: 'Palo Alto Networks sign-in not available: ' + ((e && e.message) || e) }))));
 }
 

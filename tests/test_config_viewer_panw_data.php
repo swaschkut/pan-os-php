@@ -92,7 +92,10 @@ file_put_contents( $tmp . '/plugins/pp/plugin.php', '<?php return array( "api" =
 $server = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $viewer, $viewer . '/router.php' ), $null, $pipes, $viewer,
     $env + array( 'PHP_CLI_SERVER_WORKERS' => '4', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages, 'PANOSPHP_VIEWER_PLUGINS' => $tmp . '/plugins',
         // the sign-in at Palo Alto Networks and the Threat Vault website: a stand-in (its state in a file)
-        'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_mock.php' ), 'PANOSPHP_PANW_SSO_MOCK_STATE' => $tmp . '/sso-mock.json' ) );
+        // the support portal: a stand-in as well (synthetic data)
+        'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_portal_mock.php' ), 'PANOSPHP_PANW_SSO_MOCK_STATE' => $tmp . '/sso-mock.json',
+        'PANOSPHP_PANW_PORTAL_MOCK_STATE' => $tmp . '/portal-mock.json' ) );
+file_put_contents( $tmp . '/portal-mock.json', json_encode( array( 'signed' => TRUE, 'assets' => 3, 'base' => 0, 'calls' => array() ) ) );
 $jobs = proc_open( array( PHP_BINARY, $viewer . '/bin/jobs.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_JOBS' => '1', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages ) );
 register_shutdown_function( function() use ( $server, $jobs, $tmp ) {
     foreach( array( $server, $jobs ) as $p ) { proc_terminate( $p ); proc_close( $p ); }
@@ -272,7 +275,7 @@ $put( PanwDataEolHardware::URL, '<html><body><table><tr><th>End-of-Sale Product<
 $r = $alice( 'GET', 'panw-data' )[1]['sources'];
 $hws = array_values( array_filter( $r, function( $s ) { return $s['id'] === 'hardware'; } ) )[0] ?? array();
 eq( array( $hws['group'] ?? null, $hws['label'] ?? null, $hws['facets'] ?? null ), array( 'Hardware', 'Firewalls & appliances', array( 'family' ) ), 'hardware: group, label, facets of the source' );
-eq( array_values( array_unique( array_column( $r, 'group' ) ) ), array( 'PAN-OS release notes', 'Security advisories', 'Threat Vault', 'Hardware', 'End of life' ),
+eq( array_values( array_unique( array_column( $r, 'group' ) ) ), array( 'PAN-OS release notes', 'Security advisories', 'Threat Vault', 'Support portal (sign-in)', 'Hardware', 'End of life' ),
     'the groups of the tab (a source without a group is one of its own)' );
 eq( $root( 'POST', 'panw-data/hardware/runs', array() )[0], 403, 'hardware: www.paloaltonetworks.com not on the allow list - no update' );
 $root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com', 'deny' => '', 'users' => 'all' ) );
@@ -425,6 +428,36 @@ $t2 = $alice( 'GET', 'panw-data/threat-vault-web?q=example.com' );
 $s5 = $alice( 'POST', 'panw-sso', array() );
 eq( array( $t2[0], strpos( (string)( $t2[1]['error'] ?? '' ), 'sign in again' ) !== FALSE, $s5[1]['step'] ?? null ), array( 502, TRUE, 'select' ),
     'sso (viewer): the sign-in ended - the search says so; sign in with the kept user name / password' );
+// ---- 8d2. the support portal: the sign-in for it (its host on the allow list too), assets and members, export
+$p0 = $alice( 'POST', 'panw-sso', array( 'app' => 'support-portal' ) );
+$p1 = $alice( 'POST', 'panw-sso', array( 'app' => 'no-such' ) );
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com, security.paloaltonetworks.com, sso.paloaltonetworks.com, threatvault.paloaltonetworks.com, support.paloaltonetworks.com',
+    'deny' => '', 'users' => 'all' ) );
+$p2 = $alice( 'POST', 'panw-sso', array( 'app' => 'support-portal' ) );
+$ia = $alice( 'GET', 'panw-sso' )[1];
+$a1 = $alice( 'GET', 'panw-data/support-assets?csp=333' );
+$m1 = $alice( 'GET', 'panw-data/support-members' );
+$ec = $alice( 'GET', 'panw-data/support-assets/export?format=csv&csp=333' );
+$ej = $alice( 'GET', 'panw-data/support-members/export?format=json' );
+$fh = fopen( 'php://temp', 'w+' );
+fwrite( $fh, substr( (string)$ec[2], 3 ) );
+rewind( $fh );
+$lines = array();
+while( ( $l = fgetcsv( $fh, 0, ',', '"', '' ) ) !== FALSE )
+    $lines[] = $l;
+$ctype = '';
+foreach( (array)$ec[3] as $l )
+    if( preg_match( '/^(Content-Type|Content-Disposition):\s*(.*)$/i', $l, $mm ) ) $ctype .= strtolower( $mm[1] ) . '=' . trim( $mm[2] ) . ';';
+eq( array( $p0[0], $p1[0], $p2[0], $p2[1]['step'] ?? null, array_column( $ia['apps'] ?? array(), 'id' ), $a1[0], $a1[1]['total'] ?? null, $a1[1]['rows'][0]['address'] ?? null,
+        $a1[1]['info']['csp'] ?? null, count( $a1[1]['info']['accounts'] ?? array() ), $m1[1]['rows'][0]['email'] ?? null, isset( $a1[1]['key'] ),
+        $root( 'GET', 'panw-data/support-assets' )[0] ),
+    array( 403, 400, 200, 'done', array( 'threat-vault', 'support-portal' ), 200, 3, 'Example Street 1, 12345 Example City, BY, DE', '333', 2, 'ann@example.com', FALSE, 400 ),
+    'support portal (viewer): the sign-in for the portal (its host allowed), assets of the CSP account chosen, members; the session never handed out; root has none' );
+eq( array( $ec[0], count( $lines ), $lines[0][0] ?? null, $lines[1][0] ?? null, strpos( $ctype, 'content-type=text/csv' ) !== FALSE, (bool)preg_match( '/filename="support-assets-[0-9-]+Z\.csv"/', $ctype ),
+        $ej[0], $ej[1]['total'] ?? null, count( $ej[1]['rows'] ?? array() ), $alice( 'GET', 'panw-data/' . $id . '/export?format=csv' )[0] ),
+    array( 200, 4, 'Serial number', '012345678901', TRUE, TRUE, 200, 2, 2, 200 ),
+    'export of a table: every row of the query as CSV (labels of the columns) or JSON - the live portal and a source of the installation' );
+
 $alice( 'DELETE', 'panw-sso?all=1' );
 $i3 = $alice( 'GET', 'panw-sso' )[1];
 eq( array( $i3['user'], $i3['session'], $i3['pending'] ), array( null, FALSE, null ), 'sso (viewer): forget user name, password and session' );

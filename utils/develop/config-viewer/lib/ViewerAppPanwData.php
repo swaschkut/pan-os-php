@@ -217,6 +217,37 @@ trait ViewerAppPanwData
         return $t;
     }
 
+    /** an export of a table has at most this many rows */
+    const PANW_EXPORT_MAX = 10000;
+
+    /**
+     * GET panw-data/<source>/export?format=csv|json&<filter>=… - every row of the query (the same filters as the
+     * table; a live source asked with the user's own sign-in / key), as CSV (PanwData::csv) or JSON: array( name, type,
+     * body ). The same rows as the table and the command line (csv-out= / json-out=).
+     */
+    public function panwTableExport( array $user, $id, array $q ): array
+    {
+        $format = ( $q['format'] ?? 'csv' ) === 'json' ? 'json' : 'csv';
+        $all = null;
+        for( $offset = 0; $offset < self::PANW_EXPORT_MAX; $offset += 500 )
+        {
+            $t = $this->panwTable( $user, $id, array( 'offset' => (string)$offset, 'limit' => '500' ) + array_diff_key( $q, array( 'offset' => 1, 'limit' => 1, 'format' => 1 ) ) );
+            if( $all === null )
+                $all = $t;
+            else
+                $all['rows'] = array_merge( $all['rows'], $t['rows'] );
+            if( count( $t['rows'] ) < 500 || count( $all['rows'] ) >= (int)$t['total'] )
+                break;
+        }
+        $all['offset'] = 0;
+        $all['rows'] = array_slice( $all['rows'], 0, self::PANW_EXPORT_MAX );
+        $name = preg_replace( '/[^a-z0-9-]/', '', (string)$id ) . '-' . gmdate( 'Y-m-d-His' ) . 'Z.' . $format;
+        if( $format === 'json' )
+            return array( 'name' => $name, 'type' => 'application/json', 'body' => json_encode( array( 'source' => $id, 'exported' => time(), 'columns' => $all['columns'],
+                'total' => $all['total'], 'rows' => $all['rows'] ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+        return array( 'name' => $name, 'type' => 'text/csv; charset=utf-8', 'body' => PanwData::csv( $all ) );
+    }
+
     /**
      * GET panw-data/<source>/images/<name> - a picture of the cache (png / jpg / gif, checked by its bytes): array( path, mime );
      * every user (the data is the same for everybody)
@@ -303,16 +334,28 @@ trait ViewerAppPanwData
         $this->q( "DELETE FROM user_keys WHERE user_id = ? AND kind = 'named' AND lower(target) = ?", array( $user['id'], $name ) );
     }
 
-    /** the sign-in is personal: never with an API token; the hosts by the network rules of the user */
-    private function panwSsoCheck( array $user ): void
+    /**
+     * the sign-in is personal: never with an API token; the host of the sign-in and of the page it is for ($appUrl,
+     * default the Threat Vault website) by the network rules of the user
+     */
+    private function panwSsoCheck( array $user, ?string $appUrl = null ): void
     {
         $this->panwLoad();
         PanwData::source( 'threat-vault-web' );
         if( isset( $user['token'] ) )
             throw new ViewerException( 'the Palo Alto Networks sign-in is personal - not with an API token', 403 );
-        foreach( array( PanwSso::SSO_HOST, PanwDataThreatVaultWeb::HOST ) as $h )
+        foreach( array( PanwSso::SSO_HOST, strtolower( (string)parse_url( $appUrl ?? PanwSso::appUrl( 'threat-vault' ), PHP_URL_HOST ) ) ) as $h )
             if( ( $why = $this->networkRefusal( 'panos', $h, $user ) ) !== null )
                 throw new ViewerException( $why, 403 );
+    }
+
+    /** the hosts of the sign-in and of the pages it is for */
+    private static function panwSsoHosts(): array
+    {
+        $out = array( PanwSso::SSO_HOST );
+        foreach( PanwSso::APPS as $a )
+            $out[] = strtolower( (string)parse_url( $a['url'], PHP_URL_HOST ) );
+        return $out;
     }
 
     /** GET panw-sso: the state of the sign-in of the user (the user name only - never the password or the session) */
@@ -326,10 +369,13 @@ trait ViewerAppPanwData
         $pending = json_decode( (string)$this->panwSecret( $user, self::SSO_PENDING ), TRUE );
         $pendingOk = is_array( $pending ) && time() - (int)( $pending['at'] ?? 0 ) < self::SSO_PENDING_TTL;
         $hosts = array();
-        foreach( array( PanwSso::SSO_HOST, PanwDataThreatVaultWeb::HOST ) as $h )
+        foreach( self::panwSsoHosts() as $h )
             $hosts[] = array( 'host' => $h, 'refused' => $this->networkRefusal( 'panos', $h, $user ) );
+        $apps = array();
+        foreach( PanwSso::APPS as $k => $a )
+            $apps[] = array( 'id' => $k, 'title' => $a['title'] );
         return array( 'user' => is_array( $login ) ? (string)( $login['u'] ?? '' ) : null, 'session' => $this->panwSecret( $user, self::SSO_SESSION ) !== null,
-            'pending' => $pendingOk ? self::panwSsoPublic( $pending['st'] ) : null, 'hosts' => $hosts );
+            'pending' => $pendingOk ? self::panwSsoPublic( $pending['st'] ) : null, 'hosts' => $hosts, 'apps' => $apps );
     }
 
     /** what the page sees of a step: step, options (id / label) or label - never cookies or state handles */
@@ -357,13 +403,18 @@ trait ViewerAppPanwData
     }
 
     /**
-     * POST panw-sso {user, password, save}: sign in (the user name / password given, else the ones kept); save (default):
-     * they are kept for the next sign-in. Answers step 'done', 'select' (options) or 'code' (label)
+     * POST panw-sso {user, password, save, app}: sign in for an application (PanwSso::APPS: threat-vault (default),
+     * support-portal - each asks for the sign-in of its own) with the user name / password given, else the ones kept;
+     * save (default): they are kept for the next sign-in. Answers step 'done', 'select' (options) or 'code' (label)
      */
     public function panwSsoStart( array $user, array $in ): array
     {
-        $this->panwSsoCheck( $user );
         $this->panwLoad();
+        PanwData::source( 'threat-vault-web' );
+        $app = is_string( $in['app'] ?? null ) && $in['app'] !== '' ? $in['app'] : 'threat-vault';
+        if( !isset( PanwSso::APPS[$app] ) )
+            throw new ViewerException( 'sign-in for: ' . implode( ', ', array_keys( PanwSso::APPS ) ), 400 );
+        $this->panwSsoCheck( $user, PanwSso::appUrl( $app ) );
         $u = is_string( $in['user'] ?? null ) ? trim( $in['user'] ) : '';
         $p = is_string( $in['password'] ?? null ) ? $in['password'] : '';
         if( $u === '' && $p === '' )
@@ -380,7 +431,7 @@ trait ViewerAppPanwData
         try
         {
             $sso = new PanwSso( $this->panwSecret( $user, self::SSO_SESSION ) );
-            return $this->panwSsoStep( $user, $sso, $sso->start( PanwDataThreatVaultWeb::URL, $u, $p ) );
+            return $this->panwSsoStep( $user, $sso, $sso->start( PanwSso::appUrl( $app ), $u, $p ) );
         }
         catch( RuntimeException $e )
         {
@@ -396,6 +447,9 @@ trait ViewerAppPanwData
         $pending = json_decode( (string)$this->panwSecret( $user, self::SSO_PENDING ), TRUE );
         if( !is_array( $pending ) || time() - (int)( $pending['at'] ?? 0 ) >= self::SSO_PENDING_TTL )
             throw new ViewerException( 'no sign-in under way (or it took longer than ' . ( self::SSO_PENDING_TTL / 60 ) . ' minutes) - sign in again', 409 );
+        // the page the sign-in under way is for (the support portal: its host as well)
+        if( is_string( $pending['st']['app'] ?? null ) && preg_match( PanwSso::HOST_RE, $pending['st']['app'] ) )
+            $this->panwSsoCheck( $user, $pending['st']['app'] );
         try
         {
             $sso = new PanwSso();

@@ -75,6 +75,28 @@ Command line: `pan-os-php type=panw-data sso=login [user=<email>]` (password, se
 `type=panw-data source=threat-vault-web search=CVE-2024-3400 [source_type=vulnerability-protection-signatures]`,
 `sso=logout` / `sso=forget`.
 
+## Support portal: assets and members of your CSP account
+
+The tab **Support portal (sign-in)** reads the customer support portal (support.paloaltonetworks.com) with your own
+sign-in - read only, asked live, shown to you only (never kept by the installation, not in the export of PANW data):
+
+* **Assets**: serial number, model, asset name and type, SKU, support, the licences (one per line: status and until
+  when), the auth codes, the first expiry, the address (location) - **Licences and address**: "the list only" is faster
+* **Members**: name, email, roles, state, MFA, activated, last sign-in
+* **CSP account**: the number of the account (Account Selector of the portal) - empty: your default account. The
+  answer lists your accounts. Every query names the account; there is no "current account"
+* the sign-in: the same card as for the Threat Vault website, **Sign in for: Customer support portal** - the portal asks
+  for the sign-in of its own (often only the second factor again)
+* network: `sso.paloaltonetworks.com` and `support.paloaltonetworks.com` allowed for you; not with an API token
+* **Export**: CSV or JSON of every row of the query (this works for every table of PANW data)
+
+Command line: `pan-os-php type=panw-data sso=login app=support-portal`, then
+`type=panw-data source=support-assets [csp=<number>] [search=<serial>] [details=no] [csv-out=assets.csv]`,
+`type=panw-data source=support-members [csp=<number>] [csv-out=members.csv]`.
+
+The portal has no public API: pan-os-php reads it as its pages do (the token of the page, its JSON endpoints). When
+Palo Alto Networks changes the portal, the tab says so - see `todo/config-viewer-panw-data-and-live.md` (B).
+
 ## Threat Vault: your own key
 
 Threat Vault is not kept by the installation - every **Ask** asks Palo Alto Networks with **your** Threat Vault API key:

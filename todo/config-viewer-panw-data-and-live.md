@@ -42,6 +42,13 @@ configurations (A1, A7). Sven 2026-12-01: only public pages are used - pan-os-ph
 Still to check: the old `lib/resources/panos_release_notes` +
 `utils/develop/panos-release-notes` go when the first data of `type=panw-data` is shipped in `lib/resources/panw-data`.
 
+Wish (Sven, 2026-12-02): **NGFW credits estimator** as a source of PANW data -
+https://www.paloaltonetworks.com/resources/tools/ngfw-credits-estimator (Software NGFW / Cloud NGFW credits: how many
+credits a deployment needs - vCPUs, subscriptions, …). To look at first: is it a page with a table / a calculator in
+the browser (its numbers in a script or a JSON of the page?), public (no sign-in); then: the values as data (cache,
+update like the other public sources) and the calculation in pan-os-php (one implementation: tab and command line) -
+e.g. next to the hardware refresh (VM-Series / software firewall as replacement).
+
 ## B. Support portal (support.paloaltonetworks.com) with the user's login
 
 | # | Wish (Sven) |
@@ -153,8 +160,20 @@ own rights: `GET /api/UserProfile/GetUserPrivileges` (`data.privileges[]`: name,
 * download: a button per file - **not clicked** (0.5 - 0.9 GB); what it calls (a signed link?) still to read
 * Dynamic Updates: the same page with other content types - not looked at yet
 
-**Next (step 0, rest)**: the bodies of the POSTs (GetAssetData, GetContentUpdates,
-GetContentUpdatesFilters, ManageUsers); the download of a software file (Sven clicks one small file, it is read
+**Step 1 ✅ 2026-12-02** (read, show, export): `lib/misc-classes/panw-data/PanwSupportPortal.php` (the portal page → token,
+userAccountId, CSP account, the accounts of the selector; `api()` with the bearer token), sources `support-assets`
+(GetAssetData in pages - from 0 or 1, both read -, per asset GetAssetLicense and GetAssetDetails: licences, auth codes,
+first expiry, address) and `support-members` (ManageUsers action=Get); `PanwSso::APPS` (threat-vault, support-portal),
+viewer sign-in "Sign in for", CLI `sso=login app=support-portal`; export of every table CSV / JSON (viewer
+`GET panw-data/<source>/export`, CLI `csv-out=` / `json-out=`, one implementation `PanwData::csv`). Seen in step 0
+(second round): `GetAssetData` body `support_account_id, user_account_id, family_id, sort_by, index, size,
+search_text`; `GetAssetDetails` body `support_account_id, user_account_id, serial_number, type_id` → `data.form_fields[]`,
+the address in `location.value[]` (country, region, city, zipcode, address1, address2); header
+`Authorization: Bearer <AccessToken>`. **Not seen**: the body of `ManageUsers` (the list is asked only when the page
+loads) - sent: an empty object; to check with the first real run. The account list of the selector: read from
+`<option>` markup where the page has it (to check).
+
+**Next (step 0, rest)**: the bodies of the POSTs (GetContentUpdates, GetContentUpdatesFilters, ManageUsers); the download of a software file (Sven clicks one small file, it is read
 along); Dynamic Updates. Then decide: how pan-os-php gets the token (PanwSso → the portal page → the token) - the
 part that needs the most care, and the terms of use (B "Open / to check first").
 
