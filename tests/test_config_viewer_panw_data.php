@@ -535,6 +535,27 @@ eq( array( $rf[0], $rf[1]['serial'] ?? null, $rf[1]['address'] ?? null, $rf2[0],
     array( 200, '012345678901', 'Example Street 1, 12345 Example City, BY, DE', 400, 200, 'support-assets', TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE ),
     'support portal (viewer): one asset again (live); troubleshooting of the query - requests (values masked), never a token, password, cookie, serial or value of an answer' );
 
+// a restart of the viewer (the job runner starts again): every user signed out of Palo Alto Networks; user name /
+// password kept (alice chose so); the copy stays readable, a sync asks for the sign-in
+$before = $alice( 'GET', 'panw-sso' )[1];
+$jobsEnv = $env + array( 'PANOSPHP_VIEWER_JOBS' => '1', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages, 'PANOSPHP_VIEWER_SUPPORT_CHECK' => '1',
+    'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_portal_mock.php' ), 'PANOSPHP_PANW_SSO_MOCK_STATE' => $tmp . '/sso-mock.json',
+    'PANOSPHP_PANW_PORTAL_MOCK_STATE' => $tmp . '/portal-mock.json' );
+proc_terminate( $jobs );
+for( $i = 0; $i < 50 && proc_get_status( $jobs )['running']; $i++ )
+    usleep( 100000 );
+$jobs2 = proc_open( array( PHP_BINARY, $viewer . '/bin/jobs.php' ), $null, $pipes, $viewer, $jobsEnv );
+register_shutdown_function( function() use ( $jobs2 ) { proc_terminate( $jobs2 ); proc_close( $jobs2 ); } );
+$after = $before;
+for( $i = 0; $i < 50 && !empty( $after['session'] ); $i++ )
+{
+    usleep( 200000 );
+    $after = $alice( 'GET', 'panw-sso' )[1];
+}
+eq( array( $before['session'], $after['session'], $after['user'], $alice( 'GET', 'panw-data/support' )[1]['signed_in'] ?? null, $alice( 'GET', 'panw-data/support-assets?csp=333' )[1]['total'] ?? null,
+        $alice( 'POST', 'panw-data/support/sync', array( 'csp' => '333' ) )[0] ),
+    array( TRUE, FALSE, 'alice@example.com', FALSE, 3, 400 ),
+    'restart of the viewer: every user signed out of Palo Alto Networks (user name / password kept as chosen); the copy stays, a sync asks for the sign-in' );
 $alice( 'DELETE', 'panw-sso?all=1' );
 $i3 = $alice( 'GET', 'panw-sso' )[1];
 eq( array( $i3['user'], $i3['session'], $i3['pending'] ), array( null, FALSE, null ), 'sso (viewer): forget user name, password and session' );

@@ -70,6 +70,10 @@ needs your customer account at Palo Alto Networks:
   itself has ended, the search says so: sign in again (with the kept user name / password only the code is asked)
 * network: `sso.paloaltonetworks.com` and `threatvault.paloaltonetworks.com` allowed for you; not with an API token
 * **Sign out** forgets the session; **Forget user name and password** everything
+* **every restart and every update of the viewer signs every user out** (the session and a sign-in under way of every
+  user end when the job runner starts; the log of the runner says how many). User name and password kept by your choice
+  stay - the next sign-in asks only for the second factor. Your copy of the support portal stays readable; the
+  automatic sync waits until you are signed in again (the page says so)
 
 Command line: `pan-os-php type=panw-data sso=login [user=<email>]` (password, second factor and code are typed),
 `type=panw-data source=threat-vault-web search=CVE-2024-3400 [source_type=vulnerability-protection-signatures]`,

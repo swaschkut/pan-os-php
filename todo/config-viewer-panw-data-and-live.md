@@ -103,7 +103,8 @@ stamp, a sync (also automatic every 24 h), reads fast from the store, export fro
 (`PanwSso::requestMany`, curl_multi), saved every 40, resumable; viewer: `<data>/support-portal/<user id>/`, run type
 `panw-support` in the project of the installation (every user for himself, the session in the key store of the run,
 the copy of the run back into the user's copy), job runner checks the automatic sync every minute.
-Open: the speed against the real portal (8 parallel - the portal may limit it), the Devices page, licence files (B4),
+Sven, 2026-12-02: every restart / update of the viewer signs every user out of Palo Alto Networks (built: runnerReset ->
+panwSsoEndAll). Open: the speed against the real portal (8 parallel - the portal may limit it), the Devices page, licence files (B4),
 Updates.
 
 ### B0. What the portal does (step 0, 2026-12-02: read along in the browser with Sven's login, read only)

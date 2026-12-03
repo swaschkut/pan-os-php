@@ -658,6 +658,20 @@ trait ViewerAppPanwData
         return $s === null || $s === '' ? null : $s;
     }
 
+    /**
+     * every user signed out of Palo Alto Networks (the session and a sign-in under way of every user) - at every start of
+     * the job runner, so after every restart and update of the viewer. User name and password a user chose to keep stay:
+     * the next sign-in asks only for the second factor. Answers how many sessions ended (also in the log of the runner).
+     */
+    public function panwSsoEndAll( string $why ): int
+    {
+        $n = $this->q( "DELETE FROM user_keys WHERE kind = 'named' AND lower(target) = ?", array( self::SSO_SESSION ) )->rowCount();
+        $this->q( "DELETE FROM user_keys WHERE kind = 'named' AND lower(target) = ?", array( self::SSO_PENDING ) );
+        if( $n > 0 )
+            $this->runnerLog( 'Palo Alto Networks sign-in: ' . $n . ' session(s) ended (' . $why . ')' );
+        return $n;
+    }
+
     private function panwSecretDrop( array $user, string $name ): void
     {
         $this->q( "DELETE FROM user_keys WHERE user_id = ? AND kind = 'named' AND lower(target) = ?", array( $user['id'], $name ) );

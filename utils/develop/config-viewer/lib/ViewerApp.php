@@ -2694,6 +2694,11 @@ class ViewerApp
         // key stores of imports that were running
         foreach( array_merge( glob( $this->dataDir . '/projects/*/jobs/*/.panconfkeystore' ) ?: array(), glob( $this->dataDir . '/projects/*/jobs/*/.egress-key' ) ?: array() ) as $f )
             @unlink( $f );
+        // a sync of the support portal that was running: its copy (plain, in the folder of the run) goes
+        foreach( glob( $this->dataDir . '/projects/' . self::SYSTEM_PID . '/jobs/*/.sensitive/support-store', GLOB_ONLYDIR ) ?: array() as $d )
+            self::rmTree( $d );
+        // a restart / an update of the viewer signs every user out of Palo Alto Networks (panwSsoEndAll)
+        $this->panwSsoEndAll( 'restart of the viewer' );
     }
 
     // ------------------------------------------------------------------ audit log
