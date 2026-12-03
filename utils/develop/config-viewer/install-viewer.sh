@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# pan-os-php config viewer - installation with one file (computer with internet; Docker is installed when it is missing).
+# pan-os-php config viewer - installation with one file (computer with internet). Docker is the requirement: nothing of
+# it is installed, started or changed without a "yes" to a question - without Docker the viewer is not installed.
 #
 #   curl -fsSL https://raw.githubusercontent.com/swaschkut/pan-os-php/alpha/utils/develop/config-viewer/install-viewer.sh | bash
 #   or:  bash install-viewer.sh [folder]
@@ -9,8 +10,11 @@
 # are downloaded again, settings (.env), plug-ins (plugins/) and all data stay.
 #
 # Docker: the script finds out the system (Linux, macOS, Windows with WSL) and checks the Docker command line, the
-# engine, whether this user may use it, and "docker compose". What is missing it installs - after a question (no
-# terminal: only with PANOSPHP_INSTALL_DOCKER=yes), without Docker Desktop:
+# engine, whether this user may use it, and "docker compose". What is missing it names first; then it asks for each step
+# on its own (install packages, start the engine, add the user to the group docker, …) - the answer must be "yes";
+# Enter or anything else is no. A "no" (or no terminal) stops the installation: the viewer is not installed, nothing
+# more is changed, and the script says how to set up Docker by hand. PANOSPHP_INSTALL_DOCKER=yes is the "yes" given
+# in advance for every step (no question - for scripted installations). What it would install, without Docker Desktop:
 #   Linux / WSL   Docker Engine, CLI and Compose plugin from the repository of Docker (Debian, Ubuntu and derivatives,
 #                 Fedora, RHEL, CentOS, Rocky, AlmaLinux; others: the commands are shown), started with the system,
 #                 this user in the group docker - needs sudo
@@ -20,7 +24,7 @@
 #
 # Settings:  PANOSPHP_CHANNEL  alpha (default) | beta | dev | main  - branch of the files and tag of the image
 #            VIEWER_HTTPS=yes VIEWER_DOMAIN=<name>                  - HTTPS without questions (see panosphp-viewer setup)
-#            PANOSPHP_INSTALL_DOCKER=yes | no                       - install missing Docker parts without a question / never
+#            PANOSPHP_INSTALL_DOCKER=yes | no                       - "yes" in advance to every step of Docker / never
 #            PANOSPHP_DOCKER_REPO=<url>                             - a mirror of https://download.docker.com
 #            VIEWER_COLIMA_CPUS / VIEWER_COLIMA_MEMORY (GB)        - the VM of Colima (default: half of the Mac)
 # Without internet: the air-gap bundle (one file with images, install.sh inside) - ask for it.
@@ -39,8 +43,10 @@ say()  { echo "install-viewer: $*"; }
 
 command -v curl >/dev/null 2>&1 || fail "curl is missing"
 
-# questions need the terminal also when this script comes through a pipe (curl … | bash)
-if [ -t 0 ]; then in=/dev/stdin; elif ( exec < /dev/tty ) 2>/dev/null; then in=/dev/tty; else in=/dev/null; fi
+# questions need the terminal also when this script comes through a pipe (curl … | bash); PANOSPHP_INSTALL_INPUT: the
+# answers from a file (tests only)
+if [ -n "${PANOSPHP_INSTALL_INPUT:-}" ]; then in="$PANOSPHP_INSTALL_INPUT"; exec 3< "$in"; in=/dev/fd/3
+elif [ -t 0 ]; then in=/dev/stdin; elif ( exec < /dev/tty ) 2>/dev/null; then in=/dev/tty; else in=/dev/null; fi
 
 # ---------------------------------------------------------------------------------------------------------- Docker
 DOCKER_REPO="${PANOSPHP_DOCKER_REPO:-https://download.docker.com}"
@@ -123,17 +129,38 @@ as_root() {
     if [ "$(id -u)" = 0 ]; then "$@"; else "${PANOSPHP_SUDO:-sudo}" "$@"; fi
 }
 
-# ask before installing: PANOSPHP_INSTALL_DOCKER=yes (no question) / no (never); without a terminal: no
-want_install() {
+# every step of Docker needs a "yes" (default: no). PANOSPHP_INSTALL_DOCKER=yes: the yes in advance; no: never;
+# without a terminal: no. ask_step "<what will be done>" "<the commands / the details>"
+DONE=()        # the steps done so far (said when a later step is refused)
+ask_step() {
     local a=""
+    echo
+    say "step: $1"
+    [ -z "${2:-}" ] || printf '%s\n' "$2" | sed 's/^/                 /'
     case "$(printf '%s' "${PANOSPHP_INSTALL_DOCKER:-}" | tr 'A-Z' 'a-z')" in
-        yes|y|1|true) return 0 ;;
+        yes|y|1|true) say "PANOSPHP_INSTALL_DOCKER=yes: done without a question"; return 0 ;;
         no|n|0|false) return 1 ;;
     esac
     [ "$in" != /dev/null ] || return 1
-    printf 'install-viewer: %s - do it now? [y/N] ' "$1"
-    read -r a < "$in" || true
-    case "$a" in y|Y|yes|Yes|j|J|ja|Ja) return 0 ;; *) return 1 ;; esac
+    printf 'install-viewer: may this be done now? Type yes to allow it, anything else stops the installation: '
+    # (the answers of a test: one line after the other from the open file)
+    if [ "$in" = /dev/fd/3 ]; then read -r a <&3 || true; else read -r a < "$in" || true; fi
+    echo
+    case "$(printf '%s' "$a" | tr 'A-Z' 'a-z')" in yes|ja) return 0 ;; *) return 1 ;; esac
+}
+
+# a step refused: the viewer is not installed - what was done, what is missing, how to do it by hand
+no_docker() {
+    echo
+    say "NOT INSTALLED: the config viewer needs Docker - $(state_text "$STATE")."
+    if [ "${#DONE[@]}" -gt 0 ]; then
+        say "done before (after your yes):"; local d; for d in "${DONE[@]}"; do say "  - $d"; done
+    else
+        say "nothing was installed or changed on this computer."
+    fi
+    say "set up Docker yourself (help page Installation, docs/0-installation.md - https://docs.docker.com/engine/install/),"
+    say "then run this command again. Scripted, without questions: PANOSPHP_INSTALL_DOCKER=yes"
+    exit 1
 }
 
 # Debian, Ubuntu and derivatives (Mint, Pop!_OS, …): the apt repository of Docker
@@ -200,81 +227,110 @@ linux_manual() {
     say "  then: sudo systemctl enable --now docker; sudo usermod -aG docker \$USER; log in again; this command again"
 }
 
-macos_docker() {
-    local cpus mem ncpu gb
-    command -v brew >/dev/null 2>&1 || fail "Homebrew is missing - install it first (https://brew.sh), then this command again"
-    case "$STATE" in
-        cli|compose)
-            brew install docker docker-compose colima
+# the next step for the state of Docker: STEP (what) and STEP_CMD (the commands) - empty STEP: not possible here
+plan_step() {
+    STEP=""; STEP_CMD=""
+    case "$OS:$STATE" in
+        macos:cli|macos:compose)
+            STEP="install the Docker command line and Compose with Homebrew (no Docker Desktop)"
+            STEP_CMD="brew install docker docker-compose
+plus a link of the Compose plugin in ~/.docker/cli-plugins" ;;
+        macos:engine)
+            colima_size
+            if [ -d /Applications/Docker.app ] && ! command -v colima >/dev/null 2>&1; then
+                STEP="start Docker Desktop (installed on this Mac)"; STEP_CMD="open -a Docker"
+            elif command -v colima >/dev/null 2>&1; then
+                STEP="start Colima - the Docker engine in a Linux VM: $CPUS CPUs, $MEM GB memory, 60 GB disk"
+                STEP_CMD="colima start --cpu $CPUS --memory $MEM --disk 60"
+            else
+                STEP="install Colima with Homebrew and start it - the Docker engine in a Linux VM: $CPUS CPUs, $MEM GB memory, 60 GB disk"
+                STEP_CMD="brew install colima
+colima start --cpu $CPUS --memory $MEM --disk 60"
+            fi ;;
+        linux:cli|wsl:cli)
+            [ -n "$FAMILY" ] || return 0
+            STEP="install Docker Engine, CLI and Compose plugin from $DOCKER_REPO (adds the package repository of Docker; sudo; no Docker Desktop)"
+            STEP_CMD="packages: docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin" ;;
+        linux:compose|wsl:compose)
+            [ -n "$FAMILY" ] || return 0
+            STEP="install the Compose plugin from $DOCKER_REPO (sudo)"; STEP_CMD="package: docker-compose-plugin" ;;
+        linux:engine|wsl:engine)
+            STEP="start the Docker engine now and with every start of the system (sudo)"
+            if [ "$(ps -p 1 -o comm= 2>/dev/null)" = systemd ] && command -v systemctl >/dev/null 2>&1; then STEP_CMD="systemctl enable --now docker"
+            else STEP_CMD="service docker start"; fi ;;
+        linux:permission|wsl:permission)
+            STEP="add user $(id -un) to the group docker (sudo) - members of this group can control Docker, which means root rights on this computer"
+            STEP_CMD="usermod -aG docker $(id -un)" ;;
+    esac
+}
+
+# the size of the Colima VM: half of the Mac (VIEWER_COLIMA_CPUS / VIEWER_COLIMA_MEMORY)
+colima_size() {
+    local ncpu gb
+    ncpu="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"; gb=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1073741824 ))
+    CPUS="${VIEWER_COLIMA_CPUS:-$(( ncpu / 2 > 2 ? ncpu / 2 : 2 ))}"; MEM="${VIEWER_COLIMA_MEMORY:-$(( gb / 2 > 4 ? gb / 2 : 4 ))}"
+    [[ "$CPUS" =~ ^[0-9]+$ ]] && [[ "$MEM" =~ ^[0-9]+$ ]] || fail "VIEWER_COLIMA_CPUS / VIEWER_COLIMA_MEMORY: numbers (CPUs, GB)"
+}
+
+# the step allowed: do it
+do_step() {
+    case "$OS:$STATE" in
+        macos:cli|macos:compose)
+            brew install docker docker-compose
             # "docker compose" finds the Compose plugin of Homebrew
             mkdir -p "$HOME/.docker/cli-plugins"
-            ln -sfn "$(brew --prefix)/opt/docker-compose/bin/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
-            ;;
+            ln -sfn "$(brew --prefix)/opt/docker-compose/bin/docker-compose" "$HOME/.docker/cli-plugins/docker-compose" ;;
+        macos:engine)
+            if [ -d /Applications/Docker.app ] && ! command -v colima >/dev/null 2>&1; then
+                say "starting Docker Desktop …"; open -a Docker
+            else
+                command -v colima >/dev/null 2>&1 || brew install colima
+                colima start --cpu "$CPUS" --memory "$MEM" --disk 60
+                say "Colima must run whenever the viewer runs: colima start after a restart of the Mac, or with the Mac: brew services start colima"
+            fi ;;
+        *:cli) linux_packages docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin || { linux_manual; exit 1; } ;;
+        *:compose) linux_packages docker-compose-plugin || { linux_manual; exit 1; } ;;
+        *:engine) linux_start ;;
+        *:permission) linux_group ;;
     esac
-    docker_state
-    if [ "$STATE" = engine ]; then
-        if [ -d /Applications/Docker.app ] && ! command -v colima >/dev/null 2>&1; then
-            # Docker Desktop is installed: start it and wait
-            say "starting Docker Desktop …"
-            open -a Docker
-        else
-            command -v colima >/dev/null 2>&1 || brew install colima
-            ncpu="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"; gb=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1073741824 ))
-            cpus="${VIEWER_COLIMA_CPUS:-$(( ncpu / 2 > 2 ? ncpu / 2 : 2 ))}"; mem="${VIEWER_COLIMA_MEMORY:-$(( gb / 2 > 4 ? gb / 2 : 4 ))}"
-            [[ "$cpus" =~ ^[0-9]+$ ]] && [[ "$mem" =~ ^[0-9]+$ ]] || fail "VIEWER_COLIMA_CPUS / VIEWER_COLIMA_MEMORY: numbers (CPUs, GB)"
-            say "starting Colima: $cpus CPUs, $mem GB memory (VIEWER_COLIMA_CPUS / VIEWER_COLIMA_MEMORY)"
-            colima start --cpu "$cpus" --memory "$mem" --disk 60
-            say "Colima must run whenever the viewer runs: colima start after a restart of the Mac, or with the Mac: brew services start colima"
-        fi
-    fi
 }
 
 ensure_docker() {
-    local i what round
+    local i round was
     detect_os
     say "computer: $(os_text)"
     if [ "$OS" = windows ]; then
         say "on Windows the viewer runs in WSL 2 (Ubuntu). In PowerShell as administrator: wsl --install -d Ubuntu"
-        fail "restart Windows, open \"Ubuntu\" and run this command there (Docker is installed there if missing)"
+        fail "nothing installed - restart Windows, open \"Ubuntu\" and run this command there (it asks before it installs Docker)"
     fi
     docker_state
     [ "$STATE" = ok ] && return 0
-    [ "$STATE" = podman ] && fail "$(state_text podman) (Podman's docker command). Remove podman-docker and run this command again - Docker is installed then"
-    say "$(state_text "$STATE")"
+    [ "$STATE" = podman ] && fail "$(state_text podman) (Podman's docker command). Remove podman-docker and run this command again"
+    say "the config viewer needs Docker: $(state_text "$STATE")"
+    [ "$OS" = macos ] && [ "$STATE" != engine ] && ! command -v brew >/dev/null 2>&1 \
+        && fail "NOT INSTALLED: Docker is missing and Homebrew is missing as well - nothing installed; install Docker yourself (or Homebrew: https://brew.sh), then this command again"
     if [ "$OS" = wsl ] && [ "$STATE" = cli ]; then
-        say "Docker Desktop for Windows is installed? Then do not install here: switch on its WSL integration for this Ubuntu (Settings, Resources, WSL integration) and run this command again"
+        say "Docker Desktop for Windows is installed? Then answer no: switch on its WSL integration for this Ubuntu (Settings, Resources, WSL integration) and run this command again"
     fi
-    case "$STATE" in
-        engine) what="start the Docker engine" ;;
-        permission) what="add user $(id -un) to the group docker (sudo)" ;;
-        *) if [ "$OS" = macos ]; then what="install Docker CLI, Compose and Colima with Homebrew (no Docker Desktop)"
-           else what="install Docker Engine, CLI and Compose from $DOCKER_REPO (no Docker Desktop; sudo)"; fi ;;
-    esac
-    if ! want_install "$what"; then
-        fail "$(state_text "$STATE") - help page Installation (docs/0-installation.md); without a question: PANOSPHP_INSTALL_DOCKER=yes"
-    fi
-    # one part after the other (e.g. the engine started, then this user into the group docker) - the answer counts for all
-    for round in 1 2 3; do
-        case "$OS" in
-            macos) macos_docker ;;
-            linux|wsl)
-                case "$STATE" in
-                    cli) linux_packages docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin || { linux_manual; exit 1; }
-                         linux_start; linux_group ;;
-                    compose) linux_packages docker-compose-plugin || { linux_manual; exit 1; } ;;
-                    engine) linux_start ;;
-                    permission) linux_group ;;
-                esac ;;
-            *) fail "$(state_text "$STATE") - install Docker for $(os_text) by hand: https://docs.docker.com/engine/install/" ;;
-        esac
-        # the engine may need a moment (Docker Desktop, Colima, the service)
+    # one step after the other (installed, started, this user into the group docker) - each with its own question
+    for round in 1 2 3 4 5; do
+        plan_step
+        if [ -z "$STEP" ]; then
+            case "$OS" in linux|wsl) linux_manual ;; *) say "install Docker for $(os_text) by hand: https://docs.docker.com/engine/install/" ;; esac
+            fail "NOT INSTALLED: $(state_text "$STATE") - nothing was installed for it"
+        fi
+        ask_step "$STEP" "$STEP_CMD" || no_docker
+        was="$STATE"
+        do_step
+        DONE+=("$STEP")
+        # a start: the engine may need a moment (Docker Desktop, Colima, the service)
         for i in $(seq 1 60); do
             docker_state
-            [ "$STATE" = engine ] || break
+            [ "$was" = engine ] && [ "$STATE" = engine ] || break
             sleep 2
         done
         if [ "$STATE" = ok ] || [ "$STATE" = podman ]; then break; fi
-        say "$(state_text "$STATE")"
+        say "next: $(state_text "$STATE")"
     done
     [ "$STATE" = ok ] || fail "after the installation: $(state_text "$STATE") - help page Installation (docs/0-installation.md)"
     say "Docker: $(docker version --format '{{.Server.Version}}' 2>/dev/null || sg docker -c "docker version --format '{{.Server.Version}}'" 2>/dev/null), $(docker compose version --short 2>/dev/null || echo compose)"

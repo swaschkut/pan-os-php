@@ -1,10 +1,13 @@
 # Installation (macOS, Windows, Linux)
 
-The config viewer runs in **Docker**; the viewer and everything it needs come as Docker images. One command installs
-and starts the viewer (step 3) - **and installs Docker first when it is missing** (without Docker Desktop, after a
-question):
+The config viewer runs in **Docker**; the viewer and everything it needs come as Docker images. Docker is the
+requirement: **without Docker the viewer is not installed.** One command installs and starts the viewer (step 3). When a
+part of Docker is missing, the installer names it and **asks before every step** (install packages, start the engine,
+add you to the group `docker`, …) and shows the commands of the step. Only `yes` allows a step - Enter, `y`, `no` or
+anything else stops the installation: nothing more is changed, the viewer is not installed, and it says what was done
+so far and how to set up Docker by hand.
 
-| System | What the installer does when a part is missing |
+| System | What the installer offers (each step only after your `yes`) |
 |---|---|
 | Linux (Debian, Ubuntu, Mint, Fedora, RHEL, CentOS, Rocky, AlmaLinux) | Docker Engine, CLI and Compose plugin from the repository of Docker (`sudo`), Docker started with the system, you in the group `docker` |
 | Windows | in the **Ubuntu of WSL 2**: as Linux. In Git Bash it only says how to get WSL (step "Windows" below, 1.) |
@@ -12,8 +15,9 @@ question):
 | other Linux (Arch, SUSE, Amazon Linux, …) | nothing - it names the missing part and the page of Docker |
 
 It checks one part after the other - the `docker` command, the engine running, you may use it, `docker compose` - and
-only does what is missing; a Docker that works (also Docker Desktop) is used as it is. Without a terminal (a script):
-nothing is installed unless `PANOSPHP_INSTALL_DOCKER=yes`; `PANOSPHP_INSTALL_DOCKER=no` never installs. A mirror of
+offers only what is missing; a Docker that works (also Docker Desktop) is used as it is, without a question. Without a
+terminal (a script): nothing is installed - the viewer is not installed. `PANOSPHP_INSTALL_DOCKER=yes` is the `yes` to
+every step given in advance (scripted installations); `PANOSPHP_INSTALL_DOCKER=no` never installs. A mirror of
 download.docker.com: `PANOSPHP_DOCKER_REPO=<url>`. Docker Desktop is never installed (licence, see below) - install it
 yourself if you want it (A below).
 

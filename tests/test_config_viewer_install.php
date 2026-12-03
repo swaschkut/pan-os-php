@@ -148,6 +148,29 @@ eq( array( $code !== 0, $sudo( $calls ), strpos( $out, 'Docker is not installed'
 list( $code, , $calls ) = inst( 'Linux', $ubuntu, array(), array( 'PANOSPHP_INSTALL_DOCKER' => 'no' ) );
 eq( array( $code !== 0, $sudo( $calls ) ), array( TRUE, array() ), 'PANOSPHP_INSTALL_DOCKER=no: never installed' );
 
+// ---- the questions: one per step, only "yes" allows it; a no: the viewer is not installed
+$answers = function( string $a ) { global $tmp, $n; $f = $tmp . '/answers' . ( $n + 1 ); file_put_contents( $f, $a ); return array( 'PANOSPHP_INSTALL_INPUT' => $f ); };
+foreach( array( 'y (not enough)' => "y\n", 'Enter' => "\n", 'no' => "no\n" ) as $what => $a )
+{
+    list( $code, $out, $calls, $site ) = inst( 'Linux', $ubuntu, array(), $answers( $a ) );
+    eq( array( $code !== 0, $sudo( $calls ), strpos( $out, 'NOT INSTALLED: the config viewer needs Docker' ) !== FALSE, strpos( $out, 'nothing was installed or changed' ) !== FALSE,
+            strpos( $out, 'step: install Docker Engine, CLI and Compose plugin from https://mirror.example' ) !== FALSE, is_dir( $site . '/panosphp-viewer' ) ),
+        array( TRUE, array(), TRUE, TRUE, TRUE, FALSE ), 'Ubuntu without Docker, answer ' . $what . ': nothing installed, the viewer not installed (no folder), what would have been done' );
+}
+list( $code, $out, $calls, $site ) = inst( 'Linux', $ubuntu, array(), $answers( "yes\nno\n" ) );
+eq( array( $code !== 0, end( $calls ) !== FALSE && count( preg_grep( '/docker-ce docker-ce-cli/', $sudo( $calls ) ) ) === 1, in_array( 'systemctl enable --now docker', $sudo( $calls ), TRUE ),
+        strpos( $out, 'step: start the Docker engine now and with every start of the system' ) !== FALSE, strpos( $out, 'done before (after your yes):' ) !== FALSE, is_dir( $site . '/panosphp-viewer' ) ),
+    array( TRUE, TRUE, FALSE, TRUE, TRUE, FALSE ), 'Ubuntu: yes to the packages, no to the start - packages only, the viewer not installed, what was done is named' );
+list( $code, $out, $calls, $site ) = inst( 'Linux', $ubuntu, array(), $answers( "yes\nYes\nja\n" ) );
+eq( array( $code, count( $sudo( $calls ) ), substr_count( $out, 'may this be done now?' ), strpos( $out, 'root rights on this computer' ) !== FALSE, is_file( $site . '/panosphp-viewer/.env' ) ),
+    array( 0, 10, 3, TRUE, TRUE ), 'Ubuntu: three questions (packages, start, group docker with its meaning), each answered yes: installed, then the viewer' );
+list( $code, $out, $calls ) = inst( 'Darwin', null, array(), $answers( "\n" ) );
+eq( array( $code !== 0, array_values( preg_grep( '/^(brew install|colima)/', $calls ) ), strpos( $out, 'brew install docker docker-compose' ) !== FALSE ),
+    array( TRUE, array(), TRUE ), 'macOS without Docker, Enter: nothing installed with Homebrew - the commands named' );
+list( $code, $out, $calls ) = inst( 'Darwin', null, array(), $answers( "yes\nno\n" ) );
+eq( array( $code !== 0, array_values( preg_grep( '/^(brew install|colima)/', $calls ) ), strpos( $out, 'install Colima with Homebrew and start it' ) !== FALSE ),
+    array( TRUE, array( 'brew install docker docker-compose' ), TRUE ), 'macOS: yes to the command line, no to Colima (a VM) - Colima neither installed nor started' );
+
 // ---- derivatives and other distributions
 list( , , $calls ) = inst( 'Linux', "PRETTY_NAME=\"Linux Mint 21.3\"\nID=linuxmint\nID_LIKE=\"ubuntu debian\"\nVERSION_CODENAME=virginia\nUBUNTU_CODENAME=jammy\n", array(), array( 'PANOSPHP_INSTALL_DOCKER' => 'yes' ) );
 eq( array_values( preg_grep( '/^tee-in /', $calls ) ), array( 'tee-in deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://mirror.example/linux/ubuntu jammy stable' ), 'Linux Mint: the repository of the Ubuntu it is built on' );
@@ -195,8 +218,8 @@ eq( array( $code, $sudo( $calls ) ), array( 0, array() ), 'root: may use Docker,
 // ---- macOS: Homebrew, Docker CLI, Compose, Colima with half of the Mac
 list( $code, $out, $calls ) = inst( 'Darwin', null, array(), array( 'PANOSPHP_INSTALL_DOCKER' => 'yes' ) );
 eq( array( $code, array_values( preg_grep( "/^(brew install|colima|sudo)/", $calls ) ), is_link( $site = inst_site() ) ),
-    array( 0, array( 'brew install docker docker-compose colima', 'colima start --cpu 4 --memory 8 --disk 60' ), TRUE ),
-    'macOS without Docker: Docker CLI, Compose and Colima with Homebrew, Colima with half of the Mac (8 CPUs, 16 GB), no sudo; "docker compose" finds the plugin' );
+    array( 0, array( 'brew install docker docker-compose', 'brew install colima', 'colima start --cpu 4 --memory 8 --disk 60' ), TRUE ),
+    'macOS without Docker (yes in advance): Docker CLI and Compose, then Colima with Homebrew, Colima with half of the Mac (8 CPUs, 16 GB), no sudo; "docker compose" finds the plugin' );
 eq( array( strpos( $out, 'computer: macOS 15.1 (x86_64)' ) !== FALSE, strpos( $out, 'brew services start colima' ) !== FALSE ), array( TRUE, TRUE ), 'macOS: the system named; Colima after a restart of the Mac' );
 list( $code, , $calls ) = inst( 'Darwin', null, array( 'docker', 'compose', 'colima', 'group-at-login' ), array( 'PANOSPHP_INSTALL_DOCKER' => 'yes', 'VIEWER_COLIMA_CPUS' => '6', 'VIEWER_COLIMA_MEMORY' => '12' ) );
 eq( array( $code, array_values( preg_grep( '/^(brew install|colima)/', $calls ) ) ), array( 0, array( 'colima start --cpu 6 --memory 12 --disk 60' ) ), 'macOS, Colima stopped: started with VIEWER_COLIMA_CPUS / _MEMORY' );

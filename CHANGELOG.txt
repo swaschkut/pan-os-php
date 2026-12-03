@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* config-viewer | install-viewer.sh: Docker is never installed, started or changed without a typed "yes" - one question per step (Docker packages, Compose, start of the engine / Colima VM with its size, the user into the group docker - with what that means), with the commands of the step; Enter, "y", "no" or no terminal: the viewer is not installed, nothing more is changed, and the script says what was done and how to set up Docker by hand (PANOSPHP_INSTALL_DOCKER=yes: the yes in advance for scripted installations). Before, one "y" allowed every following part (macOS: also the install and start of Colima after "start the Docker engine")
 * PHP 8.5 | "Function curl_close() is deprecated since 8.5" (PANW data, Palo Alto Networks sign-in, config-viewer connection test and update check, utils/develop) - curl_close() removed everywhere; it has no effect since PHP 8.0 (the handle is freed when it goes out of scope)
 * config-viewer docker-compose.yml | Podman Desktop / Podman machine (SELinux): the job runner could not open the socket of the host ("permission denied while trying to connect to the docker API"), restarted all the time and every run stayed queued - the container jobs runs with security_opt label=disable now (ignored without SELinux)
 * type=panw-data source=security-advisories / config-viewer tab PANW data | Affected and Fixed were one line for all PAN-OS versions ("PAN-OS 12.2: …; PAN-OS 12.1: …") - one line per version now, in the page (nothing cut off) and on the command line (below the row)
