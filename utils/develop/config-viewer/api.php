@@ -37,6 +37,7 @@
  *   GET …/<cid>/<resource>[/<name>], POST …/<cid>/<resource>/actions            (REST per type, e.g. addresses, rules)
  *   POST …/<cid>/stats/runs; GET projects/<pid>/runs[/<jid>[/files/<name>]], DELETE projects/<pid>/runs/<jid>   (jobs)
  *   GET …/<cid>/objects, GET …/<cid>/status, POST …/<cid>/change, POST …/<cid>/undo, POST …/<cid>/save, POST …/<cid>/discard
+ *   POST mcp                                       (MCP server, Streamable HTTP, API token only: lib/ViewerMcp.php)
  * Every route except login needs a session (browser) or "Authorization: Bearer <API token>" (scripts);
  * with a session every route that is not GET needs the header X-CSRF-Token.
  */
@@ -44,6 +45,7 @@
 ini_set( 'display_errors', '0' );
 ini_set( 'log_errors', '1' );
 require_once dirname(__FILE__) . '/lib/ViewerApp.php';
+require_once dirname(__FILE__) . '/lib/ViewerMcp.php';
 
 header( 'Content-Type: application/json; charset=utf-8' );
 header( 'Cache-Control: no-store' );
@@ -101,6 +103,46 @@ function viewerBody(): array
         throw new ViewerException( 'JSON body expected', 400 );
     $GLOBALS['viewerAudit']['body'] = $j;
     return $j;
+}
+
+/**
+ * POST api.php/mcp: the MCP server of the viewer (lib/ViewerMcp.php). Only with an API token (no session: a browser
+ * never calls it). One JSON-RPC message per request, the answer as application/json; a notification: 202 without body.
+ * GET (a stream of the server) is not offered: 405, as the Streamable HTTP transport allows.
+ */
+function viewerMcp( ViewerApp $app, array $user, bool $byToken, string $method ): void
+{
+    global $viewerAudit;
+    if( !$byToken )
+        throw new ViewerException( 'MCP needs an API token (Authorization: Bearer)', 401 );
+    // DNS rebinding: a request of a web page of another site (it sends its Origin) is refused
+    $origin = (string)( $_SERVER['HTTP_ORIGIN'] ?? '' );
+    if( $origin !== '' && strcasecmp( (string)parse_url( $origin, PHP_URL_HOST ) . ( parse_url( $origin, PHP_URL_PORT ) ? ':' . parse_url( $origin, PHP_URL_PORT ) : '' ),
+            (string)( $_SERVER['HTTP_HOST'] ?? '' ) ) !== 0 )
+        throw new ViewerException( 'Origin not allowed', 403 );
+    if( $method !== 'POST' )
+    {
+        header( 'Allow: POST' );
+        throw new ViewerException( 'method not allowed', 405 );
+    }
+    $pv = (string)( $_SERVER['HTTP_MCP_PROTOCOL_VERSION'] ?? '' );
+    if( $pv !== '' && !in_array( $pv, McpServer::PROTOCOL_VERSIONS, TRUE ) )
+        throw new ViewerException( 'MCP-Protocol-Version not supported: ' . substr( $pv, 0, 20 ), 400 );
+    $raw = (string)file_get_contents( 'php://input', FALSE, null, 0, 1048576 );
+    $msg = json_decode( $raw, TRUE );
+    // audit: "<JSON-RPC method> <tool>" as action, the project and the known fields of the arguments (type, location,
+    // filter, name, …: the allow list of the audit log)
+    $args = is_array( $msg['params']['arguments'] ?? null ) ? $msg['params']['arguments'] : array();
+    $viewerAudit['body'] = is_array( $msg ) ? array( 'action' => trim( ( is_string( $msg['method'] ?? null ) ? $msg['method'] : '' ) . ' '
+        . ( is_string( $msg['params']['name'] ?? null ) ? $msg['params']['name'] : '' ) ) ) + array_diff_key( $args, array( 'action' => 1 ) ) : array();
+    $viewerAudit['pid'] = is_string( $args['project'] ?? null ) ? $args['project'] : null;
+    $answer = ViewerMcp::server( $app, $user )->handleJson( $raw );
+    $code = $answer === null ? 202 : 200;
+    viewerAudit( $code );
+    http_response_code( $code );
+    if( $answer !== null )
+        print $answer;
+    exit;
 }
 
 try
@@ -207,6 +249,10 @@ try
     $viewerAudit['user'] = $user['name'];
     $admin = (bool)$user['is_admin'];
     $key = $method . ' ' . $r0;
+
+    // MCP (Model Context Protocol, Streamable HTTP): one JSON-RPC message per POST, API token only (todo/mcp-server.md)
+    if( $r0 === 'mcp' && count( $route ) === 1 )
+        viewerMcp( $app, $user, $byToken, $method );
 
     if( $key === 'POST logout' )
     {

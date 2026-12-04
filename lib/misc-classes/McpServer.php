@@ -1,0 +1,260 @@
+<?php
+/**
+ * ISC License
+ *
+ * Copyright (c) 2026, Sven Waschkut - pan-os-php@waschkut.net
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/**
+ * Model Context Protocol (MCP) server, protocol part only: JSON-RPC 2.0 messages in, answers out. No transport, no
+ * pan-os-php logic - the same class serves the config-viewer (Streamable HTTP, api.php/mcp) and a local server on
+ * stdin / stdout (runStdio()). The tools are registered by the caller (addTool) with their JSON schema and a handler.
+ *
+ * Methods: initialize, notifications/initialized (and every other notification: no answer), ping, tools/list,
+ * tools/call. No batches (removed from MCP in 2025-06-18), no resources / prompts yet.
+ *
+ * A handler gets the arguments (checked against the required properties and the JSON types of the schema) and returns
+ * an array (sent as structuredContent and as JSON text) or a string. An exception of a handler is a tool error
+ * (isError: TRUE) with the text of McpToolException / the text the error callback makes of any other exception - the
+ * model sees the error and can correct its call; a protocol error is only for a wrong message.
+ */
+class McpToolException extends Exception
+{
+}
+
+class McpServer
+{
+    /** protocol versions this server speaks, newest first */
+    const PROTOCOL_VERSIONS = array( '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05' );
+
+    const PARSE_ERROR = -32700;
+    const INVALID_REQUEST = -32600;
+    const METHOD_NOT_FOUND = -32601;
+    const INVALID_PARAMS = -32602;
+    const INTERNAL_ERROR = -32603;
+
+    /** @var array name => array( 'def' => tool definition for tools/list, 'handler' => callable ) */
+    private $tools = array();
+    private $name;
+    private $version;
+    private $instructions;
+    /** @var callable|null fn( Throwable $e ): string - the text of an unexpected exception of a handler */
+    public $errorText = null;
+    /** the protocol version agreed in initialize (null: not initialized yet) */
+    public $protocolVersion = null;
+
+    public function __construct( string $name, string $version, string $instructions = '' )
+    {
+        $this->name = $name;
+        $this->version = $version;
+        $this->instructions = $instructions;
+    }
+
+    /**
+     * @param array $inputSchema JSON schema of the arguments (type object)
+     * @param callable $handler fn( array $args ): array|string
+     * @param array $annotations e.g. array( 'readOnlyHint' => TRUE )
+     */
+    public function addTool( string $name, string $description, array $inputSchema, callable $handler, array $annotations = array(), string $title = '' ): void
+    {
+        if( !preg_match( '/^[A-Za-z0-9_.-]{1,128}$/', $name ) )
+            throw new InvalidArgumentException( 'MCP tool name not valid: ' . $name );
+        $inputSchema += array( 'type' => 'object', 'properties' => array() );
+        // an empty properties list must be a JSON object, not []
+        $inputSchema['properties'] = (object)$inputSchema['properties'];
+        $def = array( 'name' => $name, 'description' => $description, 'inputSchema' => $inputSchema );
+        if( $title !== '' )
+            $def['title'] = $title;
+        if( count( $annotations ) > 0 )
+            $def['annotations'] = (object)$annotations;
+        $this->tools[$name] = array( 'def' => $def, 'handler' => $handler );
+    }
+
+    public function toolNames(): array
+    {
+        return array_keys( $this->tools );
+    }
+
+    /**
+     * one message as text (a line of stdio, the body of a POST)
+     * @return string|null the answer as JSON, null for a notification / an answer of the client
+     */
+    public function handleJson( string $raw ): ?string
+    {
+        $msg = json_decode( $raw, TRUE );
+        if( !is_array( $msg ) )
+            return self::encode( self::error( null, self::PARSE_ERROR, 'parse error: one JSON-RPC message expected' ) );
+        $r = $this->handle( $msg );
+        return $r === null ? null : self::encode( $r );
+    }
+
+    /** @return array|null the answer, null for a notification / an answer of the client */
+    public function handle( array $msg ): ?array
+    {
+        $isList = array_keys( $msg ) === range( 0, count( $msg ) - 1 ) && count( $msg ) > 0;
+        if( $isList )
+            return self::error( null, self::INVALID_REQUEST, 'batches are not supported' );
+        $hasId = array_key_exists( 'id', $msg );
+        $id = $msg['id'] ?? null;
+        if( ( $msg['jsonrpc'] ?? null ) !== '2.0' || ( $hasId && !is_string( $id ) && !is_int( $id ) ) )
+            return self::error( is_string( $id ) || is_int( $id ) ? $id : null, self::INVALID_REQUEST, 'invalid JSON-RPC 2.0 message' );
+        // an answer of the client (to a request of the server - this server sends none): nothing to do
+        if( !isset( $msg['method'] ) && ( array_key_exists( 'result', $msg ) || array_key_exists( 'error', $msg ) ) )
+            return null;
+        if( !is_string( $msg['method'] ?? null ) )
+            return $hasId ? self::error( $id, self::INVALID_REQUEST, 'method missing' ) : null;
+        $method = $msg['method'];
+        $params = $msg['params'] ?? array();
+        if( !is_array( $params ) )
+            return $hasId ? self::error( $id, self::INVALID_PARAMS, 'params must be an object' ) : null;
+        // notifications (initialized, cancelled, …) never get an answer
+        if( !$hasId )
+            return null;
+
+        switch( $method )
+        {
+            case 'initialize':
+                $asked = $params['protocolVersion'] ?? null;
+                $this->protocolVersion = is_string( $asked ) && in_array( $asked, self::PROTOCOL_VERSIONS, TRUE ) ? $asked : self::PROTOCOL_VERSIONS[0];
+                $result = array( 'protocolVersion' => $this->protocolVersion,
+                    'capabilities' => array( 'tools' => array( 'listChanged' => FALSE ) ),
+                    'serverInfo' => array( 'name' => $this->name, 'version' => $this->version ) );
+                if( $this->instructions !== '' )
+                    $result['instructions'] = $this->instructions;
+                return self::result( $id, $result );
+            case 'ping':
+                return self::result( $id, new stdClass() );
+            case 'tools/list':
+                return self::result( $id, array( 'tools' => array_values( array_map( function( $t ) { return $t['def']; }, $this->tools ) ) ) );
+            case 'tools/call':
+                return $this->callTool( $id, $params );
+        }
+        return self::error( $id, self::METHOD_NOT_FOUND, 'method not found: ' . substr( $method, 0, 100 ) );
+    }
+
+    private function callTool( $id, array $params ): array
+    {
+        $name = $params['name'] ?? null;
+        if( !is_string( $name ) || !isset( $this->tools[$name] ) )
+            return self::error( $id, self::INVALID_PARAMS, 'unknown tool: ' . ( is_string( $name ) ? substr( $name, 0, 100 ) : '' ) );
+        $args = $params['arguments'] ?? array();
+        if( !is_array( $args ) )
+            return self::error( $id, self::INVALID_PARAMS, 'arguments must be an object' );
+        $problem = self::checkArgs( $this->tools[$name]['def']['inputSchema'], $args );
+        if( $problem !== null )
+            return self::result( $id, self::toolError( $problem ) );
+        try
+        {
+            $out = call_user_func( $this->tools[$name]['handler'], $args );
+        }
+        catch( McpToolException $e )
+        {
+            return self::result( $id, self::toolError( $e->getMessage() ) );
+        }
+        catch( Throwable $e )
+        {
+            $text = $this->errorText !== null ? (string)call_user_func( $this->errorText, $e ) : 'internal error';
+            return self::result( $id, self::toolError( $text ) );
+        }
+        if( is_string( $out ) )
+            return self::result( $id, array( 'content' => array( array( 'type' => 'text', 'text' => $out ) ), 'isError' => FALSE ) );
+        $out = is_array( $out ) ? $out : array( 'result' => $out );
+        // structuredContent must be a JSON object: a list goes under 'items'
+        if( count( $out ) > 0 && array_keys( $out ) === range( 0, count( $out ) - 1 ) )
+            $out = array( 'items' => $out );
+        return self::result( $id, array( 'content' => array( array( 'type' => 'text', 'text' => self::encode( $out ) ) ),
+            'structuredContent' => (object)$out, 'isError' => FALSE ) );
+    }
+
+    /**
+     * the arguments against the schema: required properties, no unknown ones (additionalProperties FALSE), the JSON type
+     * and enum of each one, minimum / maximum of numbers
+     * @return string|null the problem, null: fine
+     */
+    public static function checkArgs( array $schema, array $args ): ?string
+    {
+        $props = (array)( $schema['properties'] ?? array() );
+        foreach( (array)( $schema['required'] ?? array() ) as $req )
+            if( !array_key_exists( $req, $args ) )
+                return 'argument missing: ' . $req;
+        foreach( $args as $k => $v )
+        {
+            if( !isset( $props[$k] ) )
+            {
+                if( ( $schema['additionalProperties'] ?? TRUE ) === FALSE )
+                    return 'unknown argument: ' . substr( (string)$k, 0, 100 );
+                continue;
+            }
+            $p = (array)$props[$k];
+            $type = $p['type'] ?? null;
+            $ok = TRUE;
+            if( $type === 'string' ) $ok = is_string( $v );
+            elseif( $type === 'integer' ) $ok = is_int( $v ) || ( is_float( $v ) && floor( $v ) == $v );
+            elseif( $type === 'number' ) $ok = is_int( $v ) || is_float( $v );
+            elseif( $type === 'boolean' ) $ok = is_bool( $v );
+            elseif( $type === 'array' ) $ok = is_array( $v ) && ( count( $v ) === 0 || array_keys( $v ) === range( 0, count( $v ) - 1 ) );
+            elseif( $type === 'object' ) $ok = is_array( $v ) && ( count( $v ) === 0 || array_keys( $v ) !== range( 0, count( $v ) - 1 ) );
+            if( !$ok )
+                return 'argument ' . $k . ': ' . $type . ' expected';
+            if( isset( $p['enum'] ) && !in_array( $v, (array)$p['enum'], TRUE ) )
+                return 'argument ' . $k . ': one of ' . implode( ', ', array_map( 'strval', (array)$p['enum'] ) );
+            if( ( $type === 'integer' || $type === 'number' ) && ( ( isset( $p['minimum'] ) && $v < $p['minimum'] ) || ( isset( $p['maximum'] ) && $v > $p['maximum'] ) ) )
+                return 'argument ' . $k . ': ' . ( $p['minimum'] ?? '' ) . ' - ' . ( $p['maximum'] ?? '' );
+            if( $type === 'string' && isset( $p['maxLength'] ) && strlen( $v ) > $p['maxLength'] )
+                return 'argument ' . $k . ': at most ' . $p['maxLength'] . ' characters';
+        }
+        return null;
+    }
+
+    /**
+     * stdio transport: one JSON-RPC message per line on $in, the answers one per line on $out (nothing else may be
+     * written to $out - logs go to STDERR). Ends at the end of $in.
+     */
+    public function runStdio( $in = STDIN, $out = STDOUT ): void
+    {
+        while( ( $line = fgets( $in ) ) !== FALSE )
+        {
+            $line = trim( $line );
+            if( $line === '' )
+                continue;
+            $answer = $this->handleJson( $line );
+            if( $answer !== null )
+            {
+                fwrite( $out, $answer . "\n" );
+                fflush( $out );
+            }
+        }
+    }
+
+    public static function toolError( string $text ): array
+    {
+        return array( 'content' => array( array( 'type' => 'text', 'text' => $text ) ), 'isError' => TRUE );
+    }
+
+    public static function result( $id, $result ): array
+    {
+        return array( 'jsonrpc' => '2.0', 'id' => $id, 'result' => $result );
+    }
+
+    public static function error( $id, int $code, string $message ): array
+    {
+        return array( 'jsonrpc' => '2.0', 'id' => $id, 'error' => array( 'code' => $code, 'message' => $message ) );
+    }
+
+    public static function encode( $data ): string
+    {
+        return (string)json_encode( $data, JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE );
+    }
+}

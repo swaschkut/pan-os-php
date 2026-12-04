@@ -1,0 +1,236 @@
+<?php
+/**
+ * ISC License
+ *
+ * Copyright (c) 2026, Sven Waschkut - pan-os-php@waschkut.net
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/**
+ * MCP server (todo/mcp-server.md):
+ *  1. the protocol part (lib/misc-classes/McpServer.php): initialize, ping, tools/list, tools/call, notifications,
+ *     errors, argument check, stdio transport
+ *  2. the config-viewer (POST api.php/mcp): API token only, Origin, GET 405, the read only tools against a synthetic
+ *     configuration (tests/input/panorama-10.0-merger.xml), project access of the token, audit log
+ *
+ *   php tests/test_config_viewer_mcp.php
+ *
+ * Needs the PHP extensions pdo_sqlite, pcntl, posix (part 2; part 1 runs without them). Exit code 0 = all passed.
+ */
+$repo = dirname( __FILE__, 2 );
+$viewer = $repo . '/utils/develop/config-viewer';
+require_once $repo . '/lib/misc-classes/McpServer.php';
+$failed = array(); $checks = 0;
+function eq( $actual, $expected, $msg )
+{
+    global $failed, $checks;
+    $checks++;
+    print ( $actual === $expected ? "ok   " : "FAIL " ) . $msg . "\n";
+    if( $actual !== $expected )
+        $failed[] = $msg . "\n      expected " . json_encode( $expected ) . "\n      got      " . json_encode( $actual );
+}
+function finish()
+{
+    global $failed, $checks;
+    print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
+    foreach( $failed as $f )
+        print "FAILED: " . $f . "\n";
+    exit( count( $failed ) > 0 ? 1 : 0 );
+}
+
+// ---- 1. protocol part
+$s = new McpServer( 'test', '1.0', 'how to use it' );
+$s->addTool( 'echo', 'echo', array( 'properties' => array( 'text' => array( 'type' => 'string', 'maxLength' => 5 ), 'n' => array( 'type' => 'integer', 'minimum' => 1, 'maximum' => 3 ),
+    'kind' => array( 'type' => 'string', 'enum' => array( 'a', 'b' ) ) ), 'required' => array( 'text' ), 'additionalProperties' => FALSE ),
+    function( array $a ) { return array( 'text' => $a['text'] ); }, array( 'readOnlyHint' => TRUE ) );
+$s->addTool( 'plain', 'plain text', array(), function( array $a ) { return 'hello'; } );
+$s->addTool( 'fails', 'fails', array(), function( array $a ) { throw new McpToolException( 'told why' ); } );
+$s->addTool( 'breaks', 'breaks', array(), function( array $a ) { throw new RuntimeException( 'secret /path/of/server' ); } );
+$s->addTool( 'list', 'a list', array(), function( array $a ) { return array( 1, 2 ); } );
+$call = function( string $method, $params = null, $id = 1 ) use ( $s ) {
+    $m = array( 'jsonrpc' => '2.0', 'method' => $method );
+    if( $id !== null ) $m['id'] = $id;
+    if( $params !== null ) $m['params'] = $params;
+    return json_decode( (string)$s->handleJson( json_encode( $m ) ), TRUE );
+};
+$r = $call( 'initialize', array( 'protocolVersion' => '2025-06-18', 'capabilities' => new stdClass(), 'clientInfo' => array( 'name' => 't', 'version' => '1' ) ) );
+eq( array( $r['result']['protocolVersion'], isset( $r['result']['capabilities']['tools'] ), $r['result']['serverInfo']['name'], $r['result']['instructions'] ),
+    array( '2025-06-18', TRUE, 'test', 'how to use it' ), 'initialize: the version of the client when it is known, tools capability, server info, instructions' );
+eq( $call( 'initialize', array( 'protocolVersion' => '1999-01-01' ) )['result']['protocolVersion'], McpServer::PROTOCOL_VERSIONS[0], 'initialize: an unknown version -> the newest of the server' );
+eq( $s->handleJson( '{"jsonrpc":"2.0","method":"notifications/initialized"}' ), null, 'notification: no answer' );
+eq( $s->handleJson( '{"jsonrpc":"2.0","id":5,"result":{}}' ), null, 'an answer of the client: no answer' );
+eq( $call( 'ping', null, 'p1' ), array( 'jsonrpc' => '2.0', 'id' => 'p1', 'result' => array() ), 'ping: empty result, string id kept' );
+$r = $call( 'tools/list' );
+eq( array_column( $r['result']['tools'], 'name' ), array( 'echo', 'plain', 'fails', 'breaks', 'list' ), 'tools/list: all tools' );
+eq( strpos( (string)$s->handleJson( '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' ), '"properties":{}' ) !== FALSE, TRUE, 'tools/list: empty properties as a JSON object' );
+eq( $r['result']['tools'][0]['annotations'], array( 'readOnlyHint' => TRUE ), 'tools/list: annotations' );
+$r = $call( 'tools/call', array( 'name' => 'echo', 'arguments' => array( 'text' => 'hi' ) ) );
+eq( array( $r['result']['isError'], $r['result']['structuredContent'], json_decode( $r['result']['content'][0]['text'], TRUE ) ), array( FALSE, array( 'text' => 'hi' ), array( 'text' => 'hi' ) ),
+    'tools/call: structuredContent and the same as JSON text' );
+eq( $call( 'tools/call', array( 'name' => 'plain' ) )['result']['content'][0], array( 'type' => 'text', 'text' => 'hello' ), 'tools/call: a string result as text' );
+eq( $call( 'tools/call', array( 'name' => 'list' ) )['result']['structuredContent'], array( 'items' => array( 1, 2 ) ), 'tools/call: a list goes under items (structuredContent is an object)' );
+$errs = array();
+foreach( array( array(), array( 'text' => 5 ), array( 'text' => 'toolong' ), array( 'text' => 'a', 'n' => 9 ), array( 'text' => 'a', 'kind' => 'c' ), array( 'text' => 'a', 'x' => 1 ) ) as $args )
+{
+    $r = $call( 'tools/call', array( 'name' => 'echo', 'arguments' => $args ) );
+    $errs[] = ( $r['result']['isError'] ?? null ) === TRUE ? $r['result']['content'][0]['text'] : 'accepted';
+}
+eq( $errs, array( 'argument missing: text', 'argument text: string expected', 'argument text: at most 5 characters', 'argument n: 1 - 3', 'argument kind: one of a, b', 'unknown argument: x' ),
+    'tools/call: arguments checked against the schema (tool error, the model can correct its call)' );
+eq( $call( 'tools/call', array( 'name' => 'fails' ) )['result'], array( 'content' => array( array( 'type' => 'text', 'text' => 'told why' ) ), 'isError' => TRUE ), 'tools/call: McpToolException -> tool error with its text' );
+eq( $call( 'tools/call', array( 'name' => 'breaks' ) )['result']['content'][0]['text'], 'internal error', 'tools/call: any other exception -> "internal error" (no internals)' );
+eq( $call( 'tools/call', array( 'name' => 'nope' ) )['error']['code'], McpServer::INVALID_PARAMS, 'tools/call: unknown tool -> -32602' );
+eq( $call( 'resources/list' )['error']['code'], McpServer::METHOD_NOT_FOUND, 'unknown method -> -32601' );
+eq( json_decode( $s->handleJson( 'not json' ), TRUE )['error']['code'], McpServer::PARSE_ERROR, 'not JSON -> -32700' );
+eq( json_decode( $s->handleJson( '[{"jsonrpc":"2.0","id":1,"method":"ping"}]' ), TRUE )['error']['code'], McpServer::INVALID_REQUEST, 'batch -> -32600' );
+eq( json_decode( $s->handleJson( '{"jsonrpc":"1.0","id":1,"method":"ping"}' ), TRUE )['error']['code'], McpServer::INVALID_REQUEST, 'wrong jsonrpc version -> -32600' );
+// stdio: one message per line, answers one per line, nothing for a notification
+$in = fopen( 'php://memory', 'w+' );
+fwrite( $in, '{"jsonrpc":"2.0","id":1,"method":"ping"}' . "\n\n" . '{"jsonrpc":"2.0","method":"notifications/initialized"}' . "\n" . '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"plain"}}' . "\n" );
+rewind( $in );
+$out = fopen( 'php://memory', 'w+' );
+$s->runStdio( $in, $out );
+rewind( $out );
+$lines = array_map( function( $l ) { return json_decode( $l, TRUE )['id']; }, array_filter( explode( "\n", stream_get_contents( $out ) ) ) );
+eq( array_values( $lines ), array( 1, 2 ), 'stdio: one answer per request line, none for the notification / an empty line' );
+
+// ---- 2. config-viewer
+foreach( array( 'pdo_sqlite', 'pcntl', 'posix' ) as $ext )
+    if( !extension_loaded( $ext ) )
+    {
+        print "SKIPPED part 2: PHP extension " . $ext . " missing\n";
+        finish();
+    }
+$tmp = sys_get_temp_dir() . '/viewer-mcp-' . getmypid();
+$data = $tmp . '/data';
+mkdir( $data, 0700, TRUE );
+$env = array( 'PANOSPHP_VIEWER_DATA' => $data, 'PATH' => (string)getenv( 'PATH' ), 'PANOSPHP_VIEWER_ALLOW_HTTP' => '1' );
+$null = array( 0 => array( 'file', '/dev/null', 'r' ), 1 => array( 'file', '/dev/null', 'w' ), 2 => array( 'file', '/dev/null', 'w' ) );
+foreach( array( array( 'bob' ), array( 'alice', 'admin' ) ) as $u )
+    proc_close( proc_open( array_merge( array( PHP_BINARY, $viewer . '/bin/user.php', 'add' ), $u ), $null, $pipes, null, $env + array( 'VIEWER_PASSWORD' => $u[0] . '-secret-12' ) ) );
+$service = proc_open( array( PHP_BINARY, $viewer . '/bin/service.php' ), $null, $pipes, $viewer, $env );
+for( $i = 0; $i < 50 && !file_exists( $data . '/service.sock' ); $i++ )
+    usleep( 100000 );
+$sock = stream_socket_server( 'tcp://127.0.0.1:0' );
+$port = (int)substr( strrchr( stream_socket_get_name( $sock, FALSE ), ':' ), 1 );
+fclose( $sock );
+$server = proc_open( array( PHP_BINARY, '-d', 'upload_max_filesize=200M', '-d', 'post_max_size=210M', '-S', '127.0.0.1:' . $port, '-t', $viewer, $viewer . '/router.php' ),
+    $null, $pipes, $viewer, $env + array( 'PHP_CLI_SERVER_WORKERS' => '4' ) );
+register_shutdown_function( function() use ( $server, $service, $tmp, $data ) {
+    foreach( glob( $data . '/projects/*/work/*.pid' ) ?: array() as $f )
+        @posix_kill( (int)file_get_contents( $f ), SIGKILL );
+    foreach( array( $server, $service ) as $p ) { proc_terminate( $p ); proc_close( $p ); }
+    exec( 'rm -rf ' . escapeshellarg( $tmp ) );
+} );
+$base = 'http://127.0.0.1:' . $port . '/api.php/';
+for( $i = 0; $i < 50 && @file_get_contents( 'http://127.0.0.1:' . $port . '/index.html' ) === FALSE; $i++ )
+    usleep( 100000 );
+
+/** @return array [ status, decoded JSON or raw body, headers ] */
+function http( string $method, string $path, array $headers = array(), ?string $content = null ): array
+{
+    global $base;
+    $ctx = stream_context_create( array( 'http' => array( 'method' => $method, 'header' => implode( "\r\n", $headers ), 'content' => $content, 'ignore_errors' => TRUE, 'timeout' => 300 ) ) );
+    $raw = @file_get_contents( $base . $path, FALSE, $ctx );
+    $status = 0;
+    $cookie = null;
+    foreach( $http_response_header ?? array() as $h )
+    {
+        if( preg_match( '#^HTTP/\S+ (\d+)#', $h, $m ) ) $status = (int)$m[1];
+        if( preg_match( '#^Set-Cookie: (PANOSPHPVIEWER=[^;]*)#i', $h, $m ) ) $cookie = $m[1];
+    }
+    $json = json_decode( (string)$raw, TRUE );
+    return array( $status, is_array( $json ) ? $json : (string)$raw, $cookie );
+}
+// alice: project, version, token (REST, as a person does it in the browser)
+$r = http( 'POST', 'login', array( 'Content-Type: application/json' ), json_encode( array( 'user' => 'alice', 'password' => 'alice-secret-12' ) ) );
+$sess = array( 'Cookie: ' . $r[2], 'X-CSRF-Token: ' . $r[1]['csrf'] );
+$pid = http( 'POST', 'projects', array_merge( $sess, array( 'Content-Type: application/json' ) ), json_encode( array( 'name' => 'mcp' ) ) )[1]['pid'];
+$b = '----mcptest';
+$r = http( 'POST', 'projects/' . $pid . '/configs', array_merge( $sess, array( 'Content-Type: multipart/form-data; boundary=' . $b ) ),
+    "--" . $b . "\r\nContent-Disposition: form-data; name=\"config\"; filename=\"panorama.xml\"\r\nContent-Type: text/xml\r\n\r\n" . file_get_contents( $repo . '/tests/input/panorama-10.0-merger.xml' ) . "\r\n--" . $b . "--\r\n" );
+$cid = $r[1]['cid'] ?? null;
+eq( array( $r[0], is_string( $cid ) ), array( 201, TRUE ), 'setup: version uploaded' );
+$token = http( 'POST', 'projects/' . $pid . '/tokens', array_merge( $sess, array( 'Content-Type: application/json' ) ), json_encode( array( 'label' => 'mcp', 'role' => 'read', 'days' => 1 ) ) )[1]['token'] ?? null;
+eq( is_string( $token ) && strpos( $token, 'pvt_' ) === 0, TRUE, 'setup: API token' );
+// a second project of alice the token must not see
+$pid2 = http( 'POST', 'projects', array_merge( $sess, array( 'Content-Type: application/json' ) ), json_encode( array( 'name' => 'other' ) ) )[1]['pid'];
+
+$rpcId = 0;
+$mcp = function( string $method, $params = null, array $extra = array() ) use ( &$token, &$rpcId ) {
+    $m = array( 'jsonrpc' => '2.0', 'id' => ++$rpcId, 'method' => $method );
+    if( $params !== null ) $m['params'] = $params;
+    return http( 'POST', 'mcp', array_merge( array( 'Authorization: Bearer ' . $token, 'Content-Type: application/json', 'Accept: application/json, text/event-stream' ), $extra ), json_encode( $m ) );
+};
+$tool = function( string $name, array $args = array() ) use ( $mcp ) {
+    $r = $mcp( 'tools/call', array( 'name' => $name, 'arguments' => (object)$args ) );
+    return $r[1]['result'] ?? $r;
+};
+
+// transport
+eq( http( 'POST', 'mcp', array( 'Content-Type: application/json' ), '{"jsonrpc":"2.0","id":1,"method":"ping"}' )[0], 401, 'mcp: without API token -> 401' );
+eq( http( 'POST', 'mcp', array_merge( $sess, array( 'Content-Type: application/json' ) ), '{"jsonrpc":"2.0","id":1,"method":"ping"}' )[0], 401, 'mcp: a browser session is not enough (API token only)' );
+eq( http( 'POST', 'mcp', array( 'Authorization: Bearer pvt_' . str_repeat( '0', 16 ) . '_' . str_repeat( '0', 64 ) ), '{"jsonrpc":"2.0","id":1,"method":"ping"}' )[0], 401, 'mcp: unknown token -> 401' );
+eq( http( 'GET', 'mcp', array( 'Authorization: Bearer ' . $token ) )[0], 405, 'mcp: GET (server stream) -> 405' );
+eq( $mcp( 'ping', null, array( 'Origin: https://evil.example' ) )[0], 403, 'mcp: Origin of another site -> 403' );
+eq( $mcp( 'ping', null, array( 'MCP-Protocol-Version: 1999-01-01' ) )[0], 400, 'mcp: unsupported MCP-Protocol-Version -> 400' );
+$r = $mcp( 'initialize', array( 'protocolVersion' => '2025-06-18', 'capabilities' => new stdClass(), 'clientInfo' => array( 'name' => 'test', 'version' => '1' ) ) );
+eq( array( $r[0], $r[1]['result']['protocolVersion'] ?? null, $r[1]['result']['serverInfo']['name'] ?? null ), array( 200, '2025-06-18', 'pan-os-php-config-viewer' ), 'mcp: initialize' );
+$r = http( 'POST', 'mcp', array( 'Authorization: Bearer ' . $token, 'Content-Type: application/json' ), '{"jsonrpc":"2.0","method":"notifications/initialized"}' );
+eq( array( $r[0], $r[1] ), array( 202, '' ), 'mcp: notification -> 202 without body' );
+eq( $mcp( 'ping', null, array( 'MCP-Protocol-Version: 2025-06-18' ) )[1]['result'] ?? null, array(), 'mcp: ping' );
+$names = array_column( $mcp( 'tools/list' )[1]['result']['tools'] ?? array(), 'name' );
+eq( $names, array( 'list_projects', 'list_configs', 'list_locations', 'list_types', 'describe_type', 'query_objects', 'get_object', 'where_used' ), 'mcp: tools/list' );
+$ro = array_unique( array_map( function( $t ) { return $t['annotations']['readOnlyHint'] ?? null; }, $mcp( 'tools/list' )[1]['result']['tools'] ) );
+eq( array_values( $ro ), array( TRUE ), 'mcp: every tool is marked read only' );
+
+// tools
+$r = $tool( 'list_projects' );
+eq( array_column( $r['structuredContent']['projects'] ?? array(), 'pid' ), array( $pid ), 'list_projects: only the project of the token' );
+$r = $tool( 'list_configs', array( 'project' => $pid ) );
+eq( array_column( $r['structuredContent']['configs'] ?? array(), 'cid' ), array( $cid ), 'list_configs: the uploaded version' );
+eq( $tool( 'list_configs', array( 'project' => $pid2 ) )['isError'] ?? null, TRUE, 'list_configs: another project of the same user -> error (the token is bound to its project)' );
+eq( $tool( 'list_configs', array( 'project' => $pid2 ) )['content'][0]['text'] ?? null, 'not found', 'list_configs: the error is "not found" (as the REST answer)' );
+$r = $tool( 'list_locations', array( 'project' => $pid, 'config' => $cid ) );
+$locs = array_column( $r['structuredContent']['locations'] ?? array(), 'name' );
+eq( in_array( 'shared', $locs, TRUE ) && count( $locs ) > 1, TRUE, 'list_locations: shared and the device groups (' . implode( ', ', $locs ) . ')' );
+$types = array_column( $tool( 'list_types' )['structuredContent']['types'] ?? array(), 'type' );
+eq( count( array_intersect( array( 'address', 'service', 'tag', 'rule' ), $types ) ), 4, 'list_types: address, service, tag, rule' );
+$r = $tool( 'describe_type', array( 'type' => 'address' ) );
+eq( array( isset( $r['structuredContent']['filters']['name'] ), $r['structuredContent']['resource'] ?? null ), array( TRUE, 'addresses' ), 'describe_type: filters of address' );
+eq( $tool( 'describe_type', array( 'type' => 'nope' ) )['isError'] ?? null, TRUE, 'describe_type: unknown type -> tool error' );
+
+$r = $tool( 'query_objects', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => 'any', 'limit' => 2 ) );
+$all = $r['structuredContent']['total'] ?? 0;
+eq( array( $r['isError'] ?? null, count( $r['structuredContent']['items'] ?? array() ), $all > 2 ), array( FALSE, 2, TRUE ), 'query_objects: paged (limit 2 of ' . $all . ')' );
+$first = $r['structuredContent']['items'][0] ?? array();
+$r = $tool( 'query_objects', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'filter' => '(name eq ' . ( $first['name'] ?? 'x' ) . ')' ) );
+eq( array_unique( array_column( $r['structuredContent']['items'] ?? array(), 'name' ) ), array( $first['name'] ?? 'x' ), 'query_objects: with a filter' );
+$r = $tool( 'query_objects', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'model' => 'scm-v1', 'limit' => 1 ) );
+eq( array( $r['isError'] ?? null, $r['structuredContent']['model'] ?? null ), array( FALSE, 'scm-v1' ), 'query_objects: model scm-v1' );
+eq( $tool( 'query_objects', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'limit' => 100000 ) )['content'][0]['text'] ?? null, 'argument limit: 1 - 500', 'query_objects: limit at most 500' );
+eq( $tool( 'query_objects', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'filter' => '(name eq' ) )['isError'] ?? null, TRUE, 'query_objects: a broken filter -> tool error' );
+
+$r = $tool( 'get_object', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => $first['location'] ?? 'shared', 'name' => $first['name'] ?? 'x' ) );
+eq( array( $r['isError'] ?? null, strpos( json_encode( $r['structuredContent'] ?? null ), $first['name'] ?? 'x' ) !== FALSE ), array( FALSE, TRUE ), 'get_object: the object' );
+$r = $tool( 'where_used', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => $first['location'] ?? 'shared', 'name' => $first['name'] ?? 'x' ) );
+eq( array( $r['isError'] ?? null, isset( $r['structuredContent']['objects'] ) ), array( FALSE, TRUE ), 'where_used: references of the object' );
+
+// audit: MCP calls are logged with the tool, never with the token
+$r = http( 'GET', 'projects/' . $pid . '/audit', $sess );
+$lines = array_values( array_filter( $r[1]['audit'] ?? array(), function( $l ) { return ( $l['route'] ?? '' ) === '/mcp'; } ) );
+eq( count( $lines ) > 0 && strpos( json_encode( $lines ), 'query_objects' ) !== FALSE, TRUE, 'audit: MCP calls with the tool name' );
+eq( strpos( json_encode( $r[1] ), substr( $token, 22 ) ), FALSE, 'audit: no token secret' );
+
+finish();
