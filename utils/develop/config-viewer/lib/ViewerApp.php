@@ -324,6 +324,21 @@ class ViewerApp
         $cols = array_column( $this->db->query( 'PRAGMA table_info(user_keys)' )->fetchAll(), 'name' );
         if( !in_array( 'port', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE user_keys ADD COLUMN port INTEGER' );
+        // API keys through API tokens (todo/mcp-server.md, step 4): what the user unlocks for this key (comma list of
+        // TOKEN_KEY_PERMS); NULL = the general setting of the user (users.token_key_perms)
+        if( !in_array( 'token_perms', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE user_keys ADD COLUMN token_perms TEXT' );
+        // … in general for all keys of the user (off = empty) …
+        $cols = array_column( $this->db->query( 'PRAGMA table_info(users)' )->fetchAll(), 'name' );
+        if( !in_array( 'token_key_perms', $cols, TRUE ) )
+            $this->db->exec( "ALTER TABLE users ADD COLUMN token_key_perms TEXT NOT NULL DEFAULT ''" );
+        // … and what one token may (at most what the user unlocks, checked on every use): permissions and optionally the keys
+        $cols = array_column( $this->db->query( 'PRAGMA table_info(tokens)' )->fetchAll(), 'name' );
+        if( !in_array( 'key_perms', $cols, TRUE ) )
+        {
+            $this->db->exec( "ALTER TABLE tokens ADD COLUMN key_perms TEXT NOT NULL DEFAULT ''" );
+            $this->db->exec( 'ALTER TABLE tokens ADD COLUMN key_kids TEXT' );
+        }
         // saved LDAP queries of a user (server, bind user, base DN, what to ask); the password: the user's key store entry
         // ldap_user<bind user> (kind ldap)
         $this->db->exec( 'CREATE TABLE IF NOT EXISTS ldap_queries (id INTEGER PRIMARY KEY, qid TEXT NOT NULL UNIQUE,
@@ -1291,6 +1306,14 @@ class ViewerApp
      * reach, and named entries for other pan-os-php types (stored; used by the runs that need them - see
      * todo/config-viewer-device-access.md). 'other': any further entry name, kept as it is.
      */
+    /**
+     * what an API token may do with an API key of its user (todo/mcp-server.md, step 4): read = import of a configuration
+     * (PAN-OS XML API, SCM). Unlocked by the user (in general / per key), given to a token (at most that). Writing to a
+     * device (write, commit, push, approve) follows in step 4a.
+     */
+    const TOKEN_KEY_PERMS = array( 'read' );
+    /** the kinds of keys a token can use */
+    const TOKEN_KEY_KINDS = array( 'panos', 'scm' );
     const KEY_KINDS = array( 'panos' => 'PAN-OS firewall / Panorama (XML API key)', 'scm' => 'SCM / SASE tenant (client id + secret)',
         'egressip' => 'Prisma Access egress-IP API key (tenant)', 'ldap' => 'LDAP account (bind user + password)',
         'named' => 'named entry (BPA / licence / MaxMind / Threat Vault key, GCP MySQL password, old ldap-password)',
@@ -2341,6 +2364,16 @@ class ViewerApp
         $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $x['key'] ?? '' ), (int)$j['user_id'] ) )->fetch();
         if( !$k || !in_array( $k['kind'], $kinds, TRUE ) )
             throw new ViewerException( 'the API key of the run does not exist any more' );
+        // an import started with an API token: the token and what the user unlocks for this key, again now
+        foreach( $args as $a )
+            if( is_string( $a ) && preg_match( '/^x-import-token=([0-9a-f]{16})$/', $a, $m ) )
+            {
+                $t = $this->q( 'SELECT * FROM tokens WHERE tid = ? AND user_id = ?', array( $m[1], (int)$j['user_id'] ) )->fetch();
+                if( !$t || (int)$t['expires'] < time() )
+                    throw new ViewerException( 'the API token that started the run does not exist any more or has expired' );
+                $this->tokenKeyCheck( array( 'id' => (int)$j['user_id'], 'token' => array( 'tid' => $t['tid'], 'key_perms' => self::permList( $t['key_perms'] ),
+                    'key_kids' => $t['key_kids'] !== null ? array_values( (array)json_decode( $t['key_kids'], TRUE ) ) : null ) ), $k, 'read' );
+            }
         $p = $this->q( 'SELECT network FROM projects WHERE pid = ?', array( $j['pid'] ) )->fetch();
         if( $j['pid'] !== self::SYSTEM_PID && ( !$p || empty( $p['network'] ) ) )
             throw new ViewerException( 'network is off for this project' );
@@ -2778,7 +2811,7 @@ class ViewerApp
      * The token acts as the user, on this project only, with at most $role - and with the types / scope of the member.
      * @return array token (incl. 'token' = the value for "Authorization: Bearer")
      */
-    public function tokenCreate( array $user, $pid, $label, $role, $days ): array
+    public function tokenCreate( array $user, $pid, $label, $role, $days, $keyPerms = array(), $keyKids = null ): array
     {
         if( isset( $user['token'] ) )
             throw new ViewerException( 'not allowed with an API token', 403 );
@@ -2790,26 +2823,32 @@ class ViewerApp
             throw new ViewerException( 'not allowed: your own permission on this project is "read"', 403 );
         if( !is_int( $days ) || $days < 1 || $days > self::TOKEN_MAX_DAYS )
             throw new ViewerException( 'days: 1-' . self::TOKEN_MAX_DAYS, 400 );
+        list( $keyPerms, $keyKids ) = $this->tokenKeyArgs( $user, $keyPerms, $keyKids );
         $tid = self::randomId( 8 );
         $secret = self::randomId( 32 );
         $expires = time() + $days * 86400;
-        $this->q( 'INSERT INTO tokens (tid, hash, user_id, project_id, role, label, expires, created) VALUES (?,?,?,?,?,?,?,?)',
-            array( $tid, hash( 'sha256', $secret ), $user['id'], $p['id'], $role, $label, $expires, time() ) );
-        return array( 'tid' => $tid, 'label' => $label, 'role' => $role, 'expires' => $expires, 'token' => 'pvt_' . $tid . '_' . $secret );
+        $this->q( 'INSERT INTO tokens (tid, hash, user_id, project_id, role, label, expires, created, key_perms, key_kids) VALUES (?,?,?,?,?,?,?,?,?,?)',
+            array( $tid, hash( 'sha256', $secret ), $user['id'], $p['id'], $role, $label, $expires, time(), implode( ',', $keyPerms ), $keyKids === null ? null : json_encode( $keyKids ) ) );
+        return array( 'tid' => $tid, 'label' => $label, 'role' => $role, 'expires' => $expires, 'key_perms' => $keyPerms, 'key_kids' => $keyKids,
+            'token' => 'pvt_' . $tid . '_' . $secret );
     }
 
     /** tokens of a project: the owner sees all, a member its own. Never the secret. */
     public function tokenList( array $user, $pid ): array
     {
         $p = $this->projectGet( $user, $pid, 'read' );
-        $sql = 'SELECT t.tid, t.label, t.role, t.expires, t.created, t.last_used, u.name AS user FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.project_id = ?';
+        $sql = 'SELECT t.tid, t.label, t.role, t.expires, t.created, t.last_used, t.key_perms, t.key_kids, u.name AS user FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.project_id = ?';
         $args = array( $p['id'] );
         if( $p['role'] !== 'owner' )
         {
             $sql .= ' AND t.user_id = ?';
             $args[] = $user['id'];
         }
-        return $this->q( $sql . ' ORDER BY t.id', $args )->fetchAll();
+        return array_map( function( $t ) {
+            $t['key_perms'] = self::permList( $t['key_perms'] );
+            $t['key_kids'] = $t['key_kids'] === null ? null : array_values( (array)json_decode( $t['key_kids'], TRUE ) );
+            return $t;
+        }, $this->q( $sql . ' ORDER BY t.id', $args )->fetchAll() );
     }
 
     public function tokenDelete( array $user, $pid, $tid ): void
@@ -2840,7 +2879,9 @@ class ViewerApp
             return null;
         if( (int)$t['last_used'] < time() - 60 )
             $this->q( 'UPDATE tokens SET last_used = ? WHERE id = ?', array( time(), $t['id'] ) );
-        $u['token'] = array( 'project_id' => (int)$t['project_id'], 'role' => $t['role'], 'tid' => $t['tid'] );
+        $u['token'] = array( 'project_id' => (int)$t['project_id'], 'role' => $t['role'], 'tid' => $t['tid'],
+            // the user's API keys through this token (step 4 of todo/mcp-server.md): checked with tokenKeyCheck()
+            'key_perms' => self::permList( $t['key_perms'] ?? '' ), 'key_kids' => isset( $t['key_kids'] ) ? array_values( (array)json_decode( $t['key_kids'], TRUE ) ) : null );
         return $u;
     }
 

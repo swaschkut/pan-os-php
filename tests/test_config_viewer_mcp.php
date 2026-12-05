@@ -213,13 +213,13 @@ $names = array_column( $mcp( 'tools/list' )[1]['result']['tools'] ?? array(), 'n
 eq( $names, array( 'list_projects', 'list_configs', 'list_locations', 'list_types', 'describe_type', 'query_objects', 'get_object', 'where_used',
     'list_project_files', 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report', 'list_runs', 'get_run', 'get_run_file', 'compare_stats', 'diff_view',
     'change', 'pending_changes', 'export_changes_playbook', 'undo_change', 'discard_changes', 'save_version', 'save_run_result', 'run_object_merger', 'run_rule_merger',
-    'list_panw_sources', 'query_panw_data' ), 'mcp: tools/list' );
+    'list_panw_sources', 'query_panw_data', 'list_keys', 'run_import' ), 'mcp: tools/list' );
 $notRo = array();
 foreach( $mcp( 'tools/list' )[1]['result']['tools'] as $t )
     if( ( $t['annotations']['readOnlyHint'] ?? null ) !== TRUE )
         $notRo[] = $t['name'] . ( ( $t['annotations']['destructiveHint'] ?? null ) === FALSE ? '' : ' (destructive?)' );
 eq( $notRo, array( 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report', 'change', 'undo_change', 'discard_changes (destructive?)', 'save_version', 'save_run_result',
-    'run_object_merger', 'run_rule_merger' ), 'mcp: read only tools marked; only discard_changes is destructive' );
+    'run_object_merger', 'run_rule_merger', 'run_import' ), 'mcp: read only tools marked; only discard_changes is destructive' );
 
 // ---- step 7: MCP off by default - every tool of the project refused, the public PANW data not
 eq( http( 'GET', 'projects/' . $pid, $sess )[1]['mcp'] ?? null, FALSE, 'MCP switch: off for a new project' );
@@ -393,6 +393,67 @@ eq( $tool( 'query_panw_data', array( 'source' => 'eol-hardware', 'filters' => ar
 eq( $tool( 'query_panw_data', array( 'source' => 'support-assets' ) )['isError'] ?? null, TRUE, 'query_panw_data: a source with sign-in is refused' );
 eq( $tool( 'query_panw_data', array( 'source' => 'threat-vault' ) )['isError'] ?? null, TRUE, 'query_panw_data: a source with an API key is refused' );
 eq( strpos( (string)( $tool( 'query_panw_data', array( 'source' => 'vm-series' ) )['content'][0]['text'] ?? '' ), 'no data of vm-series yet' ), 0, 'query_panw_data: a source without data -> says so' );
+
+// ---- 6. the API keys of the user through a token (step 4): the user unlocks, the token gets at most that
+$js = array_merge( $sess, array( 'Content-Type: application/json' ) );
+$r = http( 'POST', 'keys', $js, json_encode( array( 'kind' => 'panos', 'target' => '192.0.2.10', 'label' => 'fw1', 'key' => 'LUFRPT1mcpTestSecretKey0815=' ) ) );
+$kid = $r[1]['kid'] ?? null;
+$kid2 = http( 'POST', 'keys', $js, json_encode( array( 'kind' => 'panos', 'target' => '192.0.2.11', 'key' => 'LUFRPT1mcpTestOtherKey4711=' ) ) )[1]['kid'] ?? null;
+eq( array( is_string( $kid ), is_string( $kid2 ) ), array( TRUE, TRUE ), 'setup: two API keys of alice' );
+eq( http( 'GET', 'keys', $sess )[1]['token_access']['perms'] ?? null, array(), 'keys: API tokens may use nothing by default' );
+// the read token (no key permission): list_keys shows the keys, never a secret, and that nothing is allowed
+$r = $tool( 'list_keys' );
+$k1 = array_values( array_filter( $r['structuredContent']['keys'] ?? array(), function( $k ) use ( $kid ) { return $k['kid'] === $kid; } ) )[0] ?? array();
+eq( array( $k1['target'] ?? null, $k1['perms'] ?? null, is_string( $k1['why'] ?? null ) ), array( '192.0.2.10', array(), TRUE ), 'list_keys: the key, no permission, the reason' );
+eq( array( strpos( json_encode( $r ), 'mcpTestSecret' ), strpos( json_encode( $r ), '0815' ), isset( $k1['hint'] ) ), array( FALSE, FALSE, FALSE ), 'list_keys: never the secret or its last characters' );
+eq( $tool( 'run_import', array( 'project' => $pid, 'kid' => (string)$kid ) )['isError'] ?? null, TRUE, 'run_import: a token with role read is refused' );
+// a write token without key permission
+$writeToken = http( 'POST', 'projects/' . $pid . '/tokens', $js, json_encode( array( 'label' => 'no keys', 'role' => 'write', 'days' => 1 ) ) )[1]['token'] ?? null;
+$token = $writeToken;
+$r = $tool( 'run_import', array( 'project' => $pid, 'kid' => (string)$kid ) );
+eq( array( $r['isError'] ?? null, strpos( (string)( $r['content'][0]['text'] ?? '' ), 'may not use your API keys' ) !== FALSE ), array( TRUE, TRUE ), 'run_import: a token without key permission is refused' );
+$token = $readToken;
+// a token with key permission: only what the user unlocks
+$r = http( 'POST', 'projects/' . $pid . '/tokens', $js, json_encode( array( 'label' => 'keys', 'role' => 'write', 'days' => 1, 'key_perms' => array( 'read' ) ) ) );
+eq( $r[0], 403, 'token with key permission: refused while the user unlocks nothing' );
+eq( http( 'PUT', 'keys/token-access', array( 'Authorization: Bearer ' . $readToken, 'Content-Type: application/json' ), json_encode( array( 'perms' => array( 'read' ) ) ) )[0], 404, 'token-access: never with a token' );
+eq( http( 'PUT', 'keys/token-access', $js, json_encode( array( 'perms' => array( 'write' ) ) ) )[0], 400, 'token-access: only known permissions' );
+eq( http( 'PUT', 'keys/token-access', $js, json_encode( array( 'perms' => array( 'read' ) ) ) )[0], 200, 'token-access: the user unlocks read in general' );
+$r = http( 'POST', 'projects/' . $pid . '/tokens', $js, json_encode( array( 'label' => 'keys', 'role' => 'write', 'days' => 1, 'key_perms' => array( 'read' ) ) ) );
+eq( array( $r[0], $r[1]['key_perms'] ?? null, array_key_exists( 'key_kids', $r[1] ) ? $r[1]['key_kids'] : 'missing' ), array( 201, array( 'read' ), null ), 'token with key permission read, all unlocked keys' );
+$keyToken = $r[1]['token'] ?? null;
+$listed = array_values( array_filter( http( 'GET', 'projects/' . $pid . '/tokens', $sess )[1]['tokens'] ?? array(), function( $t ) { return $t['label'] === 'keys'; } ) )[0] ?? array();
+eq( $listed['key_perms'] ?? null, array( 'read' ), 'token list: with its key permission' );
+$token = $keyToken;
+$k1 = array_values( array_filter( $tool( 'list_keys' )['structuredContent']['keys'] ?? array(), function( $k ) use ( $kid ) { return $k['kid'] === $kid; } ) )[0] ?? array();
+eq( $k1['perms'] ?? null, array( 'read' ), 'list_keys: read for this token' );
+// past the permissions: stops at the network (off in the test) - the whole chain before it passed
+$r = $tool( 'run_import', array( 'project' => $pid, 'kid' => (string)$kid ) );
+$why = (string)( $r['content'][0]['text'] ?? '' );
+eq( array( $r['isError'] ?? null, stripos( $why, 'network' ) !== FALSE, strpos( $why, 'API key' ) ), array( TRUE, TRUE, FALSE ), 'run_import: permissions pass, refused by the network rules' );
+eq( $tool( 'run_import', array( 'project' => $pid, 'kid' => 'ffffffffffffffff' ) )['isError'] ?? null, TRUE, 'run_import: an unknown key' );
+// per key: off overrides the general setting, the label stays
+$r = http( 'PUT', 'keys/' . $kid, $js, json_encode( array( 'token_perms' => array() ) ) );
+eq( array( $r[0], $r[1]['token_perms'] ?? null, $r[1]['token_unlocked'] ?? null, $r[1]['label'] ?? null ), array( 200, array(), array(), 'fw1' ), 'key: tokens off for this key, label kept' );
+$r = $tool( 'run_import', array( 'project' => $pid, 'kid' => (string)$kid ) );
+eq( array( $r['isError'] ?? null, strpos( (string)( $r['content'][0]['text'] ?? '' ), 'you have not unlocked' ) !== FALSE ), array( TRUE, TRUE ), 'run_import: the key is off for tokens -> refused at once' );
+$r = http( 'PUT', 'keys/' . $kid, $js, json_encode( array( 'token_perms' => null ) ) );
+eq( array( $r[0], array_key_exists( 'token_perms', $r[1] ) ? $r[1]['token_perms'] : 'missing', $r[1]['token_unlocked'] ?? null ), array( 200, null, array( 'read' ) ), 'key: back to the general setting' );
+// a token for one key only
+$r = http( 'POST', 'projects/' . $pid . '/tokens', $js, json_encode( array( 'label' => 'one key', 'role' => 'write', 'days' => 1, 'key_perms' => array( 'read' ), 'key_kids' => array( $kid2 ) ) ) );
+eq( array( $r[0], $r[1]['key_kids'] ?? null ), array( 201, array( $kid2 ) ), 'token for one key' );
+$token = $r[1]['token'] ?? null;
+$r = $tool( 'run_import', array( 'project' => $pid, 'kid' => (string)$kid ) );
+eq( array( $r['isError'] ?? null, strpos( (string)( $r['content'][0]['text'] ?? '' ), 'not one of the keys of the token' ) !== FALSE ), array( TRUE, TRUE ), 'run_import: a key the token was not given' );
+eq( http( 'POST', 'projects/' . $pid . '/tokens', $js, json_encode( array( 'label' => 'x', 'role' => 'write', 'days' => 1, 'key_perms' => array( 'read' ), 'key_kids' => array( 'ffffffffffffffff' ) ) ) )[0], 400,
+    'token: only keys of the user' );
+// the user takes it back in general: refused at once
+$token = $keyToken;
+eq( http( 'PUT', 'keys/token-access', $js, json_encode( array( 'perms' => array() ) ) )[0], 200, 'token-access: taken back' );
+$r = $tool( 'run_import', array( 'project' => $pid, 'kid' => (string)$kid ) );
+eq( array( $r['isError'] ?? null, strpos( (string)( $r['content'][0]['text'] ?? '' ), 'you have not unlocked' ) !== FALSE ), array( TRUE, TRUE ), 'run_import: taken back -> refused at once' );
+eq( http( 'POST', 'projects/' . $pid . '/import/runs', array( 'Authorization: Bearer ' . $keyToken, 'Content-Type: application/json' ), json_encode( array( 'kid' => $kid ) ) )[0], 403, 'REST import with the token: refused as well' );
+$token = $readToken;
 
 // ---- step 7: off again - refused at once
 eq( $mcpSwitch( FALSE, $sess )[0], 200, 'MCP switch: the owner turns it off' );

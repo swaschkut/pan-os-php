@@ -57,11 +57,11 @@ trait ViewerAppJobs
             // user; becomes a new version. Needs: network for runs (administrator), network of this project (owner),
             // the target allowed by the lists of the administrator, write permission.
             $this->projectGet( $user, $pid, 'write' );
-            if( isset( $user['token'] ) )
-                throw new ViewerException( 'not allowed with an API token', 403 );
             $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k || !in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) )
                 throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama or an SCM tenant (Account, My API keys)', 400 );
+            // an API token: only with the permission "read" of the token for this key, unlocked by the user (todo/mcp-server.md, step 4)
+            $this->tokenKeyCheck( $user, $k, 'read' );
             // the order of the reasons: installation, project, target
             if( !$this->networkGet()['enabled'] )
                 throw new ViewerException( (string)$this->networkRefusal( $k['kind'], $k['target'], $user ), 403 );
@@ -79,6 +79,9 @@ trait ViewerAppJobs
             if( $busy )
                 throw new ViewerException( 'an import of this project is already queued / running (run ' . substr( $busy['jid'], 0, 8 ) . ') - see Runs and project files', 409 );
             $args = array( 'x-import-key=' . $k['kid'], 'x-import-target=' . $k['kind'] . ':' . $k['target'], 'x-import-source=' . $source );
+            // started with an API token: the runner checks the token again when the run starts (taken back in between: no import)
+            if( isset( $user['token'] ) )
+                $args[] = 'x-import-token=' . $user['token']['tid'];
             if( $role !== null )
                 $args[] = 'x-role=' . $role;
             // SCM: the scope of the import - given with the import (chosen the first time / changed by the owner) or the

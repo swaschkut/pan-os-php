@@ -229,6 +229,136 @@ trait ViewerAppKeys
         return self::projectPublic( $this->projectGet( $user, $pid, 'owner' ) );
     }
 
+    // ------------------------------------------------------------------ API keys through API tokens (todo/mcp-server.md, step 4)
+
+    /** a stored comma list of permissions as a list (only known ones, in the order of TOKEN_KEY_PERMS) */
+    public static function permList( $stored ): array
+    {
+        $have = array_filter( array_map( 'trim', explode( ',', is_string( $stored ) ? $stored : '' ) ), 'strlen' );
+        return array_values( array_intersect( self::TOKEN_KEY_PERMS, $have ) );
+    }
+
+    /** permissions of a request (list of names): checked, in the order of TOKEN_KEY_PERMS */
+    private static function permArg( $in, string $what ): array
+    {
+        if( $in === null || $in === '' )
+            return array();
+        if( !is_array( $in ) )
+            throw new ViewerException( $what . ': a list of ' . implode( ', ', self::TOKEN_KEY_PERMS ), 400 );
+        foreach( $in as $x )
+            if( !is_string( $x ) || !in_array( $x, self::TOKEN_KEY_PERMS, TRUE ) )
+                throw new ViewerException( $what . ': a list of ' . implode( ', ', self::TOKEN_KEY_PERMS ), 400 );
+        return array_values( array_intersect( self::TOKEN_KEY_PERMS, $in ) );
+    }
+
+    /** what the user unlocks for this key: its own setting, else the general one of the user */
+    private function keyUnlocked( array $user, array $k ): array
+    {
+        if( !in_array( $k['kind'], self::TOKEN_KEY_KINDS, TRUE ) )
+            return array();
+        if( $k['token_perms'] !== null )
+            return self::permList( $k['token_perms'] );
+        $u = $this->q( 'SELECT token_key_perms FROM users WHERE id = ?', array( $user['id'] ) )->fetch();
+        return self::permList( $u ? $u['token_key_perms'] : '' );
+    }
+
+    /**
+     * the permissions and keys of a new token: only what the user unlocks (in general or for one of the keys), keys of
+     * the user only. The use is checked again every time (tokenKeyCheck): what the user takes back stops at once.
+     * @return array( perms, kids|null )
+     */
+    private function tokenKeyArgs( array $user, $perms, $kids ): array
+    {
+        $perms = self::permArg( $perms, 'key_perms' );
+        if( count( $perms ) === 0 )
+            return array( array(), null );
+        $keys = $this->q( 'SELECT * FROM user_keys WHERE user_id = ?', array( $user['id'] ) )->fetchAll();
+        if( $kids !== null )
+        {
+            if( !is_array( $kids ) || count( $kids ) === 0 || count( $kids ) > 100 )
+                throw new ViewerException( 'key_kids: a list of your keys (kid), or none for every key', 400 );
+            $mine = array_column( $keys, null, 'kid' );
+            foreach( $kids as $kid )
+                if( !is_string( $kid ) || !isset( $mine[$kid] ) || !in_array( $mine[$kid]['kind'], self::TOKEN_KEY_KINDS, TRUE ) )
+                    throw new ViewerException( 'key_kids: ' . ( is_string( $kid ) ? substr( $kid, 0, 40 ) : '?' ) . ' is not one of your keys of a firewall / Panorama / SCM tenant', 400 );
+            $kids = array_values( array_unique( $kids ) );
+            $keys = array_values( array_filter( $keys, function( $k ) use ( $kids ) { return in_array( $k['kid'], $kids, TRUE ); } ) );
+        }
+        foreach( $perms as $perm )
+        {
+            $ok = FALSE;
+            foreach( $keys as $k )
+                if( in_array( $perm, $this->keyUnlocked( $user, $k ), TRUE ) )
+                    $ok = TRUE;
+            if( !$ok )
+                throw new ViewerException( 'key_perms: "' . $perm . '" is not unlocked for ' . ( $kids === null ? 'any' : 'these' ) . ' of your keys (Account, My API keys: API tokens)', 403 );
+        }
+        return array( $perms, $kids );
+    }
+
+    /**
+     * may the caller use the API key $k for $perm? A person: yes (his own key - the query found it by his user). A token:
+     * the permission of the token, the key in its list (when it has one), and the user unlocks it for this key now.
+     */
+    public function tokenKeyCheck( array $user, array $k, string $perm ): void
+    {
+        if( !isset( $user['token'] ) )
+            return;
+        $t = $user['token'];
+        if( !in_array( $perm, (array)( $t['key_perms'] ?? array() ), TRUE ) )
+            throw new ViewerException( 'not allowed with this API token: it may not use your API keys for "' . $perm . '" (a new token with key permission)', 403 );
+        if( isset( $t['key_kids'] ) && is_array( $t['key_kids'] ) && !in_array( $k['kid'], $t['key_kids'], TRUE ) )
+            throw new ViewerException( 'not allowed with this API token: the key ' . $k['kid'] . ' is not one of the keys of the token', 403 );
+        if( !in_array( $perm, $this->keyUnlocked( $user, $k ), TRUE ) )
+            throw new ViewerException( 'not allowed with an API token: you have not unlocked "' . $perm . '" of this key for API tokens (Account, My API keys)', 403 );
+    }
+
+    /** PUT keys/token-access {perms}: what API tokens may do with the keys of the user in general (a key can have its own) */
+    public function keyTokenAccessSet( array $user, $perms ): array
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not found', 404 );
+        $this->q( 'UPDATE users SET token_key_perms = ? WHERE id = ?', array( implode( ',', self::permArg( $perms, 'perms' ) ), $user['id'] ) );
+        return array( 'token_access' => $this->keyTokenAccess( $user ) );
+    }
+
+    public function keyTokenAccess( array $user ): array
+    {
+        $u = $this->q( 'SELECT token_key_perms FROM users WHERE id = ?', array( $user['id'] ) )->fetch();
+        return array( 'perms' => self::permList( $u ? $u['token_key_perms'] : '' ), 'known' => self::TOKEN_KEY_PERMS, 'kinds' => self::TOKEN_KEY_KINDS );
+    }
+
+    /**
+     * for an API token (MCP list_keys): the keys of its user it may use - kid, kind, target, port, label and what the token
+     * may do with each (empty: nothing; why). Never the secret, not its last characters.
+     */
+    public function tokenKeys( array $user ): array
+    {
+        $out = array();
+        foreach( $this->q( 'SELECT * FROM user_keys WHERE user_id = ? ORDER BY kind, target', array( $user['id'] ) )->fetchAll() as $k )
+        {
+            if( !in_array( $k['kind'], self::TOKEN_KEY_KINDS, TRUE ) )
+                continue;
+            $perms = array();
+            $why = null;
+            foreach( self::TOKEN_KEY_PERMS as $perm )
+            {
+                try
+                {
+                    $this->tokenKeyCheck( $user, $k, $perm );
+                    $perms[] = $perm;
+                }
+                catch( ViewerException $e )
+                {
+                    $why = $why ?? $e->getMessage();
+                }
+            }
+            $out[] = array( 'kid' => $k['kid'], 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $k['port'] !== null ? (int)$k['port'] : null, 'label' => $k['label'],
+                'perms' => $perms, 'why' => count( $perms ) > 0 ? null : $why, 'network_refused' => $this->networkRefusal( $k['kind'], $k['target'], $user ) );
+        }
+        return $out;
+    }
+
     /** MCP (AI assistants, api.php/mcp) for this project on / off: the owner (a token is never the owner) */
     public function projectMcpSet( array $user, $pid, $enabled ): array
     {
@@ -357,11 +487,14 @@ trait ViewerAppKeys
         if( isset( $user['token'] ) )
             throw new ViewerException( 'not found', 404 );
         $out = array();
-        foreach( $this->q( 'SELECT kid, kind, target, port, label, hint, created, last_used FROM user_keys WHERE user_id = ? ORDER BY kind, target', array( $user['id'] ) )->fetchAll() as $k )
+        foreach( $this->q( 'SELECT kid, kind, target, port, label, hint, created, last_used, token_perms FROM user_keys WHERE user_id = ? ORDER BY kind, target', array( $user['id'] ) )->fetchAll() as $k )
             $out[] = array( 'kid' => $k['kid'], 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $k['port'] !== null ? (int)$k['port'] : null, 'label' => $k['label'],
                 'hint' => '…' . $k['hint'], 'created' => (int)$k['created'], 'last_used' => $k['last_used'] !== null ? (int)$k['last_used'] : null,
                 'import' => in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ),
-                'refused' => in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) ? $this->networkRefusal( $k['kind'], $k['target'], $user ) : null );
+                'refused' => in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) ? $this->networkRefusal( $k['kind'], $k['target'], $user ) : null,
+                // API tokens: the setting of this key (null: the general one) and what it gives
+                'token_perms' => $k['token_perms'] !== null ? self::permList( $k['token_perms'] ) : null,
+                'token_unlocked' => $this->keyUnlocked( $user, $k ) );
         return $out;
     }
 
@@ -777,7 +910,8 @@ trait ViewerAppKeys
         if( $newSecret )
             // the same checks as a new entry; it replaces the secret of this kind and target
             return $this->keyAdd( $user, array( 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $in['port'] ?? $k['port'], 'label' => $in['label'] ?? $k['label'] ) + $in );
-        $label = trim( self::str( $in['label'] ?? '' ) );
+        // not given (e.g. only token_perms): the label stays
+        $label = trim( self::str( array_key_exists( 'label', $in ) ? $in['label'] : $k['label'] ) );
         $label = $label === '' ? $k['target'] : self::checkLabel( $label, 'label' );
         $port = $k['port'];
         if( $k['kind'] === 'panos' && array_key_exists( 'port', $in ) )
@@ -790,6 +924,13 @@ trait ViewerAppKeys
                 $port = (int)$in['port'];
         }
         $this->q( 'UPDATE user_keys SET label = ?, port = ? WHERE id = ?', array( $label, $port, $k['id'] ) );
+        // API tokens: this key's own setting (a list) or null = the general setting of the user
+        if( array_key_exists( 'token_perms', $in ) )
+        {
+            if( !in_array( $k['kind'], self::TOKEN_KEY_KINDS, TRUE ) && $in['token_perms'] !== null && $in['token_perms'] !== array() )
+                throw new ViewerException( 'token_perms: only keys of a firewall / Panorama / SCM tenant can be used by API tokens', 400 );
+            $this->q( 'UPDATE user_keys SET token_perms = ? WHERE id = ?', array( $in['token_perms'] === null ? null : implode( ',', self::permArg( $in['token_perms'], 'token_perms' ) ), $k['id'] ) );
+        }
         foreach( $this->keyList( $user ) as $x )
             if( $x['kid'] === $k['kid'] )
                 return $x;

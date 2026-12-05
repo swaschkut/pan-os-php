@@ -49,6 +49,7 @@ class ViewerMcp
         . 'pending_changes / undo_change / discard_changes manage the change list, save_version makes a new version of it; '
         . 'run_object_merger / run_rule_merger work on a copy, save_run_result makes a new version of a run result. '
         . 'A version is never overwritten - saving always makes a new one. '
+        . 'With a token the user allowed to use API keys: list_keys, run_import reads a firewall / Panorama / SCM configuration as a new version. '
         . 'Public data of Palo Alto Networks (end of life, release notes, security advisories, hardware): list_panw_sources, query_panw_data.';
 
     public static function server( ViewerApp $app, array $user ): McpServer
@@ -176,7 +177,41 @@ class ViewerMcp
         self::runTools( $s, $app, $user, $project, $config );
         self::changeTools( $s, $app, $user, $project, $config, $type, $location, $sub );
         self::panwTools( $s, $app, $user );
+        self::keyTools( $s, $app, $user, $project );
         return $s;
+    }
+
+    /**
+     * step 4: the API keys of the user (firewall / Panorama XML API, SCM) through the token - never the secret. What a token
+     * may do with a key: at most what the user unlocks (Account, My API keys: in general and per key) and what the token
+     * got when it was made (key_perms, optionally only some keys). Now only "read": a config import as a new version.
+     */
+    private static function keyTools( McpServer $s, ViewerApp $app, array $user, array $project ): void
+    {
+        $id = array( 'type' => 'string', 'pattern' => '^[0-9a-f]{32}$' );
+
+        $s->addTool( 'list_keys', 'The API keys of the user behind the token that a token can use: firewall / Panorama (kind panos, XML API) and SCM tenants '
+            . '(kind scm). Per key: kid, target, label, perms (what this token may do with it now: read = config import), why (when perms is empty) '
+            . 'and network_refused (when the network rules of the administrator refuse the target). Never the secret.',
+            array( 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                return array( 'keys' => $app->tokenKeys( $user ) );
+            }, array( 'readOnlyHint' => TRUE, 'openWorldHint' => FALSE ), 'API keys' );
+
+        $s->addTool( 'run_import', 'Start an import run (type=import): reads the configuration of a firewall / Panorama (XML API) or an SCM tenant '
+            . 'with an API key of the user (list_keys, perms read) and makes it a NEW version of the project when the run ends. '
+            . 'Nothing is written to the device. Needs a token of role write, the permission read for the key, network on for the project and '
+            . 'the target allowed by the administrator. One import of a project at a time.',
+            array( 'properties' => $project + array(
+                    'kid' => array( 'type' => 'string', 'pattern' => '^[0-9a-f]{1,64}$', 'description' => 'the API key (list_keys)' ),
+                    'source' => array( 'type' => 'string', 'enum' => array( 'candidate', 'running' ), 'description' => 'PAN-OS: candidate (default) or running configuration; SCM: candidate only' ),
+                    'role' => array( 'type' => 'string', 'maxLength' => 64, 'description' => 'optional: the role of the target in the project (as in the viewer)' ),
+                    'wait' => array( 'type' => 'integer', 'minimum' => 0, 'maximum' => self::WAIT_MAX, 'description' => 'seconds to wait for the end of the run (default 0)' ) ),
+                'required' => array( 'project', 'kid' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $r = $app->jobCreate( $user, $a['project'], null, 'import', array_intersect_key( $a, array_flip( array( 'kid', 'source', 'role' ) ) ) );
+                return self::runWait( $app, $user, $a['project'], $r['jid'], (int)( $a['wait'] ?? 0 ), $r );
+            }, array( 'readOnlyHint' => FALSE, 'destructiveHint' => FALSE, 'idempotentHint' => FALSE, 'openWorldHint' => TRUE ), 'Start config import' );
     }
 
     /**

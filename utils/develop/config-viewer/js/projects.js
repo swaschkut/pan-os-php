@@ -55,8 +55,8 @@ async function showProject(pid) {
     // access limited to some types / locations: no whole-configuration operations (download, upload, runs)
     const limited = !!(p.types || p.scope);
     const base = 'projects/' + pid;
-    const [members, configs, tokens, files, offered] = await Promise.all([api('GET', base + '/members'), api('GET', base + '/configs'), api('GET', base + '/tokens'), api('GET', base + '/files'),
-        api('GET', 'playbooks').catch(() => ({ playbooks: [] }))]);
+    const [members, configs, tokens, files, offered, myKeys] = await Promise.all([api('GET', base + '/members'), api('GET', base + '/configs'), api('GET', base + '/tokens'), api('GET', base + '/files'),
+        api('GET', 'playbooks').catch(() => ({ playbooks: [] })), api('GET', 'keys').catch(() => ({ keys: [] }))]);
 
     // ---- versions
     const file = el('input', { type: 'file', accept: '.xml,text/xml,application/xml', required: true });
@@ -227,6 +227,11 @@ async function showProject(pid) {
     const tRole = el('select', {}, el('option', { value: 'read', text: 'read' }), canWrite ? el('option', { value: 'write', text: 'write' }) : null);
     const tDays = el('input', { type: 'number', min: 1, max: 365, value: 30, required: true });
     const tokenOnce = el('div', {});
+    // my API keys for the token (todo/mcp-server.md, step 4): only the keys I unlock for tokens (Account, My API keys)
+    const keysForTokens = (myKeys.keys || []).filter(k => k.import && (k.token_unlocked || []).includes('read'));
+    const tKeyRead = el('input', { type: 'checkbox', disabled: keysForTokens.length === 0 });
+    const tKeys = el('select', { disabled: keysForTokens.length === 0 }, el('option', { value: '', text: 'all keys I unlock' }),
+        keysForTokens.map(k => el('option', { value: k.kid, text: (k.kind === 'scm' ? 'SCM TSG ' : '') + k.target + (k.label && k.label !== k.target ? ' (' + k.label + ')' : '') })));
     const mcpOn = el('input', { type: 'checkbox', checked: !!p.mcp, disabled: !owner, onchange: (ev) => run(async () => {
         await api('PUT', base + '/mcp', { enabled: ev.target.checked }); await showProject(pid);
     }) });
@@ -235,16 +240,23 @@ async function showProject(pid) {
         el('div', { class: 'row' }, field('MCP for this project' + (owner ? '' : ' (owner)'), mcpOn)),
         el('p', { class: 'muted', text: 'MCP: an AI assistant (e.g. Claude) uses this project with an API token (api.php/mcp, help page API). Off by default. With it on, the content of the configuration goes to the provider of the assistant.' }),
         el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
-            const r = await api('POST', base + '/tokens', { label: tLabel.value, role: tRole.value, days: parseInt(tDays.value, 10) });
+            const body = { label: tLabel.value, role: tRole.value, days: parseInt(tDays.value, 10) };
+            if (tKeyRead.checked) { body.key_perms = ['read']; if (tKeys.value) body.key_kids = [tKeys.value]; }
+            const r = await api('POST', base + '/tokens', body);
             await showProject(pid);
             // shown once: the server keeps only a hash
             document.getElementById('token-once').replaceChildren(el('p', { text: 'New token "' + r.label + '" - copy it now, it is not shown again:' }),
                 el('input', { class: 'token', readonly: true, value: r.token, onfocus: (e) => e.target.select() }));
-        }); } }, field('Label', tLabel), field('Permission', tRole), field('Valid for (days)', tDays), el('button', { class: 'primary', type: 'submit', text: 'Create token' })),
+        }); } }, field('Label', tLabel), field('Permission', tRole), field('Valid for (days)', tDays),
+            field('May use my API keys: read (config import)', tKeyRead), field('Keys', tKeys), el('button', { class: 'primary', type: 'submit', text: 'Create token' })),
+        el('p', { class: 'muted', text: keysForTokens.length === 0 ? 'API keys for the token: you have not unlocked any of your keys of firewalls / Panoramas / SCM tenants for API tokens (Account, My API keys).'
+            : 'API keys for the token: an import with a key (run_import, a new version) needs the permission write and network on for the project. The secret of a key is never given to the token; what you take back under Account, My API keys stops at once.' }),
         Object.assign(tokenOnce, { id: 'token-once' }),
         tokens.tokens.length === 0 ? el('p', { class: 'muted', text: 'No tokens.' }) :
-        table(['Label', 'User', 'Permission', 'Created', 'Expires', 'Last used', ''], tokens.tokens.map(t => el('tr', {},
-            el('td', { text: t.label }), el('td', { text: t.user }), el('td', {}, el('span', { class: 'badge', text: t.role })), el('td', { text: fmtTime(t.created) }),
+        table(['Label', 'User', 'Permission', 'My API keys', 'Created', 'Expires', 'Last used', ''], tokens.tokens.map(t => el('tr', {},
+            el('td', { text: t.label }), el('td', { text: t.user }), el('td', {}, el('span', { class: 'badge', text: t.role })),
+            el('td', { class: 'wrap', text: (t.key_perms || []).length === 0 ? '-' : t.key_perms.join(', ') + (t.key_kids ? ' (' + t.key_kids.length + ' key' + (t.key_kids.length === 1 ? '' : 's') + ')' : ' (all unlocked)') }),
+            el('td', { text: fmtTime(t.created) }),
             el('td', { text: fmtTime(t.expires) + (t.expires * 1000 < Date.now() ? ' (expired)' : '') }), el('td', { text: fmtTime(t.last_used) }),
             el('td', {}, el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
                 if (!confirm('Delete the token "' + t.label + '"? Scripts that use it stop working.')) return;

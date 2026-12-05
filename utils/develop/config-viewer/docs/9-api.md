@@ -65,6 +65,16 @@ them as a new version, and runs the object / rule merger. A version is never ove
 public data of the tab PANW data (end of life, release notes, security advisories, hardware) - not the support portal
 or Threat Vault, which need your own sign-in / key.
 
+Your API keys of firewalls / Panoramas / SCM tenants (Account, My API keys) can be used by a token only as far as
+you allow it there: "API tokens and my keys" in general, and per key in the column API tokens. A token also needs the
+permission when it is made (project page, API tokens: "May use my API keys: read", all keys you unlock or one). Then
+the assistant lists your keys (`list_keys`: target and what the token may do - never the secret) and imports a
+configuration as a new version (`run_import`, role `write`, network on for the project). What you take back works at
+once, also for an import that has not started yet. Writing to a device with a token is not possible.
+REST: `PUT keys/token-access {perms: ["read"] | []}`, `PUT keys/<kid> {token_perms: ["read"] | [] | null}` (null: the
+general setting), `POST projects/<pid>/tokens {…, key_perms: ["read"], key_kids: [<kid>, …]}` (key_kids left out: all
+keys you unlock).
+
 With Claude Code:
 `claude mcp add --transport http pan-os-php https://<address>/api.php/mcp --header "Authorization: Bearer pvt_…"`.
 

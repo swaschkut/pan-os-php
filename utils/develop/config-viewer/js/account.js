@@ -477,6 +477,28 @@ async function showAccount() {
         const ksFile = el('input', { type: 'file', required: true });
         const ksResult = el('div', {});
         const kindName = { panos: 'PAN-OS', scm: 'SCM', egressip: 'egress IP', ldap: 'LDAP account', named: 'named', other: 'other' };
+        // API tokens (MCP, scripts) and these keys: what a token may do with them - in general and per key; a token gets at
+        // most this (and only what it was given when it was made). Now only "read": a config import as a new version.
+        const ta = ks.token_access || { perms: [] };
+        const permText = { '': 'off', read: 'read (config import)' };
+        const taSel = el('select', { 'aria-label': 'What API tokens may do with my API keys' }, ['', 'read'].map(v => el('option', { value: v, text: permText[v], selected: (ta.perms[0] || '') === v })));
+        taSel.addEventListener('change', () => run(async () => {
+            await api('PUT', 'keys/token-access', { perms: taSel.value ? [taSel.value] : [] });
+            await showAccount(); message('API tokens: ' + permText[taSel.value] + ' for your keys of firewalls / Panoramas / SCM tenants');
+        }));
+        const tokenAccessForm = el('div', {}, el('h3', { text: 'API tokens and my keys' }),
+            el('p', { class: 'muted', text: 'An API token (MCP, scripts) of a project may use your keys of firewalls / Panoramas / SCM tenants only as far as you allow it here - in general, and per key in the column API tokens (general = this setting). A token also needs the permission when it is made (project page, API tokens). Taking it back here works at once, also for runs that have not started yet. The secret of a key is never given to a token. Writing to a device is not possible with a token.' }),
+            el('div', { class: 'row' }, field('In general', taSel)));
+        const keyTokenSelect = (k) => {
+            const cur = k.token_perms === null ? 'general' : (k.token_perms[0] || '');
+            const s = el('select', { 'aria-label': 'API tokens for ' + k.target }, [['general', 'general (' + permText[ta.perms[0] || ''] + ')'], ['', 'off'], ['read', permText.read]]
+                .map(([v, t]) => el('option', { value: v, text: t, selected: cur === v })));
+            s.addEventListener('change', () => run(async () => {
+                await api('PUT', 'keys/' + k.kid, { token_perms: s.value === 'general' ? null : (s.value ? [s.value] : []) });
+                await showAccount(); message('API tokens for ' + k.target + ': ' + s.options[s.selectedIndex].text);
+            }));
+            return el('div', {}, s, el('div', { class: 'muted', text: k.token_unlocked && k.token_unlocked.length ? 'tokens: ' + k.token_unlocked.join(', ') : 'tokens: nothing' }));
+        };
         nodes.push(el('div', { class: 'card' }, el('h2', { text: 'My API keys' }),
             el('p', { class: 'muted', text: 'The entries of your pan-os-php key store (.panconfkeystore): keys of firewalls / Panoramas and SCM tenants for imports into your projects, and the other entries pan-os-php uses (LDAP accounts = bind user + password, BPA / licence / MaxMind key, egress-IP key, …). Only you can use them - nobody else, also no administrator. After saving, a key is never shown again (only its last 4 characters); it stays until you delete it.' + (ks.network ? '' : ' Network for runs is off at the moment (administrator).') }),
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
@@ -497,12 +519,14 @@ async function showAccount() {
                 message(r.imported.length + ' entr' + (r.imported.length === 1 ? 'y' : 'ies') + ' taken' + (r.skipped.length ? ', ' + r.skipped.length + ' line(s) skipped: ' + r.skipped.map(x => 'line ' + x.line + ' (' + x.reason + ')').join('; ') : ''), r.skipped.length ? 'error' : undefined);
             }); } }, field('Take over an existing .panconfkeystore (an entry of the same kind and target is replaced)', ksFile), el('button', { type: 'submit', text: 'Import key store' })),
             ksResult,
+            tokenAccessForm,
             ks.keys.length === 0 ? el('p', { class: 'muted', text: 'No keys.' }) :
-            table(['Kind', 'Target', 'Label', 'Key', 'Saved', 'Last used', 'Import', ''], ks.keys.map(k => el('tr', {},
+            table(['Kind', 'Target', 'Label', 'Key', 'Saved', 'Last used', 'Import', 'API tokens', ''], ks.keys.map(k => el('tr', {},
                 el('td', { text: kindName[k.kind] || k.kind }),
                 el('td', { text: (k.kind === 'scm' || k.kind === 'egressip' ? 'TSG ' : '') + k.target + (k.port ? ':' + k.port : '') }), el('td', { text: k.label }),
                 el('td', { text: k.hint }), el('td', { text: fmtTime(k.created) }), el('td', { text: fmtTime(k.last_used) }),
                 el('td', { class: 'wrap' }, !k.import ? el('span', { class: 'muted', text: 'stored (not for imports)' }) : k.refused ? el('span', { class: 'muted', text: k.refused }) : el('span', { class: 'badge', text: 'yes' })),
+                el('td', {}, k.import ? keyTokenSelect(k) : el('span', { class: 'muted', text: '-' })),
                 el('td', {}, el('div', { class: 'row' },
                     el('button', { type: 'button', text: 'Edit', onclick: (ev) => keyEdit(k, ev.target.closest('tr')) }),
                     el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
