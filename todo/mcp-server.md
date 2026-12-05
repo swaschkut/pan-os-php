@@ -27,7 +27,10 @@ with the same permissions, allow list and audit log as a person in the config-vi
 | permission levels (Sven, 2026-12-05) | **two levels**: the user unlocks, a token gets **at most** that |
 | approval before a push (Sven, 2026-12-05) | the chain `write` → `commit` → `push` stays; with the flag `approve` the **user approves the diff in the viewer before every push** to a firewall / Panorama / SCM |
 | CSP data through a token (Sven, 2026-12-05) | CSP data can also be read with a **user token without project**: `read` and `sync`, possibly filters; **writing comes later** |
-| MCP allowed (Sven, 2026-12-05) | project switch "MCP allowed" is **off by default** |
+| MCP allowed (Sven, 2026-12-05) | project switch "MCP allowed" is **off by default** - also for the existing projects after the update |
+| push without approval (Sven, 2026-12-05) | a push without `approve` only when the user unlocks "push without approval" explicitly |
+| user token without project (Sven, 2026-12-05) | CSP data and the public PANW data - **no projects** (those keep their project tokens) |
+| per key (Sven, 2026-12-05) | the unlocking can optionally be **per key** as well |
 | PANW data through a token (Sven, 2026-12-05) | the PANW data that are **public without a sign-in** (EoL, release notes, security advisories, firewall compare, …) can **always** be read with a token - no flag |
 
 Principles:
@@ -101,7 +104,7 @@ permission of its own, unlocked for automation".
 - `approve` (decided 2026-12-05): with this flag a push is never done without a person - the user of the token sees the
   diff in the viewer and approves or refuses it. Open: the flag is a requirement set by the user (on: every push of the
   token needs the approval) - or should a push without the flag be impossible altogether (push only with approval)?
-  Proposal: `push` without `approve` only when the user unlocks "push without approval" explicitly.
+  Decided 2026-12-05: `push` without `approve` only when the user unlocks "push without approval" explicitly.
 - Default: everything off. Unlocked by the user (in general, Account) and given to a token when it is made (at most what
   the user unlocked) - two levels, decided 2026-12-05; turning a permission off at the user stops it at once for
   every token.
@@ -138,19 +141,18 @@ Proposal (to decide):
 
 - ~~Step 4: commit / push directly or approval by a person?~~ Decided 2026-12-05: separate permissions `write`,
   `commit`, `push`, `approve`, each unlocked for automation (section "Writing to devices through a token").
-- ~~Step 4: the two levels of the permissions?~~ Decided 2026-12-05: user unlocks, token gets at most that. Still open:
-  optionally per key?
-- Step 4a: push without the flag `approve` - allowed or never (see section "Writing to devices through a token")?
+- ~~Step 4: the two levels of the permissions?~~ Decided 2026-12-05: user unlocks, token gets at most that; optionally
+  per key as well.
+- ~~Step 4a: push without the flag `approve`?~~ Decided 2026-12-05: only when the user unlocks "push without approval".
 - ~~Step 4b: CSP shares per CSP account or all accounts?~~ Decided 2026-12-05: per CSP account id; rights `read` /
   `sync`, possibly filters, writing later.
 - ~~Step 4b: how a token reaches the installation-wide PANW data?~~ Decided 2026-12-05: the public PANW data (no
   sign-in) always; the CSP data with a user token without project.
-- Step 4b: the user token without project - which tools besides the CSP data may it use (public PANW data: yes; the
-  projects of the user: no, those keep their project tokens)?
+- ~~Step 4b: what may the user token without project?~~ Decided 2026-12-05: CSP data and public PANW data, no projects.
 - Step 5: output of the local server - `shadow-json` of every type (quality differs per type) or the viewer worker
   code (`ViewerAppWorker`) without the viewer?
-- ~~Step 7: on by default for new projects or off?~~ Decided 2026-12-05: off. Open: existing projects (on update) -
-  off as well (proposal: yes - a token of a project without the switch gets "MCP is off for this project").
+- ~~Step 7: on by default for new projects or off?~~ Decided 2026-12-05: off, also for the existing projects after the
+  update (a token of a project without the switch gets "MCP is off for this project").
 
 ## Use with Claude Code
 
