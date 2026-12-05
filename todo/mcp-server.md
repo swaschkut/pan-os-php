@@ -22,6 +22,9 @@ with the same permissions, allow list and audit log as a person in the config-vi
 | devices | **live devices must be supported** (firewall / Panorama / SCM) |
 | API keys of the user (Sven, 2026-12-05) | the user's own API keys (key store of the viewer: PAN-OS XML API key, SCM token) can be used through an API token - only when the **user allows it in general by a flag**; a token may start a **configuration import** with such a key (PAN-OS XML API and SCM); **writing** with the key through a token needs a **flag of its own** |
 | CSP data (Sven, 2026-12-05) | the CSP data (copy of the support portal per user and CSP account) can be **shared by its user with other users in general** (access, sync, …); shared data is **visible in MCP** as well |
+| writing to devices through a token (Sven, 2026-12-05) | **separate permissions, one after the other**: first `write` (change the configuration of the device / tenant), then `commit`, then `push` (Panorama / SCM), and the **approval in the viewer** - each one a permission of its own that must be **unlocked explicitly for automation** |
+| CSP shares (Sven, 2026-12-05) | per **CSP account id** |
+| PANW data through a token (Sven, 2026-12-05) | the PANW data that are **public without a sign-in** (EoL, release notes, security advisories, firewall compare, …) can **always** be read with a token - no flag |
 
 Principles:
 
@@ -41,8 +44,10 @@ Principles:
 | 1 | protocol class `McpServer` (initialize, ping, tools/list, tools/call, notifications, argument check against the schema, tool errors vs. protocol errors, stdio loop); config-viewer `POST api.php/mcp` (token only, Origin check, GET 405, `MCP-Protocol-Version`, notification 202, audit `action` = `tools/call <tool>` + arguments); read only tools `list_projects`, `list_configs`, `list_locations`, `list_types`, `describe_type`, `query_objects` (filter, paging, `display-v0` / `scm-v1`, `computed`), `get_object`, `where_used` | **done**, `tests/test_config_viewer_mcp.php` (50 checks) |
 | 2 | runs (job runner of the viewer, container per run): `list_project_files`, `run_stats` (+ BP JSON), `run_playbook` (file of the project or predefined, `then`), `run_diff` (two versions or two run results, set commands, diff filter), `run_merger_report`, `list_runs`, `get_run` (`wait` up to 60 s), `get_run_file` (parts by bytes, UTF-8 safe), `compare_stats`, `diff_view`; arguments checked by `ViewerApp::jobCreate` as for REST; internal arguments (`x-…`) and sensitive files not shown. Not yet: `rule-compare` (no run type of the viewer), object-merger / rule-merger (they write a result: step 3), the runs with keys (import, egress IP, SCM Prisma Access, PSK list: step 4) | **done**, `tests/test_config_viewer_mcp.php` (71 checks) |
 | 3 | changes: `change` (type, location, filter, actions – only actions of the allow list, as `POST …/change`), `pending_changes` (status + change list as playbook), `undo`, `discard`, `save_version` (role `write` of the token); MCP annotations `destructiveHint` / `idempotentHint` | open |
-| 4 | live devices with the user's API keys through a token (section "API keys through a token"): `list_keys` (kid, kind, target - never the secret), `run_import` (PAN-OS XML API: candidate / running; SCM: scope of the project) → new version; later live data (`system-log`, `traffic-log`, `session-browser`, …) read only; writing to a device (commit / push / SCM apply) only with the write flag and the safety checks of the viewer (live compare, dry run, approval) | open |
-| 4b | CSP data: sharing between users (section "CSP data shared") and MCP tools for it | open |
+| 4 | live devices with the user's API keys through a token (section "API keys through a token"): `list_keys` (kid, kind, target - never the secret), `run_import` (PAN-OS XML API: candidate / running; SCM: scope of the project) → new version; later live data (`system-log`, `traffic-log`, `session-browser`, …) read only | open |
+| 4a | writing to devices through a token: the permissions `write`, `commit`, `push`, `approve` (section "Writing to devices through a token"), each unlocked for automation on its own; tools `device_write` (dry run first), `device_commit`, `device_push`, `approve` - each refused without its permission | open |
+| 4b | CSP data: sharing between users per CSP account id (section "CSP data shared") and MCP tools for it | open |
+| 4c | PANW data without sign-in for every token: `list_panw_sources`, `query_panw_data` (the sources and filters of `GET panw-data/<source>`) - read only, no flag | open |
 | 5 | local stdio server `utils/pan-os-php-mcp.php`: the same `McpServer`, tools on a local file (`in=`), and devices with the key store `~/.panconfkeystore`; runs `pan-os-php` per call as a process (`UTIL` ends with `exit()`), `shadow-json` output; read only unless started with an explicit write switch | open |
 | 6 | resources (help pages `docs/*.md`, filter syntax) and prompts (cleanup review, unused objects, BP gaps, merger candidates) | open |
 | 7 | project switch "MCP allowed" and "anonymised version only" (`type=config-anonymize`, mapping stays in the project) | open |
@@ -72,9 +77,28 @@ Proposal (to decide):
 - Everything else stays as for a person: network for runs (administrator), network of the project (owner), allow /
   deny lists of the targets, write permission in the project (role `write` of the token for an import), the key never
   leaves the key store (the run gets it in its own key store, never the token, never the answer, never the audit log).
-- Writing (flag `write`) only through the safety steps of the viewer: live compare, dry run, approval - an MCP client
-  may prepare and start them; whether a person must approve in the browser is open (below).
+- Writing only through the safety steps of the viewer (live compare, dry run) and the permissions of the next section.
 - Audit log: every use of a key through a token with token id, kid, target, read / write.
+
+## Writing to devices through a token (decided 2026-12-05)
+
+Sven: "first the write flag, then push separately, commit separately, approval in the viewer; all of it with a
+permission of its own, unlocked for automation".
+
+| Permission | Allows (through a token) | Without it |
+|---|---|---|
+| `write` | change the configuration of a firewall / Panorama (candidate, XML API) or of an SCM tenant (API) with the user's key - always after a dry run / live compare of the viewer | read only (import, live data) |
+| `commit` | commit the candidate of a firewall / Panorama (SCM: the commit of the changed folders) | the change stays in the candidate; a person commits |
+| `push` | push from Panorama to device groups / templates (SCM: push to the devices / Prisma Access) | a person pushes |
+| `approve` | the approval step of the viewer (approval of a plan / change set) by the automation itself | a person approves in the viewer |
+
+- Each permission is unlocked on its own and explicitly **for automation** (API tokens); none follows from another, and
+  each needs the one before it in the chain `write` → `commit` → `push` (a commit without `write` makes no sense; an
+  `approve` alone is allowed: the automation approves what a person or another run prepared).
+- Default: everything off. Unlocked by the user (in general, Account) and given to a token when it is made (at most what
+  the user unlocked) - the two levels of the previous section; turning a permission off at the user stops it at once for
+  every token.
+- Every step is its own tool call and its own line in the audit log (token id, kid, target, permission, result).
 
 ## CSP data shared (Sven, 2026-12-05)
 
@@ -87,24 +111,29 @@ Requirements:
    assets, licences, …), sync (start a sync of the shared CSP account with the sign-in of the owner of the copy), …
 2. This must be **visible in MCP** as well (own and shared CSP data).
 
+Decided (2026-12-05): a share is **per CSP account id**.
+
 Proposal (to decide):
 
-- A share = owner user + CSP account (or all CSP accounts of the owner) + user (or every user of the installation) +
+- A share = owner user + **CSP account id** + user (or every user of the installation) +
   rights `read` / `sync`; made and removed by the owner (Account → PANW data → support portal), listed for the user
   it is shared with ("shared by <owner>"). No sharing of the sign-in itself - a sync runs with the session of the owner.
-- MCP: the PANW data are installation-wide (project of the installation), a token is bound to one project - either a
-  token flag "PANW data / CSP data" or a user token without project for these tools. Tools: `list_csp_accounts` (own
+- MCP: the PANW data that are public without a sign-in are **always** readable with a token (decided 2026-12-05, step
+  4c). The CSP data need a sign-in: through a token only the CSP accounts of its user (own or shared with him) - how
+  the token is allowed to (flag of the token, or a user token without project) is open. Tools: `list_csp_accounts` (own
   + shared, with owner and rights), `query_support` (assets, licences, … of the copy: the filters of
   `GET panw-data/support-<part>`), `sync_support` (right `sync`).
 - Audit log: who read / synced which shared CSP account.
 
 ## Open decisions
 
-- Step 4: may an MCP client trigger a commit / push to a device or an SCM apply directly (with the write flag), or does
-  the MCP client prepare (version + change set + dry run) and a person approves in the viewer?
-- Step 4: the two levels of the key flags (user / token) and per key as proposed above?
-- Step 4b: CSP shares per CSP account or for all accounts of a user; rights beyond `read` / `sync`?
-- Step 4b: how a token reaches the installation-wide PANW data (token flag or user token without project)?
+- ~~Step 4: commit / push directly or approval by a person?~~ Decided 2026-12-05: separate permissions `write`,
+  `commit`, `push`, `approve`, each unlocked for automation (section "Writing to devices through a token").
+- Step 4: the two levels of the permissions (user unlocks, token gets at most that) and optionally per key, as proposed?
+- ~~Step 4b: CSP shares per CSP account or all accounts?~~ Decided 2026-12-05: per CSP account id. Still open: rights
+  beyond `read` / `sync`?
+- ~~Step 4b: how a token reaches the installation-wide PANW data?~~ Decided 2026-12-05: the public PANW data (no
+  sign-in) always. Still open: how a token may read the CSP data of its user (token flag or user token without project).
 - Step 5: output of the local server - `shadow-json` of every type (quality differs per type) or the viewer worker
   code (`ViewerAppWorker`) without the viewer?
 - Step 7: on by default for new projects or off?
