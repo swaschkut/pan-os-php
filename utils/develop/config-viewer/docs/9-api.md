@@ -60,7 +60,9 @@ The tools read projects, versions, locations, types, filters, objects (pan-os-ph
 an object is used, and they start runs (stats, playbook, diff, merger report) and read their results. A run never
 changes a version. With a token of the role `write` the assistant also changes the version in memory (the
 actions the viewer allows - the change list of the page, you see and undo the changes in the browser as well), saves
-them as a new version, and runs the object / rule merger. A version is never overwritten.
+them as a new version, and runs the object / rule merger. A version is never overwritten. Every token also reads the
+public data of the tab PANW data (end of life, release notes, security advisories, hardware) - not the support portal
+or Threat Vault, which need your own sign-in / key.
 
 With Claude Code:
 `claude mcp add --transport http pan-os-php https://<address>/api.php/mcp --header "Authorization: Bearer pvt_…"`.

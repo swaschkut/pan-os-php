@@ -1,6 +1,6 @@
 # MCP server for pan-os-php
 
-**Status:** step 1 built (2026-12-05): MCP endpoint of the config-viewer, read only; step 2 built (2026-12-05): runs; step 3 built (2026-12-05): changes and save
+**Status:** step 1 built (2026-12-05): MCP endpoint of the config-viewer, read only; step 2 built (2026-12-05): runs; step 3 built (2026-12-05): changes and save; step 4c built (2026-12-05): public PANW data
 **Code reference:** `alpha` – `lib/misc-classes/McpServer.php` (protocol), `utils/develop/config-viewer/lib/ViewerMcp.php`
 (tools), `utils/develop/config-viewer/api.php` (`POST mcp`), `tests/test_config_viewer_mcp.php`
 **Related:** [config-viewer-api.md](config-viewer-api.md) (tokens, grants, allow list, audit, container per run),
@@ -47,7 +47,7 @@ Principles:
 | 4 | live devices with the user's API keys through a token (section "API keys through a token"): `list_keys` (kid, kind, target - never the secret), `run_import` (PAN-OS XML API: candidate / running; SCM: scope of the project) → new version; later live data (`system-log`, `traffic-log`, `session-browser`, …) read only | open |
 | 4a | writing to devices through a token: the permissions `write`, `commit`, `push`, `approve` (section "Writing to devices through a token"), each unlocked for automation on its own; tools `device_write` (dry run first), `device_commit`, `device_push`, `approve` - each refused without its permission | open |
 | 4b | CSP data: sharing between users per CSP account id (section "CSP data shared") and MCP tools for it | open |
-| 4c | PANW data without sign-in for every token: `list_panw_sources`, `query_panw_data` (the sources and filters of `GET panw-data/<source>`) - read only, no flag | open |
+| 4c | PANW data without sign-in for every token: `list_panw_sources` (the sources with a local copy - never a live source with key / sign-in: Threat Vault, support portal), `query_panw_data` (filters of the source checked, paged, at most 200 rows) - `ViewerApp::panwList` / `panwTable` as `GET panw-data[/<source>]`; read only, no flag | **done**, `tests/test_config_viewer_mcp.php` (100 checks) |
 | 5 | local stdio server `utils/pan-os-php-mcp.php`: the same `McpServer`, tools on a local file (`in=`), and devices with the key store `~/.panconfkeystore`; runs `pan-os-php` per call as a process (`UTIL` ends with `exit()`), `shadow-json` output; read only unless started with an explicit write switch | open |
 | 6 | resources (help pages `docs/*.md`, filter syntax) and prompts (cleanup review, unused objects, BP gaps, merger candidates) | open |
 | 7 | project switch "MCP allowed" and "anonymised version only" (`type=config-anonymize`, mapping stays in the project) | open |

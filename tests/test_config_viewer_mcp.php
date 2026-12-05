@@ -26,6 +26,7 @@
  *  3. runs (step 2): stats, playbook, diff, merger report - start, wait, state, result files in parts, compare, diff view
  *  4. changes (step 3): role write of the token, allow list, change list, undo, discard, playbook export, save as new
  *     version, object merger / rule merger runs and their result as a new version
+ *  5. public PANW data (step 4c): every token, only the sources without sign-in, filters, paging
  *
  *   php tests/test_config_viewer_mcp.php
  *
@@ -122,6 +123,15 @@ $env = array( 'PANOSPHP_VIEWER_DATA' => $data, 'PATH' => (string)getenv( 'PATH' 
 $null = array( 0 => array( 'file', '/dev/null', 'r' ), 1 => array( 'file', '/dev/null', 'w' ), 2 => array( 'file', '/dev/null', 'w' ) );
 foreach( array( array( 'bob' ), array( 'alice', 'admin' ) ) as $u )
     proc_close( proc_open( array_merge( array( PHP_BINARY, $viewer . '/bin/user.php', 'add' ), $u ), $null, $pipes, null, $env + array( 'VIEWER_PASSWORD' => $u[0] . '-secret-12' ) ) );
+// public PANW data of the installation: eol-hardware from a synthetic page (no internet)
+require_once $repo . '/lib/misc-classes/PanwData.php';
+PanwData::update( $data . '/central/panw-data', 'eol-hardware', function( string $url ) {
+    $tr = function( array $c ) { return '<tr><td>' . implode( '</td><td>', $c ) . '</td></tr>'; };
+    return '<html><body><table>' . $tr( array( 'End-of-Sale Product', 'End-of-Sale Date', 'End-of-Life Date', 'Resources', 'Last Supported OS', 'Recommended Replacement' ) )
+        . $tr( array( 'PAN-PA-3220', 'August 31, 2023', 'August 31, 2028', '', 'PAN-OS 11.1', 'PA-3410' ) )
+        . $tr( array( 'PAN-PA-200', 'October 31, 2017', 'October 31, 2021', '', 'PAN-OS 8.1', 'PA-220' ) )
+        . $tr( array( 'PAN-PA-5220', 'August 31, 2023', 'August 31, 2028', '', 'PAN-OS 11.1', 'PA-5410' ) ) . '</table></body></html>';
+} );
 $service = proc_open( array( PHP_BINARY, $viewer . '/bin/service.php' ), $null, $pipes, $viewer, $env );
 for( $i = 0; $i < 50 && !file_exists( $data . '/service.sock' ); $i++ )
     usleep( 100000 );
@@ -197,7 +207,8 @@ eq( $mcp( 'ping', null, array( 'MCP-Protocol-Version: 2025-06-18' ) )[1]['result
 $names = array_column( $mcp( 'tools/list' )[1]['result']['tools'] ?? array(), 'name' );
 eq( $names, array( 'list_projects', 'list_configs', 'list_locations', 'list_types', 'describe_type', 'query_objects', 'get_object', 'where_used',
     'list_project_files', 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report', 'list_runs', 'get_run', 'get_run_file', 'compare_stats', 'diff_view',
-    'change', 'pending_changes', 'export_changes_playbook', 'undo_change', 'discard_changes', 'save_version', 'save_run_result', 'run_object_merger', 'run_rule_merger' ), 'mcp: tools/list' );
+    'change', 'pending_changes', 'export_changes_playbook', 'undo_change', 'discard_changes', 'save_version', 'save_run_result', 'run_object_merger', 'run_rule_merger',
+    'list_panw_sources', 'query_panw_data' ), 'mcp: tools/list' );
 $notRo = array();
 foreach( $mcp( 'tools/list' )[1]['result']['tools'] as $t )
     if( ( $t['annotations']['readOnlyHint'] ?? null ) !== TRUE )
@@ -349,6 +360,23 @@ eq( $tool( 'run_object_merger', array( 'project' => $pid, 'config' => (string)$c
 $r = $tool( 'run_rule_merger', array( 'project' => $pid, 'config' => (string)$cid3, 'additionalmatch' => array( 'tag' ), 'wait' => 60 ) );
 eq( array( $r['isError'] ?? null, $r['structuredContent']['state'] ?? null ), array( FALSE, 'done' ), 'run_rule_merger: done' );
 $token = $readToken;
+
+
+// ---- 5. public PANW data (step 4c): the read token
+$src = $tool( 'list_panw_sources' )['structuredContent']['sources'] ?? array();
+$ids = array_column( $src, 'id' );
+eq( array( in_array( 'eol-hardware', $ids, TRUE ), in_array( 'security-advisories', $ids, TRUE ), count( preg_grep( '/^(threat-vault|support-)/', $ids ) ) ), array( TRUE, TRUE, 0 ),
+    'list_panw_sources: the public sources, none with a sign-in / key (Threat Vault, support portal)' );
+$eh = array_values( array_filter( $src, function( $s ) { return $s['id'] === 'eol-hardware'; } ) )[0] ?? array();
+eq( array( $eh['meta']['rows'] ?? null, isset( $eh['filters']['state'] ) ), array( 3, TRUE ), 'list_panw_sources: eol-hardware with its rows and filters' );
+$r = $tool( 'query_panw_data', array( 'source' => 'eol-hardware', 'filters' => array( 'q' => 'PA-3220' ) ) );
+eq( array( $r['isError'] ?? null, $r['structuredContent']['total'] ?? null, $r['structuredContent']['rows'][0]['replacement'] ?? null ), array( FALSE, 1, 'PA-3410' ), 'query_panw_data: with a filter' );
+$r = $tool( 'query_panw_data', array( 'source' => 'eol-hardware', 'limit' => 2 ) );
+eq( array( $r['structuredContent']['total'] ?? null, count( $r['structuredContent']['rows'] ?? array() ) ), array( 3, 2 ), 'query_panw_data: paged' );
+eq( $tool( 'query_panw_data', array( 'source' => 'eol-hardware', 'filters' => array( 'nope' => 'x' ) ) )['isError'] ?? null, TRUE, 'query_panw_data: unknown filter -> tool error' );
+eq( $tool( 'query_panw_data', array( 'source' => 'support-assets' ) )['isError'] ?? null, TRUE, 'query_panw_data: a source with sign-in is refused' );
+eq( $tool( 'query_panw_data', array( 'source' => 'threat-vault' ) )['isError'] ?? null, TRUE, 'query_panw_data: a source with an API key is refused' );
+eq( strpos( (string)( $tool( 'query_panw_data', array( 'source' => 'vm-series' ) )['content'][0]['text'] ?? '' ), 'no data of vm-series yet' ), 0, 'query_panw_data: a source without data -> says so' );
 
 // audit: MCP calls are logged with the tool, never with the token
 $r = http( 'GET', 'projects/' . $pid . '/audit', $sess );

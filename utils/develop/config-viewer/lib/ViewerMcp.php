@@ -27,6 +27,7 @@ require_once dirname(__FILE__) . '/../../../../lib/misc-classes/McpServer.php';
  * Step 1: read only (projects, versions, locations, types, objects, one object, references).
  * Step 2: runs of the job runner (stats, playbook, diff, merger report), their state and result files.
  * Step 3: changes in memory (change list, undo, discard), save as a new version, merger runs and run results as versions.
+ * Step 4c: the public PANW data (no sign-in) - every token.
  */
 class ViewerMcp
 {
@@ -46,7 +47,8 @@ class ViewerMcp
         . 'With a token of role write: change runs pan-os-php actions on the version in memory (describe_type lists the allowed ones), '
         . 'pending_changes / undo_change / discard_changes manage the change list, save_version makes a new version of it; '
         . 'run_object_merger / run_rule_merger work on a copy, save_run_result makes a new version of a run result. '
-        . 'A version is never overwritten - saving always makes a new one.';
+        . 'A version is never overwritten - saving always makes a new one. '
+        . 'Public data of Palo Alto Networks (end of life, release notes, security advisories, hardware): list_panw_sources, query_panw_data.';
 
     public static function server( ViewerApp $app, array $user ): McpServer
     {
@@ -165,8 +167,68 @@ class ViewerMcp
 
         self::runTools( $s, $app, $user, $project, $config );
         self::changeTools( $s, $app, $user, $project, $config, $type, $location, $sub );
+        self::panwTools( $s, $app, $user );
         return $s;
     }
+
+    /**
+     * step 4c: the PANW data that are public without a sign-in (EoL, release notes, security advisories, hardware, …) -
+     * always readable with a token (decided 2026-12-05). Only the sources with a local copy (mode cache): a live source
+     * asks the internet with the user's own key / sign-in (Threat Vault, support portal) and is never offered here.
+     */
+    private static function panwTools( McpServer $s, ViewerApp $app, array $user ): void
+    {
+        $ro = array( 'readOnlyHint' => TRUE, 'openWorldHint' => FALSE );
+        $public = function() use ( $app, $user ): array {
+            $out = array();
+            foreach( $app->panwList( $user )['sources'] as $src )
+                if( empty( $src['live'] ) )
+                    $out[$src['id']] = $src;
+            return $out;
+        };
+
+        $s->addTool( 'list_panw_sources', 'The public data of Palo Alto Networks the viewer holds (no sign-in needed): PAN-OS release notes and features, '
+            . 'security advisories, end of life (policy, announcements, hardware, software), hardware / VM-Series data, product comparison. '
+            . 'Per source: columns, filters (with their choices), when it was updated and how many rows it has (meta null: no data yet).',
+            array( 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $public ) {
+                $out = array();
+                foreach( $public() as $src )
+                    $out[] = array_intersect_key( $src, array_flip( array( 'id', 'title', 'group', 'label', 'description', 'columns', 'filters', 'facets', 'meta' ) ) );
+                return array( 'sources' => $out );
+            }, $ro, 'PANW data sources' );
+
+        $s->addTool( 'query_panw_data', 'Rows of one public PANW data source (list_panw_sources), with the filters of the source '
+            . '(e.g. eol-hardware: {"q": "PA-3220"}, {"state": "end of life"}); paged (total, offset, limit).',
+            array( 'properties' => array(
+                    'source' => array( 'type' => 'string', 'maxLength' => 64, 'description' => 'id of the source' ),
+                    'filters' => array( 'type' => 'object', 'description' => 'filter name => value (text), as list_panw_sources names them' ),
+                    'offset' => array( 'type' => 'integer', 'minimum' => 0 ),
+                    'limit' => array( 'type' => 'integer', 'minimum' => 1, 'maximum' => self::PANW_PAGE_MAX, 'description' => 'default ' . self::PAGE_DEFAULT ) ),
+                'required' => array( 'source' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user, $public ) {
+                $src = $public()[$a['source']] ?? null;
+                if( $src === null )
+                    throw new McpToolException( 'no public PANW data source: ' . substr( $a['source'], 0, 64 ) . ' (list_panw_sources)' );
+                $q = array();
+                foreach( (array)( $a['filters'] ?? array() ) as $k => $v )
+                {
+                    if( !isset( $src['filters'][$k] ) )
+                        throw new McpToolException( 'unknown filter of ' . $a['source'] . ': ' . substr( (string)$k, 0, 64 ) . ' (one of ' . implode( ', ', array_keys( (array)$src['filters'] ) ) . ')' );
+                    if( !is_scalar( $v ) )
+                        throw new McpToolException( 'filter ' . $k . ': a text' );
+                    $q[$k] = (string)$v;
+                }
+                $t = $app->panwTable( $user, $a['source'], $q + array( 'offset' => (string)( $a['offset'] ?? 0 ), 'limit' => (string)( $a['limit'] ?? self::PAGE_DEFAULT ) ) );
+                if( ( $t['meta'] ?? null ) === null )
+                    throw new McpToolException( 'no data of ' . $a['source'] . ' yet - an administrator updates it in the viewer (tab PANW data)' );
+                return array( 'source' => $a['source'], 'total' => $t['total'] ?? null, 'offset' => (int)( $a['offset'] ?? 0 ), 'columns' => $t['columns'] ?? null,
+                    'rows' => $t['rows'] ?? array(), 'updated' => $t['meta']['updated'] ?? null );
+            }, $ro, 'Query PANW data' );
+    }
+
+    /** rows of PANW data in one answer (the viewer allows 500; a model needs fewer) */
+    const PANW_PAGE_MAX = 200;
 
     /**
      * step 3: changes of the version in memory (the same change list as the page: a person in the browser sees them,
