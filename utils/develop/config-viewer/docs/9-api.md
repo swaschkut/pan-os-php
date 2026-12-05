@@ -56,8 +56,9 @@ access, 409, 413, 429).
 The viewer is also an MCP server (Model Context Protocol) for AI assistants such as Claude: `POST
 https://<address>/api.php/mcp`, with an API token of the project (a login of the browser is not accepted). The
 assistant sees the project of the token with the role and grants of the token, and every call is in the audit log.
-Today the tools only read: projects, versions, locations, types, filters, objects (pan-os-php filter, paged), one
-object, where an object is used.
+The tools read projects, versions, locations, types, filters, objects (pan-os-php filter, paged), one object and where
+an object is used, and they start runs (stats, playbook, diff, merger report) and read their results. A run never
+changes a version.
 
 With Claude Code:
 `claude mcp add --transport http pan-os-php https://<address>/api.php/mcp --header "Authorization: Bearer pvt_…"`.

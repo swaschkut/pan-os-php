@@ -23,6 +23,7 @@
  *     errors, argument check, stdio transport
  *  2. the config-viewer (POST api.php/mcp): API token only, Origin, GET 405, the read only tools against a synthetic
  *     configuration (tests/input/panorama-10.0-merger.xml), project access of the token, audit log
+ *  3. runs (step 2): stats, playbook, diff, merger report - start, wait, state, result files in parts, compare, diff view
  *
  *   php tests/test_config_viewer_mcp.php
  *
@@ -122,15 +123,16 @@ foreach( array( array( 'bob' ), array( 'alice', 'admin' ) ) as $u )
 $service = proc_open( array( PHP_BINARY, $viewer . '/bin/service.php' ), $null, $pipes, $viewer, $env );
 for( $i = 0; $i < 50 && !file_exists( $data . '/service.sock' ); $i++ )
     usleep( 100000 );
+$jobs = proc_open( array( PHP_BINARY, $viewer . '/bin/jobs.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_JOBS' => '1' ) );
 $sock = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int)substr( strrchr( stream_socket_get_name( $sock, FALSE ), ':' ), 1 );
 fclose( $sock );
 $server = proc_open( array( PHP_BINARY, '-d', 'upload_max_filesize=200M', '-d', 'post_max_size=210M', '-S', '127.0.0.1:' . $port, '-t', $viewer, $viewer . '/router.php' ),
     $null, $pipes, $viewer, $env + array( 'PHP_CLI_SERVER_WORKERS' => '4' ) );
-register_shutdown_function( function() use ( $server, $service, $tmp, $data ) {
+register_shutdown_function( function() use ( $server, $service, $jobs, $tmp, $data ) {
     foreach( glob( $data . '/projects/*/work/*.pid' ) ?: array() as $f )
         @posix_kill( (int)file_get_contents( $f ), SIGKILL );
-    foreach( array( $server, $service ) as $p ) { proc_terminate( $p ); proc_close( $p ); }
+    foreach( array( $server, $service, $jobs ) as $p ) { proc_terminate( $p ); proc_close( $p ); }
     exec( 'rm -rf ' . escapeshellarg( $tmp ) );
 } );
 $base = 'http://127.0.0.1:' . $port . '/api.php/';
@@ -191,9 +193,13 @@ $r = http( 'POST', 'mcp', array( 'Authorization: Bearer ' . $token, 'Content-Typ
 eq( array( $r[0], $r[1] ), array( 202, '' ), 'mcp: notification -> 202 without body' );
 eq( $mcp( 'ping', null, array( 'MCP-Protocol-Version: 2025-06-18' ) )[1]['result'] ?? null, array(), 'mcp: ping' );
 $names = array_column( $mcp( 'tools/list' )[1]['result']['tools'] ?? array(), 'name' );
-eq( $names, array( 'list_projects', 'list_configs', 'list_locations', 'list_types', 'describe_type', 'query_objects', 'get_object', 'where_used' ), 'mcp: tools/list' );
-$ro = array_unique( array_map( function( $t ) { return $t['annotations']['readOnlyHint'] ?? null; }, $mcp( 'tools/list' )[1]['result']['tools'] ) );
-eq( array_values( $ro ), array( TRUE ), 'mcp: every tool is marked read only' );
+eq( $names, array( 'list_projects', 'list_configs', 'list_locations', 'list_types', 'describe_type', 'query_objects', 'get_object', 'where_used',
+    'list_project_files', 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report', 'list_runs', 'get_run', 'get_run_file', 'compare_stats', 'diff_view' ), 'mcp: tools/list' );
+$notRo = array();
+foreach( $mcp( 'tools/list' )[1]['result']['tools'] as $t )
+    if( ( $t['annotations']['readOnlyHint'] ?? null ) !== TRUE )
+        $notRo[] = $t['name'] . ( ( $t['annotations']['destructiveHint'] ?? null ) === FALSE ? '' : ' (destructive?)' );
+eq( $notRo, array( 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report' ), 'mcp: only the tools that start a run are not read only, none destructive' );
 
 // tools
 $r = $tool( 'list_projects' );
@@ -226,6 +232,65 @@ $r = $tool( 'get_object', array( 'project' => $pid, 'config' => $cid, 'type' => 
 eq( array( $r['isError'] ?? null, strpos( json_encode( $r['structuredContent'] ?? null ), $first['name'] ?? 'x' ) !== FALSE ), array( FALSE, TRUE ), 'get_object: the object' );
 $r = $tool( 'where_used', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => $first['location'] ?? 'shared', 'name' => $first['name'] ?? 'x' ) );
 eq( array( $r['isError'] ?? null, isset( $r['structuredContent']['objects'] ) ), array( FALSE, TRUE ), 'where_used: references of the object' );
+
+// ---- 3. runs (step 2)
+// a playbook file of the project (uploaded by alice) and a second version
+$steps = array( array( 'type' => 'address', 'actions' => 'actions=description-Append:-mcp', 'filter' => 'filter=(name eq ' . ( $first['name'] ?? 'x' ) . ')', 'location' => 'location=any' ),
+    array( 'type' => 'stats', 'actions' => 'actions=display-bpa', 'location' => 'location=any', 'json-to-folder' => 'json-to-folder', 'debugapi' => 'debugapi' ) );
+$b = '----mcpfile';
+$r = http( 'POST', 'projects/' . $pid . '/files?kind=playbook', array_merge( $sess, array( 'Content-Type: multipart/form-data; boundary=' . $b ) ),
+    "--" . $b . "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pb.json\"\r\nContent-Type: application/json\r\n\r\n" . json_encode( array( 'command' => $steps ) ) . "\r\n--" . $b . "--\r\n" );
+$fid = $r[1]['fid'] ?? null;
+eq( array( $r[0], is_string( $fid ) ), array( 201, TRUE ), 'setup: playbook file of the project' );
+$files = $tool( 'list_project_files', array( 'project' => $pid ) )['structuredContent'] ?? array();
+eq( array_column( $files['files'] ?? array(), 'fid' ), array( $fid ), 'list_project_files: the playbook file' );
+eq( isset( $files['predefined_playbooks'] ), TRUE, 'list_project_files: the predefined playbooks (list)' );
+
+$r = $tool( 'run_stats', array( 'project' => $pid, 'config' => $cid, 'wait' => 60 ) );
+$stats1 = $r['structuredContent']['jid'] ?? null;
+eq( array( $r['isError'] ?? null, $r['structuredContent']['type'] ?? null, $r['structuredContent']['state'] ?? null ), array( FALSE, 'stats', 'done' ), 'run_stats: started, waited until done' );
+eq( in_array( 'json/debugAPI_string.json', array_column( $r['structuredContent']['files'] ?? array(), 'name' ), TRUE ), TRUE, 'run_stats: result file of the figures' );
+eq( count( array_filter( $r['structuredContent']['args'] ?? array(), function( $a ) { return strpos( $a, 'x-' ) === 0; } ) ), 0, 'run_stats: no internal arguments of the runner' );
+
+$r = $tool( 'run_playbook', array( 'project' => $pid, 'config' => $cid, 'playbook' => $fid ) );
+$pbRun = $r['structuredContent']['jid'] ?? null;
+eq( array( $r['isError'] ?? null, in_array( $r['structuredContent']['state'] ?? null, array( 'queued', 'running', 'done' ), TRUE ) ), array( FALSE, TRUE ), 'run_playbook: started, answer at once without wait' );
+$r = $tool( 'get_run', array( 'project' => $pid, 'run' => (string)$pbRun, 'wait' => 60 ) );
+$pbFiles = array_column( $r['structuredContent']['files'] ?? array(), 'name' );
+eq( array( $r['structuredContent']['state'] ?? null, in_array( 'out.xml', $pbFiles, TRUE ), in_array( 'run.log', $pbFiles, TRUE ) ), array( 'done', TRUE, TRUE ), 'get_run: waited, result files (out.xml, run.log)' );
+eq( $tool( 'list_configs', array( 'project' => $pid ) )['structuredContent']['configs'][0]['cid'] ?? null, $cid, 'run_playbook: the version is not changed (no new version)' );
+
+// a result file in parts: two parts joined = the whole file
+$p1 = $tool( 'get_run_file', array( 'project' => $pid, 'run' => (string)$pbRun, 'name' => 'out.xml', 'length' => 1000 ) )['structuredContent'] ?? array();
+$p2 = $tool( 'get_run_file', array( 'project' => $pid, 'run' => (string)$pbRun, 'name' => 'out.xml', 'offset' => $p1['next_offset'] ?? 0, 'length' => 262144 ) )['structuredContent'] ?? array();
+eq( array( strlen( $p1['content'] ?? '' ), $p1['offset'] ?? null, $p1['next_offset'] ?? null ), array( 1000, 0, 1000 ), 'get_run_file: first part (offset, next_offset)' );
+eq( strpos( ( $p1['content'] ?? '' ) . ( $p2['content'] ?? '' ), '-mcp' ) !== FALSE && ( $p2['size'] ?? 0 ) === strlen( ( $p1['content'] ?? '' ) . ( $p2['content'] ?? '' ) ) && array_key_exists( 'next_offset', $p2 ) && $p2['next_offset'] === null,
+    TRUE, 'get_run_file: parts joined = the whole file (with the change of the playbook), next_offset null at the end' );
+eq( $tool( 'get_run_file', array( 'project' => $pid, 'run' => (string)$pbRun, 'name' => '../../../etc/passwd' ) )['isError'] ?? null, TRUE, 'get_run_file: only files of the run' );
+eq( $tool( 'get_run_file', array( 'project' => $pid, 'run' => (string)$pbRun, 'name' => 'out.xml', 'length' => 10000000 ) )['content'][0]['text'] ?? null, 'argument length: 1 - 262144', 'get_run_file: length limited' );
+
+// compare: the stats run and the stats step of the playbook
+$r = $tool( 'compare_stats', array( 'project' => $pid, 'run' => (string)$stats1, 'other' => (string)$pbRun ) );
+eq( $r['isError'] ?? null, FALSE, 'compare_stats: stats run vs. playbook run with a stats step' );
+
+// diff: the version against the result of the playbook - a second version is the result saved by alice (REST)
+$r = http( 'POST', 'projects/' . $pid . '/runs/' . $pbRun . '/save', array_merge( $sess, array( 'Content-Type: application/json' ) ), '{}' );
+$cid2 = $r[1]['cid'] ?? null;
+eq( array( $r[0], is_string( $cid2 ) ), array( 201, TRUE ), 'setup: result of the playbook saved as a second version (REST, alice)' );
+$r = $tool( 'run_diff', array( 'project' => $pid, 'config' => $cid, 'other' => (string)$cid2, 'setcommands' => TRUE, 'wait' => 60 ) );
+$diff = $r['structuredContent']['jid'] ?? null;
+eq( array( $r['isError'] ?? null, $r['structuredContent']['state'] ?? null, in_array( 'set-commands.txt', array_column( $r['structuredContent']['files'] ?? array(), 'name' ), TRUE ) ),
+    array( FALSE, 'done', TRUE ), 'run_diff: two versions, with set commands' );
+$r = $tool( 'diff_view', array( 'project' => $pid, 'run' => (string)$diff ) );
+eq( array( $r['isError'] ?? null, strpos( json_encode( $r['structuredContent'] ?? null ), $first['name'] ?? 'x' ) !== FALSE ), array( FALSE, TRUE ), 'diff_view: the changed object' );
+eq( $tool( 'run_diff', array( 'project' => $pid, 'config' => $cid, 'other' => $cid ) )['isError'] ?? null, TRUE, 'run_diff: the same version twice -> tool error (check of the viewer)' );
+
+$r = $tool( 'run_merger_report', array( 'project' => $pid, 'config' => $cid, 'objecttype' => 'address', 'wait' => 60 ) );
+eq( array( $r['isError'] ?? null, $r['structuredContent']['state'] ?? null, in_array( 'merger.json', array_column( $r['structuredContent']['files'] ?? array(), 'name' ), TRUE ) ),
+    array( FALSE, 'done', TRUE ), 'run_merger_report: done, merger.json' );
+$runs = $tool( 'list_runs', array( 'project' => $pid ) )['structuredContent']['runs'] ?? array();
+eq( array_column( $runs, 'type' ), array( 'merger-possible-report', 'diff', 'playbook', 'stats' ), 'list_runs: newest first' );
+eq( $tool( 'run_stats', array( 'project' => $pid2, 'config' => $cid ) )['isError'] ?? null, TRUE, 'run_stats: not in another project of the user' );
 
 // audit: MCP calls are logged with the tool, never with the token
 $r = http( 'GET', 'projects/' . $pid . '/audit', $sess );
