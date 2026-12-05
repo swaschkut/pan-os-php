@@ -26,6 +26,7 @@ require_once dirname(__FILE__) . '/../../../../lib/misc-classes/McpServer.php';
  *
  * Step 1: read only (projects, versions, locations, types, objects, one object, references).
  * Step 2: runs of the job runner (stats, playbook, diff, merger report), their state and result files.
+ * Step 3: changes in memory (change list, undo, discard), save as a new version, merger runs and run results as versions.
  */
 class ViewerMcp
 {
@@ -41,7 +42,11 @@ class ViewerMcp
         . 'where_used lists the rules / groups that reference an object. '
         . 'Longer work runs in the job runner: run_stats, run_playbook, run_diff, run_merger_report start a run (wait: seconds to wait for its end), '
         . 'get_run gives its state and result files, get_run_file reads a result file in parts, compare_stats / diff_view read the results. '
-        . 'Runs never change a version.';
+        . 'Runs never change a version. '
+        . 'With a token of role write: change runs pan-os-php actions on the version in memory (describe_type lists the allowed ones), '
+        . 'pending_changes / undo_change / discard_changes manage the change list, save_version makes a new version of it; '
+        . 'run_object_merger / run_rule_merger work on a copy, save_run_result makes a new version of a run result. '
+        . 'A version is never overwritten - saving always makes a new one.';
 
     public static function server( ViewerApp $app, array $user ): McpServer
     {
@@ -159,7 +164,138 @@ class ViewerMcp
             }, $ro, 'Where used' );
 
         self::runTools( $s, $app, $user, $project, $config );
+        self::changeTools( $s, $app, $user, $project, $config, $type, $location, $sub );
         return $s;
+    }
+
+    /**
+     * step 3: changes of the version in memory (the same change list as the page: a person in the browser sees them,
+     * undoes or saves them as well), save as a new version, merger runs and their result as a new version. Needs the
+     * role write of the token (ViewerApp: projectGet 'write'); the actions only from the allow list (actionsArg).
+     */
+    private static function changeTools( McpServer $s, ViewerApp $app, array $user, array $project, array $config, array $type, array $location, array $sub ): void
+    {
+        $ro = array( 'readOnlyHint' => TRUE, 'openWorldHint' => FALSE );
+        // a change in memory: undoable, nothing is written until save_version
+        $edit = array( 'readOnlyHint' => FALSE, 'destructiveHint' => FALSE, 'idempotentHint' => FALSE, 'openWorldHint' => FALSE );
+        $id = array( 'type' => 'string', 'pattern' => '^[0-9a-f]{32}$' );
+        $wait = array( 'wait' => array( 'type' => 'integer', 'minimum' => 0, 'maximum' => self::WAIT_MAX, 'description' => 'seconds to wait for the end of the run (default 0)' ) );
+        $filterProp = array( 'type' => 'string', 'maxLength' => 2000 );
+
+        $s->addTool( 'change', 'Change the version in memory with pan-os-php actions: the objects of a type in a location that match the filter get the '
+            . 'actions (e.g. "description-Append:-x", "tag-Add:review", "delete"). Only the actions describe_type lists for the type are allowed. '
+            . 'Nothing is written until save_version; every change is one entry of the change list (pending_changes, undo_change). '
+            . 'The change list is the one of the version in the viewer - a person in the browser sees it as well. Needs a token with role write.',
+            array( 'properties' => $config + array(
+                    'type' => $type,
+                    'location' => $location + array( 'description' => 'a location of list_locations, or "any"' ),
+                    'filter' => $filterProp + array( 'description' => 'pan-os-php filter of the objects to change, e.g. "(name eq h-10.0.0.1)"; empty: all objects of the location' ),
+                    'actions' => array( 'type' => 'string', 'maxLength' => 4000, 'description' => 'pan-os-php actions, e.g. "description-Append:-x" or "tag-Add:review/description-Set:test" (several: / separated)' ) ) + $sub,
+                'required' => array( 'project', 'config', 'type', 'location', 'actions' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $t = self::type( $app, $a['type'] );
+                $r = $app->change( $user, $a['project'], $a['config'], self::subArgs( $a ) + array( 'type' => $t, 'location' => $a['location'],
+                    'filter' => $a['filter'] ?? '', 'actions' => $a['actions'] ) );
+                return array( 'processed' => $r['processed'], 'log' => substr( (string)$r['log'], 0, self::FILE_CHUNK ), 'changes' => self::changeList( $r['status'] ?? null ) );
+            }, $edit, 'Change objects (in memory)' );
+
+        $s->addTool( 'pending_changes', 'The unsaved changes of a version in memory (numbered from 0, for undo_change) and whether there are any.',
+            array( 'properties' => $config, 'required' => array( 'project', 'config' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $r = $app->status( $user, $a['project'], $a['config'] );
+                return array( 'loaded' => (bool)( $r['loaded'] ?? FALSE ), 'dirty' => (bool)( $r['dirty'] ?? FALSE ), 'changes' => self::changeList( $r ) );
+            }, $ro, 'Unsaved changes' );
+
+        $s->addTool( 'export_changes_playbook', 'The changes as a pan-os-php playbook (one step per change): source unsaved (the unsaved changes) or version '
+            . '(the changes this version was saved from). The playbook can run on another version (run_playbook) or with pan-os-php on the command line.',
+            array( 'properties' => $config + array( 'source' => array( 'type' => 'string', 'enum' => array( 'unsaved', 'version' ), 'description' => 'default unsaved' ) ),
+                'required' => array( 'project', 'config' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                return $app->playbook( $user, $a['project'], $a['config'], $a['source'] ?? 'unsaved' );
+            }, $ro, 'Changes as playbook' );
+
+        $s->addTool( 'undo_change', 'Take back one unsaved change (index of pending_changes). Refused when a later change touched the same objects.',
+            array( 'properties' => $config + array( 'index' => array( 'type' => 'integer', 'minimum' => 0 ) ), 'required' => array( 'project', 'config', 'index' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $r = $app->undo( $user, $a['project'], $a['config'], array( 'index' => (int)$a['index'] ) );
+                return array( 'undone' => $r['undone'], 'unresolved' => $r['unresolved'], 'warning' => $r['warning'], 'changes' => self::changeList( $r['status'] ?? null ) );
+            }, $edit, 'Undo a change' );
+
+        $s->addTool( 'discard_changes', 'Throw away ALL unsaved changes of the version (the version in memory is closed). Can not be undone.',
+            array( 'properties' => $config, 'required' => array( 'project', 'config' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $app->discard( $user, $a['project'], $a['config'] );
+                return array( 'discarded' => TRUE );
+            }, array( 'destructiveHint' => TRUE, 'idempotentHint' => TRUE ) + $edit, 'Discard changes' );
+
+        $s->addTool( 'save_version', 'Save the changes in memory as a NEW version of the project (the version itself stays as it is; its note lists the changes). '
+            . 'The version in memory continues as the new one: further changes go on from there. Answer: the id of the new version.',
+            array( 'properties' => $config, 'required' => array( 'project', 'config' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $r = $app->save( $user, $a['project'], $a['config'] );
+                return array( 'saved' => (bool)$r['saved'], 'config' => $r['cid'] );
+            }, $edit, 'Save as new version' );
+
+        $s->addTool( 'save_run_result', 'The result configuration of an ended run (playbook, object merger, rule merger) as a NEW version of the project (once per run).',
+            array( 'properties' => $project + array( 'run' => $id + array( 'description' => 'id of the run (jid)' ) ), 'required' => array( 'project', 'run' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $r = $app->jobSaveConfig( $user, $a['project'], $a['run'] );
+                return array( 'config' => $r['cid'] ?? null, 'name' => $r['name'] ?? null, 'note' => $r['note'] ?? null );
+            }, $edit, 'Run result as new version' );
+
+        $merger = $config + array( 'location' => array( 'type' => 'string', 'maxLength' => 3200, 'description' => 'any (default) or location names, comma separated' ) );
+        $s->addTool( 'run_object_merger', 'Start an object merger run (type=object-merger) on a copy of the version: duplicates merged by the algorithm; '
+            . 'result out.xml (save_run_result) and the report merger.json / merger.html. The version itself is not changed. Needs role write.',
+            array( 'properties' => $merger + array(
+                    'objecttype' => array( 'type' => 'string', 'maxLength' => 500, 'description' => 'any or comma separated: ' . implode( ', ', ViewerApp::MERGER_OBJECTTYPES ) ),
+                    'dupalgorithm' => array( 'type' => 'string', 'enum' => ViewerApp::MERGER_DUPALGORITHMS ),
+                    'mergecountlimit' => array( 'type' => 'integer', 'minimum' => 0, 'maximum' => 999999 ),
+                    'pickfilter' => $filterProp + array( 'description' => 'pan-os-php filter: the object to keep' ),
+                    'excludefilter' => $filterProp + array( 'description' => 'pan-os-php filter: objects never merged' ),
+                    'allowmergingwithupperlevel' => array( 'type' => 'boolean' ) ) + $wait,
+                'required' => array( 'project', 'config' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $in = array_diff_key( $a, array_flip( array( 'project', 'config', 'wait' ) ) );
+                $r = $app->jobCreate( $user, $a['project'], $a['config'], 'object-merger', $in );
+                return self::runWait( $app, $user, $a['project'], $r['jid'], (int)( $a['wait'] ?? 0 ), $r );
+            }, array( 'readOnlyHint' => FALSE, 'destructiveHint' => FALSE, 'idempotentHint' => FALSE, 'openWorldHint' => FALSE ), 'Start object merger' );
+
+        $s->addTool( 'run_rule_merger', 'Start a rule merger run (type=rule-merger) on a copy of the version: security rules merged by the method; '
+            . 'result out.xml (save_run_result) and the report. The version itself is not changed. Needs role write.',
+            array( 'properties' => $merger + array(
+                    'method' => array( 'type' => 'string', 'enum' => ViewerApp::RULEMERGER_METHODS, 'description' => 'default matchFromToSrcDstApp' ),
+                    'rulebase' => array( 'type' => 'string', 'enum' => array( 'pre', 'post' ), 'description' => 'Panorama: pre (default) or post rules' ),
+                    'mergedenyrules' => array( 'type' => 'boolean' ),
+                    'stopmergingifdenyseen' => array( 'type' => 'boolean' ),
+                    'mergeadjacentonly' => array( 'type' => 'boolean' ),
+                    'filter' => $filterProp + array( 'description' => 'pan-os-php filter: the rules to look at' ),
+                    'additionalmatch' => array( 'type' => 'array', 'items' => array( 'type' => 'string', 'enum' => ViewerApp::RULEMERGER_ADDITIONAL ) ) ) + $wait,
+                'required' => array( 'project', 'config' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $in = array_diff_key( $a, array_flip( array( 'project', 'config', 'wait' ) ) );
+                $r = $app->jobCreate( $user, $a['project'], $a['config'], 'rule-merger', $in );
+                return self::runWait( $app, $user, $a['project'], $r['jid'], (int)( $a['wait'] ?? 0 ), $r );
+            }, array( 'readOnlyHint' => FALSE, 'destructiveHint' => FALSE, 'idempotentHint' => FALSE, 'openWorldHint' => FALSE ), 'Start rule merger' );
+    }
+
+    /** the change list for the model: number, what, who, when, undone (not the internal arguments) */
+    private static function changeList( $status ): array
+    {
+        $out = array();
+        foreach( (array)( is_array( $status ) ? ( $status['changes'] ?? array() ) : array() ) as $i => $c )
+        {
+            if( !is_array( $c ) )
+            {
+                $out[] = array( 'index' => $i, 'text' => (string)$c );
+                continue;
+            }
+            $one = array( 'index' => $i, 'text' => ViewerApp::changeText( $c ) );
+            foreach( array( 'type', 'location', 'template', 'filter', 'actions', 'user', 'time', 'undone' ) as $k )
+                if( isset( $c[$k] ) )
+                    $one[$k] = $c[$k];
+            $out[] = $one;
+        }
+        return $out;
     }
 
     /**

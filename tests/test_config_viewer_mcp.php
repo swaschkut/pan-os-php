@@ -24,6 +24,8 @@
  *  2. the config-viewer (POST api.php/mcp): API token only, Origin, GET 405, the read only tools against a synthetic
  *     configuration (tests/input/panorama-10.0-merger.xml), project access of the token, audit log
  *  3. runs (step 2): stats, playbook, diff, merger report - start, wait, state, result files in parts, compare, diff view
+ *  4. changes (step 3): role write of the token, allow list, change list, undo, discard, playbook export, save as new
+ *     version, object merger / rule merger runs and their result as a new version
  *
  *   php tests/test_config_viewer_mcp.php
  *
@@ -194,12 +196,14 @@ eq( array( $r[0], $r[1] ), array( 202, '' ), 'mcp: notification -> 202 without b
 eq( $mcp( 'ping', null, array( 'MCP-Protocol-Version: 2025-06-18' ) )[1]['result'] ?? null, array(), 'mcp: ping' );
 $names = array_column( $mcp( 'tools/list' )[1]['result']['tools'] ?? array(), 'name' );
 eq( $names, array( 'list_projects', 'list_configs', 'list_locations', 'list_types', 'describe_type', 'query_objects', 'get_object', 'where_used',
-    'list_project_files', 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report', 'list_runs', 'get_run', 'get_run_file', 'compare_stats', 'diff_view' ), 'mcp: tools/list' );
+    'list_project_files', 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report', 'list_runs', 'get_run', 'get_run_file', 'compare_stats', 'diff_view',
+    'change', 'pending_changes', 'export_changes_playbook', 'undo_change', 'discard_changes', 'save_version', 'save_run_result', 'run_object_merger', 'run_rule_merger' ), 'mcp: tools/list' );
 $notRo = array();
 foreach( $mcp( 'tools/list' )[1]['result']['tools'] as $t )
     if( ( $t['annotations']['readOnlyHint'] ?? null ) !== TRUE )
         $notRo[] = $t['name'] . ( ( $t['annotations']['destructiveHint'] ?? null ) === FALSE ? '' : ' (destructive?)' );
-eq( $notRo, array( 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report' ), 'mcp: only the tools that start a run are not read only, none destructive' );
+eq( $notRo, array( 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report', 'change', 'undo_change', 'discard_changes (destructive?)', 'save_version', 'save_run_result',
+    'run_object_merger', 'run_rule_merger' ), 'mcp: read only tools marked; only discard_changes is destructive' );
 
 // tools
 $r = $tool( 'list_projects' );
@@ -291,6 +295,60 @@ eq( array( $r['isError'] ?? null, $r['structuredContent']['state'] ?? null, in_a
 $runs = $tool( 'list_runs', array( 'project' => $pid ) )['structuredContent']['runs'] ?? array();
 eq( array_column( $runs, 'type' ), array( 'merger-possible-report', 'diff', 'playbook', 'stats' ), 'list_runs: newest first' );
 eq( $tool( 'run_stats', array( 'project' => $pid2, 'config' => $cid ) )['isError'] ?? null, TRUE, 'run_stats: not in another project of the user' );
+
+
+// ---- 4. changes (step 3)
+$addr = $first['name'] ?? 'x';
+$loc = $first['location'] ?? 'shared';
+// the read token: every change refused
+$r = $tool( 'change', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => $loc, 'filter' => '(name eq ' . $addr . ')', 'actions' => 'description-Append:-ro' ) );
+eq( $r['isError'] ?? null, TRUE, 'change: a token with role read is refused' );
+eq( $tool( 'run_rule_merger', array( 'project' => $pid, 'config' => $cid ) )['isError'] ?? null, TRUE, 'run_rule_merger: a token with role read is refused' );
+eq( $tool( 'save_run_result', array( 'project' => $pid, 'run' => (string)$pbRun ) )['isError'] ?? null, TRUE, 'save_run_result: a token with role read is refused' );
+$readToken = $token;
+$token = http( 'POST', 'projects/' . $pid . '/tokens', array_merge( $sess, array( 'Content-Type: application/json' ) ), json_encode( array( 'label' => 'mcp write', 'role' => 'write', 'days' => 1 ) ) )[1]['token'] ?? null;
+eq( is_string( $token ), TRUE, 'setup: token with role write' );
+
+$r = $tool( 'change', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => $loc, 'filter' => '(name eq ' . $addr . ')', 'actions' => 'description-Append:-viaMCP' ) );
+eq( array( $r['isError'] ?? null, $r['structuredContent']['processed'] ?? null, count( $r['structuredContent']['changes'] ?? array() ) ), array( FALSE, 1, 1 ), 'change: one object changed, one entry in the change list' );
+$o = $tool( 'get_object', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => $loc, 'name' => $addr ) );
+eq( strpos( json_encode( $o['structuredContent'] ?? null ), '-viaMCP' ) !== FALSE, TRUE, 'change: the object in memory has the change' );
+eq( $tool( 'change', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => $loc, 'actions' => 'exportToExcel:x.html' ) )['isError'] ?? null, TRUE,
+    'change: an action that writes a file is not on the allow list' );
+$p = $tool( 'pending_changes', array( 'project' => $pid, 'config' => $cid ) )['structuredContent'] ?? array();
+eq( array( $p['dirty'] ?? null, $p['changes'][0]['actions'] ?? null ), array( TRUE, 'description-Append:-viaMCP' ), 'pending_changes: the change' );
+$pb = $tool( 'export_changes_playbook', array( 'project' => $pid, 'config' => $cid ) )['structuredContent'] ?? array();
+eq( $pb['command'][0]['actions'] ?? null, 'actions=description-Append:-viaMCP', 'export_changes_playbook: one step per change' );
+$r = $tool( 'undo_change', array( 'project' => $pid, 'config' => $cid, 'index' => 0 ) );
+eq( array( $r['isError'] ?? null, $r['structuredContent']['undone'] ?? null ), array( FALSE, TRUE ), 'undo_change: taken back' );
+// (get_object has the history of the object - the undone change is in it: the fields of the list)
+$o = $tool( 'query_objects', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => $loc, 'filter' => '(name eq ' . $addr . ')' ) );
+eq( array( count( $o['structuredContent']['items'] ?? array() ), strpos( json_encode( $o['structuredContent']['items'] ?? null ), '-viaMCP' ) ), array( 1, FALSE ), 'undo_change: the object is as before' );
+// discard: a change, then all thrown away
+$tool( 'change', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => $loc, 'filter' => '(name eq ' . $addr . ')', 'actions' => 'description-Append:-gone' ) );
+eq( $tool( 'discard_changes', array( 'project' => $pid, 'config' => $cid ) )['structuredContent']['discarded'] ?? null, TRUE, 'discard_changes' );
+eq( $tool( 'pending_changes', array( 'project' => $pid, 'config' => $cid ) )['structuredContent']['dirty'] ?? null, FALSE, 'discard_changes: no unsaved change left' );
+// save: a new version, the old one unchanged
+$tool( 'change', array( 'project' => $pid, 'config' => $cid, 'type' => 'address', 'location' => $loc, 'filter' => '(name eq ' . $addr . ')', 'actions' => 'description-Append:-saved' ) );
+$r = $tool( 'save_version', array( 'project' => $pid, 'config' => $cid ) );
+$cid3 = $r['structuredContent']['config'] ?? null;
+eq( array( $r['structuredContent']['saved'] ?? null, is_string( $cid3 ) && $cid3 !== $cid ), array( TRUE, TRUE ), 'save_version: a new version' );
+$v = array_column( $tool( 'list_configs', array( 'project' => $pid ) )['structuredContent']['configs'] ?? array(), 'cid' );
+eq( array( $v[0] ?? null, in_array( $cid, $v, TRUE ) ), array( $cid3, TRUE ), 'save_version: the new version is the newest, the old one is still there' );
+$o = $tool( 'query_objects', array( 'project' => $pid, 'config' => (string)$cid3, 'type' => 'address', 'filter' => '(name eq ' . $addr . ')' ) );
+eq( strpos( json_encode( $o['structuredContent'] ?? null ), '-saved' ) !== FALSE, TRUE, 'save_version: the new version has the change' );
+// merger: on a copy, the result as a new version (once)
+$r = $tool( 'run_object_merger', array( 'project' => $pid, 'config' => (string)$cid3, 'objecttype' => 'address', 'location' => 'any', 'wait' => 60 ) );
+$om = $r['structuredContent']['jid'] ?? null;
+eq( array( $r['isError'] ?? null, $r['structuredContent']['state'] ?? null, in_array( 'out.xml', array_column( $r['structuredContent']['files'] ?? array(), 'name' ), TRUE ) ),
+    array( FALSE, 'done', TRUE ), 'run_object_merger: done, result out.xml' );
+$r = $tool( 'save_run_result', array( 'project' => $pid, 'run' => (string)$om ) );
+eq( array( $r['isError'] ?? null, is_string( $r['structuredContent']['config'] ?? null ) ), array( FALSE, TRUE ), 'save_run_result: the result as a new version' );
+eq( $tool( 'save_run_result', array( 'project' => $pid, 'run' => (string)$om ) )['isError'] ?? null, TRUE, 'save_run_result: only once per run' );
+eq( $tool( 'run_object_merger', array( 'project' => $pid, 'config' => (string)$cid3, 'dupalgorithm' => 'Nope' ) )['isError'] ?? null, TRUE, 'run_object_merger: algorithm checked' );
+$r = $tool( 'run_rule_merger', array( 'project' => $pid, 'config' => (string)$cid3, 'additionalmatch' => array( 'tag' ), 'wait' => 60 ) );
+eq( array( $r['isError'] ?? null, $r['structuredContent']['state'] ?? null ), array( FALSE, 'done' ), 'run_rule_merger: done' );
+$token = $readToken;
 
 // audit: MCP calls are logged with the tool, never with the token
 $r = http( 'GET', 'projects/' . $pid . '/audit', $sess );
