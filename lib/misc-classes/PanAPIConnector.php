@@ -517,6 +517,9 @@ class PanAPIConnector
                 PH::print_stdout( " ** Please enter API key or username [or ldap password] below and hit enter:  " );
                 $handle = fopen("php://stdin", "r");
                 $line = fgets($handle);
+                // the input ended (not interactive: a run, a pipe) - the device is not reachable or the key is wrong
+                if( $line === FALSE )
+                    derr( "API access to host '" . $host . "' failed" . ( $wrongLogin ? ' (device not reachable or API key not valid)' : ' (no API key)' ) . " and there is no input to ask for one (not interactive)" );
                 $apiKey = trim($line);
             }
             else
@@ -2492,6 +2495,12 @@ class PanAPIConnector
                 {
                     $char = fgetc(STDIN);
 
+                    // the input ended (not interactive: a run, a pipe): no password - never wait forever
+                    if( $char === FALSE )
+                    {
+                        shell_exec('stty ' . $oldStyle);
+                        derr( 'no password for user "' . $user . '": the input ended (not interactive) - store the API key with key-manager first' );
+                    }
                     if( $char === "\n" )
                         break;
                     elseif( ord($char) === 127 )
@@ -2602,6 +2611,22 @@ class PanAPIConnector
         $apiArgs['cmd'] = '<commit></commit>';
 
         $ret= $this->sendRequest($apiArgs );
+
+        $this->checkCommitResponse( $ret );
+    }
+
+    /**
+     * Panorama: push the committed configuration to the firewalls of one device group (commit-all, shared policy) and
+     * wait for the job - as "Push to Devices" of the device group in the GUI
+     */
+    public function commitAllDeviceGroup( $dg )
+    {
+        $apiArgs = Array();
+        $apiArgs['type'] = 'commit';
+        $apiArgs['action'] = 'all';
+        $apiArgs['cmd'] = '<commit-all><shared-policy><device-group><entry name="' . htmlspecialchars( (string)$dg, ENT_XML1 | ENT_QUOTES ) . '"/></device-group></shared-policy></commit-all>';
+
+        $ret = $this->sendRequest( $apiArgs );
 
         $this->checkCommitResponse( $ret );
     }

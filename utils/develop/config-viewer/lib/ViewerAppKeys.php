@@ -248,6 +248,10 @@ trait ViewerAppKeys
         foreach( $in as $x )
             if( !is_string( $x ) || !in_array( $x, self::TOKEN_KEY_PERMS, TRUE ) )
                 throw new ViewerException( $what . ': a list of ' . implode( ', ', self::TOKEN_KEY_PERMS ), 400 );
+        // the chain read -> write -> commit -> push -> push-unapproved: each needs the one before it
+        foreach( self::TOKEN_KEY_PERMS as $i => $perm )
+            if( $i > 0 && in_array( $perm, $in, TRUE ) && !in_array( self::TOKEN_KEY_PERMS[$i - 1], $in, TRUE ) )
+                throw new ViewerException( $what . ': "' . $perm . '" needs "' . self::TOKEN_KEY_PERMS[$i - 1] . '" (read -> write -> commit -> push -> push-unapproved)', 400 );
         return array_values( array_intersect( self::TOKEN_KEY_PERMS, $in ) );
     }
 

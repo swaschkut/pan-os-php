@@ -330,7 +330,8 @@ function panwStorePage(list, src, tabs, preset) {
         el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description })),
         status, el('div', { id: 'panw-sso-slot' }),
         el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); reload(); } },
-            el('div', { class: 'row' }, Object.values(labels), el('button', { class: 'primary', type: 'submit', text: 'Show' }), panwExportLinks(src.id, inputs, {})), body), traceBox);
+            el('div', { class: 'row' }, Object.values(labels), el('button', { class: 'primary', type: 'submit', text: 'Show' }), panwExportLinks(src.id, inputs, {})), body),
+        cspShareCard(src.id), traceBox);
     if (inputs.csp) inputs.csp.addEventListener('change', () => { if (inputs.serial) inputs.serial.value = ''; reload(); });
     if (inputs.serial) inputs.serial.addEventListener('change', reload);
     run(async () => {
@@ -340,6 +341,50 @@ function panwStorePage(list, src, tabs, preset) {
     const slot = document.getElementById('panw-sso-slot');
     if (slot) panwSsoCard(() => showPanwData(src.id), 'support-portal').then(c => slot.replaceWith(c))
         .catch(e => slot.replaceWith(el('div', { class: 'card' }, el('p', { class: 'error', text: 'Palo Alto Networks sign-in not available: ' + ((e && e.message) || e) }))));
+}
+
+// CSP accounts shared per CSP account id (todo/mcp-server.md, step 4b): what I share with whom (read / sync, parts), and
+// the accounts others share with me - their rows from the copy of the owner, a sync with the sign-in of the owner
+function cspShareCard(srcId) {
+    const card = el('div', { class: 'card' }, el('h2', { text: 'Shared CSP accounts' }), el('p', { class: 'muted', text: 'loading…' }));
+    const rows = el('div', {});
+    const partOf = { 'support-accounts': 'accounts', 'support-assets': 'assets', 'support-members': 'members' };
+    async function draw() {
+        const [sh, acc] = await Promise.all([api('GET', 'csp/shares'), api('GET', 'csp/accounts')]);
+        const own = acc.accounts.filter(a => a.own);
+        const sCsp = el('select', {}, own.map(a => el('option', { value: a.csp, text: a.csp + (a.name ? ' - ' + a.name : '') })));
+        const sUser = el('input', { autocomplete: 'off', placeholder: 'user name or * for every user', required: true, size: 22 });
+        const sSync = el('input', { type: 'checkbox' });
+        const sParts = Object.fromEntries(sh.parts.map(p => [p, el('input', { type: 'checkbox', checked: p !== 'members' })]));
+        const show = (a, part) => run(async () => {
+            const q = new URLSearchParams({ owner: a.owner, limit: '200' });
+            const t = await api('GET', 'csp/' + a.csp + '/' + part + '?' + q.toString());
+            rows.replaceChildren(el('h3', { text: 'CSP ' + a.csp + ' of ' + a.owner + ' - ' + part + ' (' + t.total + ')' }), t.rows.length ? panwRows(t, srcId) : el('p', { class: 'muted', text: 'nothing in the copy' }));
+        });
+        card.replaceChildren(el('h2', { text: 'Shared CSP accounts' }),
+            el('p', { class: 'muted', text: 'Share the copy of one of your CSP accounts with another user of this installation (or every user): read = the parts you choose (members are people - off by default), sync = a sync of the account with your sign-in (it is never shared). Taking a share back works at once, also for API tokens.' }),
+            own.length === 0 ? el('p', { class: 'muted', text: 'Nothing to share yet: sync one of your CSP accounts first.' }) :
+            el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
+                await api('POST', 'csp/shares', { csp: sCsp.value, user: sUser.value.trim(), perms: sSync.checked ? ['read', 'sync'] : ['read'], parts: Object.keys(sParts).filter(p => sParts[p].checked) });
+                sUser.value = ''; await draw(); message('shared');
+            }); } }, field('CSP account', sCsp), field('With', sUser), ...Object.entries(sParts).map(([p, c]) => field(p, c)), field('also sync', sSync),
+                el('button', { class: 'primary', type: 'submit', text: 'Share' })),
+            sh.mine.length === 0 ? el('p', { class: 'muted', text: 'You share nothing.' }) :
+            table(['CSP account', 'With', 'Rights', 'Parts', 'Since', ''], sh.mine.map(s => el('tr', {}, el('td', { text: s.csp }), el('td', { text: s.user === '*' ? 'every user' : s.user }),
+                el('td', { text: s.perms.join(', ') }), el('td', { text: s.parts.join(', ') }), el('td', { text: fmtTime(s.created) }),
+                el('td', {}, el('button', { class: 'danger', type: 'button', text: 'Take back', onclick: () => run(async () => { await api('DELETE', 'csp/shares/' + s.id); await draw(); }) }))))),
+            el('h3', { text: 'Shared with you' }),
+            sh.with_me.length === 0 ? el('p', { class: 'muted', text: 'Nobody shares a CSP account with you.' }) :
+            table(['CSP account', 'Owner', 'Rights', 'As of', ''], sh.with_me.map(a => el('tr', {}, el('td', { text: a.csp + (a.name ? ' - ' + a.name : '') }), el('td', { text: a.owner }),
+                el('td', { text: a.perms.join(', ') }), el('td', { text: a.synced_at ? fmtTime(a.synced_at) + (a.state ? ' (' + a.state + ')' : '') : 'never' }),
+                el('td', {}, el('div', { class: 'row' }, a.parts.map(p => el('button', { type: 'button', text: p, class: partOf[srcId] === p ? 'primary' : '', onclick: () => show(a, p) })),
+                    a.perms.includes('sync') ? el('button', { type: 'button', text: 'Sync', title: 'with the sign-in of ' + a.owner, onclick: () => run(async () => {
+                        await api('POST', 'csp/' + a.csp + '/sync', { owner: a.owner }); message('sync of CSP ' + a.csp + ' started (sign-in of ' + a.owner + ')');
+                    }) }) : null))))),
+            rows);
+    }
+    run(async () => { try { await draw(); } catch (e) { card.replaceChildren(el('h2', { text: 'Shared CSP accounts' }), el('p', { class: 'error', text: (e && e.message) || String(e) })); } });
+    return card;
 }
 
 // administrators: update (run of the installation), upload (zip of type=panw-data pack), back to the image, last run

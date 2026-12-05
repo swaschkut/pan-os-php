@@ -466,7 +466,9 @@ trait ViewerAppPanwData
         if( $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = 'panw-support' AND user_id = ? AND state IN ('waiting', 'queued', 'running') AND args LIKE ?",
             array( $p['id'], $user['id'], '%"x-panws-csp=' . $csp . '"%' ) )->fetch() )
             throw new ViewerException( 'a sync of this account is queued / running already', 409 );
-        return array_merge( array( 'x-panws-csp=' . $csp ), !empty( $in['full'] ) ? array( 'x-panws-full=yes' ) : array() );
+        // a sync of a shared CSP account (or with a token): who started it (cspSync)
+        $by = isset( $in['by'] ) && is_int( $in['by'] ) ? array( 'x-panws-by=' . $in['by'] . ( isset( $in['by_token'] ) && is_string( $in['by_token'] ) ? ':' . $in['by_token'] : '' ) ) : array();
+        return array_merge( array( 'x-panws-csp=' . $csp ), !empty( $in['full'] ) ? array( 'x-panws-full=yes' ) : array(), $by );
     }
 
     /** the copy of the user into the run (plain, in .sensitive of the run - removed when the run ends) */

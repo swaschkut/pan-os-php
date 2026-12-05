@@ -49,12 +49,22 @@ class ViewerMcp
         . 'pending_changes / undo_change / discard_changes manage the change list, save_version makes a new version of it; '
         . 'run_object_merger / run_rule_merger work on a copy, save_run_result makes a new version of a run result. '
         . 'A version is never overwritten - saving always makes a new one. '
-        . 'With a token the user allowed to use API keys: list_keys, run_import reads a firewall / Panorama / SCM configuration as a new version. '
+        . 'With a token the user allowed to use API keys: list_keys, run_import reads a firewall / Panorama / SCM configuration as a new version; '
+        . 'device_dry_run gives the changes of a version as set commands against the live candidate, device_apply writes them into the candidate, '
+        . 'device_commit / device_push commit and push - each with its own permission; a commit / push usually waits for the approval of the user in the viewer. '
         . 'Public data of Palo Alto Networks (end of life, release notes, security advisories, hardware): list_panw_sources, query_panw_data.';
+
+    const INSTRUCTIONS_USER = 'pan-os-php config-viewer, API token of a user without a project: the CSP data (copy of the Palo Alto Networks '
+        . 'customer support portal: accounts, assets with their licences, members) of the user and the ones other users share with him, '
+        . 'and the public data of Palo Alto Networks. list_csp_accounts lists the CSP accounts with their owner, rights (read, sync) and parts; '
+        . 'query_support reads a part of one account (paged, search, serial); sync_support starts a sync of an account (right sync) with the '
+        . 'sign-in of its owner. Public data (end of life, release notes, security advisories, hardware): list_panw_sources, query_panw_data. '
+        . 'This token reaches no project and no API key.';
 
     public static function server( ViewerApp $app, array $user ): McpServer
     {
-        $s = new McpServer( 'pan-os-php-config-viewer', PH::frameworkVersion(), self::INSTRUCTIONS );
+        $userToken = ( $user['token']['kind'] ?? '' ) === 'user';
+        $s = new McpServer( 'pan-os-php-config-viewer', PH::frameworkVersion(), $userToken ? self::INSTRUCTIONS_USER : self::INSTRUCTIONS );
         // the text of an error: a ViewerException is meant for the client (as in the REST answer); anything else is logged
         $s->errorText = function( Throwable $e ) use ( $app ) {
             if( $e instanceof ViewerException )
@@ -68,6 +78,13 @@ class ViewerMcp
             if( isset( $a['project'] ) )
                 self::needMcp( $app, $user, $a['project'] );
         };
+        // step 4b: a token of the user without a project - the CSP data and the public PANW data only
+        if( $userToken )
+        {
+            self::cspTools( $s, $app, $user );
+            self::panwTools( $s, $app, $user );
+            return $s;
+        }
         $ro = array( 'readOnlyHint' => TRUE, 'openWorldHint' => FALSE );
         $id = array( 'type' => 'string', 'pattern' => '^[0-9a-f]{32}$' );
         $project = array( 'project' => $id + array( 'description' => 'id of the project (list_projects)' ) );
@@ -182,6 +199,54 @@ class ViewerMcp
     }
 
     /**
+     * step 4b: the CSP data (copy of the support portal) of the user and the ones shared with him - token of the user
+     * without a project, at most its rights (read / sync) and accounts
+     */
+    private static function cspTools( McpServer $s, ViewerApp $app, array $user ): void
+    {
+        $ro = array( 'readOnlyHint' => TRUE, 'openWorldHint' => FALSE );
+        $csp = array( 'csp' => array( 'type' => 'string', 'pattern' => '^[0-9]{1,15}$', 'description' => 'the CSP account id (list_csp_accounts)' ),
+            'owner' => array( 'type' => 'string', 'maxLength' => 254, 'description' => 'only when two users share the same account id: the owner (list_csp_accounts)' ) );
+
+        $s->addTool( 'list_csp_accounts', 'The CSP accounts this token reaches: the ones of the copy of the support portal of the user (own: true) and the ones '
+            . 'other users share with him (owner). Per account: name, perms (read, sync - for this token), parts (accounts, assets, members), '
+            . 'synced_at (time of the last sync, unix), state, assets (count).',
+            array( 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                return array( 'accounts' => $app->cspAccounts( $user ) );
+            }, $ro, 'CSP accounts' );
+
+        $s->addTool( 'query_support', 'Rows of one part of a CSP account from the copy (no request to the portal): assets (serial, model, name, licences, '
+            . 'support, …), members (people of the account), accounts (the account itself). Paged (offset, limit at most ' . self::PANW_PAGE_MAX . '), '
+            . 'search q over every column, serial for one asset.',
+            array( 'properties' => $csp + array(
+                    'part' => array( 'type' => 'string', 'enum' => ViewerApp::CSP_PARTS ),
+                    'q' => array( 'type' => 'string', 'maxLength' => 200, 'description' => 'search text' ),
+                    'serial' => array( 'type' => 'string', 'maxLength' => 64, 'description' => 'assets: one serial number' ),
+                    'offset' => array( 'type' => 'integer', 'minimum' => 0 ),
+                    'limit' => array( 'type' => 'integer', 'minimum' => 1, 'maximum' => self::PANW_PAGE_MAX ) ),
+                'required' => array( 'csp', 'part' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $q = array();
+                foreach( array( 'q', 'serial', 'owner' ) as $k )
+                    if( isset( $a[$k] ) )
+                        $q[$k] = $a[$k];
+                $q['offset'] = (string)( $a['offset'] ?? 0 );
+                $q['limit'] = (string)( $a['limit'] ?? self::PAGE_DEFAULT );
+                $t = $app->cspQuery( $user, $a['csp'], $a['part'], $q );
+                return array_intersect_key( $t, array_flip( array( 'csp', 'owner', 'own', 'part', 'columns', 'rows', 'total', 'offset', 'meta' ) ) );
+            }, $ro, 'Support portal data' );
+
+        $s->addTool( 'sync_support', 'Start a sync of a CSP account from the support portal (right sync): a run with the sign-in of the owner of the copy; '
+            . 'the copy is updated when it ends (minutes for many assets). full: also the details of every asset again.',
+            array( 'properties' => $csp + array( 'full' => array( 'type' => 'boolean' ) ), 'required' => array( 'csp' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $app, $user ) {
+                $r = $app->cspSync( $user, $a['csp'], array_intersect_key( $a, array_flip( array( 'full', 'owner' ) ) ) );
+                return array_intersect_key( self::runPublic( $r ), array_flip( array( 'jid', 'type', 'state', 'created' ) ) );
+            }, array( 'readOnlyHint' => FALSE, 'destructiveHint' => FALSE, 'idempotentHint' => FALSE, 'openWorldHint' => TRUE ), 'Sync support portal data' );
+    }
+
+    /**
      * step 4: the API keys of the user (firewall / Panorama XML API, SCM) through the token - never the secret. What a token
      * may do with a key: at most what the user unlocks (Account, My API keys: in general and per key) and what the token
      * got when it was made (key_perms, optionally only some keys). Now only "read": a config import as a new version.
@@ -212,6 +277,49 @@ class ViewerMcp
                 $r = $app->jobCreate( $user, $a['project'], null, 'import', array_intersect_key( $a, array_flip( array( 'kid', 'source', 'role' ) ) ) );
                 return self::runWait( $app, $user, $a['project'], $r['jid'], (int)( $a['wait'] ?? 0 ), $r );
             }, array( 'readOnlyHint' => FALSE, 'destructiveHint' => FALSE, 'idempotentHint' => FALSE, 'openWorldHint' => TRUE ), 'Start config import' );
+
+        // step 4a: writing to a firewall / Panorama - each its own permission of the key (read -> write -> commit -> push)
+        $config = $project + array( 'config' => $id + array( 'description' => 'the version whose changes are written (saved from changes of the viewer: save_version)' ) );
+        $kid = array( 'kid' => array( 'type' => 'string', 'pattern' => '^[0-9a-f]{1,64}$', 'description' => 'the API key of the firewall / Panorama (list_keys)' ) );
+        $wait = array( 'wait' => array( 'type' => 'integer', 'minimum' => 0, 'maximum' => self::WAIT_MAX, 'description' => 'seconds to wait for the end of the run (default 0)' ) );
+        $write = array( 'readOnlyHint' => FALSE, 'destructiveHint' => TRUE, 'idempotentHint' => FALSE, 'openWorldHint' => TRUE );
+        $start = function( array $a, ?string $cid, string $type, array $in ) use ( $app, $user ) {
+            $r = $app->jobCreate( $user, $a['project'], $cid, $type, $in + array( 'kid' => $a['kid'] ) );
+            return self::runWait( $app, $user, $a['project'], $r['jid'], (int)( $a['wait'] ?? 0 ), $r );
+        };
+
+        $s->addTool( 'device_dry_run', 'Dry run (type=device-write, mode dry-run, key permission read): downloads the candidate of the firewall / Panorama and '
+            . 'runs the changes of the version on that copy. Results: set-commands.txt (the changes as set commands - also for entering them by hand), '
+            . 'out.xml, run.log (get_run_file). Nothing is written to the device. device_apply needs it (same version and key, at most 30 minutes old).',
+            array( 'properties' => $config + $kid + $wait, 'required' => array( 'project', 'config', 'kid' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $start ) {
+                return $start( $a, $a['config'], 'device-write', array( 'mode' => 'dry-run' ) );
+            }, array( 'readOnlyHint' => FALSE, 'destructiveHint' => FALSE, 'idempotentHint' => FALSE, 'openWorldHint' => TRUE ), 'Dry run on a device' );
+
+        $s->addTool( 'device_apply', 'Write the changes of the version into the CANDIDATE of the firewall / Panorama (type=device-write, mode apply, key '
+            . 'permission write) - pan-os-php API calls, after the dry run dry_run of this version and key. Not committed: device_commit.',
+            array( 'properties' => $config + $kid + array( 'dry_run' => $id + array( 'description' => 'the run of device_dry_run' ) ) + $wait,
+                'required' => array( 'project', 'config', 'kid', 'dry_run' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $start ) {
+                return $start( $a, $a['config'], 'device-write', array( 'mode' => 'apply', 'dry_run' => $a['dry_run'] ) );
+            }, $write, 'Write to a device candidate' );
+
+        $s->addTool( 'device_commit', 'Commit the candidate of the firewall / Panorama (type=device-commit, key permission commit). With an API token the user '
+            . 'approves it in the viewer first (the run shows running against candidate as set commands, then waits in state "approval" - get_run) '
+            . 'unless he unlocked push-unapproved.',
+            array( 'properties' => $project + $kid + $wait, 'required' => array( 'project', 'kid' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $start ) {
+                return $start( $a, null, 'device-commit', array() );
+            }, $write, 'Commit on a device' );
+
+        $s->addTool( 'device_push', 'Panorama: push to the firewalls of device groups (type=device-push, key permission push; commit-all per device group). '
+            . 'With an API token it waits for the approval of the user in the viewer (state "approval") unless he unlocked push-unapproved.',
+            array( 'properties' => $project + $kid + array( 'devicegroups' => array( 'type' => 'array', 'minItems' => 1, 'maxItems' => 200,
+                    'items' => array( 'type' => 'string', 'maxLength' => 63 ), 'description' => 'device group names, or ["all"]' ) ) + $wait,
+                'required' => array( 'project', 'kid', 'devicegroups' ), 'additionalProperties' => FALSE ),
+            function( array $a ) use ( $start ) {
+                return $start( $a, null, 'device-push', array( 'devicegroups' => $a['devicegroups'] ) );
+            }, $write, 'Push from Panorama' );
     }
 
     /**
@@ -534,7 +642,8 @@ class ViewerMcp
     {
         $end = microtime( TRUE ) + min( max( 0, $wait ), self::WAIT_MAX );
         $r = $first ?? $app->jobGet( $user, $pid, $jid );
-        while( !in_array( $r['state'], array( 'done', 'failed', 'cancelled' ), TRUE ) && microtime( TRUE ) < $end )
+        // 'approval': a commit / push waits for the user in the viewer - no use waiting here
+        while( !in_array( $r['state'], array( 'done', 'failed', 'cancelled', 'approval' ), TRUE ) && microtime( TRUE ) < $end )
         {
             usleep( 500000 );
             $r = $app->jobGet( $user, $pid, $jid );

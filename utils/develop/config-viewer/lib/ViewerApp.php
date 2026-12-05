@@ -48,6 +48,8 @@ require_once dirname(__FILE__) . '/ViewerAppLdap.php';
 require_once dirname(__FILE__) . '/ViewerAppUpdate.php';
 require_once dirname(__FILE__) . '/ViewerAppPanwData.php';
 require_once dirname(__FILE__) . '/ViewerAppDiagnostics.php';
+require_once dirname(__FILE__) . '/ViewerAppCsp.php';
+require_once dirname(__FILE__) . '/ViewerAppDevice.php';
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/ConfigObjectSplit.php';
 // compare of two stats results: the same code as type=playbook-validation compare-stats-…
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/StatsCompare.php';
@@ -91,6 +93,8 @@ class ViewerApp
     use ViewerAppContentData;
     use ViewerAppLdap;
     use ViewerAppUpdate;
+    use ViewerAppCsp;
+    use ViewerAppDevice;
     use ViewerAppPanwData;
     use ViewerAppDiagnostics;
 
@@ -295,6 +299,8 @@ class ViewerApp
         // (also the projects that existed before the switch)
         if( !in_array( 'mcp', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE projects ADD COLUMN mcp INTEGER NOT NULL DEFAULT 0' );
+        // CSP data shared per CSP account id, API tokens of a user without a project (todo/mcp-server.md, step 4b)
+        $this->cspSchema();
         // the kind of device a project is bound to by its first import / read from an API: 'panos' (firewall /
         // Panorama) or 'scm' (with the TSG of the tenant in bind_target); set from the runs a project already has
         // the scope of the SCM import of the project (JSON: kind, areas, egress, config scope; null = all)
@@ -1311,7 +1317,9 @@ class ViewerApp
      * (PAN-OS XML API, SCM). Unlocked by the user (in general / per key), given to a token (at most that). Writing to a
      * device (write, commit, push, approve) follows in step 4a.
      */
-    const TOKEN_KEY_PERMS = array( 'read' );
+    // the chain: each needs the one before it (step 4a: write / commit / push to a device; push-unapproved: a commit /
+    // push without the approval of the user in the viewer - only when the user unlocks it explicitly)
+    const TOKEN_KEY_PERMS = array( 'read', 'write', 'commit', 'push', 'push-unapproved' );
     /** the kinds of keys a token can use */
     const TOKEN_KEY_KINDS = array( 'panos', 'scm' );
     const KEY_KINDS = array( 'panos' => 'PAN-OS firewall / Panorama (XML API key)', 'scm' => 'SCM / SASE tenant (client id + secret)',
@@ -1335,7 +1343,8 @@ class ViewerApp
      * path of the request. 'in=' is the version file, the working directory is the folder of the job.
      */
     const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover',
-        'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' );
+        'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support',
+        'device-write', 'device-commit', 'device-push' );
     /** the mergers of the Merger tab: their arguments (checked here, the merger checks their combination again) */
     const MERGER_OBJECTTYPES = array( 'tag', 'address', 'service', 'edl', 'region', 'application-custom', 'application-filter', 'addressgroup',
         'servicegroup', 'application-group', 'custom-url-category', 'schedule', 'log-profile', 'decryption-profile', 'hip-object', 'hip-profile',
@@ -1742,9 +1751,9 @@ class ViewerApp
         $j = $this->jobRow( $p, $jid );
         if( $p['role'] === 'read' && (int)$j['user_id'] !== (int)$user['id'] )
             throw new ViewerException( 'not allowed: only who started the run, or the project permission "write"', 403 );
-        if( in_array( $j['state'], array( 'waiting', 'queued', 'running' ), TRUE ) )
+        if( in_array( $j['state'], array( 'waiting', 'queued', 'running', 'approval' ), TRUE ) )
         {
-            $this->q( "UPDATE jobs SET state = 'cancelled', finished = ? WHERE id = ? AND state IN ('waiting','queued','running')", array( time(), $j['id'] ) );
+            $this->q( "UPDATE jobs SET state = 'cancelled', finished = ? WHERE id = ? AND state IN ('waiting','queued','running','approval')", array( time(), $j['id'] ) );
             // an import: its key store goes at once (the job runner stops the run); sensitive inputs and what the run has
             // written of its sensitive results as well (a cancelled run never offers them)
             @unlink( $this->jobDir( $p, $j['jid'] ) . '/.panconfkeystore' );
@@ -2189,9 +2198,9 @@ class ViewerApp
         $config = $j['file'] !== null && preg_match( '/^[0-9a-f]{32}\.xml$/', $j['file'] ) ? $dir . '/' . $j['file'] : null;
         $args = json_decode( $j['args'], TRUE );
         // a run type of a plug-in without a version: no in=
-        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), TRUE ) ) && (int)$j['config_id'] === 0;
-        // type=diff: its versions are file1= / file2= (%PROJECT%), never in=
-        $noIn = $noVersion || $j['type'] === 'diff';
+        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE ) ) && (int)$j['config_id'] === 0;
+        // type=diff: its versions are file1= / file2= (%PROJECT%), never in=; device-write: the version gives only its changes
+        $noIn = $noVersion || $j['type'] === 'diff' || $j['type'] === 'device-write';
         // App-ID database / MaxMind data of the installation or of the project: for every run (not for the runs that
         // fetch them) - %CENTRAL% / %PROJECT% / %JOB% become the folders of the run (ViewerContainer: /central, …)
         $dataEnv = in_array( $j['type'], array( 'appid', 'geoip', 'panw-data', 'panw-support' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
@@ -2230,7 +2239,7 @@ class ViewerApp
         // an import: checked again now (the administrator / owner may have turned network off, the lists may have changed),
         // the key store of the run (only this one entry; removed when the run ends: runnerFinish), and its steps
         $steps = null;
-        if( in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), TRUE ) )
+        if( in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
         {
             try
             {
@@ -2360,7 +2369,8 @@ class ViewerApp
                 ( $x['full'] ?? '' ) === 'yes' ? array( 'full' ) : array() ), TRUE ) );
         }
         $kinds = array( 'import' => array( 'panos', 'scm' ), 'appid' => array( 'panos' ), 'geoip' => array( 'named' ), 'ldap' => array( 'ldap' ), 'ldap-users' => array( 'ldap' ),
-            'egress-ip' => array( 'egressip' ), 'scm-pa' => array( 'scm' ), 'psk-list' => array( 'scm' ) )[$type];
+            'egress-ip' => array( 'egressip' ), 'scm-pa' => array( 'scm' ), 'psk-list' => array( 'scm' ),
+            'device-write' => array( 'panos', 'scm' ), 'device-commit' => array( 'panos', 'scm' ), 'device-push' => array( 'panos', 'scm' ) )[$type];
         $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $x['key'] ?? '' ), (int)$j['user_id'] ) )->fetch();
         if( !$k || !in_array( $k['kind'], $kinds, TRUE ) )
             throw new ViewerException( 'the API key of the run does not exist any more' );
@@ -2439,6 +2449,9 @@ class ViewerApp
             return array( $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . $area, 'outdir=%JOB%/scm-export' ),
                 $area === 'infra' ? array( 'egressip-key-out=%JOB%/.egress-key' ) : array() ), TRUE ) );
         }
+        // writing to a device (step 4a): the token again, dry run / apply / commit / push
+        if( in_array( $type, self::DEVICE_TYPES, TRUE ) )
+            return $this->deviceSteps( $j, $args, $k, $step );
         if( $type === 'appid' )
             return array( $step( 'download-predefined', array( 'in=api://' . $k['target'], 'predefined-out=%JOB%/predefined.xml' ), TRUE ) );
         if( $type === 'geoip' )
@@ -2477,7 +2490,7 @@ class ViewerApp
         // sensitive inputs of the run (fields 'secret' of a plug-in): gone when the run ends
         if( $j )
             self::rmTree( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret' );
-        if( $j && in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), TRUE ) )
+        if( $j && in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
             $this->importFinish( $j );
     }
 
@@ -2512,6 +2525,12 @@ class ViewerApp
         // the support portal: taken over above (panwSupportFinish) - no configuration of it
         if( $j['type'] === 'panw-support' )
             return;
+        // writing to a device: its results stay in the folder of the run; a commit may wait for its approval now
+        if( in_array( $j['type'], self::DEVICE_TYPES, TRUE ) )
+        {
+            $this->deviceFinish( $j, $dir );
+            return;
+        }
         // the egress-IP API key the SCM API gave (shared-infrastructure-settings api_key; scm_pa_export.php
         // egressip-key-out=): into the key store of the user who ran the import / live read, the file goes at once
         if( in_array( $j['type'], array( 'import', 'scm-pa' ), TRUE ) && is_file( $dir . '/.egress-key' ) )
@@ -2743,7 +2762,7 @@ class ViewerApp
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
     const AUDIT_FIELDS = array( 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
         'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
-        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw' );
+        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw', 'csp', 'perms', 'parts', 'csp_perms', 'csp_ids', 'full' );
 
     /** one line of the audit log; old lines are removed after PANOSPHP_VIEWER_AUDIT_DAYS (default 365) */
     public function auditWrite( ?string $user, ?string $token, string $ip, ?string $pid, string $method, string $route, int $status, array $detail = array() ): void
@@ -2872,14 +2891,17 @@ class ViewerApp
         if( !is_string( $bearer ) || !preg_match( '/^pvt_([0-9a-f]{16})_([0-9a-f]{64})$/', $bearer, $m ) )
             return null;
         $t = $this->q( 'SELECT * FROM tokens WHERE tid = ?', array( $m[1] ) )->fetch();
-        if( !$t || !hash_equals( $t['hash'], hash( 'sha256', $m[2] ) ) || (int)$t['expires'] < time() )
+        // a token of the user without a project (CSP data, public PANW data)
+        if( !$t )
+            return $this->userByUserToken( $m[1], $m[2] );
+        if( !hash_equals( $t['hash'], hash( 'sha256', $m[2] ) ) || (int)$t['expires'] < time() )
             return null;
         $u = $this->userById( (int)$t['user_id'] );
         if( $u === null )
             return null;
         if( (int)$t['last_used'] < time() - 60 )
             $this->q( 'UPDATE tokens SET last_used = ? WHERE id = ?', array( time(), $t['id'] ) );
-        $u['token'] = array( 'project_id' => (int)$t['project_id'], 'role' => $t['role'], 'tid' => $t['tid'],
+        $u['token'] = array( 'kind' => 'project', 'project_id' => (int)$t['project_id'], 'role' => $t['role'], 'tid' => $t['tid'],
             // the user's API keys through this token (step 4 of todo/mcp-server.md): checked with tokenKeyCheck()
             'key_perms' => self::permList( $t['key_perms'] ?? '' ), 'key_kids' => isset( $t['key_kids'] ) ? array_values( (array)json_decode( $t['key_kids'], TRUE ) ) : null );
         return $u;

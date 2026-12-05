@@ -229,7 +229,11 @@ async function showProject(pid) {
     const tokenOnce = el('div', {});
     // my API keys for the token (todo/mcp-server.md, step 4): only the keys I unlock for tokens (Account, My API keys)
     const keysForTokens = (myKeys.keys || []).filter(k => k.import && (k.token_unlocked || []).includes('read'));
-    const tKeyRead = el('input', { type: 'checkbox', disabled: keysForTokens.length === 0 });
+    // the levels of the chain read -> write -> commit -> push -> push-unapproved that any of my keys unlocks
+    const tChain = ['read', 'write', 'commit', 'push', 'push-unapproved'];
+    const tMax = Math.max(-1, ...keysForTokens.map(k => (k.token_unlocked || []).length - 1));
+    const tKeyRead = el('select', { disabled: keysForTokens.length === 0 }, el('option', { value: '', text: 'none' }),
+        tChain.slice(0, tMax + 1).map(c => el('option', { value: c, text: c === 'read' ? 'read (import, dry run)' : '+ ' + c })));
     const tKeys = el('select', { disabled: keysForTokens.length === 0 }, el('option', { value: '', text: 'all keys I unlock' }),
         keysForTokens.map(k => el('option', { value: k.kid, text: (k.kind === 'scm' ? 'SCM TSG ' : '') + k.target + (k.label && k.label !== k.target ? ' (' + k.label + ')' : '') })));
     const mcpOn = el('input', { type: 'checkbox', checked: !!p.mcp, disabled: !owner, onchange: (ev) => run(async () => {
@@ -241,14 +245,14 @@ async function showProject(pid) {
         el('p', { class: 'muted', text: 'MCP: an AI assistant (e.g. Claude) uses this project with an API token (api.php/mcp, help page API). Off by default. With it on, the content of the configuration goes to the provider of the assistant.' }),
         el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
             const body = { label: tLabel.value, role: tRole.value, days: parseInt(tDays.value, 10) };
-            if (tKeyRead.checked) { body.key_perms = ['read']; if (tKeys.value) body.key_kids = [tKeys.value]; }
+            if (tKeyRead.value) { body.key_perms = tChain.slice(0, tChain.indexOf(tKeyRead.value) + 1); if (tKeys.value) body.key_kids = [tKeys.value]; }
             const r = await api('POST', base + '/tokens', body);
             await showProject(pid);
             // shown once: the server keeps only a hash
             document.getElementById('token-once').replaceChildren(el('p', { text: 'New token "' + r.label + '" - copy it now, it is not shown again:' }),
                 el('input', { class: 'token', readonly: true, value: r.token, onfocus: (e) => e.target.select() }));
         }); } }, field('Label', tLabel), field('Permission', tRole), field('Valid for (days)', tDays),
-            field('May use my API keys: read (config import)', tKeyRead), field('Keys', tKeys), el('button', { class: 'primary', type: 'submit', text: 'Create token' })),
+            field('May use my API keys', tKeyRead), field('Keys', tKeys), el('button', { class: 'primary', type: 'submit', text: 'Create token' })),
         el('p', { class: 'muted', text: keysForTokens.length === 0 ? 'API keys for the token: you have not unlocked any of your keys of firewalls / Panoramas / SCM tenants for API tokens (Account, My API keys).'
             : 'API keys for the token: an import with a key (run_import, a new version) needs the permission write and network on for the project. The secret of a key is never given to the token; what you take back under Account, My API keys stops at once.' }),
         Object.assign(tokenOnce, { id: 'token-once' }),

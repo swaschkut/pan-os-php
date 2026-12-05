@@ -405,6 +405,25 @@ async function showAccount() {
     }); } }, el('h2', { text: 'Change password' }), el('div', { class: 'row' }, field('Current password', oldPw), field('New password (10+ characters)', newPw),
         el('button', { class: 'primary', type: 'submit', text: 'Change' })))];
     if (versionNode) nodes.unshift(versionNode);
+    // ---- commits / pushes of my API tokens waiting for my approval (todo/mcp-server.md, step 4a): the diff, approve / refuse
+    {
+        const ap = await api('GET', 'approvals').catch(() => ({ approvals: [] }));
+        if (ap.approvals.length) nodes.unshift(el('div', { class: 'card' }, el('h2', { text: 'Waiting for your approval (' + ap.approvals.length + ')' }),
+            el('p', { class: 'muted', text: 'An API token wants to commit / push to one of your devices. Check what it changes - approved, the run does it now; refused, nothing happens. Without a decision it expires after 24 h.' }),
+            ...ap.approvals.map(a => el('div', { class: 'card' },
+                el('h3', { text: (a.type === 'device-push' ? 'Push to device groups ' + (a.devicegroups || []).join(', ') : 'Commit') + ' on ' + a.target + ' - project ' + a.project }),
+                el('p', { class: 'muted', text: 'since ' + fmtTime(a.since) + ', expires ' + fmtTime(a.expires) + (a.type === 'device-push' ? (a.diff_run ? ' - the changes of the last commit run (' + a.diff_run.slice(0, 8) + ')' : ' - no commit run of this key to show') : ' - running against candidate') }),
+                a.set_commands ? el('details', { open: true }, el('summary', { text: 'Set commands' }), el('pre', { class: 'log', text: a.set_commands })) : el('p', { class: 'muted', text: 'no set commands' }),
+                a.diff ? el('details', {}, el('summary', { text: 'Differences (XPath)' }), el('pre', { class: 'log', text: a.diff })) : null,
+                el('div', { class: 'row' },
+                    el('button', { class: 'primary', type: 'button', text: 'Approve', onclick: () => run(async () => {
+                        if (!confirm((a.type === 'device-push' ? 'Push' : 'Commit') + ' on ' + a.target + ' now?')) return;
+                        await api('POST', 'projects/' + a.pid + '/runs/' + a.jid + '/approval', { decision: 'approve' }); await showAccount(); message('approved - the run does it now');
+                    }) }),
+                    el('button', { class: 'danger', type: 'button', text: 'Refuse', onclick: () => run(async () => {
+                        await api('POST', 'projects/' + a.pid + '/runs/' + a.jid + '/approval', { decision: 'refuse' }); await showAccount(); message('refused');
+                    }) }))))));
+    }
     // ---- my API keys: the entries of my pan-os-php key store (personal: only I use them; the secret is never shown again)
     {
         const ks = await api('GET', 'keys');
@@ -480,21 +499,28 @@ async function showAccount() {
         // API tokens (MCP, scripts) and these keys: what a token may do with them - in general and per key; a token gets at
         // most this (and only what it was given when it was made). Now only "read": a config import as a new version.
         const ta = ks.token_access || { perms: [] };
-        const permText = { '': 'off', read: 'read (config import)' };
-        const taSel = el('select', { 'aria-label': 'What API tokens may do with my API keys' }, ['', 'read'].map(v => el('option', { value: v, text: permText[v], selected: (ta.perms[0] || '') === v })));
+        // the chain read -> write -> commit -> push -> push-unapproved: one level = it and all before it
+        const chain = ['read', 'write', 'commit', 'push', 'push-unapproved'];
+        const permText = { '': 'off', read: 'read (config import, dry run / set commands)', write: '+ write (into the candidate)', commit: '+ commit (with your approval)',
+            push: '+ push (with your approval)', 'push-unapproved': '+ commit / push WITHOUT your approval' };
+        const levelOf = (perms) => perms && perms.length ? perms[perms.length - 1] : '';
+        const permsOf = (level) => level ? chain.slice(0, chain.indexOf(level) + 1) : [];
+        const taSel = el('select', { 'aria-label': 'What API tokens may do with my API keys' }, ['', ...chain].map(v => el('option', { value: v, text: permText[v], selected: levelOf(ta.perms) === v })));
         taSel.addEventListener('change', () => run(async () => {
-            await api('PUT', 'keys/token-access', { perms: taSel.value ? [taSel.value] : [] });
+            if (taSel.value === 'push-unapproved' && !confirm('API tokens may then commit / push to your firewalls / Panoramas without your approval in the viewer. Sure?')) { await showAccount(); return; }
+            await api('PUT', 'keys/token-access', { perms: permsOf(taSel.value) });
             await showAccount(); message('API tokens: ' + permText[taSel.value] + ' for your keys of firewalls / Panoramas / SCM tenants');
         }));
         const tokenAccessForm = el('div', {}, el('h3', { text: 'API tokens and my keys' }),
-            el('p', { class: 'muted', text: 'An API token (MCP, scripts) of a project may use your keys of firewalls / Panoramas / SCM tenants only as far as you allow it here - in general, and per key in the column API tokens (general = this setting). A token also needs the permission when it is made (project page, API tokens). Taking it back here works at once, also for runs that have not started yet. The secret of a key is never given to a token. Writing to a device is not possible with a token.' }),
+            el('p', { class: 'muted', text: 'An API token (MCP, scripts) of a project may use your keys of firewalls / Panoramas / SCM tenants only as far as you allow it here - in general, and per key in the column API tokens (general = this setting). A token also needs the permission when it is made (project page, API tokens). Taking it back here works at once, also for runs that have not started yet. The secret of a key is never given to a token. Each level includes the ones before it: read -> write -> commit -> push. A commit / push of a token waits for your approval (card "Waiting for your approval") unless you choose "without your approval". Writing: firewall / Panorama only (SCM later).' }),
             el('div', { class: 'row' }, field('In general', taSel)));
         const keyTokenSelect = (k) => {
-            const cur = k.token_perms === null ? 'general' : (k.token_perms[0] || '');
-            const s = el('select', { 'aria-label': 'API tokens for ' + k.target }, [['general', 'general (' + permText[ta.perms[0] || ''] + ')'], ['', 'off'], ['read', permText.read]]
+            const cur = k.token_perms === null ? 'general' : levelOf(k.token_perms);
+            const s = el('select', { 'aria-label': 'API tokens for ' + k.target }, [['general', 'general (' + permText[levelOf(ta.perms)] + ')'], ['', 'off'], ...chain.map(c => [c, permText[c]])]
                 .map(([v, t]) => el('option', { value: v, text: t, selected: cur === v })));
             s.addEventListener('change', () => run(async () => {
-                await api('PUT', 'keys/' + k.kid, { token_perms: s.value === 'general' ? null : (s.value ? [s.value] : []) });
+                if (s.value === 'push-unapproved' && !confirm('API tokens may then commit / push to ' + k.target + ' without your approval in the viewer. Sure?')) { await showAccount(); return; }
+                await api('PUT', 'keys/' + k.kid, { token_perms: s.value === 'general' ? null : permsOf(s.value) });
                 await showAccount(); message('API tokens for ' + k.target + ': ' + s.options[s.selectedIndex].text);
             }));
             return el('div', {}, s, el('div', { class: 'muted', text: k.token_unlocked && k.token_unlocked.length ? 'tokens: ' + k.token_unlocked.join(', ') : 'tokens: nothing' }));
@@ -533,6 +559,37 @@ async function showAccount() {
                         if (!confirm('Delete the key ' + k.target + '?')) return;
                         await api('DELETE', 'keys/' + k.kid); await showAccount();
                     }) }))))))));
+    }
+    // ---- API tokens without project (todo/mcp-server.md, step 4b): the CSP data (own and shared with me) and the public
+    // PANW data - for MCP / scripts; never a project, never an API key
+    {
+        const ut = await api('GET', 'user-tokens');
+        const uLabel = el('input', { required: true, maxlength: 80, autocomplete: 'off' });
+        const uDays = el('input', { type: 'number', min: 1, max: 365, value: 30, required: true, class: 'narrow' });
+        const uPerm = el('select', {}, el('option', { value: 'read', text: 'read' }), el('option', { value: 'sync', text: 'read + sync' }), el('option', { value: '', text: 'none (public PANW data only)' }));
+        const uIds = el('input', { autocomplete: 'off', placeholder: 'all (or CSP ids, comma separated)', size: 28 });
+        const uOnce = el('div', {});
+        nodes.push(el('div', { class: 'card' }, el('h2', { text: 'API tokens without project' }),
+            el('p', { class: 'muted', text: 'For MCP and scripts ("Authorization: Bearer <token>", api.php/mcp): your copy of the support portal and the CSP accounts other users share with you (read, sync - at most what the share allows), and the public PANW data. Such a token reaches no project and none of your API keys.' }),
+            el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
+                const body = { label: uLabel.value, days: parseInt(uDays.value, 10), csp_perms: uPerm.value === 'sync' ? ['read', 'sync'] : uPerm.value ? ['read'] : [] };
+                const ids = uIds.value.split(',').map(x => x.trim()).filter(x => x);
+                if (ids.length) body.csp_ids = ids;
+                const r = await api('POST', 'user-tokens', body);
+                await showAccount();
+                const once = document.getElementById('user-token-once');
+                if (once) once.replaceChildren(el('p', { text: 'New token "' + r.label + '" - copy it now, it is not shown again:' }),
+                    el('input', { class: 'token', readonly: true, value: r.token, onfocus: (e) => e.target.select() }));
+            }); } }, field('Label', uLabel), field('CSP data', uPerm), field('CSP accounts', uIds), field('Valid for (days)', uDays), el('button', { class: 'primary', type: 'submit', text: 'Create token' })),
+            Object.assign(uOnce, { id: 'user-token-once' }),
+            ut.tokens.length === 0 ? el('p', { class: 'muted', text: 'No tokens.' }) :
+            table(['Label', 'CSP data', 'CSP accounts', 'Created', 'Expires', 'Last used', ''], ut.tokens.map(t => el('tr', {},
+                el('td', { text: t.label }), el('td', { text: t.csp_perms.length ? t.csp_perms.join(', ') : 'none' }), el('td', { class: 'wrap', text: t.csp_ids ? t.csp_ids.join(', ') : 'all' }),
+                el('td', { text: fmtTime(t.created) }), el('td', { text: fmtTime(t.expires) + (t.expires * 1000 < Date.now() ? ' (expired)' : '') }), el('td', { text: fmtTime(t.last_used) }),
+                el('td', {}, el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
+                    if (!confirm('Delete the token "' + t.label + '"?')) return;
+                    await api('DELETE', 'user-tokens/' + t.tid); await showAccount();
+                }) })))))));
     }
     // ---- the sign-in at Palo Alto Networks (Threat Vault website, later the support portal)
     // (an error is shown in the card - never a missing card)

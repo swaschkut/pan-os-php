@@ -213,13 +213,14 @@ $names = array_column( $mcp( 'tools/list' )[1]['result']['tools'] ?? array(), 'n
 eq( $names, array( 'list_projects', 'list_configs', 'list_locations', 'list_types', 'describe_type', 'query_objects', 'get_object', 'where_used',
     'list_project_files', 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report', 'list_runs', 'get_run', 'get_run_file', 'compare_stats', 'diff_view',
     'change', 'pending_changes', 'export_changes_playbook', 'undo_change', 'discard_changes', 'save_version', 'save_run_result', 'run_object_merger', 'run_rule_merger',
-    'list_panw_sources', 'query_panw_data', 'list_keys', 'run_import' ), 'mcp: tools/list' );
+    'list_panw_sources', 'query_panw_data', 'list_keys', 'run_import', 'device_dry_run', 'device_apply', 'device_commit', 'device_push' ), 'mcp: tools/list' );
 $notRo = array();
 foreach( $mcp( 'tools/list' )[1]['result']['tools'] as $t )
     if( ( $t['annotations']['readOnlyHint'] ?? null ) !== TRUE )
         $notRo[] = $t['name'] . ( ( $t['annotations']['destructiveHint'] ?? null ) === FALSE ? '' : ' (destructive?)' );
 eq( $notRo, array( 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report', 'change', 'undo_change', 'discard_changes (destructive?)', 'save_version', 'save_run_result',
-    'run_object_merger', 'run_rule_merger', 'run_import' ), 'mcp: read only tools marked; only discard_changes is destructive' );
+    'run_object_merger', 'run_rule_merger', 'run_import', 'device_dry_run', 'device_apply (destructive?)', 'device_commit (destructive?)', 'device_push (destructive?)' ),
+    'mcp: read only tools marked; destructive: discard_changes and writing to a device' );
 
 // ---- step 7: MCP off by default - every tool of the project refused, the public PANW data not
 eq( http( 'GET', 'projects/' . $pid, $sess )[1]['mcp'] ?? null, FALSE, 'MCP switch: off for a new project' );
@@ -453,6 +454,177 @@ eq( http( 'PUT', 'keys/token-access', $js, json_encode( array( 'perms' => array(
 $r = $tool( 'run_import', array( 'project' => $pid, 'kid' => (string)$kid ) );
 eq( array( $r['isError'] ?? null, strpos( (string)( $r['content'][0]['text'] ?? '' ), 'you have not unlocked' ) !== FALSE ), array( TRUE, TRUE ), 'run_import: taken back -> refused at once' );
 eq( http( 'POST', 'projects/' . $pid . '/import/runs', array( 'Authorization: Bearer ' . $keyToken, 'Content-Type: application/json' ), json_encode( array( 'kid' => $kid ) ) )[0], 403, 'REST import with the token: refused as well' );
+$token = $readToken;
+
+// ---- 7. CSP data shared per CSP account id, API token of the user without a project (step 4b)
+$db = new PDO( 'sqlite:' . $data . '/viewer.sqlite' );
+$aliceId = (int)$db->query( "SELECT id FROM users WHERE name = 'alice'" )->fetchColumn();
+$store = $data . '/support-portal/' . $aliceId;
+@mkdir( $store . '/111', 0700, TRUE );
+@mkdir( $store . '/222', 0700, TRUE );
+file_put_contents( $store . '/accounts.json', json_encode( array( 'at' => time(), 'default' => '111', 'accounts' => array(
+    array( 'id' => '111', 'name' => 'Alice Corp', 'type' => 'customer' ), array( 'id' => '222', 'name' => 'Secret Corp', 'type' => 'customer' ) ) ) ) );
+foreach( array( '111', '222' ) as $c )
+{
+    file_put_contents( $store . '/' . $c . '/meta.json', json_encode( array( 'csp' => $c, 'state' => 'ok', 'synced_at' => time() - 60, 'assets' => 2 ) ) );
+    file_put_contents( $store . '/' . $c . '/assets.json', json_encode( array( 'assets' => array(
+        'SN' . $c . 'A' => array( 'serial' => 'SN' . $c . 'A', 'model' => 'PA-3220', 'name' => 'fw-a-' . $c, 'csp' => $c ),
+        'SN' . $c . 'B' => array( 'serial' => 'SN' . $c . 'B', 'model' => 'PA-440', 'name' => 'fw-b-' . $c, 'csp' => $c ) ) ) ) );
+    file_put_contents( $store . '/' . $c . '/members.json', json_encode( array( 'rows' => array( array( 'name' => 'Person ' . $c, 'email' => 'p' . $c . '@example.com', 'csp' => $c ) ) ) ) );
+}
+$r = http( 'POST', 'login', array( 'Content-Type: application/json' ), json_encode( array( 'user' => 'bob', 'password' => 'bob-secret-12' ) ) );
+$bobSess = array( 'Cookie: ' . $r[2], 'X-CSRF-Token: ' . $r[1]['csrf'] );
+$bjs = array_merge( $bobSess, array( 'Content-Type: application/json' ) );
+eq( count( http( 'GET', 'csp/accounts', $bobSess )[1]['accounts'] ?? array( 'x' ) ), 0, 'csp: bob reaches nothing yet' );
+eq( http( 'GET', 'csp/111/assets', $bobSess )[0], 404, 'csp: an account not shared -> 404' );
+// alice shares 111 with bob: read, assets only
+eq( http( 'POST', 'csp/shares', $js, json_encode( array( 'csp' => '999', 'user' => 'bob' ) ) )[0], 400, 'csp share: only an account of the copy' );
+eq( http( 'POST', 'csp/shares', $js, json_encode( array( 'csp' => '111', 'user' => 'nobody' ) ) )[0], 400, 'csp share: only a user of the viewer' );
+eq( http( 'POST', 'csp/shares', $js, json_encode( array( 'csp' => '111', 'user' => 'bob', 'perms' => array( 'sync' ) ) ) )[0], 400, 'csp share: sync needs read' );
+$r = http( 'POST', 'csp/shares', $js, json_encode( array( 'csp' => '111', 'user' => 'bob', 'perms' => array( 'read' ), 'parts' => array( 'assets' ) ) ) );
+eq( array( $r[0], $r[1]['perms'] ?? null, $r[1]['parts'] ?? null ), array( 201, array( 'read' ), array( 'assets' ) ), 'csp share: 111 with bob, read, assets' );
+$shareId = $r[1]['id'] ?? 0;
+eq( http( 'POST', 'csp/shares', $bjs, json_encode( array( 'csp' => '111', 'user' => 'alice' ) ) )[0], 400, 'csp share: bob can not share an account of alice' );
+$acc = http( 'GET', 'csp/accounts', $bobSess )[1]['accounts'] ?? array();
+eq( array( count( $acc ), $acc[0]['csp'] ?? null, $acc[0]['owner'] ?? null, $acc[0]['own'] ?? null, $acc[0]['name'] ?? null ), array( 1, '111', 'alice', FALSE, 'Alice Corp' ), 'csp: bob sees 111 of alice, not 222' );
+$r = http( 'GET', 'csp/111/assets?q=PA-440', $bobSess );
+eq( array( $r[0], $r[1]['total'] ?? null, $r[1]['rows'][0]['name'] ?? null ), array( 200, 1, 'fw-b-111' ), 'csp: bob reads the assets of 111 (search)' );
+eq( http( 'GET', 'csp/111/members', $bobSess )[0], 403, 'csp: a part not shared -> 403' );
+eq( http( 'GET', 'csp/222/assets', $bobSess )[0], 404, 'csp: the other account of alice -> 404' );
+eq( http( 'POST', 'csp/111/sync', $bjs, '{}' )[0], 403, 'csp: sync without the right sync -> 403' );
+// sync shared: runs with the sign-in of alice - she is not signed in: refused for that reason
+http( 'POST', 'csp/shares', $js, json_encode( array( 'csp' => '111', 'user' => 'bob', 'perms' => array( 'read', 'sync' ), 'parts' => array( 'accounts', 'assets' ) ) ) );
+$r = http( 'POST', 'csp/111/sync', $bjs, '{}' );
+eq( array( $r[0], strpos( (string)( $r[1]['error'] ?? '' ), 'sign in first' ) !== FALSE ), array( 400, TRUE ), 'csp: sync with the right -> needs the sign-in of the owner' );
+$r = http( 'GET', 'csp/111/accounts', $bobSess );
+eq( array( $r[1]['total'] ?? null, $r[1]['rows'][0]['id'] ?? null ), array( 1, '111' ), 'csp: accounts part shows only the shared account' );
+// user tokens: session only, rights checked
+eq( http( 'POST', 'user-tokens', array( 'Authorization: Bearer ' . $readToken, 'Content-Type: application/json' ), json_encode( array( 'label' => 'x', 'days' => 1 ) ) )[0], 404, 'user token: not with a token' );
+eq( http( 'POST', 'user-tokens', $bjs, json_encode( array( 'label' => 'x', 'days' => 1, 'csp_perms' => array( 'sync' ) ) ) )[0], 400, 'user token: sync needs read' );
+$r = http( 'POST', 'user-tokens', $bjs, json_encode( array( 'label' => 'csp', 'days' => 1, 'csp_perms' => array( 'read' ) ) ) );
+eq( array( $r[0], strpos( (string)( $r[1]['token'] ?? '' ), 'pvt_' ) ), array( 201, 0 ), 'user token: bob, read' );
+$bobToken = $r[1]['token'] ?? '';
+$bt = array( 'Authorization: Bearer ' . $bobToken );
+eq( count( http( 'GET', 'user-tokens', $bobSess )[1]['tokens'] ?? array() ), 1, 'user token: listed' );
+eq( array( http( 'GET', 'projects', $bt )[0], http( 'GET', 'keys', $bt )[0], http( 'GET', 'projects/' . $pid . '/configs', $bt )[0] ), array( 404, 404, 404 ), 'user token: no projects, no keys' );
+eq( http( 'GET', 'csp/111/assets', $bt )[1]['total'] ?? null, 2, 'user token: reads the shared assets' );
+eq( http( 'POST', 'csp/111/sync', array_merge( $bt, array( 'Content-Type: application/json' ) ), '{}' )[0], 403, 'user token: sync not given to the token' );
+eq( http( 'GET', 'csp/accounts', array( 'Authorization: Bearer ' . $readToken ) )[0], 403, 'project token: no CSP data' );
+// MCP with the user token: only the CSP and PANW tools
+$token = $bobToken;
+$names = array_column( $mcp( 'tools/list' )[1]['result']['tools'] ?? array(), 'name' );
+eq( $names, array( 'list_csp_accounts', 'query_support', 'sync_support', 'list_panw_sources', 'query_panw_data' ), 'mcp user token: CSP and public PANW tools only' );
+$r = $tool( 'list_csp_accounts' );
+eq( array( $r['structuredContent']['accounts'][0]['csp'] ?? null, $r['structuredContent']['accounts'][0]['perms'] ?? null ), array( '111', array( 'read' ) ), 'list_csp_accounts: the token limits the rights' );
+$r = $tool( 'query_support', array( 'csp' => '111', 'part' => 'assets', 'serial' => 'SN111A' ) );
+eq( array( $r['isError'] ?? null, $r['structuredContent']['rows'][0]['model'] ?? null, $r['structuredContent']['owner'] ?? null ), array( FALSE, 'PA-3220', 'alice' ), 'query_support: one asset of the shared account' );
+eq( $tool( 'query_support', array( 'csp' => '111', 'part' => 'members' ) )['isError'] ?? null, TRUE, 'query_support: a part not shared' );
+eq( $tool( 'sync_support', array( 'csp' => '111' ) )['isError'] ?? null, TRUE, 'sync_support: not given to the token' );
+eq( $tool( 'query_panw_data', array( 'source' => 'eol-hardware', 'limit' => 1 ) )['structuredContent']['total'] ?? null, 3, 'mcp user token: public PANW data' );
+eq( $tool( 'list_configs', array( 'project' => $pid ) )[1]['error']['code'] ?? null, -32602, 'mcp user token: no project tools (unknown tool)' );
+// a token for other CSP ids only
+$r = http( 'POST', 'user-tokens', $bjs, json_encode( array( 'label' => 'other', 'days' => 1, 'csp_perms' => array( 'read', 'sync' ), 'csp_ids' => array( '333' ) ) ) );
+eq( http( 'GET', 'csp/111/assets', array( 'Authorization: Bearer ' . ( $r[1]['token'] ?? '' ) ) )[0], 404, 'user token: only its CSP accounts' );
+// take back: at once
+eq( http( 'DELETE', 'csp/shares/' . $shareId, $bobSess )[0], 404, 'csp share: only the owner takes it back' );
+eq( http( 'DELETE', 'csp/shares/' . $shareId, $sess )[0], 200, 'csp share: alice takes it back' );
+eq( $tool( 'query_support', array( 'csp' => '111', 'part' => 'assets' ) )['isError'] ?? null, TRUE, 'query_support: taken back -> refused at once' );
+// every user: '*'
+http( 'POST', 'csp/shares', $js, json_encode( array( 'csp' => '222', 'user' => '*' ) ) );
+eq( array_column( $tool( 'list_csp_accounts' )['structuredContent']['accounts'] ?? array(), 'csp' ), array( '222' ), 'csp share with every user' );
+eq( http( 'DELETE', 'user-tokens/' . substr( $bobToken, 4, 16 ), $bobSess )[0], 200, 'user token: deleted' );
+eq( $mcp( 'tools/list' )[0], 401, 'user token: deleted -> 401' );
+// alice herself with a user token: her own accounts, every part
+$r = http( 'POST', 'user-tokens', $js, json_encode( array( 'label' => 'mine', 'days' => 1, 'csp_perms' => array( 'read' ) ) ) );
+$token = $r[1]['token'] ?? '';
+eq( array_column( $tool( 'list_csp_accounts' )['structuredContent']['accounts'] ?? array(), 'csp' ), array( '111', '222' ), 'user token of alice: her own accounts' );
+eq( $tool( 'query_support', array( 'csp' => '222', 'part' => 'members' ) )['structuredContent']['total'] ?? null, 1, 'user token of alice: her members' );
+$token = $readToken;
+
+// ---- 8. writing to a firewall / Panorama through a token (step 4a): the chain, dry run, apply, commit / push, approval
+// the device: 127.0.0.1 (nothing listens on 443 - a run that reaches the network fails at once)
+eq( http( 'PUT', 'network', $js, json_encode( array( 'enabled' => TRUE, 'allow' => '127.0.0.1' ) ) )[0], 200, 'device: network for runs on (127.0.0.1)' );
+eq( http( 'PUT', 'projects/' . $pid . '/network', $js, json_encode( array( 'enabled' => TRUE ) ) )[0], 200, 'device: network of the project on' );
+$kid3 = http( 'POST', 'keys', $js, json_encode( array( 'kind' => 'panos', 'target' => '127.0.0.1', 'key' => 'LUFRPT1mcpTestDeviceKey42=' ) ) )[1]['kid'] ?? null;
+eq( http( 'PUT', 'keys/token-access', $js, json_encode( array( 'perms' => array( 'write' ) ) ) )[0], 400, 'chain: write needs read' );
+eq( http( 'PUT', 'keys/token-access', $js, json_encode( array( 'perms' => array( 'read', 'write', 'push' ) ) ) )[0], 400, 'chain: push needs commit' );
+eq( http( 'PUT', 'keys/token-access', $js, json_encode( array( 'perms' => array( 'read', 'write', 'commit', 'push' ) ) ) )[0], 200, 'chain: the user unlocks read -> push' );
+eq( http( 'POST', 'projects/' . $pid . '/tokens', $js, json_encode( array( 'label' => 'x', 'role' => 'write', 'days' => 1, 'key_perms' => array( 'read', 'write', 'commit', 'push', 'push-unapproved' ) ) ) )[0], 403,
+    'token: push-unapproved not unlocked -> refused' );
+$r = http( 'POST', 'projects/' . $pid . '/tokens', $js, json_encode( array( 'label' => 'device', 'role' => 'write', 'days' => 1, 'key_perms' => array( 'read', 'write', 'commit', 'push' ), 'key_kids' => array( $kid3 ) ) ) );
+eq( $r[1]['key_perms'] ?? null, array( 'read', 'write', 'commit', 'push' ), 'token with read -> push for one key' );
+$devToken = $r[1]['token'] ?? '';
+$r = http( 'POST', 'projects/' . $pid . '/tokens', $js, json_encode( array( 'label' => 'read only keys', 'role' => 'write', 'days' => 1, 'key_perms' => array( 'read' ), 'key_kids' => array( $kid3 ) ) ) );
+$token = $r[1]['token'] ?? '';
+$r = $tool( 'device_apply', array( 'project' => $pid, 'config' => (string)$cid3, 'kid' => (string)$kid3, 'dry_run' => str_repeat( 'a', 32 ) ) );
+eq( array( $r['isError'] ?? null, strpos( (string)( $r['content'][0]['text'] ?? '' ), 'for "write"' ) !== FALSE ), array( TRUE, TRUE ), 'device_apply: a token with read only is refused' );
+eq( $tool( 'device_commit', array( 'project' => $pid, 'kid' => (string)$kid3 ) )['isError'] ?? null, TRUE, 'device_commit: a token with read only is refused' );
+$token = $devToken;
+eq( strpos( (string)( $tool( 'device_dry_run', array( 'project' => $pid, 'config' => (string)$cid, 'kid' => (string)$kid3 ) )['content'][0]['text'] ?? '' ), 'not saved from changes' ) !== FALSE, TRUE,
+    'device_dry_run: a version without changes -> nothing to write' );
+$r = $tool( 'device_apply', array( 'project' => $pid, 'config' => (string)$cid3, 'kid' => (string)$kid3, 'dry_run' => str_repeat( 'a', 32 ) ) );
+eq( array( $r['isError'] ?? null, strpos( (string)( $r['content'][0]['text'] ?? '' ), 'dry_run: a finished dry run' ) !== FALSE ), array( TRUE, TRUE ), 'device_apply: only after a dry run' );
+// the dry run: queued, the runner reaches the device (nothing there: failed) - its playbook is the change list of the version
+$r = $tool( 'device_dry_run', array( 'project' => $pid, 'config' => (string)$cid3, 'kid' => (string)$kid3, 'wait' => 60 ) );
+$dry = $r['structuredContent']['jid'] ?? '';
+eq( array( $r['isError'] ?? null, $r['structuredContent']['type'] ?? null, $r['structuredContent']['state'] ?? null ), array( FALSE, 'device-write', 'failed' ), 'device_dry_run: run on the device (no device here: failed)' );
+$pbFile = $data . '/projects/' . $pid . '/jobs/' . $dry . '/playbook.json';
+$log = (string)@file_get_contents( $data . '/projects/' . $pid . '/jobs/' . $dry . '/run.log' );
+eq( array( strpos( $log, "API access to host '127.0.0.1' failed" ) !== FALSE, strpos( $log, 'type=upload' ) !== FALSE || strpos( $log, 'upload' ) !== FALSE, strpos( $log, 'LUFRPT1mcpTestDeviceKey42' ) ),
+    array( TRUE, TRUE, FALSE ), 'device_dry_run: failed at the device (not reachable), no key in run.log' );
+eq( strpos( (string)@file_get_contents( $pbFile ), 'description-Append' ) !== FALSE, TRUE, 'device_dry_run: the playbook of the run is the change list of the version' );
+eq( $tool( 'device_apply', array( 'project' => $pid, 'config' => (string)$cid3, 'kid' => (string)$kid3, 'dry_run' => $dry ) )['isError'] ?? null, TRUE, 'device_apply: a failed dry run does not count' );
+// as if the dry run had worked
+$db->exec( "UPDATE jobs SET state = 'done', finished = " . time() . " WHERE jid = '" . $dry . "'" );
+eq( $tool( 'device_apply', array( 'project' => $pid, 'config' => (string)$cid, 'kid' => (string)$kid3, 'dry_run' => $dry ) )['isError'] ?? null, TRUE, 'device_apply: the dry run of another version does not count' );
+$r = $tool( 'device_apply', array( 'project' => $pid, 'config' => (string)$cid3, 'kid' => (string)$kid3, 'dry_run' => $dry, 'wait' => 60 ) );
+eq( array( $r['isError'] ?? null, $r['structuredContent']['state'] ?? null ), array( FALSE, 'failed' ), 'device_apply: after the dry run, on the device (failed: no device)' );
+$db->exec( "UPDATE jobs SET finished = " . ( time() - 3600 ) . " WHERE jid = '" . $dry . "'" );
+eq( $tool( 'device_apply', array( 'project' => $pid, 'config' => (string)$cid3, 'kid' => (string)$kid3, 'dry_run' => $dry ) )['isError'] ?? null, TRUE, 'device_apply: a dry run older than 30 minutes does not count' );
+// push of a token: waits for the approval of the user at once
+eq( $tool( 'device_push', array( 'project' => $pid, 'kid' => (string)$kid3, 'devicegroups' => array( 'all', 'DG1' ) ) )['isError'] ?? null, TRUE, 'device_push: "all" alone' );
+$r = $tool( 'device_push', array( 'project' => $pid, 'kid' => (string)$kid3, 'devicegroups' => array( 'DG1' ), 'wait' => 5 ) );
+$push = $r['structuredContent']['jid'] ?? '';
+eq( array( $r['isError'] ?? null, $r['structuredContent']['state'] ?? null ), array( FALSE, 'approval' ), 'device_push: waits for the approval' );
+eq( strpos( (string)( $tool( 'device_dry_run', array( 'project' => $pid, 'config' => (string)$cid3, 'kid' => (string)$kid3 ) )['content'][0]['text'] ?? '' ), 'waiting for approval' ) !== FALSE, TRUE,
+    'device: one run per device at a time (also while one waits for approval)' );
+eq( http( 'POST', 'projects/' . $pid . '/runs/' . $push . '/approval', array( 'Authorization: Bearer ' . $devToken, 'Content-Type: application/json' ), json_encode( array( 'decision' => 'approve' ) ) )[0], 403,
+    'approval: never with a token' );
+eq( http( 'GET', 'approvals', array( 'Authorization: Bearer ' . $devToken ) )[0], 404, 'approvals: not with a token' );
+$ap = http( 'GET', 'approvals', $sess )[1]['approvals'] ?? array();
+eq( array( count( $ap ), $ap[0]['type'] ?? null, $ap[0]['target'] ?? null, $ap[0]['devicegroups'] ?? null, $ap[0]['by_token'] ?? null ), array( 1, 'device-push', '127.0.0.1', array( 'DG1' ), TRUE ),
+    'approvals: the push, its device and device groups' );
+eq( count( http( 'GET', 'approvals', $bobSess )[1]['approvals'] ?? array( 'x' ) ), 0, 'approvals: bob sees none of alice' );
+eq( http( 'POST', 'projects/' . $pid . '/runs/' . $push . '/approval', $js, json_encode( array( 'decision' => 'maybe' ) ) )[0], 400, 'approval: approve or refuse' );
+$r = http( 'POST', 'projects/' . $pid . '/runs/' . $push . '/approval', $js, json_encode( array( 'decision' => 'approve' ) ) );
+eq( $r[1]['state'] ?? null, 'queued', 'approval: approved -> queued again' );
+$r = $tool( 'get_run', array( 'project' => $pid, 'run' => $push, 'wait' => 60 ) );
+eq( $r['structuredContent']['state'] ?? null, 'failed', 'approval: the approved push ran (no device: failed)' );
+eq( strpos( (string)@file_get_contents( $data . '/projects/' . $pid . '/jobs/' . $push . '/run.log' ), "API access to host '127.0.0.1' failed" ) !== FALSE, TRUE, 'approval: the push ran config-commit at the device' );
+$r = $tool( 'device_commit', array( 'project' => $pid, 'kid' => (string)$kid3, 'wait' => 60 ) );
+eq( array( $r['isError'] ?? null, $r['structuredContent']['state'] ?? null ), array( FALSE, 'failed' ), 'device_commit: first the diff of running and candidate (no device: failed)' );
+$r = $tool( 'device_push', array( 'project' => $pid, 'kid' => (string)$kid3, 'devicegroups' => array( 'all' ) ) );
+$push2 = $r['structuredContent']['jid'] ?? '';
+$r = http( 'POST', 'projects/' . $pid . '/runs/' . $push2 . '/approval', $js, json_encode( array( 'decision' => 'refuse' ) ) );
+eq( array( $r[1]['state'] ?? null, $r[1]['error'] ?? null ), array( 'cancelled', 'refused by alice' ), 'approval: refused -> cancelled' );
+$push3 = $tool( 'device_push', array( 'project' => $pid, 'kid' => (string)$kid3, 'devicegroups' => array( 'DG1' ) ) )['structuredContent']['jid'] ?? '';
+$db->exec( "UPDATE jobs SET created = " . ( time() - 90000 ) . " WHERE jid = '" . $push3 . "'" );
+eq( http( 'POST', 'projects/' . $pid . '/runs/' . $push3 . '/approval', $js, json_encode( array( 'decision' => 'approve' ) ) )[0], 409, 'approval: expired after 24 h' );
+// push without approval: only with push-unapproved of the user and of the token
+eq( http( 'PUT', 'keys/' . $kid3, $js, json_encode( array( 'token_perms' => array( 'read', 'write', 'commit', 'push', 'push-unapproved' ) ) ) )[0], 200, 'key: push-unapproved for this key' );
+$r = $tool( 'device_push', array( 'project' => $pid, 'kid' => (string)$kid3, 'devicegroups' => array( 'DG1' ) ) );
+eq( $r['structuredContent']['state'] ?? null, 'approval', 'device_push: the token has no push-unapproved -> still the approval' );
+http( 'POST', 'projects/' . $pid . '/runs/' . ( $r['structuredContent']['jid'] ?? '' ) . '/approval', $js, json_encode( array( 'decision' => 'refuse' ) ) );
+$r = http( 'POST', 'projects/' . $pid . '/tokens', $js, json_encode( array( 'label' => 'unapproved', 'role' => 'write', 'days' => 1, 'key_perms' => array( 'read', 'write', 'commit', 'push', 'push-unapproved' ), 'key_kids' => array( $kid3 ) ) ) );
+$token = $r[1]['token'] ?? '';
+$r = $tool( 'device_push', array( 'project' => $pid, 'kid' => (string)$kid3, 'devicegroups' => array( 'DG1' ), 'wait' => 60 ) );
+eq( $r['structuredContent']['state'] ?? null, 'failed', 'device_push with push-unapproved: no approval, runs at once (no device: failed)' );
+// the user takes write back: refused at once
+http( 'PUT', 'keys/' . $kid3, $js, json_encode( array( 'token_perms' => array( 'read' ) ) ) );
+eq( strpos( (string)( $tool( 'device_commit', array( 'project' => $pid, 'kid' => (string)$kid3 ) )['content'][0]['text'] ?? '' ), 'you have not unlocked' ) !== FALSE, TRUE, 'device_commit: taken back -> refused at once' );
+// a person in the viewer: his own key, no approval
+$r = http( 'POST', 'projects/' . $pid . '/device-push/runs', $js, json_encode( array( 'kid' => $kid3, 'devicegroups' => array( 'DG1' ) ) ) );
+eq( array( $r[0], $r[1]['state'] ?? null ), array( 202, 'queued' ), 'device-push by a person: no approval' );
 $token = $readToken;
 
 // ---- step 7: off again - refused at once

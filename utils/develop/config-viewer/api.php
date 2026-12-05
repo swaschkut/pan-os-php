@@ -22,6 +22,8 @@
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), PUT keys/token-access (what API tokens may do with them), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT offline (admin: offline mode, no internet), GET diagnostics, GET diagnostics/file?note= (admin: encrypted for the support), PUT projects/<pid>/network (owner), PUT projects/<pid>/mcp (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
+ *   POST projects/<pid>/configs/<cid>/device-write/runs {kid, mode dry-run|apply, dry_run}, POST projects/<pid>/device-commit/runs {kid}, POST projects/<pid>/device-push/runs {kid, devicegroups}, GET approvals, POST projects/<pid>/runs/<jid>/approval {decision approve|refuse}
+ *   GET|POST csp/shares, DELETE csp/shares/<id> (the owner shares a CSP account: user, perms read|sync, parts), GET csp/accounts (own + shared), GET csp/<csp>/<part>?serial=&q=&offset=&limit=&owner=, POST csp/<csp>/sync {full, owner}; GET|POST user-tokens, DELETE user-tokens/<tid> (API tokens without project: csp_perms, csp_ids)
  *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}
  *   (every row as a file), GET panw-data/<source>/images/<name>; GET panw-data/export (all sources with data as one zip), POST panw-data/import (file, newer, only), POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
@@ -225,7 +227,10 @@ try
         $user['is_admin'] = 0;
         $csrf = null;
         $viewerAudit['token'] = $user['token']['tid'];
-        if( in_array( $r0, array( 'logout', 'password', 'users', 'license', 'keys', 'network', 'offline', 'diagnostics', 'ldap', 'conntest', 'requests' ), TRUE ) )
+        if( in_array( $r0, array( 'logout', 'password', 'users', 'license', 'keys', 'network', 'offline', 'diagnostics', 'ldap', 'conntest', 'requests', 'user-tokens', 'approvals' ), TRUE ) )
+            throw new ViewerException( 'not found', 404 );
+        // a token of the user without a project: the CSP data, the public PANW data, MCP and the help - nothing else
+        if( ( $user['token']['kind'] ?? '' ) === 'user' && !in_array( $r0, array( 'mcp', 'csp', 'panw-data', 'docs', 'docs-files' ), TRUE ) )
             throw new ViewerException( 'not found', 404 );
     }
     else
@@ -492,6 +497,44 @@ try
         if( $method === 'DELETE' && $n === 1 )
         {
             $app->panwSsoForget( $user, ( $_GET['all'] ?? '' ) === '1' );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+    }
+
+    // CSP data shared per CSP account id (step 4b of todo/mcp-server.md): the shares of the owner, the accounts I reach
+    // (own and shared), the rows of a part, a sync with the sign-in of the owner
+    if( $r0 === 'csp' )
+    {
+        $n = count( $route );
+        if( $method === 'GET' && $n === 2 && $route[1] === 'shares' )
+            viewerOut( $app->cspShareList( $user ) );
+        if( $method === 'POST' && $n === 2 && $route[1] === 'shares' )
+            viewerOut( $app->cspShareSet( $user, viewerBody() ), 201 );
+        if( $method === 'DELETE' && $n === 3 && $route[1] === 'shares' )
+        {
+            $app->cspShareDelete( $user, $route[2] );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+        if( $method === 'GET' && $n === 2 && $route[1] === 'accounts' )
+            viewerOut( array( 'accounts' => $app->cspAccounts( $user ) ) );
+        if( $method === 'GET' && $n === 3 && ctype_digit( $route[1] ) )
+            viewerOut( $app->cspQuery( $user, $route[1], $route[2], $_GET ) );
+        if( $method === 'POST' && $n === 3 && ctype_digit( $route[1] ) && $route[2] === 'sync' )
+            viewerOut( $app->cspSync( $user, $route[1], viewerBody() ), 202 );
+    }
+    // the runs waiting for my approval (commit / push of an API token to a device, step 4a) - session only
+    if( $r0 === 'approvals' && $method === 'GET' && count( $route ) === 1 )
+        viewerOut( $app->deviceApprovals( $user ) );
+    // API tokens of the user without a project (CSP data, public PANW data) - session only
+    if( $r0 === 'user-tokens' )
+    {
+        if( $method === 'GET' && count( $route ) === 1 )
+            viewerOut( $app->userTokenList( $user ) );
+        if( $method === 'POST' && count( $route ) === 1 )
+            viewerOut( $app->userTokenCreate( $user, viewerBody() ), 201 );
+        if( $method === 'DELETE' && count( $route ) === 2 )
+        {
+            $app->userTokenDelete( $user, $route[1] );
             viewerOut( array( 'ok' => TRUE ) );
         }
     }
@@ -856,6 +899,9 @@ try
             // the servers an LDAP search found, with what the network rules allow, and a suggestion for a query
             if( $n == 5 && $method === 'GET' && $route[4] === 'ldap-servers' )
                 viewerOut( $app->ldapDiscoverResult( $user, $pid, $route[3] ) );
+            // a commit / push of an API token waiting for the approval of the user (step 4a): approve or refuse
+            if( $n == 5 && $method === 'POST' && $route[4] === 'approval' )
+                viewerOut( $app->deviceApprove( $user, $pid, $route[3], viewerBody() ) );
             // a failed SCM import: only the conversion again, from the export the run has downloaded
             if( $n == 5 && $method === 'POST' && $route[4] === 'convert' )
                 viewerOut( $app->jobConvert( $user, $pid, $route[3] ), 202 );

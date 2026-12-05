@@ -70,10 +70,33 @@ you allow it there: "API tokens and my keys" in general, and per key in the colu
 permission when it is made (project page, API tokens: "May use my API keys: read", all keys you unlock or one). Then
 the assistant lists your keys (`list_keys`: target and what the token may do - never the secret) and imports a
 configuration as a new version (`run_import`, role `write`, network on for the project). What you take back works at
-once, also for an import that has not started yet. Writing to a device with a token is not possible.
+once, also for an import that has not started yet.
+
+Writing to a firewall / Panorama (not yet SCM) works the same way, each level with its own permission and each including
+the ones before it: read -> write -> commit -> push -> push without approval. `device_dry_run` (read) downloads the
+candidate and runs the changes of a version (saved from changes of the viewer) on that copy - the result is
+`set-commands.txt`, also for entering the changes by hand. `device_apply` (write) writes the same changes into the
+candidate, only after a dry run of the same version and key of the last 30 minutes. `device_commit` (commit) and
+`device_push` (push, Panorama: device groups) of a token wait for your approval: Account, card "Waiting for your
+approval", with the set commands of running against candidate - approve or refuse, else it expires after 24 hours.
+Only when you unlock "commit / push WITHOUT your approval" (and the token has it) they run at once. A person in the
+viewer starts these runs with his own key without an approval.
+REST: `POST projects/<pid>/configs/<cid>/device-write/runs {kid, mode: dry-run | apply, dry_run}`,
+`POST projects/<pid>/device-commit/runs {kid}`, `POST projects/<pid>/device-push/runs {kid, devicegroups}`, `GET approvals`,
+`POST projects/<pid>/runs/<jid>/approval {decision: approve | refuse}`.
 REST: `PUT keys/token-access {perms: ["read"] | []}`, `PUT keys/<kid> {token_perms: ["read"] | [] | null}` (null: the
 general setting), `POST projects/<pid>/tokens {…, key_perms: ["read"], key_kids: [<kid>, …]}` (key_kids left out: all
 keys you unlock).
+
+CSP data (your copy of the customer support portal, tab PANW data): you share one CSP account with another user or
+with every user (PANW data, support portal, card "Shared CSP accounts"): `read` with the parts you choose (accounts,
+assets, members - members are people and off by default) and optionally `sync` (a sync of the account with your
+sign-in, which is never shared). For MCP and scripts there are API tokens without a project (Account, "API tokens
+without project"): they read your CSP data and the ones shared with you (at most the rights of the token: `read`,
+`sync`, optionally only some CSP account ids) and the public PANW data - never a project or an API key. The tools of
+such a token: `list_csp_accounts`, `query_support`, `sync_support`, `list_panw_sources`, `query_panw_data`.
+REST: `GET|POST csp/shares`, `DELETE csp/shares/<id>`, `GET csp/accounts`, `GET csp/<csp>/<part>?q=&serial=&offset=&limit=&owner=`,
+`POST csp/<csp>/sync {full, owner}`, `GET|POST user-tokens {label, days, csp_perms, csp_ids}`, `DELETE user-tokens/<tid>`.
 
 With Claude Code:
 `claude mcp add --transport http pan-os-php https://<address>/api.php/mcp --header "Authorization: Bearer pvt_…"`.

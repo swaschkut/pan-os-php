@@ -38,7 +38,7 @@ trait ViewerAppJobs
         // a run works on the whole configuration
         self::needUnlimited( $p, 'a ' . $type . ' run' );
         // a run type of a plug-in with 'input' => 'none' has no version (its input is a project file); an import neither
-        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'panw-data', 'panw-support' ), TRUE )
+        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE )
             // the PSK list: of a version and / or (with an SCM key) of the firewalls managed by SCM
             || ( $type === 'psk-list' && $cid === null );
         // the project of the installation-wide runs has only App-ID / MaxMind / PANW data runs; MaxMind and PANW data are
@@ -106,6 +106,14 @@ trait ViewerAppJobs
                 if( $scope !== null && count( $scope['config_scope'] ?? array() ) > 0 )
                     $args[] = 'x-import-cscope=' . implode( ',', $scope['config_scope'] );
             }
+        }
+        // writing to a firewall / Panorama with an API key of the user (todo/mcp-server.md, step 4a): ViewerAppDevice
+        $deviceState = null;
+        if( in_array( $type, self::DEVICE_TYPES, TRUE ) )
+        {
+            list( $args, $devicePlaybook, $deviceState ) = $this->deviceJobArgs( $user, $p, $c, $type, $in );
+            if( $devicePlaybook !== null )
+                $playbookJoined = $devicePlaybook;
         }
         if( $type === 'egress-ip' )
         {
@@ -529,6 +537,8 @@ trait ViewerAppJobs
             else
                 $state = 'waiting';
         }
+        if( $deviceState !== null )
+            $state = $deviceState;
         $jid = self::randomId();
         // sensitive files of the run (fields 'secret' of a plug-in): moved from the upload into the hidden folder of the
         // run before it can start; removed when the run ends (runnerFinish)
