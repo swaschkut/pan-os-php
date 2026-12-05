@@ -229,6 +229,14 @@ trait ViewerAppKeys
         return self::projectPublic( $this->projectGet( $user, $pid, 'owner' ) );
     }
 
+    /** MCP (AI assistants, api.php/mcp) for this project on / off: the owner (a token is never the owner) */
+    public function projectMcpSet( array $user, $pid, $enabled ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'owner' );
+        $this->q( 'UPDATE projects SET mcp = ? WHERE id = ?', array( $enabled === TRUE || $enabled === 1 || $enabled === '1' || $enabled === 'true' ? 1 : 0, $p['id'] ) );
+        return self::projectPublic( $this->projectGet( $user, $pid, 'owner' ) );
+    }
+
     /** the key of the installation for the secrets of the API keys (data directory, readable only by the viewer) */
     private function secretKey(): string
     {

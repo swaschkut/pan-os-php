@@ -52,6 +52,11 @@ class McpServer
     private $instructions;
     /** @var callable|null fn( Throwable $e ): string - the text of an unexpected exception of a handler */
     public $errorText = null;
+    /**
+     * @var callable|null fn( string $tool, array $args ): void - called before every tool (after the argument check);
+     * an exception is a tool error as one of the handler (e.g. a permission the caller checks for every tool)
+     */
+    public $beforeCall = null;
     /** the protocol version agreed in initialize (null: not initialized yet) */
     public $protocolVersion = null;
 
@@ -157,6 +162,8 @@ class McpServer
             return self::result( $id, self::toolError( $problem ) );
         try
         {
+            if( $this->beforeCall !== null )
+                call_user_func( $this->beforeCall, $name, $args );
             $out = call_user_func( $this->tools[$name]['handler'], $args );
         }
         catch( McpToolException $e )

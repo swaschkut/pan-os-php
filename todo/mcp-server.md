@@ -1,6 +1,6 @@
 # MCP server for pan-os-php
 
-**Status:** step 1 built (2026-12-05): MCP endpoint of the config-viewer, read only; step 2 built (2026-12-05): runs; step 3 built (2026-12-05): changes and save; step 4c built (2026-12-05): public PANW data
+**Status:** step 1 built (2026-12-05): MCP endpoint of the config-viewer, read only; step 2 built (2026-12-05): runs; step 3 built (2026-12-05): changes and save; step 4c built (2026-12-05): public PANW data; step 7 (first part) built (2026-12-05): switch "MCP allowed"
 **Code reference:** `alpha` – `lib/misc-classes/McpServer.php` (protocol), `utils/develop/config-viewer/lib/ViewerMcp.php`
 (tools), `utils/develop/config-viewer/api.php` (`POST mcp`), `tests/test_config_viewer_mcp.php`
 **Related:** [config-viewer-api.md](config-viewer-api.md) (tokens, grants, allow list, audit, container per run),
@@ -31,6 +31,7 @@ with the same permissions, allow list and audit log as a person in the config-vi
 | push without approval (Sven, 2026-12-05) | a push without `approve` only when the user unlocks "push without approval" explicitly |
 | user token without project (Sven, 2026-12-05) | CSP data and the public PANW data - **no projects** (those keep their project tokens) |
 | per key (Sven, 2026-12-05) | the unlocking can optionally be **per key** as well |
+| local stdio server (Sven, 2026-12-05) | **B**: the worker code of the viewer, separated from the viewer (configuration loaded once, the same tools and answers as the viewer MCP, change list, undo, save as a new file); reports and runs as a `pan-os-php` process as the job runner does (A as addition). Needs `pcntl` / `posix`: Linux, macOS, Docker - not Windows natively |
 | PANW data through a token (Sven, 2026-12-05) | the PANW data that are **public without a sign-in** (EoL, release notes, security advisories, firewall compare, …) can **always** be read with a token - no flag |
 
 Principles:
@@ -55,9 +56,10 @@ Principles:
 | 4a | writing to devices through a token: the permissions `write`, `commit`, `push`, `approve` (section "Writing to devices through a token"), each unlocked for automation on its own; tools `device_write` (dry run first), `device_commit`, `device_push`, `approve` - each refused without its permission | open |
 | 4b | CSP data: sharing between users per CSP account id (section "CSP data shared") and MCP tools for it | open |
 | 4c | PANW data without sign-in for every token: `list_panw_sources` (the sources with a local copy - never a live source with key / sign-in: Threat Vault, support portal), `query_panw_data` (filters of the source checked, paged, at most 200 rows) - `ViewerApp::panwList` / `panwTable` as `GET panw-data[/<source>]`; read only, no flag | **done**, `tests/test_config_viewer_mcp.php` (100 checks) |
-| 5 | local stdio server `utils/pan-os-php-mcp.php`: the same `McpServer`, tools on a local file (`in=`), and devices with the key store `~/.panconfkeystore`; runs `pan-os-php` per call as a process (`UTIL` ends with `exit()`), `shadow-json` output; read only unless started with an explicit write switch | open |
+| 5 | local stdio server `utils/pan-os-php-mcp.php`: the same `McpServer` and the same tools as the viewer, on a local file (`in=`) and devices with the key store `~/.panconfkeystore`; decided B - the worker of the viewer (`bin/worker.php`, `ViewerAppWorker`) separated from projects / sessions / SQLite, configuration in memory; reports / runs as a `pan-os-php` process; read only unless started with an explicit write switch | open, decided |
 | 6 | resources (help pages `docs/*.md`, filter syntax) and prompts (cleanup review, unused objects, BP gaps, merger candidates) | open |
-| 7 | project switch "MCP allowed" (**off by default**, owner turns it on) and "anonymised version only" (`type=config-anonymize`, mapping stays in the project) | open |
+| 7 | project switch "MCP allowed": `projects.mcp` (off by default, also for the existing projects), `PUT projects/<pid>/mcp` (owner only - a token never), switch in the card API tokens of the project page; `McpServer::$beforeCall` checks it before every tool with a project (on every call: off works at once); `list_projects` shows it; the public PANW data have no project and stay allowed | **done**, `tests/test_config_viewer_mcp.php` (110 checks) |
+| 7b | "anonymised version only" (`type=config-anonymize`, mapping stays in the project) | open |
 
 ## API keys through a token (Sven, 2026-12-05)
 
@@ -149,8 +151,7 @@ Proposal (to decide):
 - ~~Step 4b: how a token reaches the installation-wide PANW data?~~ Decided 2026-12-05: the public PANW data (no
   sign-in) always; the CSP data with a user token without project.
 - ~~Step 4b: what may the user token without project?~~ Decided 2026-12-05: CSP data and public PANW data, no projects.
-- Step 5: output of the local server - `shadow-json` of every type (quality differs per type) or the viewer worker
-  code (`ViewerAppWorker`) without the viewer?
+- ~~Step 5: `shadow-json` or the worker code of the viewer?~~ Decided 2026-12-05: B, the worker code (see Decisions).
 - ~~Step 7: on by default for new projects or off?~~ Decided 2026-12-05: off, also for the existing projects after the
   update (a token of a project without the switch gets "MCP is off for this project").
 

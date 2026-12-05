@@ -227,8 +227,13 @@ async function showProject(pid) {
     const tRole = el('select', {}, el('option', { value: 'read', text: 'read' }), canWrite ? el('option', { value: 'write', text: 'write' }) : null);
     const tDays = el('input', { type: 'number', min: 1, max: 365, value: 30, required: true });
     const tokenOnce = el('div', {});
+    const mcpOn = el('input', { type: 'checkbox', checked: !!p.mcp, disabled: !owner, onchange: (ev) => run(async () => {
+        await api('PUT', base + '/mcp', { enabled: ev.target.checked }); await showProject(pid);
+    }) });
     const tokenCard = el('div', { class: 'card' }, el('h2', { text: 'API tokens' }),
         el('p', { class: 'muted', text: 'For scripts: "Authorization: Bearer <token>" instead of a login. A token works for this project only, with at most the chosen permission, and follows your own types and locations.' }),
+        el('div', { class: 'row' }, field('MCP for this project' + (owner ? '' : ' (owner)'), mcpOn)),
+        el('p', { class: 'muted', text: 'MCP: an AI assistant (e.g. Claude) uses this project with an API token (api.php/mcp, help page API). Off by default. With it on, the content of the configuration goes to the provider of the assistant.' }),
         el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
             const r = await api('POST', base + '/tokens', { label: tLabel.value, role: tRole.value, days: parseInt(tDays.value, 10) });
             await showProject(pid);

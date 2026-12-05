@@ -28,6 +28,7 @@ require_once dirname(__FILE__) . '/../../../../lib/misc-classes/McpServer.php';
  * Step 2: runs of the job runner (stats, playbook, diff, merger report), their state and result files.
  * Step 3: changes in memory (change list, undo, discard), save as a new version, merger runs and run results as versions.
  * Step 4c: the public PANW data (no sign-in) - every token.
+ * Step 7: the tools of a project only when its owner turned MCP on for it (projects.mcp, off by default).
  */
 class ViewerMcp
 {
@@ -60,6 +61,12 @@ class ViewerMcp
             error_log( 'config-viewer mcp: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine() );
             return 'internal error';
         };
+        // step 7: every tool of a project only when its owner turned MCP on for it (off by default); the public PANW data
+        // have no project and are always allowed
+        $s->beforeCall = function( string $tool, array $a ) use ( $app, $user ) {
+            if( isset( $a['project'] ) )
+                self::needMcp( $app, $user, $a['project'] );
+        };
         $ro = array( 'readOnlyHint' => TRUE, 'openWorldHint' => FALSE );
         $id = array( 'type' => 'string', 'pattern' => '^[0-9a-f]{32}$' );
         $project = array( 'project' => $id + array( 'description' => 'id of the project (list_projects)' ) );
@@ -71,11 +78,12 @@ class ViewerMcp
             'securityprofiletype' => array( 'type' => 'string', 'enum' => ViewerApp::SPTYPES, 'description' => 'type securityprofile only: the kind of profile (default any)' ),
             'template' => array( 'type' => 'string', 'maxLength' => 300, 'description' => 'Panorama: the template (or template stack) of a network object (zone, interface, ...)' ) );
 
-        $s->addTool( 'list_projects', 'The projects the API token can read (an API token belongs to one project).',
+        $s->addTool( 'list_projects', 'The projects the API token can read (an API token belongs to one project); mcp: whether the owner allows MCP for it - '
+            . 'every other tool of a project needs it.',
             array( 'additionalProperties' => FALSE ),
             function( array $a ) use ( $app, $user ) {
                 return array( 'projects' => array_map( function( $p ) {
-                    return array_intersect_key( $p, array_flip( array( 'pid', 'name', 'role', 'owner', 'created', 'type' ) ) );
+                    return array_intersect_key( $p, array_flip( array( 'pid', 'name', 'role', 'owner', 'created', 'type', 'mcp' ) ) );
                 }, $app->projectList( $user ) ) );
             }, $ro, 'Projects' );
 
@@ -506,6 +514,14 @@ class ViewerMcp
             $r['args'] = array_values( array_filter( $r['args'], function( $a ) { return is_string( $a ) && strpos( $a, 'x-' ) !== 0; } ) );
         unset( $r['sensitive'] );
         return $r;
+    }
+
+    /** MCP allowed for the project (its owner turns it on, off by default) - else a tool error that says so */
+    private static function needMcp( ViewerApp $app, array $user, $pid ): void
+    {
+        $p = $app->projectGet( $user, $pid, 'read' );
+        if( empty( $p['mcp'] ) )
+            throw new McpToolException( 'MCP is off for this project - its owner turns it on (project page, Members, API tokens: "MCP for this project")' );
     }
 
     private static function type( ViewerApp $app, string $type ): string

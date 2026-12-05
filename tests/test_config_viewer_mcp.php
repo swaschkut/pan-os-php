@@ -27,6 +27,8 @@
  *  4. changes (step 3): role write of the token, allow list, change list, undo, discard, playbook export, save as new
  *     version, object merger / rule merger runs and their result as a new version
  *  5. public PANW data (step 4c): every token, only the sources without sign-in, filters, paging
+ *  6. project switch "MCP allowed" (step 7): off by default, only the owner turns it on, every tool of the project
+ *     refused while off, the public PANW data always
  *
  *   php tests/test_config_viewer_mcp.php
  *
@@ -180,6 +182,9 @@ $token = http( 'POST', 'projects/' . $pid . '/tokens', array_merge( $sess, array
 eq( is_string( $token ) && strpos( $token, 'pvt_' ) === 0, TRUE, 'setup: API token' );
 // a second project of alice the token must not see
 $pid2 = http( 'POST', 'projects', array_merge( $sess, array( 'Content-Type: application/json' ) ), json_encode( array( 'name' => 'other' ) ) )[1]['pid'];
+$mcpSwitch = function( bool $on, array $headers ) use ( $pid ) {
+    return http( 'PUT', 'projects/' . $pid . '/mcp', array_merge( $headers, array( 'Content-Type: application/json' ) ), json_encode( array( 'enabled' => $on ) ) );
+};
 
 $rpcId = 0;
 $mcp = function( string $method, $params = null, array $extra = array() ) use ( &$token, &$rpcId ) {
@@ -215,6 +220,17 @@ foreach( $mcp( 'tools/list' )[1]['result']['tools'] as $t )
         $notRo[] = $t['name'] . ( ( $t['annotations']['destructiveHint'] ?? null ) === FALSE ? '' : ' (destructive?)' );
 eq( $notRo, array( 'run_stats', 'run_playbook', 'run_diff', 'run_merger_report', 'change', 'undo_change', 'discard_changes (destructive?)', 'save_version', 'save_run_result',
     'run_object_merger', 'run_rule_merger' ), 'mcp: read only tools marked; only discard_changes is destructive' );
+
+// ---- step 7: MCP off by default - every tool of the project refused, the public PANW data not
+eq( http( 'GET', 'projects/' . $pid, $sess )[1]['mcp'] ?? null, FALSE, 'MCP switch: off for a new project' );
+$r = $tool( 'list_configs', array( 'project' => $pid ) );
+eq( array( $r['isError'] ?? null, strpos( (string)( $r['content'][0]['text'] ?? '' ), 'MCP is off for this project' ) ), array( TRUE, 0 ), 'MCP off: a tool of the project -> "MCP is off for this project"' );
+eq( $tool( 'query_objects', array( 'project' => $pid, 'config' => $cid, 'type' => 'address' ) )['isError'] ?? null, TRUE, 'MCP off: query_objects refused' );
+eq( $tool( 'list_projects' )['structuredContent']['projects'][0]['mcp'] ?? null, FALSE, 'MCP off: list_projects shows it' );
+eq( $tool( 'list_panw_sources' )['isError'] ?? null, FALSE, 'MCP off: the public PANW data are always allowed' );
+eq( array( $mcpSwitch( TRUE, array( 'Authorization: Bearer ' . $token ) )[0], http( 'GET', 'projects/' . $pid, $sess )[1]['mcp'] ?? null ), array( 403, FALSE ),
+    'MCP switch: a token can not turn it on (owner only)' );
+eq( array( $mcpSwitch( TRUE, $sess )[0], http( 'GET', 'projects/' . $pid, $sess )[1]['mcp'] ?? null ), array( 200, TRUE ), 'MCP switch: the owner turns it on' );
 
 // tools
 $r = $tool( 'list_projects' );
@@ -377,6 +393,11 @@ eq( $tool( 'query_panw_data', array( 'source' => 'eol-hardware', 'filters' => ar
 eq( $tool( 'query_panw_data', array( 'source' => 'support-assets' ) )['isError'] ?? null, TRUE, 'query_panw_data: a source with sign-in is refused' );
 eq( $tool( 'query_panw_data', array( 'source' => 'threat-vault' ) )['isError'] ?? null, TRUE, 'query_panw_data: a source with an API key is refused' );
 eq( strpos( (string)( $tool( 'query_panw_data', array( 'source' => 'vm-series' ) )['content'][0]['text'] ?? '' ), 'no data of vm-series yet' ), 0, 'query_panw_data: a source without data -> says so' );
+
+// ---- step 7: off again - refused at once
+eq( $mcpSwitch( FALSE, $sess )[0], 200, 'MCP switch: the owner turns it off' );
+eq( $tool( 'list_configs', array( 'project' => $pid ) )['isError'] ?? null, TRUE, 'MCP off again: refused at once (checked on every call)' );
+eq( $tool( 'get_run', array( 'project' => $pid, 'run' => (string)$pbRun ) )['isError'] ?? null, TRUE, 'MCP off again: a run of the project refused' );
 
 // audit: MCP calls are logged with the tool, never with the token
 $r = http( 'GET', 'projects/' . $pid . '/audit', $sess );

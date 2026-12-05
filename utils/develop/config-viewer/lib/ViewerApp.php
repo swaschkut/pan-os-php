@@ -291,6 +291,10 @@ class ViewerApp
         $cols = array_column( $this->db->query( 'PRAGMA table_info(projects)' )->fetchAll(), 'name' );
         if( !in_array( 'network', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE projects ADD COLUMN network INTEGER NOT NULL DEFAULT 0' );
+        // MCP (AI assistants, api.php/mcp) allowed for this project: off for every project until its owner turns it on
+        // (also the projects that existed before the switch)
+        if( !in_array( 'mcp', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE projects ADD COLUMN mcp INTEGER NOT NULL DEFAULT 0' );
         // the kind of device a project is bound to by its first import / read from an API: 'panos' (firewall /
         // Panorama) or 'scm' (with the TSG of the tenant in bind_target); set from the runs a project already has
         // the scope of the SCM import of the project (JSON: kind, areas, egress, config scope; null = all)
@@ -996,7 +1000,7 @@ class ViewerApp
     public static function projectPublic( array $p ): array
     {
         return array( 'pid' => $p['pid'], 'name' => $p['name'], 'owner' => $p['owner'], 'role' => $p['role'], 'created' => (int)$p['created'],
-            'types' => $p['types'] ?? null, 'scope' => $p['scope'] ?? null, 'network' => !empty( $p['network'] ),
+            'types' => $p['types'] ?? null, 'scope' => $p['scope'] ?? null, 'network' => !empty( $p['network'] ), 'mcp' => !empty( $p['mcp'] ),
             'binding' => !empty( $p['bind_kind'] ) ? array( 'kind' => $p['bind_kind'], 'target' => $p['bind_target'] ?? null ) : null,
             'import_scope' => self::scopeOf( $p ), 'scm_areas' => self::scmPaAreas(), 'scm_config_groups' => self::SCM_CONFIG_GROUPS,
             'four_eyes' => !empty( $p['approval_four_eyes'] ),
