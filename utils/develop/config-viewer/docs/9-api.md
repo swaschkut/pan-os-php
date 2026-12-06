@@ -80,7 +80,9 @@ candidate, only after a dry run of the same version and key of the last 30 minut
 `device_push` (push, Panorama: device groups) of a token wait for your approval: Account, card "Waiting for your
 approval", with the set commands of running against candidate - approve or refuse, else it expires after 24 hours.
 Only when you unlock "commit / push WITHOUT your approval" (and the token has it) they run at once. A person in the
-viewer starts these runs with his own key without an approval.
+viewer starts these runs with his own key without an approval: project page, tab Configuration versions, card "Write to
+a device" (device, version with changes, Dry run, Write into the candidate, Commit, Push with device groups; the runs on
+devices with their set commands - and Approve / Refuse for a run of your API token that waits).
 REST: `POST projects/<pid>/configs/<cid>/device-write/runs {kid, mode: dry-run | apply, dry_run}`,
 `POST projects/<pid>/device-commit/runs {kid}`, `POST projects/<pid>/device-push/runs {kid, devicegroups}`, `GET approvals`,
 `POST projects/<pid>/runs/<jid>/approval {decision: approve | refuse}`.

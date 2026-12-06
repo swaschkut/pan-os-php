@@ -81,7 +81,7 @@ async function showProject(pid) {
                 }) }) : null)))));
 
     // ---- import from a firewall / Panorama / SCM tenant (download only, with my own API key) -> a new version
-    let importCard = null;
+    let importCard = null, deviceCard = null;
     if (canWrite && !limited) {
         const my = await api('GET', 'keys').catch(() => ({ keys: [] }));
         // a project bound by its first import: only keys of the same kind (PAN-OS) / of its SCM tenant
@@ -167,10 +167,12 @@ async function showProject(pid) {
             // the scope also without an import now (network off, no key yet): shown, saved by its own button
             !(p.binding && p.binding.kind === 'panos') ? scopeField : null);
         // an import of this project still queued / running (another page, another member): the button stays off
+        const allRuns = why ? [] : ((await api('GET', base + '/runs').catch(() => ({ runs: [] }))).runs || []);
         if (!why) {
-            const active = ((await api('GET', base + '/runs').catch(() => ({ runs: [] }))).runs || []).find(r => r.type === 'import' && (r.state === 'queued' || r.state === 'running'));
+            const active = allRuns.find(r => r.type === 'import' && (r.state === 'queued' || r.state === 'running'));
             if (active) { importStatus.textContent = 'import ' + active.state + ' …'; watchImport(active); }
         }
+        deviceCard = deviceWriteCard({ pid, base, p, owner, why, keys: usable.filter(k => k.kind === 'panos'), configs: configs.configs, runs: allRuns });
     }
 
     // ---- App-ID database of the project (its own, else the one of the installation)
@@ -639,7 +641,7 @@ async function showProject(pid) {
             if (!confirm('Delete project "' + p.name + '" with all configurations?')) return;
             await api('DELETE', base); await showProjects();
         }) }) : null), projectTabs(pid, [
-            ['versions', 'Configuration versions (' + configs.configs.length + ')', [versions, importCard, appidCard]],
+            ['versions', 'Configuration versions (' + configs.configs.length + ')', [versions, importCard, deviceCard, appidCard]],
             ['runs', 'Runs and project files', [runsCard, filesCard, storageCard]],
             mergerCard ? ['merger', 'Config merger', [mergerCard]] : null,
             scmCard ? ['scm', 'SCM', [scmCard]] : null,
@@ -649,4 +651,105 @@ async function showProject(pid) {
             ['access', 'Members, API tokens' + (owner ? ', audit log' : ''), [memberCard, fourEyesCard, tokenCard, owner ? auditCard(base + '/audit', 'Audit log of this project') : null]]]));
     // main() clears the timers of the page before - the ones of this page start now
     if (state.pendingTimers) { state.timers.push(...state.pendingTimers); state.pendingTimers = null; }
+}
+
+// ---- write to a firewall / Panorama with my own API key (todo/mcp-server.md, step 4a): the changes of a version saved from
+// changes of the viewer - dry run (set commands, nothing written), into the candidate (after a dry run of the last
+// 30 minutes), commit, push (Panorama: device groups). A person starts them with his own key without an approval; a run of
+// an API token that waits for the approval of its user shows Approve / Refuse here as well (and under Account).
+function deviceWriteCard(o) {
+    const { pid, base, p, why, keys, configs, runs } = o;
+    const DRY_MAX = 30 * 60 * 1000;
+    const xArg = (r, k) => { const a = (r.args || []).find(a => typeof a === 'string' && a.startsWith('x-device-' + k + '=')); return a ? a.slice(('x-device-' + k + '=').length) : null; };
+    const devRuns = runs.filter(r => ['device-write', 'device-commit', 'device-push'].includes(r.type));
+    const withChanges = configs.filter(c => c.playbook);
+    const nameOf = Object.fromEntries(configs.map(c => [c.cid, c.name]));
+    const card = el('div', { class: 'card' }, el('h2', { text: 'Write to a device' }));
+    const intro = el('p', { class: 'muted', text: 'The changes of a version saved from changes of the viewer, to a firewall / Panorama with your own API key (XML API; SCM later). '
+        + 'Dry run: the candidate of the device is downloaded and the changes run on that copy - the result are the set commands (also to enter them by hand); nothing is written. '
+        + 'Write into the candidate: only after a dry run of the same version and device of the last 30 minutes. Commit and push are separate steps. '
+        + 'Runs of your API tokens wait for your approval (below and under Account).' });
+    card.append(intro);
+    if (why || keys.length === 0) {
+        card.append(el('p', { class: 'muted', text: why || 'You have no API key of a firewall / Panorama that may be used now (Account, My API keys).' }));
+        return devRuns.length ? (card.append(deviceRunTable()), card) : card;
+    }
+    const dKey = el('select', {}, keys.map(k => el('option', { value: k.kid, text: k.target + (k.label && k.label !== k.target ? ' (' + k.label + ')' : '') })));
+    const dVer = el('select', {}, withChanges.length ? withChanges.map(c => el('option', { value: c.cid, text: c.name + ' - ' + fmtTime(c.created) })) : el('option', { value: '', text: '(no version saved from changes)' }));
+    const dDgs = el('input', { value: 'all', size: 22, autocomplete: 'off', placeholder: 'all or DG1,DG2' });
+    const status = el('span', { class: 'muted' });
+    const lastDry = () => devRuns.find(r => r.type === 'device-write' && r.state === 'done' && xArg(r, 'mode') === 'dry-run' && xArg(r, 'key') === dKey.value
+        && r.cid === dVer.value && r.user === state.user && r.finished && Date.now() - r.finished * 1000 < DRY_MAX);
+    const bDry = el('button', { class: 'primary', type: 'button', text: 'Dry run (set commands)' });
+    const bApply = el('button', { type: 'button', text: 'Write into the candidate' });
+    const bCommit = el('button', { type: 'button', text: 'Commit' });
+    const bPush = el('button', { type: 'button', text: 'Push (Panorama)' });
+    const all = [bDry, bApply, bCommit, bPush];
+    // one run per device at a time - also while one waits for an approval
+    const openOn = () => devRuns.find(r => ['queued', 'running', 'waiting', 'approval'].includes(r.state) && xArg(r, 'key') === dKey.value);
+    const refresh = () => {
+        const d = lastDry(), open = openOn();
+        bDry.disabled = !dVer.value || !!open;
+        bApply.disabled = !d || !!open;
+        bCommit.disabled = bPush.disabled = !!open;
+        bApply.title = d ? 'after the dry run of ' + fmtTime(d.finished) : 'first a dry run of this version on this device (at most 30 minutes old)';
+        if (open && open.state === 'approval') { status.className = 'muted'; status.textContent = 'a run on this device waits for approval (below) - approve or refuse it first'; }
+        else if (!open && status.textContent.startsWith('a run on this device')) status.textContent = '';
+    };
+    dKey.addEventListener('change', refresh); dVer.addEventListener('change', refresh); refresh();
+    const watch = (job, what) => {
+        all.forEach(b => { b.disabled = true; });
+        status.className = 'muted'; status.textContent = what + ' ' + job.state + ' …';
+        const t = setInterval(async () => {
+            const x = await api('GET', base + '/runs/' + job.jid).catch(() => null);
+            if (!x || x.state === 'queued' || x.state === 'running' || x.state === 'waiting') { if (x) status.textContent = what + ' ' + x.state + ' …'; return; }
+            clearInterval(t);
+            if (x.state === 'done') message(what + ' done'); else if (x.state !== 'approval') message(what + ' ' + x.state + (x.error ? ': ' + x.error : ''), 'error');
+            await showProject(pid);
+        }, 2000);
+        state.timers.push(t);
+    };
+    const start = (what, path, body, ask) => run(async () => {
+        if (ask && !confirm(ask)) return;
+        status.className = 'muted'; status.textContent = 'starting …';
+        let job;
+        try { job = await api('POST', base + path, Object.assign({ kid: dKey.value }, body)); }
+        catch (e) { status.className = 'error'; status.textContent = e.message; throw e; }
+        watch(job, what);
+    });
+    const target = () => (keys.find(k => k.kid === dKey.value) || {}).target || '';
+    bDry.addEventListener('click', () => start('dry run', '/configs/' + dVer.value + '/device-write/runs', { mode: 'dry-run' }));
+    bApply.addEventListener('click', () => { const d = lastDry(); if (d) start('write', '/configs/' + dVer.value + '/device-write/runs', { mode: 'apply', dry_run: d.jid },
+        'Write the changes of version ' + (nameOf[dVer.value] || '') + ' into the CANDIDATE of ' + target() + ' now? (not committed)'); });
+    bCommit.addEventListener('click', () => start('commit', '/device-commit/runs', {}, 'Commit the candidate of ' + target() + ' now?'));
+    bPush.addEventListener('click', () => {
+        const dgs = dDgs.value.split(',').map(x => x.trim()).filter(x => x);
+        start('push', '/device-push/runs', { devicegroups: dgs.length === 1 && dgs[0] === 'all' ? ['all'] : dgs },
+            'Push from ' + target() + ' to ' + (dgs.join(', ') || '?') + ' now?');
+    });
+    card.append(el('div', { class: 'row' }, field('Device (my API key)', dKey), field('Version with changes', dVer), bDry, bApply),
+        el('div', { class: 'row' }, bCommit, field('Device groups', dDgs), bPush, status));
+    const busy = devRuns.find(r => ['queued', 'running', 'waiting'].includes(r.state));
+    if (busy) watch(busy, busy.type === 'device-write' ? (xArg(busy, 'mode') === 'apply' ? 'write' : 'dry run') : busy.type.replace('device-', ''));
+    if (devRuns.length) card.append(deviceRunTable());
+    return card;
+
+    function deviceRunTable() {
+        const what = (r) => r.type === 'device-write' ? (xArg(r, 'mode') === 'apply' ? 'write into candidate' : 'dry run') : r.type === 'device-commit' ? 'commit' : 'push ' + (xArg(r, 'dgs') || '');
+        const fileOf = (jid, f) => el('a', { href: runFileLink(pid, jid, f), target: '_blank', rel: 'noopener', text: f });
+        const file = (r, f) => fileOf(r.jid, f);
+        const decide = (r, decision) => run(async () => {
+            if (decision === 'approve' && !confirm('Approve: ' + what(r) + ' on ' + (xArg(r, 'target') || '').replace(/^panos:/, '') + ' now?')) return;
+            await api('POST', base + '/runs/' + r.jid + '/approval', { decision }); await showProject(pid);
+        });
+        return el('div', {}, el('h3', { text: 'Runs on devices' }), table(['When', 'What', 'Device', 'Version', 'By', 'State', 'Results', ''], devRuns.slice(0, 15).map(r => el('tr', {},
+            el('td', { text: fmtTime(r.created) }), el('td', { text: what(r) + (xArg(r, 'token') ? ' (API token)' : '') }),
+            el('td', { text: (xArg(r, 'target') || '').replace(/^panos:/, '') }), el('td', { text: r.cid ? (nameOf[r.cid] || r.cid.slice(0, 8)) : '' }), el('td', { text: r.user || '' }),
+            el('td', { class: 'wrap' }, el('span', { class: 'badge', text: r.state === 'approval' ? 'waits for approval' : r.state }), r.error ? el('div', { class: 'muted', text: r.error }) : null),
+            el('td', {}, r.type === 'device-push' && r.state === 'approval' ? (xArg(r, 'commitrun') ? ['last commit: ', fileOf(xArg(r, 'commitrun'), 'set-commands.txt')] : el('span', { class: 'muted', text: 'no commit run to show' }))
+                : r.state === 'done' || r.state === 'approval' ? [file(r, 'set-commands.txt'), ' ', file(r, 'run.log')] : r.state === 'failed' ? file(r, 'run.log') : null),
+            el('td', {}, r.state === 'approval' && r.user === state.user ? el('div', { class: 'row' },
+                el('button', { class: 'primary', type: 'button', text: 'Approve', onclick: () => decide(r, 'approve') }),
+                el('button', { class: 'danger', type: 'button', text: 'Refuse', onclick: () => decide(r, 'refuse') })) : null)))));
+    }
 }
