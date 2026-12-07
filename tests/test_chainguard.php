@@ -61,6 +61,15 @@ eq( strlen( ChainGuardUtil::nameFromSha256( $r1, ChainGuardUtil::NAME_LEN_SCM ) 
 eq( ChainGuardUtil::isManagedName( ChainGuardUtil::nameFromSha256( $r1 ) ), TRUE, 'managed name recognised' );
 eq( ChainGuardUtil::isManagedName( 'LINK-ABC' ), FALSE, 'short LINK- name is not managed' );
 eq( ChainGuardUtil::isManagedName( 'my-own-ca' ), FALSE, 'other name is not managed' );
+// names now: after the subject, like the Default Trusted CAs - CG_<CN>_<first 6 characters of the SHA-256>
+eq( ChainGuardUtil::nameFor( $r1, $root1 ), 'CG_Test_Root_1_' . substr( $r1, 0, 6 ), 'name: CG_ + subject CN + _ + 6 hex' );
+eq( ChainGuardUtil::nameFromCn( $r1, 'DigiCert Global Root G2 (very long name of a CA)' ), 'CG_DigiCert_Global_Root_' . substr( $r1, 0, 6 ), 'name: CN shortened to 31 characters' );
+eq( strlen( ChainGuardUtil::nameFromCn( $r1, str_repeat( 'Long CA Name ', 9 ) ) ) <= 31, TRUE, 'name: never longer than 31 (PAN-OS / Panorama)' );
+eq( strlen( ChainGuardUtil::nameFromCn( $r1, str_repeat( 'Long CA Name ', 9 ), ChainGuardUtil::NAME_LEN_SCM ) ) <= 63, TRUE, 'SCM name: CN up to 63 characters' );
+eq( ChainGuardUtil::nameFromCn( $r1, '' ), 'CG_' . substr( $r1, 0, 6 ), 'name without a CN' );
+eq( array( ChainGuardUtil::isManagedName( ChainGuardUtil::nameFor( $r1, $root1 ) ), ChainGuardUtil::isManagedName( 'CG_my_ca' ), ChainGuardUtil::isManagedName( 'CG_' . substr( $r1, 0, 6 ) ),
+        ChainGuardUtil::shaPrefixOfName( ChainGuardUtil::nameFor( $r1, $root1 ) ), ChainGuardUtil::shaPrefixOfName( ChainGuardUtil::nameFromSha256( $r1 ) ) ),
+    array( TRUE, FALSE, TRUE, substr( $r1, 0, 6 ), substr( $r1, 0, 26 ) ), 'own names: CG_<CN>_<hash> and LINK-<hash>; the hash of a name' );
 $der = base64_decode( preg_replace( '/-----[A-Z ]+-----|\s/', '', $root1 ) );
 eq( $fp( ChainGuardUtil::normalizePem( $der ) ), $r1, 'DER -> PEM' );
 eq( $fp( ChainGuardUtil::normalizePem( "'" . $root1 . "'" ) ), $r1, "PEM in single quotes (CCADB CSV)" );
@@ -146,9 +155,12 @@ eq( $db->rootStore( array( 'sources' => array( 'google' ) ) )[$r1]['sources'], a
 $dbt = new ChainGuardCcadb( $tmp . '/all.csv', $tmp . '/trust.csv', $tmp . '/onecrl.csv' );
 eq( array_keys( $dbt->rootStore( array( 'sources' => array( 'mozilla' ) ) ) ), array( $r1 ), 'with trust settings: Mozilla "Websites" needed' );
 eq( array_keys( $dbt->rootStore( array( 'sources' => array( 'microsoft' ) ) ) ), array(), 'with trust settings: Microsoft EKU without Server Authentication' );
-eq( array_keys( $db->intermediates( array( $r1 ) ) ), array( $i1, $h( 'D' ) ), 'intermediates: tree below root, OneCRL / no server auth / below OneCRL excluded' );
+$ik = array_keys( $db->intermediates( array( $r1 ) ) ); sort( $ik );
+$iw = array( $i1, $h( 'D' ) ); sort( $iw );
+eq( $ik, $iw, 'intermediates: tree below root, OneCRL / no server auth / below OneCRL excluded' );
 eq( $db->tree( array( $r1 ) )[0]['children'][0]['children'][0]['sha256'], $h( 'D' ), 'tree root -> intermediate -> sub' );
 eq( array_keys( $db->lookup( 'LINK-' . substr( $i1, 0, 26 ) ) ), array( $i1 ), 'lookup by LINK- name' );
+eq( array_keys( $db->lookup( 'CG_Test_Intermediate_1_' . substr( $i1, 0, 6 ) ) ), array( $i1 ), 'lookup by CG_ name' );
 eq( ChainGuardCcadb::diffRootStores( array( 'A', 'B' ), array( 'B' => 1, 'C' => 1 ) ), array( 'added' => array( 'C' ), 'removed' => array( 'A' ) ), 'diff of two root stores' );
 try { ChainGuardCcadb::validatePolicy( '{"sources":["netscape"]}' ); eq( 1, 0, 'invalid policy refused' ); }
 catch( ChainGuardException $e ) { eq( TRUE, TRUE, 'invalid policy refused' ); }
@@ -157,7 +169,22 @@ catch( ChainGuardException $e ) { eq( TRUE, TRUE, 'invalid policy refused' ); }
 $writeCsv( $tmp . '/moz.csv', array( array( 'Subject' => '', 'Issuer' => '', 'SHA256' => $i1, 'PEM' => "'" . $int1 . "'" ) ) );
 $old = new ChainGuardCertArchive(); $old->add( $r1, 'root', $root1 );
 $built = ChainGuardCertArchive::build( array( $r1 => 'root', $i1 => 'intermediate', $h( 'D' ) => 'intermediate' ), array( $old ), array( $tmp . '/moz.csv' ), FALSE );
-eq( array( $built['stats']['certs-old'], $built['stats']['mozilla'], $built['missing'] ), array( 1, 1, array( $h( 'D' ) ) ), 'link: old archive, Mozilla CSV, missing one' );
+eq( array( $built['stats']['certs-old'], $built['stats']['ccadb'], $built['missing'] ), array( 1, 1, array( $h( 'D' ) ) ), 'link: old archive, Mozilla CSV, missing one' );
+
+// ---- the archive from CCADB itself (no pan-chainguard-content): the records + the PEMs of CCADB per year of "valid from"
+$cache = $tmp . '/cache';
+mkdir( $cache, 0700 );
+foreach( array( 'AllCertificateRecordsReport.csv' => 'all.csv', 'AllIncludedRootCertsCSV.csv' => 'trust.csv', 'IntermediateCertsInOneCRL.csv' => 'onecrl.csv',
+    'MozillaIntermediateCerts.csv' => 'moz.csv', 'PublicAllIntermediateCertsWithPEMReport.csv' => 'moz.csv' ) as $to => $from )
+    copy( $tmp . '/' . $from, $cache . '/' . $to );
+// the PEM file of CCADB: a PEM column, no fingerprint column needed
+$writeCsv( $cache . '/AllCertificatePEMs-2020.csv', array( array( 'Certificate Name' => 'Test Root 1', 'X.509 Certificate (PEM)' => $root1 ),
+    array( 'Certificate Name' => 'Test Intermediate 1', 'X.509 Certificate (PEM)' => $int1 ) ) );
+$ccadb = ChainGuard::buildArchive( $cache, array( 'sources' => array( 'mozilla' ), 'operation' => 'union', 'trust_bits' => array() ), TRUE, null, FALSE, FALSE );
+$ia = array_keys( $ccadb['archive']->all() ); sort( $ia );
+$want = array( $r1, $i1 ); sort( $want );
+eq( array( $ia, $ccadb['stats']['ccadb'], $ccadb['stats']['certs-old'], $ccadb['missing'], is_file( $cache . '/certificates-content.tgz' ) ),
+    array( $want, 2, 0, array( $h( 'D' ) ), FALSE ), 'archive from CCADB: root and intermediate from the PEM file of 2020, no pan-chainguard-content' );
 
 // ---- fake PAN-OS device behind a PanAPIConnector-like object
 class FakePanos
@@ -212,9 +239,13 @@ class FakePanos
         if( $p['type'] === 'commit' ) return $this->resp( '<job>42</job>' );
         derr( 'unexpected request ' . json_encode( $p ) );
     }
+    /** a device that answers ok but does not keep the trusted root CA list */
+    public $dropTrusted = FALSE;
     public function sendSetRequest( $xpath, $element )
     {
         $this->calls[] = array( 'set' => $xpath );
+        if( $this->dropTrusted && strpos( $xpath, 'trusted-root-CA' ) !== FALSE )
+            return $this->resp();
         $n = $this->node( $xpath, TRUE );
         $f = $this->config->createDocumentFragment(); $f->appendXML( $element ); $n->appendChild( $f );
         return $this->resp();
@@ -244,9 +275,9 @@ eq( count( $plan['add'] ), 2, 'plan: 2 roots to add, own certificate ignored' );
 $dev->calls = array();
 $dry = $cg->update( $b, array( 'root' ), TRUE );
 eq( array( $dry['to-add'], $dry['added'], count( $dev->calls ) ), array( 2, 0, 1 ), 'dry run changes nothing (only the get)' );
-$dev->expiredNames = array( ChainGuardUtil::nameFromSha256( $r2 ) );
+$dev->expiredNames = array( ChainGuardUtil::nameFor( $r2, $root2 ) );
 $res = $cg->update( $b, array( 'root', 'intermediate' ) );
-eq( array( $res['added'], $res['skipped'] ), array( 2, array( ChainGuardUtil::nameFromSha256( $r2 ) ) ), 'update: expired certificate skipped, not an error' );
+eq( array( $res['added'], $res['skipped'] ), array( 2, array( ChainGuardUtil::nameFor( $r2, $root2 ) ) ), 'update: expired certificate skipped, not an error' );
 $st = $cg->status();
 eq( array( $st['certificates'], $st['trusted-root-ca'], $st['not-trusted'] ), array( 2, 2, array() ), 'status: imported ones are trusted root CA' );
 eq( in_array( 'my-own', array_map( function( $n ) { return $n->nodeValue; }, iterator_to_array( ( new DOMXPath( $dev->config ) )->query( '/config/shared/ssl-decrypt/trusted-root-CA/member' ) ) ), TRUE ), TRUE, 'own trusted root CA entry kept' );
@@ -256,7 +287,7 @@ eq( array( count( $tree ), $tree[0]['children'][0]['subject'] ), array( 1, 'Test
 $dev->expiredNames = array();
 $res2 = $cg->update( $b, array( 'root' ) );
 eq( array( $res2['deleted'], $res2['added'] ), array( 1, 1 ), 'update root only: intermediate deleted, Root 2 added' );
-eq( ( new DOMXPath( $dev->config ) )->query( "/config/shared/certificate/entry[@name='" . ChainGuardUtil::nameFromSha256( $i1 ) . "']" )->length, 0, 'deleted from certificates' );
+eq( ( new DOMXPath( $dev->config ) )->query( "/config/shared/certificate/entry[@name='" . ChainGuardUtil::nameFor( $i1, $int1 ) . "']" )->length, 0, 'deleted from certificates' );
 $res3 = $cg->update( $b, array( 'root' ) );
 eq( array( $res3['to-add'], $res3['to-delete'], $res3['changed'] ), array( 0, 0, FALSE ), 'second run: nothing to do' );
 $miss = $cg->missingRoots( array( $r1 => 1, $h( 'C' ) => 1, $h( '7' ) => 1 ), array( $h( '7' ) => 'predefined' ) );
@@ -264,7 +295,7 @@ eq( array_keys( $miss ), array( $h( 'C' ) ), 'missing roots: not imported and no
 $dev->predefined = array( 'pre_1' => $root2 );
 $dev->node( "/config/predefined/trusted-root-ca/entry[@name='pre_1']", TRUE );
 eq( $t->defaultTrustedFingerprints(), array( $r2 => 'pre_1' ), 'Default Trusted CA fingerprints via export' );
-eq( array_keys( $cg->plan( $b, array( 'root' ), $t->defaultTrustedFingerprints() )['delete'] ), array( ChainGuardUtil::nameFromSha256( $r2 ) ), 'skipDefault: an imported root that is a Default Trusted CA is removed' );
+eq( array_keys( $cg->plan( $b, array( 'root' ), $t->defaultTrustedFingerprints() )['delete'] ), array( ChainGuardUtil::nameFor( $r2, $root2 ) ), 'skipDefault: an imported root that is a Default Trusted CA is removed' );
 eq( $t->disableDefaultRootCas( TRUE ), 1, 'disable default CAs (dry run count)' );
 $t->disableDefaultRootCas();
 eq( $t->disabledDefaultRootCas(), array( 'pre_1' ), 'default CA disabled' );
@@ -272,6 +303,21 @@ eq( $t->enableDefaultRootCas(), 1, 'default CAs enabled again' );
 $cg->commit( 'chainguard' );
 $last = end( $dev->calls );
 eq( array( $dev->commits, $last['cmd'] ), array( 1, '<commit><partial><description>' . ChainGuardUtil::userAgent() . '</description><admin><member>chainguard</member></admin><device-and-network>excluded</device-and-network><policy-and-objects>excluded</policy-and-objects></partial></commit>' ), 'firewall partial commit for the admin' );
+// the names of earlier versions (LINK-): recognised as own, renamed once by an update; the trusted root CA list read back
+$cg->delete();
+$dev->expiredNames = array();
+$t->importCertificate( ChainGuardUtil::nameFromSha256( $r1 ), $root1 );
+$t->updateTrustedRootCas( array( ChainGuardUtil::nameFromSha256( $r1 ) ), array() );
+$ren = $cg->update( $b, array( 'root' ) );
+$names = array_keys( $t->managedCertificates() ); sort( $names );
+$want = array( ChainGuardUtil::nameFor( $r1, $root1 ), ChainGuardUtil::nameFor( $r2, $root2 ) ); sort( $want );
+eq( array( $ren['deleted'], $ren['added'], $names, $ren['trusted'], $cg->status()['not-trusted'] ), array( 1, 2, $want, 2, array() ),
+    'LINK- of an earlier version: replaced by the CG_ name, every one a trusted root CA' );
+$dev->dropTrusted = TRUE;
+$cg->delete();
+try { $cg->update( $b, array( 'root' ) ); eq( 1, 0, 'trusted root CA not set: an error' ); }
+catch( ChainGuardException $e ) { eq( strpos( $e->getMessage(), 'trusted root CA: 2 of 2 certificates are not set' ) !== FALSE, TRUE, 'trusted root CA not set (read back): an error, no silent gap' ); }
+$dev->dropTrusted = FALSE;
 $del = $cg->delete();
 eq( array( $del['deleted'], $cg->status()['certificates'] ), array( 2, 0 ), 'delete all managed certificates' );
 
@@ -340,11 +386,11 @@ $scm = new FakeScm();
 $st = new ChainGuardScmTarget( $scm, 'pcg', null, $log );
 $scg = new ChainGuard( $st, $log );
 $res = $scg->update( $b, array( 'root' ) );
-eq( array( $res['added'], count( $scm->certs ), strlen( $scm->certs[0]['name'] ) ), array( 2, 2, 63 ), 'SCM: 2 roots imported into the snippet, 63 character names' );
+eq( array( $res['added'], count( $scm->certs ), $scm->certs[0]['name'] ), array( 2, 2, ChainGuardUtil::nameFor( $r1, $root1, 63 ) ), 'SCM: 2 roots imported into the snippet, CG_ names' );
 eq( count( $scm->settings['trusted_root_CA'] ), 2, 'SCM: decryption settings created, trusted root CA set' );
 $scm->settings['trusted_root_CA'][] = 'other-ca';
 $scg->update( $b, array( 'intermediate' ) );
-eq( array( count( $scm->certs ), $scm->settings['trusted_root_CA'] ), array( 1, array( ChainGuardUtil::nameFromSha256( $i1, 63 ), 'other-ca' ) ), 'SCM: switch to intermediates, other entry kept' );
+eq( array( count( $scm->certs ), $scm->settings['trusted_root_CA'] ), array( 1, array( ChainGuardUtil::nameFor( $i1, $int1, 63 ), 'other-ca' ) ), 'SCM: switch to intermediates, other entry kept' );
 $scg->commit();
 eq( strpos( (string)$scm->description, 'updated' ) !== FALSE, TRUE, 'SCM: snippet description updated' );
 try { new ChainGuardScmTarget( $scm, 'a', 'b' ); eq( 1, 0, 'SCM: snippet and folder refused' ); }

@@ -26,7 +26,8 @@
  * also send no or wrong intermediate certificates.
  * Solution: build an up-to-date root store from CCADB (Mozilla / Chrome / Apple / Microsoft), find the intermediate
  * CAs of these roots (intermediate preloading) and import all of them as trusted CA device certificates -
- * incrementally, only the own LINK-<sha256> entries are touched.
+ * incrementally, only the own entries are touched: CG_<subject CN>_<first 6 characters of the SHA-256> (and the
+ * LINK-<sha256> names of pan-chainguard / earlier versions, which an update renames once).
  *
  * pan-chainguard -> pan-os-php
  *   sprocket.py   ChainGuardCcadb::rootStore()           root store by policy
@@ -38,8 +39,14 @@
  *   bashguard.py  ChainGuard + ChainGuardScmTarget        Strata Cloud Manager, snippet or folder
  *   chainring.py  ChainGuard::tree(), ChainGuardCertArchive::nameCollisions(), ChainGuardCcadb::lookup()
  *
+ * The certificates come from CCADB itself (the Common CA Database of Mozilla, Microsoft, Google, Apple and others): the
+ * records (which CA is trusted by which browser) and the PEMs of all its certificates (AllCertificatePEMsCSVFormat, one
+ * file per year of "valid from") - no dependency on pan-chainguard or its content repository. crt.sh only for a
+ * certificate whose PEM CCADB does not have (nocrtsh: never). The archive of pan-chainguard-content can still be named
+ * explicitly (certs=content).
+ *
  * Communication only through the pan-os-php connectors: PanAPIConnector (XML API, key store) and PanSCMAPIConnector
- * (OAuth2 key store). Downloads of public data (CCADB, pan-chainguard-content, crt.sh) use ChainGuardUtil::http().
+ * (OAuth2 key store). Downloads of public data (CCADB, crt.sh) use ChainGuardUtil::http().
  *
  * Errors: ChainGuardException. Output: optional logger callback function( string $level, string $message )
  * ($level = info|debug|warning) - the library itself prints nothing (the commit uses PanAPIConnector::checkCommitResponse).
@@ -56,7 +63,11 @@ class ChainGuardException extends Exception
 /** Helpers: names, fingerprints, CSV, HTTP download, tar.gz (no Phar needed) */
 class ChainGuardUtil
 {
+    /** names of pan-chainguard / earlier versions: LINK-<SHA-256> (still recognised as own, renamed by an update) */
     const NAME_PREFIX = 'LINK-';
+    /** names now: CG_<subject CN>_<first HASH_LEN characters of the SHA-256> - readable like the Default Trusted CAs */
+    const NAME_PREFIX_CG = 'CG_';
+    const HASH_LEN = 6;
     /** PAN-OS / Panorama: 31 characters (Panorama limit); SCM: 63 */
     const NAME_LEN_PANOS = 31;
     const NAME_LEN_SCM = 63;
@@ -95,15 +106,58 @@ class ChainGuardUtil
         return 'pan-os-php-chainguard/' . ( class_exists('PH', FALSE) ? PH::frameworkVersion() : 'lib' );
     }
 
+    /** the name of pan-chainguard / earlier versions: LINK-<SHA-256> (recognised, no longer made) */
     public static function nameFromSha256( $sha256, $len = self::NAME_LEN_PANOS )
     {
         return substr( self::NAME_PREFIX . strtoupper( $sha256 ), 0, $len );
     }
 
+    /**
+     * the name of a certificate: CG_<subject CN>_<first 6 characters of the SHA-256>, e.g. CG_DigiCert_Global_Root_G2_3A1F9C
+     * (named after the subject, like the Default Trusted CAs of PAN-OS; the CN shortened to the length of the target -
+     * 31 PAN-OS / Panorama, 63 SCM; characters other than letters / digits: _; the hash keeps the names unique)
+     */
+    public static function nameFor( $sha256, $pem, $len = self::NAME_LEN_PANOS )
+    {
+        $cn = '';
+        $p = self::quiet( function() use ( $pem ) { return openssl_x509_parse( (string)$pem ); } );
+        if( is_array( $p ) )
+            foreach( array( 'CN', 'OU', 'O' ) as $k )
+                if( isset( $p['subject'][$k] ) && $cn === '' )
+                    $cn = is_array( $p['subject'][$k] ) ? (string)end( $p['subject'][$k] ) : (string)$p['subject'][$k];
+        return self::nameFromCn( $sha256, $cn, $len );
+    }
+
+    /** the name from the CN (see nameFor) */
+    public static function nameFromCn( $sha256, $cn, $len = self::NAME_LEN_PANOS )
+    {
+        $hash = substr( strtoupper( (string)$sha256 ), 0, self::HASH_LEN );
+        $cn = trim( (string)preg_replace( '/[^A-Za-z0-9]+/', '_', (string)$cn ), '_' );
+        $room = $len - strlen( self::NAME_PREFIX_CG ) - 1 - self::HASH_LEN;
+        $cn = rtrim( substr( $cn, 0, max( 0, $room ) ), '_' );
+        return self::NAME_PREFIX_CG . ( $cn !== '' ? $cn . '_' : '' ) . $hash;
+    }
+
+    /** an own name: CG_[<CN>_]<6 hex> or LINK-<hex> of the full length */
     public static function isManagedName( $name, $len = self::NAME_LEN_PANOS )
     {
+        $name = (string)$name;
         $n = $len - strlen( self::NAME_PREFIX );
-        return (bool)preg_match( '/^' . preg_quote( self::NAME_PREFIX, '/' ) . '[A-F0-9]{' . $n . '}$/', (string)$name );
+        if( preg_match( '/^' . preg_quote( self::NAME_PREFIX, '/' ) . '[A-F0-9]{' . $n . '}$/', $name ) )
+            return TRUE;
+        return strlen( $name ) <= $len
+            && (bool)preg_match( '/^' . preg_quote( self::NAME_PREFIX_CG, '/' ) . '(?:[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*_)?[A-F0-9]{' . self::HASH_LEN . '}$/', $name );
+    }
+
+    /** the start of the SHA-256 in an own name (LINK-: 26 / 58 characters, CG_: 6), null: not an own name */
+    public static function shaPrefixOfName( $name, $len = self::NAME_LEN_PANOS )
+    {
+        if( !self::isManagedName( $name, $len ) )
+            return null;
+        $name = (string)$name;
+        if( strpos( $name, self::NAME_PREFIX ) === 0 )
+            return substr( $name, strlen( self::NAME_PREFIX ) );
+        return substr( $name, -self::HASH_LEN );
     }
 
     /**
@@ -111,7 +165,10 @@ class ChainGuardUtil
      */
     public static function normalizePem( $data )
     {
-        $data = trim( (string)$data, " \t\r\n'\"" );
+        $data = (string)$data;
+        // DER (binary, a SEQUENCE: 0x30) as it is - trimming would cut a last byte that looks like a blank / quote
+        if( strpos( $data, '-----BEGIN CERTIFICATE-----' ) !== FALSE || !isset( $data[0] ) || $data[0] !== "\x30" )
+            $data = trim( $data, " \t\r\n'\"" );
         if( strpos( $data, '-----BEGIN CERTIFICATE-----' ) === FALSE )
             $data = "-----BEGIN CERTIFICATE-----\n" . chunk_split( base64_encode( $data ), 64, "\n" ) . "-----END CERTIFICATE-----";
         if( !preg_match( '/-----BEGIN CERTIFICATE-----[A-Za-z0-9+\/=\s]+-----END CERTIFICATE-----/', $data, $m ) )
@@ -314,6 +371,8 @@ class ChainGuardCcadb
     const URL_ONECRL = 'https://ccadb.my.salesforce-sites.com/mozilla/IntermediateCertsInOneCRLReportCSV';
     const URL_MOZILLA_INT = 'https://ccadb.my.salesforce-sites.com/mozilla/MozillaIntermediateCertsCSVReport';
     const URL_PUBLIC_INT_PEM = 'https://ccadb.my.salesforce-sites.com/mozilla/PublicAllIntermediateCertsWithPEMCSV';
+    /** the PEMs of every certificate of CCADB, one file per year of "valid from" (NotBeforeYear=) */
+    const URL_ALL_PEMS = 'https://ccadb.my.salesforce-sites.com/ccadb/AllCertificatePEMsCSVFormat?NotBeforeYear=';
 
     const FILES = array(
         'all_certs' => array( 'AllCertificateRecordsReport.csv', self::URL_ALL_CERTS ),
@@ -393,6 +452,41 @@ class ChainGuardCcadb
     {
         $p = self::fetchFiles( $cacheDir, array( 'all_certs', 'root_trust', 'onecrl' ), $maxAge, $logger );
         return new self( $p['all_certs'], $p['root_trust'], $p['onecrl'], $logger );
+    }
+
+    /**
+     * the PEM files of CCADB for these years of "valid from" (AllCertificatePEMsCSVFormat?NotBeforeYear=), kept $maxAge
+     * @param int[] $years
+     * @return string[] year => local path
+     */
+    public static function fetchPemFiles( $cacheDir, $years, $maxAge = 86400, $logger = null )
+    {
+        $out = array();
+        $years = array_unique( array_map( 'intval', $years ) );
+        sort( $years );
+        foreach( $years as $y )
+        {
+            if( $y < 1970 || $y > 2100 )
+                continue;
+            $path = rtrim( $cacheDir, '/' ) . '/AllCertificatePEMs-' . $y . '.csv';
+            if( !is_file( $path ) || filemtime( $path ) < time() - $maxAge )
+            {
+                if( $logger !== null )
+                    $logger( 'info', "download " . self::URL_ALL_PEMS . $y );
+                ChainGuardUtil::downloadTo( self::URL_ALL_PEMS . $y, $path );
+            }
+            $out[$y] = $path;
+        }
+        return $out;
+    }
+
+    /** the year of "valid from" of a certificate of CCADB (null: not known) */
+    public function validFromYear( $sha256 )
+    {
+        $c = $this->get( $sha256 );
+        if( $c === null || !isset( $c['valid_from'] ) || !preg_match( '/^(\d{4})/', (string)$c['valid_from'], $m ) )
+            return null;
+        return (int)$m[1];
     }
 
     /**
@@ -494,6 +588,7 @@ class ChainGuardCcadb
                 'status_root' => $r['Status of Root Cert'],
                 'trust_bits' => $type === 'Root Certificate' ? self::trustBits( $r['Trust Bits for Root Cert'] ) : array(),
                 'valid_to' => $r['Valid To (GMT)'],
+                'valid_from' => $r['Valid From (GMT)'],
             );
         }, array( 'Certificate Record Type', 'SHA-256 Fingerprint', 'Parent SHA-256 Fingerprint', 'Certificate Name',
             'Revocation Status', 'Valid From (GMT)', 'Valid To (GMT)', 'Derived Trust Bits',
@@ -692,9 +787,12 @@ class ChainGuardCcadb
         return isset( $this->certs[$sha256] ) ? $this->certs[$sha256] : null;
     }
 
-    /** lookup by (partial) fingerprint or LINK- name (chainring.py -F) */
+    /** lookup by (partial) fingerprint or a name: CG_<CN>_<hash> or LINK-<hash> (chainring.py -F) */
     public function lookup( $needle )
     {
+        $needle = (string)$needle;
+        if( preg_match( '/^' . preg_quote( ChainGuardUtil::NAME_PREFIX_CG, '/' ) . '(?:.*_)?([A-Fa-f0-9]{' . ChainGuardUtil::HASH_LEN . '})$/', $needle, $m ) )
+            $needle = $m[1];
         $needle = strtoupper( (string)preg_replace( '/^' . preg_quote( ChainGuardUtil::NAME_PREFIX, '/' ) . '/i', '', $needle ) );
         $out = array();
         if( $needle === '' )
@@ -844,18 +942,18 @@ class ChainGuardCertArchive
 
     /**
      * build an archive for a fingerprint list (link.py)
-     * sources in this order: old archive(s) -> Mozilla PEM CSV files -> crt.sh (optional)
+     * sources in this order: old archive(s) -> PEM CSV files of CCADB (all PEMs per year, Mozilla reports) -> crt.sh (optional)
      *
      * @param string[] $fingerprints sha256 => root|intermediate
      * @param ChainGuardCertArchive[] $oldArchives
-     * @param string[] $mozillaCsvs MozillaIntermediateCerts.csv / PublicAllIntermediateCertsWithPEMReport.csv
+     * @param string[] $mozillaCsvs AllCertificatePEMs-<year>.csv / MozillaIntermediateCerts.csv / PublicAllIntermediateCertsWithPEMReport.csv
      * @return array ['archive' => ChainGuardCertArchive, 'stats' => array, 'missing' => sha256[]]
      */
     public static function build( $fingerprints, $oldArchives = array(), $mozillaCsvs = array(), $useCrtSh = TRUE, $log = null )
     {
         $log = $log !== null ? $log : function( $l, $m ) {};
         $new = new self();
-        $stats = array( 'certs-old' => 0, 'mozilla' => 0, 'crt.sh' => 0 );
+        $stats = array( 'certs-old' => 0, 'ccadb' => 0, 'crt.sh' => 0 );
         $todo = array();
         foreach( $fingerprints as $sha => $type )
         {
@@ -877,16 +975,27 @@ class ChainGuardCertArchive
             if( count( $todo ) === 0 )
                 break;
             ChainGuardUtil::readCsv( $csv, function( $r ) use ( &$todo, &$stats, $new ) {
-                $sha = strtoupper( isset( $r['SHA256'] ) ? $r['SHA256'] : ( isset( $r['SHA-256 Fingerprint'] ) ? $r['SHA-256 Fingerprint'] : '' ) );
-                if( !isset( $todo[$sha] ) )
-                    return;
-                $pem = ChainGuardUtil::normalizePem( isset( $r['PEM'] ) ? $r['PEM'] : ( isset( $r['PEM Info'] ) ? $r['PEM Info'] : '' ) );
-                if( $pem !== null && ChainGuardUtil::fingerprint( $pem ) === $sha )
+                $sha = '';
+                $pemText = '';
+                foreach( $r as $col => $v )
                 {
-                    $new->add( $sha, $todo[$sha], $pem );
-                    unset( $todo[$sha] );
-                    $stats['mozilla']++;
+                    if( $sha === '' && preg_match( '/^(SHA256|SHA-256( Fingerprint)?)$/i', trim( (string)$col ) ) )
+                        $sha = strtoupper( trim( (string)$v ) );
+                    if( $pemText === '' && stripos( (string)$col, 'PEM' ) !== FALSE && strpos( (string)$v, 'BEGIN CERTIFICATE' ) !== FALSE )
+                        $pemText = (string)$v;
                 }
+                if( $sha !== '' && !isset( $todo[$sha] ) )
+                    return;
+                $pem = ChainGuardUtil::normalizePem( $pemText );
+                if( $pem === null )
+                    return;
+                // a file without a fingerprint column: the fingerprint of the PEM
+                $fp = ChainGuardUtil::fingerprint( $pem );
+                if( !isset( $todo[$fp] ) || ( $sha !== '' && $fp !== $sha ) )
+                    return;
+                $new->add( $fp, $todo[$fp], $pem );
+                unset( $todo[$fp] );
+                $stats['ccadb']++;
             } );
         }
         if( $useCrtSh )
@@ -949,8 +1058,8 @@ class ChainGuardCertArchive
     public function nameCollisions( $len = ChainGuardUtil::NAME_LEN_PANOS )
     {
         $by = array();
-        foreach( array_keys( $this->certs ) as $sha )
-            $by[ChainGuardUtil::nameFromSha256( $sha, $len )][] = $sha;
+        foreach( $this->certs as $sha => $c )
+            $by[ChainGuardUtil::nameFor( $sha, $c['pem'], $len )][] = $sha;
         return array_filter( $by, function( $l ) {
             return count( $l ) > 1;
         } );
@@ -969,7 +1078,7 @@ interface ChainGuardTarget
     public function describe();
 
     /**
-     * certificates managed by chainguard (name matches LINK-<hex>)
+     * certificates managed by chainguard (name CG_<CN>_<hash>, or LINK-<hex> of earlier versions)
      * @return array name => [subject, subject-cn, subject-hash, issuer, issuer-cn, issuer-hash, expired, common-name, id?]
      */
     public function managedCertificates();
@@ -1569,7 +1678,7 @@ class ChainGuard
         {
             if( in_array( $sha, ChainGuardUtil::EXCLUDE_CERTS, TRUE ) || isset( $skipFingerprints[$sha] ) )
                 continue;
-            $name = ChainGuardUtil::nameFromSha256( $sha, $len );
+            $name = ChainGuardUtil::nameFor( $sha, $c['pem'], $len );
             $byName[$name][] = $sha;
             $new[$name] = $c['pem'];
         }
@@ -1599,7 +1708,7 @@ class ChainGuard
         $p = $this->plan( $archive, $types, $skipFingerprints );
         $res = array( 'target' => $this->target->describe(), 'dry-run' => (bool)$dryRun,
             'to-delete' => count( $p['delete'] ), 'to-add' => count( $p['add'] ), 'kept' => count( $p['keep'] ),
-            'deleted' => 0, 'added' => 0, 'skipped' => array(), 'trusted-added' => 0, 'changed' => FALSE );
+            'deleted' => 0, 'added' => 0, 'skipped' => array(), 'trusted-added' => 0, 'trusted' => 0, 'changed' => FALSE );
         ( $this->log )( 'info', sprintf( '%s: %d to delete, %d to add, %d unchanged', $res['target'], $res['to-delete'], $res['to-add'], $res['kept'] ) );
         if( $dryRun )
         {
@@ -1636,6 +1745,7 @@ class ChainGuard
             $this->target->afterImport();
         $t = $this->updateTrusted( FALSE, array_merge( $p['keep'], $added ) );
         $res['trusted-added'] = $t['to-add'];
+        $res['trusted'] = $t['trusted'];
         $res['changed'] = $res['deleted'] > 0 || $res['added'] > 0 || $t['to-add'] > 0 || $t['to-remove'] > 0;
         ( $this->log )( 'info', sprintf( '%d deleted, %d added, %d skipped', $res['deleted'], $res['added'], count( $res['skipped'] ) ) );
         return $res;
@@ -1657,8 +1767,18 @@ class ChainGuard
         $add = array_values( array_diff( $names, $cur ) );
         $remove = array_values( array_diff( $cur, $names ) );
         if( !$dryRun && ( count( $add ) > 0 || count( $remove ) > 0 ) )
+        {
             $this->target->updateTrustedRootCas( $add, $remove );
-        return array( 'to-add' => count( $add ), 'to-remove' => count( $remove ) );
+            // read back: every certificate must be a trusted root CA now - no silent gap
+            $now = $this->target->trustedRootCas();
+            $missing = array_values( array_diff( $names, $now ) );
+            if( count( $missing ) > 0 )
+                throw new ChainGuardException( 'trusted root CA: ' . count( $missing ) . ' of ' . count( $names ) . ' certificates are not set after the update ('
+                    . $this->target->describe() . '), e.g. ' . implode( ', ', array_slice( $missing, 0, 5 ) ) );
+        }
+        ( $this->log )( 'info', sprintf( 'trusted root CA: %d certificates, %d %s, %d %s', count( $names ), count( $add ), $dryRun ? 'to add' : 'added',
+            count( $remove ), $dryRun ? 'to remove' : 'removed' ) );
+        return array( 'to-add' => count( $add ), 'to-remove' => count( $remove ), 'trusted' => count( $names ) );
     }
 
     /**
@@ -1755,11 +1875,21 @@ class ChainGuard
     public function missingRoots( $rootStore, $defaultFingerprints = array() )
     {
         $len = $this->target->nameLength();
-        $managed = $this->target->managedCertificates();
+        $prefixes = array();
+        foreach( array_keys( $this->target->managedCertificates() ) as $name )
+            $prefixes[] = ChainGuardUtil::shaPrefixOfName( $name, $len );
         $out = array();
         foreach( $rootStore as $sha => $d )
-            if( !isset( $defaultFingerprints[$sha] ) && !isset( $managed[ChainGuardUtil::nameFromSha256( $sha, $len )] ) )
+        {
+            if( isset( $defaultFingerprints[$sha] ) )
+                continue;
+            $have = FALSE;
+            foreach( $prefixes as $p )
+                if( $p !== null && strpos( (string)$sha, $p ) === 0 )
+                    $have = TRUE;
+            if( !$have )
                 $out[$sha] = $d;
+        }
         return $out;
     }
 
@@ -1780,8 +1910,10 @@ class ChainGuard
      * @param array|string $policy
      * @return array ['archive', 'roots', 'intermediates', 'stats', 'missing']
      */
-    public static function buildArchive( $cacheDir, $policy, $withIntermediates = TRUE, $old = null, $useContentArchive = TRUE, $useCrtSh = TRUE, $log = null )
+    public static function buildArchive( $cacheDir, $policy, $withIntermediates = TRUE, $old = null, $useContentArchive = FALSE, $useCrtSh = TRUE, $log = null )
     {
+        if( !is_dir( $cacheDir ) )
+            ChainGuardUtil::quiet( function() use ( $cacheDir ) { return mkdir( $cacheDir, 0700, TRUE ); } );
         $files = ChainGuardCcadb::fetchFiles( $cacheDir, array( 'all_certs', 'root_trust', 'onecrl', 'mozilla', 'public_pem' ), 86400, $log );
         $db = new ChainGuardCcadb( $files['all_certs'], $files['root_trust'], $files['onecrl'], $log );
         $roots = $db->rootStore( $policy );
@@ -1794,9 +1926,22 @@ class ChainGuard
         $olds = array();
         if( $old !== null )
             $olds[] = $old;
+        // only when asked for: the archive of pan-chainguard-content (certs=content) - the source is CCADB
         if( $useContentArchive )
             $olds[] = ChainGuardCertArchive::fromUrl( ChainGuardCertArchive::CONTENT_URL, rtrim( $cacheDir, '/' ) . '/certificates-content.tgz' );
-        $b = ChainGuardCertArchive::build( $fp, $olds, array( $files['mozilla'], $files['public_pem'] ), $useCrtSh, $log );
+        // the PEMs of CCADB: the files of the years of "valid from" of the certificates still missing
+        $years = array();
+        foreach( array_keys( $fp ) as $sha )
+        {
+            $have = FALSE;
+            foreach( $olds as $o )
+                if( $o->has( $sha ) )
+                    $have = TRUE;
+            if( !$have && ( $y = $db->validFromYear( $sha ) ) !== null )
+                $years[] = $y;
+        }
+        $pems = count( $years ) ? array_values( ChainGuardCcadb::fetchPemFiles( $cacheDir, $years, 86400, $log ) ) : array();
+        $b = ChainGuardCertArchive::build( $fp, $olds, array_merge( $pems, array( $files['mozilla'], $files['public_pem'] ) ), $useCrtSh, $log );
         return array( 'archive' => $b['archive'], 'roots' => $roots, 'intermediates' => $ints, 'stats' => $b['stats'], 'missing' => $b['missing'] );
     }
 }

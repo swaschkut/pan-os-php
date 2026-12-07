@@ -35,7 +35,7 @@
  * A certificate is looked for in its own scope first (the template of Panorama it is in, else the configuration
  * without the templates), then in the whole configuration, then - when given (type=certificate ca-archive=) - in the
  * CA certificates of the browsers: the certificate archive of type=chainguard (ChainGuardCertArchive: roots and
- * intermediates of Mozilla / Chrome / Apple / Microsoft from pan-chainguard-content, or an archive file). So an issuer
+ * intermediates of Mozilla / Chrome / Apple / Microsoft built from CCADB itself, or an archive file). So an issuer
  * that is not in the configuration - a public CA - is found and its key checked too.
  * Read only: nothing of the configuration is changed.
  */
@@ -59,9 +59,10 @@ class CertificateChain
     private static $archiveCount = 0;
 
     /**
-     * the CA certificates of the browsers for the issuers that are not in the configuration: 'content' (pan-chainguard-content,
-     * downloaded and kept 6 hours in <tmp>/pan-os-php-chainguard like type=chainguard), a certificate archive (.tgz of
-     * type=chainguard actions=build-archive), or null (none)
+     * the CA certificates of the browsers for the issuers that are not in the configuration: 'ccadb' (built from CCADB
+     * itself like type=chainguard - Mozilla / Chrome / Apple / Microsoft, roots and intermediates - kept one day in
+     * <tmp>/pan-os-php-chainguard), a certificate archive (.tgz of type=chainguard actions=build-archive), 'content'
+     * (only when named: pan-chainguard-content), or null (none)
      */
     public static function useArchive( ?string $spec ): void
     {
@@ -110,13 +111,25 @@ class CertificateChain
             derr( 'ca-archive=: the certificate archive needs lib/misc-classes/ChainGuard.php (type=chainguard)', null, FALSE );
         try
         {
-            if( strtolower( self::$archiveSpec ) === 'content' )
+            $dir = sys_get_temp_dir() . '/pan-os-php-chainguard';
+            $kind = strtolower( self::$archiveSpec );
+            if( ( $kind === 'ccadb' || $kind === 'content' ) && !is_dir( $dir ) )
+                mkdir( $dir, 0700, TRUE );
+            if( $kind === 'ccadb' )
             {
-                $dir = sys_get_temp_dir() . '/pan-os-php-chainguard';
-                if( !is_dir( $dir ) )
-                    mkdir( $dir, 0700, TRUE );
-                $a = ChainGuardCertArchive::fromUrl( ChainGuardCertArchive::CONTENT_URL, $dir . '/certificates-content.tgz', 6 * 3600 );
+                // built from CCADB once a day (the records and the PEMs of CCADB), kept as an archive
+                $file = $dir . '/certificates-ccadb.tgz';
+                if( is_file( $file ) && filemtime( $file ) >= time() - 86400 )
+                    $a = ChainGuardCertArchive::fromFile( $file );
+                else
+                {
+                    $b = ChainGuard::buildArchive( $dir, ChainGuardCcadb::ALL_VENDORS_POLICY, TRUE, null, FALSE, TRUE );
+                    $a = $b['archive'];
+                    $a->save( $file );
+                }
             }
+            elseif( $kind === 'content' )
+                $a = ChainGuardCertArchive::fromUrl( ChainGuardCertArchive::CONTENT_URL, $dir . '/certificates-content.tgz', 6 * 3600 );
             else
                 $a = ChainGuardCertArchive::fromFile( self::$archiveSpec );
         }
@@ -327,7 +340,7 @@ class CertificateChain
             case 'affected': return 'AFFECTED - P-256 CA key: ' . implode( ', ', $a['p256_ca'] ) . ' (Chrome distrust from ' . self::CHROME_P256_DISTRUST . ')';
             case 'unknown': return self::$archive !== null && self::$archiveCount > 0
                 ? 'unknown - an issuer is neither in the configuration nor a CA of the browsers (check its key)'
-                : 'unknown - an issuer is not in the configuration (check its key - or ca-archive=content: the CAs of the browsers)';
+                : 'unknown - an issuer is not in the configuration (check its key - or ca-archive=ccadb: the CAs of the browsers)';
             case 'no': return 'not affected';
         }
         return '';

@@ -43,18 +43,18 @@ class CHAINGUARD__ extends UTIL
         $this->supportedArguments['vsys'] = array( 'niceName' => 'vsys', 'shortHelp' => 'multi-vsys firewall / template vsys (template vsys: PAN-OS 12.1+)', 'argDesc' => '[vsys1]' );
         $this->supportedArguments['snippet'] = array( 'niceName' => 'snippet', 'shortHelp' => 'SCM: snippet for the certificates (best practice)', 'argDesc' => '[snippet]' );
         $this->supportedArguments['folder'] = array( 'niceName' => 'folder', 'shortHelp' => 'SCM: folder instead of a snippet', 'argDesc' => '[folder]' );
-        $this->supportedArguments['certs'] = array( 'niceName' => 'certs', 'shortHelp' => 'certificate archive: content (default, pan-chainguard-content, all four vendors) | ccadb (built from CCADB with policy=) | [file.tgz]', 'argDesc' => 'content|ccadb|[file.tgz]' );
+        $this->supportedArguments['certs'] = array( 'niceName' => 'certs', 'shortHelp' => 'certificate archive: ccadb (default: built from CCADB itself with policy= - the records and the PEMs of the CAs of Mozilla / Chrome / Apple / Microsoft, kept one day in cachedir=) | [file.tgz] (actions=build-archive) | content (only when named: pan-chainguard-content of Palo Alto Networks)', 'argDesc' => 'ccadb|[file.tgz]|content' );
         $this->supportedArguments['certtypes'] = array( 'niceName' => 'certtypes', 'shortHelp' => 'certificates of update: root,intermediate (default) | root | intermediate', 'argDesc' => 'root,intermediate' );
         $this->supportedArguments['policy'] = array( 'niceName' => 'policy', 'shortHelp' => 'root store policy (JSON or JSON file), default {"sources":["mozilla","chrome","apple","microsoft"],"operation":"union","trust_bits":[]}', 'argDesc' => '[JSON]|[file]' );
         $this->supportedArguments['skipdefault'] = array( 'niceName' => 'skipDefault', 'shortHelp' => 'PAN-OS: do not import roots which are already Default Trusted CAs (exports the default CAs once, cached)' );
         $this->supportedArguments['nointermediates'] = array( 'niceName' => 'noIntermediates', 'shortHelp' => 'certs=ccadb / build-archive: roots only' );
-        $this->supportedArguments['nocrtsh'] = array( 'niceName' => 'noCrtSh', 'shortHelp' => 'certs=ccadb / build-archive: no download of missing certificates from crt.sh' );
+        $this->supportedArguments['nocrtsh'] = array( 'niceName' => 'noCrtSh', 'shortHelp' => 'certs=ccadb / build-archive: no download from crt.sh of a certificate whose PEM CCADB does not have' );
         $this->supportedArguments['cachedir'] = array( 'niceName' => 'cacheDir', 'shortHelp' => 'folder for CCADB / archive downloads (default: <tmp>/pan-os-php-chainguard)', 'argDesc' => '[folder]' );
         $this->supportedArguments['out'] = array( 'niceName' => 'out', 'shortHelp' => 'build-archive: file of the new archive (.tgz)', 'argDesc' => '[file.tgz]' );
         $this->supportedArguments['dryrun'] = array( 'niceName' => 'dryRun', 'shortHelp' => 'show what would change, change nothing' );
         $this->supportedArguments['commit'] = array( 'niceName' => 'commit', 'shortHelp' => 'commit after update / delete / update-trusted (PAN-OS: partial commit, SCM: snippet description)' );
         $this->supportedArguments['admin'] = array( 'niceName' => 'admin', 'shortHelp' => 'PAN-OS commit: only the changes of this admin (recommended: an own chainguard admin)', 'argDesc' => '[admin]' );
-        $this->supportedArguments['fingerprint'] = array( 'niceName' => 'fingerprint', 'shortHelp' => 'lookup: (partial) SHA-256 or LINK- name', 'argDesc' => '[sha256]' );
+        $this->supportedArguments['fingerprint'] = array( 'niceName' => 'fingerprint', 'shortHelp' => 'lookup: (partial) SHA-256 or a name (CG_<CN>_<hash>, LINK-<hash>)', 'argDesc' => '[sha256]' );
         $this->supportedArguments['debugapi'] = array( 'niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls when they happen' );
         $this->supportedArguments['help'] = array( 'niceName' => 'help', 'shortHelp' => 'this message' );
 
@@ -137,7 +137,8 @@ class CHAINGUARD__ extends UTIL
                     $res = $cg->update( $this->archive( $log ), $types, $this->cgDryRun, $skip );
                     PH::print_stdout( $this->cgDryRun
                         ? " - update dry run: " . $res['to-delete'] . " to delete, " . $res['to-add'] . " to add"
-                        : " - " . $res['deleted'] . " certificates deleted, " . $res['added'] . " added, " . count( $res['skipped'] ) . " skipped" );
+                        : " - " . $res['deleted'] . " certificates deleted, " . $res['added'] . " added, " . count( $res['skipped'] ) . " skipped, "
+                            . $res['trusted'] . " as trusted root CA (" . $res['trusted-added'] . " set now)" );
                     PH::print_stdout( $res, FALSE, 'chainguard' );
                     $changed = $res['changed'];
                     break;
@@ -161,11 +162,11 @@ class CHAINGUARD__ extends UTIL
                     $roots = $db->rootStore( $this->policy() );
                     $default = $cg->target() instanceof ChainGuardPanosTarget ? $this->defaultFingerprints( $cg->target(), $log ) : array();
                     $missing = $cg->missingRoots( $roots, $default );
-                    PH::print_stdout( " - root store: " . count( $roots ) . " roots, " . count( $missing ) . " missing on the target (no Default Trusted CA, no LINK- certificate)" );
+                    PH::print_stdout( " - root store: " . count( $roots ) . " roots, " . count( $missing ) . " missing on the target (no Default Trusted CA, no own (CG_ / LINK-) certificate)" );
                     $out = array();
                     foreach( $missing as $sha => $d )
                     {
-                        PH::print_stdout( "   " . ChainGuardUtil::nameFromSha256( $sha, $cg->target()->nameLength() ) . "  " . $d['name'] . "  [" . $d['owner'] . "] (" . implode( ',', $d['sources'] ) . ")" );
+                        PH::print_stdout( "   " . ChainGuardUtil::nameFromCn( $sha, $d['name'], $cg->target()->nameLength() ) . "  " . $d['name'] . "  [" . $d['owner'] . "] (" . implode( ',', $d['sources'] ) . ")" );
                         $out[] = array( 'sha256' => $sha, 'name' => $d['name'], 'owner' => $d['owner'], 'sources' => $d['sources'], 'valid-to' => $d['valid_to'] );
                     }
                     PH::print_stdout( $out, FALSE, 'chainguard' );
@@ -240,16 +241,16 @@ class CHAINGUARD__ extends UTIL
 
     private function archive( $log )
     {
-        $certs = $this->arg( 'certs' ) !== null ? $this->arg( 'certs' ) : 'content';
+        $certs = $this->arg( 'certs' ) !== null ? $this->arg( 'certs' ) : 'ccadb';
         if( $certs === 'content' )
         {
-            PH::print_stdout( " - certificate archive: pan-chainguard-content" );
+            PH::print_stdout( " - certificate archive: pan-chainguard-content (named with certs=content)" );
             return ChainGuardCertArchive::fromUrl( ChainGuardCertArchive::CONTENT_URL, $this->cacheDir . '/certificates-content.tgz', 6 * 3600 );
         }
         if( $certs === 'ccadb' )
         {
             PH::print_stdout( " - certificate archive: built from CCADB" );
-            $b = ChainGuard::buildArchive( $this->cacheDir, $this->policy(), !$this->flag( 'nointermediates' ), null, TRUE, !$this->flag( 'nocrtsh' ), $log );
+            $b = ChainGuard::buildArchive( $this->cacheDir, $this->policy(), !$this->flag( 'nointermediates' ), null, FALSE, !$this->flag( 'nocrtsh' ), $log );
             return $b['archive'];
         }
         PH::print_stdout( " - certificate archive: " . $certs );
@@ -277,7 +278,7 @@ class CHAINGUARD__ extends UTIL
         $old = null;
         if( $this->arg( 'certs' ) !== null && !in_array( $this->arg( 'certs' ), array( 'content', 'ccadb' ), TRUE ) )
             $old = ChainGuardCertArchive::fromFile( $this->arg( 'certs' ) );
-        $b = ChainGuard::buildArchive( $this->cacheDir, $this->policy(), !$this->flag( 'nointermediates' ), $old, TRUE, !$this->flag( 'nocrtsh' ), $log );
+        $b = ChainGuard::buildArchive( $this->cacheDir, $this->policy(), !$this->flag( 'nointermediates' ), $old, $this->arg( 'certs' ) === 'content', !$this->flag( 'nocrtsh' ), $log );
         $b['archive']->save( $out );
         PH::print_stdout( " - " . count( $b['roots'] ) . " roots, " . count( $b['intermediates'] ) . " intermediates -> " . $out . " (" . $b['archive']->count() . " certificates)" );
         foreach( $b['stats'] as $k => $v )

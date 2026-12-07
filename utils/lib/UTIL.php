@@ -309,7 +309,7 @@ class UTIL
         $this->supportedArguments['help'] = array('niceName' => 'help', 'shortHelp' => 'this message');
         // type=certificate: the CA certificates of the browsers for the issuers that are not in the configuration (CertificateChain)
         if( $this->utilType == 'certificate' )
-            $this->supportedArguments['ca-archive'] = array('niceName' => 'ca-archive', 'shortHelp' => 'issuers not in the configuration from the CA certificates of the browsers (type=chainguard): content (pan-chainguard-content, Mozilla / Chrome / Apple / Microsoft, needs internet, kept 6 h) | [file.tgz] (type=chainguard actions=build-archive)', 'argDesc' => 'content|[file.tgz]');
+            $this->supportedArguments['ca-archive'] = array('niceName' => 'ca-archive', 'shortHelp' => 'issuers not in the configuration from the CA certificates of the browsers (type=chainguard): ccadb (built from CCADB itself - Mozilla / Chrome / Apple / Microsoft, needs internet, kept one day) | [file.tgz] (type=chainguard actions=build-archive) | content (pan-chainguard-content, only when named)', 'argDesc' => 'ccadb|[file.tgz]|content');
 
         $this->supportedArguments['expedition'] = array('niceName' => 'expedition', 'shortHelp' => 'only used if called from Expedition Tool');
         $this->supportedArguments['template'] = array('niceName' => 'template', 'shortHelp' => 'specify if you want to limit your query to a TEMPLATE. By default template=any for Panorama', 'argDesc' => 'template');
