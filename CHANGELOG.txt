@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* type=certificate | a certificate of the configuration that openssl can not read stopped the run ("Died on user notice or warning", openssl_x509_read in CertificateChain): skipped now; the uses of the certificates are read once per template / configuration and the issuers found by subject (a template with 1000+ certificates)
 * type=chainguard | a certificate as DER whose last byte is a blank, newline or quote (about 2 of 100) was cut by the trim of a PEM text and refused - DER is kept as it is
 * API connection | a run without input (not interactive) whose device is not reachable / whose key is not valid waited forever for a password - now an error
 * config-viewer | install-viewer.sh: Docker is never installed, started or changed without a typed "yes" - one question per step (Docker packages, Compose, start of the engine / Colima VM with its size, the user into the group docker - with what that means), with the commands of the step; Enter, "y", "no" or no terminal: the viewer is not installed, nothing more is changed, and the script says what was done and how to set up Docker by hand (PANOSPHP_INSTALL_DOCKER=yes: the yes in advance for scripted installations). Before, one "y" allowed every following part (macOS: also the install and start of Colima after "start the Docker engine")

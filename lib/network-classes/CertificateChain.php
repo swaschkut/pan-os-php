@@ -53,6 +53,12 @@ class CertificateChain
     /** the result per certificate entry: spl_object_id(element) => analysis */
     private static $done = array();
 
+    /** the certificates of a document by subject: spl_object_id(document) => subject => list of entries */
+    private static $subjects = array();
+
+    /** the uses of the certificates in a scope: spl_object_id(scope) => array( scope, name => list of texts ) */
+    private static $uses = array();
+
     /** the browser CAs (ca-archive=): what to read (content | file), what was read (subject => list of entries) */
     private static $archiveSpec = null;
     private static $archive = null;
@@ -143,6 +149,24 @@ class CertificateChain
         return self::$archive;
     }
 
+    /**
+     * run an openssl function whose warning only means "not readable" - the error handler of pan-os-php stops the script
+     * on every warning, also with @ (a certificate of the configuration that openssl can not read is skipped)
+     */
+    private static function quiet( callable $fn )
+    {
+        set_error_handler( function() { return TRUE; } );
+        try
+        {
+            return $fn();
+        }
+        finally
+        {
+            restore_error_handler();
+            while( openssl_error_string() !== FALSE );
+        }
+    }
+
     /** a curve as OpenSSL names it: P-256, p256, secp256r1, prime256v1 → prime256v1 ('' unknown) */
     public static function curveName( string $any ): string
     {
@@ -169,17 +193,18 @@ class CertificateChain
     {
         if( !function_exists( 'openssl_x509_read' ) || strpos( $pem, 'BEGIN CERTIFICATE' ) === FALSE )
             return null;
-        $x = @openssl_x509_read( $pem );
-        if( $x === FALSE )
+        $x = self::quiet( function() use ( $pem ) { return openssl_x509_read( $pem ); } );
+        if( $x === FALSE || $x === null )
             return null;
-        $p = openssl_x509_parse( $x, FALSE );
+        $p = self::quiet( function() use ( $x ) { return openssl_x509_parse( $x, FALSE ); } );
         if( !is_array( $p ) )
             return null;
         $alg = ''; $bits = null; $curve = '';
-        $k = @openssl_pkey_get_public( $x );
+        $k = self::quiet( function() use ( $x ) { return openssl_pkey_get_public( $x ); } );
         if( $k !== FALSE )
         {
-            $d = openssl_pkey_get_details( $k );
+            $d = self::quiet( function() use ( $k ) { return openssl_pkey_get_details( $k ); } );
+            $d = is_array( $d ) ? $d : array();
             if( isset( $d['rsa'] ) ) $alg = 'rsa';
             elseif( isset( $d['ec'] ) ) $alg = 'ec';
             elseif( isset( $d['dsa'] ) ) $alg = 'dsa';
@@ -241,7 +266,9 @@ class CertificateChain
             $ca = $e->getElementsByTagName( 'ca' )->item( 0 );
             if( $ca !== null && $ca->parentNode === $e && trim( $ca->textContent ) === 'yes' )
                 $info['ca'] = TRUE;
-            $list[] = array( 'node' => $e, 'name' => $e->getAttribute( 'name' ), 'scope' => self::scope( $e ), 'info' => $info, 'source' => 'config' );
+            $c = array( 'node' => $e, 'name' => $e->getAttribute( 'name' ), 'scope' => self::scope( $e ), 'info' => $info, 'source' => 'config' );
+            $list[] = $c;
+            self::$subjects[$id][$info['subject']][] = $c;
         }
         return self::$docs[$id] = $list;
     }
@@ -250,12 +277,14 @@ class CertificateChain
     private static function issuerOf( array $cert, array $index ): ?array
     {
         $found = array();
-        foreach( $index as $c )
+        $doc = $cert['node'] !== null ? $cert['node']->ownerDocument : null;
+        $same = $doc !== null ? ( self::$subjects[spl_object_id( $doc )][$cert['info']['issuer']] ?? array() ) : array();
+        foreach( $same as $c )
         {
             if( $c['node'] === $cert['node'] || $c['info']['subject'] !== $cert['info']['issuer'] )
                 continue;
             // the signature, where openssl can check it (PHP 7.4 and later)
-            if( function_exists( 'openssl_x509_verify' ) && $c['info']['key'] !== null && openssl_x509_verify( $cert['info']['x509'], $c['info']['key'] ) !== 1 )
+            if( !self::signedBy( $cert, $c ) )
                 continue;
             $found[] = $c;
         }
@@ -266,9 +295,17 @@ class CertificateChain
             return $found[0];
         // not in the configuration: the CA certificates of the browsers (ca-archive=)
         foreach( self::archive()[$cert['info']['issuer']] ?? array() as $c )
-            if( !function_exists( 'openssl_x509_verify' ) || $c['info']['key'] === null || openssl_x509_verify( $cert['info']['x509'], $c['info']['key'] ) === 1 )
+            if( self::signedBy( $cert, $c ) )
                 return $c;
         return null;
+    }
+
+    /** the certificate is signed with the key of the issuer (where openssl can check it - PHP 7.4 and later; else TRUE) */
+    private static function signedBy( array $cert, array $issuer ): bool
+    {
+        if( !function_exists( 'openssl_x509_verify' ) || $issuer['info']['key'] === null )
+            return TRUE;
+        return self::quiet( function() use ( $cert, $issuer ) { return openssl_x509_verify( $cert['info']['x509'], $issuer['info']['key'] ); } ) === 1;
     }
 
     /**
@@ -349,12 +386,18 @@ class CertificateChain
     /** where the certificate is used (in its scope) */
     public static function usedBy( DOMElement $entry ): array
     {
-        $name = $entry->getAttribute( 'name' );
-        $scope = self::scope( $entry );
-        $whole = $scope === $entry->ownerDocument->documentElement;
-        $xp = new DOMXPath( $entry->ownerDocument );
-        $q = self::xpathString( $name );
-        $out = array();
+        $map = self::usesOf( self::scope( $entry ) );
+        return $map[$entry->getAttribute( 'name' )] ?? array();
+    }
+
+    /** the uses of every certificate name in a scope - read once per scope (a template with 1000 certificates: one pass) */
+    private static function usesOf( DOMElement $scope ): array
+    {
+        $sid = spl_object_id( $scope );
+        if( isset( self::$uses[$sid] ) && self::$uses[$sid][0] === $scope )
+            return self::$uses[$sid][1];
+        $whole = $scope === $scope->ownerDocument->documentElement;
+        $xp = new DOMXPath( $scope->ownerDocument );
         $take = function( string $path ) use ( $xp, $scope, $whole ) {
             $r = array();
             foreach( $xp->query( $path, $scope ) as $n )
@@ -362,26 +405,41 @@ class CertificateChain
                     $r[] = $n;
             return $r;
         };
-        foreach( $take( './/ssl-tls-service-profile/entry[normalize-space(certificate)=' . $q . ']' ) as $p )
+        $map = array();
+        $add = function( string $name, string $text ) use ( &$map ) {
+            $name = trim( $name );
+            if( $name !== '' && !in_array( $text, $map[$name] ?? array(), TRUE ) )
+                $map[$name][] = $text;
+        };
+        // SSL/TLS service profiles and where they are used
+        $where = array();
+        foreach( $take( './/ssl-tls-service-profile[not(entry)]' ) as $u )
+            $where[trim( $u->textContent )][] = self::placeText( $u );
+        foreach( $take( './/ssl-tls-service-profile/entry[certificate]' ) as $p )
         {
             /** @var DOMElement $p */
             $pn = $p->getAttribute( 'name' );
-            $where = array();
-            foreach( $take( './/ssl-tls-service-profile[not(entry)][normalize-space(.)=' . self::xpathString( $pn ) . ']' ) as $u )
-                $where[] = self::placeText( $u );
-            $out[] = "SSL/TLS service profile '" . $pn . "'" . ( count( $where ) ? ' (used by: ' . implode( ', ', array_unique( $where ) ) . ')' : ' (not used)' );
+            $w = array_values( array_unique( $where[$pn] ?? array() ) );
+            foreach( $p->childNodes as $c )
+                if( $c instanceof DOMElement && $c->nodeName === 'certificate' )
+                    $add( $c->textContent, "SSL/TLS service profile '" . $pn . "'" . ( count( $w ) ? ' (used by: ' . implode( ', ', $w ) . ')' : ' (not used)' ) );
         }
-        foreach( $take( './/ssl-decrypt/forward-trust-certificate/*[normalize-space(.)=' . $q . ']' ) as $u )
-            $out[] = 'SSL decryption: forward trust (' . $u->nodeName . ')';
-        foreach( $take( './/ssl-decrypt/forward-untrust-certificate/*[normalize-space(.)=' . $q . ']' ) as $u )
-            $out[] = 'SSL decryption: forward untrust (' . $u->nodeName . ')';
-        if( count( $take( './/ssl-decrypt/trusted-root-CA/member[normalize-space(.)=' . $q . ']' ) ) )
-            $out[] = 'SSL decryption: trusted root CA';
-        foreach( $take( './/certificate-profile/entry[CA/entry/@name=' . $q . ']' ) as $u )
-            $out[] = "certificate profile '" . $u->getAttribute( 'name' ) . "' (CA)";
-        foreach( $take( './/ssl-inbound-inspection//member[normalize-space(.)=' . $q . ']' ) as $u )
-            $out[] = 'SSL inbound inspection' . self::ruleText( $u );
-        return array_values( array_unique( $out ) );
+        foreach( $take( './/ssl-decrypt/forward-trust-certificate/*' ) as $u )
+            $add( $u->textContent, 'SSL decryption: forward trust (' . $u->nodeName . ')' );
+        foreach( $take( './/ssl-decrypt/forward-untrust-certificate/*' ) as $u )
+            $add( $u->textContent, 'SSL decryption: forward untrust (' . $u->nodeName . ')' );
+        foreach( $take( './/ssl-decrypt/trusted-root-CA/member' ) as $u )
+            $add( $u->textContent, 'SSL decryption: trusted root CA' );
+        foreach( $take( './/certificate-profile/entry/CA/entry' ) as $u )
+        {
+            /** @var DOMElement $u */
+            $prof = $u->parentNode->parentNode;
+            $add( $u->getAttribute( 'name' ), "certificate profile '" . ( $prof instanceof DOMElement ? $prof->getAttribute( 'name' ) : '' ) . "' (CA)" );
+        }
+        foreach( $take( './/ssl-inbound-inspection//member' ) as $u )
+            $add( $u->textContent, 'SSL inbound inspection' . self::ruleText( $u ) );
+        self::$uses[$sid] = array( $scope, $map );
+        return $map;
     }
 
     /** a place of the configuration as a text: GlobalProtect portal 'x', management, captive portal, … */
@@ -414,21 +472,13 @@ class CertificateChain
         return '';
     }
 
-    /** a text as a literal of XPath 1.0 */
-    private static function xpathString( string $s ): string
-    {
-        if( strpos( $s, "'" ) === FALSE )
-            return "'" . $s . "'";
-        if( strpos( $s, '"' ) === FALSE )
-            return '"' . $s . '"';
-        return "concat('" . str_replace( "'", "', \"'\", '", $s ) . "')";
-    }
-
     /** tests only: forget what was read (the documents of a test are built again) */
     public static function reset(): void
     {
         self::$docs = array();
         self::$done = array();
+        self::$subjects = array();
+        self::$uses = array();
         self::$archive = null;
         self::$archiveSpec = null;
         self::$archiveCount = 0;

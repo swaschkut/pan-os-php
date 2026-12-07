@@ -83,7 +83,10 @@ $entry = function( string $name, bool $caFlag = FALSE ) use ( &$certs ) {
 // ---- a firewall: certificates in shared (ext-ca is not there), the uses
 $fw = '<?xml version="1.0"?><config version="11.1.0" urldb="paloaltonetworks"><mgt-config><users/></mgt-config><shared><certificate>'
     . $entry( 'root-p256', TRUE ) . $entry( 'int-rsa', TRUE ) . $entry( 'gp-portal' ) . $entry( 'root-rsa', TRUE ) . $entry( 'web-ec' )
-    . $entry( 'root-p384', TRUE ) . $entry( 'mgmt' ) . $entry( 'ext-leaf' ) . $entry( 'fwd-trust', TRUE ) . $entry( 'pub-leaf' ) . '</certificate>'
+    . $entry( 'root-p384', TRUE ) . $entry( 'mgmt' ) . $entry( 'ext-leaf' ) . $entry( 'fwd-trust', TRUE ) . $entry( 'pub-leaf' )
+    // a certificate openssl can not read (the error handler of pan-os-php stops on every warning): skipped, no stop
+    . '<entry name="broken"><common-name>broken</common-name><public-key>-----BEGIN CERTIFICATE-----' . "\nTUlJQnJva2VuCg==\n" . '-----END CERTIFICATE-----</public-key></entry>'
+    . '</certificate>'
     . '<ssl-tls-service-profile><entry name="sp-gp"><certificate>gp-portal</certificate></entry><entry name="sp-mgmt"><certificate>mgmt</certificate></entry>'
     . '<entry name="sp-web"><certificate>web-ec</certificate></entry></ssl-tls-service-profile>'
     . '<ssl-decrypt><forward-trust-certificate><ecdsa>fwd-trust</ecdsa></forward-trust-certificate><trusted-root-CA><member>root-rsa</member></trusted-root-CA></ssl-decrypt>'
@@ -148,6 +151,9 @@ eq( array( strpos( $text, 'Chrome P-256 CA distrust (2027-03-15): AFFECTED - P-2
         strpos( $text, 'Chain: gp-portal (RSA 2048) <- int-rsa (RSA 2048, CA) <- root-p256 (EC P-256, CA)' ) !== FALSE ),
     array( TRUE, TRUE, TRUE ), 'display: the chain, the result for Chrome, the use' );
 eq( $run( '(publickey-curve is.p256)' )[1], array( 'fwd-trust', 'root-p256', 'web-ec' ), 'filter (publickey-curve is.p256): every P-256 key' );
+list( $code, $names, $text ) = $run( '(chain-ca-curve is.p256) or (chain is.incomplete)' );
+eq( array( $code, in_array( 'broken', $names, TRUE ), strpos( $text, 'Died on user notice or warning' ) ), array( 0, FALSE, FALSE ),
+    'a certificate openssl can not read: skipped - no stop on the warning of openssl' );
 eq( $run( '(publickey-curve eq secp384r1)' )[1], array( 'mgmt', 'root-p384' ), 'filter (publickey-curve eq secp384r1)' );
 eq( $run( '(ca is.set) and (publickey-curve is.p256)' )[1], array( 'fwd-trust', 'root-p256' ), 'filter (ca is.set) and (publickey-curve is.p256): the P-256 CAs' );
 eq( $run( '(chain is.incomplete)' )[1], array( 'ext-leaf', 'pub-leaf' ), 'filter (chain is.incomplete)' );
