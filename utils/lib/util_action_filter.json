@@ -2117,6 +2117,45 @@
             }
         },
         "filter": {
+            "ca": {
+                "operators": {
+                    "is.set": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if the certificate is a CA (<ca>yes<\/ca> of the configuration or basicConstraints CA:TRUE)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "chain": {
+                "operators": {
+                    "is.incomplete": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if an issuer of the chain is not in the configuration (its key can not be checked here)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "chain-ca-curve": {
+                "operators": {
+                    "is.p256": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if a CA of the chain (the certificate itself when it is a CA, its issuers in the configuration) has an ECDSA P-256 key - Chrome distrusts such CA keys from 2027-03-15 (CertificateChain::CHROME_P256_DISTRUST)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
             "expired": {
                 "operators": {
                     ">,<,=,!": {
@@ -2186,6 +2225,46 @@
                     }
                 }
             },
+            "publickey-curve": {
+                "operators": {
+                    "is.p256": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if the public key is EC with the curve P-256 (prime256v1 \/ secp256r1)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.p384": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if the public key is EC with the curve P-384 (secp384r1)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.p521": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if the public key is EC with the curve P-521 (secp521r1)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if the public key is EC with this curve: P-256 \/ secp256r1 \/ prime256v1, P-384, P-521 or an OpenSSL name",
+                        "ci": {
+                            "fString": "(%PROP% P-256)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
             "publickey-hash": {
                 "operators": {
                     "is.sha1": {
@@ -2250,6 +2329,28 @@
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "used-by": {
+                "operators": {
+                    "is.set": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if the certificate is used: SSL\/TLS service profile, SSL decryption (forward trust \/ untrust, trusted root CA, inbound inspection), certificate profile",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "has.text": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if a use of the certificate contains this text, e.g. \"GlobalProtect\", \"forward trust\", \"management\"",
+                        "ci": {
+                            "fString": "(%PROP% GlobalProtect)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -2408,6 +2509,11 @@
                 }
             }
         }
+    },
+    "chainguard": {
+        "name": "chainguard",
+        "action": [],
+        "filter": []
     },
     "config-anonymize": {
         "name": "config-anonymize",
@@ -7344,6 +7450,11 @@
     },
     "panorama-move": {
         "name": "panorama-move",
+        "action": [],
+        "filter": []
+    },
+    "panw-data": {
+        "name": "panw-data",
         "action": [],
         "filter": []
     },
@@ -13078,10 +13189,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware"
                     }
                 }
             },
@@ -13102,10 +13223,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware"
                     }
                 }
             },
@@ -13126,10 +13257,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware"
                     }
                 }
             },
@@ -13155,10 +13296,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -13179,10 +13330,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -13203,10 +13364,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -13227,10 +13398,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -13251,10 +13432,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -13275,10 +13466,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -13304,10 +13505,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus-and-wildfire-analysis"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus-and-wildfire-analysis"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -13337,10 +13548,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware,vulnerability,virus,wildfire"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware,vulnerability,virus,wildfire"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware,vulnerability,virus,wildfire"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware,vulnerability,virus,wildfire"
                     }
                 }
             },
@@ -13381,6 +13602,11 @@
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=data-filtering"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=data-filtering"
                     }
                 }
             },
@@ -13406,10 +13632,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware,dns-security"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware,dns-security"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware,dns-security"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware,dns-security"
                     }
                 }
             },
@@ -13470,10 +13706,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware,dns-security"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware,dns-security"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware,dns-security"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware,dns-security"
                     }
                 }
             },
@@ -13525,10 +13771,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=dns-security"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=dns-security"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=dns-security"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=dns-security"
                     }
                 }
             },
@@ -13588,10 +13844,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=file-blocking"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=file-blocking"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=file-blocking"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=file-blocking"
                     }
                 }
             },
@@ -13612,10 +13878,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=file-blocking"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=file-blocking"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=file-blocking"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=file-blocking"
                     }
                 }
             },
@@ -13973,10 +14249,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=url-filtering"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=url-filtering"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=url-filtering"
                     }
                 }
             },
@@ -14002,10 +14288,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=url-filtering"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=url-filtering"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=url-filtering"
                     }
                 }
             },
@@ -14036,10 +14332,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=url-filtering"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=url-filtering"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=url-filtering"
                     }
                 }
             },
@@ -14086,10 +14392,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=url-filtering"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=url-filtering"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=url-filtering"
                     }
                 }
             },
@@ -14115,10 +14431,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=vulnerability"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=vulnerability"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=vulnerability"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=vulnerability"
                     }
                 }
             },
@@ -14139,10 +14465,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=vulnerability"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=vulnerability"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=vulnerability"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=vulnerability"
                     }
                 }
             },
@@ -14163,10 +14499,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=vulnerability"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=vulnerability"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=vulnerability"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=vulnerability"
                     }
                 }
             },
@@ -14192,10 +14538,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -14216,10 +14572,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -14240,10 +14606,20 @@
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
                     },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
                     "is.best-practice.na": {
                         "Function": {},
                         "arg": false,
                         "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
                     }
                 }
             }
