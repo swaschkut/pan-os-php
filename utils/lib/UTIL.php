@@ -78,6 +78,7 @@ require_once(dirname(__FILE__)."/CONFIG_DOWNLOAD_ALL__.php");
 
 require_once(dirname(__FILE__)."/SPIFFY__.php");
 require_once(dirname(__FILE__)."/CONFIG_COMMIT__.php");
+require_once(dirname(__FILE__)."/CHAINGUARD__.php");
 
 require_once dirname(__FILE__)."/MAXMIND__.php";
 require_once dirname(__FILE__)."/PANWDATA__.php";

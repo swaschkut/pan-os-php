@@ -1382,9 +1382,10 @@ class PanAPIConnector
 
     /**
      * @param $category
+     * @param array $moreParams additional parameters, e.g. certificate-name / format / include-key for category=certificate
      * @return string
      */
-    public function & sendExportRequest($category, $action = null, $jobID = null)
+    public function & sendExportRequest($category, $action = null, $jobID = null, $moreParams = array())
     {
         $this->_createOrRenewCurl();
 
@@ -1418,6 +1419,8 @@ class PanAPIConnector
             //Todo: possible improvements for API security with PAN-OS 9.0 [20181030]
             curl_setopt($this->_curl_handle, CURLOPT_HTTPHEADER, array('X-PAN-KEY: ' . $this->apikey));
         }
+        foreach( $moreParams as $paramName => $paramValue )
+            $parameters[$paramName] = $paramValue;
         $parameters['category'] = $category;
         if( $action !== null )
             $parameters['action'] = $action;

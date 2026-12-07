@@ -3068,6 +3068,7 @@ class PH
         "config-download-all",
         "spiffy",
         "config-commit",
+        "chainguard",
         "protocoll-number-download",
         "html-merger",
         "tsf",
@@ -3120,6 +3121,7 @@ class PH
         "config-download-all",
         "spiffy",
         'config-commit',
+        'chainguard',
         "protocoll-number-download",
         "html-merger",
         "tsf",
@@ -3484,6 +3486,9 @@ class PH
 
         elseif( $type == "config-commit" )
             $util = new CONFIG_COMMIT__( $type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+
+        elseif( $type == "chainguard" )
+            $util = new CHAINGUARD__( $type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
 
         elseif( $type == "html-merger" )
             $util = new HTMLmerger__( $argv, $argc);

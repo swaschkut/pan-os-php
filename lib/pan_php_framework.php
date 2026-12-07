@@ -231,6 +231,7 @@ require_once $basedir . '/misc-classes/PluginPackage.php';
 PluginPackage::bootFromEnv();
 require_once $basedir . '/misc-classes/SCMCommon.php';
 require_once $basedir . '/misc-classes/IKEPSKList.php';
+require_once $basedir . '/misc-classes/ChainGuard.php';
 // Panorama / firewall -> SCM import: part of the SCM migration - from the plug-in scm-migration (PANOSPHP_SCM_MIGRATION),
 // else from here as long as it is part of this installation
 $scmImporterFile = PH::scmMigrationFile( 'lib/SCMImporter.php' ) ?? ( is_file( $basedir . '/misc-classes/SCMImporter.php' ) ? $basedir . '/misc-classes/SCMImporter.php' : null );
