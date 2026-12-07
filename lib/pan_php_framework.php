@@ -423,6 +423,7 @@ require_once $basedir . '/network-classes/InterfaceManagementProfileStore.php';
 require_once $basedir . '/network-classes/SharedGatewayStore.php';
 
 require_once $basedir . '/network-classes/Certificate.php';
+require_once $basedir . '/network-classes/CertificateChain.php';
 require_once $basedir . '/network-classes/CertificateStore.php';
 
 require_once $basedir . '/network-classes/CertificateProfile.php';
