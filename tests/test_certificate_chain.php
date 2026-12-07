@@ -68,6 +68,9 @@ $make( 'mgmt', 'secp384r1', 'root-p384', FALSE );
 $make( 'ext-ca', 'rsa', null, TRUE );
 $make( 'ext-leaf', 'rsa', 'ext-ca', FALSE );
 $make( 'fwd-trust', 'prime256v1', null, TRUE );
+// a public CA (a browser CA, not in the configuration) with a P-256 key and a server certificate of it
+$make( 'pub-p256', 'prime256v1', null, TRUE );
+$make( 'pub-leaf', 'rsa', 'pub-p256', FALSE );
 // the same name in a template of Panorama: its own CA with a P-384 key
 $make( 'tpl-root', 'secp384r1', null, TRUE );
 $make( 'tpl-leaf', 'rsa', 'tpl-root', FALSE );
@@ -80,7 +83,7 @@ $entry = function( string $name, bool $caFlag = FALSE ) use ( &$certs ) {
 // ---- a firewall: certificates in shared (ext-ca is not there), the uses
 $fw = '<?xml version="1.0"?><config version="11.1.0" urldb="paloaltonetworks"><mgt-config><users/></mgt-config><shared><certificate>'
     . $entry( 'root-p256', TRUE ) . $entry( 'int-rsa', TRUE ) . $entry( 'gp-portal' ) . $entry( 'root-rsa', TRUE ) . $entry( 'web-ec' )
-    . $entry( 'root-p384', TRUE ) . $entry( 'mgmt' ) . $entry( 'ext-leaf' ) . $entry( 'fwd-trust', TRUE ) . '</certificate>'
+    . $entry( 'root-p384', TRUE ) . $entry( 'mgmt' ) . $entry( 'ext-leaf' ) . $entry( 'fwd-trust', TRUE ) . $entry( 'pub-leaf' ) . '</certificate>'
     . '<ssl-tls-service-profile><entry name="sp-gp"><certificate>gp-portal</certificate></entry><entry name="sp-mgmt"><certificate>mgmt</certificate></entry>'
     . '<entry name="sp-web"><certificate>web-ec</certificate></entry></ssl-tls-service-profile>'
     . '<ssl-decrypt><forward-trust-certificate><ecdsa>fwd-trust</ecdsa></forward-trust-certificate><trusted-root-CA><member>root-rsa</member></trusted-root-CA></ssl-decrypt>'
@@ -147,9 +150,41 @@ eq( array( strpos( $text, 'Chrome P-256 CA distrust (2027-03-15): AFFECTED - P-2
 eq( $run( '(publickey-curve is.p256)' )[1], array( 'fwd-trust', 'root-p256', 'web-ec' ), 'filter (publickey-curve is.p256): every P-256 key' );
 eq( $run( '(publickey-curve eq secp384r1)' )[1], array( 'mgmt', 'root-p384' ), 'filter (publickey-curve eq secp384r1)' );
 eq( $run( '(ca is.set) and (publickey-curve is.p256)' )[1], array( 'fwd-trust', 'root-p256' ), 'filter (ca is.set) and (publickey-curve is.p256): the P-256 CAs' );
-eq( $run( '(chain is.incomplete)' )[1], array( 'ext-leaf' ), 'filter (chain is.incomplete)' );
+eq( $run( '(chain is.incomplete)' )[1], array( 'ext-leaf', 'pub-leaf' ), 'filter (chain is.incomplete)' );
 eq( $run( '(used-by has.text GlobalProtect)' )[1], array( 'gp-portal' ), 'filter (used-by has.text GlobalProtect)' );
 eq( $run( '(chain-ca-curve is.p256) and (used-by is.set)' )[1], array( 'fwd-trust', 'gp-portal' ), 'filter: affected and used - what to replace first' );
+
+// ---- the CA certificates of the browsers (type=chainguard): issuers that are not in the configuration
+require_once $repo . '/lib/misc-classes/ChainGuard.php';
+$archive = $tmp . '/browser-cas.tgz';
+file_put_contents( $archive, ChainGuardUtil::tarGz( array(
+    'root/' . ChainGuardUtil::fingerprint( $certs['ext-ca'][1] ) . '.pem' => $certs['ext-ca'][1],
+    'root/' . ChainGuardUtil::fingerprint( $certs['pub-p256'][1] ) . '.pem' => $certs['pub-p256'][1] ) ) );
+CertificateChain::reset();
+CertificateChain::useArchiveCerts( ChainGuardCertArchive::fromFile( $archive )->all() );
+$pl = $an( 'pub-leaf' );
+$el = $an( 'ext-leaf' );
+eq( array( $pl['chrome'], $pl['complete'], $pl['p256_ca'], CertificateChain::chainText( $pl ), $el['chrome'], CertificateChain::archiveCount() ),
+    array( 'affected', TRUE, array( "browser CA 'pub-p256.example.com'" ), "pub-leaf (RSA 2048) <- browser CA 'pub-p256.example.com' (EC P-256, CA, browser store)", 'no', 2 ),
+    'browser CAs: the public issuer found - its P-256 key: affected; an RSA browser root: not affected' );
+CertificateChain::reset();
+$runA = function( string $filter, string $extra ) use ( $repo, $tmp ) {
+    $out = array();
+    exec( 'php ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=certificate in=' . escapeshellarg( $tmp . '/fw.xml' ) . ' location=any actions=display '
+        . escapeshellarg( 'filter=' . $filter ) . ' ' . $extra . ' 2>&1', $out, $code );
+    $names = array();
+    foreach( $out as $l )
+        if( preg_match( "/^\s+\* Certificate '([^']+)'/", $l, $m ) )
+            $names[] = $m[1];
+    sort( $names );
+    return array( $code, $names, implode( "\n", $out ) );
+};
+list( $code, $names, $text ) = $runA( '(chain-ca-curve is.p256)', 'ca-archive=' . escapeshellarg( $archive ) );
+eq( array( $code, $names, strpos( $text, "AFFECTED - P-256 CA key: browser CA 'pub-p256.example.com'" ) !== FALSE ),
+    array( 0, array( 'fwd-trust', 'gp-portal', 'int-rsa', 'pub-leaf', 'root-p256' ), TRUE ), 'ca-archive=<file.tgz>: the server certificate of a public P-256 CA found too' );
+eq( $runA( '(chain is.incomplete)', 'ca-archive=' . escapeshellarg( $archive ) )[1], array(), 'ca-archive=: every chain complete' );
+list( $code, , $text ) = $runA( '(chain is.incomplete)', 'ca-archive=' . escapeshellarg( $tmp . '/none.tgz' ) );
+eq( array( $code !== 0, strpos( $text, 'archive not readable' ) !== FALSE ), array( TRUE, TRUE ), 'ca-archive= of a file that is not there: an error' );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $m )

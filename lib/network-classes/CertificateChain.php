@@ -33,7 +33,11 @@
  * chain - the certificate itself when it is a CA - has a P-256 key.
  *
  * A certificate is looked for in its own scope first (the template of Panorama it is in, else the configuration
- * without the templates), then in the whole configuration. Read only: nothing of the configuration is changed.
+ * without the templates), then in the whole configuration, then - when given (type=certificate ca-archive=) - in the
+ * CA certificates of the browsers: the certificate archive of type=chainguard (ChainGuardCertArchive: roots and
+ * intermediates of Mozilla / Chrome / Apple / Microsoft from pan-chainguard-content, or an archive file). So an issuer
+ * that is not in the configuration - a public CA - is found and its key checked too.
+ * Read only: nothing of the configuration is changed.
  */
 class CertificateChain
 {
@@ -48,6 +52,83 @@ class CertificateChain
 
     /** the result per certificate entry: spl_object_id(element) => analysis */
     private static $done = array();
+
+    /** the browser CAs (ca-archive=): what to read (content | file), what was read (subject => list of entries) */
+    private static $archiveSpec = null;
+    private static $archive = null;
+    private static $archiveCount = 0;
+
+    /**
+     * the CA certificates of the browsers for the issuers that are not in the configuration: 'content' (pan-chainguard-content,
+     * downloaded and kept 6 hours in <tmp>/pan-os-php-chainguard like type=chainguard), a certificate archive (.tgz of
+     * type=chainguard actions=build-archive), or null (none)
+     */
+    public static function useArchive( ?string $spec ): void
+    {
+        self::$archiveSpec = $spec === null || trim( $spec ) === '' ? null : trim( $spec );
+        self::$archive = null;
+        self::$done = array();
+    }
+
+    /** the browser CAs from PEM texts (sha256 => array( type, pem )) - an archive already read, tests */
+    public static function useArchiveCerts( array $certs ): void
+    {
+        self::$archiveSpec = null;
+        self::$archive = array();
+        self::$archiveCount = 0;
+        self::$done = array();
+        foreach( $certs as $sha => $c )
+        {
+            $info = self::parse( (string)$c['pem'] );
+            if( $info === null )
+                continue;
+            $cn = '';
+            if( preg_match( '/(?:^|, )(?:cn|commonname)=([^,]*)/', $info['subject'], $m ) )
+                $cn = $m[1];
+            $info['ca'] = TRUE;
+            self::$archive[$info['subject']][] = array( 'node' => null, 'name' => "browser CA '" . ( $cn !== '' ? $cn : substr( (string)$sha, 0, 16 ) ) . "'",
+                'scope' => null, 'info' => $info, 'source' => 'browser', 'sha256' => strtoupper( (string)$sha ), 'type' => $c['type'] ?? '' );
+            self::$archiveCount++;
+        }
+    }
+
+    /** how many browser CAs are known (0: no archive) */
+    public static function archiveCount(): int
+    {
+        self::archive();
+        return self::$archiveCount;
+    }
+
+    /** the browser CAs, read when first needed */
+    private static function archive(): array
+    {
+        if( self::$archive !== null )
+            return self::$archive;
+        if( self::$archiveSpec === null )
+            return self::$archive = array();
+        if( !class_exists( 'ChainGuardCertArchive' ) )
+            derr( 'ca-archive=: the certificate archive needs lib/misc-classes/ChainGuard.php (type=chainguard)', null, FALSE );
+        try
+        {
+            if( strtolower( self::$archiveSpec ) === 'content' )
+            {
+                $dir = sys_get_temp_dir() . '/pan-os-php-chainguard';
+                if( !is_dir( $dir ) )
+                    mkdir( $dir, 0700, TRUE );
+                $a = ChainGuardCertArchive::fromUrl( ChainGuardCertArchive::CONTENT_URL, $dir . '/certificates-content.tgz', 6 * 3600 );
+            }
+            else
+                $a = ChainGuardCertArchive::fromFile( self::$archiveSpec );
+        }
+        catch( ChainGuardException $e )
+        {
+            derr( 'ca-archive=' . self::$archiveSpec . ': ' . $e->getMessage(), null, FALSE );
+        }
+        $spec = self::$archiveSpec;
+        self::useArchiveCerts( $a->all() );
+        self::$archiveSpec = $spec;
+        return self::$archive;
+    }
 
     /** a curve as OpenSSL names it: P-256, p256, secp256r1, prime256v1 → prime256v1 ('' unknown) */
     public static function curveName( string $any ): string
@@ -147,7 +228,7 @@ class CertificateChain
             $ca = $e->getElementsByTagName( 'ca' )->item( 0 );
             if( $ca !== null && $ca->parentNode === $e && trim( $ca->textContent ) === 'yes' )
                 $info['ca'] = TRUE;
-            $list[] = array( 'node' => $e, 'name' => $e->getAttribute( 'name' ), 'scope' => self::scope( $e ), 'info' => $info );
+            $list[] = array( 'node' => $e, 'name' => $e->getAttribute( 'name' ), 'scope' => self::scope( $e ), 'info' => $info, 'source' => 'config' );
         }
         return self::$docs[$id] = $list;
     }
@@ -168,7 +249,13 @@ class CertificateChain
         foreach( $found as $c )
             if( $c['scope'] === $cert['scope'] )
                 return $c;
-        return $found[0] ?? null;
+        if( count( $found ) )
+            return $found[0];
+        // not in the configuration: the CA certificates of the browsers (ca-archive=)
+        foreach( self::archive()[$cert['info']['issuer']] ?? array() as $c )
+            if( !function_exists( 'openssl_x509_verify' ) || $c['info']['key'] === null || openssl_x509_verify( $cert['info']['x509'], $c['info']['key'] ) === 1 )
+                return $c;
+        return null;
     }
 
     /**
@@ -199,11 +286,13 @@ class CertificateChain
         $seen = array();
         for( $c = $me, $depth = 0; $c !== null && $depth < 10; $depth++ )
         {
-            if( isset( $seen[spl_object_id( $c['node'] )] ) )
+            $key = $c['node'] !== null ? 'n' . spl_object_id( $c['node'] ) : 'b' . $c['sha256'];
+            if( isset( $seen[$key] ) )
                 break;
-            $seen[spl_object_id( $c['node'] )] = TRUE;
+            $seen[$key] = TRUE;
             $i = $c['info'];
-            $out['chain'][] = array( 'name' => $c['name'], 'ca' => $i['ca'], 'curve' => $i['curve'], 'algorithm' => $i['algorithm'], 'bits' => $i['bits'] );
+            $out['chain'][] = array( 'name' => $c['name'], 'ca' => $i['ca'], 'curve' => $i['curve'], 'algorithm' => $i['algorithm'], 'bits' => $i['bits'],
+                'source' => $c['source'] );
             if( $i['ca'] && $i['curve'] === 'prime256v1' )
                 $out['p256_ca'][] = $c['name'];
             if( $i['self_signed'] )
@@ -224,9 +313,10 @@ class CertificateChain
         foreach( $a['chain'] as $c )
         {
             $key = $c['algorithm'] === 'ec' ? 'EC ' . self::curveText( $c['curve'] ) : strtoupper( (string)$c['algorithm'] ) . ( $c['bits'] ? ' ' . $c['bits'] : '' );
-            $parts[] = $c['name'] . ' (' . trim( $key ) . ( $c['ca'] ? ', CA' : '' ) . ')';
+            $parts[] = $c['name'] . ' (' . trim( $key ) . ( $c['ca'] ? ', CA' : '' ) . ( ( $c['source'] ?? '' ) === 'browser' ? ', browser store' : '' ) . ')';
         }
-        return implode( ' <- ', $parts ) . ( count( $parts ) && !$a['complete'] ? ' <- [issuer not in the configuration]' : '' );
+        return implode( ' <- ', $parts ) . ( count( $parts ) && !$a['complete']
+            ? ( self::$archive !== null && self::$archiveCount > 0 ? ' <- [issuer neither in the configuration nor a browser CA]' : ' <- [issuer not in the configuration]' ) : '' );
     }
 
     /** the result for Chrome as a text */
@@ -235,7 +325,9 @@ class CertificateChain
         switch( $a['chrome'] )
         {
             case 'affected': return 'AFFECTED - P-256 CA key: ' . implode( ', ', $a['p256_ca'] ) . ' (Chrome distrust from ' . self::CHROME_P256_DISTRUST . ')';
-            case 'unknown': return 'unknown - an issuer is not in the configuration (check its key)';
+            case 'unknown': return self::$archive !== null && self::$archiveCount > 0
+                ? 'unknown - an issuer is neither in the configuration nor a CA of the browsers (check its key)'
+                : 'unknown - an issuer is not in the configuration (check its key - or ca-archive=content: the CAs of the browsers)';
             case 'no': return 'not affected';
         }
         return '';
@@ -324,5 +416,8 @@ class CertificateChain
     {
         self::$docs = array();
         self::$done = array();
+        self::$archive = null;
+        self::$archiveSpec = null;
+        self::$archiveCount = 0;
     }
 }

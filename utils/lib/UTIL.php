@@ -307,6 +307,9 @@ class UTIL
         $this->supportedArguments['filter'] = array('niceName' => 'Filter', 'shortHelp' => "filters objects based on a query. ie: 'filter=((from has external) or (source has privateNet1) and (to has external))'", 'argDesc' => '(field operator [value])');
         $this->supportedArguments['loadplugin'] = array('niceName' => 'loadPlugin', 'shortHelp' => 'a PHP file which contains a plugin to expand capabilities of this script', 'argDesc' => '[filename]');
         $this->supportedArguments['help'] = array('niceName' => 'help', 'shortHelp' => 'this message');
+        // type=certificate: the CA certificates of the browsers for the issuers that are not in the configuration (CertificateChain)
+        if( $this->utilType == 'certificate' )
+            $this->supportedArguments['ca-archive'] = array('niceName' => 'ca-archive', 'shortHelp' => 'issuers not in the configuration from the CA certificates of the browsers (type=chainguard): content (pan-chainguard-content, Mozilla / Chrome / Apple / Microsoft, needs internet, kept 6 h) | [file.tgz] (type=chainguard actions=build-archive)', 'argDesc' => 'content|[file.tgz]');
 
         $this->supportedArguments['expedition'] = array('niceName' => 'expedition', 'shortHelp' => 'only used if called from Expedition Tool');
         $this->supportedArguments['template'] = array('niceName' => 'template', 'shortHelp' => 'specify if you want to limit your query to a TEMPLATE. By default template=any for Panorama', 'argDesc' => 'template');
@@ -360,6 +363,10 @@ class UTIL
         $this->listfilters();
 
         $this->init_arguments();
+
+        // type=certificate ca-archive=: the CA certificates of the browsers (read when first needed)
+        if( $this->utilType == 'certificate' && isset(PH::$args['ca-archive']) )
+            CertificateChain::useArchive( (string)PH::$args['ca-archive'] );
     }
 
     public function utilActionFilter( $utilType = null)
