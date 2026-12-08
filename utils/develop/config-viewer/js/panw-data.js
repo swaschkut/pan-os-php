@@ -539,14 +539,16 @@ function panwUpdatesPage(list, src, tabs, preset) {
         if (info.content) inputs.content.value = info.content;
         const cols = Object.entries(t.columns).filter(([k]) => !['md5', 'models'].includes(k));
         body.replaceChildren(el('p', { class: 'muted', text: t.total + ' files - ' + (info.content_label || '') }),
-            t.rows.length ? table(cols.map(c => c[1]).concat(['']), t.rows.map(r => el('tr', {}, cols.map(([k]) => k === 'notes'
-                ? el('td', {}, r.notes ? el('a', { href: r.notes, target: '_blank', rel: 'noopener noreferrer', text: 'notes' }) : null)
-                : el('td', { class: k === 'sha256' ? 'wrap' : '', text: String(r[k] === undefined || r[k] === null ? '' : r[k]) })),
-                el('td', {}, el('button', { type: 'button', text: 'Download to the viewer', title: 'into this installation (a run in the background), the SHA-256 checked',
+            // the download first (next to the version), the release notes as a link that opens a page of its own
+            t.rows.length ? table([''].concat(cols.map(c => c[1])), t.rows.map(r => el('tr', {},
+                el('td', {}, el('button', { type: 'button', class: 'primary', text: 'Download', title: 'Download to the viewer: into this installation (a run in the background), the SHA-256 checked - then in "Files in this installation" for every user',
                     onclick: () => run(async () => {
                         await api('POST', 'panw-data/support/download', { csp: info.csp || '', kind: info.kind || inputs.kind.value, content: info.content || inputs.content.value, file: r.file });
                         await showFiles();
-                    }) }))))) : '');
+                    }) })),
+                cols.map(([k]) => k === 'notes'
+                    ? el('td', {}, r.notes && /^https:\/\//.test(r.notes) ? el('a', { href: r.notes, target: '_blank', rel: 'noopener noreferrer', text: 'Release notes' }) : null)
+                    : el('td', { class: k === 'sha256' ? 'wrap' : '', text: String(r[k] === undefined || r[k] === null ? '' : r[k]) }))))) : '');
     }
     const reload = () => run(async () => { try { await load(); } finally { traceBox.refresh(); } });
     const refused = (src.hosts || []).filter(h => h.refused);
