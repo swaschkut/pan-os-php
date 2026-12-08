@@ -94,7 +94,9 @@ $server = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $viewe
         // the sign-in at Palo Alto Networks and the Threat Vault website: a stand-in (its state in a file)
         // the support portal: a stand-in as well (synthetic data)
         'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_portal_mock.php' ), 'PANOSPHP_PANW_SSO_MOCK_STATE' => $tmp . '/sso-mock.json',
-        'PANOSPHP_PANW_PORTAL_MOCK_STATE' => $tmp . '/portal-mock.json' ) );
+        'PANOSPHP_PANW_PORTAL_MOCK_STATE' => $tmp . '/portal-mock.json',
+        // the check of a serial on the device page: the XML API of a stand-in firewall / Panorama over plain HTTP
+        'PANOSPHP_VIEWER_TEST_KEYGEN_PLAIN_HTTP' => '1' ) );
 file_put_contents( $tmp . '/portal-mock.json', json_encode( array( 'signed' => TRUE, 'assets' => 3, 'base' => 0, 'calls' => array() ) ) );
 $jobs = proc_open( array( PHP_BINARY, $viewer . '/bin/jobs.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_JOBS' => '1', 'PANOSPHP_PANW_DATA_TEST_PAGES' => $pages, 'PANOSPHP_VIEWER_SUPPORT_CHECK' => '1',
     'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_portal_mock.php' ), 'PANOSPHP_PANW_SSO_MOCK_STATE' => $tmp . '/sso-mock.json',
@@ -545,6 +547,44 @@ eq( array( $upD[0], $dp[0], array_column( $dp[1]['sections'] ?? array(), 'id' ),
     array( 201, 200, array( 'device', 'hardware', 'panos', 'advisories', 'known' ), null, array( 'device page' => 'serial (Panorama: managed device)' ),
         200, 'device page', 404, 'device page', 404, 404, 400 ),
     'device page: sections, the project that names the serial (Panorama), a link by hand (not to a project of another user), personal' );
+// is it this device? show system info with an own API key (a stand-in XML API): the same serial, another serial, a
+// Panorama that manages it; only to hosts allowed (network for runs); not with an API token
+@mkdir( $tmp . '/fw/api', 0700, TRUE );
+file_put_contents( $tmp . '/fw/api/index.php', '<?php
+header( "Content-Type: application/xml" );
+$k = $_SERVER["HTTP_X_PAN_KEY"] ?? "";
+$cmd = $_POST["cmd"] ?? "";
+if( ( $_POST["type"] ?? "" ) !== "op" || !in_array( $k, array( "KEY-FW-0001", "KEY-OTHER-01", "KEY-PANO-001" ), TRUE ) )
+    exit( "<response status=\"error\" code=\"403\"><result><msg>Invalid credentials.</msg></result></response>" );
+if( strpos( $cmd, "<devices>" ) !== FALSE )
+    exit( "<response status=\"success\"><result><devices><entry name=\"012345678902\"><serial>012345678902</serial><hostname>fw-2</hostname><connected>yes</connected><sw-version>11.1.6</sw-version></entry></devices></result></response>" );
+$sn = array( "KEY-FW-0001" => "012345678902", "KEY-OTHER-01" => "999999999999", "KEY-PANO-001" => "000700001111" )[$k];
+echo "<response status=\"success\"><result><system><hostname>h</hostname><model>" . ( $k === "KEY-PANO-001" ? "Panorama" : "PA-3220" ) . "</model><serial>" . $sn . "</serial><sw-version>11.1.6</sw-version></system></result></response>";
+' );
+$fwPort = 18000 + random_int( 1000, 1999 );
+$fwSrv = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $fwPort, '-t', $tmp . '/fw' ), $null, $fwPipes );
+usleep( 300000 );
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => "127.0.0.1\nlocalhost", 'deny' => '', 'users' => 'all' ) );
+$kFw = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => '127.0.0.1', 'port' => $fwPort, 'key' => 'KEY-FW-0001', 'label' => 'fw-2' ) )[1]['kid'] ?? '' );
+$kPano = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => 'localhost', 'port' => $fwPort, 'key' => 'KEY-PANO-001', 'label' => 'pano' ) )[1]['kid'] ?? '' );
+$chk = function( string $kid ) use ( $alice ) { return $alice( 'POST', 'panw-data/support/device/check', array( 'csp' => '333', 'serial' => '012345678902', 'kid' => $kid ) ); };
+$c1 = $chk( $kFw );
+$c2 = $chk( $kPano );
+$alice( 'DELETE', 'keys/' . $kPano );
+$kOther = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => 'localhost', 'port' => $fwPort, 'key' => 'KEY-OTHER-01', 'label' => 'other' ) )[1]['kid'] ?? '' );
+$c3 = $chk( $kOther );
+$dpk = $alice( 'GET', 'panw-data/support/device?csp=333&serial=012345678902' );
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'localhost', 'deny' => '', 'users' => 'all' ) );
+$c4 = $chk( $kFw );
+proc_terminate( $fwSrv );
+proc_close( $fwSrv );
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com, security.paloaltonetworks.com, sso.paloaltonetworks.com, threatvault.paloaltonetworks.com, support.paloaltonetworks.com, downloads.paloaltonetworks.com',
+    'deny' => '', 'users' => 'all' ) );
+eq( array( $c1[0], $c1[1]['match'] ?? null, $c2[1]['match'] ?? null, $c2[1]['managed']['connected'] ?? null, $c3[1]['match'] ?? null, $c3[1]['text'] ?? null,
+        array_column( $dpk[1]['projects']['keys'] ?? array(), 'label' ), strpos( json_encode( $dpk[1] ), 'KEY-' ), $c4[0], $chk( 'nope' )[0], strpos( json_encode( array( $c1, $c2, $c3 ) ), 'KEY-' ) ),
+    array( 200, 'device', 'managed', 'yes', 'no', 'not this device: localhost has the serial 999999999999, the portal 012345678902',
+        array( 'fw-2', 'other' ), FALSE, 403, 400, FALSE ),
+    'device page: the serial checked by show system info with an own API key (match, Panorama manages it, another device), only allowed hosts, the key never shown' );
 // the Updates page (live) and a file into the installation (a run, the SHA-256 checked), the list, the file, removed
 $up = $alice( 'GET', 'panw-data/support-updates?kind=dynamic&content=100' );
 $dl = $alice( 'POST', 'panw-data/support/download', array( 'csp' => '333', 'kind' => 'dynamic', 'content' => '100', 'file' => 'panupv2-all-contents-9183-10399' ) );

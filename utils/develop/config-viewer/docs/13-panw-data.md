@@ -115,7 +115,10 @@ of PANW data, not with an API token.
   images + latest, preferred, all - with the sign-in; **Download** in each row: into this installation, the row shows
   its state as on the Updates page), the licence files (**Fetch**, **Zip**), and the projects: found by its serial in the newest version of
   each of your projects (Panorama: a managed device) or by its device name as host name, plus one project you link by
-  hand. Command line: `type=panw-data source=support-devices device serial=<serial> [csp=] [json-out=]`
+  hand. **Is it this device?**: with one of your API keys of a firewall / Panorama (Account, My API keys - the management
+  address; the keys the linked project used come first) the viewer asks the device (show system info, read only) and
+  compares its serial number with the one of the portal; a Panorama: whether it manages the device (show devices all,
+  connected or not). Only to hosts allowed for you (network for runs); the key stays on the server. Command line: `type=panw-data source=support-devices device serial=<serial> [csp=] [json-out=]`
 * **Updates** (live, the Updates page of the portal): **Software updates** (PAN-OS, GlobalProtect, plug-ins - the platforms
   of the devices of your account) or **Dynamic updates** (Apps + Threats, Antivirus, WildFire, …), per platform / content,
   all releases, the preferred ones, the **base images** (x.y.0 of each release; when x.y.0 is not offered any more the

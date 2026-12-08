@@ -744,6 +744,37 @@ trait ViewerAppKeys
     }
 
     /**
+     * one read-only operational command with an own API key of a firewall / Panorama (XML API type=op, the key in the
+     * header X-PAN-KEY, never shown) - the answer as XML; only to hosts the user may reach. TLS as pan-os-php (the
+     * certificate of the device is not checked). An error of the device or of the connection: ViewerException.
+     */
+    private function panosOp( array $user, array $k, string $cmd ): DOMDocument
+    {
+        if( ( $why = $this->networkRefusal( 'panos', (string)$k['target'], $user ) ) !== null )
+            throw new ViewerException( 'can not reach ' . $k['target'] . ': ' . $why, 403 );
+        $secret = $this->unseal( $k['secret'] );
+        if( $secret === null )
+            throw new ViewerException( 'the API key can not be read (key of the installation changed?) - store it again', 400 );
+        if( !function_exists( 'curl_init' ) )
+            throw new ViewerException( 'the PHP curl extension is missing on the server', 500 );
+        $scheme = getenv( 'PANOSPHP_VIEWER_TEST_KEYGEN_PLAIN_HTTP' ) === '1' ? 'http' : 'https';
+        $host = filter_var( $k['target'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) !== FALSE ? '[' . $k['target'] . ']' : $k['target'];
+        $url = $scheme . '://' . $host . ( $k['port'] !== null && $k['port'] !== '' ? ':' . (int)$k['port'] : '' ) . '/api/';
+        $trace = array();
+        $c = $this->curlTraced( $url, array( 'post' => 'type=op&cmd=' . rawurlencode( $cmd ), 'verify' => FALSE, 'headers' => array( 'X-PAN-KEY: ' . $secret ) ), $trace );
+        unset( $secret );
+        if( $c['raw'] === FALSE )
+            throw new ViewerException( $k['target'] . ': no answer' . ( $c['err'] !== '' ? ' - ' . substr( $c['err'], 0, 200 ) : '' ), 502 );
+        $doc = new DOMDocument();
+        if( trim( $c['body'] ) === '' || !@$doc->loadXML( trim( $c['body'] ), LIBXML_NONET ) || $doc->documentElement->nodeName !== 'response' )
+            throw new ViewerException( $k['target'] . ': no XML API answer (HTTP ' . $c['code'] . ')', 502 );
+        if( $doc->documentElement->getAttribute( 'status' ) !== 'success' )
+            throw new ViewerException( $k['target'] . ': ' . ( substr( trim( (string)preg_replace( '/\s+/', ' ', $doc->documentElement->textContent ) ), 0, 200 ) ?: 'refused' ), 400 );
+        $this->q( 'UPDATE user_keys SET last_used = ? WHERE kid = ?', array( time(), $k['kid'] ) );
+        return $doc;
+    }
+
+    /**
      * the API key of a firewall / Panorama from its management address with user name + password (as pan-os-php
      * type=key-manager add=<host>: the XML API type=keygen), stored as an own entry of kind panos (personal, encrypted;
      * an entry of the same host is replaced). The password is only sent to the device (POST, never in the URL) - it is

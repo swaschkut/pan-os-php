@@ -86,10 +86,30 @@ async function showPanwDevice(csp, serial) {
                 api('PUT', 'panw-data/support/device/link', { csp: o.csp, serial: o.serial, pid: pick.value }).then(r => { prj.linked = r.linked; showProjectsPart(); })
                     .catch(e => { state.textContent = (e && e.message) || String(e); state.className = 'error'; b.disabled = false; });
             } }), state),
+            el('h4', { text: 'Is it this device? (management address + your API key)' }), checkPart(),
             el('h4', { text: 'Found in the newest version of a project' }),
             prj.found.length ? table(['Project', 'Version', 'Found by', ''], prj.found.map(f => el('tr', {}, el('td', { text: f.project }), el('td', { text: f.version + ' (' + fmtTime(f.created) + ')' }),
                 el('td', { text: f.how }), el('td', {}, el('a', { href: '#' + new URLSearchParams({ p: f.pid, c: f.cid }).toString(), target: '_blank', rel: 'noopener', text: 'open the version' })))))
                 : el('p', { class: 'muted', text: 'no project of yours names its serial number or its device name as host name' }));
+    }
+    // the check of the serial: show system info with one of the user's API keys (a Panorama: show devices all) - read only
+    let checked = null;
+    function checkPart() {
+        const keys = prj.keys || [];
+        if (!keys.length) return el('p', { class: 'muted', text: 'no API key of a firewall / Panorama of yours - Account, My API keys (management address + key)' });
+        const pick = el('select', {}, keys.map(k => el('option', { value: k.kid, text: k.label + ' - ' + k.target + (k.port ? ':' + k.port : '') + (k.project ? ' (used by the linked project)' : '') })));
+        const out = el('div', { class: 'panw-row-action' + (checked ? (checked.match === 'no' ? ' panw-row-failed' : ' panw-row-done') : '') },
+            checked ? el('span', { class: 'panw-row-state', text: (checked.match === 'no' ? '✗ ' : '✓ ') + checked.text + ' (' + fmtTime(checked.at) + ')' }) : null);
+        const btn = el('button', { type: 'button', text: 'Check the serial', title: 'show system info with this key (read only); a Panorama: does it manage ' + o.serial + '?', onclick: () => {
+            btn.disabled = true;
+            out.className = 'panw-row-action panw-row-busy';
+            out.replaceChildren(el('span', { class: 'panw-row-state', text: 'asking ' + (keys.find(k => k.kid === pick.value) || {}).target + ' …' }));
+            api('POST', 'panw-data/support/device/check', { csp: o.csp, serial: o.serial, kid: pick.value })
+                .then(r => { checked = r; showProjectsPart(); })
+                .catch(e => { out.className = 'panw-row-action panw-row-failed'; out.replaceChildren(el('span', { class: 'error panw-row-state', text: (e && e.message) || String(e) })); btn.disabled = false; });
+        } });
+        return el('div', {}, el('div', { class: 'row' }, pick, btn), out,
+            checked && checked.device ? el('p', { class: 'muted', text: Object.entries(checked.device).map(([k, v]) => k + ' ' + v).join(', ') }) : null);
     }
     showProjectsPart();
     const projCard = el('div', { class: 'card', id: 'panw-device-projects' }, el('h3', { text: 'Projects' }), projBody);

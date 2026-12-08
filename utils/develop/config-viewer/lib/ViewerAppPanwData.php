@@ -710,7 +710,23 @@ trait ViewerAppPanwData
                 $linked = array( 'pid' => $pid, 'name' => null, 'gone' => TRUE );
             }
         }
-        $o['projects'] = array( 'linked' => $linked, 'found' => $this->panwDeviceInProjects( $user, (string)$dev['serial'], (string)( $dev['name'] ?? '' ) ),
+        // the user's API keys of firewalls / Panorama for the check of the serial (never the key); first those the linked
+        // project used (its imports / device runs)
+        $used = array();
+        if( $linked !== null && empty( $linked['gone'] ) )
+        {
+            $pr = $this->q( 'SELECT id FROM projects WHERE pid = ?', array( $linked['pid'] ) )->fetch();
+            foreach( $pr ? $this->q( "SELECT args FROM jobs WHERE project_id = ? AND (args LIKE '%x-import-key=%' OR args LIKE '%x-device-key=%')", array( $pr['id'] ) )->fetchAll() : array() as $j )
+                if( preg_match_all( '/x-(?:import|device)-key=([A-Za-z0-9]+)/', (string)$j['args'], $m ) )
+                    foreach( $m[1] as $kid )
+                        $used[$kid] = TRUE;
+        }
+        $keys = array();
+        if( !isset( $user['token'] ) )
+            foreach( $this->q( "SELECT kid, label, target, port FROM user_keys WHERE user_id = ? AND kind = 'panos' ORDER BY label, target", array( $user['id'] ) )->fetchAll() as $k )
+                $keys[] = array( 'kid' => $k['kid'], 'label' => $k['label'], 'target' => $k['target'], 'port' => $k['port'] !== null ? (int)$k['port'] : null, 'project' => isset( $used[$k['kid']] ) );
+        usort( $keys, function( $a, $b ) { return (int)$b['project'] <=> (int)$a['project']; } );
+        $o['projects'] = array( 'linked' => $linked, 'keys' => $keys, 'found' => $this->panwDeviceInProjects( $user, (string)$dev['serial'], (string)( $dev['name'] ?? '' ) ),
             'list' => array_map( function( $p ) { return array( 'pid' => $p['pid'], 'name' => $p['name'] ); },
                 array_values( array_filter( $this->projectList( $user ), function( $p ) { return $p['pid'] !== self::SYSTEM_PID; } ) ) ) );
         return $o;
@@ -774,6 +790,59 @@ trait ViewerAppPanwData
         }
         fclose( $h );
         return isset( $hit['serial'] ) ? 'serial' : ( $hit ? (string)array_key_first( $hit ) : null );
+    }
+
+    /**
+     * POST panw-data/support/device/check {csp, serial, kid} - is it this device? With one of the user's API keys of a
+     * firewall / Panorama (its management address): show system info - the serial of the device against the one of the
+     * portal; a Panorama: show devices all - whether it manages the device (connected, host name, PAN-OS). Read only;
+     * only to hosts the user may reach (network for runs); the key never leaves the server. Not with an API token.
+     */
+    public function panwSupportDeviceCheck( array $user, array $in ): array
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not found', 404 );
+        $this->panwSupportUser( $user );
+        $csp = is_string( $in['csp'] ?? null ) ? trim( $in['csp'] ) : '';
+        $serial = is_string( $in['serial'] ?? null ) ? trim( $in['serial'] ) : '';
+        if( !preg_match( '/^[0-9]{1,15}$/', $csp ) || !preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $serial ) )
+            throw new ViewerException( 'csp and serial of a device of the copy', 400 );
+        if( !isset( array_change_key_case( $this->panwSupportStore( $user )->devices( $csp ), CASE_UPPER )[strtoupper( $serial )] ) )
+            throw new ViewerException( 'not found: ' . $serial . ' is not in your copy of account ' . $csp, 404 );
+        $k = $this->q( "SELECT * FROM user_keys WHERE kid = ? AND user_id = ? AND kind = 'panos'", array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+        if( !$k )
+            throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama (Account, My API keys)', 400 );
+        $info = $this->panosOp( $user, $k, '<show><system><info></info></system></show>' );
+        $sys = array();
+        foreach( array( 'hostname', 'model', 'serial', 'sw-version', 'ip-address', 'family' ) as $f )
+            foreach( $info->getElementsByTagName( $f ) as $e )
+            {
+                $sys[$f] = trim( $e->textContent );
+                break;
+            }
+        $out = array( 'target' => $k['target'], 'key' => $k['label'], 'at' => time(), 'device' => $sys, 'serial' => $serial );
+        if( strcasecmp( $sys['serial'] ?? '', $serial ) === 0 )
+            return $out + array( 'match' => 'device', 'text' => 'it is this device: ' . $k['target'] . ' has the serial ' . $serial );
+        // a Panorama: does it manage the device?
+        if( preg_match( '/^(Panorama|M-)/i', $sys['model'] ?? '' ) || strcasecmp( $sys['family'] ?? '', 'm' ) === 0 )
+        {
+            $all = $this->panosOp( $user, $k, '<show><devices><all></all></devices></show>' );
+            foreach( $all->getElementsByTagName( 'entry' ) as $e )
+                if( strcasecmp( $e->getAttribute( 'name' ), $serial ) === 0 )
+                {
+                    $m = array();
+                    foreach( array( 'hostname', 'model', 'connected', 'sw-version', 'ip-address' ) as $f )
+                        foreach( $e->getElementsByTagName( $f ) as $x )
+                        {
+                            $m[$f] = trim( $x->textContent );
+                            break;
+                        }
+                    return $out + array( 'match' => 'managed', 'managed' => $m, 'text' => 'managed by the Panorama ' . $k['target'] . ' (' . ( $sys['serial'] ?? '' ) . ')'
+                        . ( isset( $m['connected'] ) ? ', connected: ' . $m['connected'] : '' ) );
+                }
+            return $out + array( 'match' => 'no', 'text' => 'not this device: ' . $k['target'] . ' is the Panorama ' . ( $sys['serial'] ?? '?' ) . ' and does not manage ' . $serial );
+        }
+        return $out + array( 'match' => 'no', 'text' => 'not this device: ' . $k['target'] . ' has the serial ' . ( $sys['serial'] ?? '?' ) . ', the portal ' . $serial );
     }
 
     /** PUT panw-data/support/device/link {csp, serial, pid} - link a device of the copy to a project the user can read (pid null / '': no link) */
