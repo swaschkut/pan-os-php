@@ -71,7 +71,7 @@ function setPlace(place) {
     try { history.replaceState(null, '', location.pathname + (q ? '#' + q : '')); } catch (e) { /* the address stays */ }
 }
 function leave() { setPlace(null); clearTimers(); state.user = null; state.csrf = null; state.cache.clear(); state.project = null; state.config = null; document.getElementById('nav').hidden = true; }
-function main(...nodes) { clearTimers(); const m = document.getElementById('main'); m.replaceChildren(...nodes.flat()); }
+function main(...nodes) { clearTimers(); const m = document.getElementById('main'); m.replaceChildren(...nodes.flat().filter(n => n !== null && n !== undefined && n !== false)); }
 
 // ---------------------------------------------------------------- parts in files of their own (js/, loaded by index.html before this file):
 // js/account.js, js/projects.js, js/plugin-pages.js, js/editors.js, js/ldap.js, js/scm.js, js/merger.js, js/project-tools.js,

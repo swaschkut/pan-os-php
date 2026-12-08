@@ -1,8 +1,8 @@
 /*
  * The device page (#page=panw-device&csp=<account>&serial=<serial>, opened from PANW data, support portal, Devices): everything
  * about one device of the copy - GET panw-data/support/device (PanwDeviceOverview, the same as type=panw-data
- * source=support-devices device serial=): the device and its licences, the hardware of exactly its model (product
- * comparison), its PAN-OS version (end of life, advisories, known issues), the newer releases of its platform (GET
+ * source=support-devices device serial=): the device and its licences, the hardware of exactly its model (its row of
+ * PANW data, Hardware), its PAN-OS version (end of life, advisories, known issues), the newer releases of its platform (GET
  * panw-data/support-updates?model=, with the sign-in) and the projects it is in (found by serial / host name, linked by hand).
  */
 'use strict';
@@ -14,29 +14,27 @@ async function showPanwDevice(csp, serial) {
     const facts = (list) => list && list.length ? el('table', { class: 'plain objfields' }, el('tbody', {}, list.map(f => el('tr', {}, el('th', { text: f.label }),
         el('td', { class: 'wrap panw-lines' }, f.url ? link(f.url, f.value) : f.value))))) : null;
     const notes = (list) => list && list.length ? el('ul', { class: 'muted' }, list.map(n => el('li', { text: n }))) : null;
-    // the product comparison of the model: one column, pictures and links as on the page Compare
-    const compare = (c) => {
-        if (!c || !c.rows.length) return null;
-        const col = Object.keys(c.columns).find(k => /^p\d+$/.test(k));
-        const cell = (v) => {
-            if (Array.isArray(v)) {
-                if (v.length && v[0] && v[0].image) return el('td', {}, v.map(x => panwImage(x.source, x.image, 'panw-front')));
-                if (v.length && v[0] && v[0].url) return el('td', { class: 'wrap' }, v.map(l => el('div', {}, link(l.url, l.text || 'open'))));
-                return el('td', { class: 'wrap', text: v.join(', ') });
-            }
-            return el('td', { class: typeof v === 'string' && v.includes('\n') ? 'wrap panw-lines panw-versions' : 'wrap', text: v === '' || v === null || v === undefined ? '–' : String(v) });
+    // one row of a source shown as label / value (the hardware of the model: as PANW data, Hardware shows it)
+    const record = (rec) => {
+        if (!rec || !rec.row) return null;
+        const r = rec.row;
+        const cell = (k) => {
+            const v = r[k];
+            if (k === 'picture') return v ? el('td', {}, panwImage(rec.source, v, 'panw-picture')) : null;
+            if (k === 'front') return Array.isArray(v) && v.length ? el('td', {}, v.map(n => panwImage(rec.source, n, 'panw-front'))) : null;
+            if (k === 'links') return Array.isArray(v) && v.length ? el('td', { class: 'wrap' }, v.map(l => el('div', {}, link(l && l.url, (l && l.text) || 'open')))) : null;
+            if (k === 'url') return v ? el('td', {}, link(v, 'open')) : null;
+            const text = Array.isArray(v) ? v.join(', ') : String(v === undefined || v === null ? '' : v);
+            return text === '' ? null : el('td', { class: 'wrap panw-lines', text });
         };
-        const rows = [];
-        let group = null;
-        for (const r of c.rows) {
-            if (r.group !== group) { group = r.group; rows.push(el('tr', { class: 'panw-group' }, el('th', { colspan: '2', text: group }))); }
-            rows.push(el('tr', {}, el('td', { class: 'wrap', title: r.details || '' }, r.feature), cell(r[col])));
-        }
-        return el('div', { class: 'tablewrap' }, el('table', { class: 'panw-compare' }, el('tbody', {}, rows)));
+        return el('table', { class: 'plain objfields' }, el('tbody', {}, Object.entries(rec.columns).map(([k, label]) => {
+            const td = cell(k);
+            return td ? el('tr', {}, el('th', { text: label }), td) : null;
+        }).filter(Boolean)));
     };
     const sourceOf = { advisories: 'security-advisories', known: 'panos-release-notes', device: 'support-devices' };
     const cards = o.sections.map(s => el('div', { class: 'card', id: 'panw-device-' + s.id }, el('h3', { text: s.title }), notes(s.notes), facts(s.facts),
-        s.compare ? compare(s.compare) : null,
+        s.record ? record(s.record) : null,
         s.table ? (s.table.rows.length ? el('div', { class: 'tablewrap' }, panwRows(s.table, sourceOf[s.id] || '')) : null) : null));
 
     // the newer releases of the platform of the model (the sign-in of the support portal)

@@ -108,8 +108,9 @@ of PANW data, not with an API token.
   internet: Device → Licenses → Manually upload license key. **Fetch licence files of all N firewalls shown**: every
   firewall of the list (search / device filter), one after the other. **Serial number / model** (a link): the **device
   page** in a tab of its own - everything about this device: device and licences (state of each: valid, expires within
-  90 days, expired), the hardware of exactly its model (picture, end of sale / life, last supported PAN-OS, replacement,
-  front panel - only pictures of this model -, documents, ports, capacities), PAN-OS (end of life of the release, the
+  90 days, expired), the hardware of exactly its model - its row of Hardware (picture, end of sale / life, last
+  supported PAN-OS, replacement, data ports, front panel - only pictures of this model -, documents; a part number of
+  the portal such as PAN-PA-3250 is read as PA-3250), PAN-OS (end of life of the release, the
   security advisories that affect the installed version, its known issues), the PAN-OS releases of its platform (base
   images + latest, preferred, all - with the sign-in), and the projects: found by its serial in the newest version of
   each of your projects (Panorama: a managed device) or by its device name as host name, plus one project you link by

@@ -20,8 +20,8 @@
 /**
  * Everything pan-os-php knows about one device of the support portal (a row of support-devices in the copy of a user):
  * the device itself (licences, address, auth codes - from the copy, plus the asset of the same serial), the hardware of
- * exactly its model (product comparison: picture, family, end of sale / life, last supported OS, replacement, front
- * panel - only pictures of this model -, documents, data ports, capacities) and its PAN-OS version (end of life of the
+ * exactly its model (its row of the hardware data: picture, family, end of sale / life, last supported OS, replacement,
+ * data ports, front panel - only pictures of this model -, documents) and its PAN-OS version (end of life of the
  * release, the security advisories that affect it, its known issues). Only cached data - no request to the portal; the
  * newer releases of the model (support-updates model=) and the projects of the config viewer are added by the caller.
  * One implementation: type=panw-data source=support-devices device serial= and the device page of the config viewer.
@@ -36,7 +36,7 @@ class PanwDeviceOverview
      * @param array|null $asset row of support-assets of the same serial
      * @param array|null $licences the licence files in the copy (PanwSupportStore::licences)
      * @return array serial, model, name, panos, sections (list of id, title, facts (label, value[, url]), table (columns, rows),
-     *               compare (a table of product-comparison), notes)
+     *               record (source, columns, row: one row of a source), notes)
      */
     public static function build( array $device, callable $dirOf, ?array $asset = null, ?array $licences = null ): array
     {
@@ -107,51 +107,51 @@ class PanwDeviceOverview
                 'rows' => $rows ) );
     }
 
-    /** the hardware of exactly the model: the product comparison of it (one column) */
+    /**
+     * the model as the hardware data names it: the portal names some devices by their part number (PAN-PA-3250,
+     * PAN-PA-3250-AC) - PA-3250; also M-600, WF-500(-B), PA-VM-…, ION 3000
+     */
+    public static function modelOf( string $portal ): string
+    {
+        $m = strtoupper( trim( $portal ) );
+        $m = (string)preg_replace( '/^PAN-(?=[A-Z])/', '', $m );
+        if( preg_match( '/^(PA-VM[A-Z0-9-]*|PA-\d{2,4}R?|M-\d{3}|WF-500(?:-B)?|ION[ -]?\d{4}(?:-S)?)/', $m, $x ) )
+            return (string)preg_replace( '/^ION[ -]?/', 'ION ', $x[1] );
+        return $m;
+    }
+
+    /** the hardware of exactly the model: its row of the hardware data (as PANW data, Hardware shows it) */
     private static function hardware( string $model, callable $dirOf ): array
     {
-        $s = array( 'id' => 'hardware', 'title' => 'Hardware' . ( $model !== '' ? ' - ' . $model : '' ), 'facts' => array(), 'notes' => array() );
-        if( $model === '' )
+        $hw = self::modelOf( $model );
+        $s = array( 'id' => 'hardware', 'title' => 'Hardware' . ( $hw !== '' ? ' - ' . $hw : '' ), 'facts' => array(), 'notes' => array() );
+        if( $hw === '' )
         {
             $s['notes'][] = 'the portal names no model';
             return $s;
         }
-        $key = PanwDataProductComparison::key( $model );
-        $pc = $dirOf( 'product-comparison' );
-        $hwDir = $dirOf( 'hardware' );
-        if( $pc === null && $hwDir === null )
+        if( $hw !== strtoupper( trim( $model ) ) )
+            $s['notes'][] = 'the portal names it ' . $model;
+        $dir = $dirOf( 'hardware' );
+        if( $dir === null )
         {
-            $s['notes'][] = 'no hardware data - PANW data: hardware / product-comparison update';
+            $s['notes'][] = 'no hardware data - PANW data: hardware update';
             return $s;
         }
-        if( $pc !== null )
-        {
-            $root = dirname( $pc );
-            $choices = array_column( PanwData::source( 'product-comparison' )->choices( $pc )['products'] ?? array(), 'value' );
-            if( !in_array( $key, $choices, TRUE ) && in_array( $key . '-poe', $choices, TRUE ) )
-                $key .= '-poe';
-            if( in_array( $key, $choices, TRUE ) )
+        $src = PanwData::source( 'hardware' );
+        $key = PanwDataProductComparison::key( $hw );
+        foreach( $src->allRows( $dir ) as $r )
+            if( PanwDataProductComparison::key( (string)$r['model'] ) === $key )
             {
-                $t = PanwData::table( $root, 'product-comparison', array( 'products' => $key ), 0, 1000, $dirOf );
-                $s['compare'] = array( 'columns' => $t['columns'], 'rows' => $t['rows'] );
+                $cols = array( 'picture' => 'Picture' ) + $src->columns();
+                $s['record'] = array( 'source' => 'hardware', 'columns' => $cols, 'row' => array_intersect_key( $r, $cols ) + array( 'picture' => '' ) );
+                if( empty( $r['front_exact'] ) )
+                    $s['notes'][] = $r['front'] !== array()
+                        ? 'front panel: the hardware reference has no picture of the ' . $hw . ' itself - the pictures show the whole ' . $r['family']
+                        : 'front panel: the hardware reference has no picture of the ' . $hw . ' itself';
+                return $s;
             }
-            else
-                $s['notes'][] = $model . ' is not in the product comparison / hardware data';
-        }
-        if( $hwDir !== null )
-            foreach( PanwData::source( 'hardware' )->allRows( $hwDir ) as $r )
-                if( PanwDataProductComparison::key( $r['model'] ) === PanwDataProductComparison::key( $model ) )
-                {
-                    if( !$r['front_exact'] )
-                        $s['notes'][] = $r['front'] !== array()
-                            ? 'front panel: the hardware reference has no picture of the ' . $model . ' itself - the pictures show the whole ' . $r['family']
-                            : 'front panel: the hardware reference has no picture of the ' . $model . ' itself';
-                    if( !isset( $s['compare'] ) )
-                        $s['facts'] = self::facts( array( self::fact( 'Family', $r['family'] ), self::fact( 'State', $r['state'] ), self::fact( 'End of sale', $r['end_of_sale'] ),
-                            self::fact( 'End of life', $r['end_of_life'] ), self::fact( 'Last supported OS', $r['last_os'] ), self::fact( 'Replacement', $r['replacement'] ),
-                            self::fact( 'Data ports', $r['ports'] ) ) );
-                    break;
-                }
+        $s['notes'][] = $hw . ' is not in the hardware data (PANW data, Hardware)';
         return $s;
     }
 
@@ -193,9 +193,9 @@ class PanwDeviceOverview
             $s['notes'][] = 'no end-of-life data of software - PANW data: eol-software update';
         if( ( $h = $dirOf( 'hardware' ) ) !== null )
             foreach( PanwData::source( 'hardware' )->allRows( $h ) as $r )
-                if( PanwDataProductComparison::key( $r['model'] ) === PanwDataProductComparison::key( $model ) && $r['last_os'] !== '' )
+                if( PanwDataProductComparison::key( $r['model'] ) === PanwDataProductComparison::key( self::modelOf( $model ) ) && $r['last_os'] !== '' )
                 {
-                    $facts[] = self::fact( 'Last PAN-OS of the ' . $model, $r['last_os'] );
+                    $facts[] = self::fact( 'Last PAN-OS of the ' . self::modelOf( $model ), $r['last_os'] );
                     break;
                 }
         $s['facts'] = self::facts( $facts );

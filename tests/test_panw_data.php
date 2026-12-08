@@ -1009,6 +1009,16 @@ $fam5 = array( 'name' => 'PA-3500 Series', 'key' => 'pa-3500-series', 'kind' => 
 eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ); }, $build->invoke( null, array( $fam5 ), array() ) ),
     array( 'PA-3510:a.png,d.png', 'PA-3520:a.png,d.png', 'PA-3530:c.png', 'PA-3540:b.png' ),
     'hardware: per model the most exact pictures (fewest models named), never one of another model, each picture once' );
+// the device page: the model as the hardware data names it (the portal names some by their part number)
+require_once dirname( __FILE__ ) . '/../lib/misc-classes/panw-data/PanwDeviceOverview.php';
+eq( array_map( array( 'PanwDeviceOverview', 'modelOf' ), array( 'PAN-PA-3250', 'PA-3220', 'PAN-PA-3250-AC', 'pa-440', 'PAN-M-600', 'WF-500-B', 'PA-VM-300', 'ION3000', 'PA-410R' ) ),
+    array( 'PA-3250', 'PA-3220', 'PA-3250', 'PA-440', 'M-600', 'WF-500-B', 'PA-VM-300', 'ION 3000', 'PA-410R' ), 'device page: the model of a part number (PAN-PA-3250 -> PA-3250)' );
+// the device page: the hardware of the model is its row of the hardware data (front panel, documents, ports, dates)
+$ov = PanwDeviceOverview::build( array( 'serial' => 'X1', 'model' => 'PAN-PA-3220', 'panos' => '' ), function( string $id ) use ( $root9 ): ?string {
+    return PanwData::meta( $root9, $id ) !== null ? $root9 . '/' . $id : null; } );
+eq( array( $ov['sections'][1]['title'], $ov['sections'][1]['record']['row']['family'] ?? null, $ov['sections'][1]['record']['row']['front'] ?? null, $ov['sections'][1]['notes'] ),
+    array( 'Hardware - PA-3220', 'PA-3200 Series', array( 'pa-3200-series-front-1.png' ), array( 'the portal names it PAN-PA-3220' ) ),
+    'device page: the hardware row of the model (not the product comparison), the portal name noted' );
 // the PAN-OS platform of a firewall model: the same number, else its series
 $tps = array( array( 'label' => 'PAN-OS for the PA-3200 Platform', 'Platform' => '3200', 'Product' => 'panos' ), array( 'label' => 'PAN-OS for the PA-3220 Special', 'Platform' => '3220x', 'Product' => 'panos' ),
     array( 'label' => 'PAN-OS for the PA-400 Platform', 'Platform' => '400', 'Product' => 'panos' ), array( 'label' => 'PAN-OS for VM-Series', 'Platform' => 'vm', 'Product' => 'panos' ),
