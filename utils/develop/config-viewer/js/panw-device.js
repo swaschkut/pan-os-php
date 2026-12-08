@@ -50,7 +50,7 @@ async function showPanwDevice(csp, serial) {
     async function releases() {
         relBody.replaceChildren(el('p', { class: 'muted', text: 'loading …' }));
         try {
-            const t = await api('GET', 'panw-data/support-updates?' + new URLSearchParams({ csp: o.csp, kind: 'software', model: o.model, release: relSel.value, limit: '200' }).toString());
+            const t = await api('GET', 'panw-data/support-updates?' + new URLSearchParams({ csp: o.csp, kind: 'software', model: o.hw_model || o.model, release: relSel.value, limit: '200' }).toString());
             const mine = o.panos;
             relInfo = t.info || {};
             dl.clear();
@@ -68,7 +68,7 @@ async function showPanwDevice(csp, serial) {
         }
     }
     relSel.addEventListener('change', () => releases());
-    const relCard = el('div', { class: 'card', id: 'panw-device-releases' }, el('h3', { text: 'PAN-OS releases for the ' + (o.model || 'model') }),
+    const relCard = el('div', { class: 'card', id: 'panw-device-releases' }, el('h3', { text: 'PAN-OS releases for the ' + (o.hw_model || o.model || 'model') }),
         el('div', { class: 'row' }, relSel, el('button', { type: 'button', text: 'Show', onclick: () => releases() })), relBody);
 
     // the projects: linked by hand, found by serial / host name in the newest version of each project
@@ -114,7 +114,12 @@ async function showPanwDevice(csp, serial) {
     showProjectsPart();
     const projCard = el('div', { class: 'card', id: 'panw-device-projects' }, el('h3', { text: 'Projects' }), projBody);
 
-    const head = el('div', { class: 'card' }, el('h2', { text: [o.model, o.serial].filter(Boolean).join(' - ') + (o.name ? ' (' + o.name + ')' : '') }),
+    // the PAN-OS version everything on this page refers to - and where it comes from (the device or the portal)
+    const versionLine = el('p', { class: 'panw-row-action ' + (o.panos_from === 'device' ? 'panw-row-done' : 'panw-row-busy') },
+        el('b', { text: 'PAN-OS ' + (o.panos || '?') }), ' - ' + (o.panos_from === 'device'
+            ? 'read from the device ' + fmtTime(o.live.at) + ' (' + o.live.target + (o.live.how === 'managed' ? ', its Panorama' : '') + '), kept - after an upgrade: Check the serial again' + (o.panos_portal && o.panos_portal !== o.panos ? ' - the portal still says ' + o.panos_portal : '')
+            : 'from the support portal (often behind), not read from the device yet - Projects: Is it this device?'));
+    const head = el('div', { class: 'card' }, el('h2', { text: [o.model, o.serial].filter(Boolean).join(' - ') + (o.name ? ' (' + o.name + ')' : '') }), versionLine,
         el('p', { class: 'muted' }, 'Everything pan-os-php knows about this device - from your copy of the support portal and the PANW data of this installation. ',
             el('a', { href: '#' + new URLSearchParams({ page: 'panw-data', source: 'support-devices', csp: o.csp }).toString(), text: 'All devices' })),
         el('div', { class: 'row' }, o.sections.map(s => el('a', { href: '#', text: s.title, onclick: (ev) => { ev.preventDefault(); document.getElementById('panw-device-' + s.id).scrollIntoView(); } })),
@@ -126,4 +131,16 @@ async function showPanwDevice(csp, serial) {
     panwSsoCard(() => showPanwDevice(csp, serial), 'support-portal').then(c => sso.replaceWith(c))
         .catch(e => sso.replaceWith(el('div', { class: 'card' }, el('p', { class: 'error', text: 'Palo Alto Networks sign-in not available: ' + ((e && e.message) || e) }))));
     releases();
+    // the version of the device is kept in the copy once read (Check the serial); only when it was never read and the
+    // linked project has a key, it is read once when the page opens (read only, show system info) - after an upgrade:
+    // Check the serial again
+    const auto = (prj.keys || []).find(k => k.project);
+    if (auto && prj.linked && !prj.linked.gone && !o.live) {
+        versionLine.append(el('span', { class: 'muted', text: ' - reading the version from ' + auto.target + ' …' }));
+        api('POST', 'panw-data/support/device/check', { csp: o.csp, serial: o.serial, kid: auto.kid }).then(r => {
+            const v = r.match === 'managed' ? (r.managed || {})['sw-version'] : (r.device || {})['sw-version'];
+            if (r.match !== 'no' && v && v !== o.panos) return showPanwDevice(o.csp, o.serial);
+            if (versionLine.isConnected) versionLine.lastChild.textContent = r.match === 'no' ? ' - ' + r.text : ' - read from the device now: ' + (v || '?');
+        }).catch(e => { if (versionLine.isConnected) versionLine.lastChild.textContent = ' - could not read the device: ' + ((e && e.message) || e); });
+    }
 }

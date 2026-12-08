@@ -53,9 +53,16 @@ class PanwDeviceOverview
         $panos = trim( (string)( $device['panos'] ?? '' ) );
         $sections = array( self::device( $device, $asset, $licences ) );
         $sections[] = self::hardware( $model, $dirOf );
-        foreach( self::panos( $panos, $model, $dirOf ) as $s )
+        $from = isset( $device['live'] ) ? 'the device - read ' . date( 'Y-m-d H:i', (int)( $device['live']['at'] ?? 0 ) ) . ' from ' . ( $device['live']['target'] ?? '' )
+            . ( ( $device['live']['how'] ?? '' ) === 'managed' ? ' (its Panorama)' : '' )
+            . ( ( $device['panos_portal'] ?? '' ) !== '' && $device['panos_portal'] !== $panos ? ' (the portal still says ' . $device['panos_portal'] . ')' : '' )
+            : 'the support portal (often behind) - not read from the device yet: Projects, Is it this device?';
+        foreach( self::panos( $panos, $model, $dirOf, $from ) as $s )
             $sections[] = $s;
-        return array( 'serial' => (string)( $device['serial'] ?? '' ), 'model' => $model, 'name' => (string)( $device['name'] ?? '' ), 'panos' => $panos,
+        return array( 'serial' => (string)( $device['serial'] ?? '' ), 'model' => $model, 'hw_model' => self::modelOf( $model ), 'name' => (string)( $device['name'] ?? '' ), 'panos' => $panos,
+            // where the version comes from: the device (read with an API key) or the portal (often behind)
+            'panos_from' => isset( $device['live'] ) ? 'device' : 'portal', 'panos_portal' => (string)( $device['panos_portal'] ?? $panos ),
+            'live' => isset( $device['live'] ) ? array_intersect_key( $device['live'], array_flip( array( 'sw-version', 'at', 'target', 'how' ) ) ) : null,
             'csp' => (string)( $device['csp'] ?? '' ), 'licences_at' => $licences !== null ? date( 'Y-m-d H:i', (int)( $licences['at'] ?? 0 ) ) : '', 'sections' => $sections );
     }
 
@@ -173,7 +180,7 @@ class PanwDeviceOverview
     }
 
     /** PAN-OS of the device: end of life of the release, advisories that affect the version, known issues */
-    private static function panos( string $panos, string $model, callable $dirOf ): array
+    private static function panos( string $panos, string $model, callable $dirOf, string $from = '' ): array
     {
         $out = array();
         $rel = self::release( $panos );
@@ -183,7 +190,7 @@ class PanwDeviceOverview
             $s['notes'][] = 'the portal names no PAN-OS version of the device';
             return array( $s );
         }
-        $facts = array( self::fact( 'Installed', $panos ) );
+        $facts = array( self::fact( 'Installed', $panos ), self::fact( 'Version from', $from ) );
         if( ( $d = $dirOf( 'eol-software' ) ) !== null )
         {
             $t = PanwData::table( dirname( $d ), 'eol-software', array( 'product' => 'PAN-OS', 'version' => $rel ), 0, 20, $dirOf );

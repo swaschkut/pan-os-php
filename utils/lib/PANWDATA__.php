@@ -342,7 +342,7 @@ class PANWDATA__
                 if( strcasecmp( (string)$sn, $serial ) === 0 )
                     $asset = $r;
             $o = PanwDeviceOverview::build( $dev, function( string $id ) use ( $root ): ?string { return PanwData::meta( $root, $id ) !== null ? $root . '/' . $id : null; },
-                $asset, $store->licences( $c, (string)$dev['serial'] ) );
+                $asset, $store->licences( $c, (string)$dev['serial'] ), $store->deviceLive( $c, (string)$dev['serial'] ) );
             if( isset( PH::$args['json-out'] ) )
             {
                 file_put_contents( (string)PH::$args['json-out'], json_encode( $o, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );

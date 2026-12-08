@@ -578,6 +578,10 @@ eq( array( $dl1[1]['panos'] ?? null, array_column( $dl1[1]['sections'][0]['facts
         array_column( $pd1[1]['devices'] ?? array(), 'panos', 'serial' ), $dl1[1]['sections'][2]['title'] ?? null, $root( 'GET', 'panw-data/support/project-devices?pid=' . $pidD )[0] ),
     array( '11.2.4-h1', '11.1.6', '11.2.4-h1', TRUE, array( '012345678902' => '11.2.4-h1' ), 'PAN-OS 11.2.4-h1', 404 ),
     'device page: the version the device said is kept (portal behind), in the list and for the project (a link to the device page); the project only for its members' );
+eq( array( $dl1[1]['panos_from'] ?? null, $dl1[1]['live']['sw-version'] ?? null, $dl1[1]['sections'][3]['title'] ?? null, $dl1[1]['sections'][4]['title'] ?? null,
+        strpos( (string)( array_column( $dl1[1]['sections'][2]['facts'] ?? array(), 'value', 'label' )['Version from'] ?? '' ), 'the device - read' ) === 0, $dl1[1]['hw_model'] ?? null ),
+    array( 'device', '11.2.4-h1', 'Security advisories that affect PAN-OS 11.2.4-h1', 'Known issues of PAN-OS 11.2.4-h1', TRUE, 'PA-3220' ),
+    'device page: advisories and known issues of the version read from the device, its source named' );
 $c2 = $chk( $kPano );
 $alice( 'DELETE', 'keys/' . $kPano );
 $kOther = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => 'localhost', 'port' => $fwPort, 'key' => 'KEY-OTHER-01', 'label' => 'other' ) )[1]['kid'] ?? '' );
