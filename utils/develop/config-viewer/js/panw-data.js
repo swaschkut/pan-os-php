@@ -416,7 +416,11 @@ function panwStorePage(list, src, tabs, preset) {
             // the licence files of every firewall shown (one after the other, each row shows its state)
             src.id === 'support-devices' && shownCsp && t.rows.length ? el('button', { type: 'button', class: 'primary',
                 text: 'Fetch licence files of ' + (t.rows.length === 1 ? 'this firewall' : 'all ' + t.rows.length + ' firewalls shown'),
-                title: 'the licence files from the portal, now (kept in your copy) - for firewalls without internet', onclick: (ev) => fetchAll(ev.currentTarget) }) : null),
+                title: 'the licence files from the portal, now (kept in your copy) - for firewalls without internet', onclick: (ev) => fetchAll(ev.currentTarget) }) : null,
+            // the licences of every device of the account and when they end (+ a project's Panorama): a page of its own
+            src.id === 'support-devices' && shownCsp ? el('a', { class: 'button', target: '_blank', rel: 'noopener', text: 'Licence expiry',
+                title: 'every registered device with its licences and when they end - HTML / CSV; with a Panorama project: which devices it manages',
+                href: '#' + new URLSearchParams({ page: 'panw-expiry', csp: shownCsp }).toString() }) : null),
             t.rows.length ? (src.id === 'support-devices' ? devicesTable(t) : panwRows(t, src.id)) : null);
     }
     // support-devices: per firewall at the end of its row - Fetch (the licence files from the portal) and the zip of them

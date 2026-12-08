@@ -154,6 +154,17 @@ serial=<serial>`; `live` asks the portal directly as before.
 The portal has no public API: pan-os-php reads it as its pages do (the token of the page, its JSON endpoints). When
 Palo Alto Networks changes the portal, the sync says so - see `todo/config-viewer-panw-data-and-live.md` (B).
 
+## Licence expiry of the registered devices
+
+PANW data, Support portal, Devices, **Licence expiry** (a page of its own): every registered device of your copy of the
+CSP account with its licences and when they end - one row per licence (auth code, until, days left, state: expired, ends
+within the warning days, ok, perpetual; trial), the licences that end first on top, and per device the first end, the
+support of the asset and the PAN-OS version (the one read from the device when kept). Choose a **Panorama** project for
+the cross-check: which registered devices the Panorama does not manage and which managed devices are not registered in
+the account (from its last PAN-OS and content report, else its newest configuration, `mgt-config/devices`). **Export
+HTML** / **Export CSV**. From the copy - no request to the portal (Devices: Sync now for a new copy). Command line:
+`pan-os-php type=panw-data source=support-devices expiry [csp=] [days=90] [in=<Panorama configuration | show devices all.xml>] [out=<report.html>] [csv-out=]`.
+
 ## PAN-OS and content of the firewalls of a Panorama
 
 A PAN-OS project (Panorama), tab Configuration versions, card **PAN-OS and content of the firewalls**, Open: pick one of your

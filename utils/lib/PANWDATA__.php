@@ -66,6 +66,9 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *       device and licences (copy), hardware of exactly its model, PAN-OS (end of life, advisories, known issues)
  *   pan-os-php type=panw-data source=support-updates kind=software model=PA-3220 [release=base-latest]   the PAN-OS releases
  *       of a firewall model (its platform)
+ *   pan-os-php type=panw-data source=support-devices expiry [csp=] [days=90] [in=<Panorama configuration | show devices all.xml>]
+ *       [out=<report.html>] [csv-out=] [json-out=]   the registered devices with their licences and when they end; with in=
+ *       which of them the Panorama manages and which managed devices are not registered (from the copy)
  *   pan-os-php type=panw-data fleet in=api://<panorama>|in=<show devices all.xml> [out=<report.html>] [csv-out=] [json-out=]
  *       PAN-OS and content of the firewalls of a Panorama: advisories and the version that fixes them, end of life,
  *       preferred release, newest content, HA peers with other versions, the offline update package (sso=login: portal)
@@ -77,7 +80,7 @@ class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'export', 'import', 'newer', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
         'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'app', 'user', 'source_type', 'csv-out', 'sync', 'refresh', 'store', 'live', 'parallel', 'serial',
-        'licences', 'outdir', 'download', 'file', 'calc', 'device', 'fleet', 'in', 'out',
+        'licences', 'outdir', 'download', 'file', 'calc', 'device', 'fleet', 'in', 'out', 'expiry', 'days',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
     function __construct()
@@ -330,6 +333,39 @@ class PANWDATA__
         $dir = isset( PH::$args['store'] ) && is_string( PH::$args['store'] ) && PH::$args['store'] !== '' ? PH::$args['store'] : rtrim( (string)getenv( 'HOME' ), '/' ) . '/.pan-os-php/support-portal';
         $store = new PanwSupportStore( $dir );
         $csp = isset( PH::$args['csp'] ) && is_string( PH::$args['csp'] ) ? trim( PH::$args['csp'] ) : '';
+        // expiry: the registered devices with their licences and when they end (+ in=<Panorama configuration | show
+        // devices all>: which devices the Panorama manages) - from the copy, no request to the portal
+        if( isset( PH::$args['expiry'] ) )
+        {
+            require_once dirname( __FILE__ ) . '/../../lib/misc-classes/panw-data/PanwLicenceReport.php';
+            $c = $csp !== '' ? PanwSupportPortal::cspId( $csp ) : (string)( ( $store->accounts() ?? array() )['default'] ?? '' );
+            if( $c === '' || $store->devices( $c ) === array() )
+                throw new InvalidArgumentException( 'expiry: no devices in the copy' . ( $c !== '' ? ' of account ' . $c : '' ) . ' - pan-os-php type=panw-data source=support-assets sync [csp=]' );
+            $managed = null;
+            if( isset( PH::$args['in'] ) && is_string( PH::$args['in'] ) && PH::$args['in'] !== '' )
+                $managed = PanwLicenceReport::managed( PH::$args['in'] );
+            $live = array();
+            foreach( array_keys( $store->devices( $c ) ) as $sn )
+                if( ( $l = $store->deviceLive( $c, (string)$sn ) ) !== null )
+                    $live[(string)$sn] = $l;
+            $rep = PanwLicenceReport::build( $store->devices( $c ), $store->assets( $c ), $live, $managed, gmdate( 'Y-m-d' ), (int)( PH::$args['days'] ?? 90 ) );
+            foreach( $rep['devices'] as $d )
+                PH::print_stdout( sprintf( "%-16s %-10s %-24s licences:%-3d expired:%-2d ending:%-2d next end: %s%s", $d['serial'], $d['model'], $d['name'], $d['licences'],
+                    $d['expired'], $d['soon'], $d['next_end'] !== '' ? $d['next_end'] . ' (' . $d['next_days'] . ' days)' : '-', $d['in_panorama'] !== '' ? ' in Panorama: ' . $d['in_panorama'] : '' ) );
+            foreach( $rep['unregistered'] as $u )
+                PH::print_stdout( "managed by the Panorama, not registered in " . $c . ": " . $u['serial'] . ( $u['hostname'] !== '' ? ' (' . $u['hostname'] . ')' : '' ) );
+            PH::print_stdout( json_encode( $rep['summary'] ) );
+            $meta = 'CSP account ' . $c . ', as of ' . gmdate( 'Y-m-d' ) . ', warning ' . $rep['warn'] . ' days, pan-os-php type=panw-data source=support-devices expiry';
+            foreach( array( 'out' => function() use ( $rep, $meta ) { return PanwLicenceReport::html( $rep, 'Registered devices and their licences', $meta ); },
+                'csv-out' => function() use ( $rep ) { return PanwLicenceReport::csv( $rep ); },
+                'json-out' => function() use ( $rep ) { return json_encode( $rep, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n"; } ) as $arg => $f )
+                if( isset( PH::$args[$arg] ) && is_string( PH::$args[$arg] ) && PH::$args[$arg] !== '' )
+                {
+                    file_put_contents( PH::$args[$arg], $f() );
+                    PH::print_stdout( "written: " . PH::$args[$arg] );
+                }
+            return;
+        }
         // device serial=: everything about one device (the device page of the config viewer) - from the copy and the
         // cached PANW data, no request to the portal
         if( isset( PH::$args['device'] ) )

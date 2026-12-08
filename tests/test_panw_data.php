@@ -1092,6 +1092,36 @@ $frep2 = PanwFleetReport::build( $fdev, $fleetDirs, null );
 eq( array( strpos( $fhtml, '<script' ), strpos( $fhtml, 'CVE-2099-1002' ) !== FALSE, substr_count( $fcsv, "\n" ), strpos( $fcsv, 'CVE-2099-1001 (fixed 11.1.7-h12)' ) !== FALSE,
         $frep2['rows'][0]['recommended'], $frep2['package'], strpos( PanwFleetReport::html( $frep2, 't', 'm' ), 'needs the sign-in of the support portal' ) !== FALSE ),
     array( FALSE, TRUE, 4, TRUE, '11.1.7-h12', array(), TRUE ), 'fleet: HTML (no script) and CSV; without the portal the fix is the recommendation, no package' );
+// the registered devices with their licences and when they end; the managed devices of a Panorama against them
+require_once dirname( __FILE__ ) . '/../lib/misc-classes/panw-data/PanwLicenceReport.php';
+file_put_contents( $tmp . '/lr-pano.xml', '<?xml version="1.0"?><config version="11.1.0"><mgt-config><users/><devices><entry name="S1"/><entry name="S9"><vsys/></entry></devices></mgt-config>'
+    . '<devices><entry name="localhost.localdomain"><device-group><entry name="DG"><devices><entry name="S2"/></devices></entry></device-group></entry></devices></config>' );
+file_put_contents( $tmp . '/lr-sda.xml', '<response status="success"><result><devices><entry name="S1"><serial>S1</serial><hostname>fw-1</hostname>'
+    . '<vsys><entry name="vsys1"><display-name>v</display-name></entry></vsys></entry><entry name="S7"><hostname>fw-7</hostname></entry></devices></result></response>' );
+$lrDev = array(
+    'S1' => array( 'model' => 'PA-3220', 'name' => 'fw-1', 'panos' => '10.2.3', 'licence_list' => array(
+        array( 'name' => 'Threat Prevention', 'auth_code' => 'A1', 'until' => '2099-01-10', 'perpetual' => FALSE, 'trial' => FALSE ),
+        array( 'name' => 'Support', 'auth_code' => 'A2', 'until' => '2099-03-30', 'perpetual' => FALSE, 'trial' => FALSE ),
+        array( 'name' => 'PAN-DB', 'auth_code' => '=X', 'until' => '2098-12-01', 'perpetual' => FALSE, 'trial' => TRUE ) ) ),
+    'S2' => array( 'model' => 'PA-440', 'name' => 'fw-2', 'panos' => '11.1.2', 'licence_list' => array(
+        array( 'name' => 'Base', 'auth_code' => '', 'until' => '', 'perpetual' => TRUE, 'trial' => FALSE ) ) ) );
+$lr = PanwLicenceReport::build( $lrDev, array( 'S1' => array( 'support' => 'Premium' ) ), array( 's1' => array( 'sw-version' => '11.1.6' ) ),
+    PanwLicenceReport::managed( $tmp . '/lr-pano.xml' ), '2099-01-01', 30 );
+eq( array( PanwLicenceReport::managed( $tmp . '/lr-pano.xml' ), PanwLicenceReport::managed( $tmp . '/lr-sda.xml' ),
+        array_map( function( $r ) { return $r['serial'] . ' ' . $r['licence'] . ' ' . $r['until'] . ' ' . $r['days'] . ' ' . $r['state']; }, $lr['rows'] ),
+        array_map( function( $d ) { return $d['serial'] . ' ' . $d['panos'] . '/' . $d['panos_from'] . ' ' . $d['support'] . ' ' . $d['expired'] . '/' . $d['soon'] . ' ' . $d['next_end'] . ' ' . $d['in_panorama']; }, $lr['devices'] ),
+        $lr['unregistered'], $lr['summary'] ),
+    array( array( 'S1' => '', 'S9' => '' ), array( 'S1' => 'fw-1', 'S7' => 'fw-7' ),
+        array( 'S1 PAN-DB 2098-12-01 -31 expired', 'S1 Threat Prevention 2099-01-10 9 ends within 30 days', 'S1 Support 2099-03-30 88 ok', 'S2 Base perpetual  perpetual' ),
+        array( 'S1 11.1.6/device Premium 1/1 2099-01-10 yes', 'S2 11.1.2/portal  0/0  no' ), array( array( 'serial' => 'S9', 'hostname' => '' ) ),
+        array( 'devices' => 2, 'licences' => 4, 'expired' => 1, 'ending_within_30_days' => 1, 'devices_with_expired' => 1, 'not_in_panorama' => 1, 'in_panorama_not_registered' => 1 ) ),
+    'licence report: managed devices of a Panorama (configuration: mgt-config, not the device groups; show devices all: not the vsys), licences by end, devices, Panorama cross-check' );
+$lrCsv = PanwLicenceReport::csv( $lr );
+$lrHtml = PanwLicenceReport::html( $lr, 't', 'm' );
+$lr2 = PanwLicenceReport::build( $lrDev, array(), array(), null, '2099-01-01', 30, FALSE );
+eq( array( substr_count( $lrCsv, "\n" ), strpos( $lrCsv, "'=X" ) !== FALSE, strpos( $lrCsv, ',-31,' ) !== FALSE, strpos( $lrHtml, '<script' ), strpos( $lrHtml, 'not registered in this account' ) !== FALSE,
+        count( $lr2['rows'] ), isset( $lr2['summary']['not_in_panorama'] ), array_key_exists( 'in_panorama', $lr2['device_columns'] ) ),
+    array( 5, TRUE, TRUE, FALSE, TRUE, 3, FALSE, FALSE ), 'licence report: CSV (no formula, negative days kept), HTML without script; without a Panorama no cross-check, expired left out on request' );
 // the PAN-OS platform of a firewall model: the same number, else its series
 $tps = array( array( 'label' => 'PAN-OS for the PA-3200 Platform', 'Platform' => '3200', 'Product' => 'panos' ), array( 'label' => 'PAN-OS for the PA-3220 Special', 'Platform' => '3220x', 'Product' => 'panos' ),
     array( 'label' => 'PAN-OS for the PA-400 Platform', 'Platform' => '400', 'Product' => 'panos' ), array( 'label' => 'PAN-OS for VM-Series', 'Platform' => 'vm', 'Product' => 'panos' ),
@@ -1211,6 +1241,12 @@ eq( array( $rcO, array_column( $dj['sections'] ?? array(), 'id' ), $dj['model'] 
     array( 0, array( 'device', 'hardware', 'panos', 'advisories', 'known' ), 'PA-3220', '11.1.6', 3, TRUE, 0, TRUE, TRUE ),
     'cli: device serial= (device, hardware, PAN-OS, advisories, known issues); support-updates model= (the platform of the model)' );
 
+// the licence report on the command line: the devices of the copy, the managed devices of a Panorama configuration
+list( $rcX, $outX ) = $cliP( 'source=support-devices expiry days=60000 store=' . $cs . ' in=' . escapeshellarg( $tmp . '/lr-pano.xml' ) . ' out=' . escapeshellarg( $tmp . '/exp.html' )
+    . ' csv-out=' . escapeshellarg( $tmp . '/exp.csv' ) );
+eq( array( $rcX, strpos( $outX, '012345678902' ) !== FALSE, strpos( $outX, 'in Panorama: no' ) !== FALSE, strpos( $outX, 'not registered in' ) !== FALSE,
+        strpos( (string)@file_get_contents( $tmp . '/exp.html' ), 'Threat Prevention' ) !== FALSE, strpos( (string)@file_get_contents( $tmp . '/exp.csv' ), '"Serial number",Model,' ) === 0 ),
+    array( 0, TRUE, TRUE, TRUE, TRUE, TRUE ), 'cli: expiry - the licences of the devices of the copy, which the Panorama manages, as HTML and CSV' );
 // ---- new features and changes to default behavior per PAN-OS version
 $fs = $tmp . '/feat/docs.paloaltonetworks.com';
 $fput = function( string $path, string $html ) use ( $fs ) { @mkdir( dirname( $fs . $path ), 0755, TRUE ); file_put_contents( $fs . $path, $html ); };

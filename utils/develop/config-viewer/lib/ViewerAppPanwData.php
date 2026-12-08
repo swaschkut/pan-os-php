@@ -919,6 +919,72 @@ trait ViewerAppPanwData
     }
 
     /**
+     * GET panw-data/support/expiry?csp=&days=90[&pid=] - the registered devices of the user's copy with their licences
+     * and when they end (PanwLicenceReport, the same as type=panw-data source=support-devices expiry); with pid= the
+     * managed devices of the project's Panorama (its last PAN-OS and content report, else its newest configuration
+     * version): which devices it does not manage, which managed devices are not registered. From the copy, no request to
+     * the portal; personal (not with an API token).
+     */
+    public function panwSupportExpiry( array $user, array $q ): array
+    {
+        $this->panwSupportUser( $user );
+        $csp = is_string( $q['csp'] ?? null ) ? trim( $q['csp'] ) : '';
+        if( !preg_match( '/^[0-9]{1,15}$/', $csp ) )
+            throw new ViewerException( 'csp: the CSP account of your copy', 400 );
+        $store = $this->panwSupportStore( $user );
+        $devices = $store->devices( $csp );
+        if( $devices === array() )
+            throw new ViewerException( 'not found: no devices in your copy of account ' . $csp . ' (Devices: Sync now)', 404 );
+        if( !class_exists( 'PanwLicenceReport', FALSE ) )
+            require_once $this->repoDir . '/lib/misc-classes/panw-data/PanwLicenceReport.php';
+        $managed = null;
+        $from = '';
+        $pid = is_string( $q['pid'] ?? null ) ? trim( $q['pid'] ) : '';
+        if( $pid !== '' )
+        {
+            $p = $this->projectGet( $user, $pid );
+            $f = $this->panwFleetFile( $user, $p['pid'] );
+            $fleet = is_file( $f ) ? json_decode( (string)file_get_contents( $f ), TRUE ) : null;
+            if( is_array( $fleet ) && isset( $fleet['rows'] ) )
+            {
+                $managed = array_column( $fleet['rows'], 'hostname', 'serial' );
+                $from = 'project ' . $p['name'] . ': show devices all of ' . ( $fleet['from']['target'] ?? '?' ) . ', ' . gmdate( 'Y-m-d H:i', (int)( $fleet['from']['at'] ?? 0 ) ) . ' UTC';
+            }
+            else
+            {
+                $c = $this->q( 'SELECT name, file FROM configs WHERE project_id = ? ORDER BY created DESC, id DESC LIMIT 1', array( $p['id'] ) )->fetch();
+                $file = $c && preg_match( '/^[0-9a-f]{32}\.xml$/', (string)$c['file'] ) ? $this->projectDir( $p['pid'] ) . '/' . $c['file'] : '';
+                if( $file === '' || !is_file( $file ) )
+                    throw new ViewerException( 'project ' . $p['name'] . ': no configuration and no PAN-OS and content report yet', 400 );
+                if( self::configPlatform( $file ) !== 'panorama' )
+                    throw new ViewerException( 'project ' . $p['name'] . ': its newest configuration is not one of a Panorama', 400 );
+                $managed = PanwLicenceReport::managed( $file );
+                $from = 'project ' . $p['name'] . ': configuration ' . $c['name'];
+            }
+        }
+        $live = array();
+        foreach( array_keys( $devices ) as $sn )
+            if( ( $l = $store->deviceLive( $csp, (string)$sn ) ) !== null )
+                $live[(string)$sn] = $l;
+        $days = isset( $q['days'] ) && is_string( $q['days'] ) && ctype_digit( $q['days'] ) ? (int)$q['days'] : 90;
+        $rep = PanwLicenceReport::build( $devices, $store->assets( $csp ), $live, $managed, gmdate( 'Y-m-d' ), $days, ( $q['expired'] ?? '1' ) !== '0' );
+        $meta = $store->meta( $csp );
+        return $rep + array( 'csp' => $csp, 'managed_from' => $from, 'synced_at' => (int)( $meta['synced_at'] ?? 0 ) );
+    }
+
+    /** GET panw-data/support/expiry/export?csp=&days=&pid=&format=html|csv - the licence report as a file */
+    public function panwSupportExpiryExport( array $user, array $q ): array
+    {
+        $rep = $this->panwSupportExpiry( $user, $q );
+        $name = 'licences-' . $rep['csp'] . '-' . gmdate( 'Ymd' );
+        $meta = 'CSP account ' . $rep['csp'] . ', copy of ' . ( $rep['synced_at'] ? gmdate( 'Y-m-d H:i', $rep['synced_at'] ) . ' UTC' : '?' ) . ', as of ' . $rep['today']
+            . ', warning ' . $rep['warn'] . ' days' . ( $rep['managed_from'] !== '' ? ', Panorama: ' . $rep['managed_from'] : '' );
+        return ( $q['format'] ?? 'html' ) === 'csv'
+            ? array( 'type' => 'text/csv; charset=utf-8', 'name' => $name . '.csv', 'body' => PanwLicenceReport::csv( $rep ) )
+            : array( 'type' => 'text/html; charset=utf-8', 'name' => $name . '.html', 'body' => PanwLicenceReport::html( $rep, 'Registered devices and their licences', $meta ) );
+    }
+
+    /**
      * POST panw-data/support/device/check {csp, serial, kid} - is it this device? With one of the user's API keys of a
      * firewall / Panorama (its management address): show system info - the serial of the device against the one of the
      * portal; a Panorama: show devices all - whether it manages the device (connected, host name, PAN-OS). Read only;

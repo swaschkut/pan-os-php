@@ -24,7 +24,7 @@
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
  *   POST projects/<pid>/configs/<cid>/device-write/runs {kid, mode dry-run|apply, dry_run}, POST projects/<pid>/device-commit/runs {kid}, POST projects/<pid>/device-push/runs {kid, devicegroups}, GET approvals, POST projects/<pid>/runs/<jid>/approval {decision approve|refuse}
  *   GET|POST csp/shares, DELETE csp/shares/<id> (the owner shares a CSP account: user, perms read|sync, parts), GET csp/accounts (own + shared), GET csp/<csp>/<part>?serial=&q=&offset=&limit=&owner=, POST csp/<csp>/sync {full, owner}; GET|POST user-tokens, DELETE user-tokens/<tid> (API tokens without project: csp_perms, csp_ids)
- *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), POST panw-data/<source>/calc {input} (the calculator of a source, e.g. the credits estimators), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}, POST / GET panw-data/support/licences (the licence files of a device), GET panw-data/support/device?csp=&serial= (the device page), PUT panw-data/support/device/link {csp, serial, pid}, POST panw-data/support/device/check {csp, serial, kid} (the serial of the device by its API key), GET panw-data/support/project-devices?pid= (the devices linked to a project), POST panw-data/support/download {csp, kind, content, file}, GET panw-data/support/files[/<folder>/<file>], DELETE panw-data/support/files/<folder>/<file>, GET panw-data/fleet?pid= (PAN-OS and content of the firewalls of a project's Panorama: the last report), POST panw-data/fleet {pid, kid} (a new one: show devices all), GET panw-data/fleet/export?pid=&format=html|csv
+ *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), POST panw-data/<source>/calc {input} (the calculator of a source, e.g. the credits estimators), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}, POST / GET panw-data/support/licences (the licence files of a device), GET panw-data/support/device?csp=&serial= (the device page), PUT panw-data/support/device/link {csp, serial, pid}, POST panw-data/support/device/check {csp, serial, kid} (the serial of the device by its API key), GET panw-data/support/project-devices?pid= (the devices linked to a project), POST panw-data/support/download {csp, kind, content, file}, GET panw-data/support/files[/<folder>/<file>], DELETE panw-data/support/files/<folder>/<file>, GET panw-data/fleet?pid= (PAN-OS and content of the firewalls of a project's Panorama: the last report), POST panw-data/fleet {pid, kid} (a new one: show devices all), GET panw-data/fleet/export?pid=&format=html|csv, GET panw-data/support/expiry?csp=&days=&pid= (the registered devices with their licences and when they end; pid: the managed devices of the project's Panorama), GET panw-data/support/expiry/export?…&format=html|csv
  *   (every row as a file), GET panw-data/<source>/images/<name>; GET panw-data/export (all sources with data as one zip), POST panw-data/import (file, newer, only), POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
@@ -572,6 +572,22 @@ try
             header( 'Content-Type: application/zip' );
             header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
             header( 'X-Content-Type-Options: nosniff' );
+            header( 'Cache-Control: no-store' );
+            echo $d['body'];
+            exit;
+        }
+        // the registered devices with their licences and when they end (the copy; + the managed devices of a project's Panorama)
+        if( $n === 3 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'expiry' )
+            viewerOut( $app->panwSupportExpiry( $user, $_GET ) );
+        if( $n === 4 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'expiry' && $route[3] === 'export' )
+        {
+            $d = $app->panwSupportExpiryExport( $user, $_GET );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: ' . $d['type'] );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( "Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'" );
             header( 'Cache-Control: no-store' );
             echo $d['body'];
             exit;

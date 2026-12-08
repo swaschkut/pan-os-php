@@ -597,6 +597,17 @@ eq( array( $fl0[0], array_key_exists( 'report', $fl0[1] ) ? $fl0[1]['report'] : 
         $alice( 'POST', 'panw-data/fleet', array( 'pid' => $pidD, 'kid' => 'nope' ) )[0], $alice( 'GET', 'panw-data/fleet/export?pid=' . $pidB )[0] ),
     array( 200, null, array( 'fw-2', 'pano' ), 200, array( 'fw-2' => '11.1.6' ), 1, 'localhost', 1, 200, TRUE, FALSE, 200, TRUE, FALSE, 404, 404, 400, 404 ),
     'fleet: show devices all of the Panorama with an own key, the report kept and exported (HTML without script, CSV), the version kept for the copy, members only, the key never shown' );
+// the registered devices with their licences and when they end - with the Panorama of the project (its last report)
+$ex0 = $alice( 'GET', 'panw-data/support/expiry?csp=333&days=36500' );
+$ex1 = $alice( 'GET', 'panw-data/support/expiry?csp=333&days=36500&pid=' . $pidD );
+$exH = $alice( 'GET', 'panw-data/support/expiry/export?csp=333&pid=' . $pidD . '&format=html' );
+$exC = $alice( 'GET', 'panw-data/support/expiry/export?csp=333&format=csv' );
+eq( array( $ex0[0], $ex0[1]['panorama'] ?? null, count( $ex0[1]['devices'] ?? array() ) > 0, count( $ex0[1]['rows'] ?? array() ) > 0,
+        array_column( $ex1[1]['devices'] ?? array(), 'in_panorama', 'serial' )['012345678902'] ?? null, strpos( (string)( $ex1[1]['managed_from'] ?? '' ), 'show devices all of localhost' ) !== FALSE,
+        $exH[0], strpos( (string)$exH[2], 'Registered devices and their licences' ) !== FALSE, strpos( (string)$exH[2], '<script' ), $exC[0], strpos( (string)$exC[2], '"Serial number",' ) === 0,
+        $root( 'GET', 'panw-data/support/expiry?csp=333' )[0], $alice( 'GET', 'panw-data/support/expiry?csp=x' )[0], $alice( 'GET', 'panw-data/support/expiry?csp=333&pid=' . $pidB )[0] ),
+    array( 200, FALSE, TRUE, TRUE, 'yes', TRUE, 200, TRUE, FALSE, 200, TRUE, 404, 400, 404 ),
+    'licence expiry: the devices of the copy with their licences, the Panorama of a project (its last report), HTML / CSV; personal, only projects of the user' );
 $alice( 'DELETE', 'keys/' . $kPano );
 $kOther = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => 'localhost', 'port' => $fwPort, 'key' => 'KEY-OTHER-01', 'label' => 'other' ) )[1]['kid'] ?? '' );
 $c3 = $chk( $kOther );

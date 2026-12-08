@@ -793,6 +793,8 @@ async function openFromHash() {
     if (h.get('page') === 'panw-device') { await showPanwDevice(h.get('csp'), h.get('serial')); return true; }
     // PAN-OS and content of the firewalls of a project's Panorama (js/panw-fleet.js): #page=panw-fleet&pid=<project>
     if (h.get('page') === 'panw-fleet') { await showPanwFleet(h.get('pid')); return true; }
+    // the registered devices with their licences and when they end (js/panw-fleet.js): #page=panw-expiry&csp=<account>[&pid=][&days=]
+    if (h.get('page') === 'panw-expiry') { await showPanwExpiry(h.get('csp'), h.get('pid'), h.get('days')); return true; }
     if (h.get('page') === 'panw-data') { await showPanwData(h.get('source'), Object.fromEntries([...h.entries()].filter(([k]) => k !== 'page' && k !== 'source'))); return true; }
     if (h.get('project')) {
         if (h.get('tab')) { state.projectTab = state.projectTab || {}; state.projectTab[h.get('project')] = h.get('tab'); }

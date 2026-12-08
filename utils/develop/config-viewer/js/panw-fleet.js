@@ -4,6 +4,9 @@
  * fleet), per firewall the advisories of its version and the version that fixes them, end of life, preferred release,
  * content against the newest, HA peers with other versions, the offline update package (download into the viewer) and the
  * report as HTML / CSV (GET panw-data/fleet/export).
+ * The registered devices of a CSP account with their licences and when they end (#page=panw-expiry&csp=, opened from PANW
+ * data, Support portal, Devices): GET panw-data/support/expiry (PanwLicenceReport, the same as type=panw-data
+ * source=support-devices expiry) - with a Panorama project the devices it manages against the registered ones.
  */
 'use strict';
 
@@ -74,4 +77,49 @@ async function showPanwFleet(pid) {
                 : el('p', { class: 'muted', text: 'no API key of a Panorama of yours - Account, My API keys (management address + key)' })),
         body);
     render(o.report);
+}
+
+async function showPanwExpiry(csp, pid, days) {
+    setPlace({ page: 'panw-expiry', csp: csp || '', pid: pid || '', days: days || '' });
+    const q = () => ({ csp: csp || '', days: daysIn.value || '90', pid: prj.value, expired: expired.checked ? '1' : '0' });
+    const daysIn = el('input', { type: 'number', min: '1', max: '3650', value: days || '90', style: 'width:6em' });
+    const expired = el('input', { type: 'checkbox' }); expired.checked = true;
+    const projects = ((await api('GET', 'projects')).projects || []).filter(p => !/^0+$/.test(p.pid));
+    const prj = el('select', {}, [el('option', { value: '', text: 'no Panorama' }), ...projects.map(p => el('option', { value: p.pid, text: p.name }))]);
+    prj.value = pid || '';
+    const body = el('div', {});
+    const exportLink = (format, text) => el('a', { class: 'button', download: '', text,
+        href: API + '/panw-data/support/expiry/export?' + new URLSearchParams({ ...q(), format }).toString() });
+    async function load() {
+        setPlace({ page: 'panw-expiry', csp: csp || '', pid: prj.value, days: daysIn.value });
+        body.replaceChildren(el('span', { class: 'panw-row-state', text: 'reading your copy …' }));
+        let r;
+        try { r = await api('GET', 'panw-data/support/expiry?' + new URLSearchParams(q()).toString()); }
+        catch (e) { body.replaceChildren(el('p', { class: 'error', text: (e && e.message) || String(e) })); return; }
+        const devLink = (sn) => el('a', { href: '#' + new URLSearchParams({ page: 'panw-device', csp: r.csp, serial: sn }).toString(), target: '_blank', rel: 'noopener', text: sn });
+        const cell = (k, v, row) => k === 'serial' ? el('td', {}, devLink(v)) : el('td', { class: 'wrap', text: v === null || v === undefined ? '' : String(v) });
+        const stateCls = (st) => st === 'expired' ? 'panw-fleet-bad' : /^ends within/.test(st || '') ? 'panw-fleet-warn' : '';
+        const s = r.summary || {};
+        body.replaceChildren(
+            el('table', { class: 'plain' }, el('tbody', {}, el('tr', {}, Object.keys(s).map(k => el('th', { text: k.replace(/_/g, ' ') }))),
+                el('tr', {}, Object.values(s).map(v => el('td', { text: String(v) }))))),
+            el('div', { class: 'row' }, el('span', { class: 'muted', text: 'Your copy of account ' + r.csp + (r.synced_at ? ', synced ' + fmtTime(r.synced_at) : '') + ', as of ' + r.today
+                + (r.managed_from ? ' - Panorama: ' + r.managed_from : '') }), exportLink('html', 'Export HTML'), exportLink('csv', 'Export CSV')),
+            el('div', { class: 'card' }, el('h3', { text: 'Devices (' + r.devices.length + ')' }), el('div', { class: 'panw-fleet-scroll' },
+                table(Object.values(r.device_columns), r.devices.map(d => el('tr', { class: d.expired ? 'panw-fleet-bad' : (d.soon || d.in_panorama === 'no' ? 'panw-fleet-warn' : '') },
+                    Object.keys(r.device_columns).map(k => cell(k, d[k], d))))))),
+            el('div', { class: 'card' }, el('h3', { text: 'Licences - the first to end on top (' + r.rows.length + ')' }), el('div', { class: 'panw-fleet-scroll' },
+                table(Object.values(r.columns), r.rows.map(x => el('tr', { class: stateCls(x.state) }, Object.keys(r.columns).map(k => cell(k, x[k], x))))))),
+            r.panorama ? el('div', { class: 'card' }, el('h3', { text: 'Managed by the Panorama, not registered in this account (' + r.unregistered.length + ')' }),
+                r.unregistered.length ? table(['Serial number', 'Host name'], r.unregistered.map(u => el('tr', { class: 'panw-fleet-warn' }, el('td', { text: u.serial }), el('td', { text: u.hostname }))))
+                    : el('p', { class: 'muted', text: 'none' })) : null);
+    }
+    main(el('h2', { text: 'Licence expiry - CSP account ' + (csp || '') }),
+        el('div', { class: 'card' },
+            el('p', { class: 'muted', text: 'Every registered device of your copy of the support portal with its licences and when they end (no request to the portal - Devices: Sync now for a new copy). With a Panorama project: which devices it manages (its last PAN-OS and content report, else its newest configuration).' }),
+            el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); load(); } },
+                el('label', {}, 'Warn ', daysIn, ' days ahead'), el('label', { class: 'chk' }, expired, ' expired licences'), el('label', {}, 'Panorama: ', prj),
+                el('button', { type: 'submit', class: 'primary', text: 'Show' }))),
+        body);
+    await load();
 }
