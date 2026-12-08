@@ -102,10 +102,11 @@ of PANW data, not with an API token.
   roles, MFA
 * **Members**: name, email, roles, state, MFA, activated, last sign-in
 * **Devices** (Products → Devices of the portal, in the copy): serial, model, name, group, PAN-OS, the licences with their
-  dates (perpetual, trial), how many licence files, auth codes, first expiry, address. One device chosen: **Fetch licence
-  files** - the licence files of the device from the portal, now (kept in your copy, encrypted) - and **Licence files
-  (zip)**: the files of the device with `licences.txt` (what each is), for a firewall without internet: Device → Licenses →
-  Manually upload license key
+  dates (perpetual, trial), how many licence files, auth codes, first expiry, address. At the end of each row (it stays in
+  view): **Fetch** - the licence files of the firewall from the portal, now (kept in your copy, encrypted; the row shows
+  the state and the number of files) - and **Zip**: its files with `licences.txt` (what each is), for a firewall without
+  internet: Device → Licenses → Manually upload license key. **Fetch licence files of all N firewalls shown**: every
+  firewall of the list (search / device filter), one after the other
 * **Updates** (live, the Updates page of the portal): **Software updates** (PAN-OS, GlobalProtect, plug-ins - the platforms
   of the devices of your account) or **Dynamic updates** (Apps + Threats, Antivirus, WildFire, …), per platform / content,
   all releases, the preferred ones, the **base images** (x.y.0 of each release; when x.y.0 is not offered any more the

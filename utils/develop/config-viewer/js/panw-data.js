@@ -413,19 +413,70 @@ function panwStorePage(list, src, tabs, preset) {
             t.offset + t.rows.length < t.total ? el('button', { type: 'button', text: 'Next', onclick: () => run(async () => { offset += PANW_LIMIT; await load(); }) }) : null,
             serial && shownCsp && src.id === 'support-assets' ? el('button', { type: 'button', text: 'Refresh this asset', title: 'its licences and address again from the portal, now',
                 onclick: () => run(async () => { try { await api('POST', 'panw-data/support/refresh', { csp: shownCsp, serial }); } finally { traceBox.refresh(); } await load(); }) }) : null,
-            // the licence files of a device: from the portal now (kept in your copy), then as a zip
-            serial && shownCsp && src.id === 'support-devices' ? el('button', { type: 'button', text: 'Fetch licence files', title: 'the licence files of this device from the portal, now (for a firewall without internet)',
-                onclick: () => run(async () => {
-                    let r = null;
-                    try { r = await api('POST', 'panw-data/support/licences', { csp: shownCsp, serial }); } finally { traceBox.refresh(); }
-                    await load();
-                    const bad = (r.files || []).filter(f => f.error);
-                    if (bad.length) throw new Error('Not every licence file came: ' + bad.map(f => f.name + ': ' + f.error).join('; '));
-                }) }) : null,
-            serial && shownCsp && src.id === 'support-devices' && t.rows.length && t.rows[0].files_at ? el('a', { class: 'button', download: '',
-                href: API + '/panw-data/support/licences?' + new URLSearchParams({ csp: shownCsp, serial }).toString(), text: 'Licence files (zip, ' + t.rows[0].files_at + ')',
-                title: 'upload into the firewall: Device > Licenses > Manually upload license key' }) : null),
-            t.rows.length ? panwRows(t, src.id) : null);
+            // the licence files of every firewall shown (one after the other, each row shows its state)
+            src.id === 'support-devices' && shownCsp && t.rows.length ? el('button', { type: 'button', class: 'primary',
+                text: 'Fetch licence files of ' + (t.rows.length === 1 ? 'this firewall' : 'all ' + t.rows.length + ' firewalls shown'),
+                title: 'the licence files from the portal, now (kept in your copy) - for firewalls without internet', onclick: (ev) => fetchAll(ev.currentTarget) }) : null),
+            t.rows.length ? (src.id === 'support-devices' ? devicesTable(t) : panwRows(t, src.id)) : null);
+    }
+    // support-devices: per firewall at the end of its row - Fetch (the licence files from the portal) and the zip of them
+    const licRows = new Map();
+    function licCell(r) {
+        const c = licRows.get(r.serial);
+        if (!c) return;
+        c.tr.classList.toggle('panw-row-busy', c.state === 'busy');
+        c.tr.classList.toggle('panw-row-done', c.state === 'done');
+        c.tr.classList.toggle('panw-row-failed', c.state === 'failed');
+        const zip = c.at ? el('a', { class: 'button', download: '', href: API + '/panw-data/support/licences?' + new URLSearchParams({ csp: shownCsp, serial: r.serial }).toString(),
+            text: 'Zip', title: 'the licence files of ' + r.serial + ' (fetched ' + c.at + ') - upload into the firewall: Device > Licenses > Manually upload license key' }) : null;
+        c.td.replaceChildren(...[c.state === 'busy' ? el('span', { class: 'panw-row-state', text: 'Fetching …' })
+            : el('button', { type: 'button', text: c.at ? 'Fetch again' : 'Fetch', onclick: () => fetchOne(r) }),
+            zip, c.note ? el('div', { class: (c.state === 'failed' ? 'error ' : 'muted ') + 'panw-row-state', text: c.note }) : null].filter(Boolean));
+    }
+    function devicesTable(t) {
+        licRows.clear();
+        const tbl = panwRows(t, src.id);
+        tbl.querySelector('thead tr').append(el('th', { class: 'panw-sticky-end', text: 'Fetch / zip' }));
+        [...tbl.querySelectorAll('tbody tr')].forEach((tr, i) => {
+            const r = t.rows[i];
+            if (!r) return;
+            const td = el('td', { class: 'panw-row-action panw-sticky-end' });
+            tr.append(td);
+            licRows.set(r.serial, { tr, td, at: r.files_at || '', state: '', note: r.files_at ? 'fetched ' + r.files_at : '' });
+            licCell(r);
+        });
+        return tbl;
+    }
+    async function fetchOne(r) {
+        const c = licRows.get(r.serial);
+        if (!c || c.state === 'busy') return;
+        c.state = 'busy'; c.note = ''; licCell(r);
+        try {
+            const res = await api('POST', 'panw-data/support/licences', { csp: shownCsp, serial: r.serial });
+            const bad = (res.files || []).filter(f => f.error);
+            const ok = (res.files || []).length - bad.length;
+            c.at = fmtTime(res.at || 0);
+            c.state = bad.length ? 'failed' : 'done';
+            c.note = ok + ' licence file' + (ok === 1 ? '' : 's') + (bad.length ? ', not: ' + bad.map(f => f.name + ' (' + f.error + ')').join('; ') : '');
+        } catch (e) {
+            c.state = 'failed'; c.note = (e && e.message) || String(e);
+        } finally {
+            traceBox.refresh();
+        }
+        licCell(r);
+    }
+    async function fetchAll(btn) {
+        btn.disabled = true;
+        const rows = [...licRows.keys()];
+        try {
+            for (let i = 0; i < rows.length; i++) {
+                btn.textContent = 'Fetching ' + (i + 1) + ' of ' + rows.length + ' …';
+                await fetchOne({ serial: rows[i] });
+            }
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Fetch licence files again (' + rows.length + ')';
+        }
     }
     const reload = () => run(async () => { offset = 0; await load(); await showStatus(); });
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the support portal: your own copy.' }), tabs,

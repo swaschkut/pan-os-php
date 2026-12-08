@@ -337,6 +337,11 @@ tr.panw-row-busy td { background: #fff7e0; }
 tr.panw-row-done td { background: #eef8ee; }
 tr.panw-row-failed td { background: #fdeeee; }
 td.panw-row-action { white-space: nowrap; }
+/* the action at the end of a wide row stays in view (licence files of a firewall) */
+table.plain .panw-sticky-end, .panw-sticky-end { position: sticky; right: 0; background: var(--bg, #fff); box-shadow: -6px 0 6px -6px rgba(0, 0, 0, 0.25); z-index: 1; }
+tr.panw-row-busy td.panw-sticky-end { background: #fff7e0; }
+tr.panw-row-done td.panw-sticky-end { background: #eef8ee; }
+tr.panw-row-failed td.panw-sticky-end { background: #fdeeee; }
 .panw-row-state { font-weight: 600; }
 .panw-calc fieldset.panw-calc-multi { border: 1px solid var(--line); margin: 8px 0; padding: 6px 10px; }
 .panw-calc-group { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 2px 0; }
