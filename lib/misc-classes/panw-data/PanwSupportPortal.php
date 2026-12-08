@@ -387,13 +387,25 @@ class PanwSupportPortal
             'ContentType' => $software ? 'SOFTWARE' : 'CONTENT' );
         if( !$software )
             $b['Label'] = (string)( $type['label'] ?? '' );
-        $url = self::BASE . '/api/ExternalServices/GetDownloadUrl&' . http_build_query( array( 'userAccountId' => $this->userAccountId, 'supportAccountId' => $this->supportAccountId ) );
+        // as the page (recorded 2026-12-08): the ids in the query
+        $url = self::BASE . '/api/ExternalServices/GetDownloadUrl?' . http_build_query( array( 'userAccountId' => $this->userAccountId, 'supportAccountId' => $this->supportAccountId ) );
         $r = $this->sso->request( 'POST', $url, array( 'Accept: application/json, text/plain, */*', 'Authorization: Bearer ' . $this->token, 'Referer: ' . self::BASE . '/',
             'Content-Type: application/json' ), json_encode( $b, JSON_UNESCAPED_SLASHES ), FALSE );
         $j = json_decode( (string)$r[3], TRUE );
         $u = is_array( $j ) ? (string)( $j['DownloadUrl'] ?? $j['downloadUrl'] ?? '' ) : '';
         if( $r[0] !== 200 || empty( $j['Success'] ?? $j['success'] ?? FALSE ) || !preg_match( '#^https://downloads\.paloaltonetworks\.com/#', $u ) )
-            throw new RuntimeException( 'support portal: no download address for ' . $file['fileName'] . ' (HTTP ' . $r[0] . ') - your account may not be entitled to it' );
+        {
+            // the reason of the portal (its message, without numbers / addresses) - for the run.log
+            $why = '';
+            foreach( array( 'Message', 'message', 'Error', 'error', 'ErrorMessage', 'errorMessage', 'title' ) as $k )
+                if( is_array( $j ) && is_string( $j[$k] ?? null ) && trim( $j[$k] ) !== '' )
+                {
+                    $why = trim( preg_replace( array( '#https?://\S+#', '/\d{5,}/' ), array( '<address>', '<number>' ), mb_substr( $j[$k], 0, 200 ) ) );
+                    break;
+                }
+            throw new RuntimeException( 'support portal: no download address for ' . $file['fileName'] . ' (HTTP ' . $r[0] . ( $why !== '' ? ': ' . $why : '' ) . ')'
+                . ( $r[0] === 403 || ( $r[0] === 200 && $why === '' ) ? ' - your account may not be entitled to it' : '' ) );
+        }
         return $u;
     }
 

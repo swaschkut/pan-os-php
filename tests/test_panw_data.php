@@ -1006,6 +1006,16 @@ $dlCall = array_values( array_filter( $GLOBALS['portalMock']['calls'], function(
 eq( array( basename( $path ), $bytes, $sha === hash_file( 'sha256', $path ), is_file( $path . '.part' ), $dlCall[0][3]['FolderName'] ?? null, $dlCall[0][3]['ContentType'] ?? null ),
     array( 'PanOS_3200-11.2.4', strlen( str_repeat( 'IMAGE-PanOS_3200-11.2.4-', 50 ) ), TRUE, FALSE, 'software', 'SOFTWARE' ),
     'updates: download of a software image - the signed address of the portal, the file, its SHA-256 as the portal\'s' );
+// the address request as the portal wants it (recorded 2026-12-08): the ids in the query; a dynamic update with its label
+list( $pathD ) = PanwDataSupportUpdates::download( $sso, '', 'dynamic', '100', 'panupv2-all-contents-9183-10399', $tmp . '/dl' );
+$dlCalls = array_values( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return strpos( $c[1], '/api/ExternalServices/GetDownloadUrl' ) === 0; } ) );
+$portal = PanwSupportPortal::open( $sso, '' );
+$err = '';
+try { $portal->downloadUrl( 'software', array( 'Platform' => null, 'Product' => null ), array( 'fileName' => 'PanOS_x' ) ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( array( basename( $pathD ), $dlCalls[1][3] ?? null, $err ),
+    array( 'panupv2-all-contents-9183-10399', array( 'FileName' => 'panupv2-all-contents-9183-10399', 'FolderName' => 'content', 'Platform' => null, 'Product' => null, 'ContentType' => 'CONTENT', 'Label' => 'Apps + Threats' ),
+        'support portal: no download address for PanOS_x (HTTP 400: bad body)' ),
+    'updates: GetDownloadUrl?userAccountId=&supportAccountId= (as the page), the body of a dynamic update; an error names the reason of the portal' );
 $err = null;
 try { $sso->download( 'https://downloads.paloaltonetworks.com/software/x?__gda__=sig1', $tmp . '/dl/bad', str_repeat( '0', 64 ) ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'SHA-256' ) !== FALSE, file_exists( $tmp . '/dl/bad' ), file_exists( $tmp . '/dl/bad.part' ) ), array( TRUE, FALSE, FALSE ),

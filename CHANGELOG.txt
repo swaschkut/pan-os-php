@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* type=panw-data source=support-updates download / config-viewer tab Updates, Download | every download failed with "no download address … (HTTP 400)": the account ids were sent after an & instead of in the query of GetDownloadUrl (as the portal page does, checked with a recorded download of a software and a dynamic update). The error names the reason of the portal now (run.log)
 * type=certificate | a certificate of the configuration that openssl can not read stopped the run ("Died on user notice or warning", openssl_x509_read in CertificateChain): skipped now; the uses of the certificates are read once per template / configuration and the issuers found by subject (a template with 1000+ certificates)
 * type=chainguard | a certificate as DER whose last byte is a blank, newline or quote (about 2 of 100) was cut by the trim of a PEM text and refused - DER is kept as it is
 * API connection | a run without input (not interactive) whose device is not reachable / whose key is not valid waited forever for a password - now an error

@@ -80,8 +80,17 @@ function portalMock(): callable
         }
         elseif( strpos( $path, '/api/ExternalServices/GetDownloadUrl' ) === 0 && $auth === 'Bearer aaa.bbb.ccc' )
         {
+            // as the portal (recorded 2026-12-08): the ids in the query (?userAccountId=&supportAccountId=) - else 400;
+            // body FileName, FolderName, Platform, Product, ContentType SOFTWARE | CONTENT (+ Label of a dynamic update)
             $b = json_decode( (string)$body, TRUE );
-            $out = $json( array( 'Success' => TRUE, 'DownloadUrl' => 'https://downloads.paloaltonetworks.com/' . $b['FolderName'] . '/' . $b['FileName'] . '?__gda__=sig1' ) );
+            $sw = ( $b['ContentType'] ?? '' ) === 'SOFTWARE';
+            if( $path !== '/api/ExternalServices/GetDownloadUrl' || ( $q['userAccountId'] ?? '' ) === '' || ( $q['supportAccountId'] ?? '' ) === '' )
+                $out = array( 400, array( 'Content-Type: application/json' ), json_encode( array( 'Message' => 'The request is invalid. userAccountId 123456789 missing' ) ) );
+            elseif( !is_array( $b ) || ( $b['FolderName'] ?? '' ) !== ( $sw ? 'software' : 'content' ) || ( !$sw && ( $b['ContentType'] ?? '' ) !== 'CONTENT' )
+                || ( $sw && ( !is_string( $b['Platform'] ?? null ) || !is_string( $b['Product'] ?? null ) ) ) || ( !$sw && !is_string( $b['Label'] ?? null ) ) )
+                $out = array( 400, array( 'Content-Type: application/json' ), json_encode( array( 'Message' => 'bad body' ) ) );
+            else
+                $out = $json( array( 'Success' => TRUE, 'DownloadUrl' => 'https://downloads.paloaltonetworks.com/' . $b['FolderName'] . '/' . $b['FileName'] . '?__gda__=sig1' ) );
         }
         elseif( preg_match( '#^/SupportAccount/MyAccount(/(\d+))?$#', $path, $m ) )
         {

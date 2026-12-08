@@ -217,7 +217,7 @@ licence file: a link `GET /License/DownloadLicenseKey?licenseId=<Id>`. Updates: 
 Platform, Product, ContentType, Min/MaxVersionRequired, hasMultipleReleaseTypes); `GetContentUpdates` body (software:
 ContentType SOFTWARE, Platform, Product, hasMultipleReleaseTypes, label, releaseType Preferred|All; dynamic: ContentType of
 the type, Min/MaxVersionRequired, label, releaseType All); the download: `POST
-/api/ExternalServices/GetDownloadUrl&userAccountId=&supportAccountId=` (the ids after an &, as the page) body {FileName,
+/api/ExternalServices/GetDownloadUrl?userAccountId=&supportAccountId=` (corrected 2026-12-08 after a recorded download: the ids in the query, not after an &) body {FileName,
 FolderName (software | content), Platform, Product, ContentType SOFTWARE|CONTENT, Label (dynamic)} → `{Success,
 DownloadUrl}` - https://downloads.paloaltonetworks.com/<folder>/<file>?__gda__=<signature>. Built: sources
 `support-devices` (in the copy), `support-updates` (live), licence files (copy, zip), downloads into the installation
