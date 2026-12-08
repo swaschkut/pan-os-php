@@ -72,7 +72,7 @@ class PanwDataSupportUpdates extends PanwDataSource
 
     public function columns(): array
     {
-        return array( 'version' => 'Version', 'released' => 'Released', 'release_type' => 'Release type', 'content' => 'Content', 'file' => 'File', 'size' => 'Size',
+        return array( 'version' => 'Version', 'mark' => 'Base / latest', 'released' => 'Released', 'release_type' => 'Release type', 'content' => 'Content', 'file' => 'File', 'size' => 'Size',
             'sha256' => 'SHA-256', 'md5' => 'MD5', 'notes' => 'Release notes', 'models' => 'Models' );
     }
 
@@ -83,8 +83,9 @@ class PanwDataSupportUpdates extends PanwDataSource
             'kind' => array( 'label' => 'Kind', 'kind' => 'choice', 'required' => TRUE, 'choices' => array( 'software', 'dynamic' ),
                 'labels' => array( 'software' => 'Software updates', 'dynamic' => 'Dynamic updates' ) ),
             'content' => array( 'label' => 'Platform / content', 'kind' => 'text', 'list' => TRUE, 'empty' => 'the first one' ),
-            'release' => array( 'label' => 'Releases', 'kind' => 'choice', 'required' => TRUE, 'choices' => array( 'all', 'preferred' ),
-                'labels' => array( 'all' => 'all', 'preferred' => 'preferred only' ) ),
+            'release' => array( 'label' => 'Releases', 'kind' => 'choice', 'required' => TRUE, 'choices' => array( 'all', 'preferred', 'base', 'latest', 'base-latest' ),
+                'labels' => array( 'all' => 'all', 'preferred' => 'preferred only', 'base' => 'base images (x.y.0)', 'latest' => 'latest of each x.y',
+                    'base-latest' => 'base images + latest' ) ),
             'q' => array( 'label' => 'Search (version, file)', 'kind' => 'text' ),
         );
     }
@@ -144,16 +145,88 @@ class PanwDataSupportUpdates extends PanwDataSource
         $type = self::typeOf( $types, is_string( $q['content'] ?? null ) ? $q['content'] : '' );
         if( $type === null )
             throw new InvalidArgumentException( 'content: not offered for your account - one of: ' . implode( ', ', array_column( $types, 'label' ) ) );
+        $release = strtolower( trim( is_string( $q['release'] ?? null ) ? $q['release'] : '' ) );
+        if( $release === '' )
+            $release = 'all';
+        if( !in_array( $release, array( 'all', 'preferred', 'base', 'latest', 'base-latest' ), TRUE ) )
+            throw new InvalidArgumentException( 'release: all, preferred, base, latest or base-latest' );
+        if( $kind !== 'software' && in_array( $release, array( 'base', 'base-latest' ), TRUE ) )
+            throw new InvalidArgumentException( 'release: base images are software releases (kind=software) - for dynamic updates: all, latest' );
+        // base / latest: of all releases (also a platform that is end of life - it has no preferred releases)
+        $all = array();
+        foreach( $p->updateFiles( $kind, $type, $release === 'preferred' ? 'preferred' : 'all' ) as $f )
+            $all[] = self::row( $f, $type );
+        $all = self::mark( $all, $kind );
         $rows = array();
-        foreach( $p->updateFiles( $kind, $type, is_string( $q['release'] ?? null ) ? $q['release'] : 'all' ) as $f )
+        foreach( $all as $r )
         {
-            $r = self::row( $f, $type );
+            if( ( $release === 'base' && strpos( $r['mark'], 'base' ) === FALSE ) || ( $release === 'latest' && strpos( $r['mark'], 'latest' ) === FALSE )
+                || ( $release === 'base-latest' && $r['mark'] === '' ) )
+                continue;
             if( $search === '' || strpos( mb_strtolower( $r['version'] . ' ' . $r['file'] ), $search ) !== FALSE )
                 $rows[] = $r;
         }
         return array( 'total' => count( $rows ), 'rows' => array_slice( $rows, $offset, $limit ), 'key' => $p->session(),
             'choices' => array( 'csp' => $p->accountChoices(), 'content' => self::typeChoices( $types ) ),
             'info' => array( 'csp' => $p->supportAccountId, 'kind' => $kind, 'content' => (string)( $type['value'] ?? '' ), 'content_label' => (string)$type['label'] ) );
+    }
+
+    /** the numbers of a version (11.1.6-h1: 11, 1, 6, 1 - a hotfix: 'h'; 8783-9149: 8783, 9149) - null: none */
+    public static function versionKey( string $v ): ?array
+    {
+        if( !preg_match_all( '/\d+/', $v, $m ) )
+            return null;
+        return array( 'n' => array_map( 'intval', $m[0] ), 'hotfix' => (bool)preg_match( '/-h\d/i', $v ) );
+    }
+
+    /**
+     * column mark of the rows: software - per release x.y the base image (x.y.0; when x.y.0 is not offered any more the
+     * first release of x.y without hotfix, else the first one) and the latest (the highest, hotfix included); dynamic
+     * updates - the latest file. The order of the rows stays.
+     */
+    public static function mark( array $rows, string $kind ): array
+    {
+        $cmp = function( array $a, array $b ): int {
+            for( $i = 0; $i < max( count( $a ), count( $b ) ); $i++ )
+                if( ( $a[$i] ?? -1 ) !== ( $b[$i] ?? -1 ) )
+                    return ( $a[$i] ?? -1 ) <=> ( $b[$i] ?? -1 );
+            return 0;
+        };
+        $trains = array();
+        foreach( $rows as $i => $r )
+        {
+            $rows[$i]['mark'] = '';
+            $k = self::versionKey( (string)$r['version'] );
+            if( $k === null )
+                continue;
+            $train = $kind === 'software' && count( $k['n'] ) >= 2 ? $k['n'][0] . '.' . $k['n'][1] : '*';
+            $trains[$train][] = array( 'i' => $i, 'k' => $k );
+        }
+        foreach( $trains as $list )
+        {
+            $latest = $list[0];
+            $base = null;
+            foreach( $list as $x )
+            {
+                if( $cmp( $x['k']['n'], $latest['k']['n'] ) > 0 )
+                    $latest = $x;
+                if( !$x['k']['hotfix'] && ( $base === null || $cmp( $x['k']['n'], $base['k']['n'] ) < 0 ) )
+                    $base = $x;
+            }
+            if( $kind === 'software' )
+            {
+                // no release without hotfix: the first one
+                if( $base === null )
+                    foreach( $list as $x )
+                        if( $base === null || $cmp( $x['k']['n'], $base['k']['n'] ) < 0 )
+                            $base = $x;
+                $rows[$base['i']]['mark'] = 'base';
+            }
+            $rows[$latest['i']]['mark'] = trim( $rows[$latest['i']]['mark'] . ' latest' );
+        }
+        foreach( $rows as $i => $r )
+            $rows[$i]['mark'] = str_replace( 'base latest', 'base, latest', $r['mark'] );
+        return $rows;
     }
 
     /** one file of the Updates page as a row */

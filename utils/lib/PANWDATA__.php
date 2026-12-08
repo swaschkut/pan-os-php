@@ -50,7 +50,7 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *   pan-os-php type=panw-data source=support-devices licences serial=<sn> [csp=] [outdir=<folder>]
  *       the licence files of a device from the portal (kept in the copy) into <folder>/<serial>/ - for a firewall without
  *       internet: Device > Licenses > Manually upload license key
- *   pan-os-php type=panw-data source=support-updates [kind=software|dynamic] [content=<platform / content>] [release=all|preferred] [csp=]
+ *   pan-os-php type=panw-data source=support-updates [kind=software|dynamic] [content=<platform / content>] [release=all|preferred|base|latest|base-latest] [csp=]
  *       the Updates page: software (PAN-OS, GlobalProtect, … of your platforms) or dynamic updates (Apps + Threats, …)
  *   pan-os-php type=panw-data source=support-updates download file=<file> [kind=] [content=] [csp=] [outdir=<folder>]
  *       a file of it into <folder> (default: the current folder), its SHA-256 checked against the one of the portal
@@ -161,7 +161,7 @@ class PANWDATA__
         PH::print_stdout( " update [full] [start=<url>] | pack=<zip> | unpack=<zip> | limit= offset= json-out=<file> csv-out=<file>" );
         PH::print_stdout( " export=<zip> (all sources with data, dated) | import=<zip> [newer] [source=<id>]" );
         PH::print_stdout( " support portal: sso=login app=support-portal | source=support-assets sync [full] [csp=] | source=support-devices licences serial=<sn> [outdir=]"
-            . " | source=support-updates [kind=software|dynamic] [content=] [release=all|preferred] | source=support-updates download file=<file> [kind=] [content=] [outdir=]" );
+            . " | source=support-updates [kind=software|dynamic] [content=] [release=all|preferred|base|latest|base-latest] | source=support-updates download file=<file> [kind=] [content=] [outdir=]" );
         PH::print_stdout( " dir=<folder> (default: PANOSPHP_PANW_DATA_DIR, else " . PanwData::path() . ")" );
     }
 

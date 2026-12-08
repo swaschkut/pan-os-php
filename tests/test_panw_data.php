@@ -988,6 +988,17 @@ eq( array( array_column( $u1['rows'], 'version' ), array_column( $u2['rows'], 'v
         count( $u2['choices']['content'] ), $u2['rows'][0]['released'], strlen( $u2['rows'][0]['sha256'] ) ),
     array( array( '11.1.6-h1' ), array( '11.1.6-h1', '11.2.4' ), array( 'panupv2-all-contents-9183-10399' ), 'Apps + Threats', 2, '2026-11-09', 64 ),
     'updates: the platforms of the account; preferred / all releases; dynamic updates by the name of the content' );
+// base images (x.y.0 - or the first of x.y when x.y.0 is gone) and the latest of each x.y; also a platform without preferred releases (end of life)
+$vers = array( '9.0.17', '8.1.0', '9.0.1-h2', '8.1.25-h3', '9.0.1', '8.1.0-h1', '8.1.25', '10.0.3-h1', '10.0.3-h4' );
+$m = PanwDataSupportUpdates::mark( array_map( function( $v ) { return array( 'version' => $v ); }, $vers ), 'software' );
+$u4 = $upd->query( array( 'kind' => 'software', 'content' => 'PAN-OS for the PA-3200 Platform', 'release' => 'base' ), $sess, function() {}, 0, 50 );
+$u5 = $upd->query( array( 'kind' => 'dynamic', 'content' => 'apps + threats', 'release' => 'latest' ), $sess, function() {}, 0, 50 );
+$e = '';
+try { $upd->query( array( 'kind' => 'dynamic', 'release' => 'base' ), $sess, function() {}, 0, 50 ); } catch( InvalidArgumentException $x ) { $e = $x->getMessage(); }
+eq( array( array_combine( $vers, array_column( $m, 'mark' ) ), array_column( $u4['rows'], 'mark' ), array_column( $u5['rows'], 'mark' ), strpos( $e, 'base images are software releases' ) !== FALSE ),
+    array( array( '9.0.17' => 'latest', '8.1.0' => 'base', '9.0.1-h2' => '', '8.1.25-h3' => 'latest', '9.0.1' => 'base', '8.1.0-h1' => '', '8.1.25' => '', '10.0.3-h1' => 'base', '10.0.3-h4' => 'latest' ),
+        array( 'base, latest', 'base, latest' ), array( 'latest' ), TRUE ),
+    'updates: base images (9.0.0 gone: 9.0.1; only hotfixes: the first), latest of each x.y, release=base / latest; dynamic: no base images' );
 $GLOBALS['portalMock']['calls'] = array();
 $sso = new PanwSso( $sess );
 list( $path, $bytes, $sha ) = PanwDataSupportUpdates::download( $sso, '', 'software', '120', 'PanOS_3200-11.2.4', $tmp . '/dl' );

@@ -108,7 +108,9 @@ of PANW data, not with an API token.
   Manually upload license key
 * **Updates** (live, the Updates page of the portal): **Software updates** (PAN-OS, GlobalProtect, plug-ins - the platforms
   of the devices of your account) or **Dynamic updates** (Apps + Threats, Antivirus, WildFire, …), per platform / content,
-  all releases or the preferred ones: version, date, file, size, SHA-256, release notes. **Download to the viewer**: the
+  all releases, the preferred ones, the **base images** (x.y.0 of each release; when x.y.0 is not offered any more the
+  first release of x.y, e.g. 9.0.1) and / or the **latest** of each x.y (also for a platform that is end of life - column
+  Base / latest): version, date, file, size, SHA-256, release notes. **Download** (first column, to the viewer): the
   file into this installation (a run in the background with your sign-in; the SHA-256 checked against the portal's - a
   wrong file is removed). **Files in this installation**: every user can download them from the viewer (for firewalls and
   Panorama without internet: Device → Software / Dynamic Updates → Upload); removed by who fetched it or an administrator.
@@ -129,7 +131,7 @@ app=support-portal`, then `type=panw-data source=support-assets sync [csp=<numbe
 copy: `type=panw-data source=support-assets [csp=<number>] [serial=<serial>] [search=<text>] [csv-out=assets.csv]`,
 `source=support-members`, `source=support-accounts`, `source=support-devices`; the licence files of a device:
 `source=support-devices licences serial=<serial> [csp=] [outdir=<folder>]`; the Updates page: `source=support-updates
-[kind=software|dynamic] [content=<platform / content>] [release=all|preferred]`, a file of it: `source=support-updates
+[kind=software|dynamic] [content=<platform / content>] [release=all|preferred|base|latest|base-latest]`, a file of it: `source=support-updates
 download file=<file> [kind=] [content=] [outdir=<folder>]` (SHA-256 checked); one asset again: `source=support-assets refresh csp=<number>
 serial=<serial>`; `live` asks the portal directly as before.
 

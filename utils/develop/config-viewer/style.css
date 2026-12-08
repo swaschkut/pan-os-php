@@ -333,6 +333,11 @@ iframe.htmlframe { width: 100%; height: calc(100vh - 230px); min-height: 400px; 
 .panw-facets { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 8px 0; }
 .panw-facets button { padding: 3px 9px; font-size: 0.88em; }
 .panw-facets button.on { background: var(--fg); color: #fff; }
+tr.panw-row-busy td { background: #fff7e0; }
+tr.panw-row-done td { background: #eef8ee; }
+tr.panw-row-failed td { background: #fdeeee; }
+td.panw-row-action { white-space: nowrap; }
+.panw-row-state { font-weight: 600; }
 .panw-calc fieldset.panw-calc-multi { border: 1px solid var(--line); margin: 8px 0; padding: 6px 10px; }
 .panw-calc-group { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 2px 0; }
 .panw-calc-group > .muted { min-width: 12em; }
