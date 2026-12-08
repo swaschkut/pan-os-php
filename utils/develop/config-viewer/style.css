@@ -337,6 +337,10 @@ tr.panw-row-busy td { background: #fff7e0; }
 tr.panw-row-done td { background: #eef8ee; }
 tr.panw-row-failed td { background: #fdeeee; }
 td.panw-row-action { white-space: nowrap; }
+div.panw-row-action { display: inline-flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 4px; }
+div.panw-row-action.panw-row-busy { background: #fff7e0; }
+div.panw-row-action.panw-row-done { background: #eef8ee; }
+div.panw-row-action.panw-row-failed { background: #fdeeee; }
 /* the action at the end of a wide row stays in view (licence files of a firewall) */
 table.plain .panw-sticky-end, .panw-sticky-end { position: sticky; right: 0; background: var(--bg, #fff); box-shadow: -6px 0 6px -6px rgba(0, 0, 0, 0.25); z-index: 1; }
 tr.panw-row-busy td.panw-sticky-end { background: #fff7e0; }

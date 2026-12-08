@@ -33,12 +33,18 @@ async function showPanwDevice(csp, serial) {
         }).filter(Boolean)));
     };
     const sourceOf = { advisories: 'security-advisories', known: 'panos-release-notes', device: 'support-devices' };
-    const cards = o.sections.map(s => el('div', { class: 'card', id: 'panw-device-' + s.id }, el('h3', { text: s.title }), notes(s.notes), facts(s.facts),
+    // the licence files of the device: Fetch from the portal (now), the zip (the same as in the Devices list)
+    const lic = panwLicences(o.csp, o.serial, o.licences_at || '', null, null);
+    const cards = o.sections.map(s => el('div', { class: 'card', id: 'panw-device-' + s.id }, el('h3', { text: s.title }), notes(s.notes),
+        s.id === 'device' ? el('div', { class: 'row' }, el('b', { text: 'Licence files:' }), lic.node) : null, facts(s.facts),
         s.record ? record(s.record) : null,
         s.table ? (s.table.rows.length ? el('div', { class: 'tablewrap' }, panwRows(s.table, sourceOf[s.id] || '')) : null) : null));
 
     // the newer releases of the platform of the model (the sign-in of the support portal)
     const relBody = el('div', {}, el('p', { class: 'muted', text: 'needs the sign-in of the support portal' }));
+    let relInfo = {};
+    // the download of a release into the viewer, its state in its row (the same as on the Updates page)
+    const dl = panwDownloads(() => ({ csp: relInfo.csp || o.csp, kind: 'software', content: relInfo.content || '' }), null, () => relBody.isConnected);
     const relSel = el('select', {}, [['base-latest', 'base images + latest of each x.y'], ['latest', 'latest of each x.y'], ['preferred', 'preferred only'], ['all', 'all releases']]
         .map(([k, t]) => el('option', { value: k, text: t })));
     async function releases() {
@@ -46,11 +52,17 @@ async function showPanwDevice(csp, serial) {
         try {
             const t = await api('GET', 'panw-data/support-updates?' + new URLSearchParams({ csp: o.csp, kind: 'software', model: o.model, release: relSel.value, limit: '200' }).toString());
             const mine = o.panos;
-            relBody.replaceChildren(el('p', { class: 'muted', text: t.total + ' releases - ' + ((t.info && t.info.content_label) || '') + (mine ? ' - installed: ' + mine : '') }),
-                t.rows.length ? el('div', { class: 'tablewrap' }, table(['Version', 'Base / latest', 'Released', 'Release type', 'Release notes', 'File', 'Size'], t.rows.map(r => el('tr', { class: r.version === mine ? 'panw-row-done' : '' },
-                    el('td', { text: r.version + (r.version === mine ? ' (installed)' : '') }), el('td', { text: r.mark || '' }), el('td', { text: r.released || '' }), el('td', { text: r.release_type || '' }),
-                    el('td', {}, r.notes ? link(r.notes, 'Release notes') : null), el('td', { text: r.file || '' }), el('td', { text: r.size || '' }))))) : null,
-                el('p', { class: 'muted' }, 'Download into the viewer: ', el('a', { href: '#' + new URLSearchParams({ page: 'panw-data', source: 'support-updates', kind: 'software', content: (t.info && t.info.content) || '' }).toString(), text: 'Updates', target: '_blank', rel: 'noopener' })));
+            relInfo = t.info || {};
+            dl.clear();
+            relBody.replaceChildren(el('p', { class: 'muted', text: t.total + ' releases - ' + (relInfo.content_label || '') + (mine ? ' - installed: ' + mine : '') }),
+                t.rows.length ? el('div', { class: 'tablewrap' }, table(['', 'Version', 'Base / latest', 'Released', 'Release type', 'Release notes', 'File', 'Size'], t.rows.map(r => {
+                    const tr = el('tr', {}, el('td', { text: r.version + (r.version === mine ? ' (installed)' : '') }), el('td', { text: r.mark || '' }), el('td', { text: r.released || '' }),
+                        el('td', { text: r.release_type || '' }), el('td', {}, r.notes ? link(r.notes, 'Release notes') : null), el('td', { text: r.file || '' }), el('td', { text: r.size || '' }));
+                    tr.prepend(dl.cell(r, tr));
+                    return tr;
+                }))) : null,
+                el('p', { class: 'muted' }, 'Download: into this installation, for every user in ', el('a', { href: '#' + new URLSearchParams({ page: 'panw-data', source: 'support-updates', kind: 'software', content: relInfo.content || '' }).toString(), text: 'Updates - Files in this installation', target: '_blank', rel: 'noopener' }), '. The installed version is marked.'));
+            dl.refresh().catch(() => {});
         } catch (e) {
             relBody.replaceChildren(el('p', { class: 'error', text: (e && e.message) || String(e) }));
         }
@@ -88,6 +100,10 @@ async function showPanwDevice(csp, serial) {
         el('div', { class: 'row' }, o.sections.map(s => el('a', { href: '#', text: s.title, onclick: (ev) => { ev.preventDefault(); document.getElementById('panw-device-' + s.id).scrollIntoView(); } })),
             el('a', { href: '#', text: 'Releases', onclick: (ev) => { ev.preventDefault(); relCard.scrollIntoView(); } }),
             el('a', { href: '#', text: 'Projects', onclick: (ev) => { ev.preventDefault(); projCard.scrollIntoView(); } })));
-    main(head, cards.slice(0, 2), projCard, cards.slice(2, 3), relCard, cards.slice(3));
+    // the sign-in of the support portal (fetch licence files, the releases and their download need it)
+    const sso = el('div', { id: 'panw-sso-slot' });
+    main(head, sso, cards.slice(0, 2), projCard, cards.slice(2, 3), relCard, cards.slice(3));
+    panwSsoCard(() => showPanwDevice(csp, serial), 'support-portal').then(c => sso.replaceWith(c))
+        .catch(e => sso.replaceWith(el('div', { class: 'card' }, el('p', { class: 'error', text: 'Palo Alto Networks sign-in not available: ' + ((e && e.message) || e) }))));
     releases();
 }

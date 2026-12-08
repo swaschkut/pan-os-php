@@ -49,7 +49,7 @@ class PanwDeviceOverview
         foreach( self::panos( $panos, $model, $dirOf ) as $s )
             $sections[] = $s;
         return array( 'serial' => (string)( $device['serial'] ?? '' ), 'model' => $model, 'name' => (string)( $device['name'] ?? '' ), 'panos' => $panos,
-            'csp' => (string)( $device['csp'] ?? '' ), 'sections' => $sections );
+            'csp' => (string)( $device['csp'] ?? '' ), 'licences_at' => $licences !== null ? date( 'Y-m-d H:i', (int)( $licences['at'] ?? 0 ) ) : '', 'sections' => $sections );
     }
 
     private static function fact( string $label, $value, string $url = '' ): ?array

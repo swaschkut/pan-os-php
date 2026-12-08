@@ -421,18 +421,6 @@ function panwStorePage(list, src, tabs, preset) {
     }
     // support-devices: per firewall at the end of its row - Fetch (the licence files from the portal) and the zip of them
     const licRows = new Map();
-    function licCell(r) {
-        const c = licRows.get(r.serial);
-        if (!c) return;
-        c.tr.classList.toggle('panw-row-busy', c.state === 'busy');
-        c.tr.classList.toggle('panw-row-done', c.state === 'done');
-        c.tr.classList.toggle('panw-row-failed', c.state === 'failed');
-        const zip = c.at ? el('a', { class: 'button', download: '', href: API + '/panw-data/support/licences?' + new URLSearchParams({ csp: shownCsp, serial: r.serial }).toString(),
-            text: 'Zip', title: 'the licence files of ' + r.serial + ' (fetched ' + c.at + ') - upload into the firewall: Device > Licenses > Manually upload license key' }) : null;
-        c.td.replaceChildren(...[c.state === 'busy' ? el('span', { class: 'panw-row-state', text: 'Fetching …' })
-            : el('button', { type: 'button', text: c.at ? 'Fetch again' : 'Fetch', onclick: () => fetchOne(r) }),
-            zip, c.note ? el('div', { class: (c.state === 'failed' ? 'error ' : 'muted ') + 'panw-row-state', text: c.note }) : null].filter(Boolean));
-    }
     function devicesTable(t) {
         licRows.clear();
         const tbl = panwRows(t, src.id);
@@ -445,30 +433,11 @@ function panwStorePage(list, src, tabs, preset) {
             for (const [i, k] of Object.keys(t.columns).entries())
                 if (['serial', 'model'].includes(k) && tr.children[i] && r[k])
                     tr.children[i].replaceChildren(el('a', { href, target: '_blank', rel: 'noopener', text: r[k], title: 'everything about ' + r.serial + ': hardware, PAN-OS, licences, projects' }));
-            const td = el('td', { class: 'panw-row-action panw-sticky-end' });
-            tr.append(td);
-            licRows.set(r.serial, { tr, td, at: r.files_at || '', state: '', note: r.files_at ? 'fetched ' + r.files_at : '' });
-            licCell(r);
+            const lic = panwLicences(shownCsp, r.serial, r.files_at || '', tr, () => traceBox.refresh());
+            tr.append(lic.node);
+            licRows.set(r.serial, lic);
         });
         return tbl;
-    }
-    async function fetchOne(r) {
-        const c = licRows.get(r.serial);
-        if (!c || c.state === 'busy') return;
-        c.state = 'busy'; c.note = ''; licCell(r);
-        try {
-            const res = await api('POST', 'panw-data/support/licences', { csp: shownCsp, serial: r.serial });
-            const bad = (res.files || []).filter(f => f.error);
-            const ok = (res.files || []).length - bad.length;
-            c.at = fmtTime(res.at || 0);
-            c.state = bad.length ? 'failed' : 'done';
-            c.note = ok + ' licence file' + (ok === 1 ? '' : 's') + (bad.length ? ', not: ' + bad.map(f => f.name + ' (' + f.error + ')').join('; ') : '');
-        } catch (e) {
-            c.state = 'failed'; c.note = (e && e.message) || String(e);
-        } finally {
-            traceBox.refresh();
-        }
-        licCell(r);
     }
     async function fetchAll(btn) {
         btn.disabled = true;
@@ -476,7 +445,7 @@ function panwStorePage(list, src, tabs, preset) {
         try {
             for (let i = 0; i < rows.length; i++) {
                 btn.textContent = 'Fetching ' + (i + 1) + ' of ' + rows.length + ' …';
-                await fetchOne({ serial: rows[i] });
+                await licRows.get(rows[i]).fetch();
             }
         } finally {
             btn.disabled = false;
@@ -547,6 +516,103 @@ function cspShareCard(srcId) {
 
 // the Updates page of the support portal (live, with the user's sign-in): software / dynamic updates of the CSP account;
 // a file into this installation (a run - the SHA-256 of the portal checked), the files downloaded so far
+// the download of an update file of the support portal into this installation, its state in the row of the file
+// (starting, queued, downloading, in the viewer with a link, failed with the reason and Retry) - the Updates page and the
+// device page. ctx(): {csp, kind, content} of the list; onFiles(f): the list of files of the installation after each
+// look; alive(): the page is still shown (else no further look). POST panw-data/support/download, GET panw-data/support/files.
+function panwDownloads(ctx, onFiles, alive) {
+    const st = { files: new Map(), runs: new Map(), errors: new Map() };
+    const cells = new Map();
+    let timer = null;
+    const fileHref = (x) => API + '/panw-data/support/files/' + encodeURIComponent(x.folder) + '/' + encodeURIComponent(x.file);
+    const shown = () => (alive && alive()) || [...cells.values()].some(c => c.td.isConnected);
+    function paint(file) {
+        const c = cells.get(file);
+        if (!c) return;
+        const run1 = st.runs.get(file), have = st.files.get(file), err = st.errors.get(file);
+        const busy = c.starting || (run1 && ['waiting', 'queued', 'running'].includes(run1.state));
+        const failed = !busy && !have && !!(err || (run1 && run1.state === 'failed'));
+        c.tr.classList.toggle('panw-row-busy', !!busy);
+        c.tr.classList.toggle('panw-row-done', !busy && !!have);
+        c.tr.classList.toggle('panw-row-failed', failed);
+        if (busy) c.td.replaceChildren(el('span', { class: 'panw-row-state', text: c.starting ? 'Starting …' : run1.state === 'running' ? 'Downloading …' : 'Queued …' }));
+        else if (have) c.td.replaceChildren(el('a', { href: fileHref(have), download: '', text: 'In the viewer ✓', title: 'downloaded ' + fmtTime(have.at) + (have.by ? ' by ' + have.by : '') + ' - click: save it' }));
+        else c.td.replaceChildren(...[el('button', { type: 'button', class: 'primary', text: failed ? 'Retry' : 'Download',
+                title: 'Download to the viewer: into this installation (a run in the background), the SHA-256 checked - then in "Files in this installation" for every user',
+                onclick: (ev) => { ev.currentTarget.disabled = true; start(c.r); } }),
+            failed ? el('div', { class: 'error panw-row-state', text: err || ('failed ' + fmtTime(run1.finished) + (run1.error ? ': ' + run1.error : '')) }) : null].filter(Boolean));
+    }
+    async function refresh() {
+        const f = await api('GET', 'panw-data/support/files');
+        st.files = new Map((f.files || []).map(x => [x.file, x]));
+        st.runs = new Map();
+        for (const r of (f.runs || []).slice().sort((a, b) => (b.created || b.finished || 0) - (a.created || a.finished || 0))) if (!st.runs.has(r.file)) st.runs.set(r.file, r);
+        for (const k of cells.keys()) paint(k);
+        if (onFiles) onFiles(f);
+        clearTimeout(timer);
+        if ((f.runs || []).some(r => ['waiting', 'queued', 'running'].includes(r.state))) timer = setTimeout(() => { if (shown()) refresh().catch(() => {}); }, 3000);
+        return f;
+    }
+    async function start(r) {
+        const c = cells.get(r.file);
+        st.errors.delete(r.file);
+        if (c) { c.starting = true; paint(r.file); }
+        try {
+            const x = ctx();
+            await api('POST', 'panw-data/support/download', { csp: x.csp || '', kind: x.kind, content: x.content || '', file: r.file });
+        } catch (e) {
+            st.errors.set(r.file, (e && e.message) || String(e));
+        } finally {
+            if (c) c.starting = false;
+        }
+        try { await refresh(); } catch (e) { paint(r.file); }
+    }
+    return {
+        // the cell of a row (put it into the row): its state, the button
+        cell(r, tr) { const td = el('td', { class: 'panw-row-action' }); cells.set(r.file, { tr, td, r, starting: false }); paint(r.file); return td; },
+        clear() { cells.clear(); },
+        refresh
+    };
+}
+
+// the licence files of one firewall of the copy: Fetch (from the portal, now) and Zip, the state in the row / box
+// (fetching, the number of files, the reason of an error) - the Devices list and the device page.
+// POST panw-data/support/licences, GET panw-data/support/licences?csp=&serial= (zip). after(): e.g. the troubleshooting box.
+function panwLicences(csp, serial, at, tr, after) {
+    const box = el(tr ? 'td' : 'div', { class: 'panw-row-action' + (tr ? ' panw-sticky-end' : '') });
+    const c = { state: '', at: at || '', note: at ? 'fetched ' + at : '' };
+    function paint() {
+        const host = tr || box;
+        host.classList.toggle('panw-row-busy', c.state === 'busy');
+        host.classList.toggle('panw-row-done', c.state === 'done');
+        host.classList.toggle('panw-row-failed', c.state === 'failed');
+        const zip = c.at ? el('a', { class: 'button', download: '', href: API + '/panw-data/support/licences?' + new URLSearchParams({ csp, serial }).toString(),
+            text: 'Zip', title: 'the licence files of ' + serial + ' (fetched ' + c.at + ') - upload into the firewall: Device > Licenses > Manually upload license key' }) : null;
+        box.replaceChildren(...[c.state === 'busy' ? el('span', { class: 'panw-row-state', text: 'Fetching …' })
+            : el('button', { type: 'button', text: c.at ? 'Fetch again' : 'Fetch', title: 'the licence files of ' + serial + ' from the portal, now (kept in your copy)', onclick: () => fetch1() }),
+            zip, c.note ? el('div', { class: (c.state === 'failed' ? 'error ' : 'muted ') + 'panw-row-state', text: c.note }) : null].filter(Boolean));
+    }
+    async function fetch1() {
+        if (c.state === 'busy') return;
+        c.state = 'busy'; c.note = ''; paint();
+        try {
+            const res = await api('POST', 'panw-data/support/licences', { csp, serial });
+            const bad = (res.files || []).filter(f => f.error);
+            const ok = (res.files || []).length - bad.length;
+            c.at = fmtTime(res.at || 0);
+            c.state = bad.length ? 'failed' : 'done';
+            c.note = ok + ' licence file' + (ok === 1 ? '' : 's') + (bad.length ? ', not: ' + bad.map(f => f.name + ' (' + f.error + ')').join('; ') : '');
+        } catch (e) {
+            c.state = 'failed'; c.note = (e && e.message) || String(e);
+        } finally {
+            if (after) after();
+        }
+        paint();
+    }
+    paint();
+    return { node: box, fetch: fetch1 };
+}
+
 function panwUpdatesPage(list, src, tabs, preset) {
     const traceBox = panwTraceBox(src.id);
     const v = (k, d) => (preset && preset[k]) || d || '';
@@ -561,37 +627,9 @@ function panwUpdatesPage(list, src, tabs, preset) {
     };
     const body = el('div', {});
     const files = el('div', { class: 'card' });
-    let info = {}, timer = null;
-    // the state of each file of the list (shown in its row): in the installation, a download running / failed
-    const fileState = { files: new Map(), runs: new Map(), errors: new Map() };
-    const rowCells = new Map();
-    const fileHref = (x) => API + '/panw-data/support/files/' + encodeURIComponent(x.folder) + '/' + encodeURIComponent(x.file);
-    function paintRow(file) {
-        const c = rowCells.get(file);
-        if (!c) return;
-        const run1 = fileState.runs.get(file), have = fileState.files.get(file), err = fileState.errors.get(file);
-        const busy = c.starting || (run1 && ['waiting', 'queued', 'running'].includes(run1.state));
-        c.tr.classList.toggle('panw-row-busy', !!busy);
-        c.tr.classList.toggle('panw-row-done', !busy && !!have);
-        c.tr.classList.toggle('panw-row-failed', !busy && !have && !!(err || (run1 && run1.state === 'failed')));
-        if (busy) c.td.replaceChildren(el('span', { class: 'panw-row-state', text: c.starting ? 'Starting …' : run1.state === 'running' ? 'Downloading …' : 'Queued …' }));
-        else if (have) c.td.replaceChildren(el('a', { href: fileHref(have), download: '', text: 'In the viewer ✓', title: 'downloaded ' + fmtTime(have.at) + (have.by ? ' by ' + have.by : '') + ' - click: save it' }));
-        else c.td.replaceChildren(...[c.button(err || (run1 && run1.state === 'failed') ? 'Retry' : 'Download'),
-            err || (run1 && run1.state === 'failed') ? el('div', { class: 'error panw-row-state', text: err || ('failed ' + fmtTime(run1.finished) + (run1.error ? ': ' + run1.error : '')) }) : null].filter(Boolean));
-    }
-    async function startDownload(r) {
-        const c = rowCells.get(r.file);
-        fileState.errors.delete(r.file);
-        if (c) { c.starting = true; paintRow(r.file); }
-        try {
-            await api('POST', 'panw-data/support/download', { csp: info.csp || '', kind: info.kind || inputs.kind.value, content: info.content || inputs.content.value, file: r.file });
-        } catch (e) {
-            fileState.errors.set(r.file, (e && e.message) || String(e));
-        } finally {
-            if (c) c.starting = false;
-        }
-        try { await showFiles(); } catch (e) { paintRow(r.file); }
-    }
+    let info = {};
+    // the download of each file of the list, its state shown in its row (panwDownloads - the same on the device page)
+    const dl = panwDownloads(() => ({ csp: info.csp || '', kind: info.kind || inputs.kind.value, content: info.content || inputs.content.value }), (f) => renderFiles(f), () => files.isConnected);
     const fill = (sel, offers, empty) => {
         const cur = sel.value, groups = new Map();
         for (const c of offers || []) { const g = c.group || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
@@ -599,13 +637,9 @@ function panwUpdatesPage(list, src, tabs, preset) {
         sel.replaceChildren(...(empty !== null ? [el('option', { value: '', text: empty })] : []), ...[...groups.entries()].map(([g, l]) => g ? el('optgroup', { label: g }, l.map(opt)) : l.map(opt)).flat());
     };
     const size = (b) => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : (b / 1048576).toFixed(1) + ' MB';
-    async function showFiles() {
-        const f = await api('GET', 'panw-data/support/files');
+    const showFiles = () => dl.refresh();
+    function renderFiles(f) {
         const busy = (f.runs || []).filter(r => ['waiting', 'queued', 'running'].includes(r.state));
-        fileState.files = new Map((f.files || []).map(x => [x.file, x]));
-        fileState.runs = new Map();
-        for (const r of (f.runs || []).slice().sort((a, b) => (b.created || b.finished || 0) - (a.created || a.finished || 0))) if (!fileState.runs.has(r.file)) fileState.runs.set(r.file, r);
-        for (const k of rowCells.keys()) paintRow(k);
         const failed = (f.runs || []).filter(r => r.state === 'failed').slice(0, 3);
         files.replaceChildren(...[el('h2', { text: 'Files in this installation' }),
             el('p', { class: 'muted', text: 'Downloaded from the Updates page with the sign-in of who fetched them, the SHA-256 checked against the portal. For firewalls and Panorama '
@@ -618,8 +652,6 @@ function panwUpdatesPage(list, src, tabs, preset) {
                 el('td', {}, x.mine || list.admin ? el('button', { type: 'button', text: 'Remove', onclick: () => run(async () => {
                     if (!confirm('Remove ' + x.file + ' from this installation?')) return;
                     await api('DELETE', 'panw-data/support/files/' + encodeURIComponent(x.folder) + '/' + encodeURIComponent(x.file)); await showFiles(); }) }) : null)))) : el('p', { class: 'muted', text: 'none yet' })].flat().filter(x => x));
-        clearTimeout(timer);
-        if (busy.length) timer = setTimeout(() => { if (files.isConnected) showFiles().catch(() => {}); }, 3000);
     }
     async function load() {
         const q = new URLSearchParams({ offset: '0', limit: '200' });
@@ -630,19 +662,15 @@ function panwUpdatesPage(list, src, tabs, preset) {
         info = t.info || {};
         if (info.content) inputs.content.value = info.content;
         const cols = Object.entries(t.columns).filter(([k]) => !['md5', 'models'].includes(k));
-        rowCells.clear();
+        dl.clear();
         body.replaceChildren(el('p', { class: 'muted', text: t.total + ' files - ' + (info.content_label || '') }),
             // the download first (next to the version), the release notes as a link that opens a page of its own
             // each row shows what happens with its file (starting, queued, downloading, in the viewer, failed)
             t.rows.length ? table([''].concat(cols.map(c => c[1])), t.rows.map(r => {
-                const td = el('td', { class: 'panw-row-action' });
-                const tr = el('tr', {}, td, cols.map(([k]) => k === 'notes'
+                const tr = el('tr', {}, cols.map(([k]) => k === 'notes'
                     ? el('td', {}, r.notes && /^https:\/\//.test(r.notes) ? el('a', { href: r.notes, target: '_blank', rel: 'noopener noreferrer', text: 'Release notes' }) : null)
                     : el('td', { class: k === 'sha256' ? 'wrap' : '', text: String(r[k] === undefined || r[k] === null ? '' : r[k]) })));
-                rowCells.set(r.file, { tr, td, starting: false, button: (text) => el('button', { type: 'button', class: 'primary', text,
-                    title: 'Download to the viewer: into this installation (a run in the background), the SHA-256 checked - then in "Files in this installation" for every user',
-                    onclick: (ev) => { ev.currentTarget.disabled = true; startDownload(r); } }) });
-                paintRow(r.file);
+                tr.prepend(dl.cell(r, tr));
                 return tr;
             })) : '');
     }

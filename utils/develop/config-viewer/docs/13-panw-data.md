@@ -112,7 +112,8 @@ of PANW data, not with an API token.
   supported PAN-OS, replacement, data ports, front panel - only pictures of this model -, documents; a part number of
   the portal such as PAN-PA-3250 is read as PA-3250), PAN-OS (end of life of the release, the
   security advisories that affect the installed version, its known issues), the PAN-OS releases of its platform (base
-  images + latest, preferred, all - with the sign-in), and the projects: found by its serial in the newest version of
+  images + latest, preferred, all - with the sign-in; **Download** in each row: into this installation, the row shows
+  its state as on the Updates page), the licence files (**Fetch**, **Zip**), and the projects: found by its serial in the newest version of
   each of your projects (Panorama: a managed device) or by its device name as host name, plus one project you link by
   hand. Command line: `type=panw-data source=support-devices device serial=<serial> [csp=] [json-out=]`
 * **Updates** (live, the Updates page of the portal): **Software updates** (PAN-OS, GlobalProtect, plug-ins - the platforms
