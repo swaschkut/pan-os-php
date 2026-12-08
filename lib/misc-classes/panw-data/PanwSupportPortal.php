@@ -380,11 +380,26 @@ class PanwSupportPortal
     public function downloadUrl( string $kind, array $type, array $file ): string
     {
         $software = strtolower( $kind ) === 'software';
-        $folder = (string)( $file['FolderName'] ?? '' );
+        // as the page (recorded 2026-12-08): a dynamic update by the kind of its entry (contentType CONTENT, VIRUS,
+        // WILDFIRE, …) and the folder of the same name in lower case (Apps + Threats: content, Antivirus: virus,
+        // WildFire: wildfire) - FolderName of the entry is empty
+        $ct = 'SOFTWARE';
+        if( !$software )
+        {
+            $ct = strtoupper( trim( (string)( $file['contentType'] ?? '' ) ) );
+            if( $ct === '' )
+                $ct = strtoupper( trim( (string)( $type['ContentType'] ?? '' ) ) ) === 'CONTENTS' || trim( (string)( $type['ContentType'] ?? '' ) ) === '' ? 'CONTENT' : strtoupper( trim( (string)$type['ContentType'] ) );
+            // Apps + Threats: the type is CONTENTS, the request (recorded) CONTENT / folder content
+            if( $ct === 'CONTENTS' )
+                $ct = 'CONTENT';
+            if( !preg_match( '/^[A-Z0-9_-]{1,40}$/', $ct ) )
+                throw new RuntimeException( 'support portal: unknown kind of update "' . $ct . '" for ' . $file['fileName'] );
+        }
+        $folder = trim( (string)( $file['FolderName'] ?? '' ) );
         if( $folder === '' )
-            $folder = $software ? 'software' : 'content';
+            $folder = $software ? 'software' : strtolower( $ct );
         $b = array( 'FileName' => (string)$file['fileName'], 'FolderName' => $folder, 'Platform' => $type['Platform'] ?? null, 'Product' => $type['Product'] ?? null,
-            'ContentType' => $software ? 'SOFTWARE' : 'CONTENT' );
+            'ContentType' => $ct );
         if( !$software )
             $b['Label'] = (string)( $type['label'] ?? '' );
         // as the page (recorded 2026-12-08): the ids in the query

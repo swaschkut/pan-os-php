@@ -86,9 +86,12 @@ function portalMock(): callable
             $sw = ( $b['ContentType'] ?? '' ) === 'SOFTWARE';
             if( $path !== '/api/ExternalServices/GetDownloadUrl' || ( $q['userAccountId'] ?? '' ) === '' || ( $q['supportAccountId'] ?? '' ) === '' )
                 $out = array( 400, array( 'Content-Type: application/json' ), json_encode( array( 'Message' => 'The request is invalid. userAccountId 123456789 missing' ) ) );
-            elseif( !is_array( $b ) || ( $b['FolderName'] ?? '' ) !== ( $sw ? 'software' : 'content' ) || ( !$sw && ( $b['ContentType'] ?? '' ) !== 'CONTENT' )
-                || ( $sw && ( !is_string( $b['Platform'] ?? null ) || !is_string( $b['Product'] ?? null ) ) ) || ( !$sw && !is_string( $b['Label'] ?? null ) ) )
+            elseif( !is_array( $b ) || ( $sw && ( !is_string( $b['Platform'] ?? null ) || !is_string( $b['Product'] ?? null ) ) ) || ( !$sw && !is_string( $b['Label'] ?? null ) ) )
                 $out = array( 400, array( 'Content-Type: application/json' ), json_encode( array( 'Message' => 'bad body' ) ) );
+            // dynamic: ContentType of the entry (CONTENT, VIRUS, WILDFIRE), FolderName the same in lower case - else as the portal: 200, file not found
+            elseif( ( $b['FolderName'] ?? '' ) !== ( $sw ? 'software' : strtolower( (string)( $b['ContentType'] ?? '' ) ) )
+                || ( !$sw && !in_array( $b['ContentType'] ?? '', array( 'CONTENT', 'VIRUS', 'WILDFIRE' ), TRUE ) ) )
+                $out = $json( array( 'Success' => FALSE, 'Message' => 'File not found' ) );
             else
                 $out = $json( array( 'Success' => TRUE, 'DownloadUrl' => 'https://downloads.paloaltonetworks.com/' . $b['FolderName'] . '/' . $b['FileName'] . '?__gda__=sig1' ) );
         }
@@ -142,15 +145,19 @@ function portalMock(): callable
         elseif( $path === '/api/contentupdates/GetContentUpdates' )
         {
             $b = json_decode( (string)$body, TRUE );
-            $f = function( string $v, string $file, string $type, string $folder, string $label ) use ( $image ) {
-                return array( 'versionNumber' => $v, 'releaseDate' => '2026-11-09T09:40:10', 'releaseType' => $type, 'releaseNotes' => 'https://docs.paloaltonetworks.com/x', 'fileName' => $file,
-                    'FolderName' => $folder, 'fileSize' => '0.9 GB', 'shA256Checksum' => hash( 'sha256', $image( $file ) ), 'mD5Checksum' => md5( $image( $file ) ), 'contentType' => 'X', 'label' => $label, 'modelsSupported' => '' );
+            // as the portal (recorded 2026-12-08): FolderName of an entry is empty, contentType of a dynamic update its kind
+            // (CONTENT, VIRUS, WILDFIRE); release notes of a dynamic update: a file name, no address
+            $f = function( string $v, string $file, string $type, string $folder, string $label, string $ct = 'SOFTWARE' ) use ( $image ) {
+                return array( 'versionNumber' => $v, 'releaseDate' => '2026-11-09T09:40:10', 'releaseType' => $type, 'releaseNotes' => $ct === 'SOFTWARE' ? 'https://docs.paloaltonetworks.com/x' : 'AntiVirusExternal-1.html', 'fileName' => $file,
+                    'FolderName' => '', 'fileSize' => '0.9 GB', 'shA256Checksum' => hash( 'sha256', $image( $file ) ), 'mD5Checksum' => md5( $image( $file ) ), 'contentType' => $ct, 'label' => $label, 'modelsSupported' => '' );
             };
             if( $b['ContentType'] === 'SOFTWARE' && $b['Platform'] === '3200' )
                 $list = $b['releaseType'] === 'Preferred' ? array( $f( '11.1.6-h1', 'PanOS_3200-11.1.6-h1', 'Preferred', 'software', $b['label'] ) )
                     : array( $f( '11.1.6-h1', 'PanOS_3200-11.1.6-h1', 'Preferred', 'software', $b['label'] ), $f( '11.2.4', 'PanOS_3200-11.2.4', 'Base', 'software', $b['label'] ) );
             elseif( $b['ContentType'] === 'CONTENTS' )
-                $list = array( $f( '9183-10399', 'panupv2-all-contents-9183-10399', '', '', 'Apps + Threats' ) );
+                $list = array( $f( '9183-10399', 'panupv2-all-contents-9183-10399', '', '', 'Apps + Threats', 'CONTENT' ) );
+            elseif( $b['ContentType'] === 'VIRUS' )
+                $list = array( $f( '5768-6296', 'panup-all-antivirus-5768-6296', '', '', 'Antivirus', 'VIRUS' ), $f( '5767-6295', 'panup-all-antivirus-5767-6295', '', '', 'Antivirus', 'VIRUS' ) );
             else
                 $list = array();
             $out = $json( $list );

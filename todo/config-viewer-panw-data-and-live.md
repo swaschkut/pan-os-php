@@ -218,7 +218,7 @@ Platform, Product, ContentType, Min/MaxVersionRequired, hasMultipleReleaseTypes)
 ContentType SOFTWARE, Platform, Product, hasMultipleReleaseTypes, label, releaseType Preferred|All; dynamic: ContentType of
 the type, Min/MaxVersionRequired, label, releaseType All); the download: `POST
 /api/ExternalServices/GetDownloadUrl?userAccountId=&supportAccountId=` (corrected 2026-12-08 after a recorded download: the ids in the query, not after an &) body {FileName,
-FolderName (software | content), Platform, Product, ContentType SOFTWARE|CONTENT, Label (dynamic)} → `{Success,
+FolderName (software, or the kind of the dynamic update in lower case: content, virus, wildfire - the FolderName of a list entry is empty), Platform, Product, ContentType SOFTWARE | the kind of the entry (contentType: CONTENT, VIRUS, WILDFIRE, …), Label (dynamic)} → `{Success,
 DownloadUrl}` - https://downloads.paloaltonetworks.com/<folder>/<file>?__gda__=<signature>. Built: sources
 `support-devices` (in the copy), `support-updates` (live), licence files (copy, zip), downloads into the installation
 (run, SHA-256). Open: Cellular updates, Register New Device (B3, writes).

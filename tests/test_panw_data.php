@@ -1009,6 +1009,12 @@ eq( array( basename( $path ), $bytes, $sha === hash_file( 'sha256', $path ), is_
 // the address request as the portal wants it (recorded 2026-12-08): the ids in the query; a dynamic update with its label
 list( $pathD ) = PanwDataSupportUpdates::download( $sso, '', 'dynamic', '100', 'panupv2-all-contents-9183-10399', $tmp . '/dl' );
 $dlCalls = array_values( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return strpos( $c[1], '/api/ExternalServices/GetDownloadUrl' ) === 0; } ) );
+// Antivirus / WildFire (recorded 2026-12-08): ContentType of the entry (VIRUS), folder virus
+list( $pathV ) = PanwDataSupportUpdates::download( $sso, '', 'dynamic', '101', 'panup-all-antivirus-5768-6296', $tmp . '/dl' );
+$dlCallsV = array_values( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return strpos( $c[1], '/api/ExternalServices/GetDownloadUrl' ) === 0; } ) );
+eq( array( basename( $pathV ), array_intersect_key( end( $dlCallsV )[3] ?? array(), array_flip( array( 'FolderName', 'ContentType', 'Label' ) ) ) ),
+    array( 'panup-all-antivirus-5768-6296', array( 'FolderName' => 'virus', 'ContentType' => 'VIRUS', 'Label' => 'Antivirus' ) ),
+    'updates: download of an antivirus update - ContentType of its entry, folder virus (as the page)' );
 $portal = PanwSupportPortal::open( $sso, '' );
 $err = '';
 try { $portal->downloadUrl( 'software', array( 'Platform' => null, 'Product' => null ), array( 'fileName' => 'PanOS_x' ) ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
