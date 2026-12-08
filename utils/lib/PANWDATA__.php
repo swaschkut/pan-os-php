@@ -66,6 +66,9 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *       device and licences (copy), hardware of exactly its model, PAN-OS (end of life, advisories, known issues)
  *   pan-os-php type=panw-data source=support-updates kind=software model=PA-3220 [release=base-latest]   the PAN-OS releases
  *       of a firewall model (its platform)
+ *   pan-os-php type=panw-data fleet in=api://<panorama>|in=<show devices all.xml> [out=<report.html>] [csv-out=] [json-out=]
+ *       PAN-OS and content of the firewalls of a Panorama: advisories and the version that fixes them, end of life,
+ *       preferred release, newest content, HA peers with other versions, the offline update package (sso=login: portal)
  *   csv-out=<file>: the rows as CSV (header: the labels of the columns) - next to json-out=<file>
  *   dir=<folder>: the cache (default PANOSPHP_PANW_DATA_DIR, else lib/resources/panw-data - the data shipped with pan-os-php)
  *   pages-dir=<folder>: read the pages from a folder (<folder>/<host>/<path>) instead of the internet (tests)
@@ -74,7 +77,7 @@ class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'export', 'import', 'newer', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
         'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'app', 'user', 'source_type', 'csv-out', 'sync', 'refresh', 'store', 'live', 'parallel', 'serial',
-        'licences', 'outdir', 'download', 'file', 'calc', 'device',
+        'licences', 'outdir', 'download', 'file', 'calc', 'device', 'fleet', 'in', 'out',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
     function __construct()
@@ -110,6 +113,11 @@ class PANWDATA__
             if( isset( PH::$args['import'] ) )
             {
                 $this->import( $root, (string)PH::$args['import'], $id === null || $id === '' ? null : (string)$id );
+                return;
+            }
+            if( isset( PH::$args['fleet'] ) )
+            {
+                $this->fleet( $root );
                 return;
             }
             if( $id === null || $id === '' )
@@ -460,6 +468,74 @@ class PANWDATA__
     }
 
     /** a live source: one query with the user's key from the key store (an argument <keyName>= stores it there) */
+    /**
+     * fleet in=api://<panorama>|in=<show devices all.xml>: PAN-OS and content of the firewalls of a Panorama against the
+     * PANW data (advisories and their fix, end of life, preferred release, newest content, HA peers, offline package) -
+     * with the sign-in of the support portal (sso=login) the software and content of the portal, else without them
+     */
+    private function fleet( string $root ): void
+    {
+        require_once dirname( __FILE__ ) . '/../../lib/misc-classes/panw-data/PanwFleetReport.php';
+        $in = trim( (string)( PH::$args['in'] ?? '' ) );
+        if( $in === '' )
+            throw new InvalidArgumentException( 'fleet: in=api://<panorama> or in=<file of show devices all>' );
+        if( preg_match( '#^api://(.+)$#i', $in, $m ) )
+        {
+            // read only: one operational command
+            $doc = PanAPIConnector::findOrCreateConnectorFromHost( $m[1] )->sendOpRequest( '<show><devices><all></all></devices></show>', FALSE );
+            if( !$doc instanceof DOMDocument )
+                throw new RuntimeException( 'fleet: no answer of ' . $m[1] );
+            $xml = (string)$doc->saveXML();
+            $from = 'Panorama ' . $m[1];
+        }
+        else
+        {
+            if( !is_file( $in ) )
+                throw new InvalidArgumentException( 'fleet: no file ' . $in );
+            $xml = (string)file_get_contents( $in );
+            $from = basename( $in );
+        }
+        $devices = PanwFleetReport::devices( $xml );
+        $notes = array();
+        $portal = null;
+        $key = (string)self::keyGet( 'panw-sso-session' );
+        if( $key !== '' )
+        {
+            $query = function( array $q ) use ( &$key ): array {
+                $t = PanwData::live( 'support-updates', $q, $key, null, 0, (int)( $q['limit'] ?? 50 ) );
+                if( isset( $t['key'] ) && is_string( $t['key'] ) )
+                {
+                    $key = $t['key'];
+                    self::keySet( 'panw-sso-session', $key );
+                }
+                return $t;
+            };
+            $portal = PanwFleetReport::portal( array_column( $devices, 'model' ), $query, $notes );
+        }
+        else
+            $notes[] = 'no sign-in of the support portal (sso=login): no preferred release, newest content and offline package';
+        $rep = PanwFleetReport::build( $devices, function( string $id ) use ( $root ): ?string { return PanwData::meta( $root, $id ) !== null ? $root . '/' . $id : null; },
+            $portal, $notes );
+        foreach( $rep['rows'] as $r )
+            PH::print_stdout( sprintf( "%-24s %-12s %-10s %-3s adv:%-2d %-8s rec:%-12s content:%s%s", $r['hostname'] ?: $r['serial'], $r['model'], $r['version'],
+                $r['connected'], $r['advisories'], $r['worst'], $r['recommended'], $r['content_outdated'] !== '' ? 'outdated (' . $r['content_outdated'] . ')' : 'ok',
+                $r['ha_note'] !== '' ? ' - ' . $r['ha_note'] : '' ) );
+        foreach( $rep['package'] as $p )
+            PH::print_stdout( "package: " . $p['label'] . " " . $p['version'] . " " . $p['file'] . " (" . $p['for'] . ")" );
+        foreach( $rep['notes'] as $n )
+            PH::print_stdout( "note: " . $n );
+        PH::print_stdout( json_encode( $rep['summary'] ) );
+        $meta = $from . ', ' . gmdate( 'Y-m-d H:i' ) . ' UTC, pan-os-php type=panw-data fleet';
+        foreach( array( 'out' => function() use ( $rep, $meta ) { return PanwFleetReport::html( $rep, 'PAN-OS and content of the firewalls', $meta ); },
+            'csv-out' => function() use ( $rep ) { return PanwFleetReport::csv( $rep ); },
+            'json-out' => function() use ( $rep ) { return json_encode( $rep, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n"; } ) as $arg => $f )
+            if( isset( PH::$args[$arg] ) && is_string( PH::$args[$arg] ) && PH::$args[$arg] !== '' )
+            {
+                file_put_contents( PH::$args[$arg], $f() );
+                PH::print_stdout( "written: " . PH::$args[$arg] );
+            }
+    }
+
     private function live( PanwDataSource $src ): void
     {
         $name = (string)$src->keyName();

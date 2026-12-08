@@ -154,6 +154,28 @@ serial=<serial>`; `live` asks the portal directly as before.
 The portal has no public API: pan-os-php reads it as its pages do (the token of the page, its JSON endpoints). When
 Palo Alto Networks changes the portal, the sync says so - see `todo/config-viewer-panw-data-and-live.md` (B).
 
+## PAN-OS and content of the firewalls of a Panorama
+
+A PAN-OS project (Panorama), tab Configuration versions, card **PAN-OS and content of the firewalls**, Open: pick one of your
+API keys of the Panorama (those the project used first) and **Read from Panorama**. The viewer sends one
+`show devices all` (read only) and sets every firewall against PANW data:
+
+- the security advisories that affect its PAN-OS version, the worst severity, and the version of its release that fixes
+  all of them (the hotfix, from the column *fixed* of the advisories) - "no fix in the release" when another release is
+  needed;
+- end of life of its release (End-of-life software);
+- with your sign-in of the support portal: whether the version is a preferred release, the preferred and the newest
+  version of its release (Updates of its platform), the **recommended** version (offered by the portal, not below the
+  fix, the preferred release of the line when that is higher) - HA peers get the same version;
+- Apps + Threats, Antivirus and WildFire against the newest content of the portal (*Content outdated*);
+- HA peers with other PAN-OS or content versions.
+
+The **offline update package** lists the files these firewalls need (the recommended PAN-OS per platform, the newest
+content) - each with Download into the viewer, as on the Updates page. **Export HTML** / **Export CSV** give the report
+as a file (HTML without script). The report is kept per user and project; the versions read are kept for the devices of
+your copy of the support portal (device page). Command line, the same report:
+`pan-os-php type=panw-data fleet in=api://<panorama>|in=<show devices all.xml> [out=<report.html>] [csv-out=] [json-out=]`.
+
 ## Threat Vault: your own key
 
 Threat Vault is not kept by the installation - every **Ask** asks Palo Alto Networks with **your** Threat Vault API key:

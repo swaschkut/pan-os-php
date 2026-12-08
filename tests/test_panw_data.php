@@ -1019,6 +1019,79 @@ $ov = PanwDeviceOverview::build( array( 'serial' => 'X1', 'model' => 'PAN-PA-322
 eq( array( $ov['sections'][1]['title'], $ov['sections'][1]['record']['row']['family'] ?? null, $ov['sections'][1]['record']['row']['front'] ?? null, $ov['sections'][1]['notes'] ),
     array( 'Hardware - PA-3220', 'PA-3200 Series', array( 'pa-3200-series-front-1.png' ), array( 'the portal names it PAN-PA-3220' ) ),
     'device page: the hardware row of the model (not the product comparison), the portal name noted' );
+// the firewalls of a Panorama (show devices all): advisories of their version and the version of the release that fixes
+// all of them, preferred / newest of the release (the portal), content against the newest, HA peers, the offline package
+require_once dirname( __FILE__ ) . '/../lib/misc-classes/panw-data/PanwFleetReport.php';
+@mkdir( $tmp . '/fleet-site/security.paloaltonetworks.com', 0755, TRUE );
+file_put_contents( $tmp . '/fleet-site/security.paloaltonetworks.com/json', json_encode( array(
+    array( 'ID' => 'CVE-2099-1001', 'severity' => 'HIGH', 'baseScore' => 8.1, 'title' => 'Test one', 'product' => array( 'PAN-OS' ), 'version' => array( 'PAN-OS 11.1' ),
+        'affected' => array( '< 11.1.7-h12' ), 'fixed' => array( '>= 11.1.4-h14, >= 11.1.7-h12' ), 'affected_list' => array( 'PAN-OS 11.1.6', 'PAN-OS 11.1.6-h3', 'PAN-OS 11.1.7' ),
+        'updated' => '2099-02-01T00:00:00.000Z' ),
+    array( 'ID' => 'CVE-2099-1002', 'severity' => 'CRITICAL', 'baseScore' => 9.3, 'title' => 'Test two', 'product' => array( 'PAN-OS' ), 'version' => array( 'PAN-OS 11.1', 'PAN-OS 10.2' ),
+        'affected' => array( '< 11.1.6-h3', '< 10.2.9' ), 'fixed' => array( '>= 11.1.6-h3', '>= 10.2.9' ), 'affected_list' => array( 'PAN-OS 11.1.6', 'PAN-OS 10.2.8' ),
+        'updated' => '2099-02-02T00:00:00.000Z' ) ) ) );
+PanwData::update( $tmp . '/fleet', 'security-advisories', PanwData::folderFetcher( $tmp . '/fleet-site' ) );
+$fleetDirs = function( string $id ) use ( $tmp ): ?string {
+    if( $id === 'security-advisories' )
+        return $tmp . '/fleet/security-advisories';
+    return $id === 'eol-software' && PanwData::meta( $tmp . '/cache12', $id ) !== null ? $tmp . '/cache12/' . $id : null;
+};
+$sda = '<response status="success"><result><devices>'
+    . '<entry name="F1"><serial>F1</serial><hostname>fw-a</hostname><model>PA-3220</model><sw-version>11.1.6</sw-version><app-version>8783-9149</app-version>'
+    . '<av-version>5768-6296</av-version><wildfire-version>0</wildfire-version><connected>yes</connected><ha><state>active</state><peer><serial>F2</serial></peer></ha>'
+    . '<vsys><entry name="vsys1"><display-name>vsys1</display-name></entry></vsys></entry>'
+    . '<entry name="F2"><serial>F2</serial><hostname>fw-b</hostname><model>PA-3220</model><sw-version>11.1.6-h3</sw-version><app-version>9183-10399</app-version>'
+    . '<av-version>5768-6296</av-version><connected>yes</connected><ha><state>passive</state><peer><serial>F1</serial></peer></ha></entry>'
+    . '<entry name="F3"><serial>F3</serial><hostname>fw-c</hostname><model>PA-440</model><sw-version>10.2.8</sw-version><app-version>9183-10399</app-version>'
+    . '<av-version>5768-6296</av-version><connected>no</connected></entry></devices></result></response>';
+$fdev = PanwFleetReport::devices( $sda );
+$sw = array( 'PA-3220' => array( array( '11.1.6', '' ), array( '11.1.6-h3', 'Preferred' ), array( '11.1.7-h13', '' ), array( '11.1.8', '' ) ),
+    'PA-440' => array( array( '10.2.8', 'Previously Preferred' ), array( '10.2.9', 'Preferred' ), array( '10.2.10', '' ) ) );
+$asked = array();
+$fq = function( array $in ) use ( $sw, &$asked ) {
+    $asked[] = $in['kind'] . ':' . ( $in['model'] ?? $in['content'] ?? '' );
+    if( $in['kind'] === 'software' )
+    {
+        $plat = $in['model'] === 'PA-440' ? '400' : '3200';
+        return array( 'info' => array( 'content' => 'PAN-OS for the PA-' . $plat, 'content_label' => 'PAN-OS for the PA-' . $plat . ' Platform' ),
+            'rows' => array_map( function( $v ) use ( $plat ) { return array( 'version' => $v[0], 'release_type' => $v[1], 'file' => 'PanOS_' . $plat . '-' . $v[0] ); }, $sw[$in['model']] ) );
+    }
+    $ch = array( array( 'value' => 'CONTENTS', 'label' => 'Apps + Threats' ), array( 'value' => 'VIRUS', 'label' => 'Antivirus' ), array( 'value' => 'WILDFIRE', 'label' => 'WildFire 9.2 and higher' ) );
+    $latest = array( 'CONTENTS' => array( '9183-10399', 'panupv2-all-contents-9183-10399' ), 'VIRUS' => array( '5768-6296', 'panup-all-antivirus-5768-6296' ),
+        'WILDFIRE' => array( '1142235-1146961', 'panupv3-all-wildfire-1142235-1146961' ) );
+    $c = $in['content'] ?? 'CONTENTS';
+    return array( 'choices' => array( 'content' => $ch ), 'rows' => array( array( 'version' => $latest[$c][0], 'file' => $latest[$c][1] ) ) );
+};
+$fnotes = array();
+$frep = PanwFleetReport::build( $fdev, $fleetDirs, PanwFleetReport::portal( array_column( $fdev, 'model' ), $fq, $fnotes ), $fnotes );
+$fr = array_column( $frep['rows'], null, 'serial' );
+eq( array( count( $fdev ), PanwFleetReport::fixFor( ">= 11.1.4-h14, >= 11.1.7-h12", '11.1.6' ), PanwFleetReport::fixFor( "PAN-OS 11.1: >= 11.1.4-h14, >= 11.1.7-h12", '11.1.6' ),
+        PanwFleetReport::cmp( '11.1.6-h3', '11.1.6' ), PanwFleetReport::cmp( '11.1.10', '11.1.9-h5' ) ),
+    array( 3, null, '11.1.7-h12', 1, 1 ), 'fleet: devices of show devices all (not their vsys), the fix of a release, versions compared' );
+eq( array( $fr['F1']['advisories'], $fr['F1']['worst'], $fr['F1']['fix'], $fr['F1']['recommended'], $fr['F1']['preferred'], $fr['F1']['preferred_of_release'], $fr['F1']['content_outdated'],
+        $fr['F2']['advisories'], $fr['F2']['preferred'], $fr['F2']['recommended'], $fr['F3']['fix'], $fr['F3']['recommended'], $fr['F3']['preferred'], $fr['F1']['latest_of_release'] ),
+    array( 2, 'CRITICAL', '11.1.7-h12', '11.1.7-h13', 'no', '11.1.6-h3', 'Apps + Threats', 1, 'yes', '11.1.7-h13', '10.2.9', '10.2.9', 'Previously Preferred', '11.1.8' ),
+    'fleet: per firewall the advisories, the version that fixes all in its release, the recommendation (offered, not below the fix / the preferred release), content' );
+eq( array( $frep['ha'][0]['pair'] ?? null, $frep['ha'][0]['differences'] ?? null, $fr['F2']['ha_note'] !== '', array_map( function( $p ) { return $p['file'] . ' for ' . $p['for']; }, $frep['package'] ),
+        $frep['summary'], $asked ),
+    array( 'fw-a / fw-b', 'PAN-OS: 11.1.6 / 11.1.6-h3; Apps + Threats: 8783-9149 / 9183-10399', TRUE,
+        array( 'PanOS_3200-11.1.7-h13 for fw-a, fw-b', 'panupv2-all-contents-9183-10399 for fw-a', 'PanOS_400-10.2.9 for fw-c' ),
+        array( 'firewalls' => 3, 'connected' => 2, 'with_advisories' => 3, 'critical_high' => 3, 'update_recommended' => 3, 'content_outdated' => 1, 'release_eol' => 0, 'ha_differences' => 1 ),
+        array( 'software:PA-3220', 'software:PA-440', 'dynamic:', 'dynamic:CONTENTS', 'dynamic:VIRUS', 'dynamic:WILDFIRE' ) ),
+    'fleet: HA peers with other versions, the offline package (each file once, for which firewalls), summary; the portal asked once per model / content' );
+$fdev3 = PanwFleetReport::devices( str_replace( '<sw-version>11.1.6-h3</sw-version>', '<sw-version>11.1.8</sw-version>', $sda ) );
+$fn3 = array();
+$frep3 = PanwFleetReport::build( $fdev3, $fleetDirs, PanwFleetReport::portal( array( 'PA-3220' ), $fq, $fn3 ) );
+eq( array( array_column( $frep3['rows'], 'recommended', 'hostname' ), strpos( $frep3['rows'][0]['ha_note'], 'recommended 11.1.8 as its HA peer (instead of 11.1.7-h13)' ) !== FALSE,
+        array_map( function( $p ) { return $p['file'] . ' for ' . $p['for']; }, array_values( array_filter( $frep3['package'], function( $p ) { return $p['kind'] === 'software'; } ) ) ) ),
+    array( array( 'fw-a' => '11.1.8', 'fw-b' => '', 'fw-c' => '10.2.9' ), TRUE, array( 'PanOS_3200-11.1.8 for fw-a' ) ),
+    'fleet: HA peers get the same PAN-OS (the higher target of the two) - in the package as well' );
+$fhtml = PanwFleetReport::html( $frep, 'PAN-OS and content', 'x' );
+$fcsv = PanwFleetReport::csv( $frep );
+$frep2 = PanwFleetReport::build( $fdev, $fleetDirs, null );
+eq( array( strpos( $fhtml, '<script' ), strpos( $fhtml, 'CVE-2099-1002' ) !== FALSE, substr_count( $fcsv, "\n" ), strpos( $fcsv, 'CVE-2099-1001 (fixed 11.1.7-h12)' ) !== FALSE,
+        $frep2['rows'][0]['recommended'], $frep2['package'], strpos( PanwFleetReport::html( $frep2, 't', 'm' ), 'needs the sign-in of the support portal' ) !== FALSE ),
+    array( FALSE, TRUE, 4, TRUE, '11.1.7-h12', array(), TRUE ), 'fleet: HTML (no script) and CSV; without the portal the fix is the recommendation, no package' );
 // the PAN-OS platform of a firewall model: the same number, else its series
 $tps = array( array( 'label' => 'PAN-OS for the PA-3200 Platform', 'Platform' => '3200', 'Product' => 'panos' ), array( 'label' => 'PAN-OS for the PA-3220 Special', 'Platform' => '3220x', 'Product' => 'panos' ),
     array( 'label' => 'PAN-OS for the PA-400 Platform', 'Platform' => '400', 'Product' => 'panos' ), array( 'label' => 'PAN-OS for VM-Series', 'Platform' => 'vm', 'Product' => 'panos' ),

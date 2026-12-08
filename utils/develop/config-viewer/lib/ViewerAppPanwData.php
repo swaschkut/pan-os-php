@@ -712,20 +712,7 @@ trait ViewerAppPanwData
         }
         // the user's API keys of firewalls / Panorama for the check of the serial (never the key); first those the linked
         // project used (its imports / device runs)
-        $used = array();
-        if( $linked !== null && empty( $linked['gone'] ) )
-        {
-            $pr = $this->q( 'SELECT id FROM projects WHERE pid = ?', array( $linked['pid'] ) )->fetch();
-            foreach( $pr ? $this->q( "SELECT args FROM jobs WHERE project_id = ? AND (args LIKE '%x-import-key=%' OR args LIKE '%x-device-key=%')", array( $pr['id'] ) )->fetchAll() : array() as $j )
-                if( preg_match_all( '/x-(?:import|device)-key=([A-Za-z0-9]+)/', (string)$j['args'], $m ) )
-                    foreach( $m[1] as $kid )
-                        $used[$kid] = TRUE;
-        }
-        $keys = array();
-        if( !isset( $user['token'] ) )
-            foreach( $this->q( "SELECT kid, label, target, port FROM user_keys WHERE user_id = ? AND kind = 'panos' ORDER BY label, target", array( $user['id'] ) )->fetchAll() as $k )
-                $keys[] = array( 'kid' => $k['kid'], 'label' => $k['label'], 'target' => $k['target'], 'port' => $k['port'] !== null ? (int)$k['port'] : null, 'project' => isset( $used[$k['kid']] ) );
-        usort( $keys, function( $a, $b ) { return (int)$b['project'] <=> (int)$a['project']; } );
+        $keys = $this->panwProjectKeys( $user, $linked !== null && empty( $linked['gone'] ) ? (string)$linked['pid'] : null );
         $o['projects'] = array( 'linked' => $linked, 'keys' => $keys, 'found' => $this->panwDeviceInProjects( $user, (string)$dev['serial'], (string)( $dev['name'] ?? '' ) ),
             'list' => array_map( function( $p ) { return array( 'pid' => $p['pid'], 'name' => $p['name'] ); },
                 array_values( array_filter( $this->projectList( $user ), function( $p ) { return $p['pid'] !== self::SYSTEM_PID; } ) ) ) );
@@ -790,6 +777,145 @@ trait ViewerAppPanwData
         }
         fclose( $h );
         return isset( $hit['serial'] ) ? 'serial' : ( $hit ? (string)array_key_first( $hit ) : null );
+    }
+
+    /**
+     * the user's API keys of firewalls / Panorama (never the key itself): label, target, port - first those the project
+     * used (its imports / device runs: x-import-key / x-device-key of its jobs)
+     */
+    private function panwProjectKeys( array $user, ?string $pid ): array
+    {
+        if( isset( $user['token'] ) )
+            return array();
+        $used = array();
+        if( $pid !== null )
+        {
+            $pr = $this->q( 'SELECT id FROM projects WHERE pid = ?', array( $pid ) )->fetch();
+            foreach( $pr ? $this->q( "SELECT args FROM jobs WHERE project_id = ? AND (args LIKE '%x-import-key=%' OR args LIKE '%x-device-key=%')", array( $pr['id'] ) )->fetchAll() : array() as $j )
+                if( preg_match_all( '/x-(?:import|device)-key=([A-Za-z0-9]+)/', (string)$j['args'], $m ) )
+                    foreach( $m[1] as $kid )
+                        $used[$kid] = TRUE;
+        }
+        $keys = array();
+        foreach( $this->q( "SELECT kid, label, target, port FROM user_keys WHERE user_id = ? AND kind = 'panos' ORDER BY label, target", array( $user['id'] ) )->fetchAll() as $k )
+            $keys[] = array( 'kid' => $k['kid'], 'label' => $k['label'], 'target' => $k['target'], 'port' => $k['port'] !== null ? (int)$k['port'] : null, 'project' => isset( $used[$k['kid']] ) );
+        usort( $keys, function( $a, $b ) { return (int)$b['project'] <=> (int)$a['project']; } );
+        return $keys;
+    }
+
+    // ------------------------------------------------------------------ PAN-OS and content of the firewalls of a Panorama
+
+    /** the last report of a project (per user: it is read with his key): <data>/panw-fleet/<user>/<pid>.json */
+    private function panwFleetFile( array $user, string $pid ): string
+    {
+        return $this->dataDir . '/panw-fleet/' . (int)$user['id'] . '/' . $pid . '.json';
+    }
+
+    private function panwFleetLoad(): void
+    {
+        $this->panwSupportLoad();
+        if( !class_exists( 'PanwFleetReport', FALSE ) )
+            require_once $this->repoDir . '/lib/misc-classes/panw-data/PanwFleetReport.php';
+    }
+
+    /**
+     * GET panw-data/fleet?pid= - the last report of the project (null: none yet) and the user's API keys for a new one
+     * (those of the project first)
+     */
+    public function panwFleet( array $user, array $q ): array
+    {
+        $p = $this->projectGet( $user, is_string( $q['pid'] ?? null ) ? $q['pid'] : '' );
+        $f = $this->panwFleetFile( $user, $p['pid'] );
+        $rep = is_file( $f ) ? json_decode( (string)file_get_contents( $f ), TRUE ) : null;
+        return array( 'pid' => $p['pid'], 'project' => $p['name'], 'report' => is_array( $rep ) ? $rep : null, 'keys' => $this->panwProjectKeys( $user, $p['pid'] ) );
+    }
+
+    /**
+     * POST panw-data/fleet {pid, kid} - PAN-OS and content of the firewalls of a Panorama: one show devices all with one of
+     * the user's API keys (read only), against the PANW data (advisories and the version that fixes them, end of life) and,
+     * when the user is signed in to the support portal, its Updates (preferred release, newest content, offline package).
+     * Kept as the last report of the project (per user); the PAN-OS versions are kept for the devices of the user's copy
+     * of the support portal (the device page). Not with an API token.
+     */
+    public function panwFleetRead( array $user, array $in ): array
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not found', 404 );
+        $p = $this->projectGet( $user, is_string( $in['pid'] ?? null ) ? $in['pid'] : '' );
+        $k = $this->q( "SELECT * FROM user_keys WHERE kid = ? AND user_id = ? AND kind = 'panos'", array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+        if( !$k )
+            throw new ViewerException( 'kid: one of your API keys of a Panorama (Account, My API keys)', 400 );
+        $this->panwFleetLoad();
+        $all = $this->panosOp( $user, $k, '<show><devices><all></all></devices></show>' );
+        try
+        {
+            $devices = PanwFleetReport::devices( (string)$all->saveXML() );
+        }
+        catch( InvalidArgumentException $e )
+        {
+            throw new ViewerException( $k['target'] . ': ' . $e->getMessage() . ' - the key of a Panorama?', 400 );
+        }
+        $notes = array();
+        $portal = null;
+        $sso = PanwData::source( 'support-updates' );
+        if( $this->panwKey( $user, $sso ) !== null )
+        {
+            $query = function( array $q ) use ( $user, $sso ): array {
+                $q = array_map( 'strval', $q );
+                return $this->panwLive( $user, $sso, $q );
+            };
+            $portal = PanwFleetReport::portal( array_column( $devices, 'model' ), $query, $notes );
+        }
+        else
+            $notes[] = 'not signed in to the support portal (PANW data, Support portal): no preferred release, newest content and offline package';
+        $rep = PanwFleetReport::build( $devices, function( string $id ): ?string {
+            $w = $this->panwRoot( $id );
+            return PanwData::meta( $w['root'], $id ) !== null ? $w['root'] . '/' . $id : null;
+        }, $portal, $notes );
+        $rep['from'] = array( 'target' => (string)$k['target'], 'key' => (string)$k['label'], 'at' => time() );
+        // the versions of the devices: kept in the user's copy of the support portal (newer than the portal's)
+        try
+        {
+            $this->panwSupportUser( $user );
+            $store = $this->panwSupportStore( $user );
+            $bySerial = array_column( $devices, null, 'serial' );
+            $kept = 0;
+            foreach( $store->csps() as $csp )
+                foreach( array_keys( $store->devices( (string)$csp ) ) as $sn )
+                    foreach( $bySerial as $serial => $d )
+                        if( strcasecmp( (string)$sn, (string)$serial ) === 0 && $d['sw-version'] !== '' )
+                        {
+                            $store->setDeviceLive( (string)$csp, (string)$sn, array( 'sw-version' => $d['sw-version'], 'hostname' => $d['hostname'], 'model' => $d['model'],
+                                'ip-address' => $d['ip-address'], 'at' => time(), 'target' => (string)$k['target'], 'how' => 'managed' ) );
+                            $kept++;
+                        }
+            $rep['kept'] = $kept;
+        }
+        catch( ViewerException $e )
+        {
+            $rep['kept'] = 0;
+        }
+        $f = $this->panwFleetFile( $user, $p['pid'] );
+        if( !is_dir( dirname( $f ) ) )
+            @mkdir( dirname( $f ), 0700, TRUE );
+        file_put_contents( $f . '.tmp', json_encode( $rep, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+        rename( $f . '.tmp', $f );
+        return array( 'pid' => $p['pid'], 'project' => $p['name'], 'report' => $rep, 'keys' => $this->panwProjectKeys( $user, $p['pid'] ) );
+    }
+
+    /** GET panw-data/fleet/export?pid=&format=html|csv - the last report of the project as a file */
+    public function panwFleetExport( array $user, array $q ): array
+    {
+        $r = $this->panwFleet( $user, $q );
+        if( $r['report'] === null )
+            throw new ViewerException( 'not found: no report of this project yet (Read from Panorama)', 404 );
+        $this->panwFleetLoad();
+        $format = ( $q['format'] ?? 'html' ) === 'csv' ? 'csv' : 'html';
+        $name = 'panos-content-' . preg_replace( '/[^A-Za-z0-9._-]+/', '_', (string)$r['project'] ) . '-' . gmdate( 'Ymd-Hi', (int)( $r['report']['from']['at'] ?? time() ) );
+        $meta = 'Project ' . $r['project'] . ', Panorama ' . ( $r['report']['from']['target'] ?? '?' ) . ', read ' . gmdate( 'Y-m-d H:i', (int)( $r['report']['from']['at'] ?? 0 ) ) . ' UTC';
+        return $format === 'csv'
+            ? array( 'type' => 'text/csv; charset=utf-8', 'name' => $name . '.csv', 'body' => PanwFleetReport::csv( $r['report'] ) )
+            : array( 'type' => 'text/html; charset=utf-8', 'name' => $name . '.html', 'body' => PanwFleetReport::html( $r['report'], 'PAN-OS and content of the firewalls', $meta ) );
     }
 
     /**

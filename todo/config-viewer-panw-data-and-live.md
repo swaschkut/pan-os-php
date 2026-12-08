@@ -241,3 +241,12 @@ part that needs the most care, and the terms of use (B "Open / to check first").
 Rules (as the device import): personal API key of the user, network allow list of the administrator, network of the
 project, **only read commands** (no `clear`, `request`, `set`, no `actions=delete`), the result only in the run;
 first the review of these types ([types-review-logs-xpath.md](types-review-logs-xpath.md)).
+
+### C7. PAN-OS and content of the firewalls of a Panorama (built, 2026-12-08)
+
+One `show devices all` (read only, personal key) against PANW data: advisories and the version of the release that fixes
+them, end of life, preferred / newest of the release and the recommended version (support portal), content against the
+newest, HA peers with other versions (same recommended version), the offline update package; HTML / CSV.
+`PanwFleetReport` - CLI `type=panw-data fleet in=api://<panorama>|in=<file>`, viewer `#page=panw-fleet&pid=` (GET / POST
+panw-data/fleet, GET panw-data/fleet/export). Open: licence / expiry table of the registered devices (HTML export); a
+scheduled read with a notice when a new critical advisory affects a firewall.

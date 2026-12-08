@@ -626,6 +626,11 @@ async function showProject(pid) {
                 el('td', {}, el('a', { href: '#' + new URLSearchParams({ page: 'panw-device', csp: d.csp, serial: d.serial }).toString(), target: '_blank', rel: 'noopener', text: 'device page' })))))));
     }).catch(() => {});
 
+    // PAN-OS and content of the firewalls of the Panorama (js/panw-fleet.js): a PAN-OS project (not an SCM tenant)
+    const fleetCard = p.binding && p.binding.kind === 'scm' ? null : el('div', { class: 'card' }, el('h2', { text: 'PAN-OS and content of the firewalls' }),
+        el('p', { class: 'muted', text: 'One "show devices all" on the Panorama: advisories and the version that fixes them, end of life, preferred release, content, HA peers, the offline update package - as a table, HTML and CSV.' }),
+        el('a', { class: 'button', href: '#' + new URLSearchParams({ page: 'panw-fleet', pid }).toString(), text: 'Open' }));
+
     main(el('div', { class: 'row' }, el('h2', { text: 'Project: ' + p.name }),
         owner ? el('button', { type: 'button', class: 'small', text: 'Rename', title: 'give the project another name', onclick: () => run(async () => {
             const name = prompt('New name of the project:', p.name);
@@ -653,7 +658,7 @@ async function showProject(pid) {
             if (!confirm('Delete project "' + p.name + '" with all configurations?')) return;
             await api('DELETE', base); await showProjects();
         }) }) : null), projectTabs(pid, [
-            ['versions', 'Configuration versions (' + configs.configs.length + ')', [supportDevices, versions, importCard, deviceCard, appidCard]],
+            ['versions', 'Configuration versions (' + configs.configs.length + ')', [supportDevices, versions, importCard, deviceCard, fleetCard, appidCard]],
             ['runs', 'Runs and project files', [runsCard, filesCard, storageCard]],
             mergerCard ? ['merger', 'Config merger', [mergerCard]] : null,
             scmCard ? ['scm', 'SCM', [scmCard]] : null,

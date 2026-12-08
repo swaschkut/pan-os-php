@@ -374,3 +374,8 @@ table.panw-compare tr.panw-diff td:first-child { font-weight: 600; }
 td.panw-lines { white-space: pre-line; min-width: 420px; }
 /* affected / fixed of an advisory: one line per version (a long one wraps, nothing cut off) */
 td.panw-lines.panw-versions { min-width: 260px; max-width: 460px; white-space: pre-line; overflow: visible; text-overflow: clip; }
+
+/* PAN-OS and content of the firewalls (js/panw-fleet.js) */
+tr.panw-fleet-bad td { background: #fdeeee; }
+tr.panw-fleet-warn td { background: #fff7e0; }
+.panw-fleet-scroll { overflow-x: auto; }

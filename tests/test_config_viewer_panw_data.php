@@ -583,6 +583,20 @@ eq( array( $dl1[1]['panos_from'] ?? null, $dl1[1]['live']['sw-version'] ?? null,
     array( 'device', '11.2.4-h1', 'Security advisories that affect PAN-OS 11.2.4-h1', 'Known issues of PAN-OS 11.2.4-h1', TRUE, 'PA-3220' ),
     'device page: advisories and known issues of the version read from the device, its source named' );
 $c2 = $chk( $kPano );
+// PAN-OS and content of the firewalls of the project's Panorama: show devices all with an own API key, the report kept
+// per user and project, as HTML / CSV; the versions kept for the devices of the copy; only for members, not with a token
+$fl0 = $alice( 'GET', 'panw-data/fleet?pid=' . $pidD );
+$fl1 = $alice( 'POST', 'panw-data/fleet', array( 'pid' => $pidD, 'kid' => $kPano ) );
+$fl2 = $alice( 'GET', 'panw-data/fleet?pid=' . $pidD );
+$flH = $alice( 'GET', 'panw-data/fleet/export?pid=' . $pidD . '&format=html' );
+$flC = $alice( 'GET', 'panw-data/fleet/export?pid=' . $pidD . '&format=csv' );
+eq( array( $fl0[0], array_key_exists( 'report', $fl0[1] ) ? $fl0[1]['report'] : 'x', array_column( $fl0[1]['keys'] ?? array(), 'label' ), $fl1[0], array_column( $fl1[1]['report']['rows'] ?? array(), 'version', 'hostname' ),
+        $fl1[1]['report']['kept'] ?? null, $fl1[1]['report']['from']['target'] ?? null, $fl2[1]['report']['summary']['firewalls'] ?? null, $flH[0], strpos( (string)$flH[2], '<td>fw-2</td>' ) !== FALSE,
+        strpos( (string)$flH[2], '<script' ), $flC[0], strpos( (string)$flC[2], 'Firewall,' ) === 0, strpos( json_encode( array( $fl0, $fl1, $fl2 ) ) . $flH[2] . $flC[2], 'KEY-' ),
+        $root( 'GET', 'panw-data/fleet?pid=' . $pidD )[0], $root( 'POST', 'panw-data/fleet', array( 'pid' => $pidD, 'kid' => $kPano ) )[0],
+        $alice( 'POST', 'panw-data/fleet', array( 'pid' => $pidD, 'kid' => 'nope' ) )[0], $alice( 'GET', 'panw-data/fleet/export?pid=' . $pidB )[0] ),
+    array( 200, null, array( 'fw-2', 'pano' ), 200, array( 'fw-2' => '11.1.6' ), 1, 'localhost', 1, 200, TRUE, FALSE, 200, TRUE, FALSE, 404, 404, 400, 404 ),
+    'fleet: show devices all of the Panorama with an own key, the report kept and exported (HTML without script, CSV), the version kept for the copy, members only, the key never shown' );
 $alice( 'DELETE', 'keys/' . $kPano );
 $kOther = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => 'localhost', 'port' => $fwPort, 'key' => 'KEY-OTHER-01', 'label' => 'other' ) )[1]['kid'] ?? '' );
 $c3 = $chk( $kOther );
