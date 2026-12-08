@@ -38,8 +38,15 @@ class PanwDeviceOverview
      * @return array serial, model, name, panos, sections (list of id, title, facts (label, value[, url]), table (columns, rows),
      *               record (source, columns, row: one row of a source), notes)
      */
-    public static function build( array $device, callable $dirOf, ?array $asset = null, ?array $licences = null ): array
+    public static function build( array $device, callable $dirOf, ?array $asset = null, ?array $licences = null, ?array $live = null ): array
     {
+        // what the device itself said (checked with an API key) is newer than the portal: its PAN-OS version counts
+        if( $live !== null && trim( (string)( $live['sw-version'] ?? '' ) ) !== '' )
+        {
+            $device['panos_portal'] = (string)( $device['panos'] ?? '' );
+            $device['panos'] = trim( (string)$live['sw-version'] );
+            $device['live'] = $live;
+        }
         PanwData::source( 'product-comparison' );
         PanwData::source( 'hardware' );
         $model = trim( (string)( $device['model'] ?? '' ) );
@@ -80,7 +87,11 @@ class PanwDeviceOverview
             self::fact( 'Model', $d['model'] ?? '' ),
             self::fact( 'Device name', $d['name'] ?? '' ),
             self::fact( 'Group', $d['group'] ?? '' ),
-            self::fact( 'PAN-OS', $d['panos'] ?? '' ),
+            self::fact( 'PAN-OS', ( $d['panos'] ?? '' ) . ( isset( $d['live'] ) ? ' (the device, checked ' . date( 'Y-m-d H:i', (int)( $d['live']['at'] ?? 0 ) )
+                . ( ( $d['live']['how'] ?? '' ) === 'managed' ? ' by its Panorama' : '' ) . ')' : '' ) ),
+            self::fact( 'PAN-OS (portal)', isset( $d['live'] ) && ( $d['panos_portal'] ?? '' ) !== ( $d['panos'] ?? '' ) ? $d['panos_portal'] : '' ),
+            self::fact( 'Host name (device)', $d['live']['hostname'] ?? '' ),
+            self::fact( 'Management address', $d['live']['ip-address'] ?? ( $d['live']['target'] ?? '' ) ),
             self::fact( 'Device tag', $d['tag'] ?? '' ),
             self::fact( 'ASC', $d['asc'] ?? '' ),
             self::fact( 'Registered address', $d['address'] ?? ( $asset['address'] ?? '' ) ),

@@ -240,6 +240,42 @@ class PanwSupportStore
         $this->write( $file, $l );
     }
 
+    /**
+     * what the device itself said (the check of the device page: show system info with an API key of the user) - newer
+     * than the portal: sw-version, hostname, model, ip-address, at, target, how (device / managed). Null: not checked.
+     */
+    public function deviceLive( string $csp, string $serial ): ?array
+    {
+        $l = $this->read( $this->dir( $csp ) . '/live.json' );
+        $d = $l[self::serialId( $serial )] ?? null;
+        return is_array( $d ) ? $d : null;
+    }
+
+    public function setDeviceLive( string $csp, string $serial, ?array $info ): void
+    {
+        $file = $this->dir( $csp ) . '/live.json';
+        $l = $this->read( $file ) ?? array();
+        if( $info === null )
+            unset( $l[self::serialId( $serial )] );
+        else
+            $l[self::serialId( $serial )] = $info;
+        $this->write( $file, $l );
+    }
+
+    /** the devices linked by hand to project $pid: list of array( csp, serial ) */
+    public function projectDevices( string $pid ): array
+    {
+        $out = array();
+        foreach( glob( $this->root . '/*/links.json' ) ?: array() as $f )
+        {
+            $csp = basename( dirname( $f ) );
+            foreach( (array)$this->read( $f ) as $sn => $p )
+                if( $p === $pid )
+                    $out[] = array( 'csp' => $csp, 'serial' => (string)$sn );
+        }
+        return $out;
+    }
+
     public function licences( string $csp, string $serial ): ?array
     {
         return $this->read( $this->dir( $csp ) . '/licences/' . self::serialId( $serial ) . '.json' );
@@ -471,13 +507,20 @@ class PanwSupportStore
                 if( ( $serial === '' || strcasecmp( (string)$sn, $serial ) === 0 ) && $match( $r ) )
                 {
                     $l = $csp !== '' && preg_match( '/^[A-Za-z0-9._-]{1,64}$/', (string)$sn ) ? $this->licences( $csp, (string)$sn ) : null;
-                    $rows[] = $r + array( 'files_at' => $l !== null ? date( 'Y-m-d H:i', (int)$l['at'] ) : '' );
+                    // the PAN-OS version the device itself said (checked on the device page) - the portal is often behind
+                    $live = $csp !== '' && preg_match( '/^[A-Za-z0-9._-]{1,64}$/', (string)$sn ) ? $this->deviceLive( $csp, (string)$sn ) : null;
+                    $portal = (string)( $r['panos'] ?? '' );
+                    if( $live !== null && ( $live['sw-version'] ?? '' ) !== '' )
+                        $r = array( 'panos' => (string)$live['sw-version'] ) + $r;
+                    $rows[] = $r + array( 'files_at' => $l !== null ? date( 'Y-m-d H:i', (int)$l['at'] ) : '',
+                        'checked' => $live !== null ? date( 'Y-m-d H:i', (int)( $live['at'] ?? 0 ) ) . ' - ' . ( ( $live['how'] ?? '' ) === 'managed' ? 'by Panorama' : 'device' )
+                            . ( $portal !== '' && $portal !== ( $live['sw-version'] ?? '' ) ? ', portal: ' . $portal : '' ) : '' );
                 }
             $choices['serial'] = array();
             foreach( $all as $sn => $r )
                 $choices['serial'][] = array( 'value' => (string)$sn, 'group' => (string)( $r['model'] ?? '' ),
                     'label' => implode( ' - ', array_filter( array( (string)$sn, $r['model'] ?? '', $r['name'] ?? '' ), 'strlen' ) ) );
-            $cols = ( new PanwDataSupportDevices() )->columns() + array( 'files_at' => 'Licence files downloaded' );
+            $cols = ( new PanwDataSupportDevices() )->columns() + array( 'files_at' => 'Licence files downloaded', 'checked' => 'Checked on the device' );
             $meta = $csp !== '' ? $this->meta( $csp ) : array();
         }
         elseif( $what === 'members' )

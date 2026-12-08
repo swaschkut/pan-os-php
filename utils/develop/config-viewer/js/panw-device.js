@@ -105,7 +105,7 @@ async function showPanwDevice(csp, serial) {
             out.className = 'panw-row-action panw-row-busy';
             out.replaceChildren(el('span', { class: 'panw-row-state', text: 'asking ' + (keys.find(k => k.kid === pick.value) || {}).target + ' …' }));
             api('POST', 'panw-data/support/device/check', { csp: o.csp, serial: o.serial, kid: pick.value })
-                .then(r => { checked = r; showProjectsPart(); })
+                .then(r => { checked = r; if (r.match !== 'no' && r.device && (r.device['sw-version'] || (r.managed && r.managed['sw-version'])) && (r.managed ? r.managed['sw-version'] : r.device['sw-version']) !== o.panos) return showPanwDevice(o.csp, o.serial).then(() => message(r.text)); showProjectsPart(); })
                 .catch(e => { out.className = 'panw-row-action panw-row-failed'; out.replaceChildren(el('span', { class: 'error panw-row-state', text: (e && e.message) || String(e) })); btn.disabled = false; });
         } });
         return el('div', {}, el('div', { class: 'row' }, pick, btn), out,

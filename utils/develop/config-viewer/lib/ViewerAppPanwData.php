@@ -695,7 +695,7 @@ trait ViewerAppPanwData
         $o = PanwDeviceOverview::build( $dev, function( string $other ): ?string {
             $w = $this->panwRoot( $other );
             return PanwData::meta( $w['root'], $other ) !== null ? $w['root'] . '/' . $other : null;
-        }, $asset, $store->licences( $csp, (string)$dev['serial'] ) );
+        }, $asset, $store->licences( $csp, (string)$dev['serial'] ), $store->deviceLive( $csp, (string)$dev['serial'] ) );
         // the projects: linked by hand, found in the newest version of every project the user can read
         $linked = null;
         if( ( $pid = $store->projectLink( $csp, (string)$dev['serial'] ) ) !== null )
@@ -821,8 +821,17 @@ trait ViewerAppPanwData
                 break;
             }
         $out = array( 'target' => $k['target'], 'key' => $k['label'], 'at' => time(), 'device' => $sys, 'serial' => $serial );
+        $store = $this->panwSupportStore( $user );
+        // it is the device: what it said is kept in the copy (its PAN-OS version is newer than the portal's)
+        $keep = function( array $info, string $how ) use ( $store, $csp, $serial, $k ) {
+            $store->setDeviceLive( $csp, $serial, array_intersect_key( $info, array_flip( array( 'sw-version', 'hostname', 'model', 'ip-address' ) ) )
+                + array( 'at' => time(), 'target' => (string)$k['target'], 'how' => $how ) );
+        };
         if( strcasecmp( $sys['serial'] ?? '', $serial ) === 0 )
-            return $out + array( 'match' => 'device', 'text' => 'it is this device: ' . $k['target'] . ' has the serial ' . $serial );
+        {
+            $keep( $sys, 'device' );
+            return $out + array( 'match' => 'device', 'text' => 'it is this device: ' . $k['target'] . ' has the serial ' . $serial . ' - PAN-OS ' . ( $sys['sw-version'] ?? '?' ) . ' kept' );
+        }
         // a Panorama: does it manage the device?
         if( preg_match( '/^(Panorama|M-)/i', $sys['model'] ?? '' ) || strcasecmp( $sys['family'] ?? '', 'm' ) === 0 )
         {
@@ -837,12 +846,48 @@ trait ViewerAppPanwData
                             $m[$f] = trim( $x->textContent );
                             break;
                         }
+                    if( ( $m['sw-version'] ?? '' ) !== '' )
+                        $keep( $m, 'managed' );
                     return $out + array( 'match' => 'managed', 'managed' => $m, 'text' => 'managed by the Panorama ' . $k['target'] . ' (' . ( $sys['serial'] ?? '' ) . ')'
-                        . ( isset( $m['connected'] ) ? ', connected: ' . $m['connected'] : '' ) );
+                        . ( isset( $m['connected'] ) ? ', connected: ' . $m['connected'] : '' ) . ( ( $m['sw-version'] ?? '' ) !== '' ? ' - PAN-OS ' . $m['sw-version'] . ' kept' : '' ) );
                 }
             return $out + array( 'match' => 'no', 'text' => 'not this device: ' . $k['target'] . ' is the Panorama ' . ( $sys['serial'] ?? '?' ) . ' and does not manage ' . $serial );
         }
         return $out + array( 'match' => 'no', 'text' => 'not this device: ' . $k['target'] . ' has the serial ' . ( $sys['serial'] ?? '?' ) . ', the portal ' . $serial );
+    }
+
+    /**
+     * GET panw-data/support/project-devices?pid= - the devices of the support portal the user linked to this project (his
+     * copy): serial, model, name, PAN-OS (the device's when checked) - for the link from the project to the device page.
+     * Empty when the user may not use the support portal or has no copy.
+     */
+    public function panwSupportProjectDevices( array $user, array $q ): array
+    {
+        $pid = is_string( $q['pid'] ?? null ) ? $q['pid'] : '';
+        $p = $this->projectGet( $user, $pid );
+        try
+        {
+            $this->panwSupportUser( $user );
+            $store = $this->panwSupportStore( $user );
+        }
+        catch( ViewerException $e )
+        {
+            return array( 'devices' => array() );
+        }
+        $out = array();
+        foreach( $store->projectDevices( $p['pid'] ) as $x )
+        {
+            $dev = null;
+            foreach( $store->devices( $x['csp'] ) as $sn => $r )
+                if( strcasecmp( (string)$sn, $x['serial'] ) === 0 )
+                    $dev = $r + array( 'serial' => (string)$sn );
+            if( $dev === null )
+                continue;
+            $live = $store->deviceLive( $x['csp'], (string)$dev['serial'] );
+            $out[] = array( 'csp' => $x['csp'], 'serial' => (string)$dev['serial'], 'model' => (string)( $dev['model'] ?? '' ), 'name' => (string)( $dev['name'] ?? '' ),
+                'panos' => (string)( $live['sw-version'] ?? ( $dev['panos'] ?? '' ) ), 'checked' => $live !== null ? (int)( $live['at'] ?? 0 ) : null );
+        }
+        return array( 'devices' => $out );
     }
 
     /** PUT panw-data/support/device/link {csp, serial, pid} - link a device of the copy to a project the user can read (pid null / '': no link) */

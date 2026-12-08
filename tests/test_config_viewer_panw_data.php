@@ -559,7 +559,7 @@ if( ( $_POST["type"] ?? "" ) !== "op" || !in_array( $k, array( "KEY-FW-0001", "K
 if( strpos( $cmd, "<devices>" ) !== FALSE )
     exit( "<response status=\"success\"><result><devices><entry name=\"012345678902\"><serial>012345678902</serial><hostname>fw-2</hostname><connected>yes</connected><sw-version>11.1.6</sw-version></entry></devices></result></response>" );
 $sn = array( "KEY-FW-0001" => "012345678902", "KEY-OTHER-01" => "999999999999", "KEY-PANO-001" => "000700001111" )[$k];
-echo "<response status=\"success\"><result><system><hostname>h</hostname><model>" . ( $k === "KEY-PANO-001" ? "Panorama" : "PA-3220" ) . "</model><serial>" . $sn . "</serial><sw-version>11.1.6</sw-version></system></result></response>";
+echo "<response status=\"success\"><result><system><hostname>h</hostname><model>" . ( $k === "KEY-PANO-001" ? "Panorama" : "PA-3220" ) . "</model><serial>" . $sn . "</serial><sw-version>11.2.4-h1</sw-version><ip-address>192.0.2.10</ip-address></system></result></response>";
 ' );
 $fwPort = 18000 + random_int( 1000, 1999 );
 $fwSrv = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $fwPort, '-t', $tmp . '/fw' ), $null, $fwPipes );
@@ -569,6 +569,15 @@ $kFw = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => '
 $kPano = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => 'localhost', 'port' => $fwPort, 'key' => 'KEY-PANO-001', 'label' => 'pano' ) )[1]['kid'] ?? '' );
 $chk = function( string $kid ) use ( $alice ) { return $alice( 'POST', 'panw-data/support/device/check', array( 'csp' => '333', 'serial' => '012345678902', 'kid' => $kid ) ); };
 $c1 = $chk( $kFw );
+// it is the device: its PAN-OS version is kept and counts (device page, Devices list, the project's devices)
+$dl1 = $alice( 'GET', 'panw-data/support/device?csp=333&serial=012345678902' );
+$tb1 = $alice( 'GET', 'panw-data/support-devices?csp=333&serial=012345678902' );
+$pd1 = $alice( 'GET', 'panw-data/support/project-devices?pid=' . $pidD );
+eq( array( $dl1[1]['panos'] ?? null, array_column( $dl1[1]['sections'][0]['facts'] ?? array(), 'value', 'label' )['PAN-OS (portal)'] ?? null,
+        $tb1[1]['rows'][0]['panos'] ?? null, strpos( (string)( $tb1[1]['rows'][0]['checked'] ?? '' ), 'device, portal: 11.1.6' ) !== FALSE,
+        array_column( $pd1[1]['devices'] ?? array(), 'panos', 'serial' ), $dl1[1]['sections'][2]['title'] ?? null, $root( 'GET', 'panw-data/support/project-devices?pid=' . $pidD )[0] ),
+    array( '11.2.4-h1', '11.1.6', '11.2.4-h1', TRUE, array( '012345678902' => '11.2.4-h1' ), 'PAN-OS 11.2.4-h1', 404 ),
+    'device page: the version the device said is kept (portal behind), in the list and for the project (a link to the device page); the project only for its members' );
 $c2 = $chk( $kPano );
 $alice( 'DELETE', 'keys/' . $kPano );
 $kOther = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => 'localhost', 'port' => $fwPort, 'key' => 'KEY-OTHER-01', 'label' => 'other' ) )[1]['kid'] ?? '' );

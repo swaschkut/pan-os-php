@@ -614,6 +614,18 @@ async function showProject(pid) {
         fourEyesCard = el('div', { class: 'card' }, el('label', { class: 'chk' }, fe, ' Approvals of plug-in pages: four eyes - an area of a plan is approved by another person than the one who made the plan'));
     }
 
+    // the devices of the support portal linked to this project (PANW data, support portal, device page): a link to each
+    const supportDevices = el('div', {});
+    api('GET', 'panw-data/support/project-devices?' + new URLSearchParams({ pid }).toString()).then(r => {
+        if (!(r.devices || []).length) return;
+        supportDevices.replaceWith(el('div', { class: 'card' }, el('h2', { text: 'Devices of the support portal' }),
+            el('p', { class: 'muted', text: 'Linked to this project on their device page (your copy of the support portal): hardware, PAN-OS, licences, releases.' }),
+            table(['Serial number', 'Model', 'Device name', 'PAN-OS', ''], r.devices.map(d => el('tr', {},
+                el('td', {}, el('a', { href: '#' + new URLSearchParams({ page: 'panw-device', csp: d.csp, serial: d.serial }).toString(), target: '_blank', rel: 'noopener', text: d.serial })),
+                el('td', { text: d.model }), el('td', { text: d.name }), el('td', { text: d.panos + (d.checked ? ' (device, ' + fmtTime(d.checked) + ')' : ' (portal)') }),
+                el('td', {}, el('a', { href: '#' + new URLSearchParams({ page: 'panw-device', csp: d.csp, serial: d.serial }).toString(), target: '_blank', rel: 'noopener', text: 'device page' })))))));
+    }).catch(() => {});
+
     main(el('div', { class: 'row' }, el('h2', { text: 'Project: ' + p.name }),
         owner ? el('button', { type: 'button', class: 'small', text: 'Rename', title: 'give the project another name', onclick: () => run(async () => {
             const name = prompt('New name of the project:', p.name);
@@ -641,7 +653,7 @@ async function showProject(pid) {
             if (!confirm('Delete project "' + p.name + '" with all configurations?')) return;
             await api('DELETE', base); await showProjects();
         }) }) : null), projectTabs(pid, [
-            ['versions', 'Configuration versions (' + configs.configs.length + ')', [versions, importCard, deviceCard, appidCard]],
+            ['versions', 'Configuration versions (' + configs.configs.length + ')', [supportDevices, versions, importCard, deviceCard, appidCard]],
             ['runs', 'Runs and project files', [runsCard, filesCard, storageCard]],
             mergerCard ? ['merger', 'Config merger', [mergerCard]] : null,
             scmCard ? ['scm', 'SCM', [scmCard]] : null,

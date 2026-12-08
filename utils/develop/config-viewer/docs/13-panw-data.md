@@ -118,7 +118,10 @@ of PANW data, not with an API token.
   hand. **Is it this device?**: with one of your API keys of a firewall / Panorama (Account, My API keys - the management
   address; the keys the linked project used come first) the viewer asks the device (show system info, read only) and
   compares its serial number with the one of the portal; a Panorama: whether it manages the device (show devices all,
-  connected or not). Only to hosts allowed for you (network for runs); the key stays on the server. Command line: `type=panw-data source=support-devices device serial=<serial> [csp=] [json-out=]`
+  connected or not). Only to hosts allowed for you (network for runs); the key stays on the server. When it is the
+  device, what it said is kept in your copy: its PAN-OS version counts from then on (the portal is often behind) - on
+  the device page, in the Devices list (Checked on the device, with the portal's version) and for the advisories, known
+  issues and releases. The project page shows the devices linked to it, each with a link to its device page. Command line: `type=panw-data source=support-devices device serial=<serial> [csp=] [json-out=]`
 * **Updates** (live, the Updates page of the portal): **Software updates** (PAN-OS, GlobalProtect, plug-ins - the platforms
   of the devices of your account) or **Dynamic updates** (Apps + Threats, Antivirus, WildFire, …), per platform / content,
   all releases, the preferred ones, the **base images** (x.y.0 of each release; when x.y.0 is not offered any more the
