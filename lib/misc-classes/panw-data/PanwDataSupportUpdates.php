@@ -87,7 +87,36 @@ class PanwDataSupportUpdates extends PanwDataSource
                 'labels' => array( 'all' => 'all', 'preferred' => 'preferred only', 'base' => 'base images (x.y.0)', 'latest' => 'latest of each x.y',
                     'base-latest' => 'base images + latest' ) ),
             'q' => array( 'label' => 'Search (version, file)', 'kind' => 'text' ),
+            // the PAN-OS platform of a firewall model (instead of content), e.g. PA-3220 -> PAN-OS for the PA-3200 Platform
+            'model' => array( 'label' => 'Firewall model (e.g. PA-3220)', 'kind' => 'text' ),
         );
+    }
+
+    /**
+     * the PAN-OS platform (software type) of a firewall model: the platform of the same number (PA-3220: 3220), else of
+     * its series (3200, then 3000: the last digits 0); PA-VM: vm. Null: none of the types fits.
+     */
+    public static function platformFor( array $types, string $model ): ?array
+    {
+        $m = strtoupper( trim( $model ) );
+        $pan = array_values( array_filter( $types, function( $t ) {
+            return strcasecmp( (string)( $t['Product'] ?? '' ), 'panos' ) === 0 || stripos( (string)( $t['label'] ?? '' ), 'PAN-OS' ) === 0;
+        } ) );
+        $want = array();
+        if( preg_match( '/VM/', $m ) )
+            $want[] = 'vm';
+        elseif( preg_match( '/(\d{3,4})/', $m, $x ) )
+        {
+            $n = $x[1];
+            $want[] = $n;
+            for( $i = 1; $i < strlen( $n ); $i++ )
+                $want[] = substr( $n, 0, strlen( $n ) - $i ) . str_repeat( '0', $i );
+        }
+        foreach( array_unique( $want ) as $w )
+            foreach( $pan as $t )
+                if( strcasecmp( (string)( $t['Platform'] ?? '' ), $w ) === 0 || preg_match( '/\bPA-' . preg_quote( $w, '/' ) . '\b/i', (string)( $t['label'] ?? '' ) ) )
+                    return $t;
+        return null;
     }
 
     public function update( string $dir, callable $fetch, array $opt, callable $log, ?array $old ): array
@@ -142,7 +171,17 @@ class PanwDataSupportUpdates extends PanwDataSource
         $sso = new PanwSso( $key );
         $p = PanwSupportPortal::open( $sso, $csp !== '' ? PanwSupportPortal::cspId( $csp ) : '' );
         $types = $p->updateTypes( $kind );
-        $type = self::typeOf( $types, is_string( $q['content'] ?? null ) ? $q['content'] : '' );
+        $model = trim( is_string( $q['model'] ?? null ) ? $q['model'] : '' );
+        if( $model !== '' )
+        {
+            if( $kind !== 'software' )
+                throw new InvalidArgumentException( 'model: a PAN-OS platform - kind=software' );
+            $type = self::platformFor( $types, $model );
+            if( $type === null )
+                throw new InvalidArgumentException( 'model: no PAN-OS platform of ' . mb_substr( $model, 0, 40 ) . ' for your account - one of: ' . implode( ', ', array_column( $types, 'label' ) ) );
+        }
+        else
+            $type = self::typeOf( $types, is_string( $q['content'] ?? null ) ? $q['content'] : '' );
         if( $type === null )
             throw new InvalidArgumentException( 'content: not offered for your account - one of: ' . implode( ', ', array_column( $types, 'label' ) ) );
         $release = strtolower( trim( is_string( $q['release'] ?? null ) ? $q['release'] : '' ) );

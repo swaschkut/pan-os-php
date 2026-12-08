@@ -115,10 +115,14 @@ $session = function( string $user ) use ( $base ) {
         {
             $b = '----panw' . bin2hex( random_bytes( 6 ) );
             $content = '';
+            // the field of the file (default file; a config version: config)
+            $field = is_array( $body ) && isset( $body['__field'] ) ? (string)$body['__field'] : 'file';
+            if( is_array( $body ) )
+                unset( $body['__field'] );
             // further fields of the form (e.g. newer)
             foreach( (array)$body as $k => $v )
                 $content .= '--' . $b . "\r\nContent-Disposition: form-data; name=\"" . $k . "\"\r\n\r\n" . $v . "\r\n";
-            $content .= '--' . $b . "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"data.zip\"\r\nContent-Type: application/zip\r\n\r\n" . file_get_contents( $file ) . "\r\n--" . $b . "--\r\n";
+            $content .= '--' . $b . "\r\nContent-Disposition: form-data; name=\"" . $field . "\"; filename=\"" . ( $field === 'config' ? 'pano.xml' : 'data.zip' ) . "\"\r\nContent-Type: application/zip\r\n\r\n" . file_get_contents( $file ) . "\r\n--" . $b . "--\r\n";
             $h[] = 'Content-Type: multipart/form-data; boundary=' . $b;
         }
         else
@@ -150,7 +154,7 @@ $wait = function( $api, string $jid ) {
 };
 
 // ---- 1. the page: its script is served, the tab is in the menu
-eq( strpos( (string)file_get_contents( $base . '/index.html' ), 'js/panw-data.js' ) !== FALSE && strpos( (string)file_get_contents( $base . '/js/panw-data.js' ), 'showPanwData' ) !== FALSE, TRUE, 'page: js/panw-data.js' );
+eq( strpos( (string)file_get_contents( $base . '/index.html' ), 'js/panw-device.js' ) !== FALSE && strpos( (string)file_get_contents( $base . '/index.html' ), 'js/panw-data.js' ) !== FALSE && strpos( (string)file_get_contents( $base . '/js/panw-data.js' ), 'showPanwData' ) !== FALSE, TRUE, 'page: js/panw-data.js' );
 
 // ---- 2. no data yet; a user reads, does not update
 $r = $alice( 'GET', 'panw-data' );
@@ -524,6 +528,23 @@ eq( array( $dv[0], $dv[1]['total'] ?? null, $dv[1]['rows'][0]['files'] ?? null, 
         strpos( json_encode( $lf[1] ), 'SYNTHETIC' ), $lz[0], $zok && $za->getFromName( '012345678902/lic-7021.key' ) !== FALSE, strpos( $lcopy, 'SYNTHETIC' ), $root( 'GET', 'panw-data/support/licences?csp=333&serial=012345678902' )[0] ),
     array( 200, 1, 2, FALSE, 404, 200, array( 'lic-7021.key', 'lic-7022.key' ), FALSE, 200, TRUE, FALSE, 404 ),
     'support portal (viewer): devices with their licences from the copy; the licence files fetched (the answer names them - never their content), a zip from the copy (sealed there); personal' );
+// the device page: everything about a device of the copy, the projects that name it (newest version: Panorama with the
+// serial as managed device), a project linked by hand (only one the user can read); personal (no API token)
+$pidD = (string)( $alice( 'POST', 'projects', array( 'name' => 'device page' ) )[1]['pid'] ?? '' );
+file_put_contents( $tmp . '/pano.xml', '<?xml version="1.0"?><config version="11.1.0"><mgt-config/><devices><entry name="localhost.localdomain"><device-group><entry name="DG1">'
+    . '<devices><entry name="012345678902"/></devices></entry></device-group></entry></devices><panorama/></config>' );
+$upD = $alice( 'POST', 'projects/' . $pidD . '/configs', array( '__field' => 'config' ), $tmp . '/pano.xml' );
+$pidB = (string)( $root( 'POST', 'projects', array( 'name' => 'not alice' ) )[1]['pid'] ?? '' );
+$dp = $alice( 'GET', 'panw-data/support/device?csp=333&serial=012345678902' );
+$lk = $alice( 'PUT', 'panw-data/support/device/link', array( 'csp' => '333', 'serial' => '012345678902', 'pid' => $pidD ) );
+$lkB = $alice( 'PUT', 'panw-data/support/device/link', array( 'csp' => '333', 'serial' => '012345678902', 'pid' => $pidB ) );
+$dp2 = $alice( 'GET', 'panw-data/support/device?csp=333&serial=012345678902' );
+eq( array( $upD[0], $dp[0], array_column( $dp[1]['sections'] ?? array(), 'id' ), array_key_exists( 'linked', $dp[1]['projects'] ?? array() ) ? $dp[1]['projects']['linked'] : 'x', array_column( $dp[1]['projects']['found'] ?? array(), 'how', 'project' ),
+        $lk[0], $lk[1]['linked']['name'] ?? null, $lkB[0], $dp2[1]['projects']['linked']['name'] ?? null, $root( 'GET', 'panw-data/support/device?csp=333&serial=012345678902' )[0],
+        $alice( 'GET', 'panw-data/support/device?csp=333&serial=NOPE' )[0], $alice( 'GET', 'panw-data/support/device?csp=333&serial=../x' )[0] ),
+    array( 201, 200, array( 'device', 'hardware', 'panos', 'advisories', 'known' ), null, array( 'device page' => 'serial (Panorama: managed device)' ),
+        200, 'device page', 404, 'device page', 404, 404, 400 ),
+    'device page: sections, the project that names the serial (Panorama), a link by hand (not to a project of another user), personal' );
 // the Updates page (live) and a file into the installation (a run, the SHA-256 checked), the list, the file, removed
 $up = $alice( 'GET', 'panw-data/support-updates?kind=dynamic&content=100' );
 $dl = $alice( 'POST', 'panw-data/support/download', array( 'csp' => '333', 'kind' => 'dynamic', 'content' => '100', 'file' => 'panupv2-all-contents-9183-10399' ) );

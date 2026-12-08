@@ -106,7 +106,14 @@ of PANW data, not with an API token.
   view): **Fetch** - the licence files of the firewall from the portal, now (kept in your copy, encrypted; the row shows
   the state and the number of files) - and **Zip**: its files with `licences.txt` (what each is), for a firewall without
   internet: Device → Licenses → Manually upload license key. **Fetch licence files of all N firewalls shown**: every
-  firewall of the list (search / device filter), one after the other
+  firewall of the list (search / device filter), one after the other. **Serial number / model** (a link): the **device
+  page** in a tab of its own - everything about this device: device and licences (state of each: valid, expires within
+  90 days, expired), the hardware of exactly its model (picture, end of sale / life, last supported PAN-OS, replacement,
+  front panel - only pictures of this model -, documents, ports, capacities), PAN-OS (end of life of the release, the
+  security advisories that affect the installed version, its known issues), the PAN-OS releases of its platform (base
+  images + latest, preferred, all - with the sign-in), and the projects: found by its serial in the newest version of
+  each of your projects (Panorama: a managed device) or by its device name as host name, plus one project you link by
+  hand. Command line: `type=panw-data source=support-devices device serial=<serial> [csp=] [json-out=]`
 * **Updates** (live, the Updates page of the portal): **Software updates** (PAN-OS, GlobalProtect, plug-ins - the platforms
   of the devices of your account) or **Dynamic updates** (Apps + Threats, Antivirus, WildFire, …), per platform / content,
   all releases, the preferred ones, the **base images** (x.y.0 of each release; when x.y.0 is not offered any more the

@@ -218,6 +218,28 @@ class PanwSupportStore
     }
 
     /** the licence files of a device kept in the copy (null: never downloaded) */
+    /** the project a device is linked to by hand (device page of the config viewer) - null: none */
+    public function projectLink( string $csp, string $serial ): ?string
+    {
+        $l = $this->read( $this->dir( $csp ) . '/links.json' );
+        $pid = $l[self::serialId( $serial )] ?? null;
+        return is_string( $pid ) && preg_match( '/^[0-9a-f]{32}$/', $pid ) ? $pid : null;
+    }
+
+    /** link a device to a project by hand ($pid null: no link) */
+    public function setProjectLink( string $csp, string $serial, ?string $pid ): void
+    {
+        if( $pid !== null && !preg_match( '/^[0-9a-f]{32}$/', $pid ) )
+            throw new InvalidArgumentException( 'project: an id of a project' );
+        $file = $this->dir( $csp ) . '/links.json';
+        $l = $this->read( $file ) ?? array();
+        if( $pid === null )
+            unset( $l[self::serialId( $serial )] );
+        else
+            $l[self::serialId( $serial )] = $pid;
+        $this->write( $file, $l );
+    }
+
     public function licences( string $csp, string $serial ): ?array
     {
         return $this->read( $this->dir( $csp ) . '/licences/' . self::serialId( $serial ) . '.json' );

@@ -440,6 +440,11 @@ function panwStorePage(list, src, tabs, preset) {
         [...tbl.querySelectorAll('tbody tr')].forEach((tr, i) => {
             const r = t.rows[i];
             if (!r) return;
+            // serial number and model: the device page (a tab of its own)
+            const href = '#' + new URLSearchParams({ page: 'panw-device', csp: shownCsp, serial: r.serial }).toString();
+            for (const [i, k] of Object.keys(t.columns).entries())
+                if (['serial', 'model'].includes(k) && tr.children[i] && r[k])
+                    tr.children[i].replaceChildren(el('a', { href, target: '_blank', rel: 'noopener', text: r[k], title: 'everything about ' + r.serial + ': hardware, PAN-OS, licences, projects' }));
             const td = el('td', { class: 'panw-row-action panw-sticky-end' });
             tr.append(td);
             licRows.set(r.serial, { tr, td, at: r.files_at || '', state: '', note: r.files_at ? 'fetched ' + r.files_at : '' });

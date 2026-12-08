@@ -118,7 +118,8 @@ class PanwDataHardware extends PanwDataSource
         foreach( (array)( $prev['families'] ?? array() ) as $f )
             foreach( array_merge( array( $f['picture'] ?? null ), (array)( $f['front'] ?? array() ) ) as $p )
                 if( is_array( $p ) && isset( $p['url'], $p['file'] ) && is_file( $dir . '/data/' . $p['file'] ) )
-                    $cached[$p['url']] = $p['file'];
+                    foreach( array_merge( array( $p['url'] ), (array)( $p['also'] ?? array() ) ) as $u )
+                        $cached[$u] = $p['file'];
         $used = array();
         $picture = function( string $url, string $name ) use ( $dir, $fetch, $opt, &$cached, &$used, &$warnings ): ?string {
             if( empty( $opt['full'] ) && isset( $cached[$url] ) )
@@ -177,7 +178,26 @@ class PanwDataHardware extends PanwDataSource
                 {
                     if( ( $file = $picture( $img['url'], $f['key'] . '-front-' . ( ++$n ) ) ) === null )
                         continue;
-                    $f['front'][] = array( 'url' => $img['url'], 'file' => $file, 'label' => $page['title'], 'models' => $img['models'], 'page' => $url );
+                    // the same picture twice (the same address, or the same content on two pages): once, with the
+                    // models of the more exact one
+                    $hash = is_file( $dir . '/data/' . $file ) ? md5_file( $dir . '/data/' . $file ) : $img['url'];
+                    $dup = null;
+                    foreach( $f['front'] as $i => $o )
+                        if( $o['url'] === $img['url'] || ( $o['hash'] ?? '' ) === $hash )
+                            $dup = $i;
+                    if( $dup !== null )
+                    {
+                        $o = $f['front'][$dup];
+                        // the second file is not kept; its address leads to the first one (no new download next time)
+                        if( $file !== $o['file'] )
+                            unset( $used[$file] );
+                        if( $img['url'] !== $o['url'] && !in_array( $img['url'], (array)( $o['also'] ?? array() ), TRUE ) )
+                            $f['front'][$dup]['also'][] = $img['url'];
+                        if( $img['models'] !== array() && ( $o['models'] === array() || count( $img['models'] ) < count( $o['models'] ) ) )
+                            $f['front'][$dup]['models'] = $img['models'];
+                        continue;
+                    }
+                    $f['front'][] = array( 'url' => $img['url'], 'file' => $file, 'hash' => $hash, 'label' => $page['title'], 'models' => $img['models'], 'page' => $url );
                     $pictures++;
                 }
             }
@@ -349,22 +369,30 @@ class PanwDataHardware extends PanwDataSource
             $src = trim( $img->getAttribute( 'data-src' ) ?: $img->getAttribute( 'src' ) );
             if( !preg_match( '#^/[^/].*\.(png|jpe?g|gif)$#i', $src ) )
                 continue;
-            // the models of the picture: its file name, alt text, caption and the paragraph before its figure
-            $around = basename( $src ) . ' ' . $img->getAttribute( 'alt' );
+            // the models of the picture: its file name, alt text and caption name them most exactly; only when these
+            // name none, the paragraphs before its figure (they often name the whole series: PA-3510 … PA-3540)
+            $own = (string)preg_replace( '/(\d{3,4})-(\d{3,4})/', '$1 PA-$2', (string)preg_replace( '/^(?:PA-)?(\d{3,4})/i', 'PA-$1', basename( $src ) ) ) . ' ' . $img->getAttribute( 'alt' );
             $fig = $img;
             while( $fig->parentNode !== null && !in_array( $fig->nodeName, array( 'figure', 'p', 'div', 'li' ), TRUE ) )
                 $fig = $fig->parentNode;
             foreach( $x->query( './/figcaption', $fig ) as $c )
-                $around .= ' ' . PanwData::nodeText( $c );
-            for( $p = $fig->previousSibling, $i = 0; $p !== null && $i < 3; $p = $p->previousSibling )
-                if( $p instanceof DOMElement )
-                {
-                    $around .= ' ' . PanwData::nodeText( $p );
-                    $i++;
-                    if( $p->nodeName === 'figure' )
-                        break;
-                }
-            $models = self::modelsIn( (string)preg_replace( '/(\d{3,4})-(\d{3,4})/', '$1 PA-$2', (string)preg_replace( '/^(?:PA-)?(\d{3,4})/i', 'PA-$1', basename( $src ) ) ) . ' ' . $around );
+                $own .= ' ' . PanwData::nodeText( $c );
+            $models = self::modelsIn( $own );
+            // a name of the series only (PA-3500-front.png): the paragraph says which models
+            $series = $models !== array() && count( array_filter( $models, function( $m ) { return !preg_match( '/\d00$/', $m ); } ) ) === 0;
+            if( $models === array() || $series )
+            {
+                $around = '';
+                for( $p = $fig->previousSibling, $i = 0; $p !== null && $i < 3; $p = $p->previousSibling )
+                    if( $p instanceof DOMElement )
+                    {
+                        $around .= ' ' . PanwData::nodeText( $p );
+                        $i++;
+                        if( $p->nodeName === 'figure' )
+                            break;
+                    }
+                $models = self::modelsIn( $around ) ?: $models;
+            }
             $images[] = array( 'url' => 'https://' . self::DOCS . $src, 'models' => $models );
         }
         return array( 'title' => $title, 'models' => self::modelsIn( $text ), 'images' => $images );
@@ -488,12 +516,21 @@ class PanwDataHardware extends PanwDataSource
             foreach( $models as $m )
             {
                 $e = $eolOf[$m] ?? null;
+                // the pictures of this model - the most exact ones: of those that name it, the ones that name the fewest
+                // models (PA-3510: the picture of PA-3510 / PA-3520, not the one of the whole series with the 2 RU
+                // PA-3540); none: the pictures of the family that name no model - never the pictures of other models.
+                // Each picture once.
                 $front = array();
                 $all = array();
+                $fewest = PHP_INT_MAX;
+                foreach( (array)( $f['front'] ?? array() ) as $p )
+                    if( in_array( $m, (array)$p['models'], TRUE ) )
+                        $fewest = min( $fewest, count( (array)$p['models'] ) );
                 foreach( (array)( $f['front'] ?? array() ) as $p )
                 {
-                    $all[] = $p['file'];
-                    if( in_array( $m, (array)$p['models'], TRUE ) )
+                    if( (array)$p['models'] === array() && !in_array( $p['file'], $all, TRUE ) )
+                        $all[] = $p['file'];
+                    if( in_array( $m, (array)$p['models'], TRUE ) && count( (array)$p['models'] ) === $fewest && !in_array( $p['file'], $front, TRUE ) )
                         $front[] = $p['file'];
                 }
                 $mlinks = $links;
@@ -511,8 +548,7 @@ class PanwDataHardware extends PanwDataSource
                     'ports' => PanwDataPorts::text( $ports ), 'port_list' => $ports,
                     'end_of_sale' => (string)( $e['end_of_sale'] ?? '' ), 'end_of_life' => (string)( $e['end_of_life'] ?? '' ),
                     'last_os' => str_replace( "\n", ' ', (string)( $e['last_os'] ?? '' ) ), 'replacement' => str_replace( "\n", ', ', (string)( $e['replacement'] ?? '' ) ),
-                    // the pictures of the model, else every picture of the family
-                    'front' => count( $front ) ? $front : $all, 'picture' => (string)( $f['picture']['file'] ?? '' ), 'links' => $mlinks );
+                    'front' => count( $front ) ? $front : $all, 'front_exact' => count( $front ) > 0, 'picture' => (string)( $f['picture']['file'] ?? '' ), 'links' => $mlinks );
             }
         }
         return $rows;
@@ -529,11 +565,22 @@ class PanwDataHardware extends PanwDataSource
             if( is_array( $f ) && isset( $f['name'], $f['key'] ) )
                 $families[] = $f + array( 'kind' => '', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array(), 'front' => array(), 'ports' => array() );
         $rows = self::build( $families, array_values( array_filter( (array)( $j['eol'] ?? array() ), 'is_array' ) ) );
+        $hashes = array();
         // only https links, only pictures of the cache
         foreach( $rows as &$r )
         {
             $r['links'] = array_values( array_filter( $r['links'], function( $l ) { return is_array( $l ) && preg_match( '#^https://#', (string)( $l['url'] ?? '' ) ); } ) );
             $r['front'] = array_values( array_filter( $r['front'], function( $f ) { return is_string( $f ) && preg_match( PanwData::FILE_RE, 'data/' . $f ); } ) );
+            // the same picture under two names (a cache of an older version): once
+            $seen = array();
+            $r['front'] = array_values( array_filter( $r['front'], function( $f ) use ( $dir, &$seen, &$hashes ) {
+                if( !isset( $hashes[$f] ) )
+                    $hashes[$f] = is_file( $dir . '/data/' . $f ) ? (string)md5_file( $dir . '/data/' . $f ) : $f;
+                if( isset( $seen[$hashes[$f]] ) )
+                    return FALSE;
+                $seen[$hashes[$f]] = TRUE;
+                return TRUE;
+            } ) );
             if( $r['picture'] !== '' && !preg_match( PanwData::FILE_RE, 'data/' . $r['picture'] ) )
                 $r['picture'] = '';
         }

@@ -668,6 +668,134 @@ trait ViewerAppPanwData
     }
 
     /**
+     * GET panw-data/support/device?csp=&serial= - the device page: everything about one device of the copy (PanwDeviceOverview,
+     * the same as type=panw-data source=support-devices device serial=) plus the projects of the user it is in: the
+     * project linked by hand and the newest version of each project the user can read that names its serial (Panorama:
+     * a managed device) or its device name as host name. No request to the portal.
+     */
+    public function panwSupportDevice( array $user, array $q ): array
+    {
+        $this->panwSupportUser( $user );
+        $csp = is_string( $q['csp'] ?? null ) ? trim( $q['csp'] ) : '';
+        $serial = is_string( $q['serial'] ?? null ) ? trim( $q['serial'] ) : '';
+        if( !preg_match( '/^[0-9]{1,15}$/', $csp ) || !preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $serial ) )
+            throw new ViewerException( 'csp and serial of a device of the copy', 400 );
+        $store = $this->panwSupportStore( $user );
+        require_once $this->repoDir . '/lib/misc-classes/panw-data/PanwDeviceOverview.php';
+        $dev = null;
+        foreach( $store->devices( $csp ) as $sn => $r )
+            if( strcasecmp( (string)$sn, $serial ) === 0 )
+                $dev = $r;
+        if( $dev === null )
+            throw new ViewerException( 'not found: ' . $serial . ' is not in your copy of account ' . $csp . ' (Devices: Sync now)', 404 );
+        $asset = null;
+        foreach( $store->assets( $csp ) as $sn => $r )
+            if( strcasecmp( (string)$sn, $serial ) === 0 )
+                $asset = $r;
+        $o = PanwDeviceOverview::build( $dev, function( string $other ): ?string {
+            $w = $this->panwRoot( $other );
+            return PanwData::meta( $w['root'], $other ) !== null ? $w['root'] . '/' . $other : null;
+        }, $asset, $store->licences( $csp, (string)$dev['serial'] ) );
+        // the projects: linked by hand, found in the newest version of every project the user can read
+        $linked = null;
+        if( ( $pid = $store->projectLink( $csp, (string)$dev['serial'] ) ) !== null )
+        {
+            try
+            {
+                $p = $this->projectGet( $user, $pid );
+                $linked = array( 'pid' => $p['pid'], 'name' => $p['name'] );
+            }
+            catch( ViewerException $e )
+            {
+                $linked = array( 'pid' => $pid, 'name' => null, 'gone' => TRUE );
+            }
+        }
+        $o['projects'] = array( 'linked' => $linked, 'found' => $this->panwDeviceInProjects( $user, (string)$dev['serial'], (string)( $dev['name'] ?? '' ) ),
+            'list' => array_map( function( $p ) { return array( 'pid' => $p['pid'], 'name' => $p['name'] ); },
+                array_values( array_filter( $this->projectList( $user ), function( $p ) { return $p['pid'] !== self::SYSTEM_PID; } ) ) ) );
+        return $o;
+    }
+
+    /** the newest version of each project of the user that names the serial (or the device name as host name) */
+    private function panwDeviceInProjects( array $user, string $serial, string $name ): array
+    {
+        $found = array();
+        $needles = array( 'serial' => array( '<entry name="' . $serial . '"', '>' . $serial . '<' ) );
+        if( preg_match( '/^[A-Za-z0-9._-]{1,63}$/', $name ) )
+            $needles['host name'] = array( '<hostname>' . $name . '</hostname>' );
+        foreach( array_slice( $this->projectList( $user ), 0, 200 ) as $pr )
+        {
+            if( $pr['pid'] === self::SYSTEM_PID )
+                continue;
+            try
+            {
+                $p = $this->projectGet( $user, $pr['pid'] );
+            }
+            catch( ViewerException $e )
+            {
+                continue;
+            }
+            $c = $this->q( 'SELECT cid, name, file, created FROM configs WHERE project_id = ? ORDER BY created DESC, id DESC LIMIT 1', array( $p['id'] ) )->fetch();
+            if( !$c || !preg_match( '/^[0-9a-f]{32}\.xml$/', (string)$c['file'] ) )
+                continue;
+            $file = $this->projectDir( $p['pid'] ) . '/' . $c['file'];
+            if( !is_file( $file ) )
+                continue;
+            $how = self::fileHas( $file, $needles );
+            if( $how !== null )
+                $found[] = array( 'pid' => $p['pid'], 'project' => $p['name'], 'cid' => $c['cid'], 'version' => $c['name'], 'created' => (int)$c['created'],
+                    'how' => $how === 'serial' ? ( self::configPlatform( $file ) === 'panorama' ? 'serial (Panorama: managed device)' : 'serial' ) : 'device name = host name' );
+        }
+        return $found;
+    }
+
+    /** which group of needles a file contains first (read in parts, no whole file in memory) - null: none */
+    private static function fileHas( string $file, array $needles ): ?string
+    {
+        $h = fopen( $file, 'rb' );
+        if( $h === FALSE )
+            return null;
+        $keep = 0;
+        foreach( $needles as $list )
+            foreach( $list as $n )
+                $keep = max( $keep, strlen( $n ) );
+        $tail = '';
+        $hit = array();
+        while( !feof( $h ) )
+        {
+            $chunk = $tail . (string)fread( $h, 1 << 20 );
+            foreach( $needles as $what => $list )
+                foreach( $list as $n )
+                    if( strpos( $chunk, $n ) !== FALSE )
+                        $hit[$what] = TRUE;
+            if( isset( $hit['serial'] ) )
+                break;
+            $tail = substr( $chunk, -$keep );
+        }
+        fclose( $h );
+        return isset( $hit['serial'] ) ? 'serial' : ( $hit ? (string)array_key_first( $hit ) : null );
+    }
+
+    /** PUT panw-data/support/device/link {csp, serial, pid} - link a device of the copy to a project the user can read (pid null / '': no link) */
+    public function panwSupportDeviceLink( array $user, array $in ): array
+    {
+        $this->panwSupportUser( $user );
+        $csp = is_string( $in['csp'] ?? null ) ? trim( $in['csp'] ) : '';
+        $serial = is_string( $in['serial'] ?? null ) ? trim( $in['serial'] ) : '';
+        $pid = is_string( $in['pid'] ?? null ) && trim( $in['pid'] ) !== '' ? trim( $in['pid'] ) : null;
+        if( !preg_match( '/^[0-9]{1,15}$/', $csp ) || !preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $serial ) )
+            throw new ViewerException( 'csp and serial of a device of the copy', 400 );
+        $store = $this->panwSupportStore( $user );
+        if( !isset( array_change_key_case( $store->devices( $csp ), CASE_UPPER )[strtoupper( $serial )] ) )
+            throw new ViewerException( 'not found: ' . $serial . ' is not in your copy of account ' . $csp, 404 );
+        $name = null;
+        if( $pid !== null )
+            $name = $this->projectGet( $user, $pid )['name'];
+        $store->setProjectLink( $csp, $serial, $pid );
+        return array( 'linked' => $pid === null ? null : array( 'pid' => $pid, 'name' => $name ) );
+    }
+
+    /**
      * POST panw-data/support/download {csp, kind, content, file} - a file of the Updates page into the installation: a run
      * (job runner) with the user's sign-in; the SHA-256 of the portal checked; afterwards in GET panw-data/support/files
      */

@@ -789,6 +789,8 @@ async function openFromHash() {
     // where the user was (setPlace): the account page, a project with its tab
     if (h.get('page') === 'account') { await showAccount(); return true; }
     // the tab PANW data (js/panw-data.js): #page=panw-data&source=<source>
+    // the device page of a device of the support portal (js/panw-device.js): #page=panw-device&csp=<account>&serial=<serial>
+    if (h.get('page') === 'panw-device') { await showPanwDevice(h.get('csp'), h.get('serial')); return true; }
     if (h.get('page') === 'panw-data') { await showPanwData(h.get('source'), Object.fromEntries([...h.entries()].filter(([k]) => k !== 'page' && k !== 'source'))); return true; }
     if (h.get('project')) {
         if (h.get('tab')) { state.projectTab = state.projectTab || {}; state.projectTab[h.get('project')] = h.get('tab'); }

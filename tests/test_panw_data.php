@@ -473,8 +473,8 @@ $put( $D . $B . 'pa-3400-hardware-reference/pa-3400-series-overview/front-panel-
         array( 'QSFP28 ports 13 through 22', 'Two QSFP28 40Gbps/100Gbps ports. Ports 13, 14, 15, and 16 break out from port 21 Ports 17, 18, 19, and 20 break out from port 22' ) ) )
     . $portTable( 'The following image shows the back panel of the PA-3400 Series firewalls.', array( array( 'SFP ports 1 through 2', 'Two SFP ports - not on the front.' ) ) )
     . '</div></body></html>' );
-$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3410-3420-front.png', $png );
-$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png', $png );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3410-3420-front.png', $png . 'pa-3410-3420' );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png', $png . 'pa-3430-3440' );
 // PA-3200: no link to the front panel on the start page - the next pages of the book; one picture of every model
 $put( $D . $B . 'pa-3200-hardware-reference.html', '<html><body><a class="next" href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html">next</a></body></html>' );
 $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html', '<html><body><a class="prev" href="' . $B . 'pa-3200-hardware-reference.html">prev</a>'
@@ -491,7 +491,7 @@ $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-
     . '<tr><td>4</td><td>SFP28 Ports</td><td>Four 25Gbps SFP28 ports.</td></tr>'
     . '<tr><td>5</td><td>HA1-A and HA1-B ports</td><td>Two RJ-45 10Mbps/100Mbps/1000Mbps ports for HA control.</td></tr></table>'
     . '</div></body></html>' );
-$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/front-panel-3260.png', $png );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/front-panel-3260.png', $png . 'pa-3260' );
 // M-200 / M-600: the start page does not exist (warning, the family stays)
 $eolHw = '<html><body><table class="table"><tbody><tr><th><b>End-of-Sale Product</b></th><th><b>End-of-Sale Date</b></th><th><b>End-of-Life Date</b></th><th>Resources</th>'
     . '<th><a href="/x">Last Supported OS ^</a></th><th><b>Recommended Replacement</b></th></tr>'
@@ -571,9 +571,9 @@ $fp = $hw . '/docs.paloaltonetworks.com' . $B . 'pa-3400-hardware-reference/pa-3
 file_put_contents( $fp, str_replace( '<figure class="fig"><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png" class="image lazy"></figure>', '', (string)file_get_contents( $fp ) ) );
 PanwData::update( $root9, 'hardware', $fetch9 );
 eq( is_file( $root9 . '/hardware/data/pa-3400-series-front-2.png' ), FALSE, 'hardware: a picture not used any more is removed' );
-eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ); }, PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3400 Series' ) )['rows'] ),
-    array( 'PA-3410:pa-3400-series-front-1.png', 'PA-3420:pa-3400-series-front-1.png', 'PA-3430:pa-3400-series-front-1.png', 'PA-3440:pa-3400-series-front-1.png' ),
-    'hardware: models without a picture of their own get every picture of the family' );
+eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ) . ( $r['front_exact'] ? '' : ' (no own picture)' ); }, PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3400 Series' ) )['rows'] ),
+    array( 'PA-3410:pa-3400-series-front-1.png', 'PA-3420:pa-3400-series-front-1.png', 'PA-3430: (no own picture)', 'PA-3440: (no own picture)' ),
+    'hardware: a model without a picture of its own gets no picture of other models (PA-3430: not the one of PA-3410 / PA-3420)' );
 // pack / unpack with pictures; a zip with a picture that is none: refused
 PanwData::pack( $root9, 'hardware', $tmp . '/hw.zip' );
 $m2 = PanwData::unpack( $tmp . '/hw.zip', $tmp . '/cache10', 'hardware' );
@@ -988,6 +988,33 @@ eq( array( array_column( $u1['rows'], 'version' ), array_column( $u2['rows'], 'v
         count( $u2['choices']['content'] ), $u2['rows'][0]['released'], strlen( $u2['rows'][0]['sha256'] ) ),
     array( array( '11.1.6-h1' ), array( '11.1.6-h1', '11.2.4' ), array( 'panupv2-all-contents-9183-10399' ), 'Apps + Threats', 2, '2026-11-09', 64 ),
     'updates: the platforms of the account; preferred / all releases; dynamic updates by the name of the content' );
+// hardware pictures: a model gets the most exact pictures only (PA-3510: the 1 RU picture of PA-3510 / PA-3520, not the
+// 2 RU PA-3540 the series paragraph also names); the paragraph counts only when name / caption name no model
+$G5 = '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3500/';
+$fp5 = PanwDataHardware::frontPage( '<html><body><div class="book-pdf-content"><h1>Front panel</h1>'
+    . '<p>The PA-3510, PA-3520, PA-3530 and PA-3540 firewalls.</p><figure><img data-src="' . $G5 . 'PA-3510-3520-front.png" alt=""></figure>'
+    . '<p>The PA-3510, PA-3520, PA-3530 and PA-3540 firewalls.</p><figure><img data-src="' . $G5 . 'PA-3540-front.png" alt=""></figure>'
+    . '<p>The PA-3510, PA-3520, PA-3530 and PA-3540 firewalls.</p><figure><img data-src="' . $G5 . 'top-view.png" alt=""></figure>'
+    . '<p>The PA-3530 firewall.</p><figure><img data-src="' . $G5 . 'PA-3500-side.png" alt=""></figure></div></body></html>' );
+eq( array_map( function( $i ) { return basename( $i['url'] ) . ':' . implode( ',', $i['models'] ); }, $fp5['images'] ),
+    array( 'PA-3510-3520-front.png:PA-3510,PA-3520', 'PA-3540-front.png:PA-3540', 'top-view.png:PA-3510,PA-3520,PA-3530,PA-3540', 'PA-3500-side.png:PA-3530' ),
+    'hardware: the models of a picture - its name first, the paragraph before it only when the name names none (or the series only)' );
+$build = new ReflectionMethod( 'PanwDataHardware', 'build' );
+$build->setAccessible( TRUE );
+$fam5 = array( 'name' => 'PA-3500 Series', 'key' => 'pa-3500-series', 'kind' => 'Firewall', 'reference' => '', 'pdf' => '', 'docs' => array(),
+    'models' => array( 'PA-3510', 'PA-3520', 'PA-3530', 'PA-3540' ), 'ports' => array(), 'front' => array(
+        array( 'file' => 'a.png', 'models' => array( 'PA-3510', 'PA-3520' ) ), array( 'file' => 'b.png', 'models' => array( 'PA-3540' ) ),
+        array( 'file' => 'c.png', 'models' => array( 'PA-3510', 'PA-3520', 'PA-3530', 'PA-3540' ) ), array( 'file' => 'a.png', 'models' => array( 'PA-3510', 'PA-3520' ) ),
+        array( 'file' => 'd.png', 'models' => array( 'PA-3510', 'PA-3520' ) ) ) );
+eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ); }, $build->invoke( null, array( $fam5 ), array() ) ),
+    array( 'PA-3510:a.png,d.png', 'PA-3520:a.png,d.png', 'PA-3530:c.png', 'PA-3540:b.png' ),
+    'hardware: per model the most exact pictures (fewest models named), never one of another model, each picture once' );
+// the PAN-OS platform of a firewall model: the same number, else its series
+$tps = array( array( 'label' => 'PAN-OS for the PA-3200 Platform', 'Platform' => '3200', 'Product' => 'panos' ), array( 'label' => 'PAN-OS for the PA-3220 Special', 'Platform' => '3220x', 'Product' => 'panos' ),
+    array( 'label' => 'PAN-OS for the PA-400 Platform', 'Platform' => '400', 'Product' => 'panos' ), array( 'label' => 'PAN-OS for VM-Series', 'Platform' => 'vm', 'Product' => 'panos' ),
+    array( 'label' => 'GlobalProtect Agent', 'Platform' => '3220', 'Product' => 'globalprotect' ) );
+eq( array_map( function( $m ) use ( $tps ) { $t = PanwDataSupportUpdates::platformFor( $tps, $m ); return $t === null ? null : $t['label']; }, array( 'PA-3220', 'PA-3250', 'PA-440', 'PA-VM', 'PA-5410' ) ),
+    array( 'PAN-OS for the PA-3220 Special', 'PAN-OS for the PA-3200 Platform', 'PAN-OS for the PA-400 Platform', 'PAN-OS for VM-Series', null ), 'updates: the PAN-OS platform of a model (its series; never another product)' );
 // base images (x.y.0 - or the first of x.y when x.y.0 is gone) and the latest of each x.y; also a platform without preferred releases (end of life)
 $vers = array( '9.0.17', '8.1.0', '9.0.1-h2', '8.1.25-h3', '9.0.1', '8.1.0-h1', '8.1.25', '10.0.3-h1', '10.0.3-h4' );
 $m = PanwDataSupportUpdates::mark( array_map( function( $v ) { return array( 'version' => $v ); }, $vers ), 'software' );
@@ -1089,6 +1116,17 @@ eq( array( $rcS, strpos( $outS, '3 assets' ) !== FALSE, $rcD, strpos( $outD, 'Th
         $rcW, is_file( $tmp . '/cli-dl/panupv2-all-contents-9183-10399' ), strpos( $outW, 'as the portal' ) !== FALSE, strpos( $outW, '__gda__' ) ),
     array( 0, TRUE, 0, TRUE, 0, TRUE, FALSE, 0, 0, TRUE, FALSE, 0, TRUE, TRUE, FALSE ),
     'cli: devices with their licences from the copy, the licence files of a device into a folder, the Updates page (dynamic / software, preferred), a download - the signed address never printed' );
+// the device page on the command line: everything about one device of the copy (no portal); the releases of a model
+list( $rcO, $outO ) = $cliP( 'source=support-devices device serial=012345678902 store=' . $cs . ' json-out=' . escapeshellarg( $tmp . '/dev.json' ) );
+$dj = json_decode( (string)@file_get_contents( $tmp . '/dev.json' ), TRUE );
+list( $rcO2, $outO2 ) = $cliP( 'source=support-devices device serial=NOPE store=' . $cs );
+list( $rcM, $outM ) = $cliP( 'source=support-updates kind=software model=PA-3220 release=base-latest' );
+list( $rcM2, $outM2 ) = $cliP( 'source=support-updates kind=software model=PA-7050' );
+eq( array( $rcO, array_column( $dj['sections'] ?? array(), 'id' ), $dj['model'] ?? null, array_column( $dj['sections'][0]['facts'] ?? array(), 'value', 'label' )['PAN-OS'] ?? null,
+        count( $dj['sections'][0]['table']['rows'] ?? array() ), strpos( $outO2, 'NOPE is not in the copy' ) !== FALSE, $rcM, strpos( $outM, 'PanOS_3200-11.2.4' ) !== FALSE,
+        strpos( $outM2, 'no PAN-OS platform of PA-7050' ) !== FALSE ),
+    array( 0, array( 'device', 'hardware', 'panos', 'advisories', 'known' ), 'PA-3220', '11.1.6', 3, TRUE, 0, TRUE, TRUE ),
+    'cli: device serial= (device, hardware, PAN-OS, advisories, known issues); support-updates model= (the platform of the model)' );
 
 // ---- new features and changes to default behavior per PAN-OS version
 $fs = $tmp . '/feat/docs.paloaltonetworks.com';

@@ -62,6 +62,10 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *       egress_traffic=<GB per month>] [eips=<managed EIPs>]   Cloud NGFW: Software NGFW credits, Cloud NGFW credits, USD per month
  *   pan-os-php type=panw-data source=training-credits calc seats=learning-subscription:5,c1:2,cs4:3   training credits of the
  *       seats per item (the IDs: source=training-credits) and the estimated price
+ *   pan-os-php type=panw-data source=support-devices device serial=<serial> [csp=] [json-out=]   everything about one device:
+ *       device and licences (copy), hardware of exactly its model, PAN-OS (end of life, advisories, known issues)
+ *   pan-os-php type=panw-data source=support-updates kind=software model=PA-3220 [release=base-latest]   the PAN-OS releases
+ *       of a firewall model (its platform)
  *   csv-out=<file>: the rows as CSV (header: the labels of the columns) - next to json-out=<file>
  *   dir=<folder>: the cache (default PANOSPHP_PANW_DATA_DIR, else lib/resources/panw-data - the data shipped with pan-os-php)
  *   pages-dir=<folder>: read the pages from a folder (<folder>/<host>/<path>) instead of the internet (tests)
@@ -70,7 +74,7 @@ class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'export', 'import', 'newer', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
         'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'app', 'user', 'source_type', 'csv-out', 'sync', 'refresh', 'store', 'live', 'parallel', 'serial',
-        'licences', 'outdir', 'download', 'file', 'calc',
+        'licences', 'outdir', 'download', 'file', 'calc', 'device',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
     function __construct()
@@ -116,7 +120,7 @@ class PANWDATA__
             $src = PanwData::source( (string)$id );
             // the support portal: the copy of the user (store=), filled by sync - live= asks the portal directly
             if( in_array( $src->id(), array( 'support-accounts', 'support-assets', 'support-members', 'support-devices' ), TRUE ) && !isset( PH::$args['live'] ) )
-                $this->support( $src );
+                $this->support( $src, $root );
             elseif( $src->id() === 'support-updates' && isset( PH::$args['download'] ) )
                 $this->supportDownload();
             elseif( isset( PH::$args['calc'] ) )
@@ -312,12 +316,61 @@ class PANWDATA__
      * sync [full] - fills it from the portal (the session of sso=login app=support-portal); refresh serial=<sn> - the
      * details of one asset again; else the rows of the copy (fast; csp= serial= search= csv-out= json-out=)
      */
-    private function support( PanwDataSource $src ): void
+    private function support( PanwDataSource $src, string $root ): void
     {
         require_once dirname( __FILE__ ) . '/../../lib/misc-classes/panw-data/PanwSupportStore.php';
         $dir = isset( PH::$args['store'] ) && is_string( PH::$args['store'] ) && PH::$args['store'] !== '' ? PH::$args['store'] : rtrim( (string)getenv( 'HOME' ), '/' ) . '/.pan-os-php/support-portal';
         $store = new PanwSupportStore( $dir );
         $csp = isset( PH::$args['csp'] ) && is_string( PH::$args['csp'] ) ? trim( PH::$args['csp'] ) : '';
+        // device serial=: everything about one device (the device page of the config viewer) - from the copy and the
+        // cached PANW data, no request to the portal
+        if( isset( PH::$args['device'] ) )
+        {
+            require_once dirname( __FILE__ ) . '/../../lib/misc-classes/panw-data/PanwDeviceOverview.php';
+            $c = $csp !== '' ? PanwSupportPortal::cspId( $csp ) : (string)( ( $store->accounts() ?? array() )['default'] ?? '' );
+            $serial = trim( (string)( PH::$args['serial'] ?? '' ) );
+            if( $c === '' || $serial === '' )
+                throw new InvalidArgumentException( 'device: source=support-devices device serial=<serial> [csp=] - from the copy (sync first)' );
+            $dev = null;
+            foreach( $store->devices( $c ) as $sn => $r )
+                if( strcasecmp( (string)$sn, $serial ) === 0 )
+                    $dev = $r;
+            if( $dev === null )
+                throw new InvalidArgumentException( 'device: ' . $serial . ' is not in the copy of account ' . $c . ' (source=support-devices sync)' );
+            $asset = null;
+            foreach( $store->assets( $c ) as $sn => $r )
+                if( strcasecmp( (string)$sn, $serial ) === 0 )
+                    $asset = $r;
+            $o = PanwDeviceOverview::build( $dev, function( string $id ) use ( $root ): ?string { return PanwData::meta( $root, $id ) !== null ? $root . '/' . $id : null; },
+                $asset, $store->licences( $c, (string)$dev['serial'] ) );
+            if( isset( PH::$args['json-out'] ) )
+            {
+                file_put_contents( (string)PH::$args['json-out'], json_encode( $o, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+                PH::print_stdout( "written: " . PH::$args['json-out'] );
+                return;
+            }
+            foreach( $o['sections'] as $sec )
+            {
+                PH::print_stdout( "" );
+                PH::print_stdout( "== " . $sec['title'] );
+                foreach( (array)( $sec['facts'] ?? array() ) as $f )
+                    PH::print_stdout( " " . $f['label'] . ": " . str_replace( "\n", ', ', $f['value'] ) );
+                foreach( array( 'table', 'compare' ) as $k )
+                    if( isset( $sec[$k] ) )
+                        foreach( $sec[$k]['rows'] as $row )
+                        {
+                            $line = array();
+                            foreach( $sec[$k]['columns'] as $ck => $label )
+                                if( ( $v = self::cell( $row[$ck] ?? '' ) ) !== '' )
+                                    $line[] = ( $k === 'compare' && $ck !== 'feature' && $ck !== 'group' ? '' : $label . ': ' ) . $v;
+                            if( $line )
+                                PH::print_stdout( " - " . implode( ' | ', $line ) );
+                        }
+                foreach( (array)( $sec['notes'] ?? array() ) as $n )
+                    PH::print_stdout( " note: " . $n );
+            }
+            return;
+        }
         if( isset( PH::$args['sync'] ) || isset( PH::$args['refresh'] ) || isset( PH::$args['licences'] ) )
         {
             $key = (string)self::keyGet( 'panw-sso-session' );
