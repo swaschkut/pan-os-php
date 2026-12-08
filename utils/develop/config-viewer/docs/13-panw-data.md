@@ -15,6 +15,8 @@ every user, searchable, also without internet:
 | End of life - announcements | the end-of-sale / end-of-life announcements, newest first: effective date, the dates named, text, links | www.paloaltonetworks.com |
 | End of life - hardware | the hardware end-of-life dates: products, models, end of sale / end of life, last supported OS (end of standard / extended support), replacement | www.paloaltonetworks.com |
 | End of life - software | the End-of-Life Summary: every product and version (PAN-OS & Panorama with end of standard and extended support, plugins, GlobalProtect, Cortex XDR agent, Prisma SD-WAN, …); choose a **product** (buttons) | www.paloaltonetworks.com |
+| Credits estimators - Software NGFW | the values of the **Software NGFW credits estimator** of Palo Alto Networks (the public JSON file of the page: vCPU tiers, subscriptions, management, support, incentive discounts of the VM-Series; SKU tiers, traffic tiers, security services, egress NAT of Cloud NGFW for AWS / Azure) and its **calculator** (below) | www.paloaltonetworks.com |
+| Credits estimators - Training | the **training credits estimator**: the learning subscription, the instructor-led courses (days, credits), the certification vouchers per tier, the estimated price per seat - and its calculator | www.paloaltonetworks.com |
 | Threat Vault | **live, with your own key** (below) - **Query**: signatures (by ID, name, CVE, sample hash, category); CVE coverage (the signatures that cover a CVE, or its state: under testing, monitored, can not be covered + reason); signature history (content versions of an antivirus / WildFire signature); content release notes (new / modified / disabled signatures, applications, decoders of a content version, with the notes); predefined EDLs (`panw-known-ip-list`, `panw-highrisk-ip-list`, `panw-torexit-ip-list`, `panw-bulletproof-ip-list`) | api.threatvault.paloaltonetworks.com |
 
 Each source is a tab of its own with its filters (search, version, kind, …) - **Version** of the release notes and
@@ -216,6 +218,25 @@ pan-os-php type=panw-data export=<file.zip | folder> [dir=<folder>]          a f
 pan-os-php type=panw-data import=<file.zip> [newer] [source=<id>] [dir=<folder>]
 ```
 
+## Credits estimators: the calculator
+
+The tabs **Credits estimators** have a form above the table - the same calculation as the pages of Palo Alto Networks,
+with the values of the local copy (an estimate, no offer):
+
+- **Software NGFW**: product **VM-Series** or **AI Runtime Security firewall** (the VM-Series credits with its uplift):
+  firewalls x vCPUs x the credits per vCPU of the vCPU tier; subscriptions and management as a share of it, the
+  incentive discount of the subscriptions, support as a share of the product credits, FedRAMP (VM-Series only).
+  Choices that include / replace others are resolved as on the page (e.g. Strata Cloud Manager Pro replaces Strata
+  Logging Service) - the result names what was left out or added.
+  **Cloud NGFW for AWS / Azure**: NGFW resources, SKU tier, availability zones (more than 3 are charged), traffic per
+  month, security services, one management, egress NAT (AWS: region, traffic, managed EIPs) - the **Software NGFW
+  credits** (VM Flex, with support), the **Cloud NGFW credits** (legacy) and the cost per month / year (USD, pay as you go).
+- **Training**: seats per item (learning subscription, course, certification voucher) - the training credits and the
+  estimated price (credits x the price of a credit of the page).
+
+The fields and their choices come with the data (a new subscription of the page appears after an update). Not yet: AI
+Runtime Security (API intercept / red teaming) of the Software NGFW page.
+
 ## Command line
 
 ```
@@ -228,6 +249,9 @@ pan-os-php type=panw-data source=eol-software product="PAN-OS & Panorama" [versi
 pan-os-php type=panw-data source=product-comparison products=pa-3440,pa-3220,vm-series-4-vcpu-9-gb [differences=1] [search=throughput]
 pan-os-php type=panw-data source=vm-series | eol-policy | eol-announcements | eol-hardware
 pan-os-php type=panw-data source=… update [full] | pack=<zip> | unpack=<zip> | json-out=<file>
+pan-os-php type=panw-data source=ngfw-credits calc product=vmseries instances=2 vcpus=8 subscriptions=atp,auf,awf,adns management=panorama [support=platinum] [fedramp]
+pan-os-php type=panw-data source=ngfw-credits calc product=cngfw-aws resources=2 sku=premium az=4 traffic=20000 subscriptions=atp,auf management=scm egress_region=eu-central-1 egress_traffic=500 eips=2
+pan-os-php type=panw-data source=training-credits calc seats=learning-subscription:5,c1:2      (the IDs: source=training-credits)
 pan-os-php type=panw-data export=<zip|folder> | import=<zip> [newer] [source=<id>]       all sources (see above)
 pan-os-php type=panw-data source=threat-vault cve=CVE-2024-3400 [category=vulnerability] [threatvault-apikey=<key>]
 pan-os-php type=panw-data source=threat-vault what=cve-coverage cve=CVE-2024-3400

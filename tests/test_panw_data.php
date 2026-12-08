@@ -286,7 +286,7 @@ eq( array( $rc, (bool)preg_match( "/Affected:\\n\\s+PAN-OS 12\\.2: < 12\\.2\\.4-
     array( 0, TRUE, TRUE ), 'advisories, cli: affected / fixed below the row, one line per version' );
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-accounts', 'support-assets', 'support-members', 'support-devices', 'support-updates', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-accounts', 'support-assets', 'support-members', 'support-devices', 'support-updates', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison', 'ngfw-credits', 'training-credits' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -655,7 +655,7 @@ eq( array_map( function( $r ) { return implode( '|', array( $r['model'], $r['vcp
 eq( array( $t['rows'][0]['details'], count( $t['rows'][0]['links'] ), count( $t['rows'][2]['links'] ) ), array( 'Security Rules: 250; Minimum Memory with GTP Enabled: 6GB', 2, 1 ), 'vm-series: details, documents' );
 // the sources of a group
 eq( array_map( function( $s ) { return $s->group() . '/' . $s->label(); }, array_values( array_filter( PanwData::sources(), function( $s ) { return $s->group() !== $s->title(); } ) ) ),
-    array( 'PAN-OS release notes/Known & addressed issues', 'PAN-OS release notes/New features & changed defaults', 'Threat Vault/Website (sign-in)', 'Support portal (sign-in)/My accounts', 'Support portal (sign-in)/Assets', 'Support portal (sign-in)/Members', 'Support portal (sign-in)/Devices', 'Support portal (sign-in)/Updates', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
+    array( 'PAN-OS release notes/Known & addressed issues', 'PAN-OS release notes/New features & changed defaults', 'Threat Vault/Website (sign-in)', 'Support portal (sign-in)/My accounts', 'Support portal (sign-in)/Assets', 'Support portal (sign-in)/Members', 'Support portal (sign-in)/Devices', 'Support portal (sign-in)/Updates', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare', 'Credits estimators/Software NGFW', 'Credits estimators/Training' ),
     'groups of the tab: PAN-OS release notes, Hardware, End of life' );
 // command line: links / lists as text
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' family=' . escapeshellarg( 'PA-3200 Series' ) );

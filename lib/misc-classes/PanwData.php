@@ -60,6 +60,8 @@ class PanwData
         'eol-hardware' => 'PanwDataEolHardware',
         'eol-software' => 'PanwDataEolSoftware',
         'product-comparison' => 'PanwDataProductComparison',
+        'ngfw-credits' => 'PanwDataNgfwCredits',
+        'training-credits' => 'PanwDataTrainingCredits',
     );
 
     /** a further source (e.g. of a plug-in): $class extends PanwDataSource */
@@ -580,6 +582,117 @@ class PanwData
             'groups' => $res['groups'] ?? array() );
     }
 
+    /**
+     * the calculator of source $id (PanwDataSource::calcForm, e.g. the credits of a software firewall): input $raw checked
+     * against the fields (calcInput), then calculated with the data of $root - array( 'source', 'title', 'columns', 'rows',
+     * 'total', 'offset', 'summary' (list of label / value), 'warnings', 'input' (the checked input), 'meta' ). The same for
+     * the command line (type=panw-data source=<id> calc …) and the config viewer (POST panw-data/<source>/calc).
+     */
+    public static function calculate( string $root, string $id, array $raw ): array
+    {
+        $src = self::source( $id );
+        $meta = self::meta( $root, $id );
+        if( $src->calcForm( null ) === array() )
+            throw new InvalidArgumentException( 'PANW data ' . $id . ': no calculator' );
+        if( $meta === null )
+            throw new InvalidArgumentException( 'PANW data ' . $id . ': no data in ' . $root . ' - type=panw-data source=' . $id . ' update (or unpack=)' );
+        $dir = $root . '/' . $id;
+        $in = self::calcInput( $src->calcForm( $dir ), $raw );
+        $res = $src->calculate( $dir, $in );
+        $rows = array_values( (array)( $res['rows'] ?? array() ) );
+        return array( 'source' => $id, 'title' => (string)( $res['title'] ?? $src->title() ), 'columns' => (array)( $res['columns'] ?? array() ),
+            'rows' => $rows, 'total' => count( $rows ), 'offset' => 0, 'summary' => array_values( (array)( $res['summary'] ?? array() ) ),
+            'warnings' => array_values( (array)( $res['warnings'] ?? array() ) ), 'input' => $in, 'meta' => $meta );
+    }
+
+    /**
+     * the input of a calculator checked against its fields (PanwDataSource::calcForm): every field gets a value (its
+     * default when not given) - number: a number >= 0 (min / max); choice: one of the choices; multi: a list (array or
+     * "a,b"); bool: yes / no; counts: value => count (array or "a:2,b:1"). An unknown field or a bad value:
+     * InvalidArgumentException naming the field.
+     */
+    public static function calcInput( array $form, array $raw ): array
+    {
+        foreach( array_keys( $raw ) as $k )
+            if( !isset( $form[$k] ) )
+                throw new InvalidArgumentException( 'unknown field "' . $k . '" (' . implode( ', ', array_keys( $form ) ) . ')' );
+        $in = array();
+        foreach( $form as $k => $f )
+        {
+            $kind = (string)( $f['kind'] ?? 'number' );
+            $has = array_key_exists( $k, $raw ) && $raw[$k] !== null && $raw[$k] !== '' && $raw[$k] !== array();
+            $v = $has ? $raw[$k] : ( $f['default'] ?? null );
+            $values = array_values( array_unique( array_map( function( $c ) { return (string)$c['value']; }, (array)( $f['choices'] ?? array() ) ) ) );
+            $check = function( string $x ) use ( $k, $values ) {
+                if( $values !== array() && !in_array( $x, $values, TRUE ) )
+                    throw new InvalidArgumentException( $k . ': unknown value "' . $x . '" (' . implode( ', ', $values ) . ')' );
+                return $x;
+            };
+            if( $kind === 'number' )
+            {
+                if( $v === null )
+                    $v = 0;
+                if( !( is_int( $v ) || is_float( $v ) || ( is_string( $v ) && preg_match( '/^\s*\d+(\.\d+)?\s*$/', $v ) ) ) )
+                    throw new InvalidArgumentException( $k . ': a number >= 0, not "' . ( is_scalar( $v ) ? $v : gettype( $v ) ) . '"' );
+                $n = (float)$v;
+                if( $n < (float)( $f['min'] ?? 0 ) || ( isset( $f['max'] ) && $n > (float)$f['max'] ) )
+                    throw new InvalidArgumentException( $k . ': ' . $n . ' is not between ' . ( $f['min'] ?? 0 ) . ' and ' . ( $f['max'] ?? 'any' ) );
+                $in[$k] = $n == floor( $n ) && abs( $n ) < PHP_INT_MAX ? (int)$n : $n;
+            }
+            elseif( $kind === 'choice' )
+                $in[$k] = $v === null || trim( (string)$v ) === '' ? '' : $check( trim( (string)$v ) );
+            elseif( $kind === 'multi' )
+            {
+                $list = is_array( $v ) ? $v : ( $v === null ? array() : explode( ',', (string)$v ) );
+                $out = array();
+                foreach( $list as $x )
+                    if( is_scalar( $x ) && ( $x = trim( (string)$x ) ) !== '' && !in_array( $x, $out, TRUE ) )
+                        $out[] = $check( $x );
+                $in[$k] = $out;
+            }
+            elseif( $kind === 'bool' )
+            {
+                if( is_bool( $v ) || $v === null )
+                    $in[$k] = (bool)$v;
+                elseif( in_array( strtolower( trim( (string)$v ) ), array( 'yes', 'y', 'true', '1', 'on' ), TRUE ) )
+                    $in[$k] = TRUE;
+                elseif( in_array( strtolower( trim( (string)$v ) ), array( 'no', 'n', 'false', '0', 'off' ), TRUE ) )
+                    $in[$k] = FALSE;
+                else
+                    throw new InvalidArgumentException( $k . ': yes or no, not "' . ( is_scalar( $v ) ? $v : gettype( $v ) ) . '"' );
+            }
+            elseif( $kind === 'counts' )
+            {
+                $pairs = array();
+                if( is_array( $v ) )
+                    $pairs = $v;
+                elseif( $v !== null )
+                    foreach( explode( ',', (string)$v ) as $part )
+                    {
+                        if( trim( $part ) === '' )
+                            continue;
+                        $p = strrpos( $part, ':' );
+                        if( $p === FALSE )
+                            throw new InvalidArgumentException( $k . ': "' . trim( $part ) . '" - <value>:<count>, e.g. ' . ( $values[0] ?? 'x' ) . ':2' );
+                        $pairs[trim( substr( $part, 0, $p ) )] = trim( substr( $part, $p + 1 ) );
+                    }
+                $out = array();
+                foreach( $pairs as $x => $n )
+                {
+                    $x = $check( (string)$x );
+                    if( !( is_int( $n ) || ( is_string( $n ) && ctype_digit( $n ) ) ) || (int)$n > (int)( $f['max'] ?? 100000 ) )
+                        throw new InvalidArgumentException( $k . ': the count of ' . $x . ' is a whole number from 0 to ' . (int)( $f['max'] ?? 100000 ) );
+                    if( (int)$n > 0 )
+                        $out[$x] = ( $out[$x] ?? 0 ) + (int)$n;
+                }
+                $in[$k] = $out;
+            }
+            else
+                throw new InvalidArgumentException( $k . ': unknown kind of field ' . $kind );
+        }
+        return $in;
+    }
+
     /** the file names of a folder (none: empty) - no warning (the error handler of pan-os-php stops on one) */
     public static function files( string $dir ): array
     {
@@ -893,6 +1006,27 @@ abstract class PanwDataSource
             if( $this->match( $row, $filter ) )
                 $out[] = $row;
         return array( 'total' => count( $out ), 'rows' => array_slice( $out, $offset, $limit ) );
+    }
+
+    /**
+     * a calculator of the source (e.g. the credits a deployment needs), described as data: field => array( 'label',
+     * 'kind' => 'number' | 'choice' | 'multi' | 'bool' | 'counts', 'choices' => list of array( 'value', 'label'
+     * [, 'group'] [, 'for' => the values of field 'product' the choice belongs to] ), 'default', 'min', 'max', 'help',
+     * 'for' => array( <field> => list of values ) - the field belongs to these values of another field ).
+     * $dir null: the fields without their choices (the arguments of the command line). Empty: no calculator.
+     */
+    public function calcForm( ?string $dir ): array
+    {
+        return array();
+    }
+
+    /**
+     * the calculation (PanwData::calculate) with input $in checked against calcForm: array( 'title', 'columns', 'rows',
+     * 'summary' => list of array( 'label', 'value' ), 'warnings' ); a value that does not fit: InvalidArgumentException
+     */
+    public function calculate( string $dir, array $in ): array
+    {
+        throw new RuntimeException( $this->id() . ': no calculator' );
     }
 
     /** 'q': every word in some column (case does not matter); another filter: the column equals it, or starts with it + '.' / '-' */

@@ -10,6 +10,8 @@
  * Sources of one group (Hardware, End of life) share a button; their labels are tabs below it. Facets of a source
  * (e.g. the families of the hardware) are buttons above the table; pictures of the data (front panel) are shown from
  * GET panw-data/<source>/images/<name>.
+ * A source with a calculator (the credits estimators) shows a form above its table (panwCalcCard - the fields come with
+ * the data as well).
  */
 'use strict';
 
@@ -86,8 +88,94 @@ async function showPanwData(sourceId, preset) {
     const search = el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; await load(); }); } },
         el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Show' }), panwExportLinks(src.id, inputs)), facetBox, body);
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }),
-        tabs, info, meta ? [search] : []);
+        tabs, info, src.calc ? panwCalcCard(src) : null, meta ? [search] : []);
     if (meta) await load();
+}
+
+// the calculator of a source (the credits estimators): its fields come as data (number, choice, multi, bool, counts;
+// 'for': the field / choice belongs to these values of another field, e.g. the product); POST panw-data/<source>/calc -
+// the same calculation as the command line (type=panw-data source=<id> calc)
+function panwCalcCard(src) {
+    const form = src.calc;
+    const parts = {};
+    const fits = (fr) => !fr || Object.entries(fr).every(([k, vals]) => !parts[k] || vals.includes(parts[k].value()));
+    const groupsOf = (choices) => {
+        const g = new Map();
+        for (const c of choices || []) { const n = c.group || ''; if (!g.has(n)) g.set(n, []); g.get(n).push(c); }
+        return [...g.entries()];
+    };
+    for (const [k, f] of Object.entries(form)) {
+        const p = { f };
+        if (f.kind === 'number') {
+            const i = el('input', { type: 'number', min: String(f.min !== undefined ? f.min : 0), max: f.max !== undefined ? String(f.max) : null, step: 'any', value: String(f.default !== undefined ? f.default : 0) });
+            p.node = field(f.label, i); p.value = () => i.value.trim(); p.input = () => i.value.trim();
+        } else if (f.kind === 'choice') {
+            const opts = [];
+            const sel = el('select', {}, f.default === '' ? el('option', { value: '', text: '-' }) : null, groupsOf(f.choices).map(([g, list]) => {
+                const os = list.map(c => { const o = el('option', { value: c.value, text: c.label, selected: c.value === f.default }); o.panwFor = c.for; opts.push(o); return o; });
+                return g ? el('optgroup', { label: g }, os) : os;
+            }).flat());
+            p.node = field(f.label, sel); p.value = () => sel.value; p.input = () => sel.value;
+            p.refresh = (prod) => {
+                for (const o of opts) o.hidden = !!o.panwFor && !o.panwFor.includes(prod);
+                // a value of two products (e.g. the SKU tier base): the option of the product chosen
+                const cur = sel.selectedOptions[0];
+                if (cur && cur.hidden) { const same = opts.find(o => !o.hidden && o.value === cur.value) || opts.find(o => !o.hidden); if (same) same.selected = true; else sel.value = ''; }
+            };
+        } else if (f.kind === 'multi') {
+            const boxes = [];
+            const groups = groupsOf(f.choices).map(([g, list]) => el('div', { class: 'panw-calc-group' }, g ? el('span', { class: 'muted', text: g }) : null,
+                list.map(c => { const b = el('input', { type: 'checkbox', value: c.value, checked: (f.default || []).includes(c.value) }); const l = el('label', { class: 'panw-calc-check' }, b, ' ' + c.label);
+                    boxes.push({ b, l, c }); return l; })));
+            p.node = el('fieldset', { class: 'panw-calc-multi' }, el('legend', { text: f.label }), groups);
+            p.groups = groups;
+            p.input = () => boxes.filter(x => x.b.checked && !x.l.hidden).map(x => x.b.value);
+            p.refresh = (prod) => {
+                for (const x of boxes) x.l.hidden = !!x.c.for && !x.c.for.includes(prod);
+                for (const g of groups) g.hidden = [...g.querySelectorAll('label')].every(l => l.hidden);
+            };
+        } else if (f.kind === 'bool') {
+            const b = el('input', { type: 'checkbox', checked: !!f.default });
+            p.node = el('label', { class: 'panw-calc-check' }, b, ' ' + f.label); p.value = () => (b.checked ? 'yes' : 'no'); p.input = () => b.checked;
+        } else if (f.kind === 'counts') {
+            const nums = [];
+            p.node = el('fieldset', { class: 'panw-calc-multi' }, el('legend', { text: f.label }), groupsOf(f.choices).map(([g, list]) => el('details', { open: true },
+                el('summary', { text: g || f.label }), el('div', { class: 'panw-calc-counts' }, list.map(c => {
+                    const i = el('input', { type: 'number', min: '0', step: '1', value: '0', 'aria-label': c.label });
+                    nums.push({ i, c });
+                    return el('label', {}, i, ' ' + c.label);
+                })))));
+            p.input = () => { const o = {}; for (const x of nums) { const n = parseInt(x.i.value, 10); if (n > 0) o[x.c.value] = String(n); } return o; };
+        } else continue;
+        if (f.help) p.node.title = f.help;
+        parts[k] = p;
+    }
+    const result = el('div', {});
+    function refresh() {
+        const prod = parts.product ? parts.product.value() : '';
+        for (const p of Object.values(parts)) {
+            p.node.hidden = !fits(p.f.for);
+            if (p.refresh) p.refresh(prod);
+        }
+    }
+    for (const p of Object.values(parts)) p.node.addEventListener('change', refresh);
+    async function calc() {
+        const input = {};
+        for (const [k, p] of Object.entries(parts)) if (!p.node.hidden) input[k] = p.input();
+        const t = await api('POST', 'panw-data/' + encodeURIComponent(src.id) + '/calc', { input });
+        result.replaceChildren(...[el('h3', { text: t.title }),
+            table(['', ''], t.summary.map(x => el('tr', {}, el('th', { text: x.label }), el('td', { text: x.value })))),
+            t.warnings.length ? el('ul', { class: 'muted' }, t.warnings.map(w => el('li', { text: w }))) : null,
+            panwRows(t, src.id),
+            el('p', { class: 'muted', text: 'An estimate with the values of the page of Palo Alto Networks (data of ' + fmtTime(src.meta.updated) + '), no offer. Command line: type=panw-data source=' + src.id + ' calc …' })].filter(Boolean));
+    }
+    const card = el('form', { class: 'card panw-calc', onsubmit: (ev) => { ev.preventDefault(); run(calc); } },
+        el('h3', { text: 'Calculator' }),
+        el('div', { class: 'row' }, Object.values(parts).filter(p => !['multi', 'counts'].includes(p.f.kind)).map(p => p.node)),
+        Object.values(parts).filter(p => ['multi', 'counts'].includes(p.f.kind)).map(p => p.node),
+        el('div', { class: 'row' }, el('button', { class: 'primary', type: 'submit', text: 'Calculate' })), result);
+    refresh();
+    return card;
 }
 
 // export of the rows of the query (every row, not only the page shown): CSV / JSON - the same filters as the table

@@ -152,6 +152,8 @@ trait ViewerAppPanwData
             $meta = PanwData::meta( $where['root'], $id );
             $src = array( 'id' => $id, 'title' => $s->title(), 'group' => $s->group(), 'label' => $s->label(), 'description' => $s->description(),
                 'columns' => $s->columns(), 'filters' => $s->filters(), 'facets' => $s->facets(), 'layout' => $s->layout(),
+                // a calculator (e.g. the credits estimators): its fields as data, the choices from the data
+                'calc' => $meta === null || $s->calcForm( null ) === array() ? null : $s->calcForm( $where['root'] . '/' . $id ),
                 'where' => $meta === null ? null : $where['where'], 'meta' => $meta === null ? null : array_intersect_key( $meta,
                     array_flip( array( 'updated', 'origin', 'by', 'installed', 'releases', 'issues', 'rows', 'warnings', 'versions', 'families', 'pictures' ) ) ) );
             if( $admin )
@@ -218,6 +220,35 @@ trait ViewerAppPanwData
             return PanwData::meta( $w['root'], $other ) !== null ? $w['root'] . '/' . $other : null;
         } );
         $t['where'] = $t['meta'] === null ? null : $where['where'];
+        return $t;
+    }
+
+    /**
+     * POST panw-data/<source>/calc {input: {field: value}} - the calculator of a source (PanwData::calculate, the same as
+     * type=panw-data source=<id> calc): rows, summary, warnings. Every user; the data of the installation, else of the image.
+     */
+    public function panwCalc( array $user, $id, array $in ): array
+    {
+        $s = $this->panwSource( $id );
+        if( $s->mode() === 'live' || $s->calcForm( null ) === array() )
+            throw new ViewerException( 'PANW data ' . $s->id() . ': no calculator', 400 );
+        $input = $in['input'] ?? array();
+        if( !is_array( $input ) || count( $input ) > 50 )
+            throw new ViewerException( 'input: an object of the fields of the calculator', 400 );
+        foreach( $input as $k => $v )
+            if( !is_string( $k ) || !( is_scalar( $v ) || $v === null || ( is_array( $v ) && count( $v ) <= 500 ) ) || ( is_string( $v ) && strlen( $v ) > 2000 ) )
+                throw new ViewerException( 'input: ' . ( is_string( $k ) ? $k : 'a field' ) . ' - a value, a list or a map of counts', 400 );
+        $where = $this->panwRoot( $s->id() );
+        try
+        {
+            $t = PanwData::calculate( $where['root'], $s->id(), $input );
+        }
+        catch( InvalidArgumentException $e )
+        {
+            throw new ViewerException( $e->getMessage(), 400 );
+        }
+        unset( $t['meta'] );
+        $t['where'] = $where['where'];
         return $t;
     }
 

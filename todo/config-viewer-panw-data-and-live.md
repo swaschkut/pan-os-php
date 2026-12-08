@@ -48,12 +48,24 @@ credits a deployment needs - vCPUs, subscriptions, …). To look at first: is it
 the browser (its numbers in a script or a JSON of the page?), public (no sign-in); then: the values as data (cache,
 update like the other public sources) and the calculation in pan-os-php (one implementation: tab and command line) -
 e.g. next to the hardware refresh (VM-Series / software firewall as replacement).
+✅ 2026-12-08: source `ngfw-credits` (group Credits estimators). The page (now
+https://www.paloaltonetworks.com/resources/tools/swfw-credits-estimator) calculates in the browser (calculator.js) with
+the public file `/content/dam/pan/en_US/includes/igw/ngfw-for-aws-azure/js/pricing-config.json` - that file is the
+cache (the parts the calculation uses). Calculator (`calc`, tab form): VM-Series, AI Runtime Security firewall
+(uplift), Cloud NGFW for AWS / Azure (Software NGFW credits, Cloud NGFW credits, USD per month) - checked against the
+script of the page with synthetic values. Open: AI Runtime Security (API intercept: gateway tiers, red teaming, model
+security …, in `airs` of the same file - the page calculates it in ui.js); the VM-Series performance per environment
+(`vmseries.performance` of the file) next to the hardware refresh; the bundles / presets as a choice in the form.
 
 Wish (Sven, 2026-12-02): **Training credits estimator** as a source of PANW data -
 https://www.paloaltonetworks.com/resources/tools/training-credits-estimator (training credits: which courses /
 certifications cost how many credits). The same way as the NGFW credits estimator: first look how the page holds its
 values (public, no sign-in), then the values as data of PANW data and the calculation in pan-os-php (tab and command
 line). The training credits of an account are in the support portal too (Products, Training Credits - B).
+✅ 2026-12-08: source `training-credits` - the values are an object literal in a script of the page (Alpine.js
+`estimatorApp()`: learningSubscription, courses, certificationTiers; the price: `estimatedUsd = credits x <n>`), read
+as data (PanwJsLiteral - nothing is run). Calculator: seats per item -> credits, estimated price. Open: the training
+credits of the account from the support portal (B) next to it (what is left).
 
 ## B. Support portal (support.paloaltonetworks.com) with the user's login
 

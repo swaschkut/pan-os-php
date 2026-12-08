@@ -54,6 +54,14 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *       the Updates page: software (PAN-OS, GlobalProtect, … of your platforms) or dynamic updates (Apps + Threats, …)
  *   pan-os-php type=panw-data source=support-updates download file=<file> [kind=] [content=] [csp=] [outdir=<folder>]
  *       a file of it into <folder> (default: the current folder), its SHA-256 checked against the one of the portal
+ *   pan-os-php type=panw-data source=ngfw-credits calc product=vmseries|airs-firewall instances=2 vcpus=8 [subscriptions=atp,auf,awf,adns]
+ *       [management=panorama] [support=premium] [fedramp]   the credits of a software firewall (the Software NGFW credits
+ *       estimator of Palo Alto Networks, its values from the cache: source=ngfw-credits update)
+ *   pan-os-php type=panw-data source=ngfw-credits calc product=cngfw-aws|cngfw-azure resources=2 [sku=base|standard|premium]
+ *       [az=3] [traffic=<GB per month>] [subscriptions=atp,auf] [management=panorama|scm] [support=] [egress_region=eu-central-1
+ *       egress_traffic=<GB per month>] [eips=<managed EIPs>]   Cloud NGFW: Software NGFW credits, Cloud NGFW credits, USD per month
+ *   pan-os-php type=panw-data source=training-credits calc seats=learning-subscription:5,c1:2,cs4:3   training credits of the
+ *       seats per item (the IDs: source=training-credits) and the estimated price
  *   csv-out=<file>: the rows as CSV (header: the labels of the columns) - next to json-out=<file>
  *   dir=<folder>: the cache (default PANOSPHP_PANW_DATA_DIR, else lib/resources/panw-data - the data shipped with pan-os-php)
  *   pages-dir=<folder>: read the pages from a folder (<folder>/<host>/<path>) instead of the internet (tests)
@@ -62,7 +70,7 @@ class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'export', 'import', 'newer', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
         'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'app', 'user', 'source_type', 'csv-out', 'sync', 'refresh', 'store', 'live', 'parallel', 'serial',
-        'licences', 'outdir', 'download', 'file',
+        'licences', 'outdir', 'download', 'file', 'calc',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
     function __construct()
@@ -70,7 +78,7 @@ class PANWDATA__
         // the arguments of the tool and the filters of every source (a new source brings its filters)
         $allowed = self::ARGS;
         foreach( PanwData::sources() as $s )
-            foreach( array_keys( $s->filters() ) as $k )
+            foreach( array_merge( array_keys( $s->filters() ), array_keys( $s->calcForm( null ) ) ) as $k )
                 if( $k !== 'q' && !in_array( $k, $allowed, TRUE ) )
                     $allowed[] = $k;
         foreach( array_keys( PH::$args ) as $a )
@@ -111,6 +119,8 @@ class PANWDATA__
                 $this->support( $src );
             elseif( $src->id() === 'support-updates' && isset( PH::$args['download'] ) )
                 $this->supportDownload();
+            elseif( isset( PH::$args['calc'] ) )
+                $this->calc( $root, $src );
             elseif( $src->mode() === 'live' )
                 $this->live( $src );
             elseif( isset( PH::$args['update'] ) )
@@ -145,6 +155,8 @@ class PANWDATA__
         {
             PH::print_stdout( " source=" . $id . ": " . $s->description() . " (downloads from " . implode( ', ', $s->hosts() ) . ")" );
             PH::print_stdout( "   filters: " . implode( ' ', array_map( function( $k ) { return ( $k === 'q' ? 'search' : $k ) . '='; }, array_keys( $s->filters() ) ) ) );
+            if( $s->calcForm( null ) !== array() )
+                PH::print_stdout( "   calc: " . implode( ' ', array_map( function( $k, $f ) { return $k . ( ( $f['kind'] ?? '' ) === 'bool' ? '' : '=' ); }, array_keys( $s->calcForm( null ) ), $s->calcForm( null ) ) ) );
         }
         PH::print_stdout( " update [full] [start=<url>] | pack=<zip> | unpack=<zip> | limit= offset= json-out=<file> csv-out=<file>" );
         PH::print_stdout( " export=<zip> (all sources with data, dated) | import=<zip> [newer] [source=<id>]" );
@@ -452,6 +464,47 @@ class PANWDATA__
             return;
         }
         $this->printTable( $t, $t['title'] . " - updated " . date( 'Y-m-d H:i', (int)( $t['meta']['updated'] ?? 0 ) ) );
+    }
+
+    /**
+     * calc: the calculator of a source (PanwData::calculate - the same as the tab of the config viewer); its fields are
+     * arguments (a field of kind bool without a value: yes)
+     */
+    private function calc( string $root, PanwDataSource $src ): void
+    {
+        $form = $src->calcForm( null );
+        if( $form === array() )
+            throw new InvalidArgumentException( 'PANW data ' . $src->id() . ': no calculator (calc) - ' . implode( ', ', array_keys( array_filter( PanwData::sources(), function( $s ) { return $s->calcForm( null ) !== array(); } ) ) ) );
+        $in = array();
+        foreach( $form as $k => $f )
+            if( isset( PH::$args[$k] ) )
+                $in[$k] = ( $f['kind'] ?? '' ) === 'bool' && PH::$args[$k] === '' ? 'yes' : (string)PH::$args[$k];
+        foreach( array_keys( PH::$args ) as $a )
+            foreach( PanwData::sources() as $s )
+                if( $s !== $src && isset( $s->calcForm( null )[$a] ) && !isset( $form[$a] ) )
+                    throw new InvalidArgumentException( $a . ': no field of the calculator of ' . $src->id() . ' (' . implode( ', ', array_keys( $form ) ) . ')' );
+        $t = PanwData::calculate( $root, $src->id(), $in );
+        if( self::csvOut( $t ) )
+            return;
+        if( isset( PH::$args['json-out'] ) )
+        {
+            file_put_contents( (string)PH::$args['json-out'], json_encode( $t, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+            PH::print_stdout( "written: " . PH::$args['json-out'] . " (" . count( $t['rows'] ) . " rows)" );
+            return;
+        }
+        PH::print_stdout( $t['title'] . " - values of " . date( 'Y-m-d', (int)( $t['meta']['updated'] ?? 0 ) ) . " (an estimate as the page of Palo Alto Networks, no offer)" );
+        foreach( $t['rows'] as $row )
+        {
+            $line = array();
+            foreach( $t['columns'] as $k => $label )
+                if( ( $v = self::cell( $row[$k] ?? '' ) ) !== '' )
+                    $line[] = $label . ': ' . $v;
+            PH::print_stdout( " - " . implode( ' | ', $line ) );
+        }
+        foreach( $t['summary'] as $x )
+            PH::print_stdout( " " . $x['label'] . ": " . $x['value'] );
+        foreach( $t['warnings'] as $w )
+            PH::print_stdout( " note: " . $w );
     }
 
     /** a value of a row as text: a list joined by ', ', a link as "text <url>" */

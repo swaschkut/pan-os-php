@@ -277,7 +277,7 @@ $put( PanwDataEolHardware::URL, '<html><body><table><tr><th>End-of-Sale Product<
 $r = $alice( 'GET', 'panw-data' )[1]['sources'];
 $hws = array_values( array_filter( $r, function( $s ) { return $s['id'] === 'hardware'; } ) )[0] ?? array();
 eq( array( $hws['group'] ?? null, $hws['label'] ?? null, $hws['facets'] ?? null ), array( 'Hardware', 'Firewalls & appliances', array( 'family' ) ), 'hardware: group, label, facets of the source' );
-eq( array_values( array_unique( array_column( $r, 'group' ) ) ), array( 'PAN-OS release notes', 'Security advisories', 'Threat Vault', 'Support portal (sign-in)', 'Hardware', 'End of life' ),
+eq( array_values( array_unique( array_column( $r, 'group' ) ) ), array( 'PAN-OS release notes', 'Security advisories', 'Threat Vault', 'Support portal (sign-in)', 'Hardware', 'End of life', 'Credits estimators' ),
     'the groups of the tab (a source without a group is one of its own)' );
 eq( $root( 'POST', 'panw-data/hardware/runs', array() )[0], 403, 'hardware: www.paloaltonetworks.com not on the allow list - no update' );
 $root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com', 'deny' => '', 'users' => 'all' ) );
@@ -288,6 +288,23 @@ $t = $alice( 'GET', 'panw-data/hardware?family=' . rawurlencode( 'PA-3400 Series
 eq( array( $t['facets']['family'] ?? null, array_column( $t['rows'] ?? array(), 'model' ), $t['rows'][0]['front'] ?? null, $t['rows'][0]['picture'] ?? null, $t['rows'][0]['state'] ?? null ),
     array( array( 'PA-3400 Series' ), array( 'PA-3410', 'PA-3420' ), array( 'pa-3400-series-front-1.png' ), 'pa-3400-series-picture.png', 'announced' ), 'hardware: the rows of a family (user)' );
 eq( ( array_values( array_filter( $alice( 'GET', 'panw-data' )[1]['sources'], function( $s ) { return $s['id'] === 'hardware'; } ) )[0]['meta']['pictures'] ?? null ), 2, 'hardware: the number of pictures in the list' );
+// the calculator of a source (training credits estimator): the fields with the list, POST panw-data/<source>/calc for every user
+PanwData::source( 'training-credits' );
+$put( PanwDataTrainingCredits::URL, '<html><body><script>function estimatorApp() { return { learningSubscription: { name: \'Learning\', credits: 40 },'
+    . ' courses: [ { id: \'k1\', code: \'TST-100\', name: \'Basics\', category: \'Network Security\', duration: 4, credits: 32 } ],'
+    . ' certificationTiers: [ { tier: \'Entry\', cost: 1, certs: [ { id: \'x1\', name: \'Starter\' } ] } ],'
+    . ' x() { return { estimatedUsd: this.calculateTotalCredits() * 90 }; } } }</script></body></html>' );
+$cs = array_column( $alice( 'GET', 'panw-data' )[1]['sources'], null, 'id' );
+$r = $root( 'POST', 'panw-data/training-credits/runs', array() );
+$j = $wait( $root, (string)( $r[1]['jid'] ?? '' ) );
+$cs2 = array_column( $alice( 'GET', 'panw-data' )[1]['sources'], null, 'id' );
+$r = $alice( 'POST', 'panw-data/training-credits/calc', array( 'input' => array( 'seats' => array( 'learning-subscription' => '2', 'k1' => '1' ) ) ) );
+eq( array( $cs['training-credits']['calc'], $j['state'] ?? null, array_column( $cs2['training-credits']['calc']['seats']['choices'] ?? array(), 'value' ), array_key_exists( 'calc', $cs2['hardware'] ) ? $cs2['hardware']['calc'] : 'x',
+        $r[0], $r[1]['summary'][0]['value'] ?? null, $r[1]['summary'][1]['value'] ?? null, isset( $r[1]['meta'] ) ),
+    array( null, 'done', array( 'learning-subscription', 'k1', 'x1' ), null, 200, '112', '$10,080.00', FALSE ), 'calculator: the fields come with the data, the calculation for a user' );
+eq( array( array_slice( $alice( 'POST', 'panw-data/training-credits/calc', array( 'input' => array( 'seats' => 'k7:1' ) ) ), 0, 2 ),
+        $alice( 'POST', 'panw-data/eol-policy/calc', array( 'input' => array() ) )[0], $alice( 'POST', 'panw-data/training-credits/calc', array( 'input' => 'x' ) )[0] ),
+    array( array( 400, array( 'error' => 'seats: unknown value "k7" (learning-subscription, k1, x1)' ) ), 400, 400 ), 'calculator: what is refused (400, the field named)' );
 // the picture: raw bytes, its type, nothing of it runs; only pictures of the cache
 $img = function( string $path ) use ( $base ) {
     $c = '';
@@ -603,7 +620,7 @@ $u2 = $root( 'POST', 'panw-data/runs', array() );
 foreach( $u2[1]['queued'] ?? array() as $x )
     $wait( $root, (string)$x['jid'] );
 eq( array( $r[0], $u[0], $q, count( $u[1]['skipped'] ?? array( 1 ) ), in_array( 'threat-vault', $q, TRUE ) ),
-    array( 403, 202, array( 'eol-announcements', 'eol-hardware', 'eol-policy', 'eol-software', 'hardware', 'panos-features', 'panos-release-notes', 'product-comparison', 'security-advisories', 'vm-series' ), 0, FALSE ),
+    array( 403, 202, array( 'eol-announcements', 'eol-hardware', 'eol-policy', 'eol-software', 'hardware', 'ngfw-credits', 'panos-features', 'panos-release-notes', 'product-comparison', 'security-advisories', 'training-credits', 'vm-series' ), 0, FALSE ),
     'update all: a run for every source with a local copy (not the live ones); not without the permission' );
 
 // ---- 9. maintenance mode: the job runner starts no run from the queue; off: the run starts

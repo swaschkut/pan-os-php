@@ -333,6 +333,12 @@ iframe.htmlframe { width: 100%; height: calc(100vh - 230px); min-height: 400px; 
 .panw-facets { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 8px 0; }
 .panw-facets button { padding: 3px 9px; font-size: 0.88em; }
 .panw-facets button.on { background: var(--fg); color: #fff; }
+.panw-calc fieldset.panw-calc-multi { border: 1px solid var(--line); margin: 8px 0; padding: 6px 10px; }
+.panw-calc-group { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 2px 0; }
+.panw-calc-group > .muted { min-width: 12em; }
+.panw-calc-check, .panw-calc-counts label { display: inline-flex; flex-direction: row; gap: 6px; align-items: center; font-size: 13px; color: var(--fg); }
+.panw-calc-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(22em, 1fr)); gap: 4px 14px; margin: 4px 0 8px; }
+.panw-calc-counts input { width: 5em; }
 .panw-family { display: flex; gap: 16px; align-items: center; margin: 8px 0; }
 img.panw-picture { max-height: 120px; max-width: 320px; cursor: zoom-in; }
 img.panw-front { display: block; max-width: 260px; max-height: 80px; margin: 2px 0; cursor: zoom-in; background: #fff; }
