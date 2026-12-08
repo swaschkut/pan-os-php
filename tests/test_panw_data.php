@@ -286,7 +286,7 @@ eq( array( $rc, (bool)preg_match( "/Affected:\\n\\s+PAN-OS 12\\.2: < 12\\.2\\.4-
     array( 0, TRUE, TRUE ), 'advisories, cli: affected / fixed below the row, one line per version' );
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-accounts', 'support-assets', 'support-members', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-accounts', 'support-assets', 'support-members', 'support-devices', 'support-updates', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -655,7 +655,7 @@ eq( array_map( function( $r ) { return implode( '|', array( $r['model'], $r['vcp
 eq( array( $t['rows'][0]['details'], count( $t['rows'][0]['links'] ), count( $t['rows'][2]['links'] ) ), array( 'Security Rules: 250; Minimum Memory with GTP Enabled: 6GB', 2, 1 ), 'vm-series: details, documents' );
 // the sources of a group
 eq( array_map( function( $s ) { return $s->group() . '/' . $s->label(); }, array_values( array_filter( PanwData::sources(), function( $s ) { return $s->group() !== $s->title(); } ) ) ),
-    array( 'PAN-OS release notes/Known & addressed issues', 'PAN-OS release notes/New features & changed defaults', 'Threat Vault/Website (sign-in)', 'Support portal (sign-in)/My accounts', 'Support portal (sign-in)/Assets', 'Support portal (sign-in)/Members', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
+    array( 'PAN-OS release notes/Known & addressed issues', 'PAN-OS release notes/New features & changed defaults', 'Threat Vault/Website (sign-in)', 'Support portal (sign-in)/My accounts', 'Support portal (sign-in)/Assets', 'Support portal (sign-in)/Members', 'Support portal (sign-in)/Devices', 'Support portal (sign-in)/Updates', 'Hardware/Firewalls & appliances', 'Hardware/PA-VM (VM-Series)', 'End of life/Policy', 'End of life/Announcements', 'End of life/Hardware', 'End of life/Software', 'Hardware/Compare' ),
     'groups of the tab: PAN-OS release notes, Hardware, End of life' );
 // command line: links / lists as text
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' family=' . escapeshellarg( 'PA-3200 Series' ) );
@@ -927,8 +927,8 @@ sort( $files );
 eq( array( $m['csp'], $m['state'], $m['assets'], $m['with_details'], $m['members'], $countCalls( '/api/AssetLicenseApi/GetAssetLicense' ), $files,
         strpos( (string)file_get_contents( $storeDir . '/222/assets.json' ), 'sealed:X' ), strpos( (string)file_get_contents( $storeDir . '/222/assets.json' ), '0123456789' ),
         strpos( (string)file_get_contents( $storeDir . '/222/meta.json' ), 'sealed:' ), end( $progress ) ),
-    array( '222', 'ok', 45, 45, 2, 45, array( '222/assets.json', '222/members.json', '222/meta.json', 'accounts.json' ), 0, FALSE, FALSE, 'members: 2' ),
-    'store: sync of the default account - accounts, 45 assets with their details (in batches), members; the data sealed (meta plain, no data of the account in it)' );
+    array( '222', 'ok', 45, 45, 2, 45, array( '222/assets.json', '222/devices.json', '222/members.json', '222/meta.json', 'accounts.json' ), 0, FALSE, FALSE, 'devices: 45' ),
+    'store: sync of the default account - accounts, 45 assets with their details (in batches), members, devices; the data sealed (meta plain, no data of the account in it)' );
 $t = $st->table( 'assets', '', array( 'q' => 'fw-4' ), 0, 100 );
 eq( array( $t['csp'], $t['total'], array_column( $t['rows'], 'name' ), $t['rows'][0]['address'], array_keys( $t['rows'][0] ) === array_keys( $t['columns'] ),
         count( $t['choices']['serial'] ), $t['choices']['csp'][0]['label'], $t['meta']['with_details'] ),
@@ -954,6 +954,57 @@ try { $st->sync( new PanwSso( 'sso1.' . base64_encode( '{"cookies":[]}' ) ), '22
 eq( array( strpos( (string)$err, 'not signed in' ) !== FALSE, $st->table( 'assets', '222', array(), 0, 1 )['total'] ), array( TRUE, 46 ), 'store: not signed in - the sync fails, the copy stays' );
 $GLOBALS['portalMock']['signed'] = TRUE;
 eq( ( new PanwSupportStore( $storeDir ) )->assets( '222' ), array(), 'store: a sealed copy without the key - nothing (never the plain data)' );
+
+// Products → Devices: the licences per device (the grid of the page with its form token), the licence files
+$dv = $st->table( 'devices', '222', array( 'serial' => '012345678903' ), 0, 10 );
+$row = $dv['rows'][0] ?? array();
+eq( array( $dv['total'], $row['licences'] ?? null, $row['files'] ?? null, $row['expires'] ?? null, $row['address'] ?? null, isset( $row['licence_list'] ), count( $dv['choices']['serial'] ), $st->meta( '222' )['devices'] ),
+    array( 1, "Threat Prevention - until 2027-06-13\nVirtual Systems - perpetual\nPremium Support - until 2027-06-13", 2, '2027-06-13', 'Example Street 1, 12345 Example City, BY, Germany', FALSE, 46, 46 ),
+    'devices: from the copy - the licences of a device with their dates (ASP.NET dates), how many licence files, the address; 46 devices in pages of 50' );
+$GLOBALS['portalMock']['calls'] = array();
+$lf = $st->fetchLicences( new PanwSso( 'sso1.' . base64_encode( '{"cookies":[]}' ) ), '222', '012345678903' );
+$licZip = $st->licenceZip( '222', '012345678903' );
+file_put_contents( $tmp . '/lic.zip', $licZip );
+$za = new ZipArchive();
+$za->open( $tmp . '/lic.zip' );
+$names = array();
+for( $i = 0; $i < $za->numFiles; $i++ )
+    $names[] = $za->getNameIndex( $i );
+eq( array( count( $lf['files'] ), array_column( $lf['files'], 'file' ), $countCalls( '/License/DownloadLicenseKey' ), $names, strpos( (string)$za->getFromName( '012345678903/lic-7031.key' ), 'SYNTHETIC-7031' ) !== FALSE,
+        strpos( (string)file_get_contents( $storeDir . '/222/licences/012345678903.json' ), 'sealed:X' ), $st->table( 'devices', '222', array( 'serial' => '012345678903' ), 0, 1 )['rows'][0]['files_at'] !== '' ),
+    array( 2, array( 'lic-7031.key', 'lic-7032.key' ), 2, array( '012345678903/lic-7031.key', '012345678903/lic-7032.key', '012345678903/licences.txt' ), TRUE, 0, TRUE ),
+    'licence files: the licences with a key of a device (not the support licence) - downloaded, kept sealed in the copy, as a zip with licences.txt' );
+$err = null;
+try { $st->fetchLicences( new PanwSso( 'sso1.' . base64_encode( '{"cookies":[]}' ) ), '222', 'NOPE' ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
+eq( strpos( (string)$err, 'not a device of the copy' ) !== FALSE, TRUE, 'licence files: only of a device of the copy' );
+
+// Updates: software / dynamic updates, the download with the SHA-256 of the portal
+$upd = PanwData::source( 'support-updates' );
+$sess = 'sso1.' . base64_encode( '{"cookies":[]}' );
+$u1 = $upd->query( array( 'kind' => 'software', 'release' => 'preferred' ), $sess, function() {}, 0, 50 );
+$u2 = $upd->query( array( 'kind' => 'software', 'content' => 'PAN-OS for the PA-3200 Platform' ), $sess, function() {}, 0, 50 );
+$u3 = $upd->query( array( 'kind' => 'dynamic', 'content' => 'apps + threats' ), $sess, function() {}, 0, 50 );
+eq( array( array_column( $u1['rows'], 'version' ), array_column( $u2['rows'], 'version' ), array_column( $u3['rows'], 'file' ), $u3['info']['content_label'],
+        count( $u2['choices']['content'] ), $u2['rows'][0]['released'], strlen( $u2['rows'][0]['sha256'] ) ),
+    array( array( '11.1.6-h1' ), array( '11.1.6-h1', '11.2.4' ), array( 'panupv2-all-contents-9183-10399' ), 'Apps + Threats', 2, '2026-11-09', 64 ),
+    'updates: the platforms of the account; preferred / all releases; dynamic updates by the name of the content' );
+$GLOBALS['portalMock']['calls'] = array();
+$sso = new PanwSso( $sess );
+list( $path, $bytes, $sha ) = PanwDataSupportUpdates::download( $sso, '', 'software', '120', 'PanOS_3200-11.2.4', $tmp . '/dl' );
+$dlCall = array_values( array_filter( $GLOBALS['portalMock']['calls'], function( $c ) { return strpos( $c[1], '/api/ExternalServices/GetDownloadUrl' ) === 0; } ) );
+eq( array( basename( $path ), $bytes, $sha === hash_file( 'sha256', $path ), is_file( $path . '.part' ), $dlCall[0][3]['FolderName'] ?? null, $dlCall[0][3]['ContentType'] ?? null ),
+    array( 'PanOS_3200-11.2.4', strlen( str_repeat( 'IMAGE-PanOS_3200-11.2.4-', 50 ) ), TRUE, FALSE, 'software', 'SOFTWARE' ),
+    'updates: download of a software image - the signed address of the portal, the file, its SHA-256 as the portal\'s' );
+$err = null;
+try { $sso->download( 'https://downloads.paloaltonetworks.com/software/x?__gda__=sig1', $tmp . '/dl/bad', str_repeat( '0', 64 ) ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( array( strpos( (string)$err, 'SHA-256' ) !== FALSE, file_exists( $tmp . '/dl/bad' ), file_exists( $tmp . '/dl/bad.part' ) ), array( TRUE, FALSE, FALSE ),
+    'updates: a file with another SHA-256 than the portal\'s - removed, an error' );
+$err = null;
+try { $sso->download( 'https://evil.example.com/x', $tmp . '/dl/evil' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( strpos( (string)$err, 'only https of downloads.paloaltonetworks.com' ) !== FALSE, TRUE, 'updates: downloads only from downloads.paloaltonetworks.com' );
+$err = null;
+try { PanwDataSupportUpdates::download( $sso, '', 'software', '120', 'NotInTheList', $tmp . '/dl' ); } catch( InvalidArgumentException $e ) { $err = $e->getMessage(); }
+eq( strpos( (string)$err, 'not in the list' ) !== FALSE, TRUE, 'updates: only a file of the list' );
 
 // CSV of a table (the command line csv-out= and the export of the config viewer)
 $csv = PanwData::csv( array( 'columns' => array( 'a' => 'A', 'b' => 'B "x"' ), 'rows' => array( array( 'a' => "one\ntwo", 'b' => '=1+1' ), array( 'a' => array( 'p', 'q' ), 'b' => TRUE ) ) ) );
@@ -985,6 +1036,32 @@ eq( array( strpos( $out0, 'sign in first - pan-os-php type=panw-data sso=login' 
 list( $rc3, $out3 ) = $cliIn( 'sso=forget', '' );
 $ks = (string)@file_get_contents( $home . '/.panconfkeystore' );
 eq( array( $rc3, strpos( $ks, 'panw-sso' ) ), array( 0, FALSE ), 'cli: sso=forget' );
+
+// the command line of the support portal: licence files of a device, the Updates page, a download (stand-in of the portal)
+$pState = $tmp . '/portal-cli.json';
+file_put_contents( $pState, json_encode( array( 'signed' => TRUE, 'assets' => 3, 'base' => 0, 'calls' => array() ) ) );
+file_put_contents( $home . '/.panconfkeystore', 'panw-sso-session:sso1.' . base64_encode( '{"cookies":[]}' ) . "\n" );
+$cliP = function( string $args ) use ( $home, $pState ) {
+    $p = proc_open( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( dirname( __FILE__ ) . '/../utils/pan-os-php.php' ) . ' type=panw-data ' . $args . ' 2>&1',
+        array( 0 => array( 'pipe', 'r' ), 1 => array( 'pipe', 'w' ) ), $pipes, null,
+        array( 'HOME' => $home, 'PATH' => (string)getenv( 'PATH' ), 'PANOSPHP_PANW_SSO_TEST' => realpath( dirname( __FILE__ ) . '/panw_sso_portal_mock.php' ),
+            'PANOSPHP_PANW_SSO_MOCK_STATE' => $home . '/sso-mock.json', 'PANOSPHP_PANW_PORTAL_MOCK_STATE' => $pState ) );
+    fclose( $pipes[0] );
+    $out = stream_get_contents( $pipes[1] );
+    return array( proc_close( $p ), $out );
+};
+$cs = escapeshellarg( $tmp . '/cli-store' );
+list( $rcS, $outS ) = $cliP( 'source=support-assets sync store=' . $cs );
+list( $rcD, $outD ) = $cliP( 'source=support-devices store=' . $cs . ' search=fw-2' );
+list( $rcL, $outL ) = $cliP( 'source=support-devices licences serial=012345678902 store=' . $cs . ' outdir=' . escapeshellarg( $tmp . '/cli-lic' ) );
+list( $rcU, $outU ) = $cliP( 'source=support-updates kind=dynamic content=Antivirus' );
+list( $rcU2, $outU2 ) = $cliP( 'source=support-updates kind=software release=preferred' );
+list( $rcW, $outW ) = $cliP( 'source=support-updates download kind=dynamic content=' . escapeshellarg( 'Apps + Threats' ) . ' file=panupv2-all-contents-9183-10399 outdir=' . escapeshellarg( $tmp . '/cli-dl' ) );
+eq( array( $rcS, strpos( $outS, '3 assets' ) !== FALSE, $rcD, strpos( $outD, 'Threat Prevention - until 2027-06-13' ) !== FALSE, $rcL,
+        is_file( $tmp . '/cli-lic/012345678902/lic-7021.key' ), strpos( $outL, 'Premium Support' ), $rcU, $rcU2, strpos( $outU2, '11.1.6-h1' ) !== FALSE, strpos( $outU2, '11.2.4' ),
+        $rcW, is_file( $tmp . '/cli-dl/panupv2-all-contents-9183-10399' ), strpos( $outW, 'as the portal' ) !== FALSE, strpos( $outW, '__gda__' ) ),
+    array( 0, TRUE, 0, TRUE, 0, TRUE, FALSE, 0, 0, TRUE, FALSE, 0, TRUE, TRUE, FALSE ),
+    'cli: devices with their licences from the copy, the licence files of a device into a folder, the Updates page (dynamic / software, preferred), a download - the signed address never printed' );
 
 // ---- new features and changes to default behavior per PAN-OS version
 $fs = $tmp . '/feat/docs.paloaltonetworks.com';

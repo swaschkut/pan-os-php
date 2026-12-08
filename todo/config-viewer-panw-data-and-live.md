@@ -196,6 +196,21 @@ Accounts) → `GET /api/AccountApi/ChangeAccount?page=1&pageSize=10&userAccountI
 1) - source `support-accounts` and the drop-down of the CSP account. `portalData` of every page also holds
 `supportAccountId`, `userAccountId`, `hasMultipleAccounts`, `authToken`.
 
+**Step 2 ✅ 2026-12-08** (licence files, Updates - read along in the browser again, values masked): the Devices grid posts
+`/SupportAccount/ProductionDevices/<csp>` (form: `__RequestVerificationToken` of the page, searchField, searchValue,
+hideExpiredLicenses, sort, page, pageSize, group, filter) → `{Data, Total, Errors}`; per device `Licenses[]` (Id,
+AuthorizationCode, LicenseName, ExpirationDate `/Date(ms)/`, HasLicenseKey, AllowDownload, IsPerpetual, IsTrial). The
+licence file: a link `GET /License/DownloadLicenseKey?licenseId=<Id>`. Updates: `GetContentUpdatesFilters` body
+`{SupportAccountId, UserAccountId, ContentType: SOFTWARE|CONTENT, additionalFilter: null}` → types (label, value,
+Platform, Product, ContentType, Min/MaxVersionRequired, hasMultipleReleaseTypes); `GetContentUpdates` body (software:
+ContentType SOFTWARE, Platform, Product, hasMultipleReleaseTypes, label, releaseType Preferred|All; dynamic: ContentType of
+the type, Min/MaxVersionRequired, label, releaseType All); the download: `POST
+/api/ExternalServices/GetDownloadUrl&userAccountId=&supportAccountId=` (the ids after an &, as the page) body {FileName,
+FolderName (software | content), Platform, Product, ContentType SOFTWARE|CONTENT, Label (dynamic)} → `{Success,
+DownloadUrl}` - https://downloads.paloaltonetworks.com/<folder>/<file>?__gda__=<signature>. Built: sources
+`support-devices` (in the copy), `support-updates` (live), licence files (copy, zip), downloads into the installation
+(run, SHA-256). Open: Cellular updates, Register New Device (B3, writes).
+
 **Next (step 0, rest)**: the bodies of the POSTs (GetContentUpdates, GetContentUpdatesFilters, ManageUsers); the download of a software file (Sven clicks one small file, it is read
 along); Dynamic Updates. Then decide: how pan-os-php gets the token (PanwSso → the portal page → the token) - the
 part that needs the most care, and the terms of use (B "Open / to check first").

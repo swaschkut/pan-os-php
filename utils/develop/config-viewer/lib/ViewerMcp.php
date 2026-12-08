@@ -209,7 +209,7 @@ class ViewerMcp
             'owner' => array( 'type' => 'string', 'maxLength' => 254, 'description' => 'only when two users share the same account id: the owner (list_csp_accounts)' ) );
 
         $s->addTool( 'list_csp_accounts', 'The CSP accounts this token reaches: the ones of the copy of the support portal of the user (own: true) and the ones '
-            . 'other users share with him (owner). Per account: name, perms (read, sync - for this token), parts (accounts, assets, members), '
+            . 'other users share with him (owner). Per account: name, perms (read, sync - for this token), parts (accounts, assets, members, devices), '
             . 'synced_at (time of the last sync, unix), state, assets (count).',
             array( 'additionalProperties' => FALSE ),
             function( array $a ) use ( $app, $user ) {
@@ -217,7 +217,8 @@ class ViewerMcp
             }, $ro, 'CSP accounts' );
 
         $s->addTool( 'query_support', 'Rows of one part of a CSP account from the copy (no request to the portal): assets (serial, model, name, licences, '
-            . 'support, …), members (people of the account), accounts (the account itself). Paged (offset, limit at most ' . self::PANW_PAGE_MAX . '), '
+            . 'support, …), members (people of the account), accounts (the account itself), devices (Products > Devices: per device the licences with their dates, '
+            . 'auth codes, address - never the licence files). Paged (offset, limit at most ' . self::PANW_PAGE_MAX . '), '
             . 'search q over every column, serial for one asset.',
             array( 'properties' => $csp + array(
                     'part' => array( 'type' => 'string', 'enum' => ViewerApp::CSP_PARTS ),

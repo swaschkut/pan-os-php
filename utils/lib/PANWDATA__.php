@@ -45,8 +45,15 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *   pan-os-php type=panw-data source=support-assets sync [full] [csp=<CSP account>] [parallel=8] [store=<folder>]
  *       the copy of the support portal for you (store=, default ~/.pan-os-php/support-portal): accounts, assets with
  *       licences / auth codes / address, members - the details of 8 assets at once; again only what is older than 24 h
- *   pan-os-php type=panw-data source=support-assets|support-members|support-accounts [csp=] [serial=] [search=] [csv-out=]
+ *   pan-os-php type=panw-data source=support-assets|support-members|support-accounts|support-devices [csp=] [serial=] [search=] [csv-out=]
  *       the rows of the copy (fast, no portal); refresh serial=<sn>: the details of one asset again; live: ask the portal
+ *   pan-os-php type=panw-data source=support-devices licences serial=<sn> [csp=] [outdir=<folder>]
+ *       the licence files of a device from the portal (kept in the copy) into <folder>/<serial>/ - for a firewall without
+ *       internet: Device > Licenses > Manually upload license key
+ *   pan-os-php type=panw-data source=support-updates [kind=software|dynamic] [content=<platform / content>] [release=all|preferred] [csp=]
+ *       the Updates page: software (PAN-OS, GlobalProtect, … of your platforms) or dynamic updates (Apps + Threats, …)
+ *   pan-os-php type=panw-data source=support-updates download file=<file> [kind=] [content=] [csp=] [outdir=<folder>]
+ *       a file of it into <folder> (default: the current folder), its SHA-256 checked against the one of the portal
  *   csv-out=<file>: the rows as CSV (header: the labels of the columns) - next to json-out=<file>
  *   dir=<folder>: the cache (default PANOSPHP_PANW_DATA_DIR, else lib/resources/panw-data - the data shipped with pan-os-php)
  *   pages-dir=<folder>: read the pages from a folder (<folder>/<host>/<path>) instead of the internet (tests)
@@ -55,6 +62,7 @@ class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'export', 'import', 'newer', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
         'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'app', 'user', 'source_type', 'csv-out', 'sync', 'refresh', 'store', 'live', 'parallel', 'serial',
+        'licences', 'outdir', 'download', 'file',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
 
     function __construct()
@@ -99,8 +107,10 @@ class PANWDATA__
             }
             $src = PanwData::source( (string)$id );
             // the support portal: the copy of the user (store=), filled by sync - live= asks the portal directly
-            if( in_array( $src->id(), array( 'support-accounts', 'support-assets', 'support-members' ), TRUE ) && !isset( PH::$args['live'] ) )
+            if( in_array( $src->id(), array( 'support-accounts', 'support-assets', 'support-members', 'support-devices' ), TRUE ) && !isset( PH::$args['live'] ) )
                 $this->support( $src );
+            elseif( $src->id() === 'support-updates' && isset( PH::$args['download'] ) )
+                $this->supportDownload();
             elseif( $src->mode() === 'live' )
                 $this->live( $src );
             elseif( isset( PH::$args['update'] ) )
@@ -138,6 +148,8 @@ class PANWDATA__
         }
         PH::print_stdout( " update [full] [start=<url>] | pack=<zip> | unpack=<zip> | limit= offset= json-out=<file> csv-out=<file>" );
         PH::print_stdout( " export=<zip> (all sources with data, dated) | import=<zip> [newer] [source=<id>]" );
+        PH::print_stdout( " support portal: sso=login app=support-portal | source=support-assets sync [full] [csp=] | source=support-devices licences serial=<sn> [outdir=]"
+            . " | source=support-updates [kind=software|dynamic] [content=] [release=all|preferred] | source=support-updates download file=<file> [kind=] [content=] [outdir=]" );
         PH::print_stdout( " dir=<folder> (default: PANOSPHP_PANW_DATA_DIR, else " . PanwData::path() . ")" );
     }
 
@@ -294,7 +306,7 @@ class PANWDATA__
         $dir = isset( PH::$args['store'] ) && is_string( PH::$args['store'] ) && PH::$args['store'] !== '' ? PH::$args['store'] : rtrim( (string)getenv( 'HOME' ), '/' ) . '/.pan-os-php/support-portal';
         $store = new PanwSupportStore( $dir );
         $csp = isset( PH::$args['csp'] ) && is_string( PH::$args['csp'] ) ? trim( PH::$args['csp'] ) : '';
-        if( isset( PH::$args['sync'] ) || isset( PH::$args['refresh'] ) )
+        if( isset( PH::$args['sync'] ) || isset( PH::$args['refresh'] ) || isset( PH::$args['licences'] ) )
         {
             $key = (string)self::keyGet( 'panw-sso-session' );
             if( $key === '' )
@@ -302,7 +314,31 @@ class PANWDATA__
             $sso = new PanwSso( $key );
             try
             {
-                if( isset( PH::$args['refresh'] ) )
+                if( isset( PH::$args['licences'] ) )
+                {
+                    if( $src->id() !== 'support-devices' )
+                        throw new InvalidArgumentException( 'licences: source=support-devices licences serial=<serial>' );
+                    $c = $csp !== '' ? PanwSupportPortal::cspId( $csp ) : (string)( ( $store->accounts() ?? array() )['default'] ?? '' );
+                    if( $c === '' )
+                        throw new InvalidArgumentException( 'support portal: no copy yet - sync first (csp=)' );
+                    $l = $store->fetchLicences( $sso, $c, (string)( PH::$args['serial'] ?? '' ) );
+                    $out = rtrim( isset( PH::$args['outdir'] ) && is_string( PH::$args['outdir'] ) && PH::$args['outdir'] !== '' ? PH::$args['outdir'] : '.', '/' ) . '/' . $l['serial'];
+                    if( !is_dir( $out ) && !@mkdir( $out, 0700, TRUE ) && !is_dir( $out ) )
+                        throw new RuntimeException( $out . ' can not be made' );
+                    foreach( $l['files'] as $f )
+                    {
+                        if( !isset( $f['content'] ) )
+                        {
+                            PH::print_stdout( " - " . $f['name'] . ": " . ( $f['error'] ?? 'no file' ) );
+                            continue;
+                        }
+                        file_put_contents( $out . '/' . $f['file'], (string)$f['content'] );
+                        @chmod( $out . '/' . $f['file'], 0600 );
+                        PH::print_stdout( " - " . $f['file'] . "  " . $f['name'] . ( $f['until'] !== '' ? " - until " . $f['until'] : "" ) );
+                    }
+                    PH::print_stdout( "licence files of " . $l['serial'] . " in " . $out . " (Device > Licenses > Manually upload license key)" );
+                }
+                elseif( isset( PH::$args['refresh'] ) )
                 {
                     $r = $store->refresh( $sso, PanwSupportPortal::cspId( $csp ), (string)( PH::$args['serial'] ?? '' ) );
                     PH::print_stdout( "refreshed: " . $r['serial'] . " - " . $r['model'] );
@@ -322,7 +358,7 @@ class PANWDATA__
             }
             return;
         }
-        $what = array( 'support-accounts' => 'accounts', 'support-assets' => 'assets', 'support-members' => 'members' )[$src->id()];
+        $what = array( 'support-accounts' => 'accounts', 'support-assets' => 'assets', 'support-members' => 'members', 'support-devices' => 'devices' )[$src->id()];
         $t = $store->table( $what, $csp, array( 'serial' => (string)( PH::$args['serial'] ?? '' ), 'q' => (string)( PH::$args['search'] ?? '' ) ),
             (int)( PH::$args['offset'] ?? 0 ), isset( PH::$args['limit'] ) ? (int)PH::$args['limit'] : 100000 );
         if( $t['csp'] === '' && $what !== 'accounts' )
@@ -332,6 +368,30 @@ class PANWDATA__
         // the copy is no cache of PANW data: printed / written as the rows of a live source (csv-out=, json-out=)
         $t['meta'] = null;
         $this->printTable( $t, $head );
+    }
+
+    /**
+     * a file of the Updates page of the support portal into outdir= (file= as the column File of source=support-updates;
+     * kind= content= csp= as for the list): the signed address of the portal, the download, its SHA-256 checked
+     */
+    private function supportDownload(): void
+    {
+        $key = (string)self::keyGet( 'panw-sso-session' );
+        if( $key === '' )
+            throw new InvalidArgumentException( 'support portal: sign in first - pan-os-php type=panw-data sso=login app=support-portal' );
+        $sso = new PanwSso( $key );
+        $dir = isset( PH::$args['outdir'] ) && is_string( PH::$args['outdir'] ) && PH::$args['outdir'] !== '' ? PH::$args['outdir'] : '.';
+        try
+        {
+            list( $path, $bytes, $sha ) = PanwDataSupportUpdates::download( $sso, isset( PH::$args['csp'] ) ? (string)PH::$args['csp'] : '', (string)( PH::$args['kind'] ?? 'software' ),
+                (string)( PH::$args['content'] ?? '' ), (string)( PH::$args['file'] ?? '' ), $dir,
+                function( int $now, int $total ) { PH::print_stdout( " - " . round( $now / 1048576 ) . " MB" . ( $total > 0 ? " of " . round( $total / 1048576 ) . " MB" : "" ) ); } );
+            PH::print_stdout( "downloaded " . $path . " (" . round( $bytes / 1048576, 1 ) . " MB, SHA-256 " . $sha . " - as the portal's)" );
+        }
+        finally
+        {
+            self::keySet( 'panw-sso-session', $sso->session() );
+        }
     }
 
     /** a live source: one query with the user's key from the key store (an argument <keyName>= stores it there) */

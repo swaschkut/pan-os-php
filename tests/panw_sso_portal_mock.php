@@ -20,7 +20,7 @@
 
 /**
  * Tests only (config viewer): the stand-in of the sign-in and the Threat Vault website (panw_sso_mock.php) together with
- * the stand-in of the support portal (panw_portal_mock.php) - by host. PANOSPHP_PANW_SSO_TEST=<this file>.
+ * the stand-in of the support portal and its download host (panw_portal_mock.php) - by host. PANOSPHP_PANW_SSO_TEST=<this file>.
  */
 require_once __DIR__ . '/panw_sso_mock.php';
 if( !function_exists( 'portalMock' ) )
@@ -30,5 +30,6 @@ if( !isset( $GLOBALS['ssoMock'] ) )
 $ssoClient = ssoMock();
 $portalClient = portalMock();
 return function( string $method, string $url, array $headers, ?string $body ) use ( $ssoClient, $portalClient ): array {
-    return strtolower( (string)parse_url( $url, PHP_URL_HOST ) ) === 'support.paloaltonetworks.com' ? $portalClient( $method, $url, $headers, $body ) : $ssoClient( $method, $url, $headers, $body );
+    return in_array( strtolower( (string)parse_url( $url, PHP_URL_HOST ) ), array( 'support.paloaltonetworks.com', 'downloads.paloaltonetworks.com' ), TRUE )
+        ? $portalClient( $method, $url, $headers, $body ) : $ssoClient( $method, $url, $headers, $body );
 };

@@ -548,7 +548,7 @@ trait ViewerAppJobs
         if( $type === 'panw-data' )
             $this->panwSeed( $this->jobDir( $p, $jid ), $src->id() );
         // the support portal: the copy of the user into the run (it goes on from it)
-        if( $type === 'panw-support' )
+        if( $type === 'panw-support' && !count( preg_grep( '/^x-panws-download=/', $args ) ) )
         {
             $csp = '';
             foreach( $args as $a )

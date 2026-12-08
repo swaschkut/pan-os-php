@@ -23,7 +23,7 @@
  * of a user without a project (todo/mcp-server.md, step 4b).
  *
  * - A share: owner + CSP account id + one user (or every user: grantee 0) + rights read / sync + the parts of the copy
- *   (accounts, assets, members). Made and removed by the owner only. A sync of a shared account runs with the sign-in of
+ *   (accounts, assets, members, devices). Made and removed by the owner only. A sync of a shared account runs with the sign-in of
  *   the owner and writes into the copy of the owner - the sign-in itself is never shared.
  * - A user token (no project): reads the public PANW data and the CSP data of its user (own and shared with him) - at
  *   most csp_perms (read / sync), optionally only some CSP accounts. Never a project, never an API key.
@@ -33,7 +33,7 @@ trait ViewerAppCsp
     /** the rights of a share / a user token, in the order of the chain (sync needs read) */
     const CSP_PERMS = array( 'read', 'sync' );
     /** the parts of the copy of the support portal */
-    const CSP_PARTS = array( 'accounts', 'assets', 'members' );
+    const CSP_PARTS = array( 'accounts', 'assets', 'members', 'devices' );
     /** a share without parts: these (members are people - only when given) */
     const CSP_PARTS_DEFAULT = array( 'accounts', 'assets' );
 

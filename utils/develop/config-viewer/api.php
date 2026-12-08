@@ -24,7 +24,7 @@
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
  *   POST projects/<pid>/configs/<cid>/device-write/runs {kid, mode dry-run|apply, dry_run}, POST projects/<pid>/device-commit/runs {kid}, POST projects/<pid>/device-push/runs {kid, devicegroups}, GET approvals, POST projects/<pid>/runs/<jid>/approval {decision approve|refuse}
  *   GET|POST csp/shares, DELETE csp/shares/<id> (the owner shares a CSP account: user, perms read|sync, parts), GET csp/accounts (own + shared), GET csp/<csp>/<part>?serial=&q=&offset=&limit=&owner=, POST csp/<csp>/sync {full, owner}; GET|POST user-tokens, DELETE user-tokens/<tid> (API tokens without project: csp_perms, csp_ids)
- *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}
+ *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}, POST / GET panw-data/support/licences (the licence files of a device), POST panw-data/support/download {csp, kind, content, file}, GET panw-data/support/files[/<folder>/<file>], DELETE panw-data/support/files/<folder>/<file>
  *   (every row as a file), GET panw-data/<source>/images/<name>; GET panw-data/export (all sources with data as one zip), POST panw-data/import (file, newer, only), POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
@@ -552,6 +552,44 @@ try
             viewerOut( $app->panwSupportSync( $user, viewerBody() ), 202 );
         if( $n === 3 && $route[1] === 'support' && $method === 'POST' && $route[2] === 'refresh' )
             viewerOut( $app->panwSupportRefresh( $user, viewerBody() ) );
+        // the licence files of a device: fetched now (POST), as a zip from the copy (GET)
+        if( $n === 3 && $route[1] === 'support' && $method === 'POST' && $route[2] === 'licences' )
+            viewerOut( $app->panwSupportLicences( $user, viewerBody() ) );
+        if( $n === 3 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'licences' )
+        {
+            $d = $app->panwSupportLicenceZip( $user, $_GET );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: application/zip' );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( 'Cache-Control: no-store' );
+            echo $d['body'];
+            exit;
+        }
+        // the files of the Updates page: a download into the installation (a run), the list, a file, removing it
+        if( $n === 3 && $route[1] === 'support' && $method === 'POST' && $route[2] === 'download' )
+            viewerOut( $app->panwSupportDownload( $user, viewerBody() ), 202 );
+        if( $n === 3 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'files' )
+            viewerOut( $app->panwSupportFiles( $user ) );
+        if( $n === 5 && $route[1] === 'support' && $route[2] === 'files' && $method === 'DELETE' )
+            viewerOut( $app->panwSupportFile( $user, $route[3], $route[4], TRUE ) );
+        if( $n === 5 && $route[1] === 'support' && $route[2] === 'files' && $method === 'GET' )
+        {
+            $d = $app->panwSupportFile( $user, $route[3], $route[4] );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: application/octet-stream' );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( 'Content-Length: ' . filesize( $d['path'] ) );
+            if( $d['sha256'] !== '' )
+                header( 'X-Checksum-SHA256: ' . $d['sha256'] );
+            while( ob_get_level() > 0 )
+                ob_end_clean();
+            readfile( $d['path'] );
+            exit;
+        }
         if( $n === 3 && $route[1] === 'support' && $method === 'PUT' && $route[2] === 'auto' )
             viewerOut( $app->panwSupportAuto( $user, viewerBody() ) );
         // troubleshooting of the user's last live queries (the requests, no secrets); download=1: as a file

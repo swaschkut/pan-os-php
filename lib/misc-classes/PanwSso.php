@@ -351,6 +351,80 @@ class PanwSso
     }
 
     /**
+     * a large file into $path (software images: up to some GB) - streamed, not in memory: only https of
+     * downloads.paloaltonetworks.com (a signed address of the support portal, no cookies sent), written to <path>.part
+     * and renamed when complete; $sha256 (of the Updates page): checked, a wrong file is removed. Answers the bytes.
+     * $progress( bytes so far, bytes in all or 0 ) now and then. The test client (tests) gives the whole body at once.
+     */
+    public function download( string $url, string $path, ?string $sha256 = null, ?callable $progress = null ): int
+    {
+        if( !preg_match( '#^https://downloads\.paloaltonetworks\.com/#', $url ) )
+            throw new RuntimeException( 'download: only https of downloads.paloaltonetworks.com' );
+        $part = $path . '.part';
+        $dir = dirname( $path );
+        if( !is_dir( $dir ) && !@mkdir( $dir, 0750, TRUE ) && !is_dir( $dir ) )
+            throw new RuntimeException( 'download: ' . $dir . ' can not be made' );
+        $fh = fopen( $part, 'wb' );
+        if( $fh === FALSE )
+            throw new RuntimeException( 'download: ' . $part . ' can not be written' );
+        $status = 0;
+        try
+        {
+            if( !$this->multi )
+            {
+                list( $status, , $out ) = ( $this->http )( 'GET', $url, array(), null );
+                fwrite( $fh, (string)$out );
+            }
+            else
+            {
+                $ch = curl_init( $url );
+                $last = 0;
+                curl_setopt_array( $ch, array( CURLOPT_FOLLOWLOCATION => FALSE, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_SSL_VERIFYPEER => TRUE, CURLOPT_SSL_VERIFYHOST => 2,
+                    CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_TIMEOUT => 6 * 3600, CURLOPT_LOW_SPEED_LIMIT => 1024, CURLOPT_LOW_SPEED_TIME => 120,
+                    CURLOPT_USERAGENT => 'Mozilla/5.0 (pan-os-php)', CURLOPT_FILE => $fh, CURLOPT_NOPROGRESS => $progress === null,
+                    CURLOPT_XFERINFOFUNCTION => function( $ch, $total, $now ) use ( $progress, &$last ) {
+                        if( $progress !== null && ( $now - $last >= 52428800 || ( $total > 0 && $now === $total ) ) )
+                        {
+                            $last = $now;
+                            $progress( (int)$now, (int)$total );
+                        }
+                        return 0;
+                    } ) );
+                $ok = curl_exec( $ch );
+                $status = (int)curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
+                $err = curl_error( $ch );
+                curl_close( $ch );
+                if( $ok === FALSE )
+                    throw new RuntimeException( 'download: ' . $err );
+            }
+        }
+        catch( Throwable $e )
+        {
+            fclose( $fh );
+            @unlink( $part );
+            throw $e instanceof RuntimeException ? $e : new RuntimeException( $e->getMessage() );
+        }
+        fclose( $fh );
+        if( $status !== 200 )
+        {
+            @unlink( $part );
+            throw new RuntimeException( 'download: HTTP ' . $status . ' (the address of the portal is valid a short time only - ask for it again)' );
+        }
+        if( $sha256 !== null && $sha256 !== '' && strcasecmp( (string)hash_file( 'sha256', $part ), trim( $sha256 ) ) !== 0 )
+        {
+            @unlink( $part );
+            throw new RuntimeException( 'download: the SHA-256 of ' . basename( $path ) . ' is not the one of the portal - removed' );
+        }
+        $bytes = (int)filesize( $part );
+        if( !rename( $part, $path ) )
+        {
+            @unlink( $part );
+            throw new RuntimeException( 'download: ' . $path . ' can not be written' );
+        }
+        return $bytes;
+    }
+
+    /**
      * a request with the cookies; redirects (3xx) are followed (GET), only to https paloaltonetworks.com.
      * @return array( status, final url, header lines, body )
      */

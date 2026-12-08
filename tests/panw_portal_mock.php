@@ -19,8 +19,10 @@
 
 /**
  * Tests only: a stand-in of the customer support portal (synthetic data - no customer): the page with the token in
- * its HTML, the JSON endpoints of the assets, licences, asset details and members. State in $GLOBALS['portalMock'] (or
- * the file of PANOSPHP_PANW_PORTAL_MOCK_STATE): signed (bool), assets (count), base (first page index 0 / 1), calls.
+ * its HTML, the JSON endpoints of the assets, licences, asset details and members, the Devices page (its form token,
+ * the grid rows with the licences, the licence files), the Updates page (types, files, download address) and the
+ * download host. State in $GLOBALS['portalMock'] (or the file of PANOSPHP_PANW_PORTAL_MOCK_STATE): signed (bool), assets
+ * (count), base (first page index 0 / 1), calls.
  * Returns the client for PanwSso: function( method, url, headers, body ): array( status, header lines, body ).
  */
 function portalMock(): callable
@@ -39,8 +41,48 @@ function portalMock(): callable
                 $auth = trim( substr( $h, 14 ) );
         $st['calls'][] = array( $method, $path, $q, $body !== null ? json_decode( $body, TRUE ) : null, $auth !== '' );
         $out = null;
+        // a synthetic software image / content file: its bytes and their SHA-256
+        $image = function( string $name ) { return str_repeat( 'IMAGE-' . $name . '-', 50 ); };
         if( ( $u['host'] ?? '' ) === 'sso.paloaltonetworks.com' )
             $out = array( 200, array(), '<html>sign in</html>' );
+        elseif( ( $u['host'] ?? '' ) === 'downloads.paloaltonetworks.com' )
+            $out = ( $q['__gda__'] ?? '' ) === 'sig1' ? array( 200, array( 'Content-Type: application/octet-stream' ), $image( basename( $path ) ) ) : array( 403, array(), 'expired' );
+        elseif( preg_match( '#^/SupportAccount/Devices/(\d+)$#', $path ) )
+            $out = $st['signed'] ? array( 200, array( 'Content-Type: text/html' ), '<html><form><input name="__RequestVerificationToken" type="hidden" value="form-tok-1" /></form></html>' )
+                : array( 302, array( 'Location: https://sso.paloaltonetworks.com/app/panw-ciam_csp_1/x/sso/saml' ), '' );
+        elseif( preg_match( '#^/SupportAccount/ProductionDevices/(\d+)$#', $path, $m ) && $method === 'POST' )
+        {
+            parse_str( (string)$body, $f );
+            if( ( $f['__RequestVerificationToken'] ?? '' ) !== 'form-tok-1' )
+                $out = array( 500, array( 'Content-Type: text/html' ), '<html>anti forgery</html>' );
+            else
+            {
+                $all = array();
+                for( $i = 1; $i <= $st['assets']; $i++ )
+                    $all[] = array( 'DeviceId' => 900 + $i, 'SerialNumber' => sprintf( '0123456789%02d', $i ), 'DeviceName' => 'fw-' . $i, 'ModelName' => 'PA-3220', 'PanOsVersion' => '11.1.6',
+                        'Group' => 'lab', 'DeviceTag' => '', 'ASCName' => '', 'Address1' => 'Example Street 1', 'Address2' => '', 'City' => 'Example City', 'RegionState' => 'BY',
+                        'PostalCode' => '12345', 'Country' => 'Germany', 'SupportAccountId' => (int)$m[1], 'Licenses' => array(
+                        array( 'Id' => 7000 + 10 * $i + 1, 'AuthorizationCode' => 'I1234567', 'LicenseName' => 'Threat Prevention', 'LicenseNameDisplay' => '', 'ExpirationDate' => '/Date(1812844800000)/',
+                            'HasLicenseKey' => TRUE, 'AllowDownload' => TRUE, 'IsPerpetual' => FALSE, 'IsTrial' => FALSE ),
+                        array( 'Id' => 7000 + 10 * $i + 2, 'AuthorizationCode' => 'I7654321', 'LicenseName' => 'Virtual Systems', 'LicenseNameDisplay' => '', 'ExpirationDate' => null,
+                            'HasLicenseKey' => TRUE, 'AllowDownload' => TRUE, 'IsPerpetual' => TRUE, 'IsTrial' => FALSE ),
+                        array( 'Id' => 7000 + 10 * $i + 3, 'AuthorizationCode' => 'S0000001', 'LicenseName' => 'Premium Support', 'LicenseNameDisplay' => '', 'ExpirationDate' => '/Date(1812844800000)/',
+                            'HasLicenseKey' => FALSE, 'AllowDownload' => FALSE, 'IsPerpetual' => FALSE, 'IsTrial' => FALSE ) ) );
+                $size = max( 1, (int)( $f['pageSize'] ?? 10 ) );
+                $out = $json( array( 'Data' => array_slice( $all, ( max( 1, (int)( $f['page'] ?? 1 ) ) - 1 ) * $size, $size ), 'Total' => count( $all ), 'Errors' => null ) );
+            }
+        }
+        elseif( $path === '/License/DownloadLicenseKey' )
+        {
+            $id = (int)( $q['licenseId'] ?? 0 );
+            $out = $id % 10 === 3 || !$st['signed'] ? array( 200, array( 'Content-Type: text/html' ), '<!DOCTYPE html><html>error</html>' )
+                : array( 200, array( 'Content-Type: application/octet-stream', 'Content-Disposition: attachment; filename="lic-' . $id . '.key"' ), "-----BEGIN LICENSE-----\nSYNTHETIC-" . $id . "\n-----END LICENSE-----\n" );
+        }
+        elseif( strpos( $path, '/api/ExternalServices/GetDownloadUrl' ) === 0 && $auth === 'Bearer aaa.bbb.ccc' )
+        {
+            $b = json_decode( (string)$body, TRUE );
+            $out = $json( array( 'Success' => TRUE, 'DownloadUrl' => 'https://downloads.paloaltonetworks.com/' . $b['FolderName'] . '/' . $b['FileName'] . '?__gda__=sig1' ) );
+        }
         elseif( preg_match( '#^/SupportAccount/MyAccount(/(\d+))?$#', $path, $m ) )
         {
             $csp = $m[2] ?? '';
@@ -79,6 +121,31 @@ function portalMock(): callable
                     array( 'field' => 'country', 'label' => 'Country', 'value' => 'DE' ), array( 'field' => 'region', 'label' => 'Region', 'value' => 'BY' ),
                     array( 'field' => 'city', 'label' => 'City', 'value' => 'Example City' ), array( 'field' => 'zipcode', 'label' => 'ZipCode', 'value' => '12345' ),
                     array( 'field' => 'address1', 'label' => 'Address 1', 'value' => 'Example Street 1' ), array( 'field' => 'address2', 'label' => 'Address 2', 'value' => '' ) ) ) ) ) ) );
+        elseif( $path === '/api/contentupdates/GetContentUpdatesFilters' )
+        {
+            $b = json_decode( (string)$body, TRUE );
+            $out = $json( $b['ContentType'] === 'SOFTWARE' ? array(
+                array( 'label' => 'PAN-OS for the PA-3200 Platform', 'value' => '120', 'Platform' => '3200', 'Product' => 'panos', 'MinVersionRequired' => null, 'MaxVersionRequired' => null, 'ContentType' => null, 'hasMultipleReleaseTypes' => TRUE ),
+                array( 'label' => 'GlobalProtect Agent', 'value' => '200', 'Platform' => null, 'Product' => 'globalprotect', 'MinVersionRequired' => null, 'MaxVersionRequired' => null, 'ContentType' => null, 'hasMultipleReleaseTypes' => FALSE ) )
+                : array( array( 'label' => 'Apps + Threats', 'value' => '100', 'Platform' => null, 'Product' => null, 'MinVersionRequired' => '', 'MaxVersionRequired' => '', 'ContentType' => 'CONTENTS', 'hasMultipleReleaseTypes' => FALSE ),
+                    array( 'label' => 'Antivirus', 'value' => '101', 'Platform' => null, 'Product' => null, 'MinVersionRequired' => '', 'MaxVersionRequired' => '', 'ContentType' => 'VIRUS', 'hasMultipleReleaseTypes' => FALSE ) ) );
+        }
+        elseif( $path === '/api/contentupdates/GetContentUpdates' )
+        {
+            $b = json_decode( (string)$body, TRUE );
+            $f = function( string $v, string $file, string $type, string $folder, string $label ) use ( $image ) {
+                return array( 'versionNumber' => $v, 'releaseDate' => '2026-11-09T09:40:10', 'releaseType' => $type, 'releaseNotes' => 'https://docs.paloaltonetworks.com/x', 'fileName' => $file,
+                    'FolderName' => $folder, 'fileSize' => '0.9 GB', 'shA256Checksum' => hash( 'sha256', $image( $file ) ), 'mD5Checksum' => md5( $image( $file ) ), 'contentType' => 'X', 'label' => $label, 'modelsSupported' => '' );
+            };
+            if( $b['ContentType'] === 'SOFTWARE' && $b['Platform'] === '3200' )
+                $list = $b['releaseType'] === 'Preferred' ? array( $f( '11.1.6-h1', 'PanOS_3200-11.1.6-h1', 'Preferred', 'software', $b['label'] ) )
+                    : array( $f( '11.1.6-h1', 'PanOS_3200-11.1.6-h1', 'Preferred', 'software', $b['label'] ), $f( '11.2.4', 'PanOS_3200-11.2.4', 'Base', 'software', $b['label'] ) );
+            elseif( $b['ContentType'] === 'CONTENTS' )
+                $list = array( $f( '9183-10399', 'panupv2-all-contents-9183-10399', '', '', 'Apps + Threats' ) );
+            else
+                $list = array();
+            $out = $json( $list );
+        }
         elseif( $path === '/api/AccountApi/ChangeAccount' )
             $out = $json( array( 'Total' => 2, 'Data' => (int)( $q['page'] ?? 0 ) !== 1 ? array() : array(
                 array( 'SupportAccountId' => 222, 'CompanyName' => 'ACME Lab', 'Type' => 'Customer', 'AccountTypeId' => 1, 'Roles' => 'Super User, Standard User', 'IsMfaEnabled' => TRUE, 'MfaStatus' => 'Enabled' ),

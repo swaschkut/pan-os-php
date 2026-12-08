@@ -336,7 +336,11 @@ trait ViewerAppPanwData
     // ------------------------------------------------------------------ the support portal: the copy of each user
 
     /** the sources of the support portal shown from the copy of the user: source => part of the copy */
-    const PANW_SUPPORT = array( 'support-accounts' => 'accounts', 'support-assets' => 'assets', 'support-members' => 'members' );
+    const PANW_SUPPORT = array( 'support-accounts' => 'accounts', 'support-assets' => 'assets', 'support-members' => 'members', 'support-devices' => 'devices' );
+    /** the files of the Updates page downloaded into the installation: <data>/panw-downloads/<software|content>/<file> (+ .json) */
+    const PANW_DOWNLOADS = 'panw-downloads';
+    /** the host of the files of the Updates page */
+    const PANW_DOWNLOAD_HOST = 'downloads.paloaltonetworks.com';
     /** the automatic sync of a CSP account (when the user turned it on): this long after the last one */
     const PANW_SUPPORT_EVERY = 86400;
 
@@ -355,6 +359,7 @@ trait ViewerAppPanwData
         $this->panwLoad();
         PanwData::source( 'threat-vault-web' );
         PanwData::source( 'support-assets' );
+        PanwData::source( 'support-updates' );
         if( !class_exists( 'PanwSupportStore', FALSE ) )
             require_once $this->repoDir . '/lib/misc-classes/panw-data/PanwSupportStore.php';
     }
@@ -398,7 +403,12 @@ trait ViewerAppPanwData
             foreach( (array)json_decode( $r['args'], TRUE ) as $a )
                 if( is_string( $a ) && preg_match( '/^x-panws-csp=([0-9]*)$/', $a, $m ) )
                     $csp = $m[1];
-            $out[] = array( 'jid' => $r['jid'], 'csp' => $csp, 'full' => in_array( 'x-panws-full=yes', (array)json_decode( $r['args'], TRUE ), TRUE ), 'state' => $r['state'],
+            $file = '';
+            foreach( (array)json_decode( $r['args'], TRUE ) as $a )
+                if( is_string( $a ) && preg_match( '/^x-panws-download=(.+)$/', $a, $m ) )
+                    $file = $m[1];
+            $out[] = array( 'jid' => $r['jid'], 'csp' => $csp, 'what' => $file !== '' ? 'download' : 'sync', 'file' => $file !== '' ? $file : null,
+                'full' => in_array( 'x-panws-full=yes', (array)json_decode( $r['args'], TRUE ), TRUE ), 'state' => $r['state'],
                 'created' => (int)$r['created'], 'started' => $r['started'] !== null ? (int)$r['started'] : null, 'finished' => $r['finished'] !== null ? (int)$r['finished'] : null,
                 'error' => $r['error'] );
         }
@@ -448,12 +458,12 @@ trait ViewerAppPanwData
     }
 
     /** the checks of a run of the sync (when it is queued and when it starts): signed in, the hosts allowed for the user */
-    private function panwSupportCheck( array $user ): void
+    private function panwSupportCheck( array $user, bool $download = FALSE ): void
     {
         $this->panwSupportUser( $user );
         if( $this->panwSecret( $user, self::SSO_SESSION ) === null )
             throw new ViewerException( 'support portal: sign in first - Palo Alto Networks sign-in, Sign in for: Customer support portal', 400 );
-        foreach( array( PanwSso::SSO_HOST, 'support.paloaltonetworks.com' ) as $h )
+        foreach( array_merge( array( PanwSso::SSO_HOST, 'support.paloaltonetworks.com' ), $download ? array( self::PANW_DOWNLOAD_HOST ) : array() ) as $h )
             if( ( $why = $this->networkRefusal( 'panos', $h, $user ) ) !== null )
                 throw new ViewerException( $why, 403 );
     }
@@ -461,9 +471,19 @@ trait ViewerAppPanwData
     /** jobCreate of a run of the sync: its arguments (no secret); the copy of the account into the run (to go on from it) */
     private function panwSupportJobArgs( array $user, array $p, array $in ): array
     {
-        $this->panwSupportCheck( $user );
         $csp = is_string( $in['csp'] ?? null ) ? trim( $in['csp'] ) : '';
-        if( $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = 'panw-support' AND user_id = ? AND state IN ('waiting', 'queued', 'running') AND args LIKE ?",
+        // a file of the Updates page into the installation (panwSupportDownload)
+        if( isset( $in['download'] ) )
+        {
+            $this->panwSupportCheck( $user, TRUE );
+            $d = $in['download'];
+            if( $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = 'panw-support' AND state IN ('waiting', 'queued', 'running') AND args LIKE ?",
+                array( $p['id'], '%"x-panws-download=' . $d['file'] . '"%' ) )->fetch() )
+                throw new ViewerException( 'a download of ' . $d['file'] . ' is queued / running already', 409 );
+            return array( 'x-panws-csp=' . $csp, 'x-panws-download=' . $d['file'], 'x-panws-kind=' . $d['kind'], 'x-panws-content=' . $d['content'] );
+        }
+        $this->panwSupportCheck( $user );
+        if( $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = 'panw-support' AND user_id = ? AND state IN ('waiting', 'queued', 'running') AND args LIKE ? AND args NOT LIKE '%x-panws-download=%'",
             array( $p['id'], $user['id'], '%"x-panws-csp=' . $csp . '"%' ) )->fetch() )
             throw new ViewerException( 'a sync of this account is queued / running already', 409 );
         // a sync of a shared CSP account (or with a token): who started it (cspSync)
@@ -485,7 +505,11 @@ trait ViewerAppPanwData
         $u = $this->userById( (int)$j['user_id'] );
         if( !$u )
             throw new ViewerException( 'the user of the run does not exist any more' );
-        $this->panwSupportCheck( $u );
+        $download = null;
+        foreach( $args as $a )
+            if( preg_match( '/^x-panws-(download|kind|content)=(.+)$/', $a, $m ) )
+                $download[$m[1]] = $m[2];
+        $this->panwSupportCheck( $u, $download !== null );
         $session = $this->panwSecret( $u, self::SSO_SESSION );
         $old = umask( 0077 );
         $ok = file_put_contents( $jobDir . '/.panconfkeystore', self::keystoreLine( 'named', self::SSO_SESSION, null, (string)$session ) . "\n" ) !== FALSE;
@@ -496,6 +520,9 @@ trait ViewerAppPanwData
         foreach( $args as $a )
             if( preg_match( '/^x-panws-csp=([0-9]*)$/', $a, $m ) )
                 $csp = $m[1];
+        if( $download !== null )
+            return array( $step( 'panw-data', array_merge( array( 'source=support-updates', 'download', 'file=' . $download['download'], 'kind=' . ( $download['kind'] ?? 'software' ),
+                'content=' . ( $download['content'] ?? '' ), 'outdir=%JOB%/download' ), $csp !== '' ? array( 'csp=' . $csp ) : array() ), TRUE ) );
         return array( $step( 'panw-data', array_merge( array( 'source=support-assets', 'sync', 'store=%JOB%/.sensitive/support-store' ), $csp !== '' ? array( 'csp=' . $csp ) : array(),
             in_array( 'x-panws-full=yes', $args, TRUE ) ? array( 'full' ) : array() ), TRUE ) );
     }
@@ -514,6 +541,30 @@ trait ViewerAppPanwData
         }
         if( $session !== null && strpos( $session, 'sso1.' ) === 0 )
             $this->keyStore( $u, 'named', self::SSO_SESSION, null, 'Palo Alto Networks sign-in (session)', $session );
+        // a download: the file into the installation (with what it is and who fetched it)
+        $dl = array();
+        foreach( (array)json_decode( $j['args'], TRUE ) as $a )
+            if( is_string( $a ) && preg_match( '/^x-panws-(download|kind|content|csp)=(.*)$/', $a, $m ) )
+                $dl[$m[1]] = $m[2];
+        if( isset( $dl['download'] ) )
+        {
+            $f = $dir . '/download/' . basename( $dl['download'] );
+            if( $j['state'] === 'done' && is_file( $f ) )
+            {
+                $folder = ( $dl['kind'] ?? '' ) === 'dynamic' ? 'content' : 'software';
+                $to = $this->dataDir . '/' . self::PANW_DOWNLOADS . '/' . $folder;
+                if( !is_dir( $to ) )
+                    @mkdir( $to, 0750, TRUE );
+                $sha = (string)hash_file( 'sha256', $f );
+                if( @rename( $f, $to . '/' . basename( $f ) ) )
+                    file_put_contents( $to . '/' . basename( $f ) . '.json', json_encode( array( 'file' => basename( $f ), 'kind' => $dl['kind'] ?? 'software',
+                        'content' => $dl['content'] ?? '', 'sha256' => $sha, 'bytes' => (int)filesize( $to . '/' . basename( $f ) ), 'at' => time(), 'by' => (int)$u['id'],
+                        'by_name' => $u['name'] ?? '', 'jid' => $j['jid'] ), JSON_UNESCAPED_SLASHES ) );
+            }
+            self::rmTree( $dir . '/download' );
+            self::rmTree( $dir . '/.sensitive' );
+            return;
+        }
         $st = $this->panwSupportStore( $u );
         $from = new PanwSupportStore( $dir . '/.sensitive/support-store' );
         $csps = $from->csps();
@@ -530,6 +581,119 @@ trait ViewerAppPanwData
             $st->setMeta( $c, array( 'last_run' => $j['jid'], 'last_run_state' => $j['state'], 'last_run_at' => time(), 'log' => $tail )
                 + ( $j['state'] !== 'done' ? array( 'state' => 'failed', 'error' => mb_substr( (string)( $j['error'] ?? 'the run failed' ) . ( count( $tail ) ? ' - ' . end( $tail ) : '' ), 0, 500 ) ) : array() ) );
         self::rmTree( $dir . '/.sensitive' );
+    }
+
+    /**
+     * POST panw-data/support/licences {csp, serial} - the licence files of a device of the copy from the portal, now (kept
+     * in the copy, sealed): what was fetched - names and dates, never the content
+     */
+    public function panwSupportLicences( array $user, array $in ): array
+    {
+        $this->panwSupportCheck( $user );
+        $csp = is_string( $in['csp'] ?? null ) ? trim( $in['csp'] ) : '';
+        $serial = is_string( $in['serial'] ?? null ) ? trim( $in['serial'] ) : '';
+        if( !preg_match( '/^[0-9]{1,15}$/', $csp ) || !preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $serial ) )
+            throw new ViewerException( 'csp and serial of a device of the copy', 400 );
+        $sso = new PanwSso( (string)$this->panwSecret( $user, self::SSO_SESSION ) );
+        PanwSso::$trace = array();
+        $t0 = microtime( TRUE );
+        $s = PanwData::source( 'support-devices' );
+        try
+        {
+            $l = $this->panwSupportStore( $user )->fetchLicences( $sso, $csp, $serial );
+        }
+        catch( InvalidArgumentException $e )
+        {
+            $this->panwTraceSave( $user, $s, array( 'csp' => $csp, 'licences' => 'one device' ), $t0, 'error: ' . $e->getMessage() );
+            throw new ViewerException( $e->getMessage(), 400 );
+        }
+        catch( RuntimeException $e )
+        {
+            $this->panwTraceSave( $user, $s, array( 'csp' => $csp, 'licences' => 'one device' ), $t0, 'error: ' . $e->getMessage() );
+            throw new ViewerException( $e->getMessage(), 502 );
+        }
+        finally
+        {
+            $this->keyStore( $user, 'named', self::SSO_SESSION, null, 'Palo Alto Networks sign-in (session)', $sso->session() );
+        }
+        $ok = count( array_filter( $l['files'], function( $f ) { return isset( $f['content'] ); } ) );
+        $this->panwTraceSave( $user, $s, array( 'csp' => $csp, 'licences' => 'one device' ), $t0, 'ok: ' . $ok . ' licence files' );
+        return array( 'serial' => $l['serial'], 'at' => $l['at'], 'files' => array_map( function( $f ) {
+            return array( 'name' => $f['name'], 'until' => $f['until'], 'file' => $f['file'], 'error' => $f['error'] ?? null ); }, $l['files'] ) );
+    }
+
+    /** GET panw-data/support/licences?csp=&serial= - the licence files of a device from the copy as a zip (no portal) */
+    public function panwSupportLicenceZip( array $user, array $q ): array
+    {
+        $this->panwSupportUser( $user );
+        $csp = is_string( $q['csp'] ?? null ) ? trim( $q['csp'] ) : '';
+        $serial = is_string( $q['serial'] ?? null ) ? trim( $q['serial'] ) : '';
+        if( !preg_match( '/^[0-9]{1,15}$/', $csp ) || !preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $serial ) )
+            throw new ViewerException( 'csp and serial of a device of the copy', 400 );
+        $zip = $this->panwSupportStore( $user )->licenceZip( $csp, $serial );
+        if( $zip === null )
+            throw new ViewerException( 'not found: no licence files of ' . $serial . ' in your copy - fetch them first', 404 );
+        return array( 'name' => 'licences-' . $serial . '.zip', 'body' => $zip );
+    }
+
+    /**
+     * POST panw-data/support/download {csp, kind, content, file} - a file of the Updates page into the installation: a run
+     * (job runner) with the user's sign-in; the SHA-256 of the portal checked; afterwards in GET panw-data/support/files
+     */
+    public function panwSupportDownload( array $user, array $in ): array
+    {
+        $this->panwSupportUser( $user );
+        $csp = is_string( $in['csp'] ?? null ) ? trim( $in['csp'] ) : '';
+        $kind = is_string( $in['kind'] ?? null ) ? strtolower( trim( $in['kind'] ) ) : 'software';
+        $content = is_string( $in['content'] ?? null ) ? trim( $in['content'] ) : '';
+        $file = is_string( $in['file'] ?? null ) ? trim( $in['file'] ) : '';
+        if( ( $csp !== '' && !preg_match( '/^[0-9]{1,15}$/', $csp ) ) || !in_array( $kind, array( 'software', 'dynamic' ), TRUE )
+            || !preg_match( '/^[0-9A-Za-z]{1,20}$/', $content ) || !preg_match( '/^[A-Za-z0-9._+-]{1,200}$/', $file ) )
+            throw new ViewerException( 'csp, kind (software / dynamic), content (the value of the platform / content) and file (column File)', 400 );
+        return $this->jobCreate( $this->panwSupportRunUser( $user ), self::SYSTEM_PID, null, 'panw-support',
+            array( 'csp' => $csp, 'download' => array( 'file' => $file, 'kind' => $kind, 'content' => $content ) ) );
+    }
+
+    /** GET panw-data/support/files - the files of the Updates page downloaded into the installation (every user sees them) */
+    public function panwSupportFiles( array $user ): array
+    {
+        $this->panwSupportUser( $user );
+        $out = array();
+        foreach( array( 'software', 'content' ) as $folder )
+            foreach( glob( $this->dataDir . '/' . self::PANW_DOWNLOADS . '/' . $folder . '/*.json' ) ?: array() as $j )
+            {
+                $m = json_decode( (string)file_get_contents( $j ), TRUE );
+                $f = substr( $j, 0, -5 );
+                if( !is_array( $m ) || !is_file( $f ) )
+                    continue;
+                $out[] = array( 'folder' => $folder, 'file' => basename( $f ), 'bytes' => (int)filesize( $f ), 'sha256' => (string)( $m['sha256'] ?? '' ), 'at' => (int)( $m['at'] ?? 0 ),
+                    'by' => (string)( $m['by_name'] ?? '' ), 'mine' => (int)( $m['by'] ?? 0 ) === (int)$user['id'] );
+            }
+        usort( $out, function( $a, $b ) { return $b['at'] <=> $a['at']; } );
+        $free = @disk_free_space( $this->dataDir );
+        return array( 'files' => $out, 'free' => $free !== FALSE ? (int)$free : null, 'runs' => array_values( array_filter( $this->panwSupportRuns( $user, 20 ), function( $r ) { return $r['what'] === 'download'; } ) ) );
+    }
+
+    /** a downloaded file of the installation (GET / DELETE panw-data/support/files/<folder>/<file>): its path */
+    public function panwSupportFile( array $user, string $folder, string $file, bool $delete = FALSE ): array
+    {
+        $this->panwSupportUser( $user );
+        if( !in_array( $folder, array( 'software', 'content' ), TRUE ) || !preg_match( '/^[A-Za-z0-9._+-]{1,200}$/', $file ) || substr( $file, -5 ) === '.json' )
+            throw new ViewerException( 'not found', 404 );
+        $path = $this->dataDir . '/' . self::PANW_DOWNLOADS . '/' . $folder . '/' . $file;
+        if( !is_file( $path ) )
+            throw new ViewerException( 'not found', 404 );
+        $m = json_decode( (string)@file_get_contents( $path . '.json' ), TRUE );
+        if( $delete )
+        {
+            // who downloaded it or an administrator
+            if( empty( $user['is_admin'] ) && (int)( $m['by'] ?? 0 ) !== (int)$user['id'] )
+                throw new ViewerException( 'only who downloaded it or an administrator removes it', 403 );
+            @unlink( $path );
+            @unlink( $path . '.json' );
+            return array( 'removed' => $file );
+        }
+        return array( 'path' => $path, 'name' => $file, 'sha256' => (string)( $m['sha256'] ?? '' ) );
     }
 
     /** PUT panw-data/support/auto {csp, on} - the automatic sync of a CSP account (every PANW_SUPPORT_EVERY) on / off */

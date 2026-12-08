@@ -51,6 +51,8 @@ class PanwData
         'support-accounts' => 'PanwDataSupportAccounts',
         'support-assets' => 'PanwDataSupportAssets',
         'support-members' => 'PanwDataSupportMembers',
+        'support-devices' => 'PanwDataSupportDevices',
+        'support-updates' => 'PanwDataSupportUpdates',
         'hardware' => 'PanwDataHardware',
         'vm-series' => 'PanwDataVmSeries',
         'eol-policy' => 'PanwDataEolPolicy',

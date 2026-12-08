@@ -22,6 +22,7 @@ async function showPanwData(sourceId, preset) {
     setPlace({ page: 'panw-data', source: src.id });
     const tabs = el('div', {}, panwUpdateAll(list, src), panwTabs(list, src));
     if (src.store) { panwStorePage(list, src, tabs, preset); return; }
+    if (src.id === 'support-updates') { panwUpdatesPage(list, src, tabs, preset); return; }
     if (src.live) { panwLivePage(list, src, tabs, preset); return; }
     const meta = src.meta;
     const state = meta ? (src.where === 'installation' ? 'Data of this installation' : 'Data shipped with pan-os-php') + ' - updated ' + fmtTime(meta.updated)
@@ -230,7 +231,7 @@ function panwLivePage(list, src, tabs, preset) {
             el('span', { class: 'muted', text: (t.total === 0 ? 'nothing found' : (t.offset + 1) + ' - ' + (t.offset + t.rows.length) + ' of ' + t.total) + left }),
             t.offset > 0 ? el('button', { type: 'button', text: 'Previous', onclick: () => run(async () => { offset = Math.max(0, offset - PANW_LIMIT); await load(); }) }) : null,
             t.offset + t.rows.length < t.total ? el('button', { type: 'button', text: 'Next', onclick: () => run(async () => { offset += PANW_LIMIT; await load(); }) }) : null),
-            t.rows.length ? panwRows(t, src.id) : null);
+            ...(t.rows.length ? [panwRows(t, src.id)] : []));
     }
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }), tabs,
         el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description }), el('p', { text: state })),
@@ -261,10 +262,11 @@ function panwStorePage(list, src, tabs, preset) {
     const inputs = {}, labels = {};
     const v = (k) => (preset && preset[k]) || '';
     if (src.id !== 'support-accounts') inputs.csp = el('select', {}, el('option', { value: v('csp'), text: v('csp') || 'default account' }));
-    if (src.id === 'support-assets') inputs.serial = el('select', {}, el('option', { value: '', text: 'every asset' }), v('serial') ? el('option', { value: v('serial'), text: v('serial'), selected: true }) : null);
+    const every = src.id === 'support-devices' ? 'every device' : 'every asset';
+    if (src.id === 'support-assets' || src.id === 'support-devices') inputs.serial = el('select', {}, el('option', { value: '', text: every }), v('serial') ? el('option', { value: v('serial'), text: v('serial'), selected: true }) : null);
     inputs.q = el('input', { value: v('q'), autocomplete: 'off', placeholder: 'any field' });
     if (inputs.csp) labels.csp = field('CSP account', inputs.csp);
-    if (inputs.serial) labels.serial = field('Asset', inputs.serial);
+    if (inputs.serial) labels.serial = field(src.id === 'support-devices' ? 'Device' : 'Asset', inputs.serial);
     labels.q = field('Search', inputs.q);
     const status = el('div', { class: 'card' });
     const body = el('div', {});
@@ -282,11 +284,11 @@ function panwStorePage(list, src, tabs, preset) {
         const csp = shownCsp || st.default || '';
         const m = (st.copies && st.copies[csp]) || {};
         const runs = st.runs || [];
-        const busy = runs.filter(r => r.state === 'queued' || r.state === 'running' || r.state === 'waiting');
+        const busy = runs.filter(r => r.what !== 'download' && (r.state === 'queued' || r.state === 'running' || r.state === 'waiting'));
         const refused = (st.hosts || []).filter(h => h.refused);
         const canSync = st.signed_in && !refused.length;
         const sync = (full) => run(async () => { await api('POST', 'panw-data/support/sync', { csp: inputs.csp ? inputs.csp.value : '', full }); await showStatus(); });
-        const last = runs.find(r => r.csp === csp || (r.csp === '' && csp === st.default));
+        const last = runs.find(r => r.what !== 'download' && (r.csp === csp || (r.csp === '' && csp === st.default)));
         status.replaceChildren(...[el('h2', { text: 'Your copy of the support portal' + (csp ? ' - CSP account ' + csp : '') }),
             el('p', { class: 'muted', text: 'Shown and exported from your copy (encrypted, only for you) - not asked at the portal on every view. A sync reads the portal in the background with your sign-in; '
                 + 'it goes on where it stopped and asks only for what is missing or older than a day. Full sync: everything again.' }),
@@ -314,15 +316,27 @@ function panwStorePage(list, src, tabs, preset) {
         for (const [k, i] of Object.entries(inputs)) if (i.value.trim() !== '') q.set(k, i.value.trim());
         const t = await api('GET', 'panw-data/' + encodeURIComponent(src.id) + '?' + q.toString());
         if (inputs.csp && t.choices && t.choices.csp) fill(inputs.csp, t.choices.csp, 'default account');
-        if (inputs.serial && t.choices && t.choices.serial) fill(inputs.serial, t.choices.serial, 'every asset');
+        if (inputs.serial && t.choices && t.choices.serial) fill(inputs.serial, t.choices.serial, every);
         shownCsp = t.csp || '';
         const serial = inputs.serial ? inputs.serial.value : '';
         body.replaceChildren(el('div', { class: 'row' },
             el('span', { class: 'muted', text: t.total === 0 ? (t.meta && t.meta.synced_at ? 'nothing found' : 'nothing in your copy yet - Sync now') : (t.offset + 1) + ' - ' + (t.offset + t.rows.length) + ' of ' + t.total }),
             t.offset > 0 ? el('button', { type: 'button', text: 'Previous', onclick: () => run(async () => { offset = Math.max(0, offset - PANW_LIMIT); await load(); }) }) : null,
             t.offset + t.rows.length < t.total ? el('button', { type: 'button', text: 'Next', onclick: () => run(async () => { offset += PANW_LIMIT; await load(); }) }) : null,
-            serial && shownCsp ? el('button', { type: 'button', text: 'Refresh this asset', title: 'its licences and address again from the portal, now',
-                onclick: () => run(async () => { try { await api('POST', 'panw-data/support/refresh', { csp: shownCsp, serial }); } finally { traceBox.refresh(); } await load(); }) }) : null),
+            serial && shownCsp && src.id === 'support-assets' ? el('button', { type: 'button', text: 'Refresh this asset', title: 'its licences and address again from the portal, now',
+                onclick: () => run(async () => { try { await api('POST', 'panw-data/support/refresh', { csp: shownCsp, serial }); } finally { traceBox.refresh(); } await load(); }) }) : null,
+            // the licence files of a device: from the portal now (kept in your copy), then as a zip
+            serial && shownCsp && src.id === 'support-devices' ? el('button', { type: 'button', text: 'Fetch licence files', title: 'the licence files of this device from the portal, now (for a firewall without internet)',
+                onclick: () => run(async () => {
+                    let r = null;
+                    try { r = await api('POST', 'panw-data/support/licences', { csp: shownCsp, serial }); } finally { traceBox.refresh(); }
+                    await load();
+                    const bad = (r.files || []).filter(f => f.error);
+                    if (bad.length) throw new Error('Not every licence file came: ' + bad.map(f => f.name + ': ' + f.error).join('; '));
+                }) }) : null,
+            serial && shownCsp && src.id === 'support-devices' && t.rows.length && t.rows[0].files_at ? el('a', { class: 'button', download: '',
+                href: API + '/panw-data/support/licences?' + new URLSearchParams({ csp: shownCsp, serial }).toString(), text: 'Licence files (zip, ' + t.rows[0].files_at + ')',
+                title: 'upload into the firewall: Device > Licenses > Manually upload license key' }) : null),
             t.rows.length ? panwRows(t, src.id) : null);
     }
     const reload = () => run(async () => { offset = 0; await load(); await showStatus(); });
@@ -348,21 +362,21 @@ function panwStorePage(list, src, tabs, preset) {
 function cspShareCard(srcId) {
     const card = el('div', { class: 'card' }, el('h2', { text: 'Shared CSP accounts' }), el('p', { class: 'muted', text: 'loading…' }));
     const rows = el('div', {});
-    const partOf = { 'support-accounts': 'accounts', 'support-assets': 'assets', 'support-members': 'members' };
+    const partOf = { 'support-accounts': 'accounts', 'support-assets': 'assets', 'support-members': 'members', 'support-devices': 'devices' };
     async function draw() {
         const [sh, acc] = await Promise.all([api('GET', 'csp/shares'), api('GET', 'csp/accounts')]);
         const own = acc.accounts.filter(a => a.own);
         const sCsp = el('select', {}, own.map(a => el('option', { value: a.csp, text: a.csp + (a.name ? ' - ' + a.name : '') })));
         const sUser = el('input', { autocomplete: 'off', placeholder: 'user name or * for every user', required: true, size: 22 });
         const sSync = el('input', { type: 'checkbox' });
-        const sParts = Object.fromEntries(sh.parts.map(p => [p, el('input', { type: 'checkbox', checked: p !== 'members' })]));
+        const sParts = Object.fromEntries(sh.parts.map(p => [p, el('input', { type: 'checkbox', checked: p !== 'members' && p !== 'devices' })]));
         const show = (a, part) => run(async () => {
             const q = new URLSearchParams({ owner: a.owner, limit: '200' });
             const t = await api('GET', 'csp/' + a.csp + '/' + part + '?' + q.toString());
             rows.replaceChildren(el('h3', { text: 'CSP ' + a.csp + ' of ' + a.owner + ' - ' + part + ' (' + t.total + ')' }), t.rows.length ? panwRows(t, srcId) : el('p', { class: 'muted', text: 'nothing in the copy' }));
         });
         card.replaceChildren(el('h2', { text: 'Shared CSP accounts' }),
-            el('p', { class: 'muted', text: 'Share the copy of one of your CSP accounts with another user of this installation (or every user): read = the parts you choose (members are people - off by default), sync = a sync of the account with your sign-in (it is never shared). Taking a share back works at once, also for API tokens.' }),
+            el('p', { class: 'muted', text: 'Share the copy of one of your CSP accounts with another user of this installation (or every user): read = the parts you choose (members are people, devices hold auth codes - both off by default), sync = a sync of the account with your sign-in (it is never shared). Taking a share back works at once, also for API tokens.' }),
             own.length === 0 ? el('p', { class: 'muted', text: 'Nothing to share yet: sync one of your CSP accounts first.' }) :
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
                 await api('POST', 'csp/shares', { csp: sCsp.value, user: sUser.value.trim(), perms: sSync.checked ? ['read', 'sync'] : ['read'], parts: Object.keys(sParts).filter(p => sParts[p].checked) });
@@ -385,6 +399,86 @@ function cspShareCard(srcId) {
     }
     run(async () => { try { await draw(); } catch (e) { card.replaceChildren(el('h2', { text: 'Shared CSP accounts' }), el('p', { class: 'error', text: (e && e.message) || String(e) })); } });
     return card;
+}
+
+// the Updates page of the support portal (live, with the user's sign-in): software / dynamic updates of the CSP account;
+// a file into this installation (a run - the SHA-256 of the portal checked), the files downloaded so far
+function panwUpdatesPage(list, src, tabs, preset) {
+    const traceBox = panwTraceBox(src.id);
+    const v = (k, d) => (preset && preset[k]) || d || '';
+    const inputs = {
+        csp: el('select', {}, el('option', { value: v('csp'), text: v('csp') || 'default account' })),
+        kind: el('select', {}, ['software', 'dynamic'].map(k => el('option', { value: k, text: k === 'software' ? 'Software updates' : 'Dynamic updates', selected: v('kind', 'software') === k }))),
+        content: el('select', {}, el('option', { value: v('content'), text: v('content') || 'the first one' })),
+        release: el('select', {}, ['all', 'preferred'].map(k => el('option', { value: k, text: k === 'all' ? 'all releases' : 'preferred only', selected: v('release', 'all') === k }))),
+        q: el('input', { value: v('q'), autocomplete: 'off', placeholder: 'version, file' })
+    };
+    const body = el('div', {});
+    const files = el('div', { class: 'card' });
+    let info = {}, timer = null;
+    const fill = (sel, offers, empty) => {
+        const cur = sel.value, groups = new Map();
+        for (const c of offers || []) { const g = c.group || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
+        const opt = (c) => el('option', { value: c.value, text: c.label || c.value, selected: c.value === cur });
+        sel.replaceChildren(...(empty !== null ? [el('option', { value: '', text: empty })] : []), ...[...groups.entries()].map(([g, l]) => g ? el('optgroup', { label: g }, l.map(opt)) : l.map(opt)).flat());
+    };
+    const size = (b) => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : (b / 1048576).toFixed(1) + ' MB';
+    async function showFiles() {
+        const f = await api('GET', 'panw-data/support/files');
+        const busy = (f.runs || []).filter(r => ['waiting', 'queued', 'running'].includes(r.state));
+        const failed = (f.runs || []).filter(r => r.state === 'failed').slice(0, 3);
+        files.replaceChildren(...[el('h2', { text: 'Files in this installation' }),
+            el('p', { class: 'muted', text: 'Downloaded from the Updates page with the sign-in of who fetched them, the SHA-256 checked against the portal. For firewalls and Panorama '
+                + 'without internet (Device > Software / Dynamic Updates > Upload).' + (f.free !== null ? ' Free space: ' + size(f.free) + '.' : '') }),
+            busy.length ? el('p', {}, el('b', { text: 'Downloading: ' }), busy.map(r => r.file + ' (' + r.state + ')').join(', '), ' - the page follows it.') : null,
+            failed.map(r => el('p', { class: 'error', text: 'Download of ' + r.file + ' failed ' + fmtTime(r.finished) + (r.error ? ': ' + r.error : '') })),
+            (f.files || []).length ? table(['File', 'Kind', 'Size', 'SHA-256', 'Downloaded', ''], f.files.map(x => el('tr', {},
+                el('td', {}, el('a', { href: API + '/panw-data/support/files/' + encodeURIComponent(x.folder) + '/' + encodeURIComponent(x.file), download: '', text: x.file })),
+                el('td', { text: x.folder }), el('td', { text: size(x.bytes) }), el('td', { class: 'wrap', text: x.sha256 }), el('td', { text: fmtTime(x.at) + (x.by ? ' - ' + x.by : '') }),
+                el('td', {}, x.mine || list.admin ? el('button', { type: 'button', text: 'Remove', onclick: () => run(async () => {
+                    if (!confirm('Remove ' + x.file + ' from this installation?')) return;
+                    await api('DELETE', 'panw-data/support/files/' + encodeURIComponent(x.folder) + '/' + encodeURIComponent(x.file)); await showFiles(); }) }) : null)))) : el('p', { class: 'muted', text: 'none yet' })].flat().filter(x => x));
+        clearTimeout(timer);
+        if (busy.length) timer = setTimeout(() => { if (files.isConnected) run(showFiles); }, 5000);
+    }
+    async function load() {
+        const q = new URLSearchParams({ offset: '0', limit: '200' });
+        for (const [k, i] of Object.entries(inputs)) if (i.value.trim() !== '') q.set(k, i.value.trim());
+        const t = await api('GET', 'panw-data/' + encodeURIComponent(src.id) + '?' + q.toString());
+        if (t.choices && t.choices.csp) fill(inputs.csp, t.choices.csp, 'default account');
+        if (t.choices && t.choices.content) fill(inputs.content, t.choices.content, null);
+        info = t.info || {};
+        if (info.content) inputs.content.value = info.content;
+        const cols = Object.entries(t.columns).filter(([k]) => !['md5', 'models'].includes(k));
+        body.replaceChildren(el('p', { class: 'muted', text: t.total + ' files - ' + (info.content_label || '') }),
+            t.rows.length ? table(cols.map(c => c[1]).concat(['']), t.rows.map(r => el('tr', {}, cols.map(([k]) => k === 'notes'
+                ? el('td', {}, r.notes ? el('a', { href: r.notes, target: '_blank', rel: 'noopener noreferrer', text: 'notes' }) : null)
+                : el('td', { class: k === 'sha256' ? 'wrap' : '', text: String(r[k] === undefined || r[k] === null ? '' : r[k]) })),
+                el('td', {}, el('button', { type: 'button', text: 'Download to the viewer', title: 'into this installation (a run in the background), the SHA-256 checked',
+                    onclick: () => run(async () => {
+                        await api('POST', 'panw-data/support/download', { csp: info.csp || '', kind: info.kind || inputs.kind.value, content: info.content || inputs.content.value, file: r.file });
+                        await showFiles();
+                    }) }))))) : '');
+    }
+    const reload = () => run(async () => { try { await load(); } finally { traceBox.refresh(); } });
+    const refused = (src.hosts || []).filter(h => h.refused);
+    main(el('h2', { text: 'PANW data' }), tabs,
+        el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description }),
+            !src.key_ok ? el('p', { class: 'error', text: 'Not signed in - sign in below (Sign in for: Customer support portal).' }) : null,
+            refused.length ? el('p', { class: 'error', text: 'Not possible now: ' + refused.map(h => h.refused).join('; ') }) : null),
+        el('div', { id: 'panw-sso-slot' }),
+        el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); reload(); } },
+            el('div', { class: 'row' }, field('CSP account', inputs.csp), field('Kind', inputs.kind), field('Platform / content', inputs.content), field('Releases', inputs.release),
+                field('Search', inputs.q), el('button', { class: 'primary', type: 'submit', text: 'Show' })), body),
+        files, traceBox);
+    inputs.kind.addEventListener('change', () => { inputs.content.replaceChildren(el('option', { value: '', text: 'the first one' })); reload(); });
+    inputs.content.addEventListener('change', reload);
+    inputs.csp.addEventListener('change', reload);
+    run(async () => { try { await showFiles(); } catch (e) { files.replaceChildren(el('p', { class: 'error', text: (e && e.message) || String(e) })); } });
+    if (src.key_ok && !refused.length) reload();
+    const slot = document.getElementById('panw-sso-slot');
+    if (slot) panwSsoCard(() => showPanwData(src.id), 'support-portal').then(c => slot.replaceWith(c))
+        .catch(e => slot.replaceWith(el('div', { class: 'card' }, el('p', { class: 'error', text: 'Palo Alto Networks sign-in not available: ' + ((e && e.message) || e) }))));
 }
 
 // administrators: update (run of the installation), upload (zip of type=panw-data pack), back to the image, last run

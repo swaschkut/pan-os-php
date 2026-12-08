@@ -433,7 +433,7 @@ eq( array( $t2[0], strpos( (string)( $t2[1]['error'] ?? '' ), 'sign in again' ) 
 // ---- 8d2. the support portal: the sign-in for it (its host on the allow list too), assets and members, export
 $p0 = $alice( 'POST', 'panw-sso', array( 'app' => 'support-portal' ) );
 $p1 = $alice( 'POST', 'panw-sso', array( 'app' => 'no-such' ) );
-$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com, security.paloaltonetworks.com, sso.paloaltonetworks.com, threatvault.paloaltonetworks.com, support.paloaltonetworks.com',
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com, security.paloaltonetworks.com, sso.paloaltonetworks.com, threatvault.paloaltonetworks.com, support.paloaltonetworks.com, downloads.paloaltonetworks.com',
     'deny' => '', 'users' => 'all' ) );
 $p2 = $alice( 'POST', 'panw-sso', array( 'app' => 'support-portal' ) );
 $ia = $alice( 'GET', 'panw-sso' )[1];
@@ -494,6 +494,38 @@ eq( array( $a2[0], count( $mk['calls'] ?? array() ) - $calls0, $ec[0], count( $l
         (bool)preg_match( '/filename="support-assets-[0-9-]+Z\.csv"/', $ctype ), $ej[0], $ej[1]['total'] ?? null, count( $ej[1]['rows'] ?? array() ), $alice( 'GET', 'panw-data/' . $id . '/export?format=csv' )[0] ),
     array( 200, 0, 200, 4, 'Serial number', '012345678901', TRUE, TRUE, 200, 2, 2, 200 ),
     'support portal (viewer): search and export (CSV / JSON) from the copy - no call to the portal; export of a source of the installation' );
+// Products → Devices from the copy; the licence files of a device (fetched now, then as a zip from the copy)
+$dv = $alice( 'GET', 'panw-data/support-devices?csp=333&serial=012345678902' );
+$lz0 = $alice( 'GET', 'panw-data/support/licences?csp=333&serial=012345678902' );
+$lf = $alice( 'POST', 'panw-data/support/licences', array( 'csp' => '333', 'serial' => '012345678902' ) );
+$lz = $alice( 'GET', 'panw-data/support/licences?csp=333&serial=012345678902' );
+file_put_contents( $tmp . '/lic.zip', (string)$lz[2] );
+$za = new ZipArchive();
+$zok = $za->open( $tmp . '/lic.zip' ) === TRUE;
+$lcopy = (string)@file_get_contents( glob( $data . '/support-portal/*/333/licences/012345678902.json' )[0] ?? '/none' );
+eq( array( $dv[0], $dv[1]['total'] ?? null, $dv[1]['rows'][0]['files'] ?? null, isset( $dv[1]['rows'][0]['licence_list'] ), $lz0[0], $lf[0], array_column( $lf[1]['files'] ?? array(), 'file' ),
+        strpos( json_encode( $lf[1] ), 'SYNTHETIC' ), $lz[0], $zok && $za->getFromName( '012345678902/lic-7021.key' ) !== FALSE, strpos( $lcopy, 'SYNTHETIC' ), $root( 'GET', 'panw-data/support/licences?csp=333&serial=012345678902' )[0] ),
+    array( 200, 1, 2, FALSE, 404, 200, array( 'lic-7021.key', 'lic-7022.key' ), FALSE, 200, TRUE, FALSE, 404 ),
+    'support portal (viewer): devices with their licences from the copy; the licence files fetched (the answer names them - never their content), a zip from the copy (sealed there); personal' );
+// the Updates page (live) and a file into the installation (a run, the SHA-256 checked), the list, the file, removed
+$up = $alice( 'GET', 'panw-data/support-updates?kind=dynamic&content=100' );
+$dl = $alice( 'POST', 'panw-data/support/download', array( 'csp' => '333', 'kind' => 'dynamic', 'content' => '100', 'file' => 'panupv2-all-contents-9183-10399' ) );
+$dlr = $waitSupport( $alice, (string)( $dl[1]['jid'] ?? '' ) );
+$fl = $alice( 'GET', 'panw-data/support/files' );
+$fg = $alice( 'GET', 'panw-data/support/files/content/panupv2-all-contents-9183-10399' );
+// root without the role of administrator: not his file
+$db->exec( "UPDATE users SET is_admin = 0 WHERE name = 'root'" );
+$fd = $root( 'DELETE', 'panw-data/support/files/content/panupv2-all-contents-9183-10399' );
+$db->exec( "UPDATE users SET is_admin = 1 WHERE name = 'root'" );
+$fd2 = $alice( 'DELETE', 'panw-data/support/files/content/panupv2-all-contents-9183-10399' );
+$bad = $alice( 'POST', 'panw-data/support/download', array( 'csp' => '333', 'kind' => 'dynamic', 'content' => '100', 'file' => '../etc/passwd' ) );
+eq( array( $up[0], array_column( $up[1]['rows'] ?? array(), 'file' ), $dl[0], $dlr['state'] ?? null, $dlr['what'] ?? null, array_column( $fl[1]['files'] ?? array(), 'file' ),
+        $fl[1]['files'][0]['sha256'] ?? null, $fg[0], (string)$fg[2] === str_repeat( 'IMAGE-panupv2-all-contents-9183-10399-', 50 ), $fd[0], $fd2[0],
+        is_file( $data . '/panw-downloads/content/panupv2-all-contents-9183-10399' ), $bad[0], $alice( 'GET', 'panw-data/support' )[1]['runs'][0]['what'] ?? null ),
+    array( 200, array( 'panupv2-all-contents-9183-10399' ), 202, 'done', 'download', array( 'panupv2-all-contents-9183-10399' ), hash( 'sha256', str_repeat( 'IMAGE-panupv2-all-contents-9183-10399-', 50 ) ),
+        200, TRUE, 403, 200, FALSE, 400, 'download' ),
+    'support portal (viewer): the Updates page; a file into the installation (a run with the sign-in, the SHA-256 of the portal), the list, the file; removed only by who fetched it / an administrator' );
+
 // the copy is personal: root has none; with an API token: refused
 $rt = $root( 'GET', 'panw-data/support-assets?csp=333' );
 $rs = $root( 'POST', 'panw-data/support/sync', array( 'csp' => '333' ) );

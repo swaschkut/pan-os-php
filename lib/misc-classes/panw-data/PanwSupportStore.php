@@ -22,6 +22,7 @@ require_once __DIR__ . '/PanwSupportPortal.php';
 require_once __DIR__ . '/PanwDataSupportAssets.php';
 require_once __DIR__ . '/PanwDataSupportMembers.php';
 require_once __DIR__ . '/PanwDataSupportAccounts.php';
+require_once __DIR__ . '/PanwDataSupportDevices.php';
 
 /**
  * The copy of the support portal of ONE user: per CSP account the assets (with licences, auth codes, address), the
@@ -34,6 +35,8 @@ require_once __DIR__ . '/PanwDataSupportAccounts.php';
  *   <root>/<csp>/meta.json       state of the copy: when synced, how many assets / with details / members, errors, auto sync
  *   <root>/<csp>/assets.json     serial => row (as the columns of support-assets) + details_at / details_error / ids
  *   <root>/<csp>/members.json    the rows of support-members
+ *   <root>/<csp>/devices.json    serial => row of support-devices (Products → Devices) with the licences of the device
+ *   <root>/<csp>/licences/<serial>.json   the licence files of a device (downloaded when asked for: licences())
  */
 class PanwSupportStore
 {
@@ -118,9 +121,12 @@ class PanwSupportStore
         $dst = $this->dir( $csp );
         if( ( $m = $from->read( $src . '/meta.json' ) ) !== null )
             $this->write( $dst . '/meta.json', array_merge( $this->read( $dst . '/meta.json' ) ?? array(), $m ), FALSE );
-        foreach( array( 'assets.json', 'members.json' ) as $f )
+        foreach( array( 'assets.json', 'members.json', 'devices.json' ) as $f )
             if( ( $d = $from->read( $src . '/' . $f ) ) !== null )
                 $this->write( $dst . '/' . $f, $d );
+        foreach( glob( $src . '/licences/*.json' ) ?: array() as $f )
+            if( ( $d = $from->read( $f ) ) !== null )
+                $this->write( $dst . '/licences/' . basename( $f ), $d );
     }
 
     /** the accounts of the user: array( at, default, accounts: list of id / name / type / roles / mfa ) or null (never synced) */
@@ -162,6 +168,96 @@ class PanwSupportStore
     public function members( string $csp ): array
     {
         return (array)( $this->read( $this->dir( $csp ) . '/members.json' )['rows'] ?? array() );
+    }
+
+    /** the devices of an account (Products → Devices): serial => row of support-devices with licence_list */
+    public function devices( string $csp ): array
+    {
+        return (array)( $this->read( $this->dir( $csp ) . '/devices.json' )['rows'] ?? array() );
+    }
+
+    /** a serial as a part of a file name */
+    private static function serialId( string $serial ): string
+    {
+        $serial = trim( $serial );
+        if( !preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $serial ) )
+            throw new InvalidArgumentException( 'serial: the serial number of a device' );
+        return $serial;
+    }
+
+    /**
+     * the licence files of a device from the portal, now (each licence of the device with a licence key), kept in the
+     * copy: array( at, serial, files: list of array( id, name (licence), until, file (file name), content ) ). A licence
+     * that fails is listed with error. $csp, $serial: of the copy (sync first).
+     */
+    public function fetchLicences( PanwSso $sso, string $csp, string $serial ): array
+    {
+        $serial = self::serialId( $serial );
+        $devices = $this->devices( $csp );
+        if( !isset( $devices[$serial] ) )
+            throw new InvalidArgumentException( $serial . ': not a device of the copy of ' . $csp . ' - sync first' );
+        $p = PanwSupportPortal::open( $sso, $csp );
+        $files = array();
+        foreach( (array)( $devices[$serial]['licence_list'] ?? array() ) as $l )
+        {
+            if( empty( $l['file'] ) )
+                continue;
+            try
+            {
+                list( $name, $content ) = $p->licenceFile( (int)$l['id'] );
+                $files[] = array( 'id' => (int)$l['id'], 'name' => $l['name'], 'until' => $l['until'], 'file' => $name, 'content' => $content );
+            }
+            catch( RuntimeException $e )
+            {
+                $files[] = array( 'id' => (int)$l['id'], 'name' => $l['name'], 'until' => $l['until'], 'file' => null, 'error' => $e->getMessage() );
+            }
+        }
+        $out = array( 'at' => time(), 'serial' => $serial, 'files' => $files );
+        $this->write( $this->dir( $csp ) . '/licences/' . $serial . '.json', $out );
+        return $out;
+    }
+
+    /** the licence files of a device kept in the copy (null: never downloaded) */
+    public function licences( string $csp, string $serial ): ?array
+    {
+        return $this->read( $this->dir( $csp ) . '/licences/' . self::serialId( $serial ) . '.json' );
+    }
+
+    /**
+     * the licence files of a device as a zip (<serial>/<file name> each, plus licences.txt: what each is) - null when
+     * there are none in the copy
+     */
+    public function licenceZip( string $csp, string $serial ): ?string
+    {
+        $l = $this->licences( $csp, $serial );
+        if( $l === null || !count( array_filter( (array)$l['files'], function( $f ) { return isset( $f['content'] ); } ) ) )
+            return null;
+        $tmp = tempnam( sys_get_temp_dir(), 'lic' );
+        $z = new ZipArchive();
+        if( $z->open( $tmp, ZipArchive::OVERWRITE ) !== TRUE )
+            throw new RuntimeException( 'licence files: the zip can not be made' );
+        $index = array();
+        $used = array();
+        foreach( $l['files'] as $f )
+        {
+            if( !isset( $f['content'] ) )
+            {
+                $index[] = $f['name'] . ': ' . ( $f['error'] ?? 'no file' );
+                continue;
+            }
+            $name = (string)$f['file'];
+            if( isset( $used[$name] ) )
+                $name = pathinfo( $name, PATHINFO_FILENAME ) . '-' . $f['id'] . ( pathinfo( $name, PATHINFO_EXTENSION ) !== '' ? '.' . pathinfo( $name, PATHINFO_EXTENSION ) : '' );
+            $used[$name] = TRUE;
+            $z->addFromString( $l['serial'] . '/' . $name, (string)$f['content'] );
+            $index[] = $name . ': ' . $f['name'] . ( $f['until'] !== '' ? ' - until ' . $f['until'] : '' );
+        }
+        $z->addFromString( $l['serial'] . '/licences.txt', 'Licence files of ' . $l['serial'] . ' from the customer support portal, ' . date( 'Y-m-d H:i', (int)$l['at'] )
+            . "\nUpload into the firewall: Device > Licenses > Manually upload license key\n\n" . implode( "\n", $index ) . "\n" );
+        $z->close();
+        $data = (string)file_get_contents( $tmp );
+        @unlink( $tmp );
+        return $data;
     }
 
     /**
@@ -273,10 +369,30 @@ class PanwSupportStore
         {
             $log( 'members: ' . $e->getMessage() );
         }
+        // the devices (Products → Devices): the licences per device, with the ids of their licence files
+        $devices = null;
+        try
+        {
+            $rows = array();
+            foreach( $p->devices() as $d )
+            {
+                $r = PanwDataSupportDevices::row( $d, $csp );
+                if( $r['serial'] !== '' )
+                    $rows[$r['serial']] = $r;
+            }
+            $this->write( $dir . '/devices.json', array( 'at' => time(), 'rows' => $rows ) );
+            $devices = count( $rows );
+            $log( 'devices: ' . $devices );
+        }
+        catch( RuntimeException $e )
+        {
+            $log( 'devices: ' . $e->getMessage() );
+        }
         $withDetails = count( array_filter( $assets, function( $r ) { return !empty( $r['details_at'] ); } ) );
-        return $this->setMeta( $csp, array( 'state' => $failed || $stopped || $members === null ? 'partial' : 'ok', 'synced_at' => time(), 'seconds' => time() - $t0,
+        return $this->setMeta( $csp, array( 'state' => $failed || $stopped || $members === null || $devices === null ? 'partial' : 'ok', 'synced_at' => time(), 'seconds' => time() - $t0,
             'assets' => count( $assets ), 'with_details' => $withDetails, 'details_failed' => $failed, 'stopped' => $stopped, 'members' => $members,
-            'members_at' => $members !== null ? time() : ( $this->meta( $csp )['members_at'] ?? null ), 'error' => null ) );
+            'members_at' => $members !== null ? time() : ( $this->meta( $csp )['members_at'] ?? null ), 'devices' => $devices,
+            'devices_at' => $devices !== null ? time() : ( $this->meta( $csp )['devices_at'] ?? null ), 'error' => null ) );
     }
 
     /** the details of one asset again, now (refresh of one row): the row afterwards */
@@ -323,6 +439,24 @@ class PanwSupportStore
             $rows = array_values( array_filter( (array)$acc['accounts'], $match ) );
             $cols = ( new PanwDataSupportAccounts() )->columns();
             $meta = array( 'synced_at' => $acc['at'] ?? null );
+        }
+        elseif( $what === 'devices' )
+        {
+            $all = $csp !== '' ? $this->devices( $csp ) : array();
+            $serial = trim( (string)( $filter['serial'] ?? '' ) );
+            $rows = array();
+            foreach( $all as $sn => $r )
+                if( ( $serial === '' || strcasecmp( (string)$sn, $serial ) === 0 ) && $match( $r ) )
+                {
+                    $l = $csp !== '' && preg_match( '/^[A-Za-z0-9._-]{1,64}$/', (string)$sn ) ? $this->licences( $csp, (string)$sn ) : null;
+                    $rows[] = $r + array( 'files_at' => $l !== null ? date( 'Y-m-d H:i', (int)$l['at'] ) : '' );
+                }
+            $choices['serial'] = array();
+            foreach( $all as $sn => $r )
+                $choices['serial'][] = array( 'value' => (string)$sn, 'group' => (string)( $r['model'] ?? '' ),
+                    'label' => implode( ' - ', array_filter( array( (string)$sn, $r['model'] ?? '', $r['name'] ?? '' ), 'strlen' ) ) );
+            $cols = ( new PanwDataSupportDevices() )->columns() + array( 'files_at' => 'Licence files downloaded' );
+            $meta = $csp !== '' ? $this->meta( $csp ) : array();
         }
         elseif( $what === 'members' )
         {

@@ -99,6 +99,18 @@ of PANW data, not with an API token.
 * **My accounts**: every CSP account you can open (Account, My Accounts of the portal) - account id, name, type, your
   roles, MFA
 * **Members**: name, email, roles, state, MFA, activated, last sign-in
+* **Devices** (Products → Devices of the portal, in the copy): serial, model, name, group, PAN-OS, the licences with their
+  dates (perpetual, trial), how many licence files, auth codes, first expiry, address. One device chosen: **Fetch licence
+  files** - the licence files of the device from the portal, now (kept in your copy, encrypted) - and **Licence files
+  (zip)**: the files of the device with `licences.txt` (what each is), for a firewall without internet: Device → Licenses →
+  Manually upload license key
+* **Updates** (live, the Updates page of the portal): **Software updates** (PAN-OS, GlobalProtect, plug-ins - the platforms
+  of the devices of your account) or **Dynamic updates** (Apps + Threats, Antivirus, WildFire, …), per platform / content,
+  all releases or the preferred ones: version, date, file, size, SHA-256, release notes. **Download to the viewer**: the
+  file into this installation (a run in the background with your sign-in; the SHA-256 checked against the portal's - a
+  wrong file is removed). **Files in this installation**: every user can download them from the viewer (for firewalls and
+  Panorama without internet: Device → Software / Dynamic Updates → Upload); removed by who fetched it or an administrator.
+  The signed address of the portal is never shown or kept. Network: `downloads.paloaltonetworks.com` allowed
 * **CSP account**: a drop-down of the accounts of your copy (first your default account); **Asset**: a drop-down of
   the assets (serial - model - name); **Search**: any field
 * **Refresh this asset** (one asset chosen): its licences and address again from the portal, now
@@ -113,7 +125,10 @@ of PANW data, not with an API token.
 Command line (the copy in `~/.pan-os-php/support-portal`, or `store=<folder>`): `pan-os-php type=panw-data sso=login
 app=support-portal`, then `type=panw-data source=support-assets sync [csp=<number>] [full] [parallel=8]`; reading the
 copy: `type=panw-data source=support-assets [csp=<number>] [serial=<serial>] [search=<text>] [csv-out=assets.csv]`,
-`source=support-members`, `source=support-accounts`; one asset again: `source=support-assets refresh csp=<number>
+`source=support-members`, `source=support-accounts`, `source=support-devices`; the licence files of a device:
+`source=support-devices licences serial=<serial> [csp=] [outdir=<folder>]`; the Updates page: `source=support-updates
+[kind=software|dynamic] [content=<platform / content>] [release=all|preferred]`, a file of it: `source=support-updates
+download file=<file> [kind=] [content=] [outdir=<folder>]` (SHA-256 checked); one asset again: `source=support-assets refresh csp=<number>
 serial=<serial>`; `live` asks the portal directly as before.
 
 The portal has no public API: pan-os-php reads it as its pages do (the token of the page, its JSON endpoints). When

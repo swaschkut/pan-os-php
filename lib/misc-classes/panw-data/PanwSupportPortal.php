@@ -235,6 +235,168 @@ class PanwSupportPortal
         return $out;
     }
 
+    // ------------------------------------------------------------------ Products → Devices: the licences per device
+
+    /** @var string|null the anti-forgery token of the Devices page (its form) */
+    private $formToken = null;
+
+    /**
+     * the Devices page (Products → Devices) of the CSP account: its rows come from a POST of the page's grid
+     * (/SupportAccount/ProductionDevices/<csp>, form fields with the anti-forgery token of the page) → {Data, Total};
+     * each row has Licenses[] (Id, AuthorizationCode, LicenseName, ExpirationDate, HasLicenseKey, AllowDownload, …).
+     * $page from 1. Answers array( rows, total ).
+     */
+    public function devicesPage( int $page, int $size = 50, string $search = '' ): array
+    {
+        $csp = self::cspId( $this->supportAccountId );
+        if( $this->formToken === null )
+        {
+            $r = $this->sso->request( 'GET', self::BASE . '/SupportAccount/Devices/' . $csp, array( 'Accept: text/html' ) );
+            if( !preg_match( '#name="__RequestVerificationToken"[^>]*value="([^"]+)"#', (string)$r[3], $m )
+                && !preg_match( '#value="([^"]+)"[^>]*name="__RequestVerificationToken"#', (string)$r[3], $m ) )
+            {
+                PanwSso::traceNote( array( 'note' => 'devices page without its form token', 'status' => $r[0], 'final' => PanwSso::traceUrl( $r[1] ), 'marks' => self::marks( (string)$r[3] ) ) );
+                throw new RuntimeException( 'support portal: the Devices page has no form token (not signed in, or the portal has changed)' );
+            }
+            $this->formToken = html_entity_decode( $m[1], ENT_QUOTES | ENT_HTML5 );
+        }
+        $body = http_build_query( array( '__RequestVerificationToken' => $this->formToken, 'searchField' => $search !== '' ? 'SerialNumber' : '', 'searchValue' => $search,
+            'hideExpiredLicenses' => 'False', 'sort' => '', 'page' => max( 1, $page ), 'pageSize' => max( 1, min( 100, $size ) ), 'group' => '', 'filter' => '' ) );
+        $r = $this->sso->request( 'POST', self::BASE . '/SupportAccount/ProductionDevices/' . $csp, array( 'Accept: application/json, text/javascript, */*',
+            'Content-Type: application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With: XMLHttpRequest', 'Referer: ' . self::BASE . '/SupportAccount/Devices/' . $csp ), $body, FALSE );
+        $j = json_decode( (string)$r[3], TRUE );
+        if( $r[0] !== 200 || !is_array( $j ) || !is_array( $j['Data'] ?? null ) )
+        {
+            PanwSso::traceNote( array( 'note' => 'no device rows', 'status' => $r[0], 'bytes' => strlen( (string)$r[3] ), 'keys' => is_array( $j ) ? array_keys( $j ) : null ) );
+            throw new RuntimeException( 'support portal: the device list answered HTTP ' . $r[0] . ( is_array( $j ) ? ' without rows' : ' (no JSON - the portal may have changed)' ) );
+        }
+        return array( $j['Data'], (int)( $j['Total'] ?? count( $j['Data'] ) ) );
+    }
+
+    /** every device of the CSP account (Products → Devices, 50 a page) */
+    public function devices(): array
+    {
+        $out = array();
+        for( $page = 1; $page <= 200; $page++ )
+        {
+            list( $rows, $total ) = $this->devicesPage( $page, 50 );
+            foreach( $rows as $r )
+                if( is_array( $r ) )
+                    $out[] = $r;
+            if( count( $rows ) === 0 || count( $out ) >= $total )
+                break;
+        }
+        return $out;
+    }
+
+    /**
+     * the licence file of a licence (GET /License/DownloadLicenseKey?licenseId=<Id of Licenses[] of a device>):
+     * array( file name, content ). The file is what a firewall without internet gets uploaded (Device → Licenses →
+     * Manually upload license key).
+     */
+    public function licenceFile( int $id ): array
+    {
+        if( $id <= 0 )
+            throw new InvalidArgumentException( 'support portal: licence id' );
+        $r = $this->sso->request( 'GET', self::BASE . '/License/DownloadLicenseKey?licenseId=' . $id, array( 'Accept: */*', 'Referer: ' . self::BASE . '/SupportAccount/Devices/'
+            . self::cspId( $this->supportAccountId ) ), null, FALSE );
+        $name = '';
+        $type = '';
+        foreach( $r[2] as $l )
+        {
+            if( stripos( $l, 'content-disposition:' ) === 0 && preg_match( '#filename\*?=(?:UTF-8\'\')?"?([^";]+)"?#i', $l, $m ) )
+                $name = basename( rawurldecode( trim( $m[1] ) ) );
+            if( stripos( $l, 'content-type:' ) === 0 )
+                $type = strtolower( trim( substr( $l, 13 ) ) );
+        }
+        $body = (string)$r[3];
+        if( $r[0] !== 200 || $body === '' || strpos( $type, 'text/html' ) === 0 || stripos( ltrim( $body ), '<!DOCTYPE html' ) === 0 || stripos( ltrim( $body ), '<html' ) === 0 )
+        {
+            PanwSso::traceNote( array( 'note' => 'no licence file', 'status' => $r[0], 'type' => $type, 'bytes' => strlen( $body ), 'final' => PanwSso::traceUrl( $r[1] ) ) );
+            throw new RuntimeException( 'support portal: licence ' . $id . ': no file (HTTP ' . $r[0] . ( $type !== '' ? ', ' . $type : '' ) . ') - not signed in, or no licence key to download' );
+        }
+        if( !preg_match( '/^[A-Za-z0-9._ ()+-]{1,120}$/', $name ) )
+            $name = 'licence-' . $id . '.key';
+        return array( $name, $body );
+    }
+
+    // ------------------------------------------------------------------ Updates: software and dynamic updates
+
+    /** the kinds of the Updates page: software (PAN-OS, GlobalProtect, plug-ins, … of the account's platforms), dynamic (content) */
+    const UPDATE_KINDS = array( 'software' => 'SOFTWARE', 'dynamic' => 'CONTENT' );
+
+    /**
+     * the choices of the Updates page for a kind (software: the platforms / products of the account's devices; dynamic:
+     * Apps + Threats, Antivirus, WildFire, …): list of array( label, value, ContentType, Platform, Product,
+     * MinVersionRequired, MaxVersionRequired, hasMultipleReleaseTypes )
+     */
+    public function updateTypes( string $kind ): array
+    {
+        $ct = self::UPDATE_KINDS[strtolower( $kind )] ?? null;
+        if( $ct === null )
+            throw new InvalidArgumentException( 'support portal: kind software or dynamic' );
+        $j = $this->api( 'POST', '/api/contentupdates/GetContentUpdatesFilters', array(), array( 'SupportAccountId' => $this->supportAccountId,
+            'UserAccountId' => $this->userAccountId, 'ContentType' => $ct, 'additionalFilter' => null ) );
+        $list = isset( $j['data'] ) && is_array( $j['data'] ) ? $j['data'] : $j;
+        $out = array();
+        foreach( $list as $t )
+            if( is_array( $t ) && isset( $t['label'] ) )
+                $out[] = $t;
+        return $out;
+    }
+
+    /**
+     * the files of one type of the Updates page ($type: an entry of updateTypes()); $release 'all' or 'preferred'
+     * (software with several release types): list of array( versionNumber, releaseDate, releaseType, fileName,
+     * FolderName, fileSize, shA256Checksum, mD5Checksum, releaseNotes, contentType, label, … )
+     */
+    public function updateFiles( string $kind, array $type, string $release = 'all' ): array
+    {
+        $ct = self::UPDATE_KINDS[strtolower( $kind )] ?? null;
+        if( $ct === null )
+            throw new InvalidArgumentException( 'support portal: kind software or dynamic' );
+        $b = array( 'SupportAccountId' => $this->supportAccountId, 'UserAccountId' => $this->userAccountId );
+        if( $ct === 'SOFTWARE' )
+            $b += array( 'ContentType' => 'SOFTWARE', 'Platform' => $type['Platform'] ?? null, 'Product' => $type['Product'] ?? null,
+                'hasMultipleReleaseTypes' => !empty( $type['hasMultipleReleaseTypes'] ), 'label' => $type['label'] ?? '',
+                'releaseType' => strtolower( $release ) === 'preferred' && !empty( $type['hasMultipleReleaseTypes'] ) ? 'Preferred' : 'All' );
+        else
+            $b += array( 'ContentType' => $type['ContentType'] ?? '', 'MinVersionRequired' => (string)( $type['MinVersionRequired'] ?? '' ),
+                'MaxVersionRequired' => (string)( $type['MaxVersionRequired'] ?? '' ), 'label' => $type['label'] ?? '', 'releaseType' => 'All' );
+        $j = $this->api( 'POST', '/api/contentupdates/GetContentUpdates', array(), $b );
+        $list = isset( $j['data'] ) && is_array( $j['data'] ) ? $j['data'] : $j;
+        $out = array();
+        foreach( $list as $f )
+            if( is_array( $f ) && isset( $f['fileName'] ) )
+                $out[] = $f;
+        return $out;
+    }
+
+    /**
+     * the address to download a file of the Updates page (POST /api/ExternalServices/GetDownloadUrl - as the page: the
+     * ids after an & of the path): a signed address of downloads.paloaltonetworks.com, valid a short time - never shown,
+     * never stored
+     */
+    public function downloadUrl( string $kind, array $type, array $file ): string
+    {
+        $software = strtolower( $kind ) === 'software';
+        $folder = (string)( $file['FolderName'] ?? '' );
+        if( $folder === '' )
+            $folder = $software ? 'software' : 'content';
+        $b = array( 'FileName' => (string)$file['fileName'], 'FolderName' => $folder, 'Platform' => $type['Platform'] ?? null, 'Product' => $type['Product'] ?? null,
+            'ContentType' => $software ? 'SOFTWARE' : 'CONTENT' );
+        if( !$software )
+            $b['Label'] = (string)( $type['label'] ?? '' );
+        $url = self::BASE . '/api/ExternalServices/GetDownloadUrl&' . http_build_query( array( 'userAccountId' => $this->userAccountId, 'supportAccountId' => $this->supportAccountId ) );
+        $r = $this->sso->request( 'POST', $url, array( 'Accept: application/json, text/plain, */*', 'Authorization: Bearer ' . $this->token, 'Referer: ' . self::BASE . '/',
+            'Content-Type: application/json' ), json_encode( $b, JSON_UNESCAPED_SLASHES ), FALSE );
+        $j = json_decode( (string)$r[3], TRUE );
+        $u = is_array( $j ) ? (string)( $j['DownloadUrl'] ?? $j['downloadUrl'] ?? '' ) : '';
+        if( $r[0] !== 200 || empty( $j['Success'] ?? $j['success'] ?? FALSE ) || !preg_match( '#^https://downloads\.paloaltonetworks\.com/#', $u ) )
+            throw new RuntimeException( 'support portal: no download address for ' . $file['fileName'] . ' (HTTP ' . $r[0] . ') - your account may not be entitled to it' );
+        return $u;
+    }
+
     /** a value of an answer as text (scalars; lists joined) */
     public static function text( $v ): string
     {
@@ -251,6 +413,9 @@ class PanwSupportPortal
     public static function day( $v ): string
     {
         $s = self::text( $v );
+        // ASP.NET JSON: /Date(1781308800000)/
+        if( preg_match( '#^/Date\((-?\d+)[^)]*\)/$#', $s, $m ) )
+            return gmdate( 'Y-m-d', (int)( (int)$m[1] / 1000 ) );
         if( preg_match( '/^(\d{4}-\d\d-\d\d)/', $s, $m ) )
             return $m[1];
         if( preg_match( '#^(\d{1,2})/(\d{1,2})/(\d{4})#', $s, $m ) )
