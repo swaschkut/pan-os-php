@@ -782,12 +782,10 @@ class IDMZ_ONBOARDING__
             if( isset($if['gateway']) )
                 $defaultGW = array('gw' => $if['gateway'], 'interface' => $name);
         }
-        // order matters: interfaces have to be imported into vsys1 and the zone node has to exist
-        // before a zone can reference an interface ("is not a valid reference")
+        // order matters: vsys1 (created above) needs the interfaces imported
+        // before a zone can reference them ("is not a valid reference")
         if( count($routerInterfaces) > 0 )
             $o[] = "$tcfg vsys vsys1 import network interface [ " . implode(" ", $routerInterfaces) . " ]";
-        if( count($zoneMembers) > 0 )
-            $o[] = "$tcfg vsys vsys1 zone";
         foreach( $zoneMembers as $zone => $members )
             $o[] = "$tcfg vsys vsys1 zone $zone network layer3 [ " . implode(" ", $members) . " ]";
         $o[] = "";
