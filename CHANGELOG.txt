@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* type=idmz-onboarding | panorama.set: the template commands contained "devices localhost.localdomain" (set template <name> config devices localhost.localdomain ...) and were refused by Panorama - now set template <name> config deviceconfig / network / vsys ...
 * config-viewer | device page: the hardware was not found for devices the portal names by their part number (PAN-PA-3250); now the model of it (PA-3250), and the hardware part is the row of PANW data, Hardware (picture, family, state, end of sale / life, last OS, replacement, data ports, front panel, documents) instead of the product comparison
 * config-viewer | "null" above some pages (e.g. PANW data, Hardware): an empty part of a page is left out
 * type=panw-data source=hardware / config-viewer Hardware, Compare | pictures of other models: a model got every picture of its series (PA-3510 also the 2 RU PA-3540, PA-5410 those of PA-5420 / PA-5450) and the same picture twice. Now the models of a picture come from its file name, alt text and caption (the paragraph before it only when these name no model or the series only); a model gets the most exact pictures (of those naming it: the fewest models), a model without own picture only the pictures that name no model; the same picture (same address or same content) once. The models are read again with the next update of hardware

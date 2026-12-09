@@ -705,7 +705,7 @@ class IDMZ_ONBOARDING__
         $T = $s['template'];
         $TS = $s['template_stack'];
         $DG = $s['device_group'];
-        $tcfg = "set template $T config devices localhost.localdomain";
+        $tcfg = "set template $T config";
 
         $o = array();
         $o[] = "# Panorama configure-mode commands for $DG";
