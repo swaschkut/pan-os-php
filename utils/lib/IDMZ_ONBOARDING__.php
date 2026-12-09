@@ -938,9 +938,9 @@ class IDMZ_ONBOARDING__
         $o[] = "";
         $o[] = "#--- device-group hierarchy (after commit of panorama.set)";
         if( $s['parent_dg'] !== null )
-            $o[] = "request move-dg dg " . $s['device_group'] . " new-parent-dg \"" . $s['parent_dg'] . "\"";
+            $o[] = "request move-dg " . $s['device_group'] . " new-parent-dg \"" . $s['parent_dg'] . "\"";
         else
-            $o[] = "# TODO: request move-dg dg " . $s['device_group'] . " new-parent-dg <PARENT-DG>";
+            $o[] = "# TODO: request move-dg " . $s['device_group'] . " new-parent-dg <PARENT-DG>";
         $o[] = "";
         $o[] = "#--- push";
         if( $this->cfg['hub_device_group'] !== null )
