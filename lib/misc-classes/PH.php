@@ -3085,6 +3085,7 @@ class PH
         "object-merger",
         "merger-possible-report",
         "device-config-bundle",
+        "idmz-onboarding",
         "config-section",
         "master-key",
         "config-anonymize",
@@ -3094,6 +3095,7 @@ class PH
 
 
     public static $in_exclude = array(
+        "idmz-onboarding",
         "maxmind-update",
         "panw-data",
         "ldap-query",
@@ -3104,6 +3106,7 @@ class PH
     );
 
     public static $out_exclude = array(
+        "idmz-onboarding",
         'stats',
         'download-predefined',
         'config-size',
@@ -3473,6 +3476,9 @@ class PH
         elseif( $type == "software-preparation" )
             #$util = new SOFTWARE_PREPARATION__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
             $util = new SOFTWARE_PREPARATION__( $argv, $argc );
+
+        elseif( $type == "idmz-onboarding" )
+            $util = new IDMZ_ONBOARDING__( $argv, $argc );
 
         elseif( $type == "license" )
             #$util = new SOFTWARE_PREPARATION__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
