@@ -598,6 +598,7 @@ async function showProject(pid) {
     // (its title), with the pages of that plug-in
     const pagesByPlugin = new Map();
     if (!limited) for (const [k, pg] of Object.entries(plug.pages || {})) {
+        if (pg.scope === 'global') continue;
         if (pg.types && pg.types.length && !(p.type && pg.types.includes(p.type.key))) continue;
         if (!pagesByPlugin.has(pg.plugin)) pagesByPlugin.set(pg.plugin, []);
         pagesByPlugin.get(pg.plugin).push(pluginPageCard(base, k, pg));
@@ -613,23 +614,6 @@ async function showProject(pid) {
         fe.addEventListener('change', () => run(async () => { await api('PUT', base + '/approvals', { four_eyes: fe.checked }); await showProject(pid); }));
         fourEyesCard = el('div', { class: 'card' }, el('label', { class: 'chk' }, fe, ' Approvals of plug-in pages: four eyes - an area of a plan is approved by another person than the one who made the plan'));
     }
-
-    // the devices of the support portal linked to this project (PANW data, support portal, device page): a link to each
-    const supportDevices = el('div', {});
-    api('GET', 'panw-data/support/project-devices?' + new URLSearchParams({ pid }).toString()).then(r => {
-        if (!(r.devices || []).length) return;
-        supportDevices.replaceWith(el('div', { class: 'card' }, el('h2', { text: 'Devices of the support portal' }),
-            el('p', { class: 'muted', text: 'Linked to this project on their device page (your copy of the support portal): hardware, PAN-OS, licences, releases.' }),
-            table(['Serial number', 'Model', 'Device name', 'PAN-OS', ''], r.devices.map(d => el('tr', {},
-                el('td', {}, el('a', { href: '#' + new URLSearchParams({ page: 'panw-device', csp: d.csp, serial: d.serial }).toString(), target: '_blank', rel: 'noopener', text: d.serial })),
-                el('td', { text: d.model }), el('td', { text: d.name }), el('td', { text: d.panos + (d.checked ? ' (device, ' + fmtTime(d.checked) + ')' : ' (portal)') }),
-                el('td', {}, el('a', { href: '#' + new URLSearchParams({ page: 'panw-device', csp: d.csp, serial: d.serial }).toString(), target: '_blank', rel: 'noopener', text: 'device page' })))))));
-    }).catch(() => {});
-
-    // PAN-OS and content of the firewalls of the Panorama (js/panw-fleet.js): a PAN-OS project (not an SCM tenant)
-    const fleetCard = p.binding && p.binding.kind === 'scm' ? null : el('div', { class: 'card' }, el('h2', { text: 'PAN-OS and content of the firewalls' }),
-        el('p', { class: 'muted', text: 'One "show devices all" on the Panorama: advisories and the version that fixes them, end of life, preferred release, content, HA peers, the offline update package - as a table, HTML and CSV.' }),
-        el('a', { class: 'button', href: '#' + new URLSearchParams({ page: 'panw-fleet', pid }).toString(), text: 'Open' }));
 
     main(el('div', { class: 'row' }, el('h2', { text: 'Project: ' + p.name }),
         owner ? el('button', { type: 'button', class: 'small', text: 'Rename', title: 'give the project another name', onclick: () => run(async () => {
@@ -658,7 +642,7 @@ async function showProject(pid) {
             if (!confirm('Delete project "' + p.name + '" with all configurations?')) return;
             await api('DELETE', base); await showProjects();
         }) }) : null), projectTabs(pid, [
-            ['versions', 'Configuration versions (' + configs.configs.length + ')', [supportDevices, versions, importCard, deviceCard, fleetCard, appidCard]],
+            ['versions', 'Configuration versions (' + configs.configs.length + ')', [versions, importCard, deviceCard, appidCard]],
             ['runs', 'Runs and project files', [runsCard, filesCard, storageCard]],
             mergerCard ? ['merger', 'Config merger', [mergerCard]] : null,
             scmCard ? ['scm', 'SCM', [scmCard]] : null,

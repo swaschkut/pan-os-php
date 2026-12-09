@@ -77,6 +77,46 @@ $s = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int)substr( strrchr( stream_socket_get_name( $s, FALSE ), ':' ), 1 );
 fclose( $s );
 // the live source (Threat Vault) is asked by the API itself: its answers from the folder too
+// a plug-in with reports (interface 2, block kind report): a project page (an action with an own API key: a read-only
+// command; the state of the plug-in per user; export) and a global page about a device of the support portal (anchor)
+@mkdir( $tmp . '/plugins/rp', 0700, TRUE );
+file_put_contents( $tmp . '/plugins/rp/plugin.php', '<?php return array( "api" => 2, "name" => "rp", "title" => "Reports", "pages" => array(
+    "fleet" => array( "title" => "Fleet", "blocks" => array( array( "name" => "r", "kind" => "report", "title" => "Firewalls", "formats" => array( "html", "csv" ),
+        "report" => function( ViewerPluginPage $page, ViewerPluginContext $ctx ) {
+            $p = $ctx->project();
+            $st = $ctx->state( "fleet-" . $p["pid"] );
+            return array( "summary" => array( "keys" => count( $ctx->keys( $p["pid"] ) ), "platform" => $p["platform"] ), "notes" => array( $st === null ? "not read yet" : "read" ),
+                "sections" => array( array( "title" => "Devices", "table" => array( "columns" => array( "sn" => "Serial", "host" => "Host" ),
+                    "rows" => array_map( function( $d ) { return array( "sn" => array( "text" => $d[0], "href" => "javascript:alert(1)" ), "host" => array( "text" => $d[1], "href" => "#page=plugin&key=rp-dev&csp=333&serial=" . $d[0], "class" => "warn" ), "_class" => "bad" ); }, (array)( $st["devices"] ?? array() ) ) ) ) ) );
+        },
+        "actions" => array(
+            "read" => array( "label" => "Read", "key" => "panos", "call" => function( ViewerPluginPage $page, ViewerPluginContext $ctx, array $v ) {
+                $x = new DOMXPath( $ctx->panosOp( "<show><devices><all></all></devices></show>" ) );
+                $d = array();
+                foreach( $x->query( "//devices/entry" ) as $e )
+                    $d[] = array( $x->query( "./serial", $e )->item( 0 )->textContent, $x->query( "./hostname", $e )->item( 0 )->textContent );
+                $ctx->setState( "fleet-" . $ctx->project()["pid"], array( "devices" => $d ) );
+                return array( "message" => count( $d ) . " from " . $ctx->key()["target"] );
+            } ),
+            "write" => array( "label" => "Write", "key" => "panos", "call" => function( ViewerPluginPage $page, ViewerPluginContext $ctx, array $v ) {
+                $ctx->panosOp( "<request><restart><system/></restart></request>" );
+                return array( "message" => "no" );
+            } ),
+            "pick" => array( "label" => "Pick", "fields" => array( "which" => "Which" ), "call" => function( ViewerPluginPage $page, ViewerPluginContext $ctx, array $v ) {
+                return array( "message" => "picked " . $v["which"] );
+            } ) ),
+        "export" => function( ViewerPluginPage $page, ViewerPluginContext $ctx, string $format ) {
+            $st = $ctx->state( "fleet-" . $ctx->project()["pid"] );
+            return $st === null ? null : array( "name" => "fleet", "body" => $format === "csv" ? "sn,host\n" . implode( "\n", array_map( function( $d ) { return implode( ",", $d ); }, $st["devices"] ) ) : "<p>" . count( $st["devices"] ) . "</p>" );
+        } ) ) ),
+    "dev" => array( "title" => "Device", "scope" => "global", "anchor" => "support-device", "params" => array( "csp" => "/^[0-9]{1,15}$/", "serial" => "/^[A-Za-z0-9._-]{1,64}$/" ),
+        "blocks" => array( array( "name" => "d", "kind" => "report", "report" => function( ViewerPluginPage $page, ViewerPluginContext $ctx ) {
+            $dev = $ctx->supportStore()->devices( $ctx->param( "csp" ) )[$ctx->param( "serial" )] ?? null;
+            return array( "sections" => array( array( "title" => "Device", "facts" => array( array( "label" => "Model", "value" => (string)( $dev["model"] ?? "not in the copy" ) ),
+                array( "label" => "File", "value" => array( "text" => "PanOS", "download" => array( "kind" => "software", "content" => "x", "file" => "PanOS_3200-11.2.4" ) ) ),
+                array( "label" => "Signed in", "value" => $ctx->signedIn( "support-updates" ) ? "yes" : "no" ),
+                array( "label" => "Projects", "value" => (string)count( $ctx->projects() ) ) ) ) ) );
+        } ) ) ) ) );' );
 // a plug-in page that reads PANW data (ViewerPluginPage::panwData)
 @mkdir( $tmp . '/plugins/pp', 0700, TRUE );
 file_put_contents( $tmp . '/plugins/pp/plugin.php', '<?php return array( "api" => 2, "name" => "pp", "pages" => array( "x" => array( "blocks" => array(
@@ -156,7 +196,7 @@ $wait = function( $api, string $jid ) {
 };
 
 // ---- 1. the page: its script is served, the tab is in the menu
-eq( strpos( (string)file_get_contents( $base . '/index.html' ), 'js/panw-device.js' ) !== FALSE && strpos( (string)file_get_contents( $base . '/index.html' ), 'js/panw-data.js' ) !== FALSE && strpos( (string)file_get_contents( $base . '/js/panw-data.js' ), 'showPanwData' ) !== FALSE, TRUE, 'page: js/panw-data.js' );
+eq( strpos( (string)file_get_contents( $base . '/index.html' ), 'js/panw-data.js' ) !== FALSE && strpos( (string)file_get_contents( $base . '/js/panw-data.js' ), 'showPanwData' ) !== FALSE, TRUE, 'page: js/panw-data.js' );
 
 // ---- 2. no data yet; a user reads, does not update
 $r = $alice( 'GET', 'panw-data' );
@@ -530,25 +570,14 @@ eq( array( $dv[0], $dv[1]['total'] ?? null, $dv[1]['rows'][0]['files'] ?? null, 
         strpos( json_encode( $lf[1] ), 'SYNTHETIC' ), $lz[0], $zok && $za->getFromName( '012345678902/lic-7021.key' ) !== FALSE, strpos( $lcopy, 'SYNTHETIC' ), $root( 'GET', 'panw-data/support/licences?csp=333&serial=012345678902' )[0] ),
     array( 200, 1, 2, FALSE, 404, 200, array( 'lic-7021.key', 'lic-7022.key' ), FALSE, 200, TRUE, FALSE, 404 ),
     'support portal (viewer): devices with their licences from the copy; the licence files fetched (the answer names them - never their content), a zip from the copy (sealed there); personal' );
-// the device page: everything about a device of the copy, the projects that name it (newest version: Panorama with the
-// serial as managed device), a project linked by hand (only one the user can read); personal (no API token)
-$pidD = (string)( $alice( 'POST', 'projects', array( 'name' => 'device page' ) )[1]['pid'] ?? '' );
+// reports of plug-ins (interface 2): a project page with a report - an action with an own API key (a read-only command
+// of the plug-in against a stand-in XML API; a command that is not <show> is refused), the state per user, exports; a
+// global page (anchor support-device, params checked) on the user's copy of the support portal; links only https / #
+$pidD = (string)( $alice( 'POST', 'projects', array( 'name' => 'report' ) )[1]['pid'] ?? '' );
 file_put_contents( $tmp . '/pano.xml', '<?xml version="1.0"?><config version="11.1.0"><mgt-config/><devices><entry name="localhost.localdomain"><device-group><entry name="DG1">'
     . '<devices><entry name="012345678902"/></devices></entry></device-group></entry></devices><panorama/></config>' );
 $upD = $alice( 'POST', 'projects/' . $pidD . '/configs', array( '__field' => 'config' ), $tmp . '/pano.xml' );
 $pidB = (string)( $root( 'POST', 'projects', array( 'name' => 'not alice' ) )[1]['pid'] ?? '' );
-$dp = $alice( 'GET', 'panw-data/support/device?csp=333&serial=012345678902' );
-$lk = $alice( 'PUT', 'panw-data/support/device/link', array( 'csp' => '333', 'serial' => '012345678902', 'pid' => $pidD ) );
-$lkB = $alice( 'PUT', 'panw-data/support/device/link', array( 'csp' => '333', 'serial' => '012345678902', 'pid' => $pidB ) );
-$dp2 = $alice( 'GET', 'panw-data/support/device?csp=333&serial=012345678902' );
-eq( array( $upD[0], $dp[0], array_column( $dp[1]['sections'] ?? array(), 'id' ), array_key_exists( 'linked', $dp[1]['projects'] ?? array() ) ? $dp[1]['projects']['linked'] : 'x', array_column( $dp[1]['projects']['found'] ?? array(), 'how', 'project' ),
-        $lk[0], $lk[1]['linked']['name'] ?? null, $lkB[0], $dp2[1]['projects']['linked']['name'] ?? null, $root( 'GET', 'panw-data/support/device?csp=333&serial=012345678902' )[0],
-        $alice( 'GET', 'panw-data/support/device?csp=333&serial=NOPE' )[0], $alice( 'GET', 'panw-data/support/device?csp=333&serial=../x' )[0] ),
-    array( 201, 200, array( 'device', 'hardware', 'panos', 'advisories', 'known' ), null, array( 'device page' => 'serial (Panorama: managed device)' ),
-        200, 'device page', 404, 'device page', 404, 404, 400 ),
-    'device page: sections, the project that names the serial (Panorama), a link by hand (not to a project of another user), personal' );
-// is it this device? show system info with an own API key (a stand-in XML API): the same serial, another serial, a
-// Panorama that manages it; only to hosts allowed (network for runs); not with an API token
 @mkdir( $tmp . '/fw/api', 0700, TRUE );
 file_put_contents( $tmp . '/fw/api/index.php', '<?php
 header( "Content-Type: application/xml" );
@@ -565,64 +594,41 @@ $fwPort = 18000 + random_int( 1000, 1999 );
 $fwSrv = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $fwPort, '-t', $tmp . '/fw' ), $null, $fwPipes );
 usleep( 300000 );
 $root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => "127.0.0.1\nlocalhost", 'deny' => '', 'users' => 'all' ) );
-$kFw = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => '127.0.0.1', 'port' => $fwPort, 'key' => 'KEY-FW-0001', 'label' => 'fw-2' ) )[1]['kid'] ?? '' );
 $kPano = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => 'localhost', 'port' => $fwPort, 'key' => 'KEY-PANO-001', 'label' => 'pano' ) )[1]['kid'] ?? '' );
-$chk = function( string $kid ) use ( $alice ) { return $alice( 'POST', 'panw-data/support/device/check', array( 'csp' => '333', 'serial' => '012345678902', 'kid' => $kid ) ); };
-$c1 = $chk( $kFw );
-// it is the device: its PAN-OS version is kept and counts (device page, Devices list, the project's devices)
-$dl1 = $alice( 'GET', 'panw-data/support/device?csp=333&serial=012345678902' );
-$tb1 = $alice( 'GET', 'panw-data/support-devices?csp=333&serial=012345678902' );
-$pd1 = $alice( 'GET', 'panw-data/support/project-devices?pid=' . $pidD );
-eq( array( $dl1[1]['panos'] ?? null, array_column( $dl1[1]['sections'][0]['facts'] ?? array(), 'value', 'label' )['PAN-OS (portal)'] ?? null,
-        $tb1[1]['rows'][0]['panos'] ?? null, strpos( (string)( $tb1[1]['rows'][0]['checked'] ?? '' ), 'device, portal: 11.1.6' ) !== FALSE,
-        array_column( $pd1[1]['devices'] ?? array(), 'panos', 'serial' ), $dl1[1]['sections'][2]['title'] ?? null, $root( 'GET', 'panw-data/support/project-devices?pid=' . $pidD )[0] ),
-    array( '11.2.4-h1', '11.1.6', '11.2.4-h1', TRUE, array( '012345678902' => '11.2.4-h1' ), 'PAN-OS 11.2.4-h1', 404 ),
-    'device page: the version the device said is kept (portal behind), in the list and for the project (a link to the device page); the project only for its members' );
-eq( array( $dl1[1]['panos_from'] ?? null, $dl1[1]['live']['sw-version'] ?? null, $dl1[1]['sections'][3]['title'] ?? null, $dl1[1]['sections'][4]['title'] ?? null,
-        strpos( (string)( array_column( $dl1[1]['sections'][2]['facts'] ?? array(), 'value', 'label' )['Version from'] ?? '' ), 'the device - read' ) === 0, $dl1[1]['hw_model'] ?? null ),
-    array( 'device', '11.2.4-h1', 'Security advisories that affect PAN-OS 11.2.4-h1', 'Known issues of PAN-OS 11.2.4-h1', TRUE, 'PA-3220' ),
-    'device page: advisories and known issues of the version read from the device, its source named' );
-$c2 = $chk( $kPano );
-// PAN-OS and content of the firewalls of the project's Panorama: show devices all with an own API key, the report kept
-// per user and project, as HTML / CSV; the versions kept for the devices of the copy; only for members, not with a token
-$fl0 = $alice( 'GET', 'panw-data/fleet?pid=' . $pidD );
-$fl1 = $alice( 'POST', 'panw-data/fleet', array( 'pid' => $pidD, 'kid' => $kPano ) );
-$fl2 = $alice( 'GET', 'panw-data/fleet?pid=' . $pidD );
-$flH = $alice( 'GET', 'panw-data/fleet/export?pid=' . $pidD . '&format=html' );
-$flC = $alice( 'GET', 'panw-data/fleet/export?pid=' . $pidD . '&format=csv' );
-eq( array( $fl0[0], array_key_exists( 'report', $fl0[1] ) ? $fl0[1]['report'] : 'x', array_column( $fl0[1]['keys'] ?? array(), 'label' ), $fl1[0], array_column( $fl1[1]['report']['rows'] ?? array(), 'version', 'hostname' ),
-        $fl1[1]['report']['kept'] ?? null, $fl1[1]['report']['from']['target'] ?? null, $fl2[1]['report']['summary']['firewalls'] ?? null, $flH[0], strpos( (string)$flH[2], '<td>fw-2</td>' ) !== FALSE,
-        strpos( (string)$flH[2], '<script' ), $flC[0], strpos( (string)$flC[2], 'Firewall,' ) === 0, strpos( json_encode( array( $fl0, $fl1, $fl2 ) ) . $flH[2] . $flC[2], 'KEY-' ),
-        $root( 'GET', 'panw-data/fleet?pid=' . $pidD )[0], $root( 'POST', 'panw-data/fleet', array( 'pid' => $pidD, 'kid' => $kPano ) )[0],
-        $alice( 'POST', 'panw-data/fleet', array( 'pid' => $pidD, 'kid' => 'nope' ) )[0], $alice( 'GET', 'panw-data/fleet/export?pid=' . $pidB )[0] ),
-    array( 200, null, array( 'fw-2', 'pano' ), 200, array( 'fw-2' => '11.1.6' ), 1, 'localhost', 1, 200, TRUE, FALSE, 200, TRUE, FALSE, 404, 404, 400, 404 ),
-    'fleet: show devices all of the Panorama with an own key, the report kept and exported (HTML without script, CSV), the version kept for the copy, members only, the key never shown' );
-// the registered devices with their licences and when they end - with the Panorama of the project (its last report)
-$ex0 = $alice( 'GET', 'panw-data/support/expiry?csp=333&days=36500' );
-$ex1 = $alice( 'GET', 'panw-data/support/expiry?csp=333&days=36500&pid=' . $pidD );
-$exH = $alice( 'GET', 'panw-data/support/expiry/export?csp=333&pid=' . $pidD . '&format=html' );
-$exC = $alice( 'GET', 'panw-data/support/expiry/export?csp=333&format=csv' );
-eq( array( $ex0[0], $ex0[1]['panorama'] ?? null, count( $ex0[1]['devices'] ?? array() ) > 0, count( $ex0[1]['rows'] ?? array() ) > 0,
-        array_column( $ex1[1]['devices'] ?? array(), 'in_panorama', 'serial' )['012345678902'] ?? null, strpos( (string)( $ex1[1]['managed_from'] ?? '' ), 'show devices all of localhost' ) !== FALSE,
-        $exH[0], strpos( (string)$exH[2], 'Registered devices and their licences' ) !== FALSE, strpos( (string)$exH[2], '<script' ), $exC[0], strpos( (string)$exC[2], '"Serial number",' ) === 0,
-        $root( 'GET', 'panw-data/support/expiry?csp=333' )[0], $alice( 'GET', 'panw-data/support/expiry?csp=x' )[0], $alice( 'GET', 'panw-data/support/expiry?csp=333&pid=' . $pidB )[0] ),
-    array( 200, FALSE, TRUE, TRUE, 'yes', TRUE, 200, TRUE, FALSE, 200, TRUE, 404, 400, 404 ),
-    'licence expiry: the devices of the copy with their licences, the Panorama of a project (its last report), HTML / CSV; personal, only projects of the user' );
+$rpBase = 'projects/' . $pidD . '/pages/rp-fleet';
+$rp0 = $alice( 'GET', $rpBase );
+$rpA = $alice( 'POST', $rpBase . '/blocks/r/action', array( 'action' => 'read', 'kid' => $kPano ) );
+$rp1 = $alice( 'GET', $rpBase );
+$rpW = $alice( 'POST', $rpBase . '/blocks/r/action', array( 'action' => 'write', 'kid' => $kPano ) );
+$rpP = $alice( 'POST', $rpBase . '/blocks/r/action', array( 'action' => 'pick', 'values' => array( 'which' => 'b', 'other' => 'x' ) ) );
+$rpH = $alice( 'GET', $rpBase . '/blocks/r/export?format=html' );
+$rpC = $alice( 'GET', $rpBase . '/blocks/r/export?format=csv' );
+$rb = $rp1[1]['blocks'][0] ?? array();
+$cell = $rb['report']['sections'][0]['table']['rows'][0] ?? array();
+eq( array( $upD[0], $rp0[0], $rp0[1]['blocks'][0]['report']['notes'] ?? null, $rp0[1]['blocks'][0]['report']['summary'] ?? null, array_column( $rb['keys'] ?? array(), 'label' ),
+        array_column( $rb['actions'] ?? array(), 'key', 'name' ), $rb['formats'] ?? null, $rpA[0], $rpA[1]['message'] ?? null, $rb['report']['notes'] ?? null,
+        $cell, $rpW[0], strpos( (string)( $rpW[1]['error'] ?? '' ), 'read-only' ) !== FALSE, $rpP[1]['message'] ?? null, $rpH[0], (string)$rpH[2], $rpC[0], (string)$rpC[2],
+        strpos( json_encode( array( $rp0, $rp1, $rpA ) ), 'KEY-' ) ),
+    array( 201, 200, array( 'not read yet' ), array( 'keys' => '1', 'platform' => 'panorama' ), array( 'pano' ), array( 'read' => 'panos', 'write' => 'panos', 'pick' => null ),
+        array( 'html', 'csv' ), 200, '1 from localhost', array( 'read' ),
+        array( 'sn' => array( 'text' => '012345678902' ), 'host' => array( 'text' => 'fw-2', 'href' => '#page=plugin&key=rp-dev&csp=333&serial=012345678902', 'class' => 'warn' ), '_class' => 'bad' ),
+        500, TRUE, 'picked b', 200, '<p>1</p>', 200, "sn,host\n012345678902,fw-2", FALSE ),
+    'plug-in report: the report of the plug-in (checked: no javascript link), an action with an own API key (read-only commands only), the state per user, select values, exports; the key never shown' );
+$meta = $alice( 'GET', 'meta' );
+$gp = $alice( 'GET', 'plugin-pages/rp-dev?csp=333&serial=012345678902' );
+$facts = array_column( $gp[1]['blocks'][0]['report']['sections'][0]['facts'] ?? array(), 'value', 'label' );
+eq( array( $meta[1]['plugins']['pages']['rp-dev'] ?? null, $gp[0], $facts['Model'] ?? null, $facts['File']['download']['file'] ?? null, $facts['Projects'] ?? null,
+        $alice( 'GET', 'plugin-pages/rp-dev?csp=x&serial=012345678902' )[0], $alice( 'GET', 'plugin-pages/rp-fleet' )[0], $alice( 'GET', 'projects/' . $pidD . '/pages/rp-dev' )[0],
+        $root( 'GET', $rpBase )[0], $alice( 'POST', 'plugin-pages/rp-dev/blocks/d/action?csp=333', array( 'action' => 'x' ) )[0],
+        array_column( $root( 'GET', 'plugin-pages/rp-dev?csp=333&serial=012345678902' )[1]['blocks'][0]['report']['sections'][0]['facts'] ?? array(), 'value', 'label' )['Model'] ?? null ),
+    array( array( 'title' => 'Device', 'plugin' => 'rp', 'types' => array(), 'scope' => 'global', 'anchor' => 'support-device', 'params' => array( 'csp', 'serial' ) ),
+        200, 'PA-3220', 'PanOS_3200-11.2.4', '2', 400, 404, 404, 404, 404, 'not in the copy' ),
+    'plug-in global page: anchor and params in the meta, the copy of the support portal of the user, a download cell; params checked, a global page only as global, personal' );
 $alice( 'DELETE', 'keys/' . $kPano );
-$kOther = (string)( $alice( 'POST', 'keys', array( 'kind' => 'panos', 'target' => 'localhost', 'port' => $fwPort, 'key' => 'KEY-OTHER-01', 'label' => 'other' ) )[1]['kid'] ?? '' );
-$c3 = $chk( $kOther );
-$dpk = $alice( 'GET', 'panw-data/support/device?csp=333&serial=012345678902' );
-$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'localhost', 'deny' => '', 'users' => 'all' ) );
-$c4 = $chk( $kFw );
 proc_terminate( $fwSrv );
 proc_close( $fwSrv );
 $root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com, security.paloaltonetworks.com, sso.paloaltonetworks.com, threatvault.paloaltonetworks.com, support.paloaltonetworks.com, downloads.paloaltonetworks.com',
     'deny' => '', 'users' => 'all' ) );
-eq( array( $c1[0], $c1[1]['match'] ?? null, $c2[1]['match'] ?? null, $c2[1]['managed']['connected'] ?? null, $c3[1]['match'] ?? null, $c3[1]['text'] ?? null,
-        array_column( $dpk[1]['projects']['keys'] ?? array(), 'label' ), strpos( json_encode( $dpk[1] ), 'KEY-' ), $c4[0], $chk( 'nope' )[0], strpos( json_encode( array( $c1, $c2, $c3 ) ), 'KEY-' ) ),
-    array( 200, 'device', 'managed', 'yes', 'no', 'not this device: localhost has the serial 999999999999, the portal 012345678902',
-        array( 'fw-2', 'other' ), FALSE, 403, 400, FALSE ),
-    'device page: the serial checked by show system info with an own API key (match, Panorama manages it, another device), only allowed hosts, the key never shown' );
 // the Updates page (live) and a file into the installation (a run, the SHA-256 checked), the list, the file, removed
 $up = $alice( 'GET', 'panw-data/support-updates?kind=dynamic&content=100' );
 $dl = $alice( 'POST', 'panw-data/support/download', array( 'csp' => '333', 'kind' => 'dynamic', 'content' => '100', 'file' => 'panupv2-all-contents-9183-10399' ) );

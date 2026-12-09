@@ -375,7 +375,16 @@ td.panw-lines { white-space: pre-line; min-width: 420px; }
 /* affected / fixed of an advisory: one line per version (a long one wraps, nothing cut off) */
 td.panw-lines.panw-versions { min-width: 260px; max-width: 460px; white-space: pre-line; overflow: visible; text-overflow: clip; }
 
-/* PAN-OS and content of the firewalls (js/panw-fleet.js) */
-tr.panw-fleet-bad td { background: #fdeeee; }
-tr.panw-fleet-warn td { background: #fff7e0; }
-.panw-fleet-scroll { overflow-x: auto; }
+/* reports of plug-ins (js/plugin-pages.js) */
+tr.plugin-report-row-bad td { background: #fdeeee; }
+tr.plugin-report-row-warn td { background: #fff7e0; }
+tr.plugin-report-row-ok td { background: #eef8ee; }
+tr.plugin-report-row-muted td, .plugin-report-muted { color: #666; }
+.plugin-report-bad { color: #b42318; font-weight: 600; }
+.plugin-report-warn { color: #9a6700; }
+.plugin-report-ok { color: #1a7f37; }
+.plugin-report-section { margin-top: 12px; }
+.plugin-report td.nowrap { white-space: nowrap; }
+.plugin-report td.wrap { min-width: 16em; }
+.plugin-report-facts th { text-align: left; white-space: nowrap; }
+.plugin-report-download { display: inline-flex; gap: 4px; margin-left: 6px; border: 0; padding: 0; }

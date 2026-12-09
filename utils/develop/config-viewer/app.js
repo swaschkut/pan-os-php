@@ -789,12 +789,8 @@ async function openFromHash() {
     // where the user was (setPlace): the account page, a project with its tab
     if (h.get('page') === 'account') { await showAccount(); return true; }
     // the tab PANW data (js/panw-data.js): #page=panw-data&source=<source>
-    // the device page of a device of the support portal (js/panw-device.js): #page=panw-device&csp=<account>&serial=<serial>
-    if (h.get('page') === 'panw-device') { await showPanwDevice(h.get('csp'), h.get('serial')); return true; }
-    // PAN-OS and content of the firewalls of a project's Panorama (js/panw-fleet.js): #page=panw-fleet&pid=<project>
-    if (h.get('page') === 'panw-fleet') { await showPanwFleet(h.get('pid')); return true; }
-    // the registered devices with their licences and when they end (js/panw-fleet.js): #page=panw-expiry&csp=<account>[&pid=][&days=]
-    if (h.get('page') === 'panw-expiry') { await showPanwExpiry(h.get('csp'), h.get('pid'), h.get('days')); return true; }
+    // a global page of a plug-in (js/plugin-pages.js): #page=plugin&key=<plugin>-<page>&<params>
+    if (h.get('page') === 'plugin') { await showPluginGlobalPage(h.get('key'), h); return true; }
     if (h.get('page') === 'panw-data') { await showPanwData(h.get('source'), Object.fromEntries([...h.entries()].filter(([k]) => k !== 'page' && k !== 'source'))); return true; }
     if (h.get('project')) {
         if (h.get('tab')) { state.projectTab = state.projectTab || {}; state.projectTab[h.get('project')] = h.get('tab'); }

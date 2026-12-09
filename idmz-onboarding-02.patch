@@ -1,0 +1,322 @@
+diff --git a/CHANGELOG.txt b/CHANGELOG.txt
+index 604ddd8..abfc758 100755
+--- a/CHANGELOG.txt
++++ b/CHANGELOG.txt
+@@ -38,6 +38,7 @@ BUGFIX:
+ * type=playbook (one process) | a step with filter=(location is.child.of <dg>) / is.parent.of of type=service / type=edl after another step ended with "location ... was not found. Available locations: shared": the predefined services, EDLs and regions were one store per process, owned by the configuration of the first step - now one store per configuration (found by the type playbooks of the release validation; also beta 2.1.63)
+ * type=device actions=devicegroup-setparentdg | without a parent (parentdg=null, the default): PHP fatal (DOMDocument::loadXML empty); a second call appended a second <parent-dg> - now no parent = below shared, an existing <parent-dg> is replaced, an unknown parent changes nothing (also main / dev / beta)
+ UTIL:
++* type=idmz-onboarding | NEW: reads an iDMZ firewall Excel template (.xlsx, no external library) and writes site.json, the local CLI of both firewalls (default-config cleanup, Panorama, HA /30), panorama.set, panorama_op.txt, csp.json (hand-over for the CSP registration) and report.md. Template / template-stack / device-group are derived from the hostnames, the parent device-group from the region; panorama-config= reuses existing shared address objects; environment specific values (Panorama, global DNS, device-group / template / group names, zones) come from settings= (JSON, printsettingsexample); credentials of the Excel are never written to an output (keymanager: API key only)
+ * type=panw-data source=support-devices expiry [csp=] [days=90] [in=<Panorama configuration | show devices all.xml>] [out=<report.html>] [csv-out=] [json-out=] | the registered devices of the copy of the support portal with their licences and when they end: one row per licence (auth code, until, days left, state: expired / ends within <days> days / ok / perpetual, trial), per device the first end, the support of the asset, the PAN-OS version (read from the device when kept); with in= the managed devices of the Panorama: which registered devices it does not manage, which managed devices are not registered; HTML (no script) and CSV - from the copy, no request to the portal (PanwLicenceReport - one implementation with the config viewer)
+ * config-viewer | PANW data, Support portal, Devices: Licence expiry (#page=panw-expiry&csp=): the same report, warning days, expired licences on / off, a Panorama project for the cross-check (its last PAN-OS and content report, else its newest configuration), Export HTML / CSV; the serial numbers link to the device page. GET panw-data/support/expiry, GET panw-data/support/expiry/export?format=html|csv; personal, not with an API token
+ * type=panw-data fleet in=api://<panorama>|in=<show devices all.xml> [out=<report.html>] [csv-out=] [json-out=] | PAN-OS and content of the firewalls of a Panorama from one show devices all (read only): per firewall the security advisories of its version and the version of its release that fixes all of them (hotfix), end of life of the release, preferred release / preferred and newest of its release (support portal, sso=login), the recommended version (offered, not below the fix; HA peers the same), Apps + Threats, Antivirus, WildFire against the newest content, HA peers with other versions, the offline update package (software per platform, content); as HTML (no script) and CSV (PanwFleetReport - one implementation with the config viewer)
+diff --git a/utils/lib/IDMZ_ONBOARDING__.php b/utils/lib/IDMZ_ONBOARDING__.php
+index 78853d5..d66a524 100644
+--- a/utils/lib/IDMZ_ONBOARDING__.php
++++ b/utils/lib/IDMZ_ONBOARDING__.php
+@@ -18,9 +18,9 @@
+  */
+ 
+ /*
+- * iDMZ onboarding helper (Lanxess iDMZ project)
++ * iDMZ firewall onboarding helper
+  *
+- * reads the i2s "IDMZ_FW" Excel template and generates:
++ * reads an iDMZ firewall Excel template and generates:
+  *  - site.json            normalized site data (NO credentials)
+  *  - <FW1>_local.set       local CLI for firewall 1 (default-config cleanup, Panorama, HA)
+  *  - <FW2>_local.set       local CLI for firewall 2
+@@ -29,7 +29,10 @@
+  *  - csp.json              hand-over for the CSP registration script (serials, location, authcodes)
+  *  - report.md             summary incl. all warnings / TODOs
+  *
+- * usage: pan-os-php type=idmz-onboarding excel=template.xlsx [out=FOLDER] [ha-group-id=8] ...
++ * usage: pan-os-php type=idmz-onboarding excel=template.xlsx settings=settings.json [out=FOLDER] [ha-group-id=8] ...
++ *
++ * all environment specific values (Panorama, global DNS, device-group / template names, zones, ...)
++ * are read from the settings JSON - see printsettingsexample
+  */
+ class IDMZ_ONBOARDING__
+ {
+@@ -46,16 +49,61 @@ class IDMZ_ONBOARDING__
+     /** @var array credentials read from Excel - never written to any output */
+     private $credentials = array();
+ 
+-    public static $globalDNS = array("10.161.22.66", "10.176.32.130");
+-    public static $defaultPanorama = "10.188.65.202";
++    /** @var array settings (environment specific values), see defaultSettings() */
++    public $cfg = array();
+ 
+-    public static $regionParentDG = array(
+-        "NORAM" => "IDMZ Firewalls AMER",
+-        "LATAM" => "IDMZ Firewalls AMER",
+-        "AMER" => "IDMZ Firewalls AMER",
+-        "EMEA" => "IDMZ Firewalls EMEA",
+-        "APAC" => "IDMZ Firewall APAC",
+-    );
++    public static function defaultSettings()
++    {
++        return array(
++            // Panorama IP / FQDN set on the firewall
++            'panorama' => null,
++            // DNS servers distributed globally - only different servers are set in the site template
++            'global_dns' => array(),
++            // Excel region -> parent device-group
++            'region_parent_dg' => array(),
++            // templates added to the stack after the site template
++            'stack_templates' => array(),
++            // shared address-group holding the firewall management IPs
++            'mgmt_address_group' => null,
++            // device-group pushed after the management objects were added
++            'hub_device_group' => null,
++            // address-group overridden in the site device-group with the SCCM server(s)
++            'sccm_address_group' => null,
++            // address object name: <prefix><host>_<ip>
++            'address_prefix' => 'HST_',
++            // HA link monitoring group name
++            'link_monitoring_group' => 'any-interfaces',
++            // Excel zone rows: zone name => default interface (VLAN only entries / default route zone)
++            'zone_interface' => array(),
++            // zone that holds the default route (gateway from the Excel "GW:")
++            'default_route_zone' => null,
++            // Excel row labels starting with this prefix are zones
++            'zone_label_prefix' => '',
++            // additional country -> time zone entries
++            'country_timezone' => array(),
++        );
++    }
++
++    public static function settingsExample()
++    {
++        return array(
++            'panorama' => '192.0.2.10',
++            'global_dns' => array('192.0.2.53', '198.51.100.53'),
++            'region_parent_dg' => array('EMEA' => 'DG-EMEA', 'NORAM' => 'DG-AMER', 'APAC' => 'DG-APAC'),
++            'stack_templates' => array('TPL-common', 'TPL-global'),
++            'mgmt_address_group' => 'grp-firewall-mgmt',
++            'hub_device_group' => 'DG-hub',
++            'sccm_address_group' => 'grp-sccm',
++            'address_prefix' => 'HST_',
++            'link_monitoring_group' => 'any-interfaces',
++            'zone_interface' => array('zone-it' => 'ethernet1/1', 'zone-dmz' => 'ethernet1/2', 'zone-ot' => 'ethernet1/3'),
++            'default_route_zone' => 'zone-it',
++            'zone_label_prefix' => 'zone-',
++            'country_timezone' => array('USA' => 'America/New_York'),
++        );
++    }
++
++    public static $regionParentDG = array();
+ 
+     // only countries with a single time zone - everything else needs argument timezone=
+     public static $countryTimezone = array(
+@@ -89,26 +137,34 @@ class IDMZ_ONBOARDING__
+         PH::print_stdout("PAN-OS-PHP version: " . PH::frameworkVersion());
+ 
+         $this->supportedArguments = array();
+-        $this->supportedArguments['excel'] = array('niceName' => 'excel', 'shortHelp' => 'i2s IDMZ_FW Excel template (.xlsx)', 'argDesc' => '[template.xlsx]');
++        $this->supportedArguments['excel'] = array('niceName' => 'excel', 'shortHelp' => 'iDMZ firewall Excel template (.xlsx)', 'argDesc' => '[template.xlsx]');
++        $this->supportedArguments['settings'] = array('niceName' => 'settings', 'shortHelp' => 'JSON file with the environment specific values (see printsettingsexample)', 'argDesc' => '[settings.json]');
++        $this->supportedArguments['printsettingsexample'] = array('niceName' => 'printsettingsexample', 'shortHelp' => 'print an example settings JSON and exit');
+         $this->supportedArguments['out'] = array('niceName' => 'out', 'shortHelp' => 'output folder, default: ./<TEMPLATE-NAME>', 'argDesc' => '[FOLDER]');
+         $this->supportedArguments['ha-group-id'] = array('niceName' => 'ha-group-id', 'shortHelp' => 'HA group-id, HA1=192.168.<id>.0/30 HA2=192.168.<id>.4/30', 'argDesc' => '[1-255]');
+-        $this->supportedArguments['nat1'] = array('niceName' => 'nat1', 'shortHelp' => 'TUEV NAT-IP of firewall 1 (10.1.16.x)', 'argDesc' => '[IP]');
+-        $this->supportedArguments['nat2'] = array('niceName' => 'nat2', 'shortHelp' => 'TUEV NAT-IP of firewall 2 (10.1.16.x)', 'argDesc' => '[IP]');
+-        $this->supportedArguments['panorama'] = array('niceName' => 'panorama', 'shortHelp' => 'Panorama IP configured on the firewall, default ' . self::$defaultPanorama, 'argDesc' => '[IP]');
++        $this->supportedArguments['nat1'] = array('niceName' => 'nat1', 'shortHelp' => 'NAT-IP used to reach the management of firewall 1', 'argDesc' => '[IP]');
++        $this->supportedArguments['nat2'] = array('niceName' => 'nat2', 'shortHelp' => 'NAT-IP used to reach the management of firewall 2', 'argDesc' => '[IP]');
++        $this->supportedArguments['panorama'] = array('niceName' => 'panorama', 'shortHelp' => 'override Panorama IP / FQDN of the settings file', 'argDesc' => '[IP]');
+         $this->supportedArguments['timezone'] = array('niceName' => 'timezone', 'shortHelp' => 'override time zone, e.g. America/Detroit', 'argDesc' => '[TZ]');
+         $this->supportedArguments['parent-dg'] = array('niceName' => 'parent-dg', 'shortHelp' => 'override parent device-group', 'argDesc' => '[DG]');
+-        $this->supportedArguments['it-fw-ip'] = array('niceName' => 'it-fw-ip', 'shortHelp' => 'firewall IP on eth1/1 (L3.int.it), default: 2nd host of the transfer net', 'argDesc' => '[IP/MASK]');
++        $this->supportedArguments['it-fw-ip'] = array('niceName' => 'it-fw-ip', 'shortHelp' => 'override firewall IP in the default route zone, default: IP from the Excel', 'argDesc' => '[IP/MASK]');
+         $this->supportedArguments['panorama-config'] = array('niceName' => 'panorama-config', 'shortHelp' => 'offline Panorama XML, used to reuse existing shared address objects', 'argDesc' => '[panorama.xml]');
+         $this->supportedArguments['keymanager'] = array('niceName' => 'keymanager', 'shortHelp' => 'store API keys for nat1/nat2 in .panconfkeystore using the login from the Excel');
+         $this->supportedArguments['help'] = array('niceName' => 'help', 'shortHelp' => 'this message');
+ 
+-        $this->usageMsg = PH::boldText('USAGE: ') . "php " . basename(__FILE__) . " type=idmz-onboarding excel=[template.xlsx] [out=FOLDER] [ha-group-id=ID] [nat1=IP nat2=IP] [timezone=TZ] [panorama-config=panorama.xml] [keymanager]";
++        $this->usageMsg = PH::boldText('USAGE: ') . "php " . basename(__FILE__) . " type=idmz-onboarding excel=[template.xlsx] settings=[settings.json] [out=FOLDER] [ha-group-id=ID] [nat1=IP nat2=IP] [timezone=TZ] [panorama-config=panorama.xml] [keymanager]";
+ 
+         PH::processCliArgs();
+ 
+         if( isset(PH::$args['help']) )
+             $this->display_usage_and_exit();
+ 
++        if( isset(PH::$args['printsettingsexample']) )
++        {
++            print json_encode(self::settingsExample(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
++            exit(0);
++        }
++
+         foreach( PH::$args as $index => &$arg )
+         {
+             if( !isset($this->supportedArguments[$index]) && $index != "type" && strpos($index, "shadow-") !== 0 )
+@@ -118,6 +174,28 @@ class IDMZ_ONBOARDING__
+         if( !isset(PH::$args['excel']) )
+             $this->display_error_usage_exit('"excel" is missing from arguments');
+ 
++        $this->cfg = self::defaultSettings();
++        if( isset(PH::$args['settings']) )
++        {
++            if( !file_exists(PH::$args['settings']) )
++                derr("settings file not found: " . PH::$args['settings'], null, FALSE);
++            $json = json_decode(file_get_contents(PH::$args['settings']), TRUE);
++            if( !is_array($json) )
++                derr("settings file is no valid JSON: " . PH::$args['settings'], null, FALSE);
++            foreach( $json as $key => $value )
++            {
++                if( !array_key_exists($key, $this->cfg) )
++                    mwarning("settings: unknown key '$key' ignored", null, FALSE);
++                else
++                    $this->cfg[$key] = $value;
++            }
++        }
++        else
++            $this->warnings[] = "no settings= file - environment specific values are missing (see printsettingsexample)";
++        self::$regionParentDG = $this->cfg['region_parent_dg'];
++        foreach( $this->cfg['country_timezone'] as $country => $tz )
++            self::$countryTimezone[strtoupper($country)] = $tz;
++
+         $excelFile = PH::$args['excel'];
+         if( !file_exists($excelFile) )
+             derr("Excel file not found: " . $excelFile, null, FALSE);
+@@ -256,7 +334,7 @@ class IDMZ_ONBOARDING__
+                 elseif( $l === 'ntp-server' ) { if( $value !== "" ) $fw[$i]['ntp'][] = $value; }
+                 elseif( $l === 'is dcs-site?' ) $fw[$i]['is_dcs'] = self::bool($value);
+                 elseif( $l === 'is lab-site?' ) $fw[$i]['is_lab'] = self::bool($value);
+-                elseif( strpos($l, 'l3.int.') === 0 && $i == 0 )
++                elseif( $i == 0 && ( isset($this->cfg['zone_interface'][$label]) || ($this->cfg['zone_label_prefix'] !== '' && stripos($label, $this->cfg['zone_label_prefix']) === 0) ) )
+                     $zones[$label] = $value;
+             }
+ 
+@@ -365,7 +443,7 @@ class IDMZ_ONBOARDING__
+             $fw[$i]['mgmt_prefix'] = isset($tmp[1]) ? $tmp[1] : "32";
+ 
+             $fw[$i]['nat_ip'] = isset(PH::$args['nat' . ($i + 1)]) ? PH::$args['nat' . ($i + 1)] : null;
+-            $fw[$i]['address_object'] = "HST_" . $fw[$i]['hostname'] . "_" . $fw[$i]['mgmt_address'];
++            $fw[$i]['address_object'] = $this->cfg['address_prefix'] . $fw[$i]['hostname'] . "_" . $fw[$i]['mgmt_address'];
+             if( empty($fw[$i]['authcodes']) )
+                 $fw[$i]['authcodes'] = array();
+         }
+@@ -418,7 +496,7 @@ class IDMZ_ONBOARDING__
+ 
+         // DNS only if different from global
+         $dns = isset($fw[0]['dns']) ? $fw[0]['dns'] : array();
+-        $s['dns'] = array_values(array_diff($dns, self::$globalDNS));
++        $s['dns'] = array_values(array_diff($dns, $this->cfg['global_dns']));
+         if( count($s['dns']) == 0 )
+             $s['dns'] = null;
+ 
+@@ -427,7 +505,9 @@ class IDMZ_ONBOARDING__
+         if( $s['ha_group_id'] === null )
+             $this->warnings[] = "HA group-id not set - use argument ha-group-id= (placeholder <GID> used)";
+ 
+-        $s['panorama'] = isset(PH::$args['panorama']) ? PH::$args['panorama'] : self::$defaultPanorama;
++        $s['panorama'] = isset(PH::$args['panorama']) ? PH::$args['panorama'] : $this->cfg['panorama'];
++        if( $s['panorama'] === null )
++            $this->warnings[] = "Panorama IP not set (settings: panorama)";
+ 
+         // interfaces / zones
+         $s['interfaces'] = $this->deriveInterfaces($s['zones_raw']);
+@@ -451,7 +531,8 @@ class IDMZ_ONBOARDING__
+     public function deriveInterfaces($zonesRaw)
+     {
+         $interfaces = array();
+-        $defaultParent = array('L3.int.it' => 'ethernet1/1', 'L3.int.idmz-dcs' => 'ethernet1/2', 'L3.int.idmz-lab' => 'ethernet1/2');
++        $defaultParent = $this->cfg['zone_interface'];
++        $routeZone = $this->cfg['default_route_zone'];
+ 
+         foreach( $zonesRaw as $zone => $raw )
+         {
+@@ -464,21 +545,25 @@ class IDMZ_ONBOARDING__
+                 if( $entry === "" )
+                     continue;
+ 
+-                // L3.int.it: "10.81.240.4/29 GW:.1"
+-                if( $zone === 'L3.int.it' && preg_match('#^(\d+\.\d+\.\d+\.\d+)/(\d+)\s*(GW:\s*\.?(\d+))?#i', $entry, $m) )
++                // default route zone: "192.0.2.4/29 GW:.1" -> firewall IP 192.0.2.4/29, gateway 192.0.2.1 (last octet replaced)
++                if( $zone === $routeZone && preg_match('#^(\d+\.\d+\.\d+\.\d+)/(\d+)\s*(GW:\s*\.?(\d+))?#i', $entry, $m) )
+                 {
+-                    $net = ip2long($m[1]);
+-                    $gwOffset = isset($m[4]) ? (int)$m[4] : 1;
+-                    $gw = long2ip($net + $gwOffset);
+-
+-                    if( isset(PH::$args['it-fw-ip']) )
+-                        $ip = PH::$args['it-fw-ip'];
++                    $ip = isset(PH::$args['it-fw-ip']) ? PH::$args['it-fw-ip'] : $m[1] . "/" . $m[2];
++                    $octets = explode('.', $m[1]);
++                    if( isset($m[4]) && $m[4] !== "" )
++                    {
++                        $octets[3] = (int)$m[4];
++                        $gw = implode('.', $octets);
++                    }
+                     else
+                     {
+-                        $ip = long2ip($net + $gwOffset + 1) . "/" . $m[2];
+-                        $this->warnings[] = "firewall IP on ethernet1/1 not in Excel - assumed $ip (GW $gw) - verify in Visio or use it-fw-ip=";
++                        // no GW given: first host of the network
++                        $mask = (int)$m[2];
++                        $net = ip2long($m[1]) & ($mask == 0 ? 0 : (~0 << (32 - $mask)));
++                        $gw = long2ip($net + 1);
++                        $this->warnings[] = "$zone: no GW in Excel - assumed first host $gw";
+                     }
+-                    $interfaces[] = array('zone' => $zone, 'interface' => 'ethernet1/1', 'tag' => null, 'ip' => $ip, 'gateway' => $gw);
++                    $interfaces[] = array('zone' => $zone, 'interface' => isset($defaultParent[$zone]) ? $defaultParent[$zone] : 'ethernet1/1', 'tag' => null, 'ip' => $ip, 'gateway' => $gw);
+                     continue;
+                 }
+ 
+@@ -646,7 +731,8 @@ class IDMZ_ONBOARDING__
+             $o[] = "set shared address " . $f['address_object'] . " ip-netmask " . $f['mgmt_address'] . "/32";
+             $mgmtObjects[] = $f['address_object'];
+         }
+-        $o[] = "set shared address-group grp_Palo_FWs static [ " . implode(" ", $mgmtObjects) . " ]";
++        if( $this->cfg['mgmt_address_group'] !== null )
++            $o[] = "set shared address-group " . $this->cfg['mgmt_address_group'] . " static [ " . implode(" ", $mgmtObjects) . " ]";
+         $o[] = "";
+ 
+         $o[] = "#--- template";
+@@ -719,11 +805,11 @@ class IDMZ_ONBOARDING__
+             return $if['interface'];
+         }, $s['interfaces'])));
+         if( count($monitored) > 0 )
+-            $o[] = "$tcfg deviceconfig high-availability group monitoring link-monitoring link-group any-interfaces interface [ " . implode(" ", $monitored) . " ]";
++            $o[] = "$tcfg deviceconfig high-availability group monitoring link-monitoring link-group " . $this->cfg['link_monitoring_group'] . " interface [ " . implode(" ", $monitored) . " ]";
+         $o[] = "";
+ 
+         $o[] = "#--- template stack";
+-        $o[] = "set template-stack $TS templates [ $T iDMZ Global ]";
++        $o[] = "set template-stack $TS templates [ " . implode(" ", array_merge(array($T), $this->cfg['stack_templates'])) . " ]";
+         foreach( $fw as $f )
+             $o[] = "set template-stack $TS devices " . self::v($f, 'serial', '<SERIAL>');
+         $o[] = "set template-stack $TS variable \$Peer1-Mgmt-IP type ip-netmask " . $fw[0]['mgmt_address'];
+@@ -741,7 +827,11 @@ class IDMZ_ONBOARDING__
+         $groups = array();
+         $o[] = "#--- SCCM / functional PCs (shared address objects)";
+         foreach( $s['sccm'] as $e )
+-            $groups['AG_SCCM-DistributionSRV'][] = $this->addressLine($o, $e);
++        {
++            $name = $this->addressLine($o, $e);
++            if( $this->cfg['sccm_address_group'] !== null )
++                $groups[$this->cfg['sccm_address_group']][] = $name;
++        }
+         foreach( $s['functional_pcs'] as $e )
+         {
+             $name = $this->addressLine($o, $e);
+@@ -795,7 +885,7 @@ class IDMZ_ONBOARDING__
+         $host = explode('.', $e['name'])[0];
+         if( self::isIP($e['name']) )
+             $host = "SRV";
+-        $name = "HST_" . $host . "_" . $e['ip'];
++        $name = $this->cfg['address_prefix'] . $host . "_" . $e['ip'];
+         $o[] = "set shared address $name ip-netmask " . $e['ip'] . "/32";
+         return $name;
+     }
+@@ -851,7 +941,8 @@ class IDMZ_ONBOARDING__
+             $o[] = "# TODO: request move-dg dg " . $s['device_group'] . " new-parent-dg <PARENT-DG>";
+         $o[] = "";
+         $o[] = "#--- push";
+-        $o[] = "commit-all shared-policy device-group EMEA-EUW-Hub";
++        if( $this->cfg['hub_device_group'] !== null )
++            $o[] = "commit-all shared-policy device-group " . $this->cfg['hub_device_group'];
+         $o[] = "commit-all template-stack " . $s['template_stack'] . " force-template-values yes";
+         $o[] = "commit-all shared-policy device-group " . $s['device_group'];
+         $o[] = "show jobs all";

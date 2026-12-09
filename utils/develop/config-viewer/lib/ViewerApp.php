@@ -1593,7 +1593,8 @@ class ViewerApp
             foreach( $p['runs'] as $name => $r )
                 $out['runs'][$name] = array( 'title' => $r['title'], 'fields' => $r['fields'], 'bp' => $r['bp'], 'result' => $r['result'] !== null, 'input' => $r['input'] );
             foreach( $p['pages'] ?? array() as $name => $pg )
-                $out['pages'][$name] = array( 'title' => $pg['title'], 'plugin' => $p['name'], 'types' => $pg['types'] );
+                $out['pages'][$name] = array( 'title' => $pg['title'], 'plugin' => $p['name'], 'types' => $pg['types'], 'scope' => $pg['scope'] ?? 'project',
+                    'anchor' => $pg['anchor'] ?? null, 'params' => array_keys( $pg['params'] ?? array() ) );
             foreach( $p['projectTypes'] ?? array() as $name => $t )
                 $out['projectTypes'][$name] = array( 'title' => $t['title'], 'text' => $t['text'], 'plugin' => $p['name'], 'roles' => array_values( $t['roles'] ) );
             foreach( $p['kinds'] as $name => $k )

@@ -417,10 +417,9 @@ function panwStorePage(list, src, tabs, preset) {
             src.id === 'support-devices' && shownCsp && t.rows.length ? el('button', { type: 'button', class: 'primary',
                 text: 'Fetch licence files of ' + (t.rows.length === 1 ? 'this firewall' : 'all ' + t.rows.length + ' firewalls shown'),
                 title: 'the licence files from the portal, now (kept in your copy) - for firewalls without internet', onclick: (ev) => fetchAll(ev.currentTarget) }) : null,
-            // the licences of every device of the account and when they end (+ a project's Panorama): a page of its own
-            src.id === 'support-devices' && shownCsp ? el('a', { class: 'button', target: '_blank', rel: 'noopener', text: 'Licence expiry',
-                title: 'every registered device with its licences and when they end - HTML / CSV; with a Panorama project: which devices it manages',
-                href: '#' + new URLSearchParams({ page: 'panw-expiry', csp: shownCsp }).toString() }) : null),
+            // the pages of plug-ins about a CSP account (anchor support-account): a link each
+            ...(src.id === 'support-devices' && shownCsp ? pluginAnchors('support-account', { csp: shownCsp }).map(a =>
+                el('a', { class: 'button', target: '_blank', rel: 'noopener', text: a.title, href: a.href })) : [])),
             t.rows.length ? (src.id === 'support-devices' ? devicesTable(t) : panwRows(t, src.id)) : null);
     }
     // support-devices: per firewall at the end of its row - Fetch (the licence files from the portal) and the zip of them
@@ -432,11 +431,11 @@ function panwStorePage(list, src, tabs, preset) {
         [...tbl.querySelectorAll('tbody tr')].forEach((tr, i) => {
             const r = t.rows[i];
             if (!r) return;
-            // serial number and model: the device page (a tab of its own)
-            const href = '#' + new URLSearchParams({ page: 'panw-device', csp: shownCsp, serial: r.serial }).toString();
-            for (const [i, k] of Object.keys(t.columns).entries())
+            // serial number and model: the page of a plug-in about a device (anchor support-device), in a tab of its own
+            const dp = pluginAnchors('support-device', { csp: shownCsp, serial: r.serial })[0];
+            if (dp) for (const [i, k] of Object.keys(t.columns).entries())
                 if (['serial', 'model'].includes(k) && tr.children[i] && r[k])
-                    tr.children[i].replaceChildren(el('a', { href, target: '_blank', rel: 'noopener', text: r[k], title: 'everything about ' + r.serial + ': hardware, PAN-OS, licences, projects' }));
+                    tr.children[i].replaceChildren(el('a', { href: dp.href, target: '_blank', rel: 'noopener', text: r[k], title: dp.title + ': ' + r.serial }));
             const lic = panwLicences(shownCsp, r.serial, r.files_at || '', tr, () => traceBox.refresh());
             tr.append(lic.node);
             licRows.set(r.serial, lic);

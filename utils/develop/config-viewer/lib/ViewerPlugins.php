@@ -36,6 +36,14 @@
  *                 into %JOB%/.sensitive/ are downloadable once (then removed), by write members
  *   - project types (interface 2) roles of a project, each bound to its own system (e.g. tenant migration: source
  *                 and target SCM tenant), writing only into the roles marked 'write'; pages can belong to project types
+ *   - reports     (interface 2) a page block 'report' (read only): the plug-in builds sections - facts, tables, links,
+ *                 notes - as data (ViewerPluginContext: the user's copy of the support portal, PANW data, his projects,
+ *                 state of the plug-in per user), the viewer draws them; 'actions' (buttons: a callable on the server,
+ *                 optionally with one of the user's API keys of a firewall / Panorama - the plug-in gets the answer of a
+ *                 read-only operational command, never the key), 'export' (the report as a file: html, csv, json).
+ *                 A page with 'scope' => 'global' belongs to no project: its 'params' (name => pattern) come with the
+ *                 address of the page; its 'anchor' names where the viewer links to it (support-device: a device of
+ *                 the support portal, params csp + serial; support-account: a CSP account of the copy, param csp)
  * A run type can set environment variables for its run ('env', %PLUGIN% = the folder of the plug-in) - so pan-os-php can
  * load files that the plug-in brings (e.g. PANOSPHP_MIGRATION_PARSERS => '%PLUGIN%/parser').
  * The browser page shows the run types with the fields the plug-in declares - a plug-in brings no script for the page.
@@ -314,8 +322,15 @@ class ViewerPlugins
             if( !is_array( $b ) || !is_string( $b['name'] ?? null ) || !preg_match( '/^[a-z][a-z0-9_-]{0,30}$/', $b['name'] ) || isset( $blocks[$b['name']] ) )
                 throw new Exception( 'page ' . $page . ': a block needs a "name" (lower case, unique)' );
             $kind = $b['kind'] ?? null;
-            if( !in_array( $kind, array( 'form', 'table', 'approval', 'matrix' ), TRUE ) )
-                throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': "kind" must be form, table, approval or matrix' );
+            if( !in_array( $kind, array( 'form', 'table', 'approval', 'matrix', 'report' ), TRUE ) )
+                throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': "kind" must be form, table, approval, matrix or report' );
+            if( $kind === 'report' )
+            {
+                $blocks[$b['name']] = self::checkReport( 'page ' . $page . ', block ' . $b['name'], $b );
+                continue;
+            }
+            if( ( $pg['scope'] ?? 'project' ) === 'global' )
+                throw new Exception( 'page ' . $page . ': a page of scope global holds report blocks only' );
             foreach( array( 'defaults', 'check', 'rows', 'areas', 'cells' ) as $c )
                 if( isset( $b[$c] ) && !is_callable( $b[$c] ) )
                     throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': "' . $c . '" must be callable' );
@@ -371,8 +386,148 @@ class ViewerPlugins
                 throw new Exception( 'page ' . $page . ': "projectTypes": names of project types of this plug-in' );
             $types[] = $plugin . '-' . $t;
         }
+        // global pages: no project - the parameters of the address, where the viewer links to the page
+        $scope = $pg['scope'] ?? 'project';
+        if( !in_array( $scope, array( 'project', 'global' ), TRUE ) )
+            throw new Exception( 'page ' . $page . ': "scope" must be project or global' );
+        $params = array();
+        foreach( (array)( $pg['params'] ?? array() ) as $n => $re )
+        {
+            if( $scope !== 'global' || !is_string( $n ) || !preg_match( '/^[a-z][a-z0-9_]{0,20}$/', $n ) || !is_string( $re ) || @preg_match( $re, '' ) === FALSE
+                || in_array( $n, array( 'page', 'key', 'format', 'pid' ), TRUE ) )
+                throw new Exception( 'page ' . $page . ': "params" (a global page): name => pattern' );
+            $params[$n] = $re;
+        }
+        $anchor = $pg['anchor'] ?? null;
+        if( $anchor !== null && ( $scope !== 'global' || !isset( self::ANCHORS[$anchor] ) || array_diff( self::ANCHORS[$anchor], array_keys( $params ) ) !== array() ) )
+            throw new Exception( 'page ' . $page . ': "anchor" (a global page): ' . implode( ', ', array_map( function( $a, $p ) { return $a . ' (params ' . implode( ', ', $p ) . ')'; },
+                array_keys( self::ANCHORS ), self::ANCHORS ) ) );
+        if( $scope === 'global' && $types !== array() )
+            throw new Exception( 'page ' . $page . ': a global page has no project types' );
         return array( 'plugin' => $plugin, 'feature' => $feature, 'page' => $page, 'title' => self::text( $pg['title'] ?? $page, 'title', 80 ),
-            'text' => self::text( $pg['text'] ?? '', 'text', 1000 ), 'blocks' => $blocks, 'types' => $types );
+            'text' => self::text( $pg['text'] ?? '', 'text', 1000 ), 'blocks' => $blocks, 'types' => $types, 'scope' => $scope, 'params' => $params,
+            'anchor' => $anchor );
+    }
+
+    /** where the viewer links to a global page of a plug-in: anchor => the parameters it gives */
+    const ANCHORS = array( 'support-device' => array( 'csp', 'serial' ), 'support-account' => array( 'csp' ) );
+    /** the formats of the export of a report */
+    const REPORT_FORMATS = array( 'html' => 'text/html; charset=utf-8', 'csv' => 'text/csv; charset=utf-8', 'json' => 'application/json' );
+
+    /**
+     * a report block: 'report' (callable( ViewerPluginPage, ViewerPluginContext ): the report, ViewerPlugins::report()),
+     * 'actions' (name => label, call (callable( ViewerPluginPage, ViewerPluginContext, array $values ): array with
+     * 'message'), 'key' => 'panos' (the user picks one of his API keys), 'fields' (select fields: name => label; the
+     * options come with the report: options.<name>), 'confirm' (a question before)), 'export' (callable(
+     * ViewerPluginPage, ViewerPluginContext, string $format ): array name, body) with 'formats' (html, csv, json)
+     */
+    private static function checkReport( string $where, array $b ): array
+    {
+        if( !isset( $b['report'] ) || !is_callable( $b['report'] ) )
+            throw new Exception( $where . ': a report needs "report" (callable)' );
+        $actions = array();
+        foreach( (array)( $b['actions'] ?? array() ) as $n => $a )
+        {
+            if( !is_string( $n ) || !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $n ) || !is_array( $a ) || !isset( $a['call'] ) || !is_callable( $a['call'] ) )
+                throw new Exception( $where . ': "actions": name => label, call (callable)' );
+            if( isset( $a['key'] ) && $a['key'] !== 'panos' )
+                throw new Exception( $where . ', action ' . $n . ': "key" can only be panos' );
+            $fields = array();
+            foreach( (array)( $a['fields'] ?? array() ) as $fn => $fl )
+            {
+                if( !is_string( $fn ) || !preg_match( '/^[a-z][a-z0-9_]{0,20}$/', $fn ) || in_array( $fn, array( 'action', 'kid' ), TRUE ) )
+                    throw new Exception( $where . ', action ' . $n . ': "fields": name => label' );
+                $fields[$fn] = self::text( $fl, 'label', 80 );
+            }
+            $actions[$n] = array( 'name' => $n, 'label' => self::text( $a['label'] ?? $n, 'label', 60 ), 'title' => self::text( $a['title'] ?? '', 'title', 300 ),
+                'key' => $a['key'] ?? null, 'fields' => $fields, 'confirm' => self::text( $a['confirm'] ?? '', 'confirm', 300 ), 'call' => $a['call'] );
+        }
+        $formats = array();
+        foreach( (array)( $b['formats'] ?? array() ) as $f )
+            if( !is_string( $f ) || !isset( self::REPORT_FORMATS[$f] ) )
+                throw new Exception( $where . ': "formats": html, csv, json' );
+            else
+                $formats[] = $f;
+        if( $formats !== array() && ( !isset( $b['export'] ) || !is_callable( $b['export'] ) ) )
+            throw new Exception( $where . ': "formats" need "export" (callable)' );
+        return array( 'name' => $b['name'], 'kind' => 'report', 'title' => self::text( $b['title'] ?? $b['name'], 'title', 120 ),
+            'text' => self::text( $b['text'] ?? '', 'text', 1000 ), 'fields' => array(), 'report' => $b['report'], 'actions' => $actions,
+            'formats' => $formats, 'export' => $b['export'] ?? null, 'defaults' => null, 'check' => null );
+    }
+
+    /**
+     * what the viewer sends to the browser of a report: only known keys, texts as texts, links only to https:// or to a
+     * page of the viewer (#…) - sections (title, text, facts: label / value, table: columns / rows, notes), summary,
+     * notes, options (of the select fields of actions). A cell is a text or { text, href, title, class, download:
+     * { kind, content, file } (a file of the Updates page of the support portal), licences: { csp, serial, at } (the
+     * licence files of a device) }; a row may have _class (bad, warn, ok)
+     */
+    public static function report( $r ): array
+    {
+        $r = is_array( $r ) ? $r : array();
+        $txt = function( $v, int $max = 2000 ) { return is_scalar( $v ) || $v === null ? mb_substr( (string)$v, 0, $max ) : ''; };
+        $cls = function( $v ) { return is_string( $v ) && in_array( $v, array( 'bad', 'warn', 'ok', 'muted' ), TRUE ) ? $v : null; };
+        $cell = function( $v ) use ( $txt, $cls ) {
+            if( !is_array( $v ) )
+                return $txt( $v );
+            $c = array( 'text' => $txt( $v['text'] ?? '' ) );
+            $href = (string)( $v['href'] ?? '' );
+            if( $href !== '' && ( preg_match( '#^https://[^\s"<>]+$#', $href ) || preg_match( '#^\#[A-Za-z0-9=&%._~+-]*$#', $href ) ) )
+                $c['href'] = $href;
+            if( isset( $v['title'] ) )
+                $c['title'] = $txt( $v['title'], 300 );
+            if( ( $k = $cls( $v['class'] ?? null ) ) !== null )
+                $c['class'] = $k;
+            if( isset( $v['download'] ) && is_array( $v['download'] ) && in_array( $v['download']['kind'] ?? null, array( 'software', 'dynamic' ), TRUE ) )
+                $c['download'] = array( 'kind' => $v['download']['kind'], 'content' => $txt( $v['download']['content'] ?? '', 200 ), 'file' => $txt( $v['download']['file'] ?? '', 200 ),
+                    'version' => $txt( $v['download']['version'] ?? '', 80 ), 'csp' => $txt( $v['download']['csp'] ?? '', 20 ) );
+            if( isset( $v['licences'] ) && is_array( $v['licences'] ) )
+                $c['licences'] = array( 'csp' => $txt( $v['licences']['csp'] ?? '', 20 ), 'serial' => $txt( $v['licences']['serial'] ?? '', 64 ),
+                    'at' => $txt( $v['licences']['at'] ?? '', 40 ) );
+            return $c;
+        };
+        $out = array( 'notes' => array(), 'summary' => array(), 'sections' => array(), 'options' => array() );
+        foreach( array_slice( (array)( $r['notes'] ?? array() ), 0, 50 ) as $n )
+            $out['notes'][] = $txt( $n, 500 );
+        foreach( array_slice( (array)( $r['summary'] ?? array() ), 0, 30, TRUE ) as $k => $v )
+            $out['summary'][$txt( $k, 80 )] = $txt( $v, 200 );
+        foreach( array_slice( (array)( $r['options'] ?? array() ), 0, 20, TRUE ) as $k => $opts )
+            foreach( array_slice( (array)$opts, 0, 2000, TRUE ) as $v => $l )
+                $out['options'][$txt( $k, 30 )][] = array( 'value' => $txt( $v, 200 ), 'label' => $txt( $l, 200 ) );
+        foreach( array_slice( (array)( $r['sections'] ?? array() ), 0, 50 ) as $s )
+        {
+            if( !is_array( $s ) )
+                continue;
+            $o = array( 'title' => $txt( $s['title'] ?? '', 200 ), 'text' => $txt( $s['text'] ?? '', 2000 ), 'facts' => array(), 'notes' => array() );
+            if( ( $k = $cls( $s['class'] ?? null ) ) !== null )
+                $o['class'] = $k;
+            foreach( array_slice( (array)( $s['facts'] ?? array() ), 0, 100 ) as $f )
+                if( is_array( $f ) )
+                    $o['facts'][] = array( 'label' => $txt( $f['label'] ?? '', 120 ), 'value' => $cell( $f['value'] ?? '' ) );
+            foreach( array_slice( (array)( $s['notes'] ?? array() ), 0, 50 ) as $n )
+                $o['notes'][] = $txt( $n, 500 );
+            if( isset( $s['table'] ) && is_array( $s['table'] ) )
+            {
+                $cols = array();
+                foreach( array_slice( (array)( $s['table']['columns'] ?? array() ), 0, 60, TRUE ) as $ck => $cl )
+                    $cols[$txt( $ck, 60 )] = $txt( $cl, 120 );
+                $rows = array();
+                foreach( array_slice( (array)( $s['table']['rows'] ?? array() ), 0, 5000 ) as $row )
+                {
+                    if( !is_array( $row ) )
+                        continue;
+                    $x = array();
+                    foreach( array_keys( $cols ) as $ck )
+                        $x[$ck] = $cell( $row[$ck] ?? '' );
+                    if( ( $k = $cls( $row['_class'] ?? null ) ) !== null )
+                        $x['_class'] = $k;
+                    $rows[] = $x;
+                }
+                $o['table'] = array( 'columns' => $cols, 'rows' => $rows );
+            }
+            $out['sections'][] = $o;
+        }
+        return $out;
     }
 
     /**
@@ -943,5 +1098,110 @@ class ViewerPluginPage
     public function diffEntries( string $jid ): ?array
     {
         return ( $this->reader )( 'diff-entries', $jid );
+    }
+}
+
+/**
+ * what the report, the actions and the export of a report block get besides the page (interface 2): read access to the
+ * data of the viewer for the user who looks at the page - his copy of the support portal, the PANW data, his projects
+ * (read permission), his API keys (label and target only), the parameters of a global page - and a state of the plug-in
+ * per user (JSON). panosOp(): only in an action with 'key' => 'panos' - a read-only operational command (<show>…) with the
+ * key the user picked; the plug-in never gets the key. Nothing here returns a secret.
+ */
+class ViewerPluginContext
+{
+    private $params;
+    private $reader;
+
+    public function __construct( array $params, callable $reader )
+    {
+        $this->params = $params;
+        $this->reader = $reader;
+    }
+
+    /** a parameter of the address of a global page (checked against its pattern); '' when not given */
+    public function param( string $name ): string
+    {
+        return (string)( $this->params[$name] ?? '' );
+    }
+
+    /** the project of a project page: pid, name, platform of its newest version (panorama, firewall, scm, unknown); null: a global page */
+    public function project(): ?array
+    {
+        return ( $this->reader )( 'project' );
+    }
+
+    /** the user: login name */
+    public function user(): string
+    {
+        return (string)( $this->reader )( 'user' );
+    }
+
+    /** the user's copy of the support portal (PanwSupportStore); an exception when he may not use the support portal */
+    public function supportStore(): PanwSupportStore
+    {
+        return ( $this->reader )( 'support-store' );
+    }
+
+    /** the folder of a source of PANW data (the installation, else the image); null: no data */
+    public function panwDir( string $source ): ?string
+    {
+        return ( $this->reader )( 'panw-dir', $source );
+    }
+
+    /** a live query of a source of PANW data with the user's sign-in (support-updates, …) - in => table */
+    public function panwLive( string $source, array $in ): array
+    {
+        return ( $this->reader )( 'panw-live', $source, array_map( 'strval', $in ) );
+    }
+
+    /** whether the user is signed in for a live source (support-updates: the support portal) */
+    public function signedIn( string $source ): bool
+    {
+        return (bool)( $this->reader )( 'signed-in', $source );
+    }
+
+    /** the projects the user can read: pid, name */
+    public function projects(): array
+    {
+        return (array)( $this->reader )( 'projects' );
+    }
+
+    /**
+     * the newest version of a project the user can read: cid, name, created, platform, and 'file' - its configuration,
+     * to read (never to change); null: no version / no such project
+     */
+    public function projectConfig( string $pid ): ?array
+    {
+        return ( $this->reader )( 'project-config', $pid );
+    }
+
+    /** the user's API keys of firewalls / Panorama: kid, label, target, port, project (used by the project of $pid) - never the key */
+    public function keys( ?string $pid = null ): array
+    {
+        return (array)( $this->reader )( 'keys', $pid );
+    }
+
+    /** the key the user picked for this action: kid, label, target, port (null: none) */
+    public function key(): ?array
+    {
+        return ( $this->reader )( 'key' );
+    }
+
+    /** a read-only operational command (<show>…) with the key the user picked for this action - the answer of the XML API */
+    public function panosOp( string $cmd ): DOMDocument
+    {
+        return ( $this->reader )( 'panos-op', $cmd );
+    }
+
+    /** a state of the plug-in for this user (null: none) - per plug-in, $name: [a-z0-9-] */
+    public function state( string $name ): ?array
+    {
+        return ( $this->reader )( 'state', $name );
+    }
+
+    public function setState( string $name, ?array $data ): void
+    {
+        ( $this->reader )( 'set-state', $name, $data );
     }
 }
