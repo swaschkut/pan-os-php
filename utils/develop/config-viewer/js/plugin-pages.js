@@ -1,5 +1,6 @@
 /*
- * pan-os-php config viewer - browser part, pages of plug-ins (interface 2): forms, tables, approval steps, matrices.
+ * pan-os-php config viewer - browser part, pages of plug-ins (interface 2): forms, tables, approval steps, matrices,
+ * reports; global pages of plug-ins (#page=plugin&key=…) and the links to them (anchors).
  * Part of app.js in a file of its own: declarations only (functions, constants) - nothing runs when the file is
  * loaded. index.html loads the parts before app.js, which holds the helpers, the viewer / editor and the start.
  */
@@ -11,10 +12,13 @@
 function pluginPageCard(base, key, meta) {
     const body = el('div', {}, el('p', { class: 'muted', text: 'loading…' }));
     const card = el('div', { class: 'card' }, el('h2', { text: meta.title }), body);
+    // a global page: its own address (plugin-pages/<key>) and the parameters of the page
+    const path = meta.path || (base + '/pages/' + key);
     const load = () => run(async () => {
-        const pg = await api('GET', base + '/pages/' + key);
+        const pg = await api('GET', path + (meta.query ? '?' + meta.query : ''));
         body.replaceChildren(pg.text ? el('p', { class: 'muted', text: pg.text }) : '',
-            ...pg.blocks.map(b => b.kind === 'table' ? pluginTableBlock(base, key, b, pg.write, load)
+            ...pg.blocks.map(b => b.kind === 'report' ? pluginReportBlock(path, meta.query || '', b, load)
+                : b.kind === 'table' ? pluginTableBlock(base, key, b, pg.write, load)
                 : b.kind === 'matrix' ? pluginMatrixBlock(base, key, b, load)
                 : b.kind === 'approval' ? pluginApprovalBlock(base, key, b, pg.write, load) : pluginFormBlock(base, key, b, pg.write, load)));
     });
@@ -290,3 +294,121 @@ function pluginMatrixBlock(base, key, b, reload) {
         setTimeout(() => { if (node.isConnected) reload(); }, 10000);
     return node;
 }
+
+// ---------------------------------------------------------------- reports of plug-ins (block kind report) and global pages
+// The plug-in builds sections (facts, tables, notes) as data; the viewer draws them. A cell is a text or { text, href,
+// title, class, download (a file of the Updates page of the support portal: the download button of PANW data), licences
+// (the licence files of a device: Fetch / Zip) }. Actions: buttons the server runs (with one of the user's API keys when
+// the action asks for one); exports: the report as a file.
+
+// the message of the last action of a report, shown once after the page is drawn again: path/block => text
+const pluginReportMsg = new Map();
+
+function pluginReportCell(v, tr) {
+    if (v === null || v === undefined || typeof v !== 'object') return el('span', { text: String(v === null || v === undefined ? '' : v) });
+    const cls = v.class ? 'plugin-report-' + v.class : '';
+    const parts = [];
+    if (v.href) parts.push(el('a', Object.assign({ href: v.href, text: v.text, title: v.title || '', class: cls },
+        /^https:\/\//.test(v.href) ? { target: '_blank', rel: 'noopener noreferrer' } : {})));
+    else if (v.text !== '') parts.push(el('span', { text: v.text, title: v.title || '', class: cls }));
+    // a file of the Updates page: the same download button as on the Updates page (into the viewer, for every user)
+    if (v.download) {
+        const holder = tr || el('div', {});
+        const dl = panwDownloads(() => ({ csp: v.download.csp || '', kind: v.download.kind, content: v.download.content }), null, () => holder.isConnected);
+        // the cell of the Updates page (it repaints itself), shown inline next to the text
+        const td = dl.cell({ file: v.download.file, version: v.download.version }, holder);
+        td.classList.add('plugin-report-download');
+        parts.push(td);
+        dl.refresh().catch(() => {});
+    }
+    // the licence files of a device: Fetch (from the portal, into the user's copy) and Zip
+    if (v.licences) parts.push(panwLicences(v.licences.csp, v.licences.serial, v.licences.at || '', null, null).node);
+    return el('span', {}, ...parts);
+}
+
+function pluginReportBlock(path, query, b, reload) {
+    const qs = (extra) => {
+        const u = new URLSearchParams(query || '');
+        for (const [k, v] of Object.entries(extra || {})) u.set(k, v);
+        const t = u.toString();
+        return t ? '?' + t : '';
+    };
+    const r = b.report || {};
+    const msgKey = path + '/' + b.name;
+    const msg = el('span', {});
+    if (pluginReportMsg.has(msgKey)) { msg.replaceChildren(el('span', { class: 'muted', text: pluginReportMsg.get(msgKey) })); pluginReportMsg.delete(msgKey); }
+    const keys = b.keys || [];
+    const keyPick = keys.length ? el('select', { title: 'one of your API keys (Account, My API keys) - the plug-in never gets the key' },
+        keys.map(k => el('option', { value: k.kid, text: k.label + ' - ' + k.target + (k.port ? ':' + k.port : '') + (k.project ? ' (used by this project)' : '') }))) : null;
+    const actions = (b.actions || []).map(a => {
+        const inputs = {};
+        const fields = Object.entries(a.fields || {}).map(([n, label]) => {
+            const sel = el('select', {}, ((r.options || {})[n] || []).map(o => el('option', { value: o.value, text: o.label })));
+            inputs[n] = sel;
+            return el('label', {}, label + ' ', sel);
+        });
+        const btn = el('button', { type: 'button', text: a.label, title: a.title || '' });
+        btn.addEventListener('click', async () => {
+            if (a.key && !keyPick) { msg.replaceChildren(el('span', { class: 'error', text: 'no API key of yours - Account, My API keys' })); return; }
+            if (a.confirm && !confirm(a.confirm)) return;
+            btn.disabled = true;
+            msg.replaceChildren(el('span', { class: 'panw-row-state', text: a.label + ' …' }));
+            try {
+                const res = await api('POST', path + '/blocks/' + b.name + '/action' + qs(), { action: a.name, kid: a.key ? keyPick.value : '',
+                    values: Object.fromEntries(Object.entries(inputs).map(([n, sel]) => [n, sel.value])) });
+                pluginReportMsg.set(msgKey, res.message || 'done');
+                reload();
+            } catch (e) {
+                msg.replaceChildren(el('span', { class: 'error', text: (e && e.message) || String(e) }));
+                btn.disabled = false;
+            }
+        });
+        return el('span', { class: 'row' }, ...fields, btn);
+    });
+    const exports = (b.formats || []).map(f => el('a', { class: 'button', download: '', text: 'Export ' + f.toUpperCase(),
+        href: API + '/' + path + '/blocks/' + b.name + '/export' + qs({ format: f }) }));
+    const summary = Object.keys(r.summary || {}).length ? el('table', { class: 'plain' }, el('tbody', {},
+        el('tr', {}, Object.keys(r.summary).map(k => el('th', { text: k.replace(/_/g, ' ') }))),
+        el('tr', {}, Object.values(r.summary).map(v => el('td', { text: v }))))) : null;
+    const sections = (r.sections || []).map(s => {
+        const facts = (s.facts || []).length ? el('table', { class: 'plain plugin-report-facts' }, el('tbody', {},
+            s.facts.map(f => el('tr', {}, el('th', { text: f.label }), el('td', { class: 'wrap' }, pluginReportCell(f.value)))))) : null;
+        let tbl = null;
+        if (s.table) {
+            const cols = Object.keys(s.table.columns || {});
+            const rows = (s.table.rows || []).map(row => {
+                const tr = el('tr', { class: row._class ? 'plugin-report-row-' + row._class : '' });
+                // long texts wrap, short ones (versions, serial numbers) stay on one line
+                const len = (v) => String(v && typeof v === 'object' ? v.text : (v === null || v === undefined ? '' : v)).length;
+                tr.append(...cols.map(k => el('td', { class: len(row[k]) > 40 ? 'wrap' : 'nowrap' }, pluginReportCell(row[k], tr))));
+                return tr;
+            });
+            tbl = rows.length ? el('div', { class: 'tablewrap' }, table(Object.values(s.table.columns), rows)) : el('p', { class: 'muted', text: 'none' });
+        }
+        return el('div', { class: 'plugin-report-section' + (s.class ? ' plugin-report-' + s.class : '') }, s.title ? el('h3', { text: s.title }) : null,
+            s.text ? el('p', { class: 'muted', text: s.text }) : null, facts, tbl, ...(s.notes || []).map(n => el('p', { class: 'muted', text: n })));
+    });
+    return el('div', { class: 'plugin-report' }, el('h3', { text: b.title }), b.text ? el('p', { class: 'muted', text: b.text }) : null,
+        b.error ? el('p', { class: 'error', text: b.error }) : null,
+        actions.length || exports.length ? el('div', { class: 'row' }, keyPick, ...actions, ...exports, msg) : msg,
+        summary, (r.notes || []).length ? el('ul', { class: 'muted' }, r.notes.map(n => el('li', { text: n }))) : null, ...sections);
+}
+
+// the global pages of plug-ins for an anchor (support-device: a device of the support portal, support-account: a CSP
+// account): title and address of each
+function pluginAnchors(anchor, params) {
+    const pages = ((state.meta || {}).plugins || {}).pages || {};
+    return Object.entries(pages).filter(([, pg]) => pg.scope === 'global' && pg.anchor === anchor)
+        .map(([key, pg]) => ({ title: pg.title, href: '#' + new URLSearchParams(Object.assign({ page: 'plugin', key }, params)).toString() }));
+}
+
+// a global page of a plug-in: #page=plugin&key=<plugin>-<page>&<params of the page>
+async function showPluginGlobalPage(key, h) {
+    const meta = (((state.meta || {}).plugins || {}).pages || {})[key];
+    if (!meta || meta.scope !== 'global') { main(el('p', { class: 'error', text: 'This page of a plug-in is not here (not installed or not licensed).' })); return; }
+    const params = {};
+    for (const n of meta.params || []) if (h.get(n)) params[n] = h.get(n);
+    setPlace(Object.assign({ page: 'plugin', key }, params));
+    main(pluginPageCard(null, key, Object.assign({}, meta, { path: 'plugin-pages/' + key, query: new URLSearchParams(params).toString() })));
+}
+

@@ -1009,119 +1009,6 @@ $fam5 = array( 'name' => 'PA-3500 Series', 'key' => 'pa-3500-series', 'kind' => 
 eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ); }, $build->invoke( null, array( $fam5 ), array() ) ),
     array( 'PA-3510:a.png,d.png', 'PA-3520:a.png,d.png', 'PA-3530:c.png', 'PA-3540:b.png' ),
     'hardware: per model the most exact pictures (fewest models named), never one of another model, each picture once' );
-// the device page: the model as the hardware data names it (the portal names some by their part number)
-require_once dirname( __FILE__ ) . '/../lib/misc-classes/panw-data/PanwDeviceOverview.php';
-eq( array_map( array( 'PanwDeviceOverview', 'modelOf' ), array( 'PAN-PA-3250', 'PA-3220', 'PAN-PA-3250-AC', 'pa-440', 'PAN-M-600', 'WF-500-B', 'PA-VM-300', 'ION3000', 'PA-410R' ) ),
-    array( 'PA-3250', 'PA-3220', 'PA-3250', 'PA-440', 'M-600', 'WF-500-B', 'PA-VM-300', 'ION 3000', 'PA-410R' ), 'device page: the model of a part number (PAN-PA-3250 -> PA-3250)' );
-// the device page: the hardware of the model is its row of the hardware data (front panel, documents, ports, dates)
-$ov = PanwDeviceOverview::build( array( 'serial' => 'X1', 'model' => 'PAN-PA-3220', 'panos' => '' ), function( string $id ) use ( $root9 ): ?string {
-    return PanwData::meta( $root9, $id ) !== null ? $root9 . '/' . $id : null; } );
-eq( array( $ov['sections'][1]['title'], $ov['sections'][1]['record']['row']['family'] ?? null, $ov['sections'][1]['record']['row']['front'] ?? null, $ov['sections'][1]['notes'] ),
-    array( 'Hardware - PA-3220', 'PA-3200 Series', array( 'pa-3200-series-front-1.png' ), array( 'the portal names it PAN-PA-3220' ) ),
-    'device page: the hardware row of the model (not the product comparison), the portal name noted' );
-// the firewalls of a Panorama (show devices all): advisories of their version and the version of the release that fixes
-// all of them, preferred / newest of the release (the portal), content against the newest, HA peers, the offline package
-require_once dirname( __FILE__ ) . '/../lib/misc-classes/panw-data/PanwFleetReport.php';
-@mkdir( $tmp . '/fleet-site/security.paloaltonetworks.com', 0755, TRUE );
-file_put_contents( $tmp . '/fleet-site/security.paloaltonetworks.com/json', json_encode( array(
-    array( 'ID' => 'CVE-2099-1001', 'severity' => 'HIGH', 'baseScore' => 8.1, 'title' => 'Test one', 'product' => array( 'PAN-OS' ), 'version' => array( 'PAN-OS 11.1' ),
-        'affected' => array( '< 11.1.7-h12' ), 'fixed' => array( '>= 11.1.4-h14, >= 11.1.7-h12' ), 'affected_list' => array( 'PAN-OS 11.1.6', 'PAN-OS 11.1.6-h3', 'PAN-OS 11.1.7' ),
-        'updated' => '2099-02-01T00:00:00.000Z' ),
-    array( 'ID' => 'CVE-2099-1002', 'severity' => 'CRITICAL', 'baseScore' => 9.3, 'title' => 'Test two', 'product' => array( 'PAN-OS' ), 'version' => array( 'PAN-OS 11.1', 'PAN-OS 10.2' ),
-        'affected' => array( '< 11.1.6-h3', '< 10.2.9' ), 'fixed' => array( '>= 11.1.6-h3', '>= 10.2.9' ), 'affected_list' => array( 'PAN-OS 11.1.6', 'PAN-OS 10.2.8' ),
-        'updated' => '2099-02-02T00:00:00.000Z' ) ) ) );
-PanwData::update( $tmp . '/fleet', 'security-advisories', PanwData::folderFetcher( $tmp . '/fleet-site' ) );
-$fleetDirs = function( string $id ) use ( $tmp ): ?string {
-    if( $id === 'security-advisories' )
-        return $tmp . '/fleet/security-advisories';
-    return $id === 'eol-software' && PanwData::meta( $tmp . '/cache12', $id ) !== null ? $tmp . '/cache12/' . $id : null;
-};
-$sda = '<response status="success"><result><devices>'
-    . '<entry name="F1"><serial>F1</serial><hostname>fw-a</hostname><model>PA-3220</model><sw-version>11.1.6</sw-version><app-version>8783-9149</app-version>'
-    . '<av-version>5768-6296</av-version><wildfire-version>0</wildfire-version><connected>yes</connected><ha><state>active</state><peer><serial>F2</serial></peer></ha>'
-    . '<vsys><entry name="vsys1"><display-name>vsys1</display-name></entry></vsys></entry>'
-    . '<entry name="F2"><serial>F2</serial><hostname>fw-b</hostname><model>PA-3220</model><sw-version>11.1.6-h3</sw-version><app-version>9183-10399</app-version>'
-    . '<av-version>5768-6296</av-version><connected>yes</connected><ha><state>passive</state><peer><serial>F1</serial></peer></ha></entry>'
-    . '<entry name="F3"><serial>F3</serial><hostname>fw-c</hostname><model>PA-440</model><sw-version>10.2.8</sw-version><app-version>9183-10399</app-version>'
-    . '<av-version>5768-6296</av-version><connected>no</connected></entry></devices></result></response>';
-$fdev = PanwFleetReport::devices( $sda );
-$sw = array( 'PA-3220' => array( array( '11.1.6', '' ), array( '11.1.6-h3', 'Preferred' ), array( '11.1.7-h13', '' ), array( '11.1.8', '' ) ),
-    'PA-440' => array( array( '10.2.8', 'Previously Preferred' ), array( '10.2.9', 'Preferred' ), array( '10.2.10', '' ) ) );
-$asked = array();
-$fq = function( array $in ) use ( $sw, &$asked ) {
-    $asked[] = $in['kind'] . ':' . ( $in['model'] ?? $in['content'] ?? '' );
-    if( $in['kind'] === 'software' )
-    {
-        $plat = $in['model'] === 'PA-440' ? '400' : '3200';
-        return array( 'info' => array( 'content' => 'PAN-OS for the PA-' . $plat, 'content_label' => 'PAN-OS for the PA-' . $plat . ' Platform' ),
-            'rows' => array_map( function( $v ) use ( $plat ) { return array( 'version' => $v[0], 'release_type' => $v[1], 'file' => 'PanOS_' . $plat . '-' . $v[0] ); }, $sw[$in['model']] ) );
-    }
-    $ch = array( array( 'value' => 'CONTENTS', 'label' => 'Apps + Threats' ), array( 'value' => 'VIRUS', 'label' => 'Antivirus' ), array( 'value' => 'WILDFIRE', 'label' => 'WildFire 9.2 and higher' ) );
-    $latest = array( 'CONTENTS' => array( '9183-10399', 'panupv2-all-contents-9183-10399' ), 'VIRUS' => array( '5768-6296', 'panup-all-antivirus-5768-6296' ),
-        'WILDFIRE' => array( '1142235-1146961', 'panupv3-all-wildfire-1142235-1146961' ) );
-    $c = $in['content'] ?? 'CONTENTS';
-    return array( 'choices' => array( 'content' => $ch ), 'rows' => array( array( 'version' => $latest[$c][0], 'file' => $latest[$c][1] ) ) );
-};
-$fnotes = array();
-$frep = PanwFleetReport::build( $fdev, $fleetDirs, PanwFleetReport::portal( array_column( $fdev, 'model' ), $fq, $fnotes ), $fnotes );
-$fr = array_column( $frep['rows'], null, 'serial' );
-eq( array( count( $fdev ), PanwFleetReport::fixFor( ">= 11.1.4-h14, >= 11.1.7-h12", '11.1.6' ), PanwFleetReport::fixFor( "PAN-OS 11.1: >= 11.1.4-h14, >= 11.1.7-h12", '11.1.6' ),
-        PanwFleetReport::cmp( '11.1.6-h3', '11.1.6' ), PanwFleetReport::cmp( '11.1.10', '11.1.9-h5' ) ),
-    array( 3, null, '11.1.7-h12', 1, 1 ), 'fleet: devices of show devices all (not their vsys), the fix of a release, versions compared' );
-eq( array( $fr['F1']['advisories'], $fr['F1']['worst'], $fr['F1']['fix'], $fr['F1']['recommended'], $fr['F1']['preferred'], $fr['F1']['preferred_of_release'], $fr['F1']['content_outdated'],
-        $fr['F2']['advisories'], $fr['F2']['preferred'], $fr['F2']['recommended'], $fr['F3']['fix'], $fr['F3']['recommended'], $fr['F3']['preferred'], $fr['F1']['latest_of_release'] ),
-    array( 2, 'CRITICAL', '11.1.7-h12', '11.1.7-h13', 'no', '11.1.6-h3', 'Apps + Threats', 1, 'yes', '11.1.7-h13', '10.2.9', '10.2.9', 'Previously Preferred', '11.1.8' ),
-    'fleet: per firewall the advisories, the version that fixes all in its release, the recommendation (offered, not below the fix / the preferred release), content' );
-eq( array( $frep['ha'][0]['pair'] ?? null, $frep['ha'][0]['differences'] ?? null, $fr['F2']['ha_note'] !== '', array_map( function( $p ) { return $p['file'] . ' for ' . $p['for']; }, $frep['package'] ),
-        $frep['summary'], $asked ),
-    array( 'fw-a / fw-b', 'PAN-OS: 11.1.6 / 11.1.6-h3; Apps + Threats: 8783-9149 / 9183-10399', TRUE,
-        array( 'PanOS_3200-11.1.7-h13 for fw-a, fw-b', 'panupv2-all-contents-9183-10399 for fw-a', 'PanOS_400-10.2.9 for fw-c' ),
-        array( 'firewalls' => 3, 'connected' => 2, 'with_advisories' => 3, 'critical_high' => 3, 'update_recommended' => 3, 'content_outdated' => 1, 'release_eol' => 0, 'ha_differences' => 1 ),
-        array( 'software:PA-3220', 'software:PA-440', 'dynamic:', 'dynamic:CONTENTS', 'dynamic:VIRUS', 'dynamic:WILDFIRE' ) ),
-    'fleet: HA peers with other versions, the offline package (each file once, for which firewalls), summary; the portal asked once per model / content' );
-$fdev3 = PanwFleetReport::devices( str_replace( '<sw-version>11.1.6-h3</sw-version>', '<sw-version>11.1.8</sw-version>', $sda ) );
-$fn3 = array();
-$frep3 = PanwFleetReport::build( $fdev3, $fleetDirs, PanwFleetReport::portal( array( 'PA-3220' ), $fq, $fn3 ) );
-eq( array( array_column( $frep3['rows'], 'recommended', 'hostname' ), strpos( $frep3['rows'][0]['ha_note'], 'recommended 11.1.8 as its HA peer (instead of 11.1.7-h13)' ) !== FALSE,
-        array_map( function( $p ) { return $p['file'] . ' for ' . $p['for']; }, array_values( array_filter( $frep3['package'], function( $p ) { return $p['kind'] === 'software'; } ) ) ) ),
-    array( array( 'fw-a' => '11.1.8', 'fw-b' => '', 'fw-c' => '10.2.9' ), TRUE, array( 'PanOS_3200-11.1.8 for fw-a' ) ),
-    'fleet: HA peers get the same PAN-OS (the higher target of the two) - in the package as well' );
-$fhtml = PanwFleetReport::html( $frep, 'PAN-OS and content', 'x' );
-$fcsv = PanwFleetReport::csv( $frep );
-$frep2 = PanwFleetReport::build( $fdev, $fleetDirs, null );
-eq( array( strpos( $fhtml, '<script' ), strpos( $fhtml, 'CVE-2099-1002' ) !== FALSE, substr_count( $fcsv, "\n" ), strpos( $fcsv, 'CVE-2099-1001 (fixed 11.1.7-h12)' ) !== FALSE,
-        $frep2['rows'][0]['recommended'], $frep2['package'], strpos( PanwFleetReport::html( $frep2, 't', 'm' ), 'needs the sign-in of the support portal' ) !== FALSE ),
-    array( FALSE, TRUE, 4, TRUE, '11.1.7-h12', array(), TRUE ), 'fleet: HTML (no script) and CSV; without the portal the fix is the recommendation, no package' );
-// the registered devices with their licences and when they end; the managed devices of a Panorama against them
-require_once dirname( __FILE__ ) . '/../lib/misc-classes/panw-data/PanwLicenceReport.php';
-file_put_contents( $tmp . '/lr-pano.xml', '<?xml version="1.0"?><config version="11.1.0"><mgt-config><users/><devices><entry name="S1"/><entry name="S9"><vsys/></entry></devices></mgt-config>'
-    . '<devices><entry name="localhost.localdomain"><device-group><entry name="DG"><devices><entry name="S2"/></devices></entry></device-group></entry></devices></config>' );
-file_put_contents( $tmp . '/lr-sda.xml', '<response status="success"><result><devices><entry name="S1"><serial>S1</serial><hostname>fw-1</hostname>'
-    . '<vsys><entry name="vsys1"><display-name>v</display-name></entry></vsys></entry><entry name="S7"><hostname>fw-7</hostname></entry></devices></result></response>' );
-$lrDev = array(
-    'S1' => array( 'model' => 'PA-3220', 'name' => 'fw-1', 'panos' => '10.2.3', 'licence_list' => array(
-        array( 'name' => 'Threat Prevention', 'auth_code' => 'A1', 'until' => '2099-01-10', 'perpetual' => FALSE, 'trial' => FALSE ),
-        array( 'name' => 'Support', 'auth_code' => 'A2', 'until' => '2099-03-30', 'perpetual' => FALSE, 'trial' => FALSE ),
-        array( 'name' => 'PAN-DB', 'auth_code' => '=X', 'until' => '2098-12-01', 'perpetual' => FALSE, 'trial' => TRUE ) ) ),
-    'S2' => array( 'model' => 'PA-440', 'name' => 'fw-2', 'panos' => '11.1.2', 'licence_list' => array(
-        array( 'name' => 'Base', 'auth_code' => '', 'until' => '', 'perpetual' => TRUE, 'trial' => FALSE ) ) ) );
-$lr = PanwLicenceReport::build( $lrDev, array( 'S1' => array( 'support' => 'Premium' ) ), array( 's1' => array( 'sw-version' => '11.1.6' ) ),
-    PanwLicenceReport::managed( $tmp . '/lr-pano.xml' ), '2099-01-01', 30 );
-eq( array( PanwLicenceReport::managed( $tmp . '/lr-pano.xml' ), PanwLicenceReport::managed( $tmp . '/lr-sda.xml' ),
-        array_map( function( $r ) { return $r['serial'] . ' ' . $r['licence'] . ' ' . $r['until'] . ' ' . $r['days'] . ' ' . $r['state']; }, $lr['rows'] ),
-        array_map( function( $d ) { return $d['serial'] . ' ' . $d['panos'] . '/' . $d['panos_from'] . ' ' . $d['support'] . ' ' . $d['expired'] . '/' . $d['soon'] . ' ' . $d['next_end'] . ' ' . $d['in_panorama']; }, $lr['devices'] ),
-        $lr['unregistered'], $lr['summary'] ),
-    array( array( 'S1' => '', 'S9' => '' ), array( 'S1' => 'fw-1', 'S7' => 'fw-7' ),
-        array( 'S1 PAN-DB 2098-12-01 -31 expired', 'S1 Threat Prevention 2099-01-10 9 ends within 30 days', 'S1 Support 2099-03-30 88 ok', 'S2 Base perpetual  perpetual' ),
-        array( 'S1 11.1.6/device Premium 1/1 2099-01-10 yes', 'S2 11.1.2/portal  0/0  no' ), array( array( 'serial' => 'S9', 'hostname' => '' ) ),
-        array( 'devices' => 2, 'licences' => 4, 'expired' => 1, 'ending_within_30_days' => 1, 'devices_with_expired' => 1, 'not_in_panorama' => 1, 'in_panorama_not_registered' => 1 ) ),
-    'licence report: managed devices of a Panorama (configuration: mgt-config, not the device groups; show devices all: not the vsys), licences by end, devices, Panorama cross-check' );
-$lrCsv = PanwLicenceReport::csv( $lr );
-$lrHtml = PanwLicenceReport::html( $lr, 't', 'm' );
-$lr2 = PanwLicenceReport::build( $lrDev, array(), array(), null, '2099-01-01', 30, FALSE );
-eq( array( substr_count( $lrCsv, "\n" ), strpos( $lrCsv, "'=X" ) !== FALSE, strpos( $lrCsv, ',-31,' ) !== FALSE, strpos( $lrHtml, '<script' ), strpos( $lrHtml, 'not registered in this account' ) !== FALSE,
-        count( $lr2['rows'] ), isset( $lr2['summary']['not_in_panorama'] ), array_key_exists( 'in_panorama', $lr2['device_columns'] ) ),
-    array( 5, TRUE, TRUE, FALSE, TRUE, 3, FALSE, FALSE ), 'licence report: CSV (no formula, negative days kept), HTML without script; without a Panorama no cross-check, expired left out on request' );
 // the PAN-OS platform of a firewall model: the same number, else its series
 $tps = array( array( 'label' => 'PAN-OS for the PA-3200 Platform', 'Platform' => '3200', 'Product' => 'panos' ), array( 'label' => 'PAN-OS for the PA-3220 Special', 'Platform' => '3220x', 'Product' => 'panos' ),
     array( 'label' => 'PAN-OS for the PA-400 Platform', 'Platform' => '400', 'Product' => 'panos' ), array( 'label' => 'PAN-OS for VM-Series', 'Platform' => 'vm', 'Product' => 'panos' ),
@@ -1229,24 +1116,11 @@ eq( array( $rcS, strpos( $outS, '3 assets' ) !== FALSE, $rcD, strpos( $outD, 'Th
         $rcW, is_file( $tmp . '/cli-dl/panupv2-all-contents-9183-10399' ), strpos( $outW, 'as the portal' ) !== FALSE, strpos( $outW, '__gda__' ) ),
     array( 0, TRUE, 0, TRUE, 0, TRUE, FALSE, 0, 0, TRUE, FALSE, 0, TRUE, TRUE, FALSE ),
     'cli: devices with their licences from the copy, the licence files of a device into a folder, the Updates page (dynamic / software, preferred), a download - the signed address never printed' );
-// the device page on the command line: everything about one device of the copy (no portal); the releases of a model
-list( $rcO, $outO ) = $cliP( 'source=support-devices device serial=012345678902 store=' . $cs . ' json-out=' . escapeshellarg( $tmp . '/dev.json' ) );
-$dj = json_decode( (string)@file_get_contents( $tmp . '/dev.json' ), TRUE );
-list( $rcO2, $outO2 ) = $cliP( 'source=support-devices device serial=NOPE store=' . $cs );
+// the releases of a firewall model on the command line (its platform)
 list( $rcM, $outM ) = $cliP( 'source=support-updates kind=software model=PA-3220 release=base-latest' );
 list( $rcM2, $outM2 ) = $cliP( 'source=support-updates kind=software model=PA-7050' );
-eq( array( $rcO, array_column( $dj['sections'] ?? array(), 'id' ), $dj['model'] ?? null, array_column( $dj['sections'][0]['facts'] ?? array(), 'value', 'label' )['PAN-OS'] ?? null,
-        count( $dj['sections'][0]['table']['rows'] ?? array() ), strpos( $outO2, 'NOPE is not in the copy' ) !== FALSE, $rcM, strpos( $outM, 'PanOS_3200-11.2.4' ) !== FALSE,
-        strpos( $outM2, 'no PAN-OS platform of PA-7050' ) !== FALSE ),
-    array( 0, array( 'device', 'hardware', 'panos', 'advisories', 'known' ), 'PA-3220', '11.1.6', 3, TRUE, 0, TRUE, TRUE ),
-    'cli: device serial= (device, hardware, PAN-OS, advisories, known issues); support-updates model= (the platform of the model)' );
-
-// the licence report on the command line: the devices of the copy, the managed devices of a Panorama configuration
-list( $rcX, $outX ) = $cliP( 'source=support-devices expiry days=60000 store=' . $cs . ' in=' . escapeshellarg( $tmp . '/lr-pano.xml' ) . ' out=' . escapeshellarg( $tmp . '/exp.html' )
-    . ' csv-out=' . escapeshellarg( $tmp . '/exp.csv' ) );
-eq( array( $rcX, strpos( $outX, '012345678902' ) !== FALSE, strpos( $outX, 'in Panorama: no' ) !== FALSE, strpos( $outX, 'not registered in' ) !== FALSE,
-        strpos( (string)@file_get_contents( $tmp . '/exp.html' ), 'Threat Prevention' ) !== FALSE, strpos( (string)@file_get_contents( $tmp . '/exp.csv' ), '"Serial number",Model,' ) === 0 ),
-    array( 0, TRUE, TRUE, TRUE, TRUE, TRUE ), 'cli: expiry - the licences of the devices of the copy, which the Panorama manages, as HTML and CSV' );
+eq( array( $rcM, strpos( $outM, 'PanOS_3200-11.2.4' ) !== FALSE, strpos( $outM2, 'no PAN-OS platform of PA-7050' ) !== FALSE ), array( 0, TRUE, TRUE ),
+    'cli: support-updates model= (the platform of the model)' );
 // ---- new features and changes to default behavior per PAN-OS version
 $fs = $tmp . '/feat/docs.paloaltonetworks.com';
 $fput = function( string $path, string $html ) use ( $fs ) { @mkdir( dirname( $fs . $path ), 0755, TRUE ); file_put_contents( $fs . $path, $html ); };

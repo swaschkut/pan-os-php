@@ -242,12 +242,10 @@ Rules (as the device import): personal API key of the user, network allow list o
 project, **only read commands** (no `clear`, `request`, `set`, no `actions=delete`), the result only in the run;
 first the review of these types ([types-review-logs-xpath.md](types-review-logs-xpath.md)).
 
-### C7. PAN-OS and content of the firewalls of a Panorama (built, 2026-12-08)
+### C7. Reports on the support portal and the firewalls: licensed plug-in panw-support (2026-12-08)
 
-One `show devices all` (read only, personal key) against PANW data: advisories and the version of the release that fixes
-them, end of life, preferred / newest of the release and the recommended version (support portal), content against the
-newest, HA peers with other versions (same recommended version), the offline update package; HTML / CSV.
-`PanwFleetReport` - CLI `type=panw-data fleet in=api://<panorama>|in=<file>`, viewer `#page=panw-fleet&pid=` (GET / POST
-panw-data/fleet, GET panw-data/fleet/export). Licence expiry of the registered devices with the Panorama cross-check
-(built, 2026-12-08: `PanwLicenceReport`, `source=support-devices expiry`, `#page=panw-expiry`). Open: a scheduled read
-with a notice when a new critical advisory affects a firewall or a licence ends soon.
+The device page, the check of a device with an own API key, PAN-OS and content of the firewalls of a Panorama and the
+licence expiry were built in pan-os-php (alpha, patches -12 to -19) and moved to the private repository
+pan-os-php_panw-support (licence feature panw-support). pan-os-php keeps the support portal, the PANW data and the plug-in
+interface they use (report blocks, global pages, ViewerPluginContext, PANWDATA__::$commands). Open (in the plug-in): a
+scheduled read with a notice when a new critical advisory affects a firewall or a licence ends soon.

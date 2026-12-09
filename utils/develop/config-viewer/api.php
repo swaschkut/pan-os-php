@@ -24,9 +24,10 @@
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
  *   POST projects/<pid>/configs/<cid>/device-write/runs {kid, mode dry-run|apply, dry_run}, POST projects/<pid>/device-commit/runs {kid}, POST projects/<pid>/device-push/runs {kid, devicegroups}, GET approvals, POST projects/<pid>/runs/<jid>/approval {decision approve|refuse}
  *   GET|POST csp/shares, DELETE csp/shares/<id> (the owner shares a CSP account: user, perms read|sync, parts), GET csp/accounts (own + shared), GET csp/<csp>/<part>?serial=&q=&offset=&limit=&owner=, POST csp/<csp>/sync {full, owner}; GET|POST user-tokens, DELETE user-tokens/<tid> (API tokens without project: csp_perms, csp_ids)
- *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), POST panw-data/<source>/calc {input} (the calculator of a source, e.g. the credits estimators), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}, POST / GET panw-data/support/licences (the licence files of a device), GET panw-data/support/device?csp=&serial= (the device page), PUT panw-data/support/device/link {csp, serial, pid}, POST panw-data/support/device/check {csp, serial, kid} (the serial of the device by its API key), GET panw-data/support/project-devices?pid= (the devices linked to a project), POST panw-data/support/download {csp, kind, content, file}, GET panw-data/support/files[/<folder>/<file>], DELETE panw-data/support/files/<folder>/<file>, GET panw-data/fleet?pid= (PAN-OS and content of the firewalls of a project's Panorama: the last report), POST panw-data/fleet {pid, kid} (a new one: show devices all), GET panw-data/fleet/export?pid=&format=html|csv, GET panw-data/support/expiry?csp=&days=&pid= (the registered devices with their licences and when they end; pid: the managed devices of the project's Panorama), GET panw-data/support/expiry/export?…&format=html|csv
+ *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), POST panw-data/<source>/calc {input} (the calculator of a source, e.g. the credits estimators), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}, POST / GET panw-data/support/licences (the licence files of a device), POST panw-data/support/download {csp, kind, content, file}, GET panw-data/support/files[/<folder>/<file>], DELETE panw-data/support/files/<folder>/<file>
  *   (every row as a file), GET panw-data/<source>/images/<name>; GET panw-data/export (all sources with data as one zip), POST panw-data/import (file, newer, only), POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
+ *   GET plugin-pages/<plugin>-<page>?<params> (a global page of a plug-in: its reports), POST plugin-pages/<plugin>-<page>/blocks/<block>/action?<params> {action, kid, values}, GET plugin-pages/<plugin>-<page>/blocks/<block>/export?<params>&format=; a project page: …/projects/<pid>/pages/<plugin>-<page>/blocks/<block>/action | export
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
  *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
  *   POST conntest (connection test), GET|POST requests, DELETE requests/<rid> (own requests: network to hosts, connection test),
@@ -85,6 +86,24 @@ function viewerAudit( int $code ): void
     if( $a['app'] === null || ( $a['method'] === 'GET' && !$a['download'] ) )
         return;
     $a['app']->auditWrite( $a['user'], $a['token'], viewerClientAddr(), $a['pid'], $a['method'], $a['route'], $code, $a['body'] + $_GET );
+}
+
+/**
+ * a file the viewer made (an export): an attachment, never shown by the browser as a page of the viewer (sandboxed),
+ * not cached; the audit log notes the download
+ */
+function viewerFileOut( array $d ): void
+{
+    global $viewerAudit;
+    $viewerAudit['download'] = TRUE;
+    viewerAudit( 200 );
+    header( 'Content-Type: ' . $d['type'] );
+    header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+    header( 'X-Content-Type-Options: nosniff' );
+    header( "Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'" );
+    header( 'Cache-Control: no-store' );
+    echo $d['body'];
+    exit;
 }
 
 function viewerOut( $data, int $code = 200 ): void
@@ -539,6 +558,19 @@ try
         }
     }
 
+    // global pages of plug-ins (interface 2, scope global - report blocks): plugin-pages/<plugin>-<page>?<params>  GET;
+    // …/blocks/<block>/action  POST;  …/blocks/<block>/export?format=  GET
+    if( $r0 === 'plugin-pages' )
+    {
+        $n = count( $route );
+        if( $n === 2 && $method === 'GET' )
+            viewerOut( $app->pluginGlobalPageGet( $user, $route[1], $_GET ) );
+        if( $n === 5 && $route[2] === 'blocks' && $route[4] === 'action' && $method === 'POST' )
+            viewerOut( $app->pluginReportAction( $user, null, $route[1], $route[3], viewerBody(), $_GET ) );
+        if( $n === 5 && $route[2] === 'blocks' && $route[4] === 'export' && $method === 'GET' )
+            viewerFileOut( $app->pluginReportExport( $user, null, $route[1], $route[3], $_GET ) );
+        throw new ViewerException( 'not found', 404 );
+    }
     if( $r0 === 'panw-data' )
     {
         $n = count( $route );
@@ -553,15 +585,6 @@ try
         if( $n === 3 && $route[1] === 'support' && $method === 'POST' && $route[2] === 'refresh' )
             viewerOut( $app->panwSupportRefresh( $user, viewerBody() ) );
         // the licence files of a device: fetched now (POST), as a zip from the copy (GET)
-        // the device page: everything about one device of the copy, the projects it is in; the project linked by hand
-        if( $n === 3 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'device' )
-            viewerOut( $app->panwSupportDevice( $user, $_GET ) );
-        if( $n === 3 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'project-devices' )
-            viewerOut( $app->panwSupportProjectDevices( $user, $_GET ) );
-        if( $n === 4 && $route[1] === 'support' && $method === 'POST' && $route[2] === 'device' && $route[3] === 'check' )
-            viewerOut( $app->panwSupportDeviceCheck( $user, viewerBody() ) );
-        if( $n === 4 && $route[1] === 'support' && $method === 'PUT' && $route[2] === 'device' && $route[3] === 'link' )
-            viewerOut( $app->panwSupportDeviceLink( $user, viewerBody() ) );
         if( $n === 3 && $route[1] === 'support' && $method === 'POST' && $route[2] === 'licences' )
             viewerOut( $app->panwSupportLicences( $user, viewerBody() ) );
         if( $n === 3 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'licences' )
@@ -572,41 +595,6 @@ try
             header( 'Content-Type: application/zip' );
             header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
             header( 'X-Content-Type-Options: nosniff' );
-            header( 'Cache-Control: no-store' );
-            echo $d['body'];
-            exit;
-        }
-        // the registered devices with their licences and when they end (the copy; + the managed devices of a project's Panorama)
-        if( $n === 3 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'expiry' )
-            viewerOut( $app->panwSupportExpiry( $user, $_GET ) );
-        if( $n === 4 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'expiry' && $route[3] === 'export' )
-        {
-            $d = $app->panwSupportExpiryExport( $user, $_GET );
-            $viewerAudit['download'] = TRUE;
-            viewerAudit( 200 );
-            header( 'Content-Type: ' . $d['type'] );
-            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
-            header( 'X-Content-Type-Options: nosniff' );
-            header( "Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'" );
-            header( 'Cache-Control: no-store' );
-            echo $d['body'];
-            exit;
-        }
-        // PAN-OS and content of the firewalls of a Panorama (a project): the last report, a new one (show devices all with
-        // one of the user's API keys), the report as HTML / CSV
-        if( $n === 2 && $route[1] === 'fleet' && $method === 'GET' )
-            viewerOut( $app->panwFleet( $user, $_GET ) );
-        if( $n === 2 && $route[1] === 'fleet' && $method === 'POST' )
-            viewerOut( $app->panwFleetRead( $user, viewerBody() ) );
-        if( $n === 3 && $route[1] === 'fleet' && $route[2] === 'export' && $method === 'GET' )
-        {
-            $d = $app->panwFleetExport( $user, $_GET );
-            $viewerAudit['download'] = TRUE;
-            viewerAudit( 200 );
-            header( 'Content-Type: ' . $d['type'] );
-            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
-            header( 'X-Content-Type-Options: nosniff' );
-            header( "Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'" );
             header( 'Cache-Control: no-store' );
             echo $d['body'];
             exit;
@@ -816,6 +804,11 @@ try
             viewerOut( $app->pluginPageGet( $user, $pid, $route[3] ) );
         if( $sub === 'pages' && $n == 6 && $route[4] === 'blocks' && $method === 'PUT' )
             viewerOut( $app->pluginPageSave( $user, $pid, $route[3], $route[5], viewerBody() ) );
+        // a report of a page: …/blocks/<block>/action  POST {action, kid, values};  …/blocks/<block>/export?format=  GET
+        if( $sub === 'pages' && $n == 7 && $route[4] === 'blocks' && $route[6] === 'action' && $method === 'POST' )
+            viewerOut( $app->pluginReportAction( $user, $pid, $route[3], $route[5], viewerBody(), $_GET ) );
+        if( $sub === 'pages' && $n == 7 && $route[4] === 'blocks' && $route[6] === 'export' && $method === 'GET' )
+            viewerFileOut( $app->pluginReportExport( $user, $pid, $route[3], $route[5], $_GET ) );
         // a matrix of a page: …/blocks/<block>/run  POST {action} | {row, column} - the runs of an action / of a cell
         if( $sub === 'pages' && $n == 7 && $route[4] === 'blocks' && $route[6] === 'run' && $method === 'POST' )
         {

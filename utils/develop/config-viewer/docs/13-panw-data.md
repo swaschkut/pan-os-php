@@ -106,22 +106,11 @@ of PANW data, not with an API token.
   view): **Fetch** - the licence files of the firewall from the portal, now (kept in your copy, encrypted; the row shows
   the state and the number of files) - and **Zip**: its files with `licences.txt` (what each is), for a firewall without
   internet: Device → Licenses → Manually upload license key. **Fetch licence files of all N firewalls shown**: every
-  firewall of the list (search / device filter), one after the other. **Serial number / model** (a link): the **device
-  page** in a tab of its own - everything about this device: device and licences (state of each: valid, expires within
-  90 days, expired), the hardware of exactly its model - its row of Hardware (picture, end of sale / life, last
-  supported PAN-OS, replacement, data ports, front panel - only pictures of this model -, documents; a part number of
-  the portal such as PAN-PA-3250 is read as PA-3250), PAN-OS (end of life of the release, the
-  security advisories that affect the installed version, its known issues), the PAN-OS releases of its platform (base
-  images + latest, preferred, all - with the sign-in; **Download** in each row: into this installation, the row shows
-  its state as on the Updates page), the licence files (**Fetch**, **Zip**), and the projects: found by its serial in the newest version of
-  each of your projects (Panorama: a managed device) or by its device name as host name, plus one project you link by
-  hand. **Is it this device?**: with one of your API keys of a firewall / Panorama (Account, My API keys - the management
-  address; the keys the linked project used come first) the viewer asks the device (show system info, read only) and
-  compares its serial number with the one of the portal; a Panorama: whether it manages the device (show devices all,
-  connected or not). Only to hosts allowed for you (network for runs); the key stays on the server. When it is the
-  device, what it said is kept in your copy: its PAN-OS version counts from then on (the portal is often behind) - on
-  the device page, in the Devices list (Checked on the device, with the portal's version) and for the advisories, known
-  issues and releases. The project page shows the devices linked to it, each with a link to its device page. Command line: `type=panw-data source=support-devices device serial=<serial> [csp=] [json-out=]`
+  firewall of the list (search / device filter), one after the other. **Serial number / model**: a link to the page of
+  an installed plug-in about the device (anchor support-device), when there is one - e.g. the device page of the
+  licensed plug-in **panw-support** (device, hardware of its model, PAN-OS: end of life, advisories, known issues,
+  releases; the check of the serial with an own API key; the projects). The same for a CSP account (buttons next to
+  Fetch: e.g. **Licence expiry** of panw-support)
 * **Updates** (live, the Updates page of the portal): **Software updates** (PAN-OS, GlobalProtect, plug-ins - the platforms
   of the devices of your account) or **Dynamic updates** (Apps + Threats, Antivirus, WildFire, …), per platform / content,
   all releases, the preferred ones, the **base images** (x.y.0 of each release; when x.y.0 is not offered any more the
@@ -154,38 +143,13 @@ serial=<serial>`; `live` asks the portal directly as before.
 The portal has no public API: pan-os-php reads it as its pages do (the token of the page, its JSON endpoints). When
 Palo Alto Networks changes the portal, the sync says so - see `todo/config-viewer-panw-data-and-live.md` (B).
 
-## Licence expiry of the registered devices
+## Reports on the support portal and the firewalls: plug-in panw-support
 
-PANW data, Support portal, Devices, **Licence expiry** (a page of its own): every registered device of your copy of the
-CSP account with its licences and when they end - one row per licence (auth code, until, days left, state: expired, ends
-within the warning days, ok, perpetual; trial), the licences that end first on top, and per device the first end, the
-support of the asset and the PAN-OS version (the one read from the device when kept). Choose a **Panorama** project for
-the cross-check: which registered devices the Panorama does not manage and which managed devices are not registered in
-the account (from its last PAN-OS and content report, else its newest configuration, `mgt-config/devices`). **Export
-HTML** / **Export CSV**. From the copy - no request to the portal (Devices: Sync now for a new copy). Command line:
-`pan-os-php type=panw-data source=support-devices expiry [csp=] [days=90] [in=<Panorama configuration | show devices all.xml>] [out=<report.html>] [csv-out=]`.
-
-## PAN-OS and content of the firewalls of a Panorama
-
-A PAN-OS project (Panorama), tab Configuration versions, card **PAN-OS and content of the firewalls**, Open: pick one of your
-API keys of the Panorama (those the project used first) and **Read from Panorama**. The viewer sends one
-`show devices all` (read only) and sets every firewall against PANW data:
-
-- the security advisories that affect its PAN-OS version, the worst severity, and the version of its release that fixes
-  all of them (the hotfix, from the column *fixed* of the advisories) - "no fix in the release" when another release is
-  needed;
-- end of life of its release (End-of-life software);
-- with your sign-in of the support portal: whether the version is a preferred release, the preferred and the newest
-  version of its release (Updates of its platform), the **recommended** version (offered by the portal, not below the
-  fix, the preferred release of the line when that is higher) - HA peers get the same version;
-- Apps + Threats, Antivirus and WildFire against the newest content of the portal (*Content outdated*);
-- HA peers with other PAN-OS or content versions.
-
-The **offline update package** lists the files these firewalls need (the recommended PAN-OS per platform, the newest
-content) - each with Download into the viewer, as on the Updates page. **Export HTML** / **Export CSV** give the report
-as a file (HTML without script). The report is kept per user and project; the versions read are kept for the devices of
-your copy of the support portal (device page). Command line, the same report:
-`pan-os-php type=panw-data fleet in=api://<panorama>|in=<show devices all.xml> [out=<report.html>] [csv-out=] [json-out=]`.
+The device page, the check of a device with an own API key, the PAN-OS and content report of the firewalls of a
+Panorama (show devices all: advisories and the hotfix, end of life, preferred release, content, HA peers, the offline
+update package) and the licence expiry of the registered devices are part of the licensed plug-in **panw-support**
+(pan-os-php_panw-support). It uses the support portal and the PANW data of pan-os-php as described here, through the
+reports of the plug-in interface (4-licences-and-plug-ins.md).
 
 ## Threat Vault: your own key
 

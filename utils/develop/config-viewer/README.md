@@ -804,6 +804,34 @@ of the installation, else of the image; null for a live source (Threat Vault), a
 truncated, entries (xpath, lines `+…` / `-…`, lines_cut); null for a run that is no finished diff run of the project; kept
 in `.cache/diff-entries.json` of the run.
 
+**Reports** (`'kind' => 'report'`, read only): the plug-in builds sections from the data of the viewer, the viewer
+draws them - a plug-in brings no script. `'report' => function( ViewerPluginPage $page, ViewerPluginContext $ctx )`
+returns `summary` (name => value), `notes`, `options` (of the select fields of actions: name => value => label) and
+`sections` - each `title`, `text`, `facts` (label / value), `table` (`columns` key => label, `rows`; a row may have
+`_class` bad / warn / ok / muted), `notes`. A value is a text or `array( 'text', 'href', 'title', 'class', 'download',
+'licences' )`: `href` only `https://…` or `#…` (a page of the viewer; others are dropped), `download` (`kind` software /
+dynamic, `content`, `file`, `version`: the download button of the Updates page of the support portal), `licences`
+(`csp`, `serial`, `at`: Fetch / Zip of the licence files of a device). `'actions' => array( '<name>' => array( 'label',
+'title', 'confirm', 'key' => 'panos', 'fields' => array( '<name>' => '<label>' ), 'call' => function( $page, $ctx,
+array $values ) ) )` - a button; `key` => panos: the user picks one of his API keys and the plug-in may run read-only
+operational commands (`$ctx->panosOp( '<show>…</show>' )`, only to hosts allowed for him) - it never gets the key; the
+answer `message` is shown. `'formats' => array( 'html', 'csv', 'json' )` with `'export' => function( $page, $ctx,
+string $format )` (array name, body; null: nothing yet) - the report as a file (an attachment, sandboxed). Routes:
+`POST …/pages/<plugin>-<page>/blocks/<block>/action {action, kid, values}`, `GET …/blocks/<block>/export?format=`.
+
+**What a report reads** (`ViewerPluginContext`, for the user who looks at the page): `project()` (pid, name, platform;
+null: a global page), `user()`, `supportStore()` (his copy of the support portal: PanwSupportStore), `panwDir( $source )`
+(the folder of cached PANW data), `panwLive( $source, $in )` / `signedIn( $source )` (live queries with his sign-in),
+`projects()` / `projectConfig( $pid )` (the newest version of a project he can read: cid, name, platform, file - to
+read), `keys( $pid )` (his API keys: kid, label, target, port, project - never the key), `key()` (the key picked for
+an action), `state( $name )` / `setState( $name, $data )` (JSON of the plug-in per user). Not with an API token.
+
+**Global pages** (`'scope' => 'global'`, report blocks only): no project - `'params' => array( '<name>' => '<pattern>' )`
+come with the address (`#page=plugin&key=<plugin>-<page>&<params>`; `GET plugin-pages/<plugin>-<page>?<params>`,
+`…/blocks/<block>/action`, `…/blocks/<block>/export`), checked against their pattern. `'anchor'` names where the viewer
+links to the page: `support-device` (params csp, serial: serial number / model in PANW data, Support portal, Devices),
+`support-account` (param csp: a button next to the devices of a CSP account).
+
 **Table blocks** - rows of the plug-in (e.g. every MU IP pool, every tunnel), some columns editable; stored are the
 changes per row, the value of the plug-in stays visible below a changed cell:
 

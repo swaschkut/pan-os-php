@@ -62,16 +62,9 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *       egress_traffic=<GB per month>] [eips=<managed EIPs>]   Cloud NGFW: Software NGFW credits, Cloud NGFW credits, USD per month
  *   pan-os-php type=panw-data source=training-credits calc seats=learning-subscription:5,c1:2,cs4:3   training credits of the
  *       seats per item (the IDs: source=training-credits) and the estimated price
- *   pan-os-php type=panw-data source=support-devices device serial=<serial> [csp=] [json-out=]   everything about one device:
- *       device and licences (copy), hardware of exactly its model, PAN-OS (end of life, advisories, known issues)
  *   pan-os-php type=panw-data source=support-updates kind=software model=PA-3220 [release=base-latest]   the PAN-OS releases
  *       of a firewall model (its platform)
- *   pan-os-php type=panw-data source=support-devices expiry [csp=] [days=90] [in=<Panorama configuration | show devices all.xml>]
- *       [out=<report.html>] [csv-out=] [json-out=]   the registered devices with their licences and when they end; with in=
- *       which of them the Panorama manages and which managed devices are not registered (from the copy)
- *   pan-os-php type=panw-data fleet in=api://<panorama>|in=<show devices all.xml> [out=<report.html>] [csv-out=] [json-out=]
- *       PAN-OS and content of the firewalls of a Panorama: advisories and the version that fixes them, end of life,
- *       preferred release, newest content, HA peers with other versions, the offline update package (sso=login: portal)
+ *   loadplugin=<file>: a plug-in file with further commands (PANWDATA__::$commands; also PANOSPHP_LOADPLUGIN)
  *   csv-out=<file>: the rows as CSV (header: the labels of the columns) - next to json-out=<file>
  *   dir=<folder>: the cache (default PANOSPHP_PANW_DATA_DIR, else lib/resources/panw-data - the data shipped with pan-os-php)
  *   pages-dir=<folder>: read the pages from a folder (<folder>/<host>/<path>) instead of the internet (tests)
@@ -80,13 +73,26 @@ class PANWDATA__
 {
     const ARGS = array( 'source', 'update', 'full', 'start', 'dir', 'pack', 'unpack', 'export', 'import', 'newer', 'release', 'kind', 'id', 'search', 'affects', 'product', 'severity', 'limit', 'offset',
         'name', 'cve', 'hash', 'category', 'what', 'history_type', 'content_version', 'edl', 'threatvault-apikey', 'sso', 'app', 'user', 'source_type', 'csv-out', 'sync', 'refresh', 'store', 'live', 'parallel', 'serial',
-        'licences', 'outdir', 'download', 'file', 'calc', 'device', 'fleet', 'in', 'out', 'expiry', 'days',
+        'licences', 'outdir', 'download', 'file', 'calc', 'loadplugin',
         'json-out', 'pages-dir', 'shadow-json', 'help' );
+
+    /**
+     * commands of plug-ins: name => array( 'args' => further arguments, 'help' => lines, 'run' => callable( string $root ) ).
+     * A plug-in file (loadplugin=<file>, PANOSPHP_LOADPLUGIN; a licensed package: ppp://<package>/…) registers them;
+     * the name is given as an argument (pan-os-php type=panw-data <name> …).
+     */
+    public static $commands = array();
 
     function __construct()
     {
-        // the arguments of the tool and the filters of every source (a new source brings its filters)
+        self::loadPlugins();
+        // the arguments of the tool and the filters of every source (a new source brings its filters), the arguments of
+        // the commands of plug-ins
         $allowed = self::ARGS;
+        foreach( self::$commands as $name => $c )
+            foreach( array_merge( array( $name ), (array)( $c['args'] ?? array() ) ) as $k )
+                if( !in_array( $k, $allowed, TRUE ) )
+                    $allowed[] = $k;
         foreach( PanwData::sources() as $s )
             foreach( array_merge( array_keys( $s->filters() ), array_keys( $s->calcForm( null ) ) ) as $k )
                 if( $k !== 'q' && !in_array( $k, $allowed, TRUE ) )
@@ -118,11 +124,13 @@ class PANWDATA__
                 $this->import( $root, (string)PH::$args['import'], $id === null || $id === '' ? null : (string)$id );
                 return;
             }
-            if( isset( PH::$args['fleet'] ) )
-            {
-                $this->fleet( $root );
-                return;
-            }
+            // a command of a plug-in (loadplugin= / PANOSPHP_LOADPLUGIN): its name as an argument
+            foreach( self::$commands as $name => $c )
+                if( isset( PH::$args[$name] ) )
+                {
+                    ( $c['run'] )( $root );
+                    return;
+                }
             if( $id === null || $id === '' )
             {
                 $this->listSources( $root );
@@ -234,6 +242,62 @@ class PANWDATA__
             PH::print_stdout( "  WARNING " . $w );
     }
 
+    /** the plug-in files of loadplugin= and PANOSPHP_LOADPLUGIN (a package: only when it is mounted - licensed) */
+    private static function loadPlugins(): void
+    {
+        $files = array();
+        if( isset( PH::$args['loadplugin'] ) && is_string( PH::$args['loadplugin'] ) && PH::$args['loadplugin'] !== '' )
+            $files[] = PH::$args['loadplugin'];
+        foreach( explode( ',', (string)getenv( 'PANOSPHP_LOADPLUGIN' ) ) as $f )
+            if( trim( $f ) !== '' )
+                $files[] = trim( $f );
+        foreach( $files as $f )
+        {
+            $isPackage = strpos( $f, 'ppp://' ) === 0;
+            if( $isPackage ? PluginPackage::content( $f ) === null : !is_file( $f ) )
+                derr( "loadplugin: file '" . $f . "' not found" . ( $isPackage
+                    ? " - the plug-in package is not mounted (PANOSPHP_PLUGIN_PACKAGES, and PANOSPHP_LICENSE with its feature)" : "" ), null, FALSE );
+            require_once $f;
+        }
+    }
+
+    // ---- for commands of plug-ins: the same data the tool uses
+
+    /** the user's copy of the support portal (store=, else ~/.pan-os-php/support-portal) and the CSP account (csp=, else the default one) */
+    public static function supportCopy(): array
+    {
+        require_once dirname( __FILE__ ) . '/../../lib/misc-classes/panw-data/PanwSupportStore.php';
+        $dir = isset( PH::$args['store'] ) && is_string( PH::$args['store'] ) && PH::$args['store'] !== '' ? PH::$args['store'] : rtrim( (string)getenv( 'HOME' ), '/' ) . '/.pan-os-php/support-portal';
+        $store = new PanwSupportStore( $dir );
+        $csp = isset( PH::$args['csp'] ) && is_string( PH::$args['csp'] ) && trim( PH::$args['csp'] ) !== '' ? PanwSupportPortal::cspId( trim( PH::$args['csp'] ) )
+            : (string)( ( $store->accounts() ?? array() )['default'] ?? '' );
+        return array( $store, $csp );
+    }
+
+    /** the folder of a source of the cache $root (null: no data) */
+    public static function dirOf( string $root ): callable
+    {
+        return function( string $id ) use ( $root ): ?string { return PanwData::meta( $root, $id ) !== null ? $root . '/' . $id : null; };
+    }
+
+    /** whether the sign-in of the support portal is kept (sso=login) */
+    public static function signedIn(): bool
+    {
+        return (string)self::keyGet( 'panw-sso-session' ) !== '';
+    }
+
+    /** a live query of a source with the kept sign-in (the session is renewed in the key store) */
+    public static function liveQuery( string $source, array $q ): array
+    {
+        $key = (string)self::keyGet( 'panw-sso-session' );
+        if( $key === '' )
+            throw new RuntimeException( 'no sign-in of the support portal: pan-os-php type=panw-data sso=login' );
+        $t = PanwData::live( $source, $q, $key, null, (int)( $q['offset'] ?? 0 ), (int)( $q['limit'] ?? 50 ) );
+        if( isset( $t['key'] ) && is_string( $t['key'] ) && $t['key'] !== $key )
+            self::keySet( 'panw-sso-session', $t['key'] );
+        return $t;
+    }
+
     /** an entry of the key store (null: none) - without asking */
     private static function keyGet( string $name ): ?string
     {
@@ -333,88 +397,6 @@ class PANWDATA__
         $dir = isset( PH::$args['store'] ) && is_string( PH::$args['store'] ) && PH::$args['store'] !== '' ? PH::$args['store'] : rtrim( (string)getenv( 'HOME' ), '/' ) . '/.pan-os-php/support-portal';
         $store = new PanwSupportStore( $dir );
         $csp = isset( PH::$args['csp'] ) && is_string( PH::$args['csp'] ) ? trim( PH::$args['csp'] ) : '';
-        // expiry: the registered devices with their licences and when they end (+ in=<Panorama configuration | show
-        // devices all>: which devices the Panorama manages) - from the copy, no request to the portal
-        if( isset( PH::$args['expiry'] ) )
-        {
-            require_once dirname( __FILE__ ) . '/../../lib/misc-classes/panw-data/PanwLicenceReport.php';
-            $c = $csp !== '' ? PanwSupportPortal::cspId( $csp ) : (string)( ( $store->accounts() ?? array() )['default'] ?? '' );
-            if( $c === '' || $store->devices( $c ) === array() )
-                throw new InvalidArgumentException( 'expiry: no devices in the copy' . ( $c !== '' ? ' of account ' . $c : '' ) . ' - pan-os-php type=panw-data source=support-assets sync [csp=]' );
-            $managed = null;
-            if( isset( PH::$args['in'] ) && is_string( PH::$args['in'] ) && PH::$args['in'] !== '' )
-                $managed = PanwLicenceReport::managed( PH::$args['in'] );
-            $live = array();
-            foreach( array_keys( $store->devices( $c ) ) as $sn )
-                if( ( $l = $store->deviceLive( $c, (string)$sn ) ) !== null )
-                    $live[(string)$sn] = $l;
-            $rep = PanwLicenceReport::build( $store->devices( $c ), $store->assets( $c ), $live, $managed, gmdate( 'Y-m-d' ), (int)( PH::$args['days'] ?? 90 ) );
-            foreach( $rep['devices'] as $d )
-                PH::print_stdout( sprintf( "%-16s %-10s %-24s licences:%-3d expired:%-2d ending:%-2d next end: %s%s", $d['serial'], $d['model'], $d['name'], $d['licences'],
-                    $d['expired'], $d['soon'], $d['next_end'] !== '' ? $d['next_end'] . ' (' . $d['next_days'] . ' days)' : '-', $d['in_panorama'] !== '' ? ' in Panorama: ' . $d['in_panorama'] : '' ) );
-            foreach( $rep['unregistered'] as $u )
-                PH::print_stdout( "managed by the Panorama, not registered in " . $c . ": " . $u['serial'] . ( $u['hostname'] !== '' ? ' (' . $u['hostname'] . ')' : '' ) );
-            PH::print_stdout( json_encode( $rep['summary'] ) );
-            $meta = 'CSP account ' . $c . ', as of ' . gmdate( 'Y-m-d' ) . ', warning ' . $rep['warn'] . ' days, pan-os-php type=panw-data source=support-devices expiry';
-            foreach( array( 'out' => function() use ( $rep, $meta ) { return PanwLicenceReport::html( $rep, 'Registered devices and their licences', $meta ); },
-                'csv-out' => function() use ( $rep ) { return PanwLicenceReport::csv( $rep ); },
-                'json-out' => function() use ( $rep ) { return json_encode( $rep, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n"; } ) as $arg => $f )
-                if( isset( PH::$args[$arg] ) && is_string( PH::$args[$arg] ) && PH::$args[$arg] !== '' )
-                {
-                    file_put_contents( PH::$args[$arg], $f() );
-                    PH::print_stdout( "written: " . PH::$args[$arg] );
-                }
-            return;
-        }
-        // device serial=: everything about one device (the device page of the config viewer) - from the copy and the
-        // cached PANW data, no request to the portal
-        if( isset( PH::$args['device'] ) )
-        {
-            require_once dirname( __FILE__ ) . '/../../lib/misc-classes/panw-data/PanwDeviceOverview.php';
-            $c = $csp !== '' ? PanwSupportPortal::cspId( $csp ) : (string)( ( $store->accounts() ?? array() )['default'] ?? '' );
-            $serial = trim( (string)( PH::$args['serial'] ?? '' ) );
-            if( $c === '' || $serial === '' )
-                throw new InvalidArgumentException( 'device: source=support-devices device serial=<serial> [csp=] - from the copy (sync first)' );
-            $dev = null;
-            foreach( $store->devices( $c ) as $sn => $r )
-                if( strcasecmp( (string)$sn, $serial ) === 0 )
-                    $dev = $r;
-            if( $dev === null )
-                throw new InvalidArgumentException( 'device: ' . $serial . ' is not in the copy of account ' . $c . ' (source=support-devices sync)' );
-            $asset = null;
-            foreach( $store->assets( $c ) as $sn => $r )
-                if( strcasecmp( (string)$sn, $serial ) === 0 )
-                    $asset = $r;
-            $o = PanwDeviceOverview::build( $dev, function( string $id ) use ( $root ): ?string { return PanwData::meta( $root, $id ) !== null ? $root . '/' . $id : null; },
-                $asset, $store->licences( $c, (string)$dev['serial'] ), $store->deviceLive( $c, (string)$dev['serial'] ) );
-            if( isset( PH::$args['json-out'] ) )
-            {
-                file_put_contents( (string)PH::$args['json-out'], json_encode( $o, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
-                PH::print_stdout( "written: " . PH::$args['json-out'] );
-                return;
-            }
-            foreach( $o['sections'] as $sec )
-            {
-                PH::print_stdout( "" );
-                PH::print_stdout( "== " . $sec['title'] );
-                foreach( (array)( $sec['facts'] ?? array() ) as $f )
-                    PH::print_stdout( " " . $f['label'] . ": " . str_replace( "\n", ', ', $f['value'] ) );
-                foreach( array( 'table', 'compare' ) as $k )
-                    if( isset( $sec[$k] ) )
-                        foreach( $sec[$k]['rows'] as $row )
-                        {
-                            $line = array();
-                            foreach( $sec[$k]['columns'] as $ck => $label )
-                                if( ( $v = self::cell( $row[$ck] ?? '' ) ) !== '' )
-                                    $line[] = ( $k === 'compare' && $ck !== 'feature' && $ck !== 'group' ? '' : $label . ': ' ) . $v;
-                            if( $line )
-                                PH::print_stdout( " - " . implode( ' | ', $line ) );
-                        }
-                foreach( (array)( $sec['notes'] ?? array() ) as $n )
-                    PH::print_stdout( " note: " . $n );
-            }
-            return;
-        }
         if( isset( PH::$args['sync'] ) || isset( PH::$args['refresh'] ) || isset( PH::$args['licences'] ) )
         {
             $key = (string)self::keyGet( 'panw-sso-session' );
@@ -504,74 +486,6 @@ class PANWDATA__
     }
 
     /** a live source: one query with the user's key from the key store (an argument <keyName>= stores it there) */
-    /**
-     * fleet in=api://<panorama>|in=<show devices all.xml>: PAN-OS and content of the firewalls of a Panorama against the
-     * PANW data (advisories and their fix, end of life, preferred release, newest content, HA peers, offline package) -
-     * with the sign-in of the support portal (sso=login) the software and content of the portal, else without them
-     */
-    private function fleet( string $root ): void
-    {
-        require_once dirname( __FILE__ ) . '/../../lib/misc-classes/panw-data/PanwFleetReport.php';
-        $in = trim( (string)( PH::$args['in'] ?? '' ) );
-        if( $in === '' )
-            throw new InvalidArgumentException( 'fleet: in=api://<panorama> or in=<file of show devices all>' );
-        if( preg_match( '#^api://(.+)$#i', $in, $m ) )
-        {
-            // read only: one operational command
-            $doc = PanAPIConnector::findOrCreateConnectorFromHost( $m[1] )->sendOpRequest( '<show><devices><all></all></devices></show>', FALSE );
-            if( !$doc instanceof DOMDocument )
-                throw new RuntimeException( 'fleet: no answer of ' . $m[1] );
-            $xml = (string)$doc->saveXML();
-            $from = 'Panorama ' . $m[1];
-        }
-        else
-        {
-            if( !is_file( $in ) )
-                throw new InvalidArgumentException( 'fleet: no file ' . $in );
-            $xml = (string)file_get_contents( $in );
-            $from = basename( $in );
-        }
-        $devices = PanwFleetReport::devices( $xml );
-        $notes = array();
-        $portal = null;
-        $key = (string)self::keyGet( 'panw-sso-session' );
-        if( $key !== '' )
-        {
-            $query = function( array $q ) use ( &$key ): array {
-                $t = PanwData::live( 'support-updates', $q, $key, null, 0, (int)( $q['limit'] ?? 50 ) );
-                if( isset( $t['key'] ) && is_string( $t['key'] ) )
-                {
-                    $key = $t['key'];
-                    self::keySet( 'panw-sso-session', $key );
-                }
-                return $t;
-            };
-            $portal = PanwFleetReport::portal( array_column( $devices, 'model' ), $query, $notes );
-        }
-        else
-            $notes[] = 'no sign-in of the support portal (sso=login): no preferred release, newest content and offline package';
-        $rep = PanwFleetReport::build( $devices, function( string $id ) use ( $root ): ?string { return PanwData::meta( $root, $id ) !== null ? $root . '/' . $id : null; },
-            $portal, $notes );
-        foreach( $rep['rows'] as $r )
-            PH::print_stdout( sprintf( "%-24s %-12s %-10s %-3s adv:%-2d %-8s rec:%-12s content:%s%s", $r['hostname'] ?: $r['serial'], $r['model'], $r['version'],
-                $r['connected'], $r['advisories'], $r['worst'], $r['recommended'], $r['content_outdated'] !== '' ? 'outdated (' . $r['content_outdated'] . ')' : 'ok',
-                $r['ha_note'] !== '' ? ' - ' . $r['ha_note'] : '' ) );
-        foreach( $rep['package'] as $p )
-            PH::print_stdout( "package: " . $p['label'] . " " . $p['version'] . " " . $p['file'] . " (" . $p['for'] . ")" );
-        foreach( $rep['notes'] as $n )
-            PH::print_stdout( "note: " . $n );
-        PH::print_stdout( json_encode( $rep['summary'] ) );
-        $meta = $from . ', ' . gmdate( 'Y-m-d H:i' ) . ' UTC, pan-os-php type=panw-data fleet';
-        foreach( array( 'out' => function() use ( $rep, $meta ) { return PanwFleetReport::html( $rep, 'PAN-OS and content of the firewalls', $meta ); },
-            'csv-out' => function() use ( $rep ) { return PanwFleetReport::csv( $rep ); },
-            'json-out' => function() use ( $rep ) { return json_encode( $rep, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n"; } ) as $arg => $f )
-            if( isset( PH::$args[$arg] ) && is_string( PH::$args[$arg] ) && PH::$args[$arg] !== '' )
-            {
-                file_put_contents( PH::$args[$arg], $f() );
-                PH::print_stdout( "written: " . PH::$args[$arg] );
-            }
-    }
-
     private function live( PanwDataSource $src ): void
     {
         $name = (string)$src->keyName();
