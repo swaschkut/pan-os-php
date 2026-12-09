@@ -74,6 +74,7 @@ require_once(dirname(__FILE__)."/CUSTOMREPORT.php");
 require_once(dirname(__FILE__)."/SOFTWARE_DOWNLOAD.php");
 require_once(dirname(__FILE__)."/SOFTWARE_PREPARATION__.php");
 require_once(dirname(__FILE__)."/LICENSE__.php");
+require_once(dirname(__FILE__)."/IDMZ_ONBOARDING__.php");
 require_once(dirname(__FILE__)."/CONFIG_DOWNLOAD_ALL__.php");
 
 require_once(dirname(__FILE__)."/SPIFFY__.php");
