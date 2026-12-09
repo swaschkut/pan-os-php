@@ -737,6 +737,8 @@ class IDMZ_ONBOARDING__
 
         $o[] = "#--- template";
         $o[] = "set template $T settings default-vsys vsys1";
+        // vsys1 has to exist in the template before zones / imports can be set
+        $o[] = "set template $T config vsys vsys1";
         if( $s['timezone'] !== null )
             $o[] = "$tcfg deviceconfig system timezone " . $s['timezone'];
         else

@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* type=idmz-onboarding | panorama.set: zones and the interface import of vsys1 were refused because vsys1 did not exist in the new template - vsys1 is created first now (set template <name> config vsys vsys1)
 * type=idmz-onboarding | panorama.set: the template commands contained "devices localhost.localdomain" (set template <name> config devices localhost.localdomain ...) and were refused by Panorama - now set template <name> config deviceconfig / network / vsys ...
 * config-viewer | device page: the hardware was not found for devices the portal names by their part number (PAN-PA-3250); now the model of it (PA-3250), and the hardware part is the row of PANW data, Hardware (picture, family, state, end of sale / life, last OS, replacement, data ports, front panel, documents) instead of the product comparison
 * config-viewer | "null" above some pages (e.g. PANW data, Hardware): an empty part of a page is left out
