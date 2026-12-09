@@ -2,6 +2,8 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* type=idmz-onboarding | naming rule: address-group names start with AG_ and service-group names with SG_ - AG-xyz / SG-xyz of the Excel is written as AG_xyz / SG_xyz (groups, functional PC groups, rule source / destination / service)
+* type=idmz-onboarding | <firewall>_local.set: one commit at the end instead of three (authkey set first in operational mode, then one configure block: default config cleanup, Panorama, HA, validate full, commit)
 * type=idmz-onboarding | panorama_op.txt: no commit-all / push commands any more - commit and push are done manually; settings key hub_device_group removed
 * type=idmz-onboarding | panorama.set: the template-stack line is "set template-stack <name>_stack settings" (without default-vsys)
 * type=idmz-onboarding | panorama.set: the commit failed with "template-stack <name>_stack is missing 'settings'" - set template-stack <name>_stack settings default-vsys vsys1 is added

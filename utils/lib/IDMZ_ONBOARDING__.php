@@ -353,7 +353,7 @@ class IDMZ_ONBOARDING__
                     'name' => self::clean($c['A']),
                     'required' => self::bool(isset($c['B']) ? $c['B'] : ""),
                     'tag' => self::clean(isset($c['C']) ? $c['C'] : ""),
-                    'groups' => self::splitList(isset($c['D']) ? $c['D'] : ""),
+                    'groups' => self::groupNames(self::splitList(isset($c['D']) ? $c['D'] : "")),
                 );
             }
         }
@@ -370,7 +370,7 @@ class IDMZ_ONBOARDING__
                     continue;
                 $c = $cells[$row];
                 if( isset($c['A']) && isset($c['B']) && self::isIP($c['B']) )
-                    $fcpc[] = array('name' => self::clean($c['A']), 'ip' => self::clean($c['B']), 'group' => self::clean(isset($c['D']) ? $c['D'] : ""), 'comment' => self::clean(isset($c['E']) ? $c['E'] : ""));
+                    $fcpc[] = array('name' => self::clean($c['A']), 'ip' => self::clean($c['B']), 'group' => self::groupName(self::clean(isset($c['D']) ? $c['D'] : "")), 'comment' => self::clean(isset($c['E']) ? $c['E'] : ""));
                 if( isset($c['G']) && self::clean($c['G']) !== "" )
                     $staticRoutes[] = array('destination' => self::clean($c['G']), 'nexthop' => self::clean(isset($c['H']) ? $c['H'] : ""));
             }
@@ -395,9 +395,9 @@ class IDMZ_ONBOARDING__
                     'section' => $section,
                     'name' => self::clean($c['B']),
                     'from' => self::splitList(isset($c['C']) ? $c['C'] : ""),
-                    'source' => self::splitList(isset($c['D']) ? $c['D'] : ""),
+                    'source' => self::groupNames(self::splitList(isset($c['D']) ? $c['D'] : "")),
                     'to' => self::splitList(isset($c['E']) ? $c['E'] : ""),
-                    'destination' => self::splitList(isset($c['F']) ? $c['F'] : ""),
+                    'destination' => self::groupNames(self::splitList(isset($c['F']) ? $c['F'] : "")),
                     'application' => self::splitList(isset($c['G']) ? $c['G'] : ""),
                     'service_raw' => trim(isset($c['H']) ? $c['H'] : ""),
                     'action' => strtolower(self::clean(isset($c['I']) ? $c['I'] : "allow")),
@@ -645,8 +645,12 @@ class IDMZ_ONBOARDING__
         $o[] = "";
         $o[] = "# check: show system info | match \"serial|model|sw-version|hostname\"";
         $o[] = "";
-        $o[] = "#--- 1) delete default config (order matters: rule -> zones -> vwire -> router -> interfaces)";
+        $o[] = "#--- 1) Panorama auth key (operational mode, before configure)";
+        $o[] = "request authkey set <AUTHKEY from panorama_op.txt>";
+        $o[] = "";
         $o[] = "configure";
+        $o[] = "";
+        $o[] = "#--- 2) delete default config (order matters: rule -> zones -> vwire -> router -> interfaces)";
         $o[] = "delete rulebase security rules rule1";
         $o[] = "delete zone trust";
         $o[] = "delete zone untrust";
@@ -655,17 +659,11 @@ class IDMZ_ONBOARDING__
         $o[] = "# advanced routing active (PA-510 / 12.1): delete network logical-router default";
         $o[] = "delete network interface ethernet ethernet1/1";
         $o[] = "delete network interface ethernet ethernet1/2";
-        $o[] = "validate full";
-        $o[] = "commit";
-        $o[] = "exit";
         $o[] = "";
-        $o[] = "#--- 2) Panorama";
-        $o[] = "request authkey set <AUTHKEY from panorama_op.txt>";
-        $o[] = "configure";
+        $o[] = "#--- 3) Panorama";
         $o[] = "set deviceconfig system panorama local-panorama panorama-server " . $s['panorama'];
-        $o[] = "commit";
         $o[] = "";
-        $o[] = "#--- 3) HA (group-id $gid)";
+        $o[] = "#--- 4) HA (group-id $gid)";
         $o[] = "set network interface ethernet ethernet1/7 ha";
         $o[] = "set network interface ethernet ethernet1/8 ha";
         $o[] = "set deviceconfig high-availability interface ha1 port ethernet1/7";
@@ -680,6 +678,9 @@ class IDMZ_ONBOARDING__
         $o[] = "set deviceconfig high-availability group peer-ip-backup " . $peer['mgmt_address'];
         $o[] = "set deviceconfig high-availability group mode active-passive passive-link-state auto";
         $o[] = "set deviceconfig high-availability enabled yes";
+        $o[] = "";
+        $o[] = "#--- 5) one commit at the end";
+        $o[] = "validate full";
         $o[] = "commit";
         $o[] = "exit";
         $o[] = "";
@@ -919,7 +920,7 @@ class IDMZ_ONBOARDING__
             return $result;
         }
 
-        return self::splitList($raw);
+        return self::groupNames(self::splitList($raw));
     }
 
     public function generatePanoramaOp()
@@ -1083,6 +1084,19 @@ class IDMZ_ONBOARDING__
         return array_values(array_filter(array_map('trim', $parts), function ($v) {
             return $v !== "";
         }));
+    }
+
+    /**
+     * naming rule: address-groups start with AG_, service-groups with SG_ (AG-xyz -> AG_xyz, SG-xyz -> SG_xyz)
+     */
+    public static function groupName($name)
+    {
+        return preg_replace('/^(AG|SG)-/i', '$1_', $name);
+    }
+
+    public static function groupNames($list)
+    {
+        return array_map(array('IDMZ_ONBOARDING__', 'groupName'), $list);
     }
 
     public static function member($list)
