@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* type=idmz-onboarding | panorama_op.txt: "request authkey add ... devtype firewall serial [ ... ]" was refused - now "request authkey add name <name> count 2 lifetime 1440"
 * type=idmz-onboarding | panorama_op.txt: "request move-dg dg <name> new-parent-dg ..." was refused - now "request move-dg <name> new-parent-dg ..."
 * type=idmz-onboarding | panorama.set: zones and the interface import of vsys1 were refused because vsys1 did not exist in the new template - vsys1 is created first now (set template <name> config vsys vsys1)
 * type=idmz-onboarding | panorama.set: the template commands contained "devices localhost.localdomain" (set template <name> config devices localhost.localdomain ...) and were refused by Panorama - now set template <name> config deviceconfig / network / vsys ...

@@ -925,15 +925,12 @@ class IDMZ_ONBOARDING__
     public function generatePanoramaOp()
     {
         $s = $this->site;
-        $serials = array();
-        foreach( $s['firewalls'] as $f )
-            $serials[] = self::v($f, 'serial', '<SERIAL>');
 
         $o = array();
         $o[] = "# Panorama operational commands for " . $s['device_group'];
         $o[] = "";
         $o[] = "#--- auth key for firewall registration";
-        $o[] = "request authkey add name " . $s['template'] . " lifetime 1440 count 2 devtype firewall serial [ " . implode(" ", $serials) . " ]";
+        $o[] = "request authkey add name " . $s['template'] . " count 2 lifetime 1440";
         $o[] = "request authkey list " . $s['template'];
         $o[] = "";
         $o[] = "#--- device-group hierarchy (after commit of panorama.set)";
