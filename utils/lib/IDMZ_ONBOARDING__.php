@@ -25,7 +25,7 @@
  *  - <FW1>_local.set       local CLI for firewall 1 (default-config cleanup, Panorama, HA)
  *  - <FW2>_local.set       local CLI for firewall 2
  *  - panorama.set          Panorama configure-mode commands (devices, template, stack, DG, objects, policies)
- *  - panorama_op.txt       Panorama operational commands (authkey, move-dg, commit-all)
+ *  - panorama_op.txt       Panorama operational commands (authkey, move-dg); commit / push is done manually
  *  - csp.json              hand-over for the CSP registration script (serials, location, authcodes)
  *  - report.md             summary incl. all warnings / TODOs
  *
@@ -65,8 +65,6 @@ class IDMZ_ONBOARDING__
             'stack_templates' => array(),
             // shared address-group holding the firewall management IPs
             'mgmt_address_group' => null,
-            // device-group pushed after the management objects were added
-            'hub_device_group' => null,
             // address-group overridden in the site device-group with the SCCM server(s)
             'sccm_address_group' => null,
             // address object name: <prefix><host>_<ip>
@@ -92,7 +90,6 @@ class IDMZ_ONBOARDING__
             'region_parent_dg' => array('EMEA' => 'DG-EMEA', 'NORAM' => 'DG-AMER', 'APAC' => 'DG-APAC'),
             'stack_templates' => array('TPL-common', 'TPL-global'),
             'mgmt_address_group' => 'grp-firewall-mgmt',
-            'hub_device_group' => 'DG-hub',
             'sccm_address_group' => 'grp-sccm',
             'address_prefix' => 'HST_',
             'link_monitoring_group' => 'any-interfaces',
@@ -942,14 +939,8 @@ class IDMZ_ONBOARDING__
         else
             $o[] = "# TODO: request move-dg " . $s['device_group'] . " new-parent-dg <PARENT-DG>";
         $o[] = "";
-        $o[] = "#--- push";
-        if( $this->cfg['hub_device_group'] !== null )
-            $o[] = "commit-all shared-policy device-group " . $this->cfg['hub_device_group'];
-        $o[] = "commit-all template-stack " . $s['template_stack'] . " force-template-values yes";
-        $o[] = "commit-all shared-policy device-group " . $s['device_group'];
-        $o[] = "show jobs all";
-        $o[] = "";
         $o[] = "#--- Panorama GUI (not covered by CLI here)";
+        $o[] = "# - commit / push: manual";
         $o[] = "# - assign firewalls to local log collector";
         $o[] = "# - device tags: MSS-Pending (automatic), ThreatPrevention (after ATP license + AV)";
         if( count($s['device_tags']) > 0 )

@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* type=idmz-onboarding | panorama_op.txt: no commit-all / push commands any more - commit and push are done manually; settings key hub_device_group removed
 * type=idmz-onboarding | panorama.set: the template-stack line is "set template-stack <name>_stack settings" (without default-vsys)
 * type=idmz-onboarding | panorama.set: the commit failed with "template-stack <name>_stack is missing 'settings'" - set template-stack <name>_stack settings default-vsys vsys1 is added
 * type=idmz-onboarding | panorama.set: the empty "set template <name> config vsys vsys1 zone" is not needed and left out (vsys1 is created before, the interfaces are imported before the zones)
