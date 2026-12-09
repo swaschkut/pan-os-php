@@ -813,7 +813,7 @@ class IDMZ_ONBOARDING__
         $o[] = "";
 
         $o[] = "#--- template stack";
-        $o[] = "set template-stack $TS settings default-vsys vsys1";
+        $o[] = "set template-stack $TS settings";
         $o[] = "set template-stack $TS templates [ " . implode(" ", array_merge(array($T), $this->cfg['stack_templates'])) . " ]";
         foreach( $fw as $f )
             $o[] = "set template-stack $TS devices " . self::v($f, 'serial', '<SERIAL>');
