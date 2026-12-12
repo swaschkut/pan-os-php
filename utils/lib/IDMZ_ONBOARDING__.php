@@ -73,6 +73,10 @@ class IDMZ_ONBOARDING__
             'link_monitoring_group' => 'any-interfaces',
             // name of the existing (shared) service object for a port of the Excel, {proto} / {port} are replaced
             'service_name_format' => '{proto}-{port}',
+            // explicit service object names: "tcp/443" => "service-https" (wins over service_name_format)
+            'shared_service_objects' => array(),
+            // address-groups that exist in shared: never created / overridden in the site device-group
+            'shared_address_groups' => array(),
             // Excel zone rows: zone name => default interface (VLAN only entries / default route zone)
             'zone_interface' => array(),
             // zone that holds the default route (gateway from the Excel "GW:")
@@ -96,6 +100,8 @@ class IDMZ_ONBOARDING__
             'address_prefix' => 'HST_',
             'link_monitoring_group' => 'any-interfaces',
             'service_name_format' => '{proto}-{port}',
+            'shared_service_objects' => array('tcp/443' => 'service-https'),
+            'shared_address_groups' => array('grp-app-servers'),
             'zone_interface' => array('zone-it' => 'ethernet1/1', 'zone-dmz' => 'ethernet1/2', 'zone-ot' => 'ethernet1/3'),
             'default_route_zone' => 'zone-it',
             'zone_label_prefix' => 'zone-',
@@ -846,20 +852,14 @@ class IDMZ_ONBOARDING__
         }
         $o[] = "";
 
-        // only the firewall groups of the Assets table (and the SCCM group) are overridden in the site
-        // device-group; every other group (e.g. server groups) exists in shared and is not created
-        $overrideGroups = array();
-        if( $this->cfg['sccm_address_group'] !== null )
-            $overrideGroups[] = $this->cfg['sccm_address_group'];
-        foreach( $s['assets'] as $asset )
-            foreach( $asset['groups'] as $g )
-                $overrideGroups[] = $g;
+        // groups listed in settings shared_address_groups exist in shared and are not created / overridden
+        $sharedList = self::groupNames($this->cfg['shared_address_groups']);
 
         $o[] = "#--- address groups overridden in site device-group (replaces dummy 127.0.0.1)";
         $sharedGroups = array();
         foreach( $groups as $g => $members )
         {
-            if( !in_array($g, $overrideGroups, TRUE) )
+            if( in_array($g, $sharedList, TRUE) )
             {
                 $sharedGroups[$g] = $members;
                 continue;
@@ -869,7 +869,7 @@ class IDMZ_ONBOARDING__
         foreach( $sharedGroups as $g => $members )
         {
             $o[] = "# $g exists in shared - not created; members from the Excel: " . implode(" ", array_unique($members));
-            $this->warnings[] = "address-group $g is not a firewall group of the Assets table - assumed in shared, not created (members: " . implode(" ", array_unique($members)) . ")";
+            $this->warnings[] = "address-group $g is in settings shared_address_groups - not created, check its members in shared: " . implode(" ", array_unique($members));
         }
         $o[] = "";
 
@@ -940,7 +940,10 @@ class IDMZ_ONBOARDING__
             {
                 if( $port === "" )
                     continue;
-                $name = str_replace(array('{proto}', '{port}'), array($proto, $port), $this->cfg['service_name_format']);
+                if( isset($this->cfg['shared_service_objects'][$proto . "/" . $port]) )
+                    $name = $this->cfg['shared_service_objects'][$proto . "/" . $port];
+                else
+                    $name = str_replace(array('{proto}', '{port}'), array($proto, $port), $this->cfg['service_name_format']);
                 $services[$name] = array('proto' => $proto, 'port' => $port);
                 $result[] = $name;
             }
