@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* type=idmz-onboarding | panorama.set: service objects are not created any more (they exist in shared; names via settings service_name_format, default {proto}-{port}); only the firewall groups of the Assets table and the SCCM group are overridden in the site device-group - other groups (e.g. server groups) exist in shared and are only listed as comment / warning
 * type=idmz-onboarding | naming rule: address-group names start with AG_ and service-group names with SG_ - AG-xyz / SG-xyz of the Excel is written as AG_xyz / SG_xyz (groups, functional PC groups, rule source / destination / service)
 * type=idmz-onboarding | <firewall>_local.set: one commit at the end instead of three (authkey set first in operational mode, then one configure block: default config cleanup, Panorama, HA, validate full, commit)
 * type=idmz-onboarding | panorama_op.txt: no commit-all / push commands any more - commit and push are done manually; settings key hub_device_group removed

@@ -71,6 +71,8 @@ class IDMZ_ONBOARDING__
             'address_prefix' => 'HST_',
             // HA link monitoring group name
             'link_monitoring_group' => 'any-interfaces',
+            // name of the existing (shared) service object for a port of the Excel, {proto} / {port} are replaced
+            'service_name_format' => '{proto}-{port}',
             // Excel zone rows: zone name => default interface (VLAN only entries / default route zone)
             'zone_interface' => array(),
             // zone that holds the default route (gateway from the Excel "GW:")
@@ -93,6 +95,7 @@ class IDMZ_ONBOARDING__
             'sccm_address_group' => 'grp-sccm',
             'address_prefix' => 'HST_',
             'link_monitoring_group' => 'any-interfaces',
+            'service_name_format' => '{proto}-{port}',
             'zone_interface' => array('zone-it' => 'ethernet1/1', 'zone-dmz' => 'ethernet1/2', 'zone-ot' => 'ethernet1/3'),
             'default_route_zone' => 'zone-it',
             'zone_label_prefix' => 'zone-',
@@ -842,9 +845,32 @@ class IDMZ_ONBOARDING__
                 $groups[$e['group']][] = $name;
         }
         $o[] = "";
+
+        // only the firewall groups of the Assets table (and the SCCM group) are overridden in the site
+        // device-group; every other group (e.g. server groups) exists in shared and is not created
+        $overrideGroups = array();
+        if( $this->cfg['sccm_address_group'] !== null )
+            $overrideGroups[] = $this->cfg['sccm_address_group'];
+        foreach( $s['assets'] as $asset )
+            foreach( $asset['groups'] as $g )
+                $overrideGroups[] = $g;
+
         $o[] = "#--- address groups overridden in site device-group (replaces dummy 127.0.0.1)";
+        $sharedGroups = array();
         foreach( $groups as $g => $members )
+        {
+            if( !in_array($g, $overrideGroups, TRUE) )
+            {
+                $sharedGroups[$g] = $members;
+                continue;
+            }
             $o[] = "set device-group $DG address-group $g static [ " . implode(" ", array_unique($members)) . " ]";
+        }
+        foreach( $sharedGroups as $g => $members )
+        {
+            $o[] = "# $g exists in shared - not created; members from the Excel: " . implode(" ", array_unique($members));
+            $this->warnings[] = "address-group $g is not a firewall group of the Assets table - assumed in shared, not created (members: " . implode(" ", array_unique($members)) . ")";
+        }
         $o[] = "";
 
         // policies
@@ -865,8 +891,9 @@ class IDMZ_ONBOARDING__
                     $line .= " description \"" . $desc . "\"";
                 $rules[] = $line;
             }
-            foreach( $services as $name => $def )
-                $o[] = "set device-group $DG service $name protocol " . $def['proto'] . " port " . $def['port'];
+            // service objects exist in shared - only referenced, not created
+            if( count($services) > 0 )
+                $o[] = "# service objects used (exist in shared, not created): " . implode(" ", array_keys($services));
             foreach( $rules as $line )
                 $o[] = $line;
             $o[] = "";
@@ -913,7 +940,7 @@ class IDMZ_ONBOARDING__
             {
                 if( $port === "" )
                     continue;
-                $name = $proto . "-" . $port;
+                $name = str_replace(array('{proto}', '{port}'), array($proto, $port), $this->cfg['service_name_format']);
                 $services[$name] = array('proto' => $proto, 'port' => $port);
                 $result[] = $name;
             }
