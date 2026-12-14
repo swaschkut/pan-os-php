@@ -3015,7 +3015,8 @@ class PanSCMAPIConnector
 
     /** what to do about a known error code */
     const ERROR_HINTS = array(
-        'NETWORK_IP_RESTRICTED' => 'the public IP address of this host is not allowed for the API of this tenant - add it to the IP allow list of the tenant (Strata Cloud Manager: Settings, Identity & Access / API access) or run from an allowed address',
+        // Trusted IP List: the web interface and the API of a tenant; set on a parent tenant it is inherited by its children
+        'NETWORK_IP_RESTRICTED' => 'the public IP address this host reaches the API from (after NAT / proxy) is not in the Trusted IP List of the tenant: Strata Cloud Manager, System Settings > Trusted IP List (hub: Common Services > Trusted IP List) - in a multitenant hierarchy also the list of every parent tenant applies (inherited top-down); IPv4 addresses or ranges only',
         'invalid_client' => 'client_id / client_secret of the service account are not valid (pan-os-php type=key-manager add=scm-service-account file=…)',
         'invalid_scope' => 'the service account has no access to this TSG (tsg_id) - or the tenant is not in the production environment (QA: shadow-saseapiqa)',
         'HTTP 401' => 'the access token is not accepted - service account / TSG',

@@ -57,7 +57,7 @@ eq( array(
     'errorsOf: the error forms of the APIs in one form (gateway error, _errors, OAuth, msg, HTTP, no JSON, curl) - answers with data are no error' );
 
 $text = PanSCMAPIConnector::errorText( PanSCMAPIConnector::errorsOf( $ipr, 403 ), 'https://api.example.test/config/setup/v1/folders?limit=200&client_secret=abc' );
-eq( array( strpos( $text, 'NETWORK_IP_RESTRICTED: API Access is IP restricted. ({"message_id":"test-0001"})' ) !== FALSE, strpos( $text, 'IP allow list' ) !== FALSE,
+eq( array( strpos( $text, 'NETWORK_IP_RESTRICTED: API Access is IP restricted. ({"message_id":"test-0001"})' ) !== FALSE, strpos( $text, 'Trusted IP List' ) !== FALSE,
         strpos( $text, 'abc' ), strpos( $text, 'client_secret=***' ) !== FALSE,
         PanSCMAPIConnector::isFatalError( PanSCMAPIConnector::errorsOf( $ipr, 403 ) ), PanSCMAPIConnector::isFatalError( array( array( 'code' => 'HTTP 404' ) ) ),
         PanSCMAPIConnector::isFatalError( array( array( 'code' => 'HTTP 401' ) ) ), PanSCMAPIConnector::isFatalError( array( array( 'code' => 'invalid_client' ) ) ) ),
@@ -102,7 +102,7 @@ list( $rc4, $o4 ) = $run( '$r = $c->getSCMResourceAllParallel( array( "a" => "/o
 list( $rc5, $o5 ) = $run( '$c->url_token = "http://127.0.0.1:' . $port . '/token-bad"; $c->getSCMapi( "/ok" ); print "NOT STOPPED";' );
 list( $rc6, $o6 ) = $run( '$c->sendSCMAPIRequest( "POST", "http://127.0.0.1:' . $port . '/gone/w", "{}" ); print "NOT STOPPED";' );
 list( $rc7, $o7 ) = $run( '$c->getSCMapi( "/dup" ); print "NOT STOPPED";' );
-eq( array( strpos( $o1, '"total":1' ) !== FALSE, strpos( $o1, 'NETWORK_IP_RESTRICTED: API Access is IP restricted.' ) !== FALSE, strpos( $o1, 'IP allow list' ) !== FALSE, strpos( $o1, 'NOT STOPPED' ), $rc1 !== 0 ),
+eq( array( strpos( $o1, '"total":1' ) !== FALSE, strpos( $o1, 'NETWORK_IP_RESTRICTED: API Access is IP restricted.' ) !== FALSE, strpos( $o1, 'System Settings > Trusted IP List' ) !== FALSE, strpos( $o1, 'NOT STOPPED' ), $rc1 !== 0 ),
     array( TRUE, TRUE, TRUE, FALSE, TRUE ), 'in=scm-api: the IP allow list of the tenant (error of the API gateway) stops with the reason and the hint' );
 eq( array( $rc2, strpos( $o2, 'GOT [[],0,"HTTP 404"]' ) !== FALSE, strpos( $o2, 'x SCM API:' ) !== FALSE, strpos( $o2, 'DENIED 0' ) !== FALSE ),
     array( 0, TRUE, TRUE, TRUE ), 'an endpoint the tenant does not have (404, HTML) / no rights: reported, no entries, the script continues' );
