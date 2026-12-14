@@ -159,7 +159,7 @@ class PanSCMAPIConnector
 
         if( !isset($responseArray['data']) || !is_array($responseArray['data']) )
             return $folderNameArray;
-        
+
         foreach( $responseArray['data'] as $folder )
         {
             $folderNameArray[] = $folder['name'];
@@ -465,21 +465,23 @@ class PanSCMAPIConnector
 
 
             $response = curl_exec($this->_curl_handle);
+            $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
 
-            if( empty($response) )
-                derr("something went wrong - check internet connection", null, FALSE);
+            if( $response === false || $response === '' )
+                derr( "SCM API token: no answer of " . $this->url_token . ( $response === false ? " - curl error: " . curl_error($this->_curl_handle) : "" )
+                    . " - " . self::ERROR_HINTS['CURL'], null, FALSE );
 
             $jsonArray = json_decode($response, TRUE);
             if( !isset($jsonArray['access_token']) )
             {
-                if( isset($jsonArray['error']) )
-                {
-                    PH::print_stdout( );
-                    PH::print_stdout( PH::boldText("ERROR: " .$jsonArray['error'] ) );
-                    PH::print_stdout( "if your tenant: ".$this->scope." is NOT running in production environment this is expected | for QA environment use additional argument 'shadow-saseapiqa'" );
-                }
+                $errors = self::errorsOf( $jsonArray, $httpCode, $response );
+                if( $errors === null )
+                    $errors = array( array( 'code' => 'NO_TOKEN', 'message' => "no 'access_token' in the answer", 'details' => null ) );
+                PH::print_stdout( );
+                PH::print_stdout( PH::boldText( "ERROR: " . self::errorText( $errors ) ) );
+                PH::print_stdout( "if your tenant: ".$this->scope." is NOT running in production environment this is expected | for QA environment use additional argument 'shadow-saseapiqa'" );
 
-                derr( "problem with SCM API connection - not possible to get 'access_token'", null, FALSE );
+                derr( "problem with SCM API connection - not possible to get 'access_token': " . self::errorText( $errors ), null, FALSE );
             }
             elseif( $this->showApiCalls )
             {
@@ -873,9 +875,22 @@ class PanSCMAPIConnector
 
 
         $response = curl_exec($this->_curl_handle);
+        $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
+        $curlError = $response === false ? curl_error($this->_curl_handle) : null;
 
-        $jsonArray = json_decode($response, TRUE);
-        $this->displayCurlResponse($response, $url, $jsonArray);
+        $jsonArray = ( $response !== false && $response !== '' ) ? json_decode($response, TRUE) : null;
+        // stops on tenant-wide errors (connection, token, IP allow list) and on '_errors'; others are reported
+        $this->displayCurlResponse($response, $url, $jsonArray, $httpCode, $curlError);
+
+        // an error that does not stop: no entries of this endpoint - the callers read 'data' and page with 'total'
+        $errors = self::errorsOf( $jsonArray, $httpCode, $response, $curlError );
+        if( $errors !== null )
+        {
+            $jsonArray = ( is_array( $jsonArray ) ? $jsonArray : array() );
+            $jsonArray['data'] = array();
+            $jsonArray['total'] = 0;
+            $jsonArray['_pan_os_php_errors'] = $errors;
+        }
 
         /*
         if( $this->showApiCalls )
@@ -968,7 +983,7 @@ class PanSCMAPIConnector
             $runtime++;
             $resource = $this->getResource( $type, $foldertype, $folderName, $jsonArray['limit'], $prePost, $offset, $runtime);
 
-            foreach( $resource['data'] as $data )
+            foreach( ( isset($resource['data']) && is_array($resource['data']) ) ? $resource['data'] : array() as $data )
                 $jsonArray['data'][] = $data;
         }
 
@@ -1009,7 +1024,7 @@ class PanSCMAPIConnector
             $runtime++;
             $resource = $this->getResourceSetup( $type, $foldertype, $folderName, $this->global_limit, $prePost, $offset, $runtime);
 
-            foreach( $resource['data'] as $data )
+            foreach( ( isset($resource['data']) && is_array($resource['data']) ) ? $resource['data'] : array() as $data )
                 $jsonArray['data'][] = $data;
         }
 
@@ -1126,7 +1141,7 @@ class PanSCMAPIConnector
                 derr( $resource['msg'], null, TRUE );
             }
 
-            foreach( $resource['data'] as $data )
+            foreach( ( isset($resource['data']) && is_array($resource['data']) ) ? $resource['data'] : array() as $data )
                 $jsonArray['data'][] = $data;
         }
 
@@ -1170,7 +1185,7 @@ class PanSCMAPIConnector
             $runtime++;
             $resource = $this->getNetworkResource( $type, $foldertype, $folderName, $this->global_limit, $prePost, $offset, $runtime);
 
-            foreach( $resource['data'] as $data )
+            foreach( ( isset($resource['data']) && is_array($resource['data']) ) ? $resource['data'] : array() as $data )
                 $jsonArray['data'][] = $data;
         }
 
@@ -2461,18 +2476,24 @@ class PanSCMAPIConnector
 
         $response = curl_exec($this->_curl_handle);
         $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
+        $curlError = $response === false ? curl_error($this->_curl_handle) : null;
         $jsonArray = ( $response !== false && $response !== '' ) ? json_decode($response, TRUE) : null;
 
-        $errors = null;
-        if( $response === false )
-            $errors = array( array( 'message' => 'curl error: '.curl_error($this->_curl_handle) ) );
-        elseif( isset($jsonArray['_errors']) )
-            $errors = $jsonArray['_errors'];
-        elseif( $httpCode >= 400 )
-            $errors = array( array( 'message' => 'HTTP '.$httpCode, 'details' => $jsonArray !== null ? $jsonArray : $response ) );
+        // every form of error of the APIs (errorsOf): '_errors', 'error' (e.g. NETWORK_IP_RESTRICTED), OAuth, HTTP, curl
+        $errors = self::errorsOf( $jsonArray, $httpCode, $response, $curlError );
+
+        // tenant-wide errors (IP allow list, token): every further request fails the same way - stop with the reason
+        // (connection errors are returned: the callers retry them)
+        if( $errors !== null && $curlError === null && self::isFatalError( $errors ) )
+            derr( self::errorText( $errors, $url ), null, FALSE );
 
         if( $exitOnError )
-            $this->displayCurlResponse( $response, $url, $jsonArray );
+        {
+            // a write request (POST / PUT / DELETE) that failed: stop - its result is needed
+            if( $errors !== null && $requestMethod !== 'GET' )
+                derr( self::errorText( $errors, $url ), null, FALSE );
+            $this->displayCurlResponse( $response, $url, $jsonArray, $httpCode, $curlError );
+        }
         elseif( $this->showApiCalls )
             PH::print_stdout( "HTTP: ".$httpCode." RESPONSE: '".$response."'" );
 
@@ -2704,22 +2725,21 @@ class PanSCMAPIConnector
                     continue;
                 }
 
-                $list = ( $curlError === null && $httpCode < 400 && !isset($json['_errors']) ) ? self::listOfAnswer( $json ) : null;
+                $answerErrors = self::errorsOf( $json, $httpCode, $body, $curlError );
+                // tenant-wide errors (IP allow list, token): stop with the reason (connection errors are retried)
+                if( $answerErrors !== null && $curlError === null && self::isFatalError( $answerErrors ) )
+                    derr( self::errorText( $answerErrors, $urls[$key] ), null, FALSE );
+                $list = $answerErrors === null ? self::listOfAnswer( $json ) : null;
                 if( $list === null )
                 {
-                    if( $offset == 0 && $curlError === null && ( $httpCode < 400 || in_array($httpCode, array(400, 403), TRUE) ) )
+                    if( $offset == 0 && $curlError === null && !self::isFatalError( $answerErrors ) && ( $httpCode < 400 || in_array($httpCode, array(400, 403), TRUE) ) )
                     {
                         //single object or limit/offset not accepted: sequential path
                         $sequential[$key] = true;
                         $state[$key]['error'] = 'sequential';
                         continue;
                     }
-                    if( $curlError !== null )
-                        $errors = array( array( 'message' => 'curl error: ' . $curlError ) );
-                    elseif( isset($json['_errors']) )
-                        $errors = $json['_errors'];
-                    else
-                        $errors = array( array( 'message' => 'HTTP ' . $httpCode, 'details' => $json !== null ? $json : $body ) );
+                    $errors = $answerErrors !== null ? $answerErrors : array( array( 'code' => 'HTTP ' . $httpCode, 'message' => 'no list in the answer', 'details' => $json !== null ? $json : $body ) );
                     $state[$key]['error'] = $errors;
                     $state[$key]['http_code'] = $httpCode;
                     continue;
@@ -2926,30 +2946,148 @@ class PanSCMAPIConnector
         if( $this->showApiCalls )
             PH::print_stdout( "HTTP: ".$httpCode." RESPONSE: '".$response."'" );
 
-        $errors = null;
-        if( $response === false )
-            $errors = array( array( 'message' => 'curl error: '.curl_error($this->_curl_handle) ) );
-        elseif( $httpCode >= 400 || !is_array($json) || ( isset($json['status']) && $json['status'] !== 'success' ) )
-            $errors = array( array( 'message' => 'HTTP '.$httpCode, 'details' => $json !== null ? $json : $response ) );
+        $errors = self::errorsOf( $json, $httpCode, $response, $response === false ? curl_error($this->_curl_handle) : null );
+        if( $errors === null && ( !is_array($json) || ( isset($json['status']) && $json['status'] !== 'success' ) ) )
+            $errors = array( array( 'code' => 'HTTP ' . $httpCode, 'message' => 'egress IP API: ' . ( is_array($json) && isset($json['status']) ? 'status ' . $json['status'] : 'no answer' ),
+                'details' => $json !== null ? $json : $response ) );
 
         return array( 'http_code' => $httpCode, 'json' => $json, 'errors' => $errors, 'url' => $url );
     }
 
 
-    private function displayCurlResponse( $response, $url, $jsonArray = null )
+    /**
+     * the errors of an answer of the SCM / SASE APIs, in one form - the APIs answer errors in different ways:
+     *   {"_errors": [{"code", "message", "details"}], "_request_id"}           config APIs
+     *   {"error": {"code", "message", "message_id"}}                            API gateway (e.g. NETWORK_IP_RESTRICTED)
+     *   {"error": "invalid_client", "error_description": "..."}                 OAuth (token)
+     *   {"errors": [...]} / {"msg": "Access denied"} / {"message": "Forbidden"}  other endpoints / gateways
+     *   HTTP >= 400 with another body (HTML, empty), no JSON at all, curl errors (connection, TLS, proxy)
+     *
+     * @return array|null list of array( 'code' => string, 'message' => string, 'details' => mixed ) - null: no error
+     */
+    public static function errorsOf( $json, $httpCode = 0, $response = null, $curlError = null )
     {
-        if( $jsonArray === null )
+        $httpCode = (int)$httpCode;
+        if( $curlError !== null && $curlError !== '' )
+            return array( array( 'code' => 'CURL', 'message' => 'curl error: ' . $curlError, 'details' => null ) );
+        if( $response === false )
+            return array( array( 'code' => 'CURL', 'message' => 'no answer (connection)', 'details' => null ) );
+
+        $one = function( $e, $fallbackCode ) {
+            if( !is_array( $e ) )
+                return array( 'code' => (string)$fallbackCode, 'message' => (string)$e, 'details' => null );
+            $code = $e['code'] ?? ( $e['error_code'] ?? ( $e['errorCode'] ?? $fallbackCode ) );
+            $msg = $e['message'] ?? ( $e['msg'] ?? ( $e['error_description'] ?? ( $e['detail'] ?? '' ) ) );
+            $details = $e['details'] ?? ( isset( $e['message_id'] ) ? array( 'message_id' => $e['message_id'] ) : null );
+            return array( 'code' => is_scalar( $code ) ? (string)$code : json_encode( $code ), 'message' => is_scalar( $msg ) ? (string)$msg : json_encode( $msg ),
+                'details' => $details );
+        };
+        $isList = function( $v ) { return is_array( $v ) && $v !== array() && array_keys( $v ) === range( 0, count( $v ) - 1 ); };
+
+        if( is_array( $json ) )
+        {
+            if( isset( $json['_errors'] ) && is_array( $json['_errors'] ) && $json['_errors'] !== array() )
+                return array_map( function( $e ) use ( $one, $httpCode ) { return $one( $e, $httpCode ? 'HTTP ' . $httpCode : 'ERROR' ); },
+                    $isList( $json['_errors'] ) ? $json['_errors'] : array( $json['_errors'] ) );
+            if( isset( $json['error'] ) && $json['error'] !== null && $json['error'] !== '' && $json['error'] !== FALSE )
+            {
+                if( is_string( $json['error'] ) )
+                    return array( array( 'code' => $json['error'], 'message' => (string)( $json['error_description'] ?? ( $json['message'] ?? $json['error'] ) ), 'details' => null ) );
+                return array_map( function( $e ) use ( $one, $httpCode ) { return $one( $e, $httpCode ? 'HTTP ' . $httpCode : 'ERROR' ); },
+                    $isList( $json['error'] ) ? $json['error'] : array( $json['error'] ) );
+            }
+            if( isset( $json['errors'] ) && is_array( $json['errors'] ) && $json['errors'] !== array() && !isset( $json['data'] ) )
+                return array_map( function( $e ) use ( $one, $httpCode ) { return $one( $e, $httpCode ? 'HTTP ' . $httpCode : 'ERROR' ); },
+                    $isList( $json['errors'] ) ? $json['errors'] : array( $json['errors'] ) );
+            if( isset( $json['msg'] ) && is_string( $json['msg'] ) && !isset( $json['data'] ) && ( $httpCode >= 400 || stripos( $json['msg'], 'denied' ) !== FALSE ) )
+                return array( array( 'code' => stripos( $json['msg'], 'denied' ) !== FALSE ? 'ACCESS_DENIED' : 'HTTP ' . $httpCode, 'message' => $json['msg'], 'details' => null ) );
+        }
+        if( $httpCode >= 400 )
+        {
+            $msg = is_array( $json ) && isset( $json['message'] ) && is_scalar( $json['message'] ) ? (string)$json['message'] : 'HTTP ' . $httpCode;
+            $body = is_array( $json ) ? $json : ( is_string( $response ) ? substr( trim( strip_tags( $response ) ), 0, 300 ) : null );
+            return array( array( 'code' => 'HTTP ' . $httpCode, 'message' => $msg, 'details' => $body !== '' ? $body : null ) );
+        }
+        if( $json === null && is_string( $response ) && trim( $response ) !== '' )
+            return array( array( 'code' => 'NO_JSON', 'message' => 'the answer is no JSON', 'details' => substr( trim( strip_tags( $response ) ), 0, 300 ) ) );
+        return null;
+    }
+
+    /** what to do about a known error code */
+    const ERROR_HINTS = array(
+        'NETWORK_IP_RESTRICTED' => 'the public IP address of this host is not allowed for the API of this tenant - add it to the IP allow list of the tenant (Strata Cloud Manager: Settings, Identity & Access / API access) or run from an allowed address',
+        'invalid_client' => 'client_id / client_secret of the service account are not valid (pan-os-php type=key-manager add=scm-service-account file=…)',
+        'invalid_scope' => 'the service account has no access to this TSG (tsg_id) - or the tenant is not in the production environment (QA: shadow-saseapiqa)',
+        'HTTP 401' => 'the access token is not accepted - service account / TSG',
+        'HTTP 403' => 'the role of the service account does not allow this (Strata Cloud Manager: Identity & Access, roles of the service account)',
+        'ACCESS_DENIED' => 'the role of the service account does not allow this (Strata Cloud Manager: Identity & Access, roles of the service account)',
+        'HTTP 429' => 'too many requests - rate limit of the API, try again later',
+        'CURL' => 'no connection to the API - internet access, proxy, DNS, TLS',
+    );
+
+    /** the errors of errorsOf() as one line each: code: message (details), with a hint for known codes */
+    public static function errorText( $errors, $url = null )
+    {
+        $lines = array();
+        foreach( (array)$errors as $e )
+        {
+            if( !is_array( $e ) )
+            {
+                $lines[] = (string)$e;
+                continue;
+            }
+            $code = (string)( $e['code'] ?? '' );
+            $msg = (string)( $e['message'] ?? '' );
+            $line = ( $code !== '' && $code !== $msg ? $code . ': ' : '' ) . $msg;
+            if( isset( $e['details'] ) && $e['details'] !== null && $e['details'] !== array() )
+                $line .= ' (' . ( is_scalar( $e['details'] ) ? (string)$e['details'] : json_encode( $e['details'], JSON_UNESCAPED_SLASHES ) ) . ')';
+            if( isset( self::ERROR_HINTS[$code] ) )
+                $line .= ' - ' . self::ERROR_HINTS[$code];
+            $lines[] = $line;
+        }
+        $text = implode( "\n", $lines );
+        if( $url !== null )
+            $text = "SCM API: " . self::urlWithoutQuerySecrets( $url ) . "\n" . $text;
+        return $text;
+    }
+
+    /** a URL for a message: without secrets of the query (client_secret, token, key) */
+    private static function urlWithoutQuerySecrets( $url )
+    {
+        return preg_replace( '/([?&](?:client_secret|access_token|token|key|api_key)=)[^&]*/i', '$1***', (string)$url );
+    }
+
+    /**
+     * errors that make every further request fail as well (connection, authentication, IP allow list): the script stops;
+     * other errors (an endpoint the tenant does not have, no rights for one area) are reported and the script continues
+     */
+    public static function isFatalError( $errors )
+    {
+        foreach( (array)$errors as $e )
+        {
+            $code = is_array( $e ) ? (string)( $e['code'] ?? '' ) : '';
+            // not HTTP 401 / 403 alone: optional endpoints answer them when a product is not licensed
+            if( in_array( $code, array( 'CURL', 'NETWORK_IP_RESTRICTED', 'HTTP 407', 'invalid_client', 'invalid_scope', 'invalid_grant',
+                'unauthorized_client', 'INVALID_TOKEN', 'TOKEN_EXPIRED' ), TRUE ) )
+                return TRUE;
+            if( stripos( $code, 'IP_RESTRICT' ) !== FALSE || stripos( $code, 'TOKEN' ) !== FALSE )
+                return TRUE;
+        }
+        return FALSE;
+    }
+
+    private function displayCurlResponse( $response, $url, $jsonArray = null, $httpCode = 0, $curlError = null )
+    {
+        if( $jsonArray === null && is_string( $response ) )
             $jsonArray = json_decode($response, TRUE);
 
-        if( isset($jsonArray['_errors']) )
+        $errors = self::errorsOf( $jsonArray, $httpCode, $response, $curlError );
+        if( $errors !== null )
         {
-            print_r($jsonArray['_errors']);
-            derr($jsonArray['_errors'][0]['message'], null, FALSE);
-        }
-
-        if( isset($jsonArray['msg']) && $jsonArray['msg'] == "Access denied" )
-        {
-            PH::print_stdout( "         x wrong Access rights for: '".$url."'");
+            // config API errors ('_errors') always stopped the script; tenant-wide errors stop it as well
+            if( isset( $jsonArray['_errors'] ) || self::isFatalError( $errors ) )
+                derr( self::errorText( $errors, $url ), null, FALSE );
+            PH::print_stdout( "         x SCM API: " . str_replace( "\n", "\n           ", self::errorText( $errors, $url ) ) );
         }
 
         if( $this->showApiCalls )

@@ -3475,15 +3475,22 @@ class SCMPrismaAccessExport
 
     public static function errorMessage( $errors )
     {
+        // code: message (details) - hint, as PanSCMAPIConnector::errorText (one form for every SCM API error)
         $messages = array();
         foreach( (array)$errors as $error )
         {
-            $msg = isset($error['message']) ? $error['message'] : json_encode($error);
-            if( isset($error['details']) && !is_array($error['details']) )
-                $msg .= " - " . substr((string)$error['details'], 0, 200);
+            if( !is_array($error) )
+            {
+                $messages[] = (string)$error;
+                continue;
+            }
+            if( isset($error['details']) && !is_scalar($error['details']) )
+                $error['details'] = substr( json_encode($error['details'], JSON_UNESCAPED_SLASHES), 0, 200 );
             elseif( isset($error['details']) )
-                $msg .= " - " . substr(json_encode($error['details']), 0, 200);
-            $messages[] = $msg;
+                $error['details'] = substr( (string)$error['details'], 0, 200 );
+            if( !isset($error['message']) && !isset($error['code']) )
+                $error = array( 'message' => json_encode($error) );
+            $messages[] = PanSCMAPIConnector::errorText( array( $error ) );
         }
         return implode("; ", $messages);
     }
