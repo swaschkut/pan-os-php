@@ -303,6 +303,10 @@ class PanSCMAPIConnector
         $responseArray = $this->getResourceSetup( "snippets" );
 
         $folderNameArray = array();
+
+        if( !isset($responseArray['data']) || !is_array($responseArray['data']) )
+            return $folderNameArray;
+
         foreach( $responseArray['data'] as $folder )
         {
             $folderNameArray[] = $folder['name'];
