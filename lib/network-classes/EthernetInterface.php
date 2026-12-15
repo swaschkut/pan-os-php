@@ -336,7 +336,12 @@ class EthernetInterface
                     if( $l3ipNode->nodeType != XML_ELEMENT_NODE )
                         continue;
 
-                    $this->l3ipv4Addresses[] = $l3ipNode->getAttribute('name');
+                    $tmpIP = $l3ipNode->getAttribute('name');
+                    $this->l3ipv4Addresses[] = $tmpIP;
+                    // the resolved addresses (route / zone mapping read these): an IP with a mask as it is, as for
+                    // the main interface; an address object name is not resolved here
+                    if( strpos( $tmpIP, '/' ) !== FALSE )
+                        $this->l3ipv4ObjectAddresses[] = $tmpIP;
                 }
             }
 
@@ -352,7 +357,10 @@ class EthernetInterface
                         if( $l3ipNode->nodeType != XML_ELEMENT_NODE )
                             continue;
 
-                        $this->l3ipv6Addresses[] = $l3ipNode->getAttribute('name');
+                        $tmpIP = $l3ipNode->getAttribute('name');
+                        $this->l3ipv6Addresses[] = $tmpIP;
+                        if( strpos( $tmpIP, '/' ) !== FALSE )
+                            $this->l3ipv6ObjectAddresses[] = $tmpIP;
                     }
                 }
             }
@@ -636,6 +644,8 @@ class EthernetInterface
         }
 
         $this->l3ipv4Addresses[] = $ip;
+        // the resolved address too: getIPtoZoneRouteMapping() / zone calculation read it
+        $this->l3ipv4ObjectAddresses[] = $ip;
 
         if( $this->isSubInterface() )
             $tmp_xmlroot = $this->parentInterface->xmlroot;
@@ -710,6 +720,8 @@ class EthernetInterface
             if( $IPv4Address == $ip )
                 unset($this->l3ipv4Addresses[$key]);
         }
+        if( is_array( $this->l3ipv4ObjectAddresses ) )
+            $this->l3ipv4ObjectAddresses = array_values( array_filter( $this->l3ipv4ObjectAddresses, function( $v ) use ( $ip ) { return $v !== $ip; } ) );
 
 
         if( !array_key_exists($ip, $tmp_IPv4) )
@@ -795,6 +807,8 @@ class EthernetInterface
             if( $IPv6Address == $ip )
                 unset($this->l3ipv6Addresses[$key]);
         }
+        if( is_array( $this->l3ipv6ObjectAddresses ) )
+            $this->l3ipv6ObjectAddresses = array_values( array_filter( $this->l3ipv6ObjectAddresses, function( $v ) use ( $ip ) { return $v !== $ip; } ) );
 
 
         if( !array_key_exists($ip, $tmp_IPv6) )
@@ -895,6 +909,7 @@ class EthernetInterface
         */
 
         $this->l3ipv6Addresses[] = $ip;
+        $this->l3ipv6ObjectAddresses[] = $ip;
 
         if( $this->isSubInterface() )
             $tmp_xmlroot = $this->parentInterface->xmlroot;

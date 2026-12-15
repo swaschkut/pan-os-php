@@ -1581,12 +1581,9 @@ class Rule
             {
                 if( $this->isNatRule() && $fromOrTo == 'to' )
                 {
-                    foreach( $zoneStore->getAll() as $zone )
-                        $allZones[] = $zone->name();
-
-                    //swaschkut 20220316 - for migration parser
-                    $this->setDisabled( TRUE );
-                    //self::zoneCalculationNatClone( $allZones, $zoneStore, $padding, $isAPI );
+                    // destination any: no zone can be calculated - the rule is left as it is (before: it was
+                    // disabled, for the migration parser; the migration sets the NAT zones itself now)
+                    PH::print_stdout( $padding . " *** IGNORED because value is 'ANY' - NAT rule '" . $this->name() . "' needs its destination zone set by hand ***" );
                 }
                 else
                     PH::print_stdout( " *** IGNORED because value is 'ANY' ***" );
@@ -2141,12 +2138,9 @@ class Rule
             {
                 if( $this->isNatRule() && $fromOrTo == 'to' )
                 {
-                    foreach( $zoneStore->getAll() as $zone )
-                        $allZones[] = $zone->name();
-
-                    //swaschkut 20220316 - for migration parser
-                    $this->setDisabled( TRUE );
-                    //self::zoneCalculationNatClone( $allZones, $zoneStore, $padding, $isAPI );
+                    // destination any: no zone can be calculated - the rule is left as it is (before: it was
+                    // disabled, for the migration parser; the migration sets the NAT zones itself now)
+                    PH::print_stdout( $padding . " *** IGNORED because value is 'ANY' - NAT rule '" . $this->name() . "' needs its destination zone set by hand ***" );
                 }
                 else
                     PH::print_stdout( " *** IGNORED because value is 'ANY' ***" );
