@@ -3329,6 +3329,10 @@ class PanSCMAPIConnector
         {
             if( $sub->EDLStore->find($object['name'], null, false) !== null )
                 return;
+            // the API answers some lists without 'type' (or with an empty one): loaded without type, reported
+            if( !isset($data['type']) || !is_array($data['type']) || $data['type'] === array() )
+                PH::print_stdout( "   - external dynamic list '" . $object['name'] . "'" . ( isset($object['folder']) ? " (" . $object['folder'] . ")" : "" )
+                    . ": the SCM API answer has no type - loaded without type" );
         }
 
         $dom = null;

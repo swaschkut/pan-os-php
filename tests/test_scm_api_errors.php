@@ -64,6 +64,19 @@ eq( array( strpos( $text, 'NETWORK_IP_RESTRICTED: API Access is IP restricted. (
     array( TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE ),
     'errorText: code, message, details, a hint for known codes, no secret of the URL; fatal: IP allow list / OAuth, not an endpoint (404; 401 of an optional product)' );
 
+// an external dynamic list without <type> (the SCM API answers some without 'type'): loaded, no type - no TypeError
+$edlTypes = array();
+foreach( array( '<entry name="e1"/>', '<entry name="e2"><type/></entry>', '<entry name="e3"><type><ip><url>https://edl.example.test/a.txt</url></ip></type></entry>' ) as $x )
+{
+    $d = new DOMDocument();
+    $d->loadXML( $x );
+    $edl = new EDL( 'tmp', null );
+    $edl->load_from_domxml( $d->documentElement );
+    $edlTypes[] = array( $edl->name(), $edl->type, $edl->url );
+}
+eq( $edlTypes, array( array( 'e1', null, null ), array( 'e2', null, null ), array( 'e3', 'ip', 'https://edl.example.test/a.txt' ) ),
+    'EDL: an entry without type / with an empty type loads (no type), a normal one as before' );
+
 // the stand-in API: /token, /config/... with answers by path
 $dir = sys_get_temp_dir() . '/scmerr-' . getmypid();
 @mkdir( $dir, 0700, TRUE );
