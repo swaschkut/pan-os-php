@@ -467,7 +467,7 @@ class PanSCMAPIConnector
         curl_setopt( $ch, CURLOPT_POSTFIELDS, http_build_query( array( 'grant_type' => 'client_credentials', 'scope' => 'tsg_id:' . $tsg,
             'client_id' => $clientId, 'client_secret' => $clientSecret ) ) );
         $response = curl_exec( $ch );
-        curl_close( $ch );
+
         $j = is_string( $response ) ? json_decode( $response, TRUE ) : null;
         return ( is_array( $j ) && isset( $j['access_token'] ) && is_string( $j['access_token'] ) && $j['access_token'] !== '' ) ? $j['access_token'] : null;
     }
@@ -488,7 +488,7 @@ class PanSCMAPIConnector
         $response = curl_exec( $ch );
         $httpCode = (int)curl_getinfo( $ch, CURLINFO_HTTP_CODE );
         $curlError = $response === false ? curl_error( $ch ) : null;
-        curl_close( $ch );
+
         $j = ( is_string( $response ) && $response !== '' ) ? json_decode( $response, TRUE ) : null;
         $errors = self::errorsOf( $j, $httpCode, $response, $curlError );
         if( $errors !== null || !is_array( $j ) )
