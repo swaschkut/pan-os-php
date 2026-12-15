@@ -3091,7 +3091,8 @@ class PH
         "config-anonymize",
         "support-file",
         "support-file-read",
-        "url-check"
+        "url-check",
+        "scm-tenants"
         );
 
 
@@ -3137,7 +3138,8 @@ class PH
         "config-anonymize",
         "support-file",
         "support-file-read",
-        "url-check"
+        "url-check",
+        "scm-tenants"
     );
 
     /**
@@ -3515,6 +3517,9 @@ class PH
 
         elseif( $type == "url-check" )
             $util = new URL_CHECK__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+
+        elseif( $type == "scm-tenants" )
+            $util = new SCM_TENANTS__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
 
         elseif( $type == "config-anonymize" )
             $util = new CONFIG_ANONYMIZE__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);

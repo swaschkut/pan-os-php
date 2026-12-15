@@ -102,6 +102,10 @@ class PanSCMAPIConnector
     #public $url_api = "https://api.sase.paloaltonetworks.com";
     //Strata Cloud Manager
     public $url_api = "https://api.strata.paloaltonetworks.com";
+    /** the tenancy service (tenant service groups: list_children) */
+    public $url_tenancy = "https://api.sase.paloaltonetworks.com";
+    /** the TSG whose service account is used, when it is not the TSG of the connector (a parent tenant) */
+    public $accountOfTsg = null;
 
 
     static public $folderArray = array(
@@ -141,6 +145,7 @@ class PanSCMAPIConnector
         {
             $this->url_token = "https://auth.qa.appsvc.paloaltonetworks.com/am/oauth2/access_token";
             $this->url_api = "https://qa.api.sase.paloaltonetworks.com";
+            $this->url_tenancy = "https://qa.api.sase.paloaltonetworks.com";
         }
     }
 
@@ -372,7 +377,8 @@ class PanSCMAPIConnector
 
         foreach(PanAPIConnector::$savedConnectors as $connector )
         {
-            if( strpos($connector->apihost, $host) === 0 )
+            // the same TSG only (tsg_id123 is not tsg_id1234)
+            if( $connector->apihost === $host )
             {
                 $key = $connector->apikey;
                 $test = explode("%", $key);
@@ -383,6 +389,10 @@ class PanSCMAPIConnector
             else
                 $connector = null;
         }
+        // no service account of this TSG: the one of a parent tenant (service accounts are inherited by the children)
+        if( $connector === null && $this->useAccountOfParent( (string)$TSGid ) !== null )
+            return;
+
         if( $connector === null )
         {
             PH::print_stdout(" ** Please enter client_id");
@@ -407,6 +417,115 @@ class PanSCMAPIConnector
             PanAPIConnector::$savedConnectors[] = new PanAPIConnector($addHost, $key);
             PanAPIConnector::saveConnectorsToUserHome();
         }
+    }
+
+    /**
+     * the service accounts of the key store (tsg_id<TSG>) of the tenants above $tsg: each one signs in for its own TSG
+     * and lists its children (tenancy list_children) - the first whose hierarchy holds $tsg is used for $tsg (a
+     * service account of a parent tenant is inherited by all its children). The key store is not changed.
+     * @return string|null the TSG whose service account is used
+     */
+    public function useAccountOfParent( string $tsg ): ?string
+    {
+        foreach( PanAPIConnector::$savedConnectors as $c )
+        {
+            if( !preg_match( '/^tsg_id(\d+)$/', (string)$c->apihost, $m ) || $m[1] === $tsg )
+                continue;
+            $parts = explode( '%', (string)$c->apikey, 2 );
+            if( count( $parts ) != 2 || $parts[0] === '' || $parts[1] === '' )
+                continue;
+            $own = $this->requestToken( $parts[0], $parts[1], $m[1] );
+            if( $own === null )
+                continue;
+            $tree = $this->requestChildren( $own, $m[1], TRUE, FALSE );
+            if( $tree === null || !in_array( $tsg, array_column( self::flattenTenants( $tree ), 'id' ), TRUE ) )
+                continue;
+            $token = $this->requestToken( $parts[0], $parts[1], $tsg );
+            if( $token === null )
+                continue;
+            $this->client_id = $parts[0];
+            $this->client_secret = $parts[1];
+            $this->access_token = $token;
+            $this->access_token_refreshed_time = time();
+            $this->accountOfTsg = $m[1];
+            PH::print_stdout( " - TSG " . $tsg . ": no service account of its own in the key store - the one of TSG " . $m[1] . " is used (a parent tenant: its service accounts are inherited)" );
+            return $m[1];
+        }
+        return null;
+    }
+
+    /** an access token for $tsg with a service account (null: not possible) - nothing is printed, nothing kept */
+    private function requestToken( string $clientId, string $clientSecret, string $tsg ): ?string
+    {
+        $ch = curl_init();
+        curl_setopt( $ch, CURLOPT_URL, $this->url_token );
+        curl_setopt( $ch, CURLOPT_HTTPHEADER, array( "Content-Type: application/x-www-form-urlencoded" ) );
+        curl_setopt( $ch, CURLOPT_SSL_VERIFYPEER, FALSE );
+        curl_setopt( $ch, CURLOPT_RETURNTRANSFER, TRUE );
+        curl_setopt( $ch, CURLOPT_POST, TRUE );
+        curl_setopt( $ch, CURLOPT_TIMEOUT, 60 );
+        curl_setopt( $ch, CURLOPT_POSTFIELDS, http_build_query( array( 'grant_type' => 'client_credentials', 'scope' => 'tsg_id:' . $tsg,
+            'client_id' => $clientId, 'client_secret' => $clientSecret ) ) );
+        $response = curl_exec( $ch );
+        curl_close( $ch );
+        $j = is_string( $response ) ? json_decode( $response, TRUE ) : null;
+        return ( is_array( $j ) && isset( $j['access_token'] ) && is_string( $j['access_token'] ) && $j['access_token'] !== '' ) ? $j['access_token'] : null;
+    }
+
+    /** tenancy list_children of $tsg with a token (null: the API answered an error) */
+    private function requestChildren( string $token, string $tsg, bool $hierarchy, bool $includeSelf, ?array &$errors = null ): ?array
+    {
+        $url = $this->url_tenancy . "/tenancy/v1/tenant_service_groups/" . rawurlencode( $tsg ) . "/operations/list_children?"
+            . http_build_query( array( 'hierarchy' => $hierarchy ? 'true' : 'false', 'include_self' => $includeSelf ? 'true' : 'false' ) );
+        $ch = curl_init();
+        curl_setopt( $ch, CURLOPT_URL, $url );
+        curl_setopt( $ch, CURLOPT_HTTPHEADER, array( "Authorization: Bearer " . $token, "Content-Type: application/json" ) );
+        curl_setopt( $ch, CURLOPT_SSL_VERIFYPEER, FALSE );
+        curl_setopt( $ch, CURLOPT_RETURNTRANSFER, TRUE );
+        curl_setopt( $ch, CURLOPT_POST, TRUE );
+        curl_setopt( $ch, CURLOPT_POSTFIELDS, '' );
+        curl_setopt( $ch, CURLOPT_TIMEOUT, 60 );
+        $response = curl_exec( $ch );
+        $httpCode = (int)curl_getinfo( $ch, CURLINFO_HTTP_CODE );
+        $curlError = $response === false ? curl_error( $ch ) : null;
+        curl_close( $ch );
+        $j = ( is_string( $response ) && $response !== '' ) ? json_decode( $response, TRUE ) : null;
+        $errors = self::errorsOf( $j, $httpCode, $response, $curlError );
+        if( $errors !== null || !is_array( $j ) )
+            return null;
+        return isset( $j['items'] ) && is_array( $j['items'] ) ? $j['items'] : ( array_is_list( $j ) ? $j : array() );
+    }
+
+    /**
+     * the tenant hierarchy below $tsg (tenancy list_children, with $tsg itself), with the service account of this
+     * connector - each tenant: id, name, parent_id, level (0 = $tsg)
+     */
+    public function listTenants( string $tsg ): array
+    {
+        $this->getAccessToken();
+        $errors = null;
+        $tree = $this->requestChildren( (string)$this->access_token, $tsg, TRUE, TRUE, $errors );
+        if( $tree === null )
+            derr( "tenant hierarchy of TSG " . $tsg . ": " . self::errorText( $errors !== null ? $errors : array( array( 'code' => 'NO_DATA', 'message' => 'no answer', 'details' => null ) ),
+                $this->url_tenancy . "/tenancy/v1/tenant_service_groups/" . $tsg . "/operations/list_children" ), null, FALSE );
+        return self::flattenTenants( $tree );
+    }
+
+    /** the tenants of a list_children answer (nested 'children') as a list, parents before their children */
+    public static function flattenTenants( array $items, int $level = 0, ?string $parent = null ): array
+    {
+        $out = array();
+        foreach( $items as $t )
+        {
+            if( !is_array( $t ) || !isset( $t['id'] ) )
+                continue;
+            $name = isset( $t['display_name'] ) && $t['display_name'] !== '' ? $t['display_name'] : ( $t['name'] ?? '' );
+            $out[] = array( 'id' => (string)$t['id'], 'name' => (string)$name,
+                'parent_id' => isset( $t['parent_id'] ) ? (string)$t['parent_id'] : ( $parent ?? '' ), 'level' => $level );
+            if( isset( $t['children'] ) && is_array( $t['children'] ) )
+                $out = array_merge( $out, self::flattenTenants( $t['children'], $level + 1, (string)$t['id'] ) );
+        }
+        return $out;
     }
 
     ///////CURL
