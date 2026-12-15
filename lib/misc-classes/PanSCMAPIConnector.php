@@ -808,6 +808,11 @@ class PanSCMAPIConnector
             $this->typeArray[] = "url-access-profiles";
             $this->typeArray[] = "wildfire-anti-virus-profiles";
             $this->typeArray[] = "vulnerability-protection-profiles";
+            // where the profiles are used (references: profile groups, security rules) and the decryption rules
+            // (actions=url-category-table: used by, not decrypted)
+            $this->typeArray[] = "profile-groups";
+            $this->typeArray[] = "security-rules";
+            $this->typeArray[] = "decryption-rules";
 
             //Todo: missing:
             //ai-security-profiles
@@ -1928,7 +1933,7 @@ class PanSCMAPIConnector
                 }
                 $tmp_schedule->setSaseID( $object['id'] );
             }
-            elseif( $type === "nat-rules" || $type === "external-dynamic-lists" )
+            elseif( $type === "nat-rules" || $type === "external-dynamic-lists" || $type === "decryption-rules" )
             {
                 $this->SCM_API_xml_import( $type, $object, $sub );
             }
@@ -2098,7 +2103,16 @@ class PanSCMAPIConnector
                 if( isset($object['profile_setting']['group']) )
                 {
                     foreach( $object['profile_setting']['group'] as $entry )
+                    {
                         $tmp_rule->setSecurityProfileGroup($entry);
+                        // the group object (own location or a parent): the rule is a reference of the group
+                        if( !$tmp_rule->resolveNameOnlySecurityProfileGroup() && isset($sub->securityProfileGroupStore) )
+                        {
+                            $tmp_group = $sub->securityProfileGroupStore->find($entry);
+                            if( is_object($tmp_group) )
+                                $tmp_rule->resolveNameOnlySecurityProfileGroup( $tmp_group->owner->owner );
+                        }
+                    }
                 }
                 /*
                 "profile_setting": {
@@ -3505,7 +3519,7 @@ class PanSCMAPIConnector
     }
 
     /**
-     * NAT rule / external dynamic list: SCM JSON -> PAN-OS XML entry, loaded with the pan-os-php classes (references to
+     * NAT rule / decryption rule / external dynamic list: SCM JSON -> PAN-OS XML entry, loaded with the pan-os-php classes (references to
      * zones, addresses, services, tags are resolved like for an XML configuration)
      */
     private function SCM_API_xml_import( $type, $object, $sub )
@@ -3540,6 +3554,15 @@ class PanSCMAPIConnector
             if( isset($data['translated_port']) )
                 $data['translated_port'] = (string)$data['translated_port'];
         }
+        elseif( $type === 'decryption-rules' )
+        {
+            if( !isset($sub->decryptionRules) || $sub->decryptionRules === null || $sub->decryptionRules->find($object['name']) !== null )
+                return;
+            // booleans of the rule (disabled, log_success, negate_source, …): yes / no
+            foreach( $data as $k => $v )
+                if( is_bool($v) )
+                    $data[$k] = $v ? 'yes' : 'no';
+        }
         elseif( $type === 'external-dynamic-lists' )
         {
             if( $sub->EDLStore->find($object['name'], null, false) !== null )
@@ -3565,6 +3588,14 @@ class PanSCMAPIConnector
             $rule->load_from_domxml( $node );
             $rule->owner = null;
             $sub->natRules->addRule( $rule, $post );
+        }
+        elseif( $type === 'decryption-rules' )
+        {
+            $post = isset($object['position']) && $object['position'] === 'post';
+            $rule = new DecryptionRule( $sub->decryptionRules );
+            $rule->load_from_domxml( $node );
+            $rule->owner = null;
+            $sub->decryptionRules->addRule( $rule, $post );
         }
         else
         {
@@ -3791,7 +3822,8 @@ class PanSCMAPIConnector
 
 
         elseif( $storeType == 'securityProfileGroupStore' )
-            $newProf = new SecurityProfileGroup('dummy', $sub->$storeType);
+            // SecurityProfileGroup::load_from_domxml() does not read the name: given here (every group was 'dummy')
+            $newProf = new SecurityProfileGroup( (string)$object['name'], $sub->$storeType );
 
         elseif( $storeType == 'zoneStore' )
             $newProf = new Zone('dummy', $sub->$storeType);

@@ -1,0 +1,28 @@
+<config version="10.2.0"><mgt-config/><shared><profiles><custom-url-category>
+<entry name="Shared-NoDecrypt"><list><member>bank.example.com/</member></list><type>URL List</type></entry>
+</custom-url-category></profiles></shared><devices><entry name="localhost.localdomain"><vsys><entry name="vsys1">
+<profiles>
+<custom-url-category>
+<entry name="Block-List"><list><member>bad.example.com/</member></list><type>URL List</type></entry>
+<entry name="News-HighRisk"><list><member>news</member><member>high-risk</member></list><type>Category Match</type></entry>
+</custom-url-category>
+<url-filtering>
+<entry name="UF-Strict"><block><member>gambling</member><member>Block-List</member></block><alert><member>news</member></alert><allow><member>Shared-NoDecrypt</member></allow></entry>
+<entry name="UF-Lax"><alert><member>gambling</member></alert></entry>
+<entry name="UF-Unused"><block><member>adult</member></block></entry>
+</url-filtering>
+</profiles>
+<profile-group><entry name="PG-Strict"><url-filtering><member>UF-Strict</member></url-filtering></entry></profile-group>
+<rulebase>
+<security><rules>
+<entry name="r-group"><from><member>any</member></from><to><member>any</member></to><source><member>any</member></source><destination><member>any</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>application-default</member></service><action>allow</action><profile-setting><group><member>PG-Strict</member></group></profile-setting></entry>
+<entry name="r-direct"><from><member>any</member></from><to><member>any</member></to><source><member>any</member></source><destination><member>any</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>application-default</member></service><action>allow</action><profile-setting><profiles><url-filtering><member>UF-Lax</member></url-filtering></profiles></profile-setting></entry>
+</rules></security>
+<decryption><rules>
+<entry name="nd-fin"><from><member>any</member></from><to><member>any</member></to><source><member>any</member></source><destination><member>any</member></destination><source-user><member>any</member></source-user><category><member>financial-services</member><member>Shared-NoDecrypt</member></category><service><member>any</member></service><action>no-decrypt</action><type><ssl-forward-proxy/></type></entry>
+<entry name="nd-health-off"><from><member>any</member></from><to><member>any</member></to><source><member>any</member></source><destination><member>any</member></destination><source-user><member>any</member></source-user><category><member>health-and-medicine</member></category><service><member>any</member></service><action>no-decrypt</action><type><ssl-forward-proxy/></type><disabled>yes</disabled></entry>
+<entry name="nd-any"><from><member>trust</member></from><to><member>any</member></to><source><member>any</member></source><destination><member>any</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><service><member>any</member></service><action>no-decrypt</action><type><ssl-forward-proxy/></type></entry>
+<entry name="d-news"><from><member>any</member></from><to><member>any</member></to><source><member>any</member></source><destination><member>any</member></destination><source-user><member>any</member></source-user><category><member>news</member></category><service><member>any</member></service><action>decrypt</action><type><ssl-forward-proxy/></type></entry>
+</rules></decryption>
+</rulebase>
+</entry></vsys></entry></devices></config>

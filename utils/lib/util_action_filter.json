@@ -13413,6 +13413,20 @@
                 "name": "spyware.rules.best-practice-set",
                 "MainFunction": {}
             },
+            "url-category-table": {
+                "name": "url-category-table",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "the HTML file of the table ('\/' in a path written as '\/\/')"
+                    }
+                },
+                "help": "url-filtering: a table of all URL categories (every predefined category, then the custom categories) and the selected URL filtering profiles - the action of each profile per category, the first row: where the profile is used (profile groups \/ rules), the last column: SSL decryption ('not decrypted' where an enabled no-decrypt decryption rule lists the category). Example: 'type=securityprofile securityprofiletype=url-filtering location=any actions=url-category-table:urls.html'"
+            },
             "url-filtering-action-set": {
                 "name": "url-filtering-action-set",
                 "MainFunction": {},

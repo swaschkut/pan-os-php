@@ -1783,11 +1783,17 @@
             "custom-url-category-add-ending-token": {
                 "class": "change"
             },
+            "custom-url-category-add-member": {
+                "class": "reads-file"
+            },
             "custom-url-category-fix-leading-dot": {
                 "class": "change"
             },
             "custom-url-category-remove-ending-token": {
                 "class": "change"
+            },
+            "custom-url-category-remove-member": {
+                "class": "reads-file"
             },
             "delete": {
                 "class": "change"
@@ -1902,6 +1908,10 @@
             },
             "spyware.rules.best-practice-set": {
                 "class": "change"
+            },
+            "url-category-table": {
+                "class": "writes-file",
+                "file_arg": 0
             },
             "url-filtering-action-set": {
                 "class": "change"

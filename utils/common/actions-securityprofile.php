@@ -6183,3 +6183,237 @@ SecurityProfileCallContext::$supportedActions[] = array(
     'help' => "url-filtering: the action of a URL category for the user credential detection. Example: 'actions=url.credential-action-set:financial-services,block'"
 );
 // </editor-fold>
+
+// <editor-fold desc=" ***** url-category-table *****" defaultstate="collapsed" >
+require_once dirname(__FILE__) . '/../../lib/misc-classes/UrlCheck.php';
+require_once dirname(__FILE__) . '/../lib/ExportToHtmlHelper.php';
+
+/**
+ * actions=url-category-table:FILE (utils/README_url-category-table.md): one row per URL category (every predefined
+ * category of PAN-DB, then the custom URL categories), one column per URL filtering profile (URL access management
+ * profile in SCM) with its action for the category; the first row: where the profile is used (profile groups and the
+ * rules using them, rules with the profile); the last column: SSL decryption - "not decrypted" where a no-decrypt
+ * decryption rule lists the category, else "decrypted". Nothing is changed.
+ */
+class UrlCategoryTable
+{
+    /** the configuration (PANConf, PanoramaConf, BuckbeakConf, …) of a location */
+    public static function rootOf( $loc )
+    {
+        for( $i = 0; $i < 5 && is_object( $loc ); $i++ )
+        {
+            if( isset( $loc->urlStore ) && is_object( $loc->urlStore ) )
+                return $loc;
+            $loc = $loc->owner ?? null;
+        }
+        return null;
+    }
+
+    public static function locationName( $loc ): string
+    {
+        if( $loc instanceof PANConf || $loc instanceof PanoramaConf )
+            return 'shared';
+        return ( $loc instanceof Snippet ? 'snippet:' : '' ) . ( method_exists( $loc, 'name' ) ? (string)$loc->name() : '?' );
+    }
+
+    /** every location that holds rules: shared, device groups / vsys, SCM folders, devices and snippets */
+    public static function ruleLocations( $root ): array
+    {
+        $out = array();
+        if( $root instanceof PanoramaConf )
+        {
+            $out[] = $root;
+            foreach( $root->getDeviceGroups() as $dg )
+                $out[] = $dg;
+        }
+        elseif( $root instanceof PANConf )
+            foreach( $root->getVirtualSystems() as $v )
+                $out[] = $v;
+        else
+            foreach( array( 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems', 'getSnippets' ) as $m )
+                if( method_exists( $root, $m ) )
+                    foreach( $root->$m() as $l )
+                        $out[] = $l;
+        return $out;
+    }
+
+    /** where a profile is used: profile groups (with the rules that use them) and rules that use the profile itself */
+    public static function usage( $profile ): array
+    {
+        $out = array();
+        foreach( $profile->getReferences() as $ref )
+        {
+            if( $ref instanceof SecurityProfileGroup )
+            {
+                $rules = array();
+                foreach( $ref->getReferences() as $r )
+                    if( $r instanceof Rule )
+                        $rules[] = self::locationName( $r->owner->owner ) . '/' . $r->name();
+                sort( $rules, SORT_STRING );
+                $out[] = 'group ' . self::locationName( $ref->owner->owner ) . '/' . $ref->name() . ( count( $rules ) ? ' - rules: ' . implode( ', ', $rules ) : ' - not used by a rule' );
+            }
+            elseif( $ref instanceof Rule )
+                $out[] = 'rule ' . self::locationName( $ref->owner->owner ) . '/' . $ref->name();
+        }
+        sort( $out, SORT_STRING );
+        return array_values( array_unique( $out ) );
+    }
+
+    /**
+     * the no-decrypt decryption rules: category => rules (enabled), the rules with category any, the disabled ones
+     * @return array array( 'byCategory' => array( cat => string[] ), 'any' => string[], 'disabled' => string[] )
+     */
+    public static function noDecrypt( $root ): array
+    {
+        $by = array();
+        $any = array();
+        $disabled = array();
+        foreach( self::ruleLocations( $root ) as $loc )
+        {
+            if( !isset( $loc->decryptionRules ) || !is_object( $loc->decryptionRules ) )
+                continue;
+            foreach( $loc->decryptionRules->rules() as $r )
+            {
+                $a = DH::findFirstElement( 'action', $r->xmlroot );
+                if( $a === FALSE || trim( $a->textContent ) !== 'no-decrypt' )
+                    continue;
+                $label = self::locationName( $loc ) . '/' . $r->name() . ( method_exists( $r, 'isPostRule' ) && $r->isPostRule() ? ' (post)' : '' );
+                if( $r->isDisabled() )
+                {
+                    $disabled[] = $label;
+                    continue;
+                }
+                if( $r->urlCategoryIsAny() )
+                {
+                    $any[] = $label;
+                    continue;
+                }
+                foreach( $r->urlCategories() as $c )
+                    $by[(string)$c][] = $label;
+            }
+        }
+        return array( 'byCategory' => $by, 'any' => $any, 'disabled' => $disabled );
+    }
+
+    /**
+     * the table
+     * @param URLProfile[] $profiles
+     * @return array array( 'headers' => string[], 'rows' => array( string[] ) ) - cells as text, lines separated by "\n"
+     */
+    public static function build( array $profiles ): array
+    {
+        $root = count( $profiles ) ? self::rootOf( $profiles[0]->owner->owner ) : null;
+        $predefined = array();
+        if( $root !== null )
+            foreach( $root->urlStore->securityProfiles() as $c )
+                $predefined[] = $c->name();
+        sort( $predefined, SORT_STRING );
+
+        // the custom categories each profile sees (its location, snippets, parents)
+        $customs = array();
+        $visible = array();
+        foreach( $profiles as $i => $p )
+        {
+            $visible[$i] = UrlCheck::visibleCustomCategories( $p->owner->owner );
+            foreach( $visible[$i] as $n => $c )
+                if( !isset( $customs[$n] ) )
+                    $customs[$n] = $c;
+        }
+        ksort( $customs, SORT_STRING );
+
+        $nd = $root !== null ? self::noDecrypt( $root ) : array( 'byCategory' => array(), 'any' => array(), 'disabled' => array() );
+
+        $headers = array( 'URL category' );
+        foreach( $profiles as $p )
+            $headers[] = $p->name() . "\n(" . self::locationName( $p->owner->owner ) . ")";
+        $headers[] = 'SSL decryption';
+
+        $rows = array();
+        $usageRow = array( 'used by' );
+        foreach( $profiles as $p )
+        {
+            $u = self::usage( $p );
+            $usageRow[] = count( $u ) ? implode( "\n", $u ) : 'not used';
+        }
+        $notes = array();
+        if( count( $nd['any'] ) )
+            $notes[] = 'no-decrypt with URL category any (not decrypted for every category it matches): ' . implode( ', ', $nd['any'] );
+        if( count( $nd['disabled'] ) )
+            $notes[] = 'disabled no-decrypt rules (not counted): ' . implode( ', ', $nd['disabled'] );
+        $usageRow[] = implode( "\n", $notes );
+        $rows[] = $usageRow;
+
+        $decrypt = function( $cat ) use ( $nd ) {
+            return isset( $nd['byCategory'][$cat] ) ? "not decrypted\n" . implode( "\n", $nd['byCategory'][$cat] ) : 'decrypted';
+        };
+        foreach( $predefined as $cat )
+        {
+            $row = array( $cat );
+            foreach( $profiles as $p )
+                $row[] = ( is_array( $p->_all_all ) && isset( $p->_all_all[$cat] ) ) ? $p->_all_all[$cat] : 'allow';
+            $row[] = $decrypt( $cat );
+            $rows[] = $row;
+        }
+        foreach( $customs as $cat => $c )
+        {
+            $row = array( $cat . "\n(custom: " . $c->categoryType() . ", " . self::locationName( $c->owner->owner ) . ")" );
+            foreach( $profiles as $i => $p )
+            {
+                if( !isset( $visible[$i][$cat] ) )
+                    $row[] = 'n/a';
+                else
+                    $row[] = ( is_array( $p->_all_all ) && isset( $p->_all_all[$cat] ) ) ? $p->_all_all[$cat] : 'none';
+            }
+            $row[] = $decrypt( $cat );
+            $rows[] = $row;
+        }
+        return array( 'headers' => $headers, 'rows' => $rows );
+    }
+
+    /** the table as a self-contained HTML page (the export page of pan-os-php: a filter per column) */
+    public static function html( array $table ): string
+    {
+        $h = function( $s ) { return nl2br( htmlspecialchars( (string)$s, ENT_QUOTES, 'UTF-8' ), FALSE ); };
+        $headers = '';
+        foreach( $table['headers'] as $c )
+            $headers .= '<th>' . $h( $c ) . '</th>';
+        $lines = '';
+        foreach( $table['rows'] as $row )
+            $lines .= '<tr><td>' . implode( '</td><td>', array_map( $h, $row ) ) . "</td></tr>\n";
+        return ExportToHtmlHelper::buildHtmlExport( $headers, $lines );
+    }
+}
+
+SecurityProfileCallContext::$supportedActions['url-category-table'] = array(
+    'name' => 'url-category-table',
+    'MainFunction' => function (SecurityProfileCallContext $context) {
+        if( get_class( $context->object ) === 'URLProfile' )
+            $context->objectList[spl_object_id( $context->object )] = $context->object;
+    },
+    'GlobalInitFunction' => function (SecurityProfileCallContext $context) {
+        $context->objectList = array();
+    },
+    'GlobalFinishFunction' => function (SecurityProfileCallContext $context) {
+        $file = (string)$context->arguments['filename'];
+        $profiles = array_values( $context->objectList );
+        if( count( $profiles ) == 0 )
+        {
+            PH::print_stdout( " * url-category-table: no URL filtering profile selected (securityprofiletype=url-filtering, location=, filter=)" );
+            return;
+        }
+        $table = UrlCategoryTable::build( $profiles );
+        if( file_put_contents( $file, UrlCategoryTable::html( $table ) ) === FALSE )
+            derr( "url-category-table: '" . $file . "' can not be written", null, FALSE );
+        PH::print_stdout( " * url-category-table: " . ( count( $table['rows'] ) - 1 ) . " URL categories x " . count( $profiles ) . " profiles, written to " . $file );
+        PH::print_stdout( $table, false, 'url-category-table' );
+    },
+    'args' => array(
+        'filename' => array( 'type' => 'string', 'default' => '*nodefault*',
+            'help' => "the HTML file of the table ('/' in a path written as '//')" ),
+    ),
+    'help' => "url-filtering: a table of all URL categories (every predefined category, then the custom categories) and the selected URL filtering profiles - " .
+        "the action of each profile per category, the first row: where the profile is used (profile groups / rules), the last column: SSL decryption " .
+        "('not decrypted' where an enabled no-decrypt decryption rule lists the category). Example: " .
+        "'type=securityprofile securityprofiletype=url-filtering location=any actions=url-category-table:urls.html'",
+);
+// </editor-fold>
