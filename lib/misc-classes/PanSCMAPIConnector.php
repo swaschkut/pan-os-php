@@ -1511,7 +1511,7 @@ class PanSCMAPIConnector
                     PH::print_stdout( "         x " . $type . " '" . $group->name() . "' (" . $folder . "): member '" . $member . "' not found - not in the group" );
             }
             if( $skippedDynamic !== array() )
-                PH::print_stdout( "         x " . $type . " (" . $folder . "): dynamic address groups are not loaded yet: " . implode( ', ', $skippedDynamic ) );
+                PH::print_stdout( "         x " . $type . " (" . $folder . "): dynamic address groups without members: " . implode( ', ', $skippedDynamic ) );
         }
         return null;
     }
@@ -1681,7 +1681,26 @@ class PanSCMAPIConnector
                         $tmp_addressgroup->setSaseID( $object['id'] );
                     }
                     elseif( isset($object['dynamic']) )
-                        $skippedDynamic[] = $object['name'];
+                    {
+                        // dynamic address group: the filter as on PAN-OS (<dynamic><filter>); the members are the
+                        // tagged addresses of this folder and its parent folders, found while loading the group
+                        // (the addresses of the folder are loaded before the groups)
+                        $filter = ( is_array($object['dynamic']) && isset($object['dynamic']['filter']) && is_string($object['dynamic']['filter']) ) ? trim( $object['dynamic']['filter'] ) : '';
+                        if( $filter === '' )
+                        {
+                            $skippedDynamic[] = $object['name'] . " (no filter)";
+                            continue;
+                        }
+                        if( $sub->addressStore->find($object['name']) !== null )
+                            continue;
+
+                        $tmp_addressgroup = $sub->addressStore->newAddressGroupDynamic($object['name']);
+                        DH::createElement( DH::findFirstElementOrCreate('dynamic', $tmp_addressgroup->xmlroot), 'filter', $filter );
+                        $tmp_addressgroup->load_from_domxml( $tmp_addressgroup->xmlroot );
+                        $tmp_addressgroup->setSaseID( $object['id'] );
+                        if( count( $tmp_addressgroup->members() ) == 0 )
+                            $skippedDynamic[] = $object['name'] . " (filter " . $filter . ": no address of the configuration matches)";
+                    }
                 }
             }
             elseif( $type === "services" )
@@ -2213,7 +2232,11 @@ class PanSCMAPIConnector
                     $bodyArray['static'][] = $member->name();
             }
             else
-                $bodyArray['dynamic']['filter'] = $object->filter;
+            {
+                // the filter as configured ('web' and 'prod') - $object->filter holds the form pan-os-php matches with
+                $filterNode = ( $object->xmlroot !== null ) ? DH::findFirstElement( 'filter', DH::findFirstElementOrCreate( 'dynamic', $object->xmlroot ) ) : FALSE;
+                $bodyArray['dynamic']['filter'] = ( $filterNode !== FALSE ) ? $filterNode->textContent : $object->filter;
+            }
 
 
             return $bodyArray;

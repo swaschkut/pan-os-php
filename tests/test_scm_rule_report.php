@@ -20,6 +20,7 @@
 /**
  * The security rules report of an SCM export (utils/README_scm-rule-report.md), synthetic export:
  *  - a group that contains a group defined later in the answer of the API keeps that member (before: dropped)
+ *  - dynamic address groups: members by their tag filter (own and parent folder)
  *  - type=rule actions=exporttohtml:…,ResolveAddressSummary|ResolveServiceSummary: the members of the groups resolved;
  *    the former address summary (…_resolved_sumOLD) only with ResolveAddressSummaryOLD
  *   php tests/test_scm_rule_report.php
@@ -48,18 +49,28 @@ $j( $exp . '/config/01_folders.json', array( 'data' => array( array( 'id' => 'f1
 $j( $exp . '/config/02_snippets.json', array( 'data' => array() ) );
 $j( $exp . '/config/03_devices.json', array( 'data' => array() ) );
 $pa = function( array $o ) { return $o + array( 'folder' => 'Prisma Access' ); };
+// parent folder: a tagged address a dynamic group of the child folder matches
+@mkdir( $exp . '/config/folders/All/', 0700, TRUE );
+$j( $exp . '/config/folders/All/20_addresses.json', array( 'container' => 'All', 'data' => array( array( 'id' => 'a9', 'name' => 'h-global', 'ip_netmask' => '198.51.100.5/32', 'tag' => array( 'web' ), 'folder' => 'All' ) ) ) );
 $j( $f . '20_addresses.json', $c + array( 'data' => array_map( $pa, array( array( 'id' => 'a1', 'name' => 'h-web', 'ip_netmask' => '192.0.2.10/32' ),
     array( 'id' => 'a2', 'name' => 'h-db', 'ip_netmask' => '192.0.2.20/32' ), array( 'id' => 'a3', 'name' => 'n-lan', 'ip_netmask' => '10.1.0.0/16' ),
-    array( 'id' => 'a4', 'name' => 'f-app', 'fqdn' => 'app.example.com' ) ) ) ) );
+    array( 'id' => 'a4', 'name' => 'f-app', 'fqdn' => 'app.example.com' ),
+    array( 'id' => 'a5', 'name' => 'h-web2', 'ip_netmask' => '192.0.2.11/32', 'tag' => array( 'web', 'prod' ) ),
+    array( 'id' => 'a6', 'name' => 'h-test', 'ip_netmask' => '192.0.2.12/32', 'tag' => array( 'web' ) ) ) ) ) );
 // G-Servers contains G-Inner, which the API returns after it
 $j( $f . '21_address-groups.json', $c + array( 'data' => array_map( $pa, array( array( 'id' => 'g1', 'name' => 'G-Servers', 'static' => array( 'h-web', 'G-Inner' ) ),
-    array( 'id' => 'g2', 'name' => 'G-Inner', 'static' => array( 'h-db', 'f-app' ) ), array( 'id' => 'g3', 'name' => 'G-Broken', 'static' => array( 'h-web', 'gone' ) ) ) ) ) );
+    array( 'id' => 'g2', 'name' => 'G-Inner', 'static' => array( 'h-db', 'f-app' ) ), array( 'id' => 'g3', 'name' => 'G-Broken', 'static' => array( 'h-web', 'gone' ) ),
+    array( 'id' => 'g4', 'name' => 'DAG-Web', 'dynamic' => array( 'filter' => "'web'" ) ),
+    array( 'id' => 'g5', 'name' => 'DAG-WebProd', 'dynamic' => array( 'filter' => "'web' and 'prod'" ) ),
+    array( 'id' => 'g6', 'name' => 'DAG-None', 'dynamic' => array( 'filter' => "'nothing'" ) ) ) ) ) );
 $j( $f . '30_services.json', $c + array( 'data' => array_map( $pa, array( array( 'id' => 's1', 'name' => 'tcp-8443', 'protocol' => array( 'tcp' => array( 'port' => '8443' ) ) ),
     array( 'id' => 's2', 'name' => 'udp-53', 'protocol' => array( 'udp' => array( 'port' => '53' ) ) ) ) ) ) );
 $j( $f . '31_service-groups.json', $c + array( 'data' => array_map( $pa, array( array( 'id' => 'sg1', 'name' => 'SG-Outer', 'members' => array( 'SG-App' ) ),
     array( 'id' => 'sg2', 'name' => 'SG-App', 'members' => array( 'tcp-8443', 'udp-53' ) ) ) ) ) );
 $j( $f . '84_security-rules-pre.json', $c + array( 'data' => array_map( $pa, array( array( 'id' => 'r1', 'name' => 'allow-app', 'from' => array( 'trust' ), 'to' => array( 'untrust' ),
-    'source' => array( 'n-lan' ), 'destination' => array( 'G-Servers' ), 'service' => array( 'SG-Outer' ), 'application' => array( 'any' ), 'action' => 'allow' ) ) ) ) );
+    'source' => array( 'n-lan' ), 'destination' => array( 'G-Servers' ), 'service' => array( 'SG-Outer' ), 'application' => array( 'any' ), 'action' => 'allow' ),
+    array( 'id' => 'r2', 'name' => 'allow-web', 'from' => array( 'trust' ), 'to' => array( 'untrust' ),
+    'source' => array( 'n-lan' ), 'destination' => array( 'DAG-Web', 'DAG-WebProd' ), 'service' => array( 'tcp-8443' ), 'application' => array( 'any' ), 'action' => 'allow' ) ) ) ) );
 
 $run = function( string $args ) use ( $repo, $dir ) {
     exec( 'cd ' . escapeshellarg( $dir ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' ' . $args . ' 2>&1', $o, $rc );
@@ -88,6 +99,10 @@ list( $rc1, $o1 ) = $run( 'type=rule ' . $in . ' location=any ' . escapeshellarg
 list( $rc2, $o2 ) = $run( 'type=rule ' . $in . ' location=any ' . escapeshellarg( 'actions=exporttohtml:rules-old.html,ResolveAddressSummaryOLD' ) );
 $r = $table( $dir . '/rules.html' )[0] ?? array();
 $r2 = $table( $dir . '/rules-old.html' )[0] ?? array();
+$rw = array();
+foreach( $table( $dir . '/rules.html' ) as $row )
+    if( ( $row['name'] ?? '' ) === 'allow-web' )
+        $rw = $row;
 eq( array( $rc1, $r['dst_resolved_nested_name'] ?? null, $r['dst_resolved_sum'] ?? null, $r['service_resolved_nested_name'] ?? null,
         strpos( $o1, "address-groups 'G-Broken' (Prisma Access): member 'gone' not found" ) !== FALSE ),
     array( 0, 'h-web|h-db|f-app', '192.0.2.10|192.0.2.20|f-app', 'tcp-8443|udp-53', TRUE ),
@@ -95,6 +110,21 @@ eq( array( $rc1, $r['dst_resolved_nested_name'] ?? null, $r['dst_resolved_sum'] 
 eq( array( array_key_exists( 'dst_resolved_sumOLD', $r ), array_key_exists( 'src_resolved_sumOLD', $r ), $rc2, $r2['dst_resolved_sumOLD'] ?? null, $r2['dst_resolved_sum'] ?? null ),
     array( FALSE, FALSE, 0, '192.0.2.10|192.0.2.20|f-app', '192.0.2.10|192.0.2.20|f-app' ),
     'ResolveAddressSummary: one summary column per side (FQDN objects listed by name); the former one only with ResolveAddressSummaryOLD - same result' );
+$nested = explode( '|', $rw['dst_resolved_nested_name'] ?? '' );
+sort( $nested );
+eq( array( $rw['dst_resolved_sum'] ?? null, $nested, strpos( $o1, "DAG-None (filter 'nothing': no address of the configuration matches)" ) !== FALSE ),
+    array( '192.0.2.11-192.0.2.12|198.51.100.5', array( 'h-global', 'h-test', 'h-web2', 'h-web2' ), TRUE ),
+    'dynamic address groups: members by tag filter (and), from the own and the parent folder; a group without member reported' );
+// body of an update of the dynamic group (in=scm-api:// write): the filter as configured
+file_put_contents( $dir . '/body.php', '<?php
+set_include_path(' . var_export( $repo, TRUE ) . '); require_once "lib/pan_php_framework.php";
+$c = new PanSCMExportConnector(' . var_export( $dir . '/1234567890', TRUE ) . ');
+$pan = new BuckbeakConf(); $doc = new DOMDocument(); $doc->load(' . var_export( $repo . '/utils/develop/buckbeak_baseconfig.xml', TRUE ) . '); $pan->load_from_domxml($doc);
+ob_start(); $c->loadAll($pan); ob_end_clean();
+echo json_encode( $c->getDataFromObject( $pan->findContainer("Prisma Access")->addressStore->find("DAG-WebProd") ) );' );
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $dir . '/body.php' ) . ' 2>/dev/null', $bo );
+eq( json_decode( (string)end( $bo ), TRUE ), array( 'folder' => 'Prisma Access', 'name' => 'DAG-WebProd', 'description' => '', 'dynamic' => array( 'filter' => "'web' and 'prod'" ) ),
+    'dynamic address group written to SCM (update): the filter as configured, not the internal (tag has …) form' );
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $x )
     echo $x . "\n";

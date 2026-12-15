@@ -141,24 +141,28 @@ The action name is case insensitive (`exporttohtml` = `exportToHtml`). A `/` in 
    for a firewall or Panorama configuration (an SCM folder behaves like a device group).
 2. **Groups.** The members of an address or service group are linked after all groups of the folder are read, so a
    group may contain a group that comes later in the file; nested groups of any depth work. A member that exists
-   nowhere is reported (`member '…' not found`). Dynamic address groups (match by tag) are not loaded yet; they are
-   named in the output.
-3. **References.** Each name in a rule (source, destination, service, tag, profile, schedule) is linked to the object
+   nowhere is reported (`member '…' not found`).
+3. **Dynamic address groups.** The filter of the group (e.g. `'web' and 'prod'`) is kept as configured. Its members
+   are the address objects whose tags match the filter – in the group's own folder and in every parent folder up to
+   Global (the addresses of a folder are loaded before its groups). A dynamic group that no address matches is named
+   in the output (`dynamic address groups without members`).
+4. **References.** Each name in a rule (source, destination, service, tag, profile, schedule) is linked to the object
    of that name – in the rule's own folder, otherwise in the nearest parent folder, up to Global. A name that exists
    nowhere (e.g. an external dynamic list, which the report does not load) is kept as a name.
-4. **Selecting rules.** `location=` chooses the folders / snippets, `filter=` the rules.
-5. **One row per rule**, with these columns computed:
+5. **Selecting rules.** `location=` chooses the folders / snippets, `filter=` the rules.
+6. **One row per rule**, with these columns computed:
    * `…_resolved_value`: for each object of the rule its value (`192.0.2.10/32`, `app.example.com`); `group` for an
      address group.
    * `…_resolved_sum`: every name of the rule is resolved the way the firewalls of the rule's folder see it (nearest
      folder first, also for members of groups), groups are expanded down to the last member, all IP values are put
      into one list of IP ranges, sorted, overlaps and neighbours merged. Members without an IP range (FQDN, IP
      wildcard) and names that could not be resolved are added by name.
-   * `…_resolved_nested_name / _value / _location`: the groups expanded to their members (nested groups too) – one
-     line per member with its name, its value and the folder / snippet it is defined in.
+   * `…_resolved_nested_name / _value / _location`: the groups expanded to their members (nested groups and the
+     members of dynamic groups too) – one line per member with its name, its value and the folder / snippet it is
+     defined in.
    * `service_resolved_sum`: the ports of all service objects, groups expanded (`tcp/443`, `udp/53`);
      `service_count*`: the number of ports, all / TCP / UDP.
-6. **Writing the file.**
+7. **Writing the file.**
    * HTML: one file, no other files needed. Each column has a filter (text and a drop-down of its values), long
      tables are paged, empty columns can be hidden.
    * Excel: one sheet, one row per rule, the same columns.
@@ -207,6 +211,10 @@ With unique object names both give the same result. They differ only when the sa
 
 ## Limits
 
-* Dynamic address groups are not loaded from SCM yet: a rule that uses one shows the group name.
+* Dynamic address groups show the members **of the configuration** (tagged address objects). Addresses a firewall
+  learns at run time – registered IP addresses (User-ID / XML API, VM information sources, cloud identity) – are not
+  part of the configuration and therefore not in the report.
+* A dynamic group sees the tagged addresses of its own and its parent folders, not those of a sub folder or of a
+  snippet.
 * External dynamic lists, URL categories and applications are shown by name; they are not resolved.
 * `HitCount` / `ApplicationSeen` need a firewall or Panorama (`in=api://`).
