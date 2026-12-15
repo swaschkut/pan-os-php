@@ -149,6 +149,8 @@ as in its own export; objects changed in SCM since then are reported as conflict
 
 ## Example: entries of a custom URL category
 
+Both ways (change request and directly) for firewall, Panorama and SCM: [README_custom-url-category.md](../../../README_custom-url-category.md).
+
 ```
 pan-os-php type=scm-export in=scm-api://1234 area=config outdir=export
 pan-os-php type=securityprofile securityprofiletype=custom-url-category in=scm-export://export/1234 'location=Prisma Access' \
