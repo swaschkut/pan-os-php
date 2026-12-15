@@ -19,17 +19,22 @@
 
 /**
  * SshCliSession (type=ssh-connector, garp-send, url-check lookup=ssh) against a simulated device: the read() of
- * phpseclib Net_SSH2 (regular expression on the end of the buffer, the buffer up to the first occurrence returned,
+ * phpseclib 3 SSH2 (regular expression on the end of the buffer, the buffer up to the first occurrence returned,
  * on timeout the rest) with a PAN-OS like CLI that answers in small pieces:
  *  - the prompt is learnt from the banner (HA state in brackets), op and configure mode
  *  - an answer is complete at the prompt - also a long one (XML lines end with '>'), also in pieces
  *  - set commands as one block: one prompt per line
  *  - a command without prompt: timedOut, the output so far
+ *  - with phpseclib 3 (composer install): its READ_REGEX, a private key file (loadKey), the message without it
  *   php tests/test_ssh_cli_session.php
  */
 $repo = dirname( __DIR__ );
-require_once $repo . '/phpseclib/Net/SSH2.php';
 require_once $repo . '/lib/misc-classes/SshCliSession.php';
+// phpseclib 3 of composer install, if there (else the checks with the real library are skipped)
+if( is_file( $repo . '/vendor/autoload.php' ) )
+    require_once $repo . '/vendor/autoload.php';
+elseif( getenv( 'PHPSECLIB_AUTOLOAD' ) )
+    require_once getenv( 'PHPSECLIB_AUTOLOAD' );
 $checks = 0;
 $failed = array();
 function eq( $got, $want, $what )
@@ -41,7 +46,7 @@ function eq( $got, $want, $what )
         $failed[] = " - " . $what . "\n      expected " . json_encode( $want ) . "\n      got      " . json_encode( $got );
 }
 
-/** a PAN-OS like CLI behind the interface of Net_SSH2 (read / write / isTimeout / setTimeout) */
+/** a PAN-OS like CLI behind the interface of phpseclib SSH2 (read / write / isTimeout / setTimeout) */
 class FakeDevice
 {
     public $buffer = '';
@@ -80,14 +85,14 @@ class FakeDevice
             $this->queue( $cmd . "\n" . $out . "\n" . $this->prompt() );
         }
     }
-    /** as Net_SSH2::read (phpseclib 1.x) */
-    public function read( $expect = '', $mode = NET_SSH2_READ_SIMPLE )
+    /** as SSH2::read of phpseclib 3 */
+    public function read( $expect = '', $mode = 1 )
     {
         $this->timeout = FALSE;
         $match = $expect;
         while( TRUE )
         {
-            if( $mode == NET_SSH2_READ_REGEX )
+            if( $mode == SshCliSession::READ_REGEX )
             {
                 preg_match( $expect, substr( $this->buffer, -1024 ), $matches );
                 $match = isset( $matches[0] ) ? $matches[0] : '';
@@ -136,6 +141,30 @@ eq( array( substr_count( $block, FakeDevice::HOST . '# ' ), strpos( $after, 'Exi
 
 $h = $s->command( 'hang' );
 eq( array( $s->timedOut, strpos( $h, 'working...' ) !== FALSE ), array( TRUE, TRUE ), 'no prompt: timedOut, the output so far' );
+
+if( class_exists( '\phpseclib3\Net\SSH2' ) )
+{
+    $dir = sys_get_temp_dir() . '/sshkey-' . getmypid();
+    @mkdir( $dir, 0700, TRUE );
+    $key = \phpseclib3\Crypt\RSA::createKey( 2048 );
+    file_put_contents( $dir . '/id_rsa', $key->toString( 'OpenSSH' ) );
+    file_put_contents( $dir . '/id_rsa_pw', $key->withPassword( 'synthetic' )->toString( 'PKCS8' ) );
+    file_put_contents( $dir . '/nokey', 'no key' );
+    $loaded = SshCliSession::loadKey( $dir . '/id_rsa' );
+    $pw = SshCliSession::loadKey( $dir . '/id_rsa_pw', 'synthetic' );
+    $bad = null;
+    try { SshCliSession::loadKey( $dir . '/nokey' ); } catch( RuntimeException $e ) { $bad = $e->getMessage(); }
+    exec( 'rm -rf ' . escapeshellarg( $dir ) );
+    eq( array( \phpseclib3\Net\SSH2::READ_REGEX, $loaded instanceof \phpseclib3\Crypt\Common\PrivateKey, $pw instanceof \phpseclib3\Crypt\Common\PrivateKey,
+            is_string( $bad ) && strpos( $bad, 'is no private key' ) !== FALSE, get_class( SshCliSession::newSsh( '192.0.2.1', 22, 1 ) ) ),
+        array( SshCliSession::READ_REGEX, TRUE, TRUE, TRUE, 'phpseclib3\Net\SSH2' ), 'phpseclib 3: READ_REGEX, private key files (OpenSSH, PKCS#8 with passphrase), a file that is no key, a new connection object' );
+}
+else
+{
+    $msg = null;
+    try { SshCliSession::newSsh( '192.0.2.1' ); } catch( RuntimeException $e ) { $msg = $e->getMessage(); }
+    eq( is_string( $msg ) && strpos( $msg, 'composer install' ) !== FALSE, TRUE, 'without phpseclib 3: the message says composer install (checks with phpseclib 3 skipped)' );
+}
 
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $x )

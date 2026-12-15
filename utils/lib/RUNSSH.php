@@ -32,7 +32,14 @@ class RUNSSH
     {
         PH::print_stdout();
 
-        $ssh = new Net_SSH2($ip, $port, $timeout);
+        try
+        {
+            $ssh = SshCliSession::newSsh( $ip, (int)$port, (int)$timeout );
+        }
+        catch( RuntimeException $e )
+        {
+            derr( $e->getMessage(), null, FALSE );
+        }
 
         PH::enableExceptionSupport();
         PH::print_stdout( " - connect to " . $ip . "...");

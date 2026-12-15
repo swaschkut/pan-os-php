@@ -186,14 +186,26 @@ class URL_CHECK__ extends UTIL
                 }
                 if( isset( PH::$args['ssh-key'] ) )
                 {
-                    $secret = new Crypt_RSA();
-                    if( !$secret->loadKey( (string)file_get_contents( PH::$args['ssh-key'] ) ) )
-                        derr( "ssh-key: '" . PH::$args['ssh-key'] . "' is no private key that can be read", null, FALSE );
+                    try
+                    {
+                        $secret = SshCliSession::loadKey( (string)PH::$args['ssh-key'] );
+                    }
+                    catch( RuntimeException $e )
+                    {
+                        derr( $e->getMessage(), null, FALSE );
+                    }
                 }
                 else
                     $secret = PanAPIConnector::hiddenPWvalidation( $user, TRUE, $handle );
-                $ssh = new UrlCheckSsh( $host, $user, $secret, isset( PH::$args['timeout'] ) ? (int)PH::$args['timeout'] : 30,
-                    isset( PH::$args['ssh-port'] ) ? (int)PH::$args['ssh-port'] : 22 );
+                try
+                {
+                    $ssh = new UrlCheckSsh( $host, $user, $secret, isset( PH::$args['timeout'] ) ? (int)PH::$args['timeout'] : 30,
+                        isset( PH::$args['ssh-port'] ) ? (int)PH::$args['ssh-port'] : 22 );
+                }
+                catch( RuntimeException $e )
+                {
+                    derr( $e->getMessage(), null, FALSE );
+                }
                 unset( $secret );
                 $ask = function( $u ) use ( $ssh ) { return $ssh->lookup( $u ); };
                 $close = function() use ( $ssh ) { $ssh->close(); };

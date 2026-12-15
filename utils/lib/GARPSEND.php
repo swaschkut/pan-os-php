@@ -67,8 +67,6 @@ class GARPSEND extends UTIL
         require_once dirname(__FILE__)."/../../lib/pan_php_framework.php";
         require_once dirname(__FILE__)."/../../utils/lib/UTIL.php";
 
-        require_once dirname(__FILE__)."/../../phpseclib/Net/SSH2.php";
-        require_once dirname(__FILE__)."/../../phpseclib/Crypt/RSA.php";
         */
 
         ###################################################################################

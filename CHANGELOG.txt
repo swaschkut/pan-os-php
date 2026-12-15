@@ -1,6 +1,8 @@
 CHANGELOG
 
 2.1.64
+INSTALL:
+* phpseclib 3 (^3.0.59) by composer instead of the edited copy of phpseclib 1.0.19 in phpseclib/ (removed): run "composer install --no-dev" in the pan-os-php folder after git clone / git pull (install_script_*.sh, install.sh and update_pan-os-php.sh do it when composer is installed; the Docker images build vendor/ in a composer stage). Needed for SSH (type=ssh-connector, gratuitous-arp, url-check lookup=ssh) - without it these say "composer install". Fixes of phpseclib since 1.0.19, e.g. Terrapin (CVE-2023-48795), variable-time HMAC comparison (CVE-2026-40194), CVE-2024-27354 / -27355. composer.json: authors without the e-mail in "_AT_" form (composer refused the file)
 BUGFIX:
 * type=ssh-connector / gratuitous-arp (RUNSSH) | every command waited a fixed second and then read until the timeout (read() without an end: timeout=10 -> about 11 s per command, also for a block of set commands) - now each answer is read up to the prompt of the device (SshCliSession: prompt learnt after the login, op / configure mode, HA state, enable password question), a long answer (show config) as long as data comes; the time of each command is printed, a command without prompt is reported
 * class PanSCMAPIConnector | update of a dynamic address group (in=scm-api://): the filter was sent in the internal form of pan-os-php ((tag has web) and (tag has prod)) - now as configured ('web' and 'prod')

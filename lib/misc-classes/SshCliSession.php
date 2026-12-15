@@ -32,10 +32,12 @@ class SshCliSession
 {
     /** a prompt at the end of the output: up to 80 characters, then > # $ or %, optionally a space */
     const PROMPT_ANY = '/(?:^|[\r\n])([^\r\n]{1,80}?)[>#$%] ?$/';
+    /** read() up to a regular expression (phpseclib SSH2::READ_REGEX) */
+    const READ_REGEX = 2;
     /** a question for a password (enable) - answered like a prompt */
     const PASSWORD = '(?:password|passphrase)[^\r\n]{0,40}: ?';
 
-    /** @var Net_SSH2|object read() / write() / isTimeout() / setTimeout() as Net_SSH2 */
+    /** @var \phpseclib3\Net\SSH2|object read() / write() / isTimeout() / setTimeout() as phpseclib SSH2 */
     public $ssh;
     /** the prompt learnt after the login (without the mode character) */
     public $promptBase = null;
@@ -46,7 +48,7 @@ class SshCliSession
     private $timeout;
 
     /**
-     * @param Net_SSH2|object $ssh a logged in session
+     * @param \phpseclib3\Net\SSH2|object $ssh a logged in session
      * @param int $timeout seconds without data until a read gives up
      */
     public function __construct( $ssh, int $timeout = 10 )
@@ -57,11 +59,49 @@ class SshCliSession
         $this->promptRegex = '/(?:(?:^|[\r\n])[^\r\n]{1,80}?[>#$%] ?|' . self::PASSWORD . ')$/i';
     }
 
-    /** login with a password or a private key (Crypt_RSA) - the secret is not kept */
+    /** phpseclib 3 is there (composer install in the pan-os-php folder) - else a message how to get it */
+    public static function requirePhpseclib(): void
+    {
+        if( !class_exists( '\phpseclib3\Net\SSH2' ) )
+            throw new RuntimeException( 'SSH needs phpseclib 3: run "composer install" in the pan-os-php folder (' . realpath( dirname(__FILE__) . '/../..' ) . ')' );
+    }
+
+    /** a new SSH connection (not logged in yet) */
+    public static function newSsh( string $host, int $port = 22, int $timeout = 10 )
+    {
+        self::requirePhpseclib();
+        return new \phpseclib3\Net\SSH2( $host, $port, $timeout );
+    }
+
+    /** a private key file for the login (OpenSSH, PuTTY, PKCS#1 / #8; optionally with a passphrase) */
+    public static function loadKey( string $file, ?string $passphrase = null )
+    {
+        self::requirePhpseclib();
+        if( !is_file( $file ) || !is_readable( $file ) )
+            throw new RuntimeException( "SSH: private key file '" . $file . "' not found / not readable" );
+        try
+        {
+            return \phpseclib3\Crypt\PublicKeyLoader::loadPrivateKey( (string)file_get_contents( $file ), $passphrase === null ? FALSE : $passphrase );
+        }
+        catch( Exception $e )
+        {
+            throw new RuntimeException( "SSH: '" . $file . "' is no private key that can be read (" . $e->getMessage() . ")" );
+        }
+    }
+
+    /** login with a password or a private key (loadKey) - the secret is not kept */
     public static function connect( string $host, string $user, $passwordOrKey, int $timeout = 10, int $port = 22 ): self
     {
-        $ssh = new Net_SSH2( $host, $port, $timeout );
-        if( !@$ssh->login( $user, $passwordOrKey ) )
+        $ssh = self::newSsh( $host, $port, $timeout );
+        try
+        {
+            $ok = $ssh->login( $user, $passwordOrKey );
+        }
+        catch( Exception $e )
+        {
+            throw new RuntimeException( 'SSH: ' . $host . ': ' . $e->getMessage() );
+        }
+        if( !$ok )
             throw new RuntimeException( 'SSH: login as ' . $user . ' on ' . $host . ' failed' );
         $s = new self( $ssh, $timeout );
         $s->detectPrompt();
@@ -99,7 +139,7 @@ class SshCliSession
         $out = '';
         while( TRUE )
         {
-            $chunk = $this->ssh->read( $regex, NET_SSH2_READ_REGEX );
+            $chunk = $this->ssh->read( $regex, self::READ_REGEX );
             if( $chunk === FALSE )
                 throw new RuntimeException( 'SSH: the session was closed' );
             $out .= (string)$chunk;

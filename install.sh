@@ -82,6 +82,14 @@ for EXT in curl dom mbstring bcmath; do
     fi
 done
 
+# ── 3b. Composer dependencies (phpseclib 3 for SSH) ─────────────────────────────
+if command -v composer &>/dev/null; then
+    info "composer install (phpseclib 3 for SSH)..."
+    composer install --no-dev --no-interaction --working-dir="${REPO_DIR}" || warn "composer install failed - SSH is not available until it runs"
+else
+    info "composer not found - install it and run 'composer install --no-dev' in ${REPO_DIR} (needed for SSH: type=ssh-connector, gratuitous-arp, url-check lookup=ssh)"
+fi
+
 # ── 4. Install wrapper script ─────────────────────────────────────────────────
 info "Installing wrapper to ${WRAPPER}..."
 cat > "${WRAPPER}" <<EOF

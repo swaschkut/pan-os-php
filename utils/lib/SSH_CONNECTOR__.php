@@ -71,7 +71,9 @@ class SSH_CONNECTOR__ extends UTIL
 
          */
 
-        define('NET_SSH2_LOGGING', NET_SSH2_LOG_COMPLEX);
+        // phpseclib: log of the SSH packets (SSH2::LOG_COMPLEX) - shown with debugapi
+        if( !defined('NET_SSH2_LOGGING') )
+            define('NET_SSH2_LOGGING', 2);
 
 
         #PH::processCliArgs();
@@ -239,9 +241,14 @@ class SSH_CONNECTOR__ extends UTIL
             $pw_prompt = " --- using USER: '" . $user . "' , and private key.";
             PH::print_stdout($pw_prompt);
 
-            $password = new Crypt_RSA();
-            $private_key = file_get_contents($RSAkey);
-            $password->loadKey($private_key);
+            try
+            {
+                $password = SshCliSession::loadKey( $RSAkey );
+            }
+            catch( RuntimeException $e )
+            {
+                derr( $e->getMessage(), null, FALSE );
+            }
         }
 
 

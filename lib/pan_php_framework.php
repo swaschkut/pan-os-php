@@ -134,7 +134,11 @@ function my_shutdown()
 
 $basedir = dirname(__FILE__);
 
-require_once $basedir . '/../phpseclib/Math/BigInteger.php';
+// composer dependencies (composer install in the pan-os-php folder): phpseclib 3 for SSH (type=ssh-connector,
+// gratuitous-arp, url-check lookup=ssh) - without it only SSH is not available (SshCliSession says so). pan-os-php as a
+// composer package: the autoloader of the project is loaded already
+if( is_file( $basedir . '/../vendor/autoload.php' ) )
+    require_once $basedir . '/../vendor/autoload.php';
 
 require_once $basedir . '/ErrorReporter.php';
 require_once $basedir . '/classes/taskManagement/TaskReporter.php';

@@ -1,5 +1,11 @@
 ARG IMAGE=ubuntu:26.04
 # docker client (no daemon) for the config viewer: its job runner starts one container per run
+# the composer dependencies of composer.json (phpseclib 3 for SSH) - copied to vendor/ below
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json ./
+RUN composer install --no-dev --no-interaction --no-progress --ignore-platform-reqs --optimize-autoloader
+
 FROM docker:cli AS dockercli
 
 FROM ${IMAGE}
@@ -55,7 +61,7 @@ WORKDIR /tools/pan-os-php
 # (ein separates chmod -R dupliziert alle Dateien in einem neuen Layer)
 COPY --chmod=777 appid-toolbox ./appid-toolbox
 COPY --chmod=777 lib ./lib
-COPY --chmod=777 phpseclib ./phpseclib
+COPY --chmod=777 --from=vendor /app/vendor ./vendor
 COPY --chmod=777 git-php ./git-php
 COPY --chmod=777 utils ./utils
 COPY --chmod=777 tests ./tests

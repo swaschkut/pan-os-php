@@ -7,11 +7,10 @@
     "authors": [
         {
             "name": "Sven Waschkut",
-            "email": "pan-os-php _AT_ waschkut.net"
+            "homepage": "https://github.com/swaschkut"
         },
         {
-          "name": "Christoph Painchaud",
-          "email": "shellescape _AT_ gmail.com"
+          "name": "Christoph Painchaud"
         }
     ],
     "require": {
@@ -26,6 +25,7 @@
       "ext-iconv": "*",
       "ext-openssl": "*",
       "ext-libxml": "*",
-      "ext-ldap": "*"
+      "ext-ldap": "*",
+      "phpseclib/phpseclib": "^3.0.59"
     }
 }
