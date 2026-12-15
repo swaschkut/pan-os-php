@@ -1258,8 +1258,11 @@ class PANConf
         $domNode = $this->vsyssroot->ownerDocument->importNode( $xmlNode, true );
         $this->vsyssroot->appendChild($domNode);
 
+        // the node that is in the configuration: in a template the device configuration has a document of its own,
+        // importNode() makes a copy - loading $xmlNode left the new vsys on a node outside of the configuration
+        // (its zones, imported interfaces, ... were not saved)
         $newVsys = new VirtualSystem($this);
-        $newVsys->load_from_domxml($xmlNode);
+        $newVsys->load_from_domxml($domNode);
 
         $this->virtualSystems[] = $newVsys;
 
