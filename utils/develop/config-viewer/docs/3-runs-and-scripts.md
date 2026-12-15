@@ -278,6 +278,20 @@ groups) are listed with the reason when the merger does not merge them (it would
 parent - needs allowMergingWithUpperLevel and a DupAlgorithm that creates, not Identical); the merger-possible-report
 shows them as **merge-into-parent** with the common parent.
 
+**SCM: copies without a common parent** (the same object in two snippets, or in a snippet and a folder): no merger can
+merge them. The merger-possible-report (with `mergecheck`) checks whether **one copy in `All` (Global)** would do -
+every folder and snippet sees `All`:
+
+* `All` has no object of that name with another value (or of another kind)
+* every folder, device and snippet that gets the name from one of the copies today would get it from `All` afterwards,
+  not from an object of that name with another value on a level in between
+* a group: each member is in `All` (or above) with the same value
+
+Possible: status **suggest-into-all** with the copies that could then be deleted. Not possible: the copies stay
+**not-checked**, with the reason ("one copy in 'All' not possible: member 'x' is not in 'All' (it would have to be
+there first)"). This is a **suggestion only**: no merger creates the object in `All` or deletes the copies - do it in
+SCM (or with a change set) after a review.
+
 **Explain**: a row that pan-os-php did not merge because the firewalls would receive something else ("effective policy
 would change for firewalls of … before […] after […]") has a button **Explain**. The window shows for the firewalls of
 that location what the name gives before and after the merge (differences marked), how the name resolves level by level

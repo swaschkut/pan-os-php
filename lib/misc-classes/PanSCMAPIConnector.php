@@ -1586,7 +1586,7 @@ class PanSCMAPIConnector
                  */
                 if( isset( $object['id'] ) )
                 {
-                    $tmp_address = $sub->addressStore->find($object['name']);
+                    $tmp_address = $sub->addressStore->find($object['name'], null, FALSE);
                     if( $tmp_address !== null )
                         continue;
 
@@ -1637,7 +1637,7 @@ class PanSCMAPIConnector
                 if( isset( $object['id'] ) )
                 {
                     #$tmp_tag = $sub->tagStore->createTag($object['name']);
-                    $tmp_tag = $sub->tagStore->findOrCreate($object['name']);
+                    $tmp_tag = $sub->tagStore->findOrCreate($object['name'], null, FALSE);
 
                     if( isset($object['color']) )
                     {
@@ -1663,7 +1663,7 @@ class PanSCMAPIConnector
                 {
                     if( isset($object['static']) )
                     {
-                        $tmp_addressgroup = $sub->addressStore->find($object['name']);
+                        $tmp_addressgroup = $sub->addressStore->find($object['name'], null, FALSE);
                         if( $tmp_addressgroup !== null )
                             continue;
 
@@ -1691,7 +1691,7 @@ class PanSCMAPIConnector
                             $skippedDynamic[] = $object['name'] . " (no filter)";
                             continue;
                         }
-                        if( $sub->addressStore->find($object['name']) !== null )
+                        if( $sub->addressStore->find($object['name'], null, FALSE) !== null )
                             continue;
 
                         $tmp_addressgroup = $sub->addressStore->newAddressGroupDynamic($object['name']);
@@ -1713,7 +1713,7 @@ class PanSCMAPIConnector
                 if( $return === "continue" )
                     continue;
                  */
-                $tmp_service = $sub->serviceStore->find($object['name']);
+                $tmp_service = $sub->serviceStore->find($object['name'], null, FALSE);
                 if( $tmp_service !== null )
                     continue;
 
@@ -1742,7 +1742,7 @@ class PanSCMAPIConnector
                  */
                 if( isset( $object['id'] ) )
                 {
-                    $tmp_servicegroup = $sub->serviceStore->find($object['name']);
+                    $tmp_servicegroup = $sub->serviceStore->find($object['name'], null, FALSE);
                     if( $tmp_servicegroup !== null )
                         continue;
 
@@ -1779,7 +1779,7 @@ class PanSCMAPIConnector
                 if( $return === "continue" )
                     continue;
                  */
-                $tmp_schedule = $sub->scheduleStore->find($object['name']);
+                $tmp_schedule = $sub->scheduleStore->find($object['name'], null, FALSE);
                 if( $tmp_schedule !== null )
                     continue;
 

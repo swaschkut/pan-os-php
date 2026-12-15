@@ -220,7 +220,7 @@ function explainMergeSafety(d, link) {
 
 // merger-possible-report: status of a finding (pan-os-php MERGERPOSSIBLEREPORT) - the problems first
 const MERGE_PROBLEM = ['conflict', 'would-change-policy', 'not-checked'];
-const MERGE_ORDER = ['conflict', 'would-change-policy', 'not-checked', 'merge-into-parent', 'merge-ok', 'unchecked'];
+const MERGE_ORDER = ['conflict', 'would-change-policy', 'not-checked', 'merge-into-parent', 'suggest-into-all', 'merge-ok', 'unchecked'];
 
 /** the settings a merger run ran with: its pan-os-php arguments without the files of the run */
 function mergerSettings(r) {
@@ -252,6 +252,7 @@ async function showMergerReport(base, r, out) {
         el('option', { value: 'merge-ok', text: 'can be merged (merge ok)' }), el('option', { value: 'conflict', text: 'conflict: same name, other value' }),
         el('option', { value: 'would-change-policy', text: 'would change the policy' }), el('option', { value: 'not-checked', text: 'not checked: kept copy not visible there' }),
         el('option', { value: 'merge-into-parent', text: 'merge into the common parent (allowMergingWithUpperLevel)' }),
+        el('option', { value: 'suggest-into-all', text: "SCM suggestion: one copy in 'All' (Global) - checked, not done by a merger" }),
         el('option', { value: 'unchecked', text: 'no merge check (type without / mergecheck off)' }));
     const section = (title, head, rows) => {
         const body = el('tbody', {});
@@ -285,8 +286,8 @@ async function showMergerReport(base, r, out) {
     const folds = [];
     let parts = [];
     if (rep.type === 'merger-possible-report') {
-        parts.push(section('Summary', ['object type', 'objects', 'same name + value', 'same name, other value', 'overlapping', 'same value, other names', 'merge ok', 'merge into parent', 'would change policy'],
-            Object.entries(rep.summary || {}).map(([t, s]) => [t, s.objects, s['same-name-same-value'], s['same-name-different-value'], s['overlapping-conflicts'], s['same-value-different-names'], rep.mergecheck ? s['merge-ok'] : '', rep.mergecheck ? (s['merge-into-parent'] || 0) : '', rep.mergecheck ? s['merge-blocked'] : ''].map(val))));
+        parts.push(section('Summary', ['object type', 'objects', 'same name + value', 'same name, other value', 'overlapping', 'same value, other names', 'merge ok', 'merge into parent', "suggestion: into 'All'", 'would change policy'],
+            Object.entries(rep.summary || {}).map(([t, s]) => [t, s.objects, s['same-name-same-value'], s['same-name-different-value'], s['overlapping-conflicts'], s['same-value-different-names'], rep.mergecheck ? s['merge-ok'] : '', rep.mergecheck ? (s['merge-into-parent'] || 0) : '', rep.mergecheck ? (s['suggest-into-all'] || 0) : '', rep.mergecheck ? s['merge-blocked'] : ''].map(val))));
         // copies "location:name=value": the values marked against the first copy (what differs in a conflict)
         const copiesCell = (copies) => {
             const items = copies.map(c => { const i = c.indexOf('='); return i < 0 ? { prefix: c, value: '' } : { prefix: c.slice(0, i + 1), value: c.slice(i + 1) }; });
@@ -297,10 +298,13 @@ async function showMergerReport(base, r, out) {
         const findings = (rep.findings || []).slice().sort((a, b) => rank(a) - rank(b) || String(a.type).localeCompare(String(b.type)));
         parts.push(section('Findings', ['object type', 'merge', 'finding', 'name(s)', 'overlapping', 'kept copy', 'can not be merged (copy: reason)', 'copies (location:name=value)'],
             findings.map(x => [x.type, x.status || 'unchecked', x.kind, x.key, x.overlap,
-                (x.keep || '') + (x.parent ? '\n→ copy in the common parent ' + x.parent + ' (object-merger allowMergingWithUpperLevel): ' + (x.intoParent || []).join(', ') : ''),
+                (x.keep || '') + (x.parent ? '\n→ copy in the common parent ' + x.parent + ' (object-merger allowMergingWithUpperLevel): ' + (x.intoParent || []).join(', ') : '')
+                    + ((x.suggestAll || []).length ? "\n→ suggestion (checked, not done by a merger): one copy in 'All' (Global), then delete: " + x.suggestAll.join(', ') : ''),
                 (x.blocked || []).some(b => b.detail) ? el('span', {}, ...(x.blocked || []).flatMap((b, i) => [i ? el('br') : '', b.copy + ': ' + b.reason, b.detail ? ' ' : '', b.detail ? explainBtn(Object.assign({ copy: b.copy }, b.detail)) : '']),
-                    ...(x.notChecked || []).flatMap(n => [el('br'), n + ': not checked - kept copy not visible there']))
-                    : (x.blocked || []).map(b => b.copy + ': ' + b.reason).concat((x.notChecked || []).map(n => n + ': not checked - kept copy not visible there')).join('\n'),
+                    ...(x.notChecked || []).flatMap(n => [el('br'), n + ': not checked - kept copy not visible there']),
+                    ...(x.allBlocks || []).flatMap(n => [el('br'), "one copy in 'All' not possible: " + n]))
+                    : (x.blocked || []).map(b => b.copy + ': ' + b.reason).concat((x.notChecked || []).map(n => n + ': not checked - kept copy not visible there'))
+                        .concat((x.allBlocks || []).map(n => "one copy in 'All' not possible: " + n)).join('\n'),
                 copiesCell(x.copies || [])].map(c => c !== null && typeof c === 'object' && c.nodeType ? c : val(c)))));
     } else if (rep.type === 'rule-merger') {
         const s = rep.summary || {};

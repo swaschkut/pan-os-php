@@ -136,6 +136,51 @@ exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code ) . ' 2>&1',
 $ok( $rc === 0 && json_decode( (string)end( $o ), TRUE ) === array( 529, 'ngfw-shared', 'All', 'DE-Berlin Office', null ),
     'merger-possible-report on SCM: common parent of every pair of folders / devices / snippets - no "Nesting level too deep"; two snippets have none' );
 
+// ---- merger-possible-report on SCM: copies in two snippets (no common parent) - checked whether one copy in 'All'
+// (Global) would do: a suggestion only (suggest-into-all), never done; a group whose member is not in 'All': not
+// possible, with the reason. Also: a snippet copy of a name that is in 'All' as well is loaded (before: dropped on import)
+$sx = function() use ( $dir ) {
+    $exp = $dir . '/scmexp/1234567890/20261215-030000';
+    $j = function( $p, $d ) { @mkdir( dirname( $p ), 0700, TRUE ); file_put_contents( $p, json_encode( $d ) ); };
+    $j( $exp . '/manifest.json', array( 'tsg_id' => '1234567890', 'areas' => array( 'config' ) ) );
+    $j( $exp . '/config/01_folders.json', array( 'data' => array(
+        array( 'id' => 'f1', 'name' => 'All', 'parent' => '', 'type' => 'container' ),
+        array( 'id' => 'f2', 'name' => 'Prisma Access', 'parent' => 'All', 'type' => 'container' ),
+        array( 'id' => 'f3', 'name' => 'Mobile Users', 'parent' => 'Prisma Access', 'type' => 'container', 'snippets' => array( 'S1' ) ) ) ) );
+    $j( $exp . '/config/02_snippets.json', array( 'data' => array( array( 'id' => 's1', 'name' => 'S1' ), array( 'id' => 's2', 'name' => 'S2' ) ) ) );
+    $j( $exp . '/config/03_devices.json', array( 'data' => array() ) );
+    $a = function( $id, $name, $v ) { return array( 'id' => $id, 'name' => $name ) + ( strpos( $v, '/' ) !== FALSE ? array( 'ip_netmask' => $v ) : array( 'fqdn' => $v ) ); };
+    foreach( array( 'S1' => 'a', 'S2' => 'b' ) as $sn => $p )
+    {
+        $j( $exp . '/config/snippets/' . $sn . '/20_addresses.json', array( 'container' => $sn, 'data' => array_map( function( $o ) use ( $sn ) { return $o + array( 'snippet' => $sn ); }, array(
+            $a( $p . '1', 'dup-same', 'app.example.com' ),
+            $a( $p . '2', 'dup-mid', '192.0.2.5/32' ),
+            $a( $p . '3', 'dup-conflict', $sn === 'S1' ? '192.0.2.6/32' : '192.0.2.7/32' ),
+            $a( $p . '4', 'member-only', '192.0.2.8/32' ),
+            $a( $p . '5', 'member-all', '192.0.2.9/32' ) ) ) ) );
+        $j( $exp . '/config/snippets/' . $sn . '/21_address-groups.json', array( 'container' => $sn, 'data' => array(
+            array( 'id' => $p . 'g1', 'name' => 'grp-local', 'static' => array( 'member-only' ), 'snippet' => $sn ),
+            array( 'id' => $p . 'g2', 'name' => 'grp-all', 'static' => array( 'member-all' ), 'snippet' => $sn ) ) ) );
+    }
+    $j( $exp . '/config/folders/Prisma_Access/20_addresses.json', array( 'container' => 'Prisma Access', 'data' => array( $a( 'p1', 'dup-mid', '198.51.100.1/32' ) + array( 'folder' => 'Prisma Access' ) ) ) );
+    $j( $exp . '/config/folders/All/20_addresses.json', array( 'container' => 'All', 'data' => array( $a( 'x1', 'member-all', '192.0.2.9/32' ) + array( 'folder' => 'All' ) ) ) );
+};
+$sx();
+list( $rc1 ) = $run( 'type=scm-export-xml in=' . escapeshellarg( 'scm-export://' . $dir . '/scmexp/1234567890' ) . ' out=scm-snip.xml' );
+list( $rc2, $o ) = $run( 'type=merger-possible-report in=scm-snip.xml objecttype=address,addressgroup mergecheck exportjson=scm-snip.json exportCSV=scm-snip.html' );
+$j = json_decode( (string)@file_get_contents( $dir . '/scm-snip.json' ), TRUE );
+$by = array();
+foreach( $j['findings'] ?? array() as $f )
+    $by[$f['type'] . ':' . $f['key']] = $f;
+$ok( $rc1 === 0 && $rc2 === 0
+    && ( $by['address:dup-same']['status'] ?? '' ) === 'suggest-into-all' && ( $by['address:dup-same']['suggestAll'] ?? null ) === array( 'snippet:S1:dup-same', 'snippet:S2:dup-same' )
+    && ( $by['addressgroup:grp-all']['status'] ?? '' ) === 'suggest-into-all'
+    && ( $by['addressgroup:grp-local']['status'] ?? '' ) === 'not-checked' && ( $by['addressgroup:grp-local']['allBlocks'] ?? null ) === array( "member 'member-only' is not in 'All' (it would have to be there first)" )
+    && ( $by['address:dup-conflict']['status'] ?? '' ) === 'conflict'
+    && ( $by['address:member-all']['status'] ?? '' ) === 'merge-ok' && count( $by['address:member-all']['copies'] ?? array() ) === 3
+    && ( $j['summary']['address']['suggest-into-all'] ?? null ) === 2 && strpos( (string)@file_get_contents( $dir . '/scm-snip.html' ), "suggestion: into 'All'" ) !== FALSE,
+    "merger-possible-report on SCM: snippets without a common parent - suggest-into-all (one copy in 'All', not done), a group with a member not in 'All' not possible, conflicts stay; snippet copies of a name in 'All' are loaded" );
+
 exec( 'rm -rf ' . escapeshellarg( $dir ) );
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 exit( count( $failed ) ? 1 : 0 );
