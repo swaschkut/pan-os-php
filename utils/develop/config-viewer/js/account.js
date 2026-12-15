@@ -319,13 +319,13 @@ function keyEdit(k, tr) {
     const sec = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'client secret' });
     const form = el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
         const body = { label: label.value.trim() };
-        if (k.kind === 'panos') body.port = port.value;
+        if (k.kind === 'panos' || k.kind === 'ssh') body.port = port.value;
         if (k.kind === 'scm') { if (cid.value.trim() || sec.value) { body.client_id = cid.value.trim(); body.client_secret = sec.value; } }
-        else if (key.value) body.key = k.kind === 'named' || k.kind === 'other' || k.kind === 'ldap' ? key.value : key.value.trim();
+        else if (key.value) body.key = k.kind === 'named' || k.kind === 'other' || k.kind === 'ldap' || k.kind === 'ssh' ? key.value : key.value.trim();
         await api('PUT', 'keys/' + k.kid, body);
         await showAccount(); message('key changed');
-    }); } }, field('Label', label), k.kind === 'panos' ? field('Port', port) : null,
-        k.kind === 'scm' ? [field('New client id', cid), field('New client secret', sec)] : field('New ' + (k.kind === 'ldap' ? 'password' : k.kind === 'named' || k.kind === 'other' ? 'value' : 'API key') + ' (optional)', key),
+    }); } }, field('Label', label), k.kind === 'panos' || k.kind === 'ssh' ? field('Port', port) : null,
+        k.kind === 'scm' ? [field('New client id', cid), field('New client secret', sec)] : field('New ' + (k.kind === 'ldap' || k.kind === 'ssh' ? 'password' : k.kind === 'named' || k.kind === 'other' ? 'value' : 'API key') + ' (optional)', key),
         el('button', { class: 'primary', type: 'submit', text: 'Save' }), el('button', { type: 'button', text: 'Cancel', onclick: () => run(showAccount) }));
     tr.replaceChildren(el('td', { text: k.target }), el('td', { colspan: 7 }, form));
     label.focus();
@@ -460,10 +460,11 @@ async function showAccount() {
         }));
         const kindChanged = () => {
             const k = kKind.value;
-            fTarget.hidden = k === 'named'; fNamed.hidden = k !== 'named'; fPort.hidden = k !== 'panos';
+            fTarget.hidden = k === 'named'; fNamed.hidden = k !== 'named'; fPort.hidden = k !== 'panos' && k !== 'ssh';
+            kPort.placeholder = k === 'ssh' ? '22' : '443';
             fKey.hidden = k === 'scm'; fId.hidden = fSecret.hidden = fCsv.hidden = k !== 'scm';
-            fTarget.firstChild.textContent = { panos: 'Host name / IP address', scm: 'TSG id', egressip: 'TSG id', ldap: 'Bind user (UPN or DOMAIN\\user)', other: 'Entry name' }[k] || '';
-            fKey.firstChild.textContent = k === 'ldap' ? 'Password' : k === 'named' || k === 'other' ? 'Value (password / key)' : 'API key';
+            fTarget.firstChild.textContent = { panos: 'Host name / IP address', scm: 'TSG id', egressip: 'TSG id', ldap: 'Bind user (UPN or DOMAIN\\user)', ssh: 'user@host (SSH login)', other: 'Entry name' }[k] || '';
+            fKey.firstChild.textContent = k === 'ldap' || k === 'ssh' ? 'Password' : k === 'named' || k === 'other' ? 'Value (password / key)' : 'API key';
         };
         kKind.addEventListener('change', kindChanged); kindChanged();
         // the key from the device: management address + administrator + password (XML API keygen, as key-manager add=<host>)
@@ -495,7 +496,7 @@ async function showAccount() {
             field('Check the TLS certificate', gVerify), el('button', { class: 'primary', type: 'submit', text: 'Get API key' }));
         const ksFile = el('input', { type: 'file', required: true });
         const ksResult = el('div', {});
-        const kindName = { panos: 'PAN-OS', scm: 'SCM', egressip: 'egress IP', ldap: 'LDAP account', named: 'named', other: 'other' };
+        const kindName = { panos: 'PAN-OS', scm: 'SCM', egressip: 'egress IP', ldap: 'LDAP account', ssh: 'SSH login', named: 'named', other: 'other' };
         // API tokens (MCP, scripts) and these keys: what a token may do with them - in general and per key; a token gets at
         // most this (and only what it was given when it was made). Now only "read": a config import as a new version.
         const ta = ks.token_access || { perms: [] };
@@ -529,8 +530,8 @@ async function showAccount() {
             el('p', { class: 'muted', text: 'The entries of your pan-os-php key store (.panconfkeystore): keys of firewalls / Panoramas and SCM tenants for imports into your projects, and the other entries pan-os-php uses (LDAP accounts = bind user + password, BPA / licence / MaxMind key, egress-IP key, …). Only you can use them - nobody else, also no administrator. After saving, a key is never shown again (only its last 4 characters); it stays until you delete it.' + (ks.network ? '' : ' Network for runs is off at the moment (administrator).') }),
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
                 const k = kKind.value, body = { kind: k, label: kLabel.value.trim(), target: k === 'named' ? kNamed.value : kTarget.value.trim() };
-                if (k === 'scm') { body.client_id = kId.value.trim(); body.client_secret = kSecret.value; } else body.key = k === 'named' || k === 'other' || k === 'ldap' ? kKey.value : kKey.value.trim();
-                if (k === 'panos' && kPort.value) body.port = kPort.value;
+                if (k === 'scm') { body.client_id = kId.value.trim(); body.client_secret = kSecret.value; } else body.key = k === 'named' || k === 'other' || k === 'ldap' || k === 'ssh' ? kKey.value : kKey.value.trim();
+                if ((k === 'panos' || k === 'ssh') && kPort.value) body.port = kPort.value;
                 await api('POST', 'keys', body);
                 kKey.value = kSecret.value = kId.value = '';
                 await showAccount(); message('key saved');
@@ -634,7 +635,8 @@ async function showAccount() {
             el('table', { class: 'plain' }, el('thead', {}, el('tr', {}, el('th', { text: 'User' }), el('th', { text: 'Admin' }), el('th', { text: 'Created' }),
                     el('th', { text: 'Network', title: 'may use the allow list (when it is for selected users)' }), el('th', { text: 'Conn. test' }),
                     el('th', { text: 'Update', title: 'may start the update of the viewer (Account, Version: Update now)' }),
-                    el('th', { text: 'PANW data', title: 'may update the data of PANW data (Update all, update / upload per source)' }), el('th', { text: 'Own hosts' }), el('th', {}))),
+                    el('th', { text: 'PANW data', title: 'may update the data of PANW data (Update all, update / upload per source)' }),
+                    el('th', { text: 'SSH', title: 'may use the SSH console (tab SSH) - on for every user, switch it off here' }), el('th', { text: 'Own hosts' }), el('th', {}))),
                 el('tbody', {}, users.map(u => el('tr', {}, el('td', { text: u.name }), el('td', {}, u.name === state.user ? el('span', { text: u.admin ? 'yes' : '' })
                         : el('input', { type: 'checkbox', checked: !!u.admin, 'aria-label': 'administrator ' + u.name,
                             onchange: (ev) => run(async () => {
@@ -652,6 +654,8 @@ async function showAccount() {
                         onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { update: ev.target.checked }); message('saved'); }) })),
                     el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: !!u.panw, 'aria-label': 'update of PANW data for ' + u.name,
                         onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { panw: ev.target.checked }); message('saved'); }) })),
+                    el('td', {}, el('input', { type: 'checkbox', checked: u.ssh !== false, 'aria-label': 'SSH console for ' + u.name,
+                        onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { ssh: ev.target.checked }); message('saved'); }) })),
                     el('td', { class: 'wrap' }, el('span', { text: (u.hosts || []).join(', ') || '-' }), ' ', el('button', { type: 'button', class: 'small', text: 'Edit', onclick: (ev) => {
                         const ta = el('textarea', { rows: 3, spellcheck: false, placeholder: 'one per line' }); ta.value = (u.hosts || []).join('\n');
                         ev.target.parentNode.replaceChildren(ta, el('button', { type: 'button', class: 'small primary', text: 'Save', onclick: () => run(async () => {

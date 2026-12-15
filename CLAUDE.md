@@ -51,6 +51,9 @@ These rules apply to every repository of this project: `pan-os-php` (public), `p
 - API keys and secrets are never returned to the browser, never written to an audit log, stored encrypted, and are
   personal (no key shared by all users). Keys are not deleted automatically after use.
 - Import from devices is read-only.
+- Exception (decided 2026-12-15): the SSH console of the config viewer (tab SSH) is an interactive CLI session of a
+  logged-in person on a firewall / Panorama and may change the device (configure / commit) - as the person's own
+  terminal. Never for automation: no API token, no MCP.
 
 ### Code
 

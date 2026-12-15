@@ -388,3 +388,10 @@ tr.plugin-report-row-muted td, .plugin-report-muted { color: #666; }
 .plugin-report td.wrap { min-width: 16em; }
 .plugin-report-facts th { text-align: left; white-space: nowrap; }
 .plugin-report-download { display: inline-flex; gap: 4px; margin-left: 6px; border: 0; padding: 0; }
+/* the SSH console (js/ssh.js): a terminal, always dark */
+pre.ssh-term { background: #111; color: #ddd; font-family: ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 13px; line-height: 1.25;
+    white-space: pre; overflow: auto; height: 62vh; margin: 8px 0 0; padding: 8px 10px; border-radius: 6px; border: 1px solid #333; outline: none; cursor: text; }
+pre.ssh-term:focus { border-color: #4a90d9; box-shadow: 0 0 0 2px rgba(74, 144, 217, .35); }
+pre.ssh-term .ssh-cursor { background: #ddd; color: #111; }
+pre.ssh-term:not(:focus) .ssh-cursor { background: transparent; outline: 1px solid #ddd; color: #ddd; }
+pre.ssh-term.ssh-bell { background: #333; }

@@ -50,6 +50,7 @@ require_once dirname(__FILE__) . '/ViewerAppPanwData.php';
 require_once dirname(__FILE__) . '/ViewerAppDiagnostics.php';
 require_once dirname(__FILE__) . '/ViewerAppCsp.php';
 require_once dirname(__FILE__) . '/ViewerAppDevice.php';
+require_once dirname(__FILE__) . '/ViewerAppSsh.php';
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/ConfigObjectSplit.php';
 // compare of two stats results: the same code as type=playbook-validation compare-stats-…
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/StatsCompare.php';
@@ -97,6 +98,7 @@ class ViewerApp
     use ViewerAppDevice;
     use ViewerAppPanwData;
     use ViewerAppDiagnostics;
+    use ViewerAppSsh;
 
     const ROLES = array( 'read', 'write' );
     const TYPES = array( 'address', 'service', 'tag', 'rule', 'zone', 'schedule', 'securityprofile', 'securityprofilegroup' );
@@ -388,6 +390,15 @@ class ViewerApp
         $cols = array_column( $this->db->query( 'PRAGMA table_info(users)' )->fetchAll(), 'name' );
         if( !in_array( 'cli_seen', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE users ADD COLUMN cli_seen INTEGER NOT NULL DEFAULT 0' );
+        // SSH console (lib/ViewerAppSsh.php): on for every user, an administrator switches it off per user
+        if( !in_array( 'ssh_off', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE users ADD COLUMN ssh_off INTEGER NOT NULL DEFAULT 0' );
+        // the consoles (the password is never stored here) and the host keys a user has seen (first login)
+        $this->db->exec( 'CREATE TABLE IF NOT EXISTS ssh_sessions (id INTEGER PRIMARY KEY, sid TEXT NOT NULL UNIQUE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kid TEXT, host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT NOT NULL,
+            transcript INTEGER NOT NULL DEFAULT 0, fingerprint TEXT, started INTEGER NOT NULL, ended INTEGER)' );
+        $this->db->exec( 'CREATE TABLE IF NOT EXISTS ssh_hostkeys (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            host TEXT NOT NULL, port INTEGER NOT NULL, fingerprint TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE (user_id, host, port))' );
     }
 
     /**
@@ -641,8 +652,9 @@ class ViewerApp
     public function userList(): array
     {
         return array_map( function( $u ) { $u['network'] = (bool)$u['network']; $u['conntest'] = (bool)$u['conntest']; $u['update'] = (bool)$u['update']; $u['panw'] = (bool)$u['panw'];
+                $u['ssh'] = empty( $u['ssh_off'] ); unset( $u['ssh_off'] );
                 $u['hosts'] = $this->userHosts( array( 'id' => $u['id'] ) ); unset( $u['id'] ); return $u; },
-            $this->q( 'SELECT id, name, is_admin AS admin, created, network, conntest, can_update AS "update", can_panw AS panw FROM users ORDER BY name' )->fetchAll() );
+            $this->q( 'SELECT id, name, is_admin AS admin, created, network, conntest, can_update AS "update", can_panw AS panw, ssh_off FROM users ORDER BY name' )->fetchAll() );
     }
 
     /** administrator: what a user may beyond the projects - network (runs, key from a device), the connection test */
@@ -672,6 +684,13 @@ class ViewerApp
                     throw new ViewerException( $k . ': true or false', 400 );
                 $this->q( 'UPDATE users SET ' . $col . ' = ? WHERE id = ?', array( $in[$k] ? 1 : 0, $u['id'] ) );
             }
+        // ssh: the SSH console (on by default; false switches it off for this user - also for an administrator)
+        if( array_key_exists( 'ssh', $in ) )
+        {
+            if( !is_bool( $in['ssh'] ) && !in_array( $in['ssh'], array( 0, 1, '0', '1' ), TRUE ) )
+                throw new ViewerException( 'ssh: true or false', 400 );
+            $this->q( 'UPDATE users SET ssh_off = ? WHERE id = ?', array( $in['ssh'] ? 0 : 1, $u['id'] ) );
+        }
         // the user's own hosts: the whole list (one entry per line, as the allow list)
         if( array_key_exists( 'hosts', $in ) )
         {
@@ -1322,8 +1341,18 @@ class ViewerApp
     const TOKEN_KEY_PERMS = array( 'read', 'write', 'commit', 'push', 'push-unapproved' );
     /** the kinds of keys a token can use */
     const TOKEN_KEY_KINDS = array( 'panos', 'scm' );
+
+    // ------------------------------------------------------------------ SSH console (tab SSH)
+    // the methods: trait ViewerAppSsh (lib/ViewerAppSsh.php); its constants (a trait holds none before PHP 8.2):
+    /** consoles of one user at a time (PANOSPHP_VIEWER_SSH_MAX) and of the viewer (PANOSPHP_VIEWER_SSH_MAX_TOTAL): every
+     *  console keeps one request of the web part waiting most of the time (long poll) - see VIEWER_WEB_WORKERS */
+    const SSH_MAX_USER = 3;
+    const SSH_MAX_TOTAL = 6;
+    /** a console without a key typed for this many minutes ends (PANOSPHP_VIEWER_SSH_IDLE_MIN) */
+    const SSH_IDLE_MIN = 30;
     const KEY_KINDS = array( 'panos' => 'PAN-OS firewall / Panorama (XML API key)', 'scm' => 'SCM / SASE tenant (client id + secret)',
         'egressip' => 'Prisma Access egress-IP API key (tenant)', 'ldap' => 'LDAP account (bind user + password)',
+        'ssh' => 'SSH login of a firewall / Panorama for the SSH console (user@host + password)',
         'named' => 'named entry (BPA / licence / MaxMind / Threat Vault key, GCP MySQL password, old ldap-password)',
         'other' => 'other entry (name as in .panconfkeystore)' );
 
@@ -2763,7 +2792,7 @@ class ViewerApp
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
     const AUDIT_FIELDS = array( 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
         'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
-        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw', 'csp', 'perms', 'parts', 'csp_perms', 'csp_ids', 'full' );
+        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw', 'csp', 'perms', 'parts', 'csp_perms', 'csp_ids', 'full', 'ssh', 'transcript' );
 
     /** one line of the audit log; old lines are removed after PANOSPHP_VIEWER_AUDIT_DAYS (default 365) */
     public function auditWrite( ?string $user, ?string $token, string $ip, ?string $pid, string $method, string $route, int $status, array $detail = array() ): void

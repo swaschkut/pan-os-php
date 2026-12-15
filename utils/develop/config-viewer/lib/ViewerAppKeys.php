@@ -430,6 +430,16 @@ trait ViewerAppKeys
                 throw new ViewerException( 'target: one of ' . implode( ', ', self::KEY_NAMED ), 400 );
             return strtolower( $t );
         }
+        // SSH console: user@host (the user may contain '@' - the host is after the last one)
+        if( $kind === 'ssh' )
+        {
+            $at = strrpos( $t, '@' );
+            $u = $at !== FALSE ? substr( $t, 0, $at ) : '';
+            $h = $at !== FALSE ? strtolower( substr( $t, $at + 1 ) ) : '';
+            if( !preg_match( '/^[A-Za-z0-9][A-Za-z0-9._@\\\\-]{0,63}$/', $u ) || ( filter_var( $h, FILTER_VALIDATE_IP ) === FALSE && !preg_match( '/^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$/', $h ) ) )
+                throw new ViewerException( 'target: user@host of the firewall / Panorama (user: letters, digits . _ @ \\ -)', 400 );
+            return $u . '@' . $h;
+        }
         if( $kind === 'other' )
         {
             if( !preg_match( '/^[A-Za-z0-9][A-Za-z0-9._@-]{0,99}$/', $t ) || self::keyKindOf( $t ) !== 'other' )
@@ -508,7 +518,8 @@ trait ViewerAppKeys
         $label = $label === '' ? $target : self::checkLabel( $label, 'label' );
         $this->q( 'INSERT INTO user_keys (kid, user_id, kind, target, port, label, secret, hint, created) VALUES (?,?,?,?,?,?,?,?,?)
             ON CONFLICT(user_id, kind, target) DO UPDATE SET secret = excluded.secret, hint = excluded.hint, label = excluded.label, port = excluded.port, created = excluded.created',
-            array( self::randomId( 8 ), $user['id'], $kind, $target, $port, $label, $this->seal( $secret ), substr( $secret, -4 ), time() ) );
+            // an SSH password: no part of it is shown
+            array( self::randomId( 8 ), $user['id'], $kind, $target, $port, $label, $this->seal( $secret ), $kind === 'ssh' ? '' : substr( $secret, -4 ), time() ) );
     }
 
     /**
@@ -524,7 +535,7 @@ trait ViewerAppKeys
             throw new ViewerException( 'kind: ' . implode( ', ', array_keys( self::KEY_KINDS ) ), 400 );
         $target = self::keyTarget( $kind, $in['target'] ?? null );
         $port = null;
-        if( $kind === 'panos' && isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
+        if( ( $kind === 'panos' || $kind === 'ssh' ) && isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
         {
             if( !ctype_digit( self::str( $in['port'] ) ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
                 throw new ViewerException( 'port: 1-65535', 400 );
@@ -538,9 +549,16 @@ trait ViewerAppKeys
                 throw new ViewerException( 'client_id / client_secret: no "%" or ":"', 400 );
             $secret = $id . '%' . $sec;
         }
+        elseif( $kind === 'ssh' )
+        {
+            // the password of the SSH login (any character but control characters; ':' is fine - it is no key store line)
+            $secret = $in['key'] ?? $in['password'] ?? null;
+            if( !is_string( $secret ) || $secret === '' || strlen( $secret ) > 1000 || preg_match( '/[\x00-\x1F\x7F]/', $secret ) )
+                throw new ViewerException( 'password: 1-1000 characters, no control characters', 400 );
+        }
         else
             $secret = self::keySecret( $in['key'] ?? null, 'key', in_array( $kind, array( 'named', 'other', 'ldap' ), TRUE ) );
-        if( !in_array( $kind, array( 'named', 'other', 'ldap' ), TRUE ) && strlen( $secret ) < 8 )
+        if( !in_array( $kind, array( 'named', 'other', 'ldap', 'ssh' ), TRUE ) && strlen( $secret ) < 8 )
             throw new ViewerException( 'key: at least 8 characters', 400 );
         $this->keyStore( $user, $kind, $target, $port, self::str( $in['label'] ?? '' ), $secret );
         foreach( $this->keyList( $user ) as $k )
@@ -941,7 +959,7 @@ trait ViewerAppKeys
         $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)$kid, $user['id'] ) )->fetch();
         if( !$k )
             throw new ViewerException( 'not found', 404 );
-        $newSecret = ( isset( $in['key'] ) && $in['key'] !== '' ) || ( isset( $in['client_id'] ) && $in['client_id'] !== '' ) || ( isset( $in['client_secret'] ) && $in['client_secret'] !== '' );
+        $newSecret = ( isset( $in['key'] ) && $in['key'] !== '' ) || ( $k['kind'] === 'ssh' && isset( $in['password'] ) && $in['password'] !== '' ) || ( isset( $in['client_id'] ) && $in['client_id'] !== '' ) || ( isset( $in['client_secret'] ) && $in['client_secret'] !== '' );
         if( $newSecret )
             // the same checks as a new entry; it replaces the secret of this kind and target
             return $this->keyAdd( $user, array( 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $in['port'] ?? $k['port'], 'label' => $in['label'] ?? $k['label'] ) + $in );
@@ -949,7 +967,7 @@ trait ViewerAppKeys
         $label = trim( self::str( array_key_exists( 'label', $in ) ? $in['label'] : $k['label'] ) );
         $label = $label === '' ? $k['target'] : self::checkLabel( $label, 'label' );
         $port = $k['port'];
-        if( $k['kind'] === 'panos' && array_key_exists( 'port', $in ) )
+        if( ( $k['kind'] === 'panos' || $k['kind'] === 'ssh' ) && array_key_exists( 'port', $in ) )
         {
             if( $in['port'] === '' || $in['port'] === null )
                 $port = null;

@@ -77,7 +77,7 @@ function main(...nodes) { clearTimers(); const m = document.getElementById('main
 // js/account.js, js/projects.js, js/plugin-pages.js, js/editors.js, js/ldap.js, js/scm.js, js/merger.js, js/project-tools.js,
 // js/viewer-fields.js (the fields of the object windows of the viewer), js/viewer-object.js (the windows of the viewer),
 // js/run-file.js (a result file of a run shown in a tab), js/stats-compare.js (two stats runs compared, in a tab),
-// js/diff-view.js (the differences of a diff run by object, in a tab), js/panw-data.js (the tab PANW data)
+// js/diff-view.js (the differences of a diff run by object, in a tab), js/panw-data.js (the tab PANW data), js/ssh.js (the tab SSH)
 
 // ---------------------------------------------------------------- viewer / editor
 // preset (a link "Open" of a reference, in a new window): type, entry (menu entry of the object's class), ruletype, securityprofiletype, location, filter
@@ -774,6 +774,7 @@ window.addEventListener('beforeunload', (ev) => {
 document.getElementById('nav-projects').addEventListener('click', () => run(showProjects));
 document.getElementById('nav-account').addEventListener('click', () => run(showAccount));
 document.getElementById('nav-panw').addEventListener('click', () => run(() => showPanwData()));
+document.getElementById('nav-ssh').addEventListener('click', () => run(() => showSsh()));
 document.getElementById('logout').addEventListener('click', () => run(async () => { await api('POST', 'logout'); leave(); showLogin(); }));
 // a link "Open" of a reference: #p=<project>&c=<version>&type=…&location=…&filter=… opens that version with this list
 async function openFromHash() {
@@ -791,6 +792,8 @@ async function openFromHash() {
     // the tab PANW data (js/panw-data.js): #page=panw-data&source=<source>
     // a global page of a plug-in (js/plugin-pages.js): #page=plugin&key=<plugin>-<page>&<params>
     if (h.get('page') === 'plugin') { await showPluginGlobalPage(h.get('key'), h); return true; }
+    // the tab SSH (js/ssh.js): #page=ssh&sid=<session>
+    if (h.get('page') === 'ssh') { await showSsh(h.get('sid')); return true; }
     if (h.get('page') === 'panw-data') { await showPanwData(h.get('source'), Object.fromEntries([...h.entries()].filter(([k]) => k !== 'page' && k !== 'source'))); return true; }
     if (h.get('project')) {
         if (h.get('tab')) { state.projectTab = state.projectTab || {}; state.projectTab[h.get('project')] = h.get('tab'); }

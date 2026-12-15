@@ -26,7 +26,7 @@
  *   GET|POST csp/shares, DELETE csp/shares/<id> (the owner shares a CSP account: user, perms read|sync, parts), GET csp/accounts (own + shared), GET csp/<csp>/<part>?serial=&q=&offset=&limit=&owner=, POST csp/<csp>/sync {full, owner}; GET|POST user-tokens, DELETE user-tokens/<tid> (API tokens without project: csp_perms, csp_ids)
  *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), POST panw-data/<source>/calc {input} (the calculator of a source, e.g. the credits estimators), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}, POST / GET panw-data/support/licences (the licence files of a device), POST panw-data/support/download {csp, kind, content, file}, GET panw-data/support/files[/<folder>/<file>], DELETE panw-data/support/files/<folder>/<file>
  *   (every row as a file), GET panw-data/<source>/images/<name>; GET panw-data/export (all sources with data as one zip), POST panw-data/import (file, newer, only), POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
- *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
+ *   GET|POST users, PUT|DELETE users/<name> (network, conntest, ssh, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET plugin-pages/<plugin>-<page>?<params> (a global page of a plug-in: its reports), POST plugin-pages/<plugin>-<page>/blocks/<block>/action?<params> {action, kid, values}, GET plugin-pages/<plugin>-<page>/blocks/<block>/export?<params>&format=; a project page: …/projects/<pid>/pages/<plugin>-<page>/blocks/<block>/action | export
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
  *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
@@ -41,6 +41,9 @@
  *   POST …/<cid>/stats/runs; GET projects/<pid>/runs[/<jid>[/files/<name>]], DELETE projects/<pid>/runs/<jid>   (jobs)
  *   GET …/<cid>/objects, GET …/<cid>/status, POST …/<cid>/change, POST …/<cid>/undo, POST …/<cid>/save, POST …/<cid>/discard
  *   POST mcp                                       (MCP server, Streamable HTTP, API token only: lib/ViewerMcp.php)
+ *   GET ssh, POST ssh/sessions {kid | host, port, user, password; transcript, cols, rows}, GET ssh/sessions/<sid>/output?since=&wait=,
+ *   POST ssh/sessions/<sid>/input {data}, POST ssh/sessions/<sid>/resize {cols, rows}, DELETE ssh/sessions/<sid>,
+ *   GET|DELETE ssh/transcripts/<sid>, DELETE ssh/hostkeys?host=&port=      (SSH console: a person only, lib/ViewerAppSsh.php)
  * Every route except login needs a session (browser) or "Authorization: Bearer <API token>" (scripts);
  * with a session every route that is not GET needs the header X-CSRF-Token.
  */
@@ -62,7 +65,7 @@ header( "Content-Security-Policy: default-src 'none'; frame-ancestors 'none'" );
  * download (configuration, project file, result file of a run). Filled while the request is handled.
  */
 $viewerAudit = array( 'app' => null, 'user' => null, 'token' => null, 'pid' => null, 'method' => $_SERVER['REQUEST_METHOD'] ?? 'GET',
-    'route' => (string)( $_SERVER['PATH_INFO'] ?? '' ), 'body' => array(), 'download' => FALSE );
+    'route' => (string)( $_SERVER['PATH_INFO'] ?? '' ), 'body' => array(), 'download' => FALSE, 'skip' => FALSE );
 
 /**
  * address of the client for the audit log and the login lock. Behind the reverse proxy (PANOSPHP_VIEWER_TLS_PROXY=1)
@@ -83,7 +86,8 @@ function viewerAudit( int $code ): void
 {
     global $viewerAudit;
     $a = $viewerAudit;
-    if( $a['app'] === null || ( $a['method'] === 'GET' && !$a['download'] ) )
+    // skip: the keys of an SSH console (one request per key; start and end of the session are logged)
+    if( $a['app'] === null || ( $a['method'] === 'GET' && !$a['download'] ) || !empty( $a['skip'] ) )
         return;
     $a['app']->auditWrite( $a['user'], $a['token'], viewerClientAddr(), $a['pid'], $a['method'], $a['route'], $code, $a['body'] + $_GET );
 }
@@ -246,7 +250,7 @@ try
         $user['is_admin'] = 0;
         $csrf = null;
         $viewerAudit['token'] = $user['token']['tid'];
-        if( in_array( $r0, array( 'logout', 'password', 'users', 'license', 'keys', 'network', 'offline', 'diagnostics', 'ldap', 'conntest', 'requests', 'user-tokens', 'approvals' ), TRUE ) )
+        if( in_array( $r0, array( 'logout', 'password', 'users', 'license', 'keys', 'network', 'offline', 'diagnostics', 'ldap', 'conntest', 'requests', 'user-tokens', 'approvals', 'ssh' ), TRUE ) )
             throw new ViewerException( 'not found', 404 );
         // a token of the user without a project: the CSP data, the public PANW data, MCP and the help - nothing else
         if( ( $user['token']['kind'] ?? '' ) === 'user' && !in_array( $r0, array( 'mcp', 'csp', 'panw-data', 'docs', 'docs-files' ), TRUE ) )
@@ -739,6 +743,60 @@ try
             $app->keyDelete( $user, $route[1] );
             viewerOut( array( 'ok' => TRUE ) );
         }
+    }
+
+    // the SSH console (tab SSH, lib/ViewerAppSsh.php): a person only - never an API token (refused above)
+    if( $r0 === 'ssh' )
+    {
+        $n = count( $route );
+        if( $method === 'GET' && $n === 1 )
+            viewerOut( $app->sshInfo( $user ) );
+        if( $method === 'POST' && $n === 2 && $route[1] === 'sessions' )
+        {
+            $b = viewerBody();
+            // the audit line: target, port, user name, saved login, transcript - never the password
+            $viewerAudit['body'] = array( 'target' => is_string( $b['host'] ?? null ) ? substr( $b['host'], 0, 200 ) : '', 'port' => is_scalar( $b['port'] ?? null ) ? (string)$b['port'] : '',
+                'user' => is_string( $b['user'] ?? null ) ? substr( $b['user'], 0, 64 ) : '', 'kid' => is_string( $b['kid'] ?? null ) ? $b['kid'] : '', 'transcript' => !empty( $b['transcript'] ) );
+            viewerOut( $app->sshOpen( $user, $b ), 201 );
+        }
+        if( $n === 4 && $route[1] === 'sessions' )
+        {
+            if( $method === 'GET' && $route[3] === 'output' )
+                viewerOut( $app->sshRead( $user, $route[2], $_GET['since'] ?? 0, $_GET['wait'] ?? 0 ) );
+            if( $method === 'POST' && $route[3] === 'input' )
+            {
+                $viewerAudit['skip'] = TRUE;
+                viewerOut( $app->sshWrite( $user, $route[2], viewerBody()['data'] ?? null ) );
+            }
+            if( $method === 'POST' && $route[3] === 'resize' )
+            {
+                $viewerAudit['skip'] = TRUE;
+                $b = viewerBody();
+                viewerOut( $app->sshResize( $user, $route[2], $b['cols'] ?? null, $b['rows'] ?? null ) );
+            }
+        }
+        if( $method === 'DELETE' && $n === 3 && $route[1] === 'sessions' )
+        {
+            $app->sshClose( $user, $route[2] );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+        if( $n === 3 && $route[1] === 'transcripts' )
+        {
+            if( $method === 'GET' )
+                viewerFileOut( $app->sshTranscript( $user, $route[2] ) );
+            if( $method === 'DELETE' )
+            {
+                $app->sshTranscriptDelete( $user, $route[2] );
+                viewerOut( array( 'ok' => TRUE ) );
+            }
+        }
+        // forget a known host key: DELETE ssh/hostkeys?host=&port=
+        if( $method === 'DELETE' && $n === 2 && $route[1] === 'hostkeys' )
+        {
+            $app->sshHostkeyDelete( $user, $_GET['host'] ?? '', $_GET['port'] ?? 22 );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+        throw new ViewerException( 'not found', 404 );
     }
 
     // the saved LDAP queries of the user (personal)

@@ -19,7 +19,7 @@
 
 /**
  * config-viewer service: the one long running process that starts the workers (one per opened configuration
- * version, see worker.php). The web server process only asks this service over a unix socket in the data directory;
+ * version, see worker.php) and the SSH console sessions (one per console, see ssh-session.php). The web server process only asks this service over a unix socket in the data directory;
  * it never starts a process itself, and a worker never inherits a connection of the web server.
  *
  *   php bin/service.php            run it as the same OS user as the web server (both need the data directory)
@@ -70,7 +70,7 @@ $servicePid = getmypid();
 // sees the files - a worker is alive while its pid file exists; the service removes it when the worker has ended.
 $workers = array();
 // no worker can be alive when the service starts (they are its children): files of workers of an earlier run go
-foreach( array_merge( glob( $dataDir . '/projects/*/work/*.pid' ) ?: array(), glob( $dataDir . '/run/*.sock' ) ?: array() ) as $stale )
+foreach( array_merge( glob( $dataDir . '/projects/*/work/*.pid' ) ?: array(), glob( $dataDir . '/run/*.sock' ) ?: array(), glob( $dataDir . '/ssh/*.pid' ) ?: array() ) as $stale )
     @unlink( $stale );
 register_shutdown_function( function() use ( $sockFile, $servicePid, &$workers ) {
     if( getmypid() !== $servicePid )
@@ -159,6 +159,40 @@ while( TRUE )
                 $hit = TRUE;
             }
         @fwrite( $conn, json_encode( array( 'ok' => $hit ) ) );
+        @fclose( $conn );
+        continue;
+    }
+    // an SSH console session (ssh-session.php): only the session id comes from the request, the paths are made here
+    if( is_array( $cmd ) && ( $cmd['cmd'] ?? '' ) === 'ssh' )
+    {
+        $sid = is_string( $cmd['sid'] ?? null ) && preg_match( '/^[0-9a-f]{32}$/', $cmd['sid'] ) ? $cmd['sid'] : null;
+        if( $sid !== null && !is_dir( $dataDir . '/ssh' ) )
+            @mkdir( $dataDir . '/ssh', 0700, TRUE );
+        $session = $sid !== null ? array( 'sock' => $dataDir . '/run/ssh-' . $sid . '.sock', 'pid' => $dataDir . '/ssh/' . $sid . '.pid' ) : null;
+        if( $session === null || file_exists( $session['sock'] ) || file_exists( $session['pid'] ) || !is_dir( $dataDir . '/run' ) )
+        {
+            @fwrite( $conn, json_encode( array( 'ok' => FALSE ) ) );
+            @fclose( $conn );
+            continue;
+        }
+        $child = pcntl_fork();
+        if( $child === 0 )
+        {
+            $workers = array();
+            fclose( $server );
+            fclose( $conn );
+            pcntl_signal( SIGTERM, SIG_DFL );
+            pcntl_signal( SIGINT, SIG_DFL );
+            pcntl_signal( SIGCHLD, SIG_DFL );
+            chdir( $dataDir . '/ssh' );
+            // tests of the viewer only: a CLI in memory instead of a device (lib/ViewerSshTransport.php)
+            $sshSession = $session + array( 'fake' => getenv( 'PANOSPHP_VIEWER_SSH_FAKE' ) === '1' );
+            require dirname(__FILE__) . '/ssh-session.php';
+            exit( 0 );
+        }
+        if( $child > 0 )
+            $workers[$child] = $session;
+        @fwrite( $conn, json_encode( array( 'ok' => $child > 0 ) ) );
         @fclose( $conn );
         continue;
     }
