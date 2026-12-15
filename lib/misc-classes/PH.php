@@ -3090,7 +3090,8 @@ class PH
         "master-key",
         "config-anonymize",
         "support-file",
-        "support-file-read"
+        "support-file-read",
+        "url-check"
         );
 
 
@@ -3135,7 +3136,8 @@ class PH
         "master-key",
         "config-anonymize",
         "support-file",
-        "support-file-read"
+        "support-file-read",
+        "url-check"
     );
 
     /**
@@ -3510,6 +3512,9 @@ class PH
 
         elseif( $type == "master-key" )
             $util = new MASTER_KEY__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+
+        elseif( $type == "url-check" )
+            $util = new URL_CHECK__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
 
         elseif( $type == "config-anonymize" )
             $util = new CONFIG_ANONYMIZE__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);

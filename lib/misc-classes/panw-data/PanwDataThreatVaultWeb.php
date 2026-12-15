@@ -182,7 +182,7 @@ class PanwDataThreatVaultWeb extends PanwDataSource
                     $details[] = 'change: ' . $s( $e['details']['change_data'] );
                 $out[] = array( 'kind' => self::KINDS[$kind] ?? str_replace( '_', ' ', (string)$kind ), 'id' => $s( $e['id'] ?? '' ),
                     'name' => $s( $e['name'] ?? $e['url'] ?? $e['ipaddr'] ?? $e['domain_name'] ?? '' ), 'severity' => $s( $e['severity'] ?? '' ),
-                    'category' => $s( $e['category'] ?? $e['wildfire_verdict'] ?? '' ), 'action' => $s( $e['default_action'] ?? '' ), 'status' => $s( $e['status'] ?? '' ),
+                    'category' => $list( $e['category'] ?? $e['wildfire_verdict'] ?? '' ), 'action' => $s( $e['default_action'] ?? '' ), 'status' => $s( $e['status'] ?? '' ),
                     'cve' => $list( $e['cve'] ?? '' ), 'first_release' => $firstRel, 'latest_release' => $lastRel, 'details' => implode( '; ', $details ), 'url' => $url );
             }
         }
