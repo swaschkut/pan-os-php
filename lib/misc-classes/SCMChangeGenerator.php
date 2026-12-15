@@ -743,8 +743,15 @@ class SCMChangeGenerator
     private function sortRequests()
     {
         $methodRank = array('POST' => 1, 'PUT' => 2, 'DELETE' => 3);
-        usort($this->requests, function ($x, $y) use ($methodRank) {
-            $m = $methodRank[$x['method']] <=> $methodRank[$y['method']];
+        // a PUT that only attaches snippets to an existing folder runs with the new folders, before the objects and
+        // rules: a rule of a snippet that uses the objects of a snippet attached to 'All' finds them when it is created
+        $rank = function ($req) use ($methodRank) {
+            if( $req['method'] == 'PUT' && $req['object']['resource'] == 'folders' && is_array($req['body']) && array_keys($req['body']) === array('snippets') )
+                return 1;
+            return $methodRank[$req['method']];
+        };
+        usort($this->requests, function ($x, $y) use ($rank) {
+            $m = $rank($x) <=> $rank($y);
             if( $m !== 0 )
                 return $m;
             $rx = self::$resourceRank[$x['object']['resource']] ?? 999;
