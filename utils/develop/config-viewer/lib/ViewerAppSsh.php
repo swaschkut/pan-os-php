@@ -223,7 +223,8 @@ trait ViewerAppSsh
         fclose( $svc );
         if( ( $r['error'] ?? '' ) === 'no-network' )
             $fail( 'the SSH console needs the container "ssh" of the viewer (the service of the workers has no network): update the viewer '
-                . '(./panosphp-viewer update - it brings the new docker-compose.yml) or start it: ./panosphp-viewer restart', 503 );
+                . '(Account, Version: Update now - or ./panosphp-viewer update; both bring the new docker-compose.yml, not with VIEWER_UPDATE_FILES=no) '
+                . 'or start it: ./panosphp-viewer restart', 503 );
         if( empty( $r['ok'] ) )
             $fail( 'the SSH session could not be started', 500 );
         $f = $this->sshFiles( $sid );
