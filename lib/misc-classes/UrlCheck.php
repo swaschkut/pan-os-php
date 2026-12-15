@@ -17,6 +17,8 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
+require_once dirname(__FILE__) . '/SshCliSession.php';
+
 /**
  * URL check (type=url-check, utils/README_url-check.md): for each URL of a list
  *  1. the predefined URL categories of PAN-DB - asked a firewall (test url: XML API or SSH) or the Threat Vault website
@@ -403,44 +405,28 @@ class UrlCheck
 }
 
 /**
- * test url through SSH: one CLI session for all URLs (prompt, set cli pager off, then test url <url> per URL).
+ * test url through SSH: one CLI session for all URLs (SshCliSession: each answer up to the prompt).
  * The password is typed (hidden) or a private key file is used - never stored, never printed.
  */
 class UrlCheckSsh
 {
-    /** @var Net_SSH2 */
-    private $ssh;
-    const PROMPT = '/[\r\n][^\r\n]*[>#] ?$/';
+    /** @var SshCliSession */
+    public $session;
 
     public function __construct( string $host, string $user, $passwordOrKey, int $timeout = 30, int $port = 22 )
     {
-        $this->ssh = new Net_SSH2( $host, $port, $timeout );
-        if( !@$this->ssh->login( $user, $passwordOrKey ) )
-            throw new RuntimeException( 'SSH: login as ' . $user . ' on ' . $host . ' failed' );
-        $this->ssh->setTimeout( $timeout );
-        $this->ssh->read( self::PROMPT, NET_SSH2_READ_REGEX );
-        $this->command( 'set cli pager off' );
-    }
-
-    /** the output of one command (up to the next prompt) */
-    public function command( string $cmd ): string
-    {
-        $this->ssh->write( $cmd . "\n" );
-        $out = (string)$this->ssh->read( self::PROMPT, NET_SSH2_READ_REGEX );
-        // without the echo of the command and the prompt
-        $out = str_replace( "\r", '', $out );
-        $lines = explode( "\n", $out );
-        if( count( $lines ) > 0 && strpos( $lines[0], $cmd ) !== FALSE )
-            array_shift( $lines );
-        array_pop( $lines );
-        return implode( "\n", $lines );
+        $this->session = SshCliSession::connect( $host, $user, $passwordOrKey, $timeout, $port );
+        $this->session->command( 'set cli pager off' );
     }
 
     public function lookup( string $url ): array
     {
         try
         {
-            return UrlCheck::parseTestUrl( $this->command( 'test url ' . $url ) ) + array( 'error' => null );
+            $text = $this->session->command( 'test url ' . $url );
+            if( $this->session->timedOut )
+                return array( 'categories' => array(), 'source' => '', 'error' => 'no answer within the timeout' );
+            return UrlCheck::parseTestUrl( $text ) + array( 'error' => null );
         }
         catch( Exception $e )
         {
@@ -450,6 +436,6 @@ class UrlCheckSsh
 
     public function close(): void
     {
-        $this->ssh->disconnect();
+        $this->session->close();
     }
 }

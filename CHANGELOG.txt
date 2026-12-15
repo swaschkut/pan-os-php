@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 BUGFIX:
+* type=ssh-connector / gratuitous-arp (RUNSSH) | every command waited a fixed second and then read until the timeout (read() without an end: timeout=10 -> about 11 s per command, also for a block of set commands) - now each answer is read up to the prompt of the device (SshCliSession: prompt learnt after the login, op / configure mode, HA state, enable password question), a long answer (show config) as long as data comes; the time of each command is printed, a command without prompt is reported
 * class PanSCMAPIConnector | update of a dynamic address group (in=scm-api://): the filter was sent in the internal form of pan-os-php ((tag has web) and (tag has prod)) - now as configured ('web' and 'prod')
 * in=scm-api:// / in=scm-export:// / type=scm-export-xml | address / service groups: a member that is itself a group and comes later in the answer of the SCM API was dropped (the group was smaller in every report, e.g. type=rule exportToHtml ResolveAddressSummary) - the members are now resolved after all groups of the folder are read; a member that does not exist is reported; dynamic address groups (not loaded yet) are named instead of skipped silently
 * type=rule exportToHtml / exportToExcel ResolveAddressSummary | src_resolved_sum / dst_resolved_sum: objects without an IP range (FQDN, IP wildcard) and external dynamic lists were missing - now listed by name, as in the former summary

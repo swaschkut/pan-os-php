@@ -29,7 +29,8 @@ Notes:
 
 | Code | Uses |
 |---|---|
-| `utils/lib/RUNSSH.php` | `Net_SSH2` – connect, login, `read()` / `write()` command loop |
+| `lib/misc-classes/SshCliSession.php` | `Net_SSH2` `read()` (regex) / `write()` / `isTimeout()` / `setTimeout()` – every answer read up to the prompt; used by `RUNSSH` and `type=url-check lookup=ssh` |
+| `utils/lib/RUNSSH.php` | `Net_SSH2` – connect, login; the commands through `SshCliSession` |
 | `utils/lib/SSH_CONNECTOR__.php` (`type=ssh-connector`) | `RUNSSH`; `Crypt_RSA::loadKey()` for login with private key |
 | `utils/lib/GARPSEND.php` (`type=gratuitous-arp`) | `RUNSSH` |
 | `utils/lib/UTIL.php` | `require_once` `Net/SSH2.php`, `Crypt/RSA.php` for all types |
@@ -55,8 +56,9 @@ pan-os-php requires PHP >= 8.5 (`composer.json`), so both fit. 3.0 is the long-r
 API changes for pan-os-php (1.0 → 3.x / 4.x):
 - `new Net_SSH2($ip, $port, $timeout)` → `new \phpseclib3\Net\SSH2(...)`
 - `new Crypt_RSA(); ->loadKey($key)` → `\phpseclib3\Crypt\PublicKeyLoader::load($key [, $passphrase])`
-- `read()` / `write()` / `setTimeout()` stay; check prompt / pager handling in `RUNSSH` (`set cli pager off`,
-  `configure`, `$setcommandMaxLine`)
+- `read()` / `write()` / `setTimeout()` / `isTimeout()` stay; the prompt handling is in `SshCliSession` (prompt learnt
+  after the login, answers read up to it, configure blocks of `$setcommandMaxLine` lines) - `tests/test_ssh_cli_session.php`
+  simulates the `read()` of phpseclib 1.0; check that 3.x answers `read()` with a regex the same way
 - `Math_BigInteger` fallback in `cidr.php`: remove (bcmath is required) instead of porting
 
 ## Plan
