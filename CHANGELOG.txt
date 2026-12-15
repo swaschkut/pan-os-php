@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.64
 GENERAL:
+* config viewer | SSH console in Docker: the sessions run in a container of their own, "ssh" (php bin/service.php ssh, with network) - the service of the workers has no network (network_mode none), there a session ended with "Network is unreachable"; without the container ssh (an older docker-compose.yml) the console names it (./panosphp-viewer update). panosphp-viewer logs / support info: ssh
 * config viewer | new tab SSH: an SSH console on a firewall / Panorama in the browser - every key goes to the CLI of the device (Tab / ? completion, configure, commit, Ctrl-C, pager); a saved SSH login (key manager, new kind 'SSH login' user@host + password, encrypted, personal) or host / user / password typed in (saved after a successful login); host key kept at the first login, a changed one stops the connection; network rules of the viewer apply; on for every user, the administrator switches it off per user (Account, Users: SSH); never with an API token / MCP; optional transcript per session; audit log: start / end, never the password or the keys. A session runs in a process of the viewer service (bin/ssh-session.php, phpseclib 3), the browser sends the keys and reads the output by long poll. Help page docs/14-ssh-console.md, test tests/test_config_viewer_ssh.php
 * PHP 8.6 | spl_object_hash() is deprecated (a "Deprecated" line for each call, e.g. when a configuration is loaded) - every call uses panos_object_hash() (lib/pan_php_framework.php: spl_object_id() as 32 hex characters, the same form, never an integer array key)
 INSTALL:

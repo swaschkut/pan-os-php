@@ -2,7 +2,7 @@
 # pan-os-php config viewer - start and look after it with one command. Needs Docker with "docker compose".
 #
 #   ./panosphp-viewer start              first time: asks a few questions (port, HTTPS), then starts
-#   ./panosphp-viewer stop | restart | status | logs [web|service|jobs|proxy]
+#   ./panosphp-viewer stop | restart | status | logs [web|service|ssh|jobs|proxy]
 #   ./panosphp-viewer setup              answer the questions again (port, HTTPS, certificate)
 #   ./panosphp-viewer user add <name> admin   the first administrator without a browser (only while there is none)
 #   ./panosphp-viewer user list | projects <user> | token list <user> <project>
@@ -441,7 +441,7 @@ diagnostics)
     # run: then in a container of its own; with the state and the last log lines of the containers (encrypted)
     need_docker
     out="$HERE/diagnostics-$(date -u +%Y-%m-%d-%H%M%S)Z.tsf"
-    hostinfo="$( { echo "== docker compose ps -a"; compose ps -a; for s in web service jobs; do echo ""; echo "== docker compose logs $s (last 300 lines)"; compose logs --no-color --tail 300 "$s"; done; } 2>&1 || true )"
+    hostinfo="$( { echo "== docker compose ps -a"; compose ps -a; for s in web service ssh jobs; do echo ""; echo "== docker compose logs $s (last 300 lines)"; compose logs --no-color --tail 300 "$s"; done; } 2>&1 || true )"
     if [ -n "$(compose ps --status running -q web 2>/dev/null || true)" ]; then
         diag() { compose exec -T -u ubuntu -w "$VIEWER_IN_IMAGE" web php bin/diagnostics.php "$@"; }
     else

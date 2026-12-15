@@ -36,6 +36,10 @@ web)
 service)
     as_user "$groups_default" php bin/service.php
     ;;
+ssh)
+    # the SSH console sessions (tab SSH): a container of its own with network - the service of the workers has none
+    as_user "$groups_default" php bin/service.php ssh
+    ;;
 jobs)
     g="$groups_default"
     # the group that owns the docker socket (differs per host; root on Docker Desktop)

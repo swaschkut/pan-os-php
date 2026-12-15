@@ -211,14 +211,19 @@ trait ViewerAppSsh
             throw new ViewerException( $msg, $code );
         };
 
-        // the service starts the session process (the web part starts no process)
-        $svc = @stream_socket_client( 'unix://' . $this->dataDir . '/service.sock', $errno, $errstr, 5 );
+        // a service starts the session process (the web part starts no process): the SSH service (Docker: container
+        // "ssh", with network) when it runs, else the service of the workers (an installation without Docker)
+        $svc = @stream_socket_client( 'unix://' . $this->dataDir . '/ssh-service.sock', $errno, $errstr, 5 )
+            ?: @stream_socket_client( 'unix://' . $this->dataDir . '/service.sock', $errno, $errstr, 5 );
         if( !$svc )
             $fail( 'the config-viewer service is not running (bin/service.php)', 503 );
         fwrite( $svc, json_encode( array( 'cmd' => 'ssh', 'sid' => $sid ) ) . "\n" );
         stream_set_timeout( $svc, 10 );
         $r = json_decode( (string)stream_get_contents( $svc ), TRUE );
         fclose( $svc );
+        if( ( $r['error'] ?? '' ) === 'no-network' )
+            $fail( 'the SSH console needs the container "ssh" of the viewer (the service of the workers has no network): update the viewer '
+                . '(./panosphp-viewer update - it brings the new docker-compose.yml) or start it: ./panosphp-viewer restart', 503 );
         if( empty( $r['ok'] ) )
             $fail( 'the SSH session could not be started', 500 );
         $f = $this->sshFiles( $sid );

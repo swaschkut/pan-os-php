@@ -23,9 +23,13 @@
  * it never starts a process itself, and a worker never inherits a connection of the web server.
  *
  *   php bin/service.php            run it as the same OS user as the web server (both need the data directory)
+ *   php bin/service.php ssh        only the SSH console sessions (socket ssh-service.sock): Docker runs it in a
+ *                                  container of its own with network ("ssh") - the service of the workers has none
  *
  * Environment: PANOSPHP_VIEWER_DATA (data directory), PANOSPHP_VIEWER_AUTOSAVE_MIN (default 5),
- * PANOSPHP_VIEWER_IDLE_MIN (default 60: a worker without requests stops, unsaved changes become a recovered version).
+ * PANOSPHP_VIEWER_IDLE_MIN (default 60: a worker without requests stops, unsaved changes become a recovered version),
+ * PANOSPHP_VIEWER_SERVICE_NO_NETWORK=1 (this service has no network, e.g. Docker network_mode none: it starts no SSH
+ * session - the web part uses the SSH service, and names it when it is missing).
  */
 if( PHP_SAPI !== 'cli' )
 {
@@ -43,7 +47,10 @@ require_once dirname(__FILE__) . '/../lib/ViewerApp.php';
 $app = new ViewerApp();
 $dataDir = $app->dataDir;
 unset( $app ); // no DB handle in this process or in the workers
-$sockFile = $dataDir . '/service.sock';
+// role: 'main' (workers; SSH sessions too unless it has no network) or 'ssh' (SSH sessions only)
+$role = ( $argv[1] ?? '' ) === 'ssh' ? 'ssh' : 'main';
+$sshHere = $role === 'ssh' || getenv( 'PANOSPHP_VIEWER_SERVICE_NO_NETWORK' ) !== '1';
+$sockFile = $dataDir . ( $role === 'ssh' ? '/ssh-service.sock' : '/service.sock' );
 $autosaveMin = max( 1, (int)( getenv( 'PANOSPHP_VIEWER_AUTOSAVE_MIN' ) ?: 5 ) );
 $idleMin = max( 1, (int)( getenv( 'PANOSPHP_VIEWER_IDLE_MIN' ) ?: 60 ) );
 
@@ -52,7 +59,7 @@ if( file_exists( $sockFile ) )
     $probe = @stream_socket_client( 'unix://' . $sockFile, $errno, $errstr, 2 );
     if( $probe )
     {
-        fwrite( STDERR, "config-viewer service: already running for " . $dataDir . "\n" );
+        fwrite( STDERR, "config-viewer service (" . $role . "): already running for " . $dataDir . "\n" );
         exit( 1 );
     }
     unlink( $sockFile );
@@ -70,7 +77,15 @@ $servicePid = getmypid();
 // sees the files - a worker is alive while its pid file exists; the service removes it when the worker has ended.
 $workers = array();
 // no worker can be alive when the service starts (they are its children): files of workers of an earlier run go
-foreach( array_merge( glob( $dataDir . '/projects/*/work/*.pid' ) ?: array(), glob( $dataDir . '/run/*.sock' ) ?: array(), glob( $dataDir . '/ssh/*.pid' ) ?: array() ) as $stale )
+// (each service its own: the workers - the SSH sessions where this service starts them)
+$stales = array();
+if( $role === 'main' )
+    foreach( array_merge( glob( $dataDir . '/projects/*/work/*.pid' ) ?: array(), glob( $dataDir . '/run/*.sock' ) ?: array() ) as $f )
+        if( strpos( basename( $f ), 'ssh-' ) !== 0 )
+            $stales[] = $f;
+if( $sshHere )
+    $stales = array_merge( $stales, glob( $dataDir . '/run/ssh-*.sock' ) ?: array(), glob( $dataDir . '/ssh/*.pid' ) ?: array() );
+foreach( $stales as $stale )
     @unlink( $stale );
 register_shutdown_function( function() use ( $sockFile, $servicePid, &$workers ) {
     if( getmypid() !== $servicePid )
@@ -96,7 +111,7 @@ pcntl_async_signals( TRUE );
 pcntl_signal( SIGCHLD, function() use ( &$workers ) { serviceReap( $workers ); } );
 foreach( array( SIGTERM, SIGINT ) as $sig )
     pcntl_signal( $sig, function() { exit( 0 ); } );
-fwrite( STDERR, "config-viewer service: running, data directory " . $dataDir . "\n" );
+fwrite( STDERR, "config-viewer service (" . $role . ( $sshHere ? ', SSH sessions' : '' ) . "): running, data directory " . $dataDir . "\n" );
 
 /** every path of a start request must be a file of ONE project folder of the data directory */
 function serviceCheck( array $cmd, string $dataDir ): ?array
@@ -165,6 +180,12 @@ while( TRUE )
     // an SSH console session (ssh-session.php): only the session id comes from the request, the paths are made here
     if( is_array( $cmd ) && ( $cmd['cmd'] ?? '' ) === 'ssh' )
     {
+        if( !$sshHere )
+        {
+            @fwrite( $conn, json_encode( array( 'ok' => FALSE, 'error' => 'no-network' ) ) );
+            @fclose( $conn );
+            continue;
+        }
         $sid = is_string( $cmd['sid'] ?? null ) && preg_match( '/^[0-9a-f]{32}$/', $cmd['sid'] ) ? $cmd['sid'] : null;
         if( $sid !== null && !is_dir( $dataDir . '/ssh' ) )
             @mkdir( $dataDir . '/ssh', 0700, TRUE );
@@ -196,7 +217,7 @@ while( TRUE )
         @fclose( $conn );
         continue;
     }
-    $worker = is_array( $cmd ) && ( $cmd['cmd'] ?? '' ) === 'start' ? serviceCheck( $cmd, $dataDir ) : null;
+    $worker = $role === 'main' && is_array( $cmd ) && ( $cmd['cmd'] ?? '' ) === 'start' ? serviceCheck( $cmd, $dataDir ) : null;
     if( $worker === null )
     {
         @fwrite( $conn, json_encode( array( 'ok' => FALSE ) ) );

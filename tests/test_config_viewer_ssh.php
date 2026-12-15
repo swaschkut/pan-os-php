@@ -65,17 +65,19 @@ $env = array( 'PANOSPHP_VIEWER_DATA' => $data, 'PATH' => (string)getenv( 'PATH' 
 $null = array( 0 => array( 'file', '/dev/null', 'r' ), 1 => array( 'file', '/dev/null', 'w' ), 2 => array( 'file', '/dev/null', 'w' ) );
 foreach( array( array( 'bob' ), array( 'alice', 'admin' ) ) as $u )
     proc_close( proc_open( array_merge( array( PHP_BINARY, $viewer . '/bin/user.php', 'add' ), $u ), $null, $pipes, null, $env + array( 'VIEWER_PASSWORD' => $u[0] . '-secret-12' ) ) );
-$service = proc_open( array( PHP_BINARY, $viewer . '/bin/service.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_SSH_FAKE' => '1' ) );
-for( $i = 0; $i < 50 && !file_exists( $data . '/service.sock' ); $i++ )
+// as in Docker: the service of the workers without network (no SSH there), the SSH service of its own
+$service = proc_open( array( PHP_BINARY, $viewer . '/bin/service.php' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_SERVICE_NO_NETWORK' => '1', 'PANOSPHP_VIEWER_SSH_FAKE' => '1' ) );
+$sshService = proc_open( array( PHP_BINARY, $viewer . '/bin/service.php', 'ssh' ), $null, $pipes, $viewer, $env + array( 'PANOSPHP_VIEWER_SSH_FAKE' => '1' ) );
+for( $i = 0; $i < 50 && ( !file_exists( $data . '/service.sock' ) || !file_exists( $data . '/ssh-service.sock' ) ); $i++ )
     usleep( 100000 );
 $sock = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int)substr( strrchr( stream_socket_get_name( $sock, FALSE ), ':' ), 1 );
 fclose( $sock );
 $server = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $viewer, $viewer . '/router.php' ), $null, $pipes, $viewer, $env + array( 'PHP_CLI_SERVER_WORKERS' => '4' ) );
-register_shutdown_function( function() use ( $server, $service, $tmp, $data ) {
+register_shutdown_function( function() use ( $server, $service, &$sshService, $tmp, $data ) {
     foreach( glob( $data . '/ssh/*.pid' ) ?: array() as $f )
         @posix_kill( (int)file_get_contents( $f ), SIGKILL );
-    foreach( array( $server, $service ) as $p ) { proc_terminate( $p ); proc_close( $p ); }
+    foreach( array( $server, $service, $sshService ) as $p ) if( is_resource( $p ) ) { proc_terminate( $p ); proc_close( $p ); }
     exec( 'rm -rf ' . escapeshellarg( $tmp ) );
 } );
 $base = 'http://127.0.0.1:' . $port . '/api.php/';
@@ -228,6 +230,15 @@ eq( array( http( 'POST', 'keys', $bob, array( 'kind' => 'ssh', 'target' => 'fw2.
 $r = http( 'POST', 'ssh/sessions', $bob, array( 'kid' => $r[1]['kid'] ?? '' ) );
 eq( array( $r[0], strpos( (string)( $r[1]['error'] ?? '' ), 'login refused' ) !== FALSE ), array( 400, TRUE ), 'saved login with the wrong password: refused, the login stays' );
 eq( count( http( 'GET', 'ssh', $bob )[1]['logins'] ?? array() ), 1, 'the saved login of bob is listed in his tab only' );
+
+// ---- Docker: without the SSH service (container "ssh") the service of the workers has no network - it says so
+proc_terminate( $sshService ); proc_close( $sshService );
+for( $i = 0; $i < 50 && file_exists( $data . '/ssh-service.sock' ); $i++ )
+    usleep( 100000 );
+@unlink( $data . '/ssh-service.sock' );
+$r = http( 'POST', 'ssh/sessions', $bob, array( 'host' => 'fw1.lab.example', 'user' => 'admin', 'password' => 'right-password' ) );
+eq( array( $r[0], strpos( (string)( $r[1]['error'] ?? '' ), 'needs the container "ssh"' ) !== FALSE ), array( 503, TRUE ),
+    'no SSH service, the service of the workers without network: no session, the reason names the container "ssh"' );
 
 // ---- the real transport: without an SSH server on the port a clear error (no fake)
 if( is_file( $repo . '/vendor/autoload.php' ) )

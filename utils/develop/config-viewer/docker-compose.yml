@@ -52,6 +52,9 @@ services:
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
       NO_PROXY: "${NO_PROXY:-}"
       VIEWER_ADMIN_PASSWORD: "${VIEWER_ADMIN_PASSWORD:-}"
+      PANOSPHP_VIEWER_SSH_MAX: "${VIEWER_SSH_MAX:-3}"
+      PANOSPHP_VIEWER_SSH_MAX_TOTAL: "${VIEWER_SSH_MAX_TOTAL:-6}"
+      PANOSPHP_VIEWER_SSH_IDLE_MIN: "${VIEWER_SSH_IDLE_MIN:-30}"
 
   service:
     <<: *viewer
@@ -61,6 +64,16 @@ services:
     environment:
       PANOSPHP_VIEWER_DATA: "/data"
       PANOSPHP_VIEWER_PLUGINS: "/plugins"
+      PANOSPHP_VIEWER_SERVICE_NO_NETWORK: "1"
+
+  # the SSH console (tab SSH): the sessions to firewalls / Panoramas - the only long running part with network to the
+  # devices besides the runs; it loads no configuration
+  ssh:
+    <<: *viewer
+    command: [ "ssh" ]
+    depends_on: [ web ]
+    environment:
+      PANOSPHP_VIEWER_DATA: "/data"
 
   # the only part with the docker socket: starts one container per run (no network, read-only, only the project folder)
   jobs:

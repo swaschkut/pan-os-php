@@ -68,7 +68,14 @@ key, default 30).
 
 ## Technical
 
-The session runs in a process of its own, started by the service of the viewer (`bin/service.php` →
-`bin/ssh-session.php`, phpseclib 3 with a terminal of the size of the window). The browser sends the keys
+The session runs in a process of its own, started by a service of the viewer (`bin/service.php` →
+`bin/ssh-session.php`, phpseclib 3 with a terminal of the size of the window). In Docker this is the container
+**ssh** (`php bin/service.php ssh`, network as the container web): the service of the configuration workers has no
+network on purpose. An installation from before the SSH console has no container ssh - the console then says so:
+`./panosphp-viewer update` brings the new `docker-compose.yml` (an update in the browser renews the image only).
+
+The connection starts in the Docker network of the viewer: a device your computer reaches (e.g. a lab VM on a network
+of VMware / Parallels / UTM on the Mac) is not always reachable from a container ("Network is unreachable", "No route
+to host"). Check from the container: `docker compose exec ssh php -r 'var_dump(@fsockopen("<device>", 22, $e, $s, 5), $s);'`. The browser sends the keys
 (`POST ssh/sessions/<sid>/input`) and fetches the output by long poll (`GET ssh/sessions/<sid>/output`). API: see
 the route list in `api.php` (routes `ssh…`, session of a person only).
