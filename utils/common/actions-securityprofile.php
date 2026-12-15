@@ -4508,6 +4508,103 @@ SecurityProfileCallContext::$supportedActions['custom-url-category-fix-leading-d
     }
 );
 
+/**
+ * the entries of the actions custom-url-category-add-member / -remove-member: argument 'members' (separated by '|') and /
+ * or 'file' (one entry per line, '#' comments) - normalized as PAN-OS keeps them (customURLProfile::normalizeEntry)
+ */
+function customUrlCategoryEntries( SecurityProfileCallContext $context ): array
+{
+    static $cache = array();
+    $members = (string)$context->arguments['members'];
+    $file = (string)$context->arguments['file'];
+    $key = $members . "\n" . $file;
+    if( isset( $cache[$key] ) )
+        return $cache[$key];
+    $raw = array();
+    if( $members !== '' && $members !== '*none*' )
+        $raw = array_merge( $raw, explode( '|', $members ) );
+    if( $file !== '' && $file !== '*none*' )
+    {
+        if( !is_file( $file ) || !is_readable( $file ) )
+            derr( "custom-url-category: file '" . $file . "' not readable", null, FALSE );
+        $raw = array_merge( $raw, preg_split( '/\r\n|\r|\n/', (string)file_get_contents( $file ) ) );
+    }
+    $out = array();
+    foreach( $raw as $line )
+    {
+        $line = trim( $line );
+        if( $line === '' || $line[0] === '#' )
+            continue;
+        $e = customURLProfile::normalizeEntry( $line );
+        if( $e === null )
+        {
+            PH::print_stdout( $context->padding . " * skipped, not a URL entry: '" . $line . "'" );
+            continue;
+        }
+        $out[$e] = $e;
+    }
+    if( $out === array() )
+        derr( "custom-url-category: no entries - members=<a.example.com|b.example.com/path> and / or file=<one entry per line>", null, FALSE );
+    return $cache[$key] = array_values( $out );
+}
+
+SecurityProfileCallContext::$supportedActions['custom-url-category-add-member'] = array(
+    'name' => 'custom-url-category-add-member',
+    'MainFunction' => function (SecurityProfileCallContext $context) {
+        $object = $context->object;
+        if( get_class( $object ) !== "customURLProfile" )
+            return null;
+        if( $object->categoryType() !== 'URL List' )
+        {
+            PH::print_stdout( $context->padding . " * skipped: type '" . $object->categoryType() . "' (entries can be added to a URL List only)" );
+            return null;
+        }
+        $added = array();
+        foreach( customUrlCategoryEntries( $context ) as $e )
+            if( $object->addMember( $e ) )
+                $added[] = $e;
+        foreach( $added as $e )
+            PH::print_stdout( $context->padding . " - added: " . $e );
+        PH::print_stdout( $context->padding . " * " . count( $added ) . " added, " . count( $object->getmembers() ) . " entries" );
+        PH::$JSON_TMP['sub']['object'][$object->name()]['added'] = $added;
+        if( count( $added ) > 0 && $context->isAPI )
+            $object->API_sync();
+    },
+    'args' => array(
+        'members' => array( 'type' => 'string', 'default' => '*none*',
+            'help' => "entries separated by '|', e.g. 'www.example.com|*.example.org//path' - in an action argument '/' is written '//' and ':' is not possible (no http://; in the file both are fine)" ),
+        'file' => array( 'type' => 'string', 'default' => '*none*',
+            'help' => "file with one entry per line ('#' comments; http:// / https:// are removed, the host in lower case) - relative to the working folder, or '/' written as '//'" ),
+    ),
+    'help' => "adds entries to custom URL categories of type URL List (offline XML, api:// firewall / Panorama; SCM: in=scm-export:// then type=scm-xml-to-change / scm-change)\n" .
+        "e.g. 'actions=custom-url-category-add-member:www.example.com|*.example.org' or 'actions=custom-url-category-add-member:*none*,urls.txt' with 'filter=(name eq My-Category)';\n" .
+        "only categories of type URL List (Category Match: skipped); api:// sends the changed category (commit separately)",
+);
+
+SecurityProfileCallContext::$supportedActions['custom-url-category-remove-member'] = array(
+    'name' => 'custom-url-category-remove-member',
+    'MainFunction' => function (SecurityProfileCallContext $context) {
+        $object = $context->object;
+        if( get_class( $object ) !== "customURLProfile" )
+            return null;
+        $removed = array();
+        foreach( customUrlCategoryEntries( $context ) as $e )
+            if( $object->deleteMember( $e ) )
+                $removed[] = $e;
+        foreach( $removed as $e )
+            PH::print_stdout( $context->padding . " - removed: " . $e );
+        PH::print_stdout( $context->padding . " * " . count( $removed ) . " removed, " . count( $object->getmembers() ) . " entries" );
+        PH::$JSON_TMP['sub']['object'][$object->name()]['removed'] = $removed;
+        if( count( $removed ) > 0 && $context->isAPI )
+            $object->API_sync();
+    },
+    'args' => array(
+        'members' => array( 'type' => 'string', 'default' => '*none*', 'help' => "entries separated by '|' (normalized like custom-url-category-add-member)" ),
+        'file' => array( 'type' => 'string', 'default' => '*none*', 'help' => "file with one entry per line ('#' comments)" ),
+    ),
+    'help' => "removes entries from custom URL categories (offline XML, api:// firewall / Panorama; SCM: in=scm-export:// then type=scm-xml-to-change / scm-change)",
+);
+
 SecurityProfileCallContext::$supportedActions['virus.decoder.best-practice-set'] = array(
     'name' => 'virus.decoder.best-practice-set',
     'MainFunction' => function (SecurityProfileCallContext $context) {

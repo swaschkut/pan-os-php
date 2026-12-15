@@ -626,6 +626,7 @@ class PanSCMAPIConnector
         }
         elseif( $utilType == "upload" )
         {
+            $this->typeArray[] = "url-categories";
             $this->typeArray[] = "addresses";
             $this->typeArray[] = "address-groups";
             $this->typeArray[] = "regions";
@@ -679,6 +680,8 @@ class PanSCMAPIConnector
         }
         elseif( $utilType == "securityprofile" )
         {
+            // custom URL categories (profiles/custom-url-category) - URL filtering profiles refer to them
+            $this->typeArray[] = "url-categories";
             $this->typeArray[] = "anti-spyware-profiles";
             $this->typeArray[] = "dns-security-profiles";
             $this->typeArray[] = "file-blocking-profiles";
@@ -703,6 +706,7 @@ class PanSCMAPIConnector
         {
             //Todo: out for faster validation of BPA
             $this->typeArray[] = "tags";
+            $this->typeArray[] = "url-categories";
 
             $this->typeArray[] = "addresses";
             $this->typeArray[] = "address-groups";
@@ -933,7 +937,7 @@ class PanSCMAPIConnector
         elseif( in_array( $type, self::DEVICE_SETTINGS_TYPES, TRUE ) )
             $url .= "/config/device/v1/" . $type . "?".$foldertype."=" . urlencode( $folderName );
         elseif( $type !== null
-            && ( strpos( $type, "-rules") !== FALSE || strpos( $type, "-profiles") !== FALSE || strpos( $type, "profile-groups") !== FALSE )
+            && ( strpos( $type, "-rules") !== FALSE || strpos( $type, "-profiles") !== FALSE || strpos( $type, "profile-groups") !== FALSE || $type === "url-categories" )
             && $type !== "log-forwarding-profiles"
         )
             $url .= "/config/security/v1/" . $type . "?".$foldertype."=" . $folderName;
@@ -2010,6 +2014,16 @@ class PanSCMAPIConnector
                 $return = $this->SCM_API_internal_profile_import($type, $object, $sub, $profileStoreName);
                 if( $return === null )
                     $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName);
+
+                if( $return === "continue" )
+                    continue;
+            }
+            elseif( $type === "url-categories" )
+            {
+                // custom URL category: {name, type (URL List | Category Match), list, description}
+                // -> <entry><list><member/></list><type/><description/></entry> below profiles/custom-url-category
+                $profileStoreName = "customURLProfileStore";
+                $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName);
 
                 if( $return === "continue" )
                     continue;
@@ -3564,6 +3578,15 @@ class PanSCMAPIConnector
             $newProf = new VirusAndWildfireProfile('dummy', $sub->$storeType);
         elseif( $storeType == 'URLProfileStore' )
             $newProf = new URLProfile('dummy', $sub->$storeType);
+        elseif( $storeType == 'customURLProfileStore' )
+        {
+            $newProf = new customURLProfile('dummy', $sub->$storeType);
+            // the description is no tag of the generic conversion
+            if( isset($object['description']) && ( $d = self::scmText( $object['description'] ) ) !== null && $d !== '' )
+                DH::createElement( $tmpNode, 'description', $d );
+            if( DH::findFirstElement( 'type', $tmpNode ) === FALSE )
+                DH::createElement( $tmpNode, 'type', 'URL List' );
+        }
 
 
         elseif( $storeType == 'securityProfileGroupStore' )
