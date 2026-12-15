@@ -556,7 +556,7 @@ class RULEMERGER extends UTIL
                 continue;
             }
 
-            $rule->serial = spl_object_hash($rule);
+            $rule->serial = panos_object_hash($rule);
             $rule->indexPosition = $index;
 
             $this->UTIL_updateRuleHash($rule);

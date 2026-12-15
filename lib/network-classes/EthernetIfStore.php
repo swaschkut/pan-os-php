@@ -172,7 +172,7 @@ class EthernetIfStore extends ObjStore
             derr('Trying to add a EthernetInterface that has a owner already !');
 
 
-        $ser = spl_object_hash($ethernetIf);
+        $ser = panos_object_hash($ethernetIf);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {
@@ -223,7 +223,7 @@ class EthernetIfStore extends ObjStore
             derr('this function only accepts EthernetInterface class objects');
 
 
-        $ser = spl_object_hash($ethernetIf);
+        $ser = panos_object_hash($ethernetIf);
 
         if( isset($this->fastMemToIndex[$ser]) )
         {

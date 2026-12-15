@@ -413,7 +413,7 @@ class RuleIDTagLibrary
      */
     public function addRuleToTag( $rule, $tagName)
     {
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( !isset($this->_tagsToObjects[$tagName]) )
             $this->_tagsToObjects[$tagName] = Array();
@@ -465,7 +465,7 @@ class RuleIDTagLibrary
      */
     public function ruleIsTagged($rule)
     {
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( isset($this->_objectsToTags[$serial]) && count($this->_objectsToTags[$serial]) > 0 )
             return true;

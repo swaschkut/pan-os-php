@@ -19,6 +19,19 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
+if( !function_exists('panos_object_hash') )
+{
+    /**
+     * the identity of an object as a string of 32 hex characters, as spl_object_hash() gave it - spl_object_hash() is
+     * deprecated since PHP 8.6. Unique while the object lives (like spl_object_hash(): the id of a freed object can
+     * come again). Never an integer array key (leading zeros), so array_merge() etc. keep the keys.
+     */
+    function panos_object_hash( object $o ): string
+    {
+        return sprintf( '%032x', spl_object_id( $o ) );
+    }
+}
+
 if( PHP_MAJOR_VERSION <= 5 && PHP_MINOR_VERSION <= 4 )
     die("\n*** ERROR **** PAN-OS-PHP requires PHP version >= 5.5\n");
 #elseif( PHP_MAJOR_VERSION == 8 && PHP_MINOR_VERSION > 1 )
@@ -662,7 +675,7 @@ function __CmpObjName($objA, $objB)
 
 function __CmpObjMemID($objA, $objB)
 {
-    return strcmp(spl_object_hash($objA), spl_object_hash($objB));
+    return strcmp(panos_object_hash($objA), panos_object_hash($objB));
 }
 
 
@@ -672,7 +685,7 @@ function __CmpObjMemID($objA, $objB)
 	
 	foreach( $originalArray as $i:$o )
 	{
-		//$indexes[spl_object_hash($o)] = $i;
+		//$indexes[panos_object_hash($o)] = $i;
 	}
 	
 	

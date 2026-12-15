@@ -66,7 +66,7 @@ class NatSecurityMatch
     /** analyse() once per NAT rule (the filters of one run) */
     static public function cachedAnalyse( NatRule $nat ): array
     {
-        $key = spl_object_hash( $nat );
+        $key = panos_object_hash( $nat );
         if( !isset( self::$resultCache[$key] ) )
             self::$resultCache[$key] = self::analyse( $nat );
         return self::$resultCache[$key];
@@ -193,8 +193,8 @@ class NatSecurityMatch
                         }
                     }
 
-                    $key = $dg->name() . '|' . (string)$tname . '|' . $vsysName . '|' . ( $conf !== null ? spl_object_hash( $conf ) : '-' )
-                        . '|' . md5( implode( ',', array_map( function( $r ) { return spl_object_hash( $r ); }, $rules ) ) );
+                    $key = $dg->name() . '|' . (string)$tname . '|' . $vsysName . '|' . ( $conf !== null ? panos_object_hash( $conf ) : '-' )
+                        . '|' . md5( implode( ',', array_map( function( $r ) { return panos_object_hash( $r ); }, $rules ) ) );
                     if( isset( $contexts[$key] ) )
                     {
                         $contexts[$key]['devices'][] = $serial;
@@ -680,7 +680,7 @@ class NatSecurityMatch
             foreach( $d['contexts'] as $c )
                 foreach( $c['mismatches'] as $m )
                 {
-                    $key = spl_object_hash( $m['_rule'] );
+                    $key = panos_object_hash( $m['_rule'] );
                     if( !isset( $plan[$key] ) )
                     {
                         $plan[$key] = array( 'rule' => $m['_rule'], 'entry' => $m, 'scope' => $m['scope'], 'fix' => $m['fix'], 'target' => $m['target'], 'notes' => $m['notes'],
@@ -932,7 +932,7 @@ class NatSecurityMatch
         $zones = array();
         foreach( $routers as $router )
         {
-            $key = spl_object_hash( $router ) . '|' . spl_object_hash( $vsys );
+            $key = panos_object_hash( $router ) . '|' . panos_object_hash( $vsys );
             if( !isset( self::$routeCache[$key] ) )
             {
                 try

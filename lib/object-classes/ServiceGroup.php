@@ -684,7 +684,7 @@ class ServiceGroup
 
         foreach( $this->membersForLocation($RuleReferenceLocation) as $object )
         {
-            #$serial = spl_object_hash($object);
+            #$serial = panos_object_hash($object);
             $serial = $object->name();
             if( $object->isGroup() )
             {

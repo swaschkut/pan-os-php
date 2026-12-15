@@ -61,7 +61,7 @@ RuleCallContext::$commonActionFunctions['calculate-zones'] = array(
         if( !isset($context->cachedIPmapping) )
             $context->cachedIPmapping = array();
 
-        $serial = spl_object_hash($rule->owner);
+        $serial = panos_object_hash($rule->owner);
         $configIsOnLocalFirewall = FALSE;
 
         if( !isset($context->cachedIPmapping[$serial]) )
@@ -4951,7 +4951,7 @@ RuleCallContext::$supportedActions[] = array(
         }
         $ruleStore = $rule->owner;
 
-        $serial = spl_object_hash($ruleStore);
+        $serial = panos_object_hash($ruleStore);
         $firstTimeHere = FALSE;
 
         if( $context->baseObject->isPanorama() )
@@ -5120,7 +5120,7 @@ RuleCallContext::$supportedActions[] = array(
             return;
         }
         $ruleStore = $rule->owner;
-        $storeSerial = spl_object_hash($ruleStore);
+        $storeSerial = panos_object_hash($ruleStore);
 
 
         if( isset($context->cache[$storeSerial]) )

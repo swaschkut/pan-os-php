@@ -908,7 +908,7 @@ class AddressGroup
 
         foreach( $this->membersForLocation($RuleReferenceLocation) as $object )
         {
-            $serial = spl_object_hash($object);
+            $serial = panos_object_hash($object);
             $serial = $object->name();
             if( $object->isGroup() )
             {
@@ -1286,14 +1286,14 @@ class AddressGroup
         {
             if( $member->isTmpAddr() && !$member->nameIsValidRuleIPEntry() )
             {
-                $result['unresolved'][spl_object_hash($member)] = $member;
+                $result['unresolved'][panos_object_hash($member)] = $member;
                 continue;
             }
             elseif( $member->isAddress() )
             {
                 if( $member->type() == 'fqdn' )
                 {
-                    $result['unresolved'][spl_object_hash($member)] = $member;
+                    $result['unresolved'][panos_object_hash($member)] = $member;
                 }
                 else
                 {
@@ -1307,14 +1307,14 @@ class AddressGroup
             elseif( $member->isGroup() )
             {
                 if( $member->isDynamic() )
-                    $result['unresolved'][spl_object_hash($member)] = $member;
+                    $result['unresolved'][panos_object_hash($member)] = $member;
                 else
                 {
                     $localMap = $member->getFullMapping();
                     $mapObject->addMap($localMap['ip4'], TRUE);
                     $mapObject6->addMap($localMap['ip6'], TRUE);
                     foreach( $localMap['unresolved'] as $unresolvedEntry )
-                        $result['unresolved'][spl_object_hash($unresolvedEntry)] = $unresolvedEntry;
+                        $result['unresolved'][panos_object_hash($unresolvedEntry)] = $unresolvedEntry;
                 }
             }
             elseif( $member->isRegion() )
@@ -1323,7 +1323,7 @@ class AddressGroup
                 $mapObject6->addMap($member->getIP6Mapping(), TRUE);
             }
             elseif( $member->isEDL() )
-                $result['unresolved'][spl_object_hash($member)] = $member;
+                $result['unresolved'][panos_object_hash($member)] = $member;
             else
                 derr('unsupported type of objects ' . $member->toString());
         }

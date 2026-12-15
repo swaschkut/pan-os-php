@@ -97,7 +97,7 @@ class DHCPStore extends ObjStore
             derr('Trying to add a dhcp that has a owner already !');
 
 
-        $ser = spl_object_hash($dhcp);
+        $ser = panos_object_hash($dhcp);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

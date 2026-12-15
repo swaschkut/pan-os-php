@@ -625,7 +625,7 @@ class SecurityProfileStore extends ObjStore
      */
     function inStore($SecurityProfile)
     {
-        $serial = spl_object_hash($SecurityProfile);
+        $serial = panos_object_hash($SecurityProfile);
 
         if( isset($this->fastMemToIndex[$serial]) )
             return TRUE;
@@ -751,7 +751,7 @@ class SecurityProfileStore extends ObjStore
             derr('Trying to add a rule that has a owner already !');
 
 
-        $ser = spl_object_hash($rule);
+        $ser = panos_object_hash($rule);
 
 
         if( !isset($this->fastMemToIndex[$ser]) )
@@ -1229,7 +1229,7 @@ class SecurityProfileStore extends ObjStore
                 unset($this->_SecurityProfiles[$name]);
                 unset($this->fastNameToIndex[$name]);
             }
-            unset($this->fastMemToIndex[spl_object_hash($tag)]);
+            unset($this->fastMemToIndex[panos_object_hash($tag)]);
             $pos = array_search($tag, $this->_all, TRUE);
             if( $pos !== FALSE )
                 unset($this->_all[$pos]);

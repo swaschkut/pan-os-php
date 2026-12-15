@@ -309,7 +309,7 @@ class RuleHitCountCollector
 
     private static function connectedFirewalls( PanAPIConnector $connector, $panorama ): array
     {
-        $key = spl_object_hash($connector);
+        $key = panos_object_hash($connector);
         if( !isset(self::$connectedCache[$key]) )
         {
             //PanoramaConf already asked Panorama while loading the config in API mode
@@ -341,7 +341,7 @@ class RuleHitCountCollector
     private static function hitCountOf( $deviceConnector, PanAPIConnector $connector, $serial, $vsys, $ruleBase, $version ): ?array
     {
         $cacheKey = $serial.'/'.$vsys.'/'.$ruleBase;
-        $connectorKey = spl_object_hash($connector);
+        $connectorKey = panos_object_hash($connector);
         if( isset(self::$hitCache[$connectorKey]) && array_key_exists($cacheKey, self::$hitCache[$connectorKey]) )
             return self::$hitCache[$connectorKey][$cacheKey];
 

@@ -4979,7 +4979,7 @@ DeviceCallContext::$supportedActions['find-zone-from-ip'] = array(
         if( !isset($context->cachedIPmapping) )
             $context->cachedIPmapping = array();
 
-        $serial = spl_object_hash($device->owner);
+        $serial = panos_object_hash($device->owner);
 
 
         if( !isset($context->cachedIPmapping[$serial]) )

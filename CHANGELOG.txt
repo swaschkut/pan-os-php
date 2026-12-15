@@ -1,6 +1,8 @@
 CHANGELOG
 
 2.1.64
+GENERAL:
+* PHP 8.6 | spl_object_hash() is deprecated (a "Deprecated" line for each call, e.g. when a configuration is loaded) - every call uses panos_object_hash() (lib/pan_php_framework.php: spl_object_id() as 32 hex characters, the same form, never an integer array key)
 INSTALL:
 * phpseclib 3 (^3.0.59) by composer instead of the edited copy of phpseclib 1.0.19 in phpseclib/ (removed): run "composer install --no-dev" in the pan-os-php folder after git clone / git pull (install_script_*.sh, install.sh and update_pan-os-php.sh do it when composer is installed; the Docker images build vendor/ in a composer stage). Needed for SSH (type=ssh-connector, gratuitous-arp, url-check lookup=ssh) - without it these say "composer install". Fixes of phpseclib since 1.0.19, e.g. Terrapin (CVE-2023-48795), variable-time HMAC comparison (CVE-2026-40194), CVE-2024-27354 / -27355. composer.json: authors without the e-mail in "_AT_" form (composer refused the file)
 * composer.json | ext-yaml is no requirement any more (no code of pan-os-php uses it; composer install stopped where the extension is missing, e.g. PHP of Homebrew on macOS)

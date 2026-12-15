@@ -92,7 +92,7 @@ class LogicalRouter
                             $newRoute->load_from_xml($node->item($i));
                             $this->_staticRoutes[] = $newRoute;
 
-                            $ser = spl_object_hash($newRoute);
+                            $ser = panos_object_hash($newRoute);
 
                             $this->fastMemToIndex[$ser] = $newRoute;
                             $this->fastNameToIndex[$newRoute->name()] = $newRoute;
@@ -363,7 +363,7 @@ class LogicalRouter
 
         $this->_staticRoutes[] = $staticRoute;
 
-        $ser = spl_object_hash($staticRoute);
+        $ser = panos_object_hash($staticRoute);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

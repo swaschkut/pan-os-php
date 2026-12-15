@@ -234,7 +234,7 @@ class RuleStore
                 $rule->to->findParentCentralStore('zoneStore');
         }
 
-        $ser = spl_object_hash($rule);
+        $ser = panos_object_hash($rule);
 
         if( $inPost !== TRUE )
         {
@@ -312,7 +312,7 @@ class RuleStore
      */
     function inStore($rule): bool
     {
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( isset($this->fastMemToIndex[$serial]) )
             return TRUE;
@@ -334,7 +334,7 @@ class RuleStore
         if( !$this->inStore($rule) )
             derr('cannot move an object that is not part of this store: ' . $rule->toString());
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( !isset($this->fastMemToIndex[$serial]) )
             return FALSE;
@@ -357,7 +357,7 @@ class RuleStore
         if( !$this->inStore($rule) )
             derr('cannot move an object that is not part of this store: ' . $rule->toString());
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( !isset($this->fastMemToIndex[$serial]) )
             return FALSE;
@@ -381,7 +381,7 @@ class RuleStore
         if( !$this->inStore($rule) )
             derr('cannot move an object that is not part of this store: ' . $rule->toString());
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( !isset($this->fastMemToIndex_forPost[$serial]) )
             return FALSE;
@@ -404,7 +404,7 @@ class RuleStore
         if( !$this->inStore($rule) )
             derr('cannot move an object that is not part of this store: ' . $rule->toString());
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( !isset($this->fastMemToIndex_forPost[$serial]) )
             return FALSE;
@@ -711,8 +711,8 @@ class RuleStore
             return $this->moveRuleAfter($ruleToBeMoved, $tmpRule, $rewriteXml);
         }
 
-        $rtbmSerial = spl_object_hash($ruleToBeMoved);
-        $refSerial = spl_object_hash($ruleRef);
+        $rtbmSerial = panos_object_hash($ruleToBeMoved);
+        $refSerial = panos_object_hash($ruleRef);
         $refIsPost = FALSE;
 
         if( !$this->isPreOrPost )
@@ -885,8 +885,8 @@ class RuleStore
             return $this->moveRuleBefore($ruleToBeMoved, $tmpRule, $rewriteXml);
         }
 
-        $rtbmSerial = spl_object_hash($ruleToBeMoved);
-        $refSerial = spl_object_hash($ruleRef);
+        $rtbmSerial = panos_object_hash($ruleToBeMoved);
+        $refSerial = panos_object_hash($ruleRef);
         $refIsPost = FALSE;
 
         if( !$this->isPreOrPost )
@@ -1417,7 +1417,7 @@ class RuleStore
     {
 
         $found = FALSE;
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( isset($this->fastMemToIndex[$serial]) )
         {
@@ -1526,8 +1526,8 @@ class RuleStore
 
         foreach( $this->_rules as $i => $rule )
         {
-            if( !empty(spl_object_hash($rule)) )
-                $this->fastMemToIndex[spl_object_hash($rule)] = $i;
+            if( !empty(panos_object_hash($rule)) )
+                $this->fastMemToIndex[panos_object_hash($rule)] = $i;
             if( !empty($rule->name()) )
                 $this->fastNameToIndex[$rule->name()] = $i;
             if( !empty($rule->uuid()) )
@@ -1543,8 +1543,8 @@ class RuleStore
 
         foreach( $this->_postRules as $i => $rule )
         {
-            if( !empty(spl_object_hash($rule)) )
-                $this->fastMemToIndex_forPost[spl_object_hash($rule)] = $i;
+            if( !empty(panos_object_hash($rule)) )
+                $this->fastMemToIndex_forPost[panos_object_hash($rule)] = $i;
             if( !empty($rule->name()) )
                 $this->fastNameToIndex_forPost[$rule->name()] = $i;
             if( !empty($rule->uuid()) )
@@ -1569,7 +1569,7 @@ class RuleStore
     {
 
         $class = get_class($this->owner);
-        $serial = spl_object_hash($contextRule);
+        $serial = panos_object_hash($contextRule);
 
         $str = '';
 
@@ -1656,7 +1656,7 @@ class RuleStore
         if( $rule === null )
             derr('null value is not supported');
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( isset($this->fastMemToIndex[$serial]) )
             return TRUE;
@@ -1677,7 +1677,7 @@ class RuleStore
         if( $rule === null )
             derr('null value is not supported');
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( isset($this->fastMemToIndex_forPost[$serial]) )
             return TRUE;

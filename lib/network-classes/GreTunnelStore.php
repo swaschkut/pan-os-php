@@ -113,7 +113,7 @@ class GreTunnelStore extends ObjStore
             derr('Trying to add a tunnel that has a owner already !');
 
 
-        $ser = spl_object_hash($tunnel);
+        $ser = panos_object_hash($tunnel);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

@@ -102,7 +102,7 @@ class VlanIfStore extends ObjStore
             derr('Trying to add a VlanInterface that has a owner already !');
 
 
-        $ser = spl_object_hash($vlanIf);
+        $ser = panos_object_hash($vlanIf);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

@@ -54,7 +54,7 @@ trait ReferenceableObject
         if( $ref === null )
             return;
 
-        // integer key: same identity as spl_object_hash(), without a 32 character string per reference
+        // integer key: the identity of the object (spl_object_id()), without a 32 character string per reference
         $serial = spl_object_id($ref);
 
         if( isset($this->refrules[$serial]) )
@@ -220,7 +220,7 @@ trait ReferenceableObject
 
         foreach( $tmpa as $o )
         {
-            $fasthashcomp .= '.*/' . spl_object_hash($o);
+            $fasthashcomp .= '.*/' . panos_object_hash($o);
         }
 
         $this->refcomphash = md5($fasthashcomp, TRUE);

@@ -2050,7 +2050,7 @@ class XMLISSUE extends UTIL
     /** a duplicate in routing configuration: reported, never changed */
     private function reportProtectedRoutingDuplicate( DOMElement $parent, $what, $identifier, DOMElement $node, DOMElement $first, $verb )
     {
-        $key = spl_object_hash( $node );
+        $key = panos_object_hash( $node );
         if( isset( $this->reportedRoutingDuplicates[$key] ) )
             return;
         $this->reportedRoutingDuplicates[$key] = $node;   // keeps the node alive, so the hash stays unique

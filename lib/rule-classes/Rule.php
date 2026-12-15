@@ -1259,7 +1259,7 @@ class Rule
         if( !isset($cachedIPmapping) )
             $cachedIPmapping = array();
 
-        $serial = spl_object_hash($this->owner);
+        $serial = panos_object_hash($this->owner);
         $configIsOnLocalFirewall = FALSE;
 
         if( !isset($cachedIPmapping[$serial]) )
@@ -1707,7 +1707,7 @@ class Rule
         if( !isset($cachedIPmapping) )
             $cachedIPmapping = array();
 
-        $serial = spl_object_hash($this->owner);
+        $serial = panos_object_hash($this->owner);
         $configIsOnLocalFirewall = FALSE;
 
         if( !isset($cachedIPmapping[$serial]) )
