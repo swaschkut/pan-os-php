@@ -227,6 +227,9 @@ class customURLProfile extends SecurityProfile2
         if( strlen($this->name) < 1 )
             derr("CustomProfileURL name '" . $this->name . "' is not valid.", $xml);
 
+        // the description (kept when the category is sent to SCM: a PUT replaces the whole object)
+        $this->_load_description_from_domxml();
+
         $this->membersRoot = DH::findFirstElement('list', $xml);
         if( $this->membersRoot !== FALSE )
         {

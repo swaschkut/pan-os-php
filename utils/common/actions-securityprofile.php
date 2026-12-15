@@ -4576,7 +4576,7 @@ SecurityProfileCallContext::$supportedActions['custom-url-category-add-member'] 
         'file' => array( 'type' => 'string', 'default' => '*none*',
             'help' => "file with one entry per line ('#' comments; http:// / https:// are removed, the host in lower case) - relative to the working folder, or '/' written as '//'" ),
     ),
-    'help' => "adds entries to custom URL categories of type URL List (offline XML, api:// firewall / Panorama; SCM: in=scm-export:// then type=scm-xml-to-change / scm-change)\n" .
+    'help' => "adds entries to custom URL categories of type URL List (offline XML, api:// firewall / Panorama, scm-api:// SCM directly: PUT of the category; or in=scm-export:// then type=scm-xml-to-change / scm-change with dry-run)\n" .
         "e.g. 'actions=custom-url-category-add-member:www.example.com|*.example.org' or 'actions=custom-url-category-add-member:*none*,urls.txt' with 'filter=(name eq My-Category)';\n" .
         "only categories of type URL List (Category Match: skipped); api:// sends the changed category (commit separately)",
 );
@@ -4602,7 +4602,7 @@ SecurityProfileCallContext::$supportedActions['custom-url-category-remove-member
         'members' => array( 'type' => 'string', 'default' => '*none*', 'help' => "entries separated by '|' (normalized like custom-url-category-add-member)" ),
         'file' => array( 'type' => 'string', 'default' => '*none*', 'help' => "file with one entry per line ('#' comments)" ),
     ),
-    'help' => "removes entries from custom URL categories (offline XML, api:// firewall / Panorama; SCM: in=scm-export:// then type=scm-xml-to-change / scm-change)",
+    'help' => "removes entries from custom URL categories (offline XML, api:// firewall / Panorama, scm-api:// SCM directly; or in=scm-export:// then type=scm-xml-to-change / scm-change)",
 );
 
 SecurityProfileCallContext::$supportedActions['virus.decoder.best-practice-set'] = array(

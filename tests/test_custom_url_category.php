@@ -103,6 +103,45 @@ eq( array( $rc4, $members( $dir . '/scm-changed.xml', 'Allow-List' ), $rc5, $ch 
         array( array( 'folder' => 'Prisma Access', 'name' => 'Allow-List', 'list' => array( 'old.example.com', 'new.example.com', '*.example.org' ) ) ) ),
     'SCM: the action on in=scm-export://, the change set: url-categories of the folder with the whole list (type=scm-change: dry-run, then execute)' );
 
+// ---- SCM directly (in=scm-api://, the action calls API_sync): PUT /config/security/v1/url-categories/<id> with the whole
+// list, type and description - against a stand-in of the API (synthetic), the category of a snippet
+@mkdir( $exp . '/config/snippets/test-custom-url', 0700, TRUE );
+file_put_contents( $exp . '/config/02_snippets.json', json_encode( array( 'data' => array( array( 'id' => 's1', 'name' => 'test-custom-url', 'type' => 'custom' ) ) ) ) );
+file_put_contents( $exp . '/config/snippets/test-custom-url/65_url-categories.json', json_encode( array( 'container' => 'test-custom-url', 'data' => array(
+    array( 'id' => 'u9', 'name' => 'dummy', 'snippet' => 'test-custom-url', 'type' => 'URL List', 'list' => array( 'old.example.com' ), 'description' => 'keep me' ) ) ) ) );
+file_put_contents( $dir . '/router.php', '<?php
+$p = parse_url( $_SERVER["REQUEST_URI"], PHP_URL_PATH );
+header( "Content-Type: application/json" );
+if( $p === "/token" ) { echo json_encode( array( "access_token" => "T", "expires_in" => 900 ) ); return; }
+file_put_contents( __DIR__ . "/requests.log", json_encode( array( $_SERVER["REQUEST_METHOD"], $p, json_decode( file_get_contents( "php://input" ), TRUE ) ) ) . "\n", FILE_APPEND );
+echo file_get_contents( "php://input" );
+' );
+$port = 20000 + getmypid() % 20000;
+$srv = proc_open( array( PHP_BINARY, '-S', '127.0.0.1:' . $port, $dir . '/router.php' ), array( 1 => array( 'file', '/dev/null', 'w' ), 2 => array( 'file', '/dev/null', 'w' ) ), $pp );
+usleep( 700000 );
+file_put_contents( $dir . '/direct.php', '<?php require_once ' . var_export( $repo . '/lib/pan_php_framework.php', TRUE ) . ';
+$pan = new BuckbeakConf();
+$doc = new DOMDocument();
+$doc->load( ' . var_export( $repo . '/utils/develop/buckbeak_baseconfig.xml', TRUE ) . ' );
+$pan->load_from_domxml( $doc );
+( new PanSCMExportConnector( ' . var_export( $dir . '/1234567890', TRUE ) . ' ) )->loadAll( $pan, array( "securityprofile" ) );
+$api = new PanSCMAPIConnector( "1234567890" );
+$api->url_api = "http://127.0.0.1:' . $port . '"; $api->url_token = "http://127.0.0.1:' . $port . '/token";
+$pan->connector = $api;
+$cat = $pan->findSnippet( "test-custom-url" )->customURLProfileStore->find( "dummy" );
+$cat->addMember( "www.google.com" ); $cat->addMember( "*.google.com/" );
+$cat->API_sync();
+print "SYNCED";' );
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $dir . '/direct.php' ) . ' 2>&1', $od, $rcd );
+proc_terminate( $srv );
+$req = array_map( function( $l ) { return json_decode( $l, TRUE ); }, array_filter( explode( "\n", (string)@file_get_contents( $dir . '/requests.log' ) ) ) );
+eq( array( $rcd, strpos( implode( "\n", $od ), 'SYNCED' ) !== FALSE, $req ),
+    array( 0, TRUE, array( array( 'PUT', '/config/security/v1/url-categories/u9',
+        array( 'snippet' => 'test-custom-url', 'name' => 'dummy', 'description' => 'keep me', 'type' => 'URL List', 'list' => array( 'old.example.com', 'www.google.com', '*.google.com/' ) ) ) ) ),
+    'SCM direct: the category of a snippet as PUT with its SCM id on the security path - whole list, type, description kept' );
+if( $rcd !== 0 )
+    echo implode( "\n", array_slice( $od, -20 ) ) . "\n";
+
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )
     echo $f . "\n";

@@ -161,3 +161,11 @@ pan-os-php type=scm-change in=scm-api://1234 changes=change.json execute
 `urls.txt`: one entry per line (`#` comments, `http://` / `https://` are removed). Firewall / Panorama: the same action
 with `in=config.xml out=…` or `in=api://<host>` (then commit).
 
+Directly, without export and change request (no dry-run - each changed category is sent at once with PUT, the whole
+list; then push in SCM):
+
+```
+pan-os-php type=securityprofile securityprofiletype=custom-url-category in=scm-api://1234 location=test-custom-url \
+    'filter=(name eq dummy)' 'actions=custom-url-category-add-member:*none*,urls.txt'
+```
+

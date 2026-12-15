@@ -822,6 +822,8 @@ class PanSCMAPIConnector
             return "saas-security-profiles";
         elseif( get_class($object) == "URLProfile" )
             return "url-access-profiles";
+        elseif( get_class($object) == "customURLProfile" )
+            return "url-categories";
         elseif( get_class($object) == "VirusAndWildfireProfile" )
             return "wildfire-anti-virus-profiles";
         elseif( get_class($object) == "VulnerabilityProfile" )
@@ -2212,6 +2214,17 @@ class PanSCMAPIConnector
 
             return $bodyArray;
         }
+        elseif( get_class( $object ) == "customURLProfile" )
+        {
+            //SCM-API: /config/security/v1/url-categories - the whole list (PUT replaces it)
+            $desc = $object->description();
+            if( $desc !== null && $desc !== '' )
+                $bodyArray['description'] = $desc;
+            $bodyArray['type'] = $object->categoryType();
+            $bodyArray['list'] = array_values( $object->getmembers() );
+
+            return $bodyArray;
+        }
         elseif( get_class( $object ) == "LogProfile" )
         {
             $tmp_match_list_array = array();
@@ -2275,6 +2288,17 @@ class PanSCMAPIConnector
             }
         }
     }
+    /** the API path of a resource type for create / update / delete: security (rules, profiles, URL categories), network (NAT), objects */
+    public static function configPathOf( $type )
+    {
+        if( $type === "nat-rules" )
+            return "/config/network/v1/";
+        if( $type === "url-categories" || ( ( strpos( (string)$type, "-rules" ) !== FALSE || strpos( (string)$type, "-profiles" ) !== FALSE
+                || strpos( (string)$type, "profile-groups" ) !== FALSE ) && $type !== "log-forwarding-profiles" ) )
+            return "/config/security/v1/";
+        return "/config/objects/v1/";
+    }
+
     public function sendCreateRequest( $element )
     {
         //sendPOSTRequest()
@@ -2329,7 +2353,7 @@ class PanSCMAPIConnector
             #PH::print_stdout( $folder );
             #PH::print_stdout();
         }
-        $url .= "/config/objects/v1/" . $type . "?".$sub_type."=" . $folder;
+        $url .= self::configPathOf( $type ) . $type . "?".$sub_type."=" . $folder;
 
         $body = json_encode($bodyArray);
 
@@ -2375,7 +2399,9 @@ class PanSCMAPIConnector
         //Fawkes
         #$url .= "/sse/config/v1/" . $type . "/" . $element->getSaseID();
         //Buckbeak
-        $url .= "/config/objects/v1/" . $type . "/" . $element->getSaseID();
+        if( $element->getSaseID() === null || $element->getSaseID() === '' )
+            derr( "SCM API update of " . $type . " '" . $element->name() . "': no SCM id (the object was not loaded from SCM)", null, FALSE );
+        $url .= self::configPathOf( $type ) . $type . "/" . $element->getSaseID();
 
         $body = json_encode($bodyArray);
 
@@ -2423,7 +2449,7 @@ class PanSCMAPIConnector
         #$url .= "/sse/config/v1/" . $type . "/" . $saseID;
 
         //Buckbeak
-        $url .= "/config/objects/v1/" . $type . "/" . $saseID;
+        $url .= self::configPathOf( $type ) . $type . "/" . $saseID;
 
         $this->sendSCMAPIRequest( "DELETE", $url);
 
