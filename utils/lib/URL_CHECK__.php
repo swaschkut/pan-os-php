@@ -41,9 +41,10 @@ class URL_CHECK__ extends UTIL
         $this->supportedArguments['lookup'] = array('niceName' => 'lookup', 'shortHelp' => 'where the predefined category comes from: firewall (XML API, test url) | ssh (CLI, test url) | panw-sso (Threat Vault website, pan-os-php type=panw-data sso=login) | file (lookup-file=)', 'argDesc' => implode( '|', self::LOOKUPS ) );
         $this->supportedArguments['lookup-host'] = array('niceName' => 'lookup-host', 'shortHelp' => 'lookup=firewall / ssh: management address of the firewall (default with in=api://<firewall>: that firewall)', 'argDesc' => '[IP / host name]');
         $this->supportedArguments['lookup-file'] = array('niceName' => 'lookup-file', 'shortHelp' => 'lookup=file: url,category|category per line', 'argDesc' => '[filename]');
-        $this->supportedArguments['ssh-user'] = array('niceName' => 'ssh-user', 'shortHelp' => 'lookup=ssh: user name (the password is asked, hidden)', 'argDesc' => '[user]');
+        $this->supportedArguments['ssh-user'] = array('niceName' => 'ssh-user', 'shortHelp' => 'lookup=ssh: user name (the password comes from the key store - entry ssh_<user>@<host> - or is asked, hidden, and saved after the login)', 'argDesc' => '[user]');
         $this->supportedArguments['ssh-key'] = array('niceName' => 'ssh-key', 'shortHelp' => 'lookup=ssh: private key file instead of the password', 'argDesc' => '[filename]');
         $this->supportedArguments['ssh-port'] = array('niceName' => 'ssh-port', 'shortHelp' => 'lookup=ssh: port (default 22)', 'argDesc' => '[port]');
+        $this->supportedArguments['nosave-login'] = array('niceName' => 'nosave-login', 'shortHelp' => 'lookup=ssh: the password typed in is not saved in the key store (entry ssh_<user>@<host>)');
         $this->supportedArguments['timeout'] = array('niceName' => 'timeout', 'shortHelp' => 'lookup=ssh: seconds to wait for an answer (default 30)', 'argDesc' => '[seconds]');
         $this->supportedArguments['implicit-asterisk'] = array('niceName' => 'implicit-asterisk', 'shortHelp' => 'URL list entries without trailing / or * as PAN-OS 10.1 and earlier: example.com matches example.com.au too (default: PAN-OS appends a trailing slash)');
         $this->supportedArguments['html'] = array('niceName' => 'html', 'shortHelp' => 'the result table (default url-check.html)', 'argDesc' => '[filename]');
@@ -195,17 +196,45 @@ class URL_CHECK__ extends UTIL
                         derr( $e->getMessage(), null, FALSE );
                     }
                 }
-                else
-                    $secret = PanAPIConnector::hiddenPWvalidation( $user, TRUE, $handle );
+                // the password: the key store (SshKeyStore, entry ssh_<user>@<host>), else asked - saved after the login
+                $sshPort = isset( PH::$args['ssh-port'] ) ? (int)PH::$args['ssh-port'] : 22;
+                $save = FALSE;
+                if( !isset( PH::$args['ssh-key'] ) )
+                {
+                    try
+                    {
+                        $secret = SshKeyStore::password( $user, $host, $sshPort );
+                    }
+                    catch( RuntimeException $e )
+                    {
+                        $secret = null;
+                    }
+                    if( $secret !== null )
+                        PH::print_stdout( " - password of " . $user . "@" . $host . " from the key store - wrong? pan-os-php type=key-manager delete=" . SshKeyStore::loginEntry( $user, $host ) );
+                    else
+                    {
+                        $secret = PanAPIConnector::hiddenPWvalidation( $user, TRUE, $handle );
+                        $save = !isset( PH::$args['nosave-login'] );
+                    }
+                }
                 try
                 {
-                    $ssh = new UrlCheckSsh( $host, $user, $secret, isset( PH::$args['timeout'] ) ? (int)PH::$args['timeout'] : 30,
-                        isset( PH::$args['ssh-port'] ) ? (int)PH::$args['ssh-port'] : 22 );
+                    $ssh = new UrlCheckSsh( $host, $user, $secret, isset( PH::$args['timeout'] ) ? (int)PH::$args['timeout'] : 30, $sshPort );
                 }
                 catch( RuntimeException $e )
                 {
                     derr( $e->getMessage(), null, FALSE );
                 }
+                if( $save && is_string( $secret ) && $secret !== '' )
+                    try
+                    {
+                        SshKeyStore::savePassword( $user, $host, $sshPort, $secret );
+                        PH::print_stdout( " - password saved in the key store: " . SshKeyStore::loginEntry( $user, $host ) );
+                    }
+                    catch( RuntimeException $e )
+                    {
+                        PH::print_stdout( " ! password not saved: " . $e->getMessage() );
+                    }
                 unset( $secret );
                 $ask = function( $u ) use ( $ssh ) { return $ssh->lookup( $u ); };
                 $close = function() use ( $ssh ) { $ssh->close(); };

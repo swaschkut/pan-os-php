@@ -28,6 +28,9 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/SshCliSession.php';
  */
 class RUNSSH
 {
+    /** the login worked (ssh-connector saves the password then) */
+    public $loggedIn = FALSE;
+
     function __construct( $ip, $user, $password, $commands, &$output_string, $timeout = 10, $port = 22, $setcommandMaxLine = 20  )
     {
         PH::print_stdout();
@@ -45,11 +48,23 @@ class RUNSSH
         PH::print_stdout( " - connect to " . $ip . "...");
         try
         {
+            // the host key against the key store before the password is sent (SshKeyStore)
+            try
+            {
+                $verified = SshKeyStore::verifyHostKey( $ssh, (string)$ip, (int)$port );
+            }
+            catch( RuntimeException $e )
+            {
+                PH::disableExceptionSupport();
+                derr( $e->getMessage(), null, FALSE );
+            }
             if( !$ssh->login($user, $password) )
             {
                 PH::print_stdout( "Login Failed");
                 exit('END');
             }
+            $this->loggedIn = TRUE;
+            SshKeyStore::rememberHostKey( (string)$ip, (int)$port, $verified );
         } catch(Exception $e)
         {
             PH::disableExceptionSupport();

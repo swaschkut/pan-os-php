@@ -455,6 +455,11 @@ trait ViewerAppKeys
     /** the kind of a key store entry name (without the port) */
     private static function keyKindOf( string $name ): string
     {
+        // the key store of the command line (SshKeyStore): SSH logins ssh_<user>@<host>, host keys sshhostkey_<host>
+        if( strpos( $name, 'sshhostkey_' ) === 0 && strlen( $name ) > 11 )
+            return 'sshhostkey';
+        if( strpos( $name, 'ssh_' ) === 0 && strpos( $name, '@' ) !== FALSE )
+            return 'ssh';
         if( preg_match( '/^tsg_id[0-9]{1,20}$/', $name ) )
             return 'scm';
         if( preg_match( '/^egressip_tsg_id[0-9]{1,20}$/', $name ) )
@@ -478,6 +483,9 @@ trait ViewerAppKeys
             return 'egressip_tsg_id' . $target . ':' . $secret;
         if( $kind === 'ldap' )
             return 'ldap_user' . $target . ':' . $secret;
+        // as the command line keeps it (SshKeyStore): the password in base64, the port always
+        if( $kind === 'ssh' )
+            return 'ssh_' . $target . '%' . ( $port ?? 22 ) . ':' . base64_encode( $secret );
         if( $kind === 'panos' && $port !== null && $port !== 443 )
             return $target . '%' . $port . ':' . $secret;
         return $target . ':' . $secret;
@@ -927,13 +935,37 @@ trait ViewerAppKeys
                     $port = (int)$p;
             }
             $kind = self::keyKindOf( $name );
+            // a host key of the command line: the known host key of this user for the SSH console
+            if( $kind === 'sshhostkey' )
+            {
+                $h = strtolower( substr( $name, 11 ) );
+                if( ( filter_var( $h, FILTER_VALIDATE_IP ) !== FALSE || preg_match( '/^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$/', $h ) ) && preg_match( '#^SHA256:[A-Za-z0-9+/]{20,64}$#', $value ) )
+                {
+                    $this->q( 'INSERT OR IGNORE INTO ssh_hostkeys (user_id, host, port, fingerprint, created) VALUES (?,?,?,?,?)', array( $user['id'], $h, $port ?? 22, $value, time() ) );
+                    $done[] = array( 'kind' => 'sshhostkey', 'target' => $h . ':' . ( $port ?? 22 ) );
+                }
+                else
+                    $skipped[] = array( 'line' => $i + 1, 'reason' => 'sshhostkey: no host / SHA256 fingerprint' );
+                continue;
+            }
             try
             {
-                $in = array( 'kind' => $kind, 'port' => $kind === 'panos' ? $port : null );
+                $in = array( 'kind' => $kind, 'port' => $kind === 'panos' || $kind === 'ssh' ? $port : null );
                 if( $kind === 'scm' )
                 {
                     $in['target'] = substr( $name, 6 );
                     list( $in['client_id'], $in['client_secret'] ) = array_pad( explode( '%', $value, 2 ), 2, '' );
+                }
+                elseif( $kind === 'ssh' )
+                {
+                    // ssh_<user>@<host>%<port>:<password base64>
+                    $in['target'] = substr( $name, 4 );
+                    $pw = base64_decode( $value, TRUE );
+                    if( $pw === FALSE || $pw === '' )
+                        throw new ViewerException( 'the password is not base64 (as type=key-manager add=ssh_… writes it)', 400 );
+                    $in['key'] = $pw;
+                    if( $in['port'] === 22 )
+                        $in['port'] = null;
                 }
                 else
                 {

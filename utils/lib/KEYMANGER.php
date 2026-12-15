@@ -18,6 +18,8 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
+require_once dirname(__FILE__) . '/../../lib/misc-classes/SshCliSession.php';
+
 class KEYMANGER extends UTIL
 {
     public $utilType = null;
@@ -37,7 +39,10 @@ class KEYMANGER extends UTIL
     - php " . basename(__FILE__) . " add=maxmind-licensekey apikey=[ Maxmind license to download Maxmind geo2ip lite database. create free account: https://www.maxmind.com ]'
     - php " . basename(__FILE__) . " add=threatvault-apikey 'apikey=[ your Threat Vault API key (Customer Support Portal, Assets, API Key Management) - type=panw-data source=threat-vault ]'
     - php " . basename(__FILE__) . " add=tsg_id{{TSGID}} 'apikey={{CLIENT_ID}}%{{CLIENT_SECRET}}'  | character '%' must be used as separator between client_id and client_secret'
-    - php " . basename(__FILE__) . " add=scm-service-account 'file=FILENAME.csv'  | as file argument please provide SCM created Service Account file";
+    - php " . basename(__FILE__) . " add=scm-service-account 'file=FILENAME.csv'  | as file argument please provide SCM created Service Account file
+    - php " . basename(__FILE__) . " add=ssh_admin@192.0.2.10 [ssh-port=22] [pw=PASSWORD]  | SSH login (type=ssh-connector, url-check lookup=ssh): the password is asked (hidden) when pw= is missing
+    - php " . basename(__FILE__) . " test=ssh_admin@192.0.2.10 [ssh-port=22]  | SSH login with the stored password (the host key is checked / kept)
+    - php " . basename(__FILE__) . " delete=ssh_admin@192.0.2.10   delete=sshhostkey_192.0.2.10  | an SSH login / a known host key (every port)";
 
         $this->prepareSupportedArgumentsArray();
         PH::processCliArgs();
@@ -184,7 +189,12 @@ class KEYMANGER extends UTIL
                 }
             }
 
-            if( PanAPIConnector::isNamedEntry( $addHost ) || $addHost == "bpa-apikey" || $addHost == "license-apikey" || $addHost == "ldap-password" || $addHost == "maxmind-licensekey" || $addHost == "gcp-mysql-password" || strpos($addHost, "tsg_id" ) !== FALSE )
+            // an SSH login: ssh_<user>@<host> (SshKeyStore) - the password from pw= or asked (hidden)
+            if( strpos( $addHost, SshKeyStore::LOGIN_PREFIX ) === 0 )
+            {
+                $this->addSshLogin( substr( $addHost, strlen( SshKeyStore::LOGIN_PREFIX ) ), $cliPW, $hiddenPW );
+            }
+            elseif( PanAPIConnector::isNamedEntry( $addHost ) || $addHost == "bpa-apikey" || $addHost == "license-apikey" || $addHost == "ldap-password" || $addHost == "maxmind-licensekey" || $addHost == "gcp-mysql-password" || strpos($addHost, "tsg_id" ) !== FALSE )
             {
                 if( strpos($addHost, "tsg_id") !== FALSE )
                 {
@@ -264,7 +274,9 @@ class KEYMANGER extends UTIL
             PH::$JSON_TMP = array();
             PH::$JSON_TMP['header'] = "requested to test Host/IP";
 
-            if( $checkHost == 'any' || $checkHost == 'all' )
+            if( is_string( $checkHost ) && strpos( $checkHost, SshKeyStore::LOGIN_PREFIX ) === 0 )
+                $this->testSshLogin( substr( $checkHost, strlen( SshKeyStore::LOGIN_PREFIX ) ) );
+            elseif( $checkHost == 'any' || $checkHost == 'all' )
             {
                 foreach(PanAPIConnector::$savedConnectors as $connector )
                 {
@@ -425,7 +437,68 @@ class KEYMANGER extends UTIL
         $this->supportedArguments[] = array('niceName' => 'user', 'shortHelp' => 'can be used in combination with "add" argument to use specific Username provided as an argument.', 'argDesc' => '[USERNAME]');
         $this->supportedArguments[] = array('niceName' => 'pw', 'shortHelp' => 'can be used in combination with "add" argument to use specific Password provided as an argument.', 'argDesc' => '[PASSWORD]');
         $this->supportedArguments[] = array('niceName' => 'shadow-apikeynohidden', 'shortHelp' => 'send API-KEY in clear text via URL. this is needed for all PAN-OS version <9.0 if API mode is used. ');
+        $this->supportedArguments[] = array('niceName' => 'ssh-port', 'shortHelp' => 'with add= / test= ssh_<user>@<host>: the SSH port (default 22)', 'argDesc' => '[port]');
         $this->supportedArguments[] = array('niceName' => 'file', 'shortHelp' => 'in combination with argument add=scm-service-account this argument is needed', 'argDesc' => '[FILENAME]');
     }
 
+
+    private static function sshPort(): int
+    {
+        $p = PH::$args['ssh-port'] ?? 22;
+        if( !ctype_digit( (string)$p ) || (int)$p < 1 || (int)$p > 65535 )
+            derr( "ssh-port: 1-65535", null, FALSE );
+        return (int)$p;
+    }
+
+    /** add=ssh_<user>@<host>: the password of an SSH login into the key store (SshKeyStore) */
+    private function addSshLogin( string $userAtHost, $cliPW, bool $hiddenPW ): void
+    {
+        $uh = SshKeyStore::splitUserHost( $userAtHost );
+        if( $uh === null )
+            derr( "add=ssh_<user>@<host>: e.g. add=ssh_admin@192.0.2.10", null, FALSE );
+        $port = self::sshPort();
+        if( $cliPW === null || $cliPW === '' )
+            $cliPW = PanAPIConnector::hiddenPWvalidation( $uh[0], $hiddenPW, fopen( 'php://stdin', 'r' ) );
+        if( !is_string( $cliPW ) || $cliPW === '' )
+            derr( "no password given", null, FALSE );
+        try
+        {
+            SshKeyStore::savePassword( $uh[0], $uh[1], $port, $cliPW );
+        }
+        catch( RuntimeException $e )
+        {
+            derr( $e->getMessage(), null, FALSE );
+        }
+        $name = SshKeyStore::loginEntry( $uh[0], $uh[1] );
+        PH::print_stdout( " - SSH login stored: " . $name . ( $port !== 22 ? " (port " . $port . ")" : "" ) . " - check it with test=" . $name );
+        PH::$JSON_TMP[ 'ssh_' . $userAtHost ]['status'] = 'stored';
+    }
+
+    /** test=ssh_<user>@<host>: login with the stored password (host key checked, a new one kept) */
+    private function testSshLogin( string $userAtHost ): void
+    {
+        $uh = SshKeyStore::splitUserHost( $userAtHost );
+        if( $uh === null )
+            derr( "test=ssh_<user>@<host>: e.g. test=ssh_admin@192.0.2.10", null, FALSE );
+        $port = self::sshPort();
+        $name = SshKeyStore::loginEntry( $uh[0], $uh[1] );
+        $pw = SshKeyStore::password( $uh[0], $uh[1], $port );
+        if( $pw === null )
+            derr( "no SSH login " . $name . ( $port !== 22 ? " (port " . $port . ")" : "" ) . " in the key store - add it: add=" . $name, null, FALSE );
+        PH::print_stdout( " - requested to test SSH login '" . $name . "'" );
+        try
+        {
+            $s = SshCliSession::connect( $uh[1], $uh[0], $pw, 15, $port );
+            $string = "OK - logged in" . ( $s->promptBase !== null ? ", prompt '" . $s->promptBase . "'" : "" );
+            $s->close();
+        }
+        catch( RuntimeException $e )
+        {
+            $string = "   ***** SSH error: " . $e->getMessage();
+            PH::$JSON_TMP[ $name ]['error'] = $string;
+        }
+        PH::print_stdout( "   " . $string );
+        PH::$JSON_TMP[ $name ]['name'] = $name;
+        PH::$JSON_TMP[ $name ]['status'] = $string;
+    }
 }

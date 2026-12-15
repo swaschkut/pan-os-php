@@ -361,7 +361,11 @@ class PanAPIConnector
 
         $file = self::findFileConnectorsUserHome();
 
+        // only its owner can read it: API keys, passwords (LDAP, SSH)
+        $old = umask( 0077 );
         file_put_contents($file, $content);
+        umask( $old );
+        @chmod( $file, 0600 );
     }
 
     static public function findFileConnectorsUserHome( $debug = false)
@@ -409,7 +413,9 @@ class PanAPIConnector
     static public function isNamedEntry( $host )
     {
         $host = strtolower( (string)$host );
-        return in_array( $host, self::NAMED_ENTRIES, TRUE ) || ( strpos( $host, 'ldap_user' ) === 0 && strlen( $host ) > 9 );
+        return in_array( $host, self::NAMED_ENTRIES, TRUE ) || ( strpos( $host, 'ldap_user' ) === 0 && strlen( $host ) > 9 )
+            // SSH logins and host keys (SshKeyStore): ssh_<user>@<host>, sshhostkey_<host>
+            || ( strpos( $host, 'ssh_' ) === 0 && strlen( $host ) > 4 ) || ( strpos( $host, 'sshhostkey_' ) === 0 && strlen( $host ) > 11 );
     }
 
     /**

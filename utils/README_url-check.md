@@ -20,7 +20,7 @@ read, and the lookups only ask.
 | Predefined category (`lookup=`) | |
 |---|---|
 | `firewall` | `test url <url>` on a firewall through the XML API (`lookup-host=`, API key from the key store) |
-| `ssh` | `test url <url>` on the CLI of a firewall through SSH (`lookup-host=`, `ssh-user=`, password asked) |
+| `ssh` | `test url <url>` on the CLI of a firewall through SSH (`lookup-host=`, `ssh-user=`; password from the key store or asked) |
 | `panw-sso` | the Threat Vault website (PAN-DB URL classifications) with your Palo Alto Networks sign-in |
 | `file` | a file with the categories (`lookup-file=`), e.g. the result of an earlier run or for a test |
 
@@ -56,7 +56,7 @@ pan-os-php type=url-check in=panorama.xml location=<device group> file=urls.txt 
 | `profiles=` | the profiles to show, separated by `,` (default: every URL filtering profile of the location and its parents) |
 | `lookup=` | `firewall` \| `ssh` \| `panw-sso` \| `file` |
 | `lookup-host=` | `firewall` / `ssh`: management address of the firewall (with `in=api://<firewall>` and `lookup=firewall`: that firewall) |
-| `ssh-user=`, `ssh-key=`, `ssh-port=`, `timeout=` | `ssh`: user name (password asked, hidden), or a private key file; port (22); seconds per answer (30) |
+| `ssh-user=`, `ssh-key=`, `ssh-port=`, `timeout=`, `nosave-login` | `ssh`: user name (password from the key store, else asked hidden and saved after the login - not with `nosave-login`), or a private key file; port (22); seconds per answer (30) |
 | `lookup-file=` | `file`: one line per URL – `url,category\|category` |
 | `implicit-asterisk` | URL list entries as on PAN-OS 10.1 and earlier (see below) |
 | `html=` | the result table (default `url-check.html`) |
@@ -95,9 +95,12 @@ The lookup runs once per URL:
 
 * **`firewall`**: sends the operational command `<test><url>URL</url></test>` with the XML API. The API key comes from
   the key store; it is asked once and stored, as for `in=api://`. This is the same command as `test url` on the CLI.
-* **`ssh`**: opens one SSH session for all URLs. It logs in with the user name and either the password (asked hidden,
-  never stored or printed) or the private key. Then it runs `set cli pager off` and `test url <url>` for each URL, and
-  reads the answer up to the next prompt.
+* **`ssh`**: opens one SSH session for all URLs. It logs in with the user name and either the password or the private
+  key. The password comes from the key store (entry `ssh_<user>@<host>`, e.g. from `type=key-manager
+  add=ssh_admin@192.0.2.10`); when it is not there it is asked (hidden, never printed) and saved there after a
+  successful login (`nosave-login`: not saved). The host key of the firewall is kept at the first login
+  (`sshhostkey_<host>`); another one stops the connection before the password is sent. Then it runs
+  `set cli pager off` and `test url <url>` for each URL, and reads the answer up to the next prompt.
 * **`panw-sso`**: searches the Threat Vault website with your Palo Alto Networks sign-in (`type=panw-data sso=login`;
   the session is in the key store as `panw-sso-session` and is renewed). The search type is
   "PAN-DB URL Classifications". This is the same search as Threat Vault > Website (sign-in) in the config viewer.

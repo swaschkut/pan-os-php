@@ -25,7 +25,8 @@ project (see [6-import-from-devices.md](6-import-from-devices.md)): the console 
 A login typed in is **saved for you after a successful login** (Account → My API keys: kind **SSH login**,
 `user@host`). The password is stored encrypted, is never shown again and never written to the audit log - only you
 can use it. A wrong password saves nothing. You can also add, change or delete SSH logins under **Account → My API
-keys**.
+keys**. **Import key store** there takes over the SSH logins and host keys of the command line
+(`ssh_<user>@<host>`, `sshhostkey_<host>` - written by `type=key-manager`, `type=ssh-connector`, `url-check lookup=ssh`).
 
 The **viewer** connects to the device, not your computer: the device must be reachable from the viewer and allowed by
 the **network rules** of the viewer - the same as for an import (**Account → Network for runs**: allow list, deny

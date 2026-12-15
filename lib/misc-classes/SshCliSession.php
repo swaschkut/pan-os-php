@@ -28,6 +28,8 @@
  *
  * Used by RUNSSH (type=ssh-connector, garp-send) and by type=url-check (lookup=ssh).
  */
+require_once dirname(__FILE__) . '/SshKeyStore.php';
+
 class SshCliSession
 {
     /** a prompt at the end of the output: up to 80 characters, then > # $ or %, optionally a space */
@@ -89,13 +91,21 @@ class SshCliSession
         }
     }
 
-    /** login with a password or a private key (loadKey) - the secret is not kept */
+    /**
+     * login with a password or a private key (loadKey) - the secret is not kept. The host key is checked against the
+     * key store first (SshKeyStore: another one stops before the password is sent; a new one is kept after the login).
+     */
     public static function connect( string $host, string $user, $passwordOrKey, int $timeout = 10, int $port = 22 ): self
     {
         $ssh = self::newSsh( $host, $port, $timeout );
         try
         {
+            $verified = SshKeyStore::verifyHostKey( $ssh, $host, $port );
             $ok = $ssh->login( $user, $passwordOrKey );
+        }
+        catch( RuntimeException $e )
+        {
+            throw $e;
         }
         catch( Exception $e )
         {
@@ -103,6 +113,7 @@ class SshCliSession
         }
         if( !$ok )
             throw new RuntimeException( 'SSH: login as ' . $user . ' on ' . $host . ' failed' );
+        SshKeyStore::rememberHostKey( $host, $port, $verified );
         $s = new self( $ssh, $timeout );
         $s->detectPrompt();
         return $s;

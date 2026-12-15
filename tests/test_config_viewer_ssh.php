@@ -231,6 +231,15 @@ $r = http( 'POST', 'ssh/sessions', $bob, array( 'kid' => $r[1]['kid'] ?? '' ) );
 eq( array( $r[0], strpos( (string)( $r[1]['error'] ?? '' ), 'login refused' ) !== FALSE ), array( 400, TRUE ), 'saved login with the wrong password: refused, the login stays' );
 eq( count( http( 'GET', 'ssh', $bob )[1]['logins'] ?? array() ), 1, 'the saved login of bob is listed in his tab only' );
 
+// ---- the key store of the command line (type=key-manager add=ssh_…): SSH logins and host keys are taken over
+$ks = 'ssh_op@fw2.lab.example%22:' . base64_encode( 'pa ss:word2' ) . "\n" . 'sshhostkey_fw2.lab.example%22:SHA256:' . str_repeat( 'A', 43 ) . "\n" . 'ssh_bad@fw2.lab.example%22:not*base64' . "\n";
+$r = http( 'POST', 'keys/import', $alice, array( 'keystore' => $ks ) );
+$info = http( 'GET', 'ssh', $alice )[1];
+$op = array_values( array_filter( $info['logins'] ?? array(), function( $l ) { return $l['user'] === 'op'; } ) );
+eq( array( $r[0], count( $r[1]['imported'] ?? array() ), count( $r[1]['skipped'] ?? array() ), $op[0]['host'] ?? null, $op[0]['port'] ?? null,
+    count( array_filter( $info['hostkeys'], function( $h ) { return $h['host'] === 'fw2.lab.example'; } ) ) ),
+    array( 200, 2, 1, 'fw2.lab.example', 22, 1 ), 'key store import: ssh_<user>@<host> -> SSH login, sshhostkey_<host> -> known host key; a password that is not base64 skipped' );
+
 // ---- Docker: without the SSH service (container "ssh") the service of the workers has no network - it says so
 proc_terminate( $sshService ); proc_close( $sshService );
 for( $i = 0; $i < 50 && file_exists( $data . '/ssh-service.sock' ); $i++ )
