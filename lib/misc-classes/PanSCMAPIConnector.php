@@ -1492,6 +1492,32 @@ class PanSCMAPIConnector
         if( !isset($jsonArray['data']) )
             return null;
 
+        // members of address / service groups that are not loaded yet when their group is created (a nested group
+        // that comes later in the answer): added after the loop; members still unknown then are reported
+        $pendingMembers = array();
+        $skippedDynamic = array();
+        try
+        {
+            $this->importConfigObjects( $baseSub, $folder, $type, $jsonArray, $pendingMembers, $skippedDynamic );
+        }
+        finally
+        {
+            foreach( $pendingMembers as list( $store, $sub, $group, $member ) )
+            {
+                $o = $sub->$store->find( $member );
+                if( $o !== null )
+                    $group->addMember( $o );
+                else
+                    PH::print_stdout( "         x " . $type . " '" . $group->name() . "' (" . $folder . "): member '" . $member . "' not found - not in the group" );
+            }
+            if( $skippedDynamic !== array() )
+                PH::print_stdout( "         x " . $type . " (" . $folder . "): dynamic address groups are not loaded yet: " . implode( ', ', $skippedDynamic ) );
+        }
+        return null;
+    }
+
+    private function importConfigObjects( $baseSub, $folder, $type, $jsonArray, array &$pendingMembers, array &$skippedDynamic )
+    {
         foreach( $jsonArray['data'] as $object )
         {
             /** @var Container|DeviceCloud|Snippet $sub */
@@ -1647,11 +1673,15 @@ class PanSCMAPIConnector
                             $tmp_address = $sub->addressStore->find($member);
                             if( $tmp_address !== null )
                                 $tmp_addressgroup->addMember($tmp_address);
+                            else
+                                // a group defined later in the answer (nested group): added after all groups of the answer
+                                $pendingMembers[] = array( 'addressStore', $sub, $tmp_addressgroup, $member );
                         }
 
                         $tmp_addressgroup->setSaseID( $object['id'] );
                     }
-                    //elseif( isset($object['dynamic']) )
+                    elseif( isset($object['dynamic']) )
+                        $skippedDynamic[] = $object['name'];
                 }
             }
             elseif( $type === "services" )
@@ -1703,6 +1733,9 @@ class PanSCMAPIConnector
                         $tmp_service = $sub->serviceStore->find($member);
                         if( $tmp_service !== null )
                             $tmp_servicegroup->addMember($tmp_service);
+                        else
+                            // a group defined later in the answer (nested group): added after all groups of the answer
+                            $pendingMembers[] = array( 'serviceStore', $sub, $tmp_servicegroup, $member );
                     }
 
                     if( isset($object['tag']) )

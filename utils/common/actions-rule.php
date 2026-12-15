@@ -5221,6 +5221,11 @@ RuleCallContext::$supportedActions[] = array(
 
         if( isset($optionalFields['ResolveAddressSummary']) )
             $addResolvedAddressSummary = TRUE;
+        // the former address summary (src/dst_resolved_sumOLD: the objects as the rule references them) next to the new
+        // one (resolved as the firewalls of the location receive them) - only on request, for comparing the two
+        $addResolvedAddressSummaryOld = isset($optionalFields['ResolveAddressSummaryOLD']);
+        if( $addResolvedAddressSummaryOld )
+            $addResolvedAddressSummary = TRUE;
         if( isset($optionalFields['ResolveServiceSummary']) )
             $addResolvedServiceSummary = TRUE;
         if( isset($optionalFields['ResolveServiceAppDefaultSummary']) )
@@ -5415,7 +5420,12 @@ RuleCallContext::$supportedActions[] = array(
                 {
                     $continue = false;
 
-                    if(
+                    if( ( $fieldName == 'src_resolved_sumOLD' || $fieldName == 'dst_resolved_sumOLD' ) && !$addResolvedAddressSummaryOld )
+                    {
+                        $continue_text = "continue1";
+                        $continue = true;
+                    }
+                    elseif(
                         ($fieldName == 'src_resolved_sum' || $fieldName == 'src_resolved_sumOLD' || $fieldName == 'src_resolved_value'
                             || $fieldName == 'src_resolved_nested_name' || $fieldName == 'src_resolved_nested_value' || $fieldName == 'src_resolved_nested_location'
                             || $fieldName == 'dst_resolved_sum' || $fieldName == 'dst_resolved_sumOLD' || $fieldName == 'dst_resolved_value'
@@ -5684,7 +5694,12 @@ RuleCallContext::$supportedActions[] = array(
         {
             $continue = false;
 
-            if(
+            if( ( $fieldName == 'src_resolved_sumOLD' || $fieldName == 'dst_resolved_sumOLD' ) && !$addResolvedAddressSummaryOld )
+            {
+                $continue_text = "continue1";
+                $continue = true;
+            }
+            elseif(
                     ($fieldName == 'src_resolved_sum' || $fieldName == 'src_resolved_sumOLD' || $fieldName == 'src_resolved_value'
                         || $fieldName == 'src_resolved_nested_name' || $fieldName == 'src_resolved_nested_value' || $fieldName == 'src_resolved_nested_location'
                         || $fieldName == 'dst_resolved_sum' || $fieldName == 'dst_resolved_sumOLD' || $fieldName == 'dst_resolved_value'
@@ -5952,10 +5967,11 @@ RuleCallContext::$supportedActions[] = array(
             array('type' => 'pipeSeparatedList',
                 'subtype' => 'string',
                 'default' => '*NONE*',
-                'choices' => array('ResolveAddressSummary', 'ResolveServiceSummary', 'ResolveServiceAppDefaultSummary', 'ResolveApplicationSummary', 'ResolveScheduleSummary', 'ApplicationSeen', 'HitCount', 'BestPractice', 'Visibility', 'Adoption', "Visibility-from-ZPP", "Visibility-from-LFP"),
+                'choices' => array('ResolveAddressSummary', 'ResolveAddressSummaryOLD', 'ResolveServiceSummary', 'ResolveServiceAppDefaultSummary', 'ResolveApplicationSummary', 'ResolveScheduleSummary', 'ApplicationSeen', 'HitCount', 'BestPractice', 'Visibility', 'Adoption', "Visibility-from-ZPP", "Visibility-from-LFP"),
                 'help' => "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n" .
+                    "  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n" .
                     "  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n"  .
                     "  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n"  .
                     "  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n" .

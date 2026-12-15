@@ -2154,8 +2154,12 @@ class RuleCallContext extends CallContext
         $allMembers = $rule->$typeSrcDst->getAll();
         foreach($allMembers as $member)
         {
+            // an external dynamic list has no addresses here: listed by name (as the former summary did)
             if( !$member->isGroup() && $member->isEDL() )
+            {
+                $unresolvedArray[] = $member->name();
                 continue;
+            }
 
             $resolved = PH::resolveNameForFirewalls('addressStore', $member->name(), $location);
             if( $resolved === null )
@@ -2164,10 +2168,18 @@ class RuleCallContext extends CallContext
             foreach( PH::expandForFirewalls('addressStore', $resolved, $location) as $leaf )
             {
                 if( !method_exists($leaf, 'getIP4Mapping') )
+                {
+                    $unresolvedArray[] = $leaf->name();
                     continue;
-                $mapObject->addMap($leaf->getIP4Mapping(), TRUE);
+                }
+                $leafMap = $leaf->getIP4Mapping();
+                $mapObject->addMap($leafMap, TRUE);
+                // FQDN, IP wildcard, … (no IPv4 range): listed by name, as the former summary did
+                foreach( array_keys( $leafMap->unresolved ) as $unresolved )
+                    $unresolvedArray[] = $unresolved;
             }
         }
+        $unresolvedArray = array_values( array_unique( $unresolvedArray ) );
 
         $mapObject->sortAndRecalculate();
         $strMapping = explode(',', $mapObject->dumpToString());
