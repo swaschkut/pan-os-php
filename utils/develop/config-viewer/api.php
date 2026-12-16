@@ -1006,9 +1006,14 @@ try
         //              …/projects/<pid>/runs/<jid>/files/<name…>  GET  one result file
         //              …/projects/<pid>/runs/<jid>/stats-compare?other=<jid>  GET  two stats runs compared
         //              …/projects/<pid>/runs/<jid>/diff-view  GET  the differences of a diff run, by object
+        //              …/projects/<pid>/exports[?cid=]           GET  the exports (runs of type export) with what was exported
         // a run without a version (run type of a plug-in with 'input' => 'none'): …/projects/<pid>/<type>/runs  POST
         if( $n == 4 && $method === 'POST' && $route[3] === 'runs' && in_array( $sub, $app->jobTypes(), TRUE ) )
             viewerOut( $app->jobCreate( $user, $pid, null, $sub, viewerBody() ), 202 );
+        // the exports of the project (area "Exports"): …/projects/<pid>/exports[?cid=<cid>]  GET; an export is a run of type
+        // export (…/configs/<cid>/export/runs POST) - its files, view and delete are those of the runs
+        if( $sub === 'exports' && $n == 3 && $method === 'GET' )
+            viewerOut( array( 'exports' => $app->exportList( $user, $pid, is_string( $_GET['cid'] ?? null ) ? $_GET['cid'] : null ) ) );
         if( $sub === 'runs' )
         {
             if( $n == 3 && $method === 'GET' )

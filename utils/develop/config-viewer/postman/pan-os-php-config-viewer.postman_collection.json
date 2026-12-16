@@ -1675,6 +1675,63 @@
           "response": []
         },
         {
+          "name": "export run (a list as a file)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/export/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "export",
+                "runs"
+              ]
+            },
+            "description": "Read, whole configuration. An action that writes a file (`exports` of the type in `GET meta`) with the query of a list; the viewer names the file. → 202 `jid`, `state`; the file is a result file of the run (tab Exports).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"rule\",\n  \"action\": \"exporttohtml\",\n  \"location\": \"any\",\n  \"ruletype\": \"security\",\n  \"filter\": \"\",\n  \"args\": {\n    \"additionalFields\": [\"ResolveAddressSummary\"]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "exports of the project",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/exports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "exports"
+              ]
+            },
+            "description": "Read, whole configuration. The exports (runs of type export), newest first, with what was exported and their files; `?cid=` only of one version."
+          },
+          "response": []
+        },
+        {
           "name": "playbook run (predefined)",
           "request": {
             "method": "POST",

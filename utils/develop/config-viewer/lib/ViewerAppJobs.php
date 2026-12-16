@@ -488,6 +488,8 @@ trait ViewerAppJobs
             }
             $args = array_merge( array( $json, 'out=%JOB%/out.xml', 'stagename=stage/step-', 'outputformatset=set-commands.txt' ), self::playbookOptions( $in ) );
         }
+        if( $type === 'export' )
+            list( $args, $meta ) = $this->exportArgs( $p, $in );
         if( $plugin !== null )
         {
             // a run type of a plug-in: it builds the arguments from checked values (ViewerPluginRun); in= is always
@@ -570,6 +572,100 @@ trait ViewerAppJobs
         $this->q( 'INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created, image, meta) VALUES (?,?,?,?,?,?,?,?,?,?)',
             array( $jid, $p['id'], $c['id'], $user['id'], $type, json_encode( $args ), $state, time(), ( $image ?? '' ) !== '' ? $image : null, isset( $meta ) ? json_encode( $meta ) : null ) );
         return $this->jobGet( $user, $pid, $jid );
+    }
+
+    /**
+     * the arguments of an export (area "Exports" of a version): the query of a list - type, location, template,
+     * ruletype / securityprofiletype / devicetype, filter: queryArgs(), the same checks and grants as the list - and one
+     * action that writes a file (meta: 'exports' of the type). The file name is set here, in the folder of the run; the
+     * other arguments of the action: a value of its choices (several with |) or plain text. The run is type=<type> of the
+     * list on the version (runnerTake: the type from meta).
+     *
+     * @return array( args, meta )
+     */
+    private function exportArgs( array $p, array $in ): array
+    {
+        $query = $this->queryArgs( $in, $p );
+        $type = substr( (string)array_shift( $query ), 5 );
+        $offered = $this->meta()['types'][$type]['exports'] ?? array();
+        $want = strtolower( self::str( $in['action'] ?? '' ) );
+        $action = null;
+        foreach( array_keys( $offered ) as $name )
+            if( strtolower( $name ) === $want )
+                $action = $name;
+        if( $action === null )
+            throw new ViewerException( 'action: one of the exports of type ' . $type . ( count( $offered ) ? ': ' . implode( ', ', array_keys( $offered ) ) : ' (none)' ), 400 );
+        $def = $offered[$action];
+        $given = is_array( $in['args'] ?? null ) ? $in['args'] : array();
+        foreach( array_keys( $given ) as $k )
+            if( !in_array( $k, array_column( $def['args'], 'name' ), TRUE ) )
+                throw new ViewerException( 'args: ' . substr( (string)$k, 0, 60 ) . ' is no argument of ' . $action . ( count( $def['args'] ) ? ' (' . implode( ', ', array_column( $def['args'], 'name' ) ) . ')' : '' ), 400 );
+        $values = array();
+        foreach( $def['args'] as $a )
+        {
+            $v = $given[$a['name']] ?? null;
+            if( is_array( $v ) )
+                $v = implode( '|', array_map( 'strval', array_filter( $v, 'is_scalar' ) ) );
+            $v = $v === null || $v === '' ? $a['default'] : trim( (string)$v );
+            if( isset( $a['choices'] ) && $v !== $a['default'] )
+            {
+                foreach( explode( '|', $v ) as $one )
+                    if( !in_array( $one, $a['choices'], TRUE ) )
+                        throw new ViewerException( $a['name'] . ': ' . ( count( $a['choices'] ) ? 'one or more of ' . implode( ', ', $a['choices'] ) . ' (separated by |)' : 'no value' ), 400 );
+            }
+            elseif( !preg_match( '/^[A-Za-z0-9 _.|*\-]{0,200}$/', $v ) )
+                throw new ViewerException( $a['name'] . ': letters, digits, space and . _ - | * only', 400 );
+            $values[] = $v;
+        }
+        $named = count( $values ) ? array_combine( array_column( $def['args'], 'name' ), $values ) : array();
+        // the defaults at the end are left out (the action uses them anyway)
+        $defaults = array_column( $def['args'], 'default' );
+        while( count( $values ) && end( $values ) === $defaults[count( $values ) - 1] )
+            array_pop( $values );
+        // the file: <type>[-<rule / profile / device type>]-<action>.<format>, in the folder of the run
+        $kind = '';
+        foreach( $query as $q )
+            if( preg_match( '/^(ruletype|securityprofiletype|devicetype)=([a-z0-9-]+)$/', $q, $m ) && $m[2] !== 'any' )
+                $kind = '-' . $m[2];
+        $file = null;
+        if( $def['file'] )
+        {
+            $file = $type . $kind . '-' . strtolower( $action ) . '.' . $def['format'];
+            $fileAt = (int)( $this->actionClass( $type, $action )['file_arg'] ?? 0 );
+            array_splice( $values, min( $fileAt, count( $values ) ), 0, array( $file ) );
+        }
+        $args = array_merge( $query, array( 'actions=' . $action . ( count( $values ) ? ':' . implode( ',', $values ) : '' ) ) );
+        $show = array( 'type' => $type, 'action' => $action, 'file' => $file, 'format' => $def['format'], 'args' => $named );
+        foreach( $query as $q )
+            if( preg_match( '/^(location|template|ruletype|securityprofiletype|devicetype|filter)=(.*)$/s', $q, $m ) )
+                $show[$m[1]] = $m[2];
+        return array( $args, array( 'export' => $show ) );
+    }
+
+    /**
+     * the exports of a project (area "Exports"): newest first, optional of one version (cid), with what was exported
+     * (type, action, location, filter, …) and the result files of a finished export
+     */
+    public function exportList( array $user, $pid, $cid = null ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        self::needUnlimited( $p, 'the exports' );
+        $where = '';
+        $params = array( $p['id'] );
+        if( $cid !== null && $cid !== '' )
+        {
+            $c = $this->configGet( $p, $cid );
+            $where = ' AND j.config_id = ?';
+            $params[] = $c['id'];
+        }
+        $rows = $this->q( "SELECT j.*, u.name AS user, c.cid, c.name AS version FROM jobs j LEFT JOIN users u ON u.id = j.user_id LEFT JOIN configs c ON c.id = j.config_id
+            WHERE j.project_id = ? AND j.type = 'export'" . $where . " ORDER BY j.id DESC LIMIT 500", $params )->fetchAll();
+        return array_map( function( $j ) use ( $p ) {
+            $m = json_decode( (string)( $j['meta'] ?? '' ), TRUE );
+            $done = in_array( $j['state'], array( 'done', 'failed' ), TRUE );
+            return self::jobPublic( $j ) + array( 'version' => $j['version'], 'export' => is_array( $m['export'] ?? null ) ? $m['export'] : null,
+                'files' => $done ? $this->jobFiles( $p, $j['jid'] ) : array() );
+        }, $rows );
     }
 
     /**

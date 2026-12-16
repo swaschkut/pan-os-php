@@ -198,7 +198,7 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
 ## Runs
 
 A run works on a copy of one version in its own folder and container (no network). The project page has the tabs
-**Configuration versions**, **Runs and project files**, **Merger** (see below), **LDAP**, **Members, API tokens, audit log**. Under **Runs**:
+**Configuration versions**, **Runs and project files**, **Exports** (see below), **Merger** (see below), **LDAP**, **Members, API tokens, audit log**. Under **Runs**:
 
 | Run | What it does |
 |---|---|
@@ -256,6 +256,24 @@ When a run is done: **Result files** to download (e.g. `out.xml`, `set-commands.
 file in a new tab: text with a search, XML also as a tree (**Tree**: the first 10 levels open and close, "open to
 level" 1 - 10 - at most 3000 elements at once, the others by a click), HTML (`exportToExcel`, security profile overviews, …) as the page itself - in a sandbox: its scripts run,
 nothing of the viewer and no network is reachable from it.
+
+## Exports
+
+Every list of a version (addresses, rules, security profiles, devices, … - every type with an action that writes a
+file) has **Export as file** under the filter: an action of pan-os-php that writes a report (`exportToExcel`,
+`exportToHtml`, `exportSPtoHTML`, `url-category-table`, `exportInventoryToExcel`, …) with its extra fields, e.g. rules with
+`ResolveAddressSummary` or addresses with `WhereUsed`. It takes over the location, filter, rule / profile / device type
+and template of the list.
+
+The export is a run on the **saved** version (unsaved changes of the viewer are not in it), in a folder of its own,
+without network. The viewer names the file (`rule-security-exporttohtml.html`, `address-exporttoexcel.html`, …) - a
+request never names a file or a path. The project page has the tab **Exports**: all exports (or those of one version)
+with what was exported, the state and the file - HTML opens in a new tab (sandbox, as the result files of runs), every
+file can be downloaded; **Delete** removes the export with its file. Exports need access to the whole configuration,
+like every run.
+
+Not offered as an export: actions that need a live device (`display-shadowrule`, `threat-report-bp-change-plan`, the
+fields `HitCount` / `ApplicationSeen`) and fields with a secret (`PSKcleartext`).
 
 ## Merger
 

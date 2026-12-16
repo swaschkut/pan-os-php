@@ -433,7 +433,8 @@ async function showProject(pid) {
         const diffPick = [];
         let refreshRuns = async () => {};
         async function drawRuns() {
-            const runs = (await api('GET', base + '/runs')).runs;
+            // exports have a tab of their own (js/exports.js)
+            const runs = (await api('GET', base + '/runs')).runs.filter(r => r.type !== 'export');
             const details = new Map();
             const sensitive = new Map();
             for (const r of runs) if (openFiles.has(r.jid)) { const x = await api('GET', base + '/runs/' + r.jid); details.set(r.jid, x.files); sensitive.set(r.jid, x.sensitive || []); }
@@ -593,6 +594,8 @@ async function showProject(pid) {
     // the SCM tab: not for a project bound to PAN-OS
     const scmCard = !limited && !(p.binding && p.binding.kind === 'panos') ? await scmTab(base, pid, canWrite, p) : null;
     const supportCardEl = canWrite && !limited && configs.configs.length ? await supportCard(base, configs.configs) : null;
+    // exports of the lists of the versions (js/exports.js): need the whole configuration, like every run
+    const exportsCard = !limited && configs.configs.length ? await exportsTab(base, pid, configs.configs) : null;
 
     // pages of plug-ins (interface 2): one card per page, drawn from the description the server gives - a tab per plug-in
     // (its title), with the pages of that plug-in
@@ -644,6 +647,7 @@ async function showProject(pid) {
         }) }) : null), projectTabs(pid, [
             ['versions', 'Configuration versions (' + configs.configs.length + ')', [versions, importCard, deviceCard, appidCard]],
             ['runs', 'Runs and project files', [runsCard, filesCard, storageCard]],
+            exportsCard ? ['exports', 'Exports', [exportsCard]] : null,
             mergerCard ? ['merger', 'Config merger', [mergerCard]] : null,
             scmCard ? ['scm', 'SCM', [scmCard]] : null,
             ldapCard ? ['ldap', 'LDAP', [ldapCard]] : null,

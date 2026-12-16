@@ -423,6 +423,9 @@ async function showViewer(config, preset) {
                 el('button', { type: 'button', class: 'small', text: 'none', onclick: () => { boxes.forEach(b => { b.checked = false; }); apply(); } })),
             el('p', { class: 'muted', text: 'pan-os-php exportToExcel - additional fields, computed for the objects of the list (slower for many objects)' }));
     }
+    // "Export as file": an action of pan-os-php that writes a file (js/exports.js), with the query of this list - a run
+    // on the saved version, its file in the tab "Exports" of the project; not with access limited to locations / types
+    const exportEl = exportBox({ pid, cid: () => state.config.cid, type: () => type.value, query: () => query(), dirty: () => !!(lastStatus && lastStatus.dirty), allowed: !p.scope && !p.types });
     const heading = el('h3', { class: 'vheading' });
     const info = el('span', { class: 'muted' });
     const tableWrap = el('div', { class: 'tablewrap' });
@@ -468,6 +471,7 @@ async function showViewer(config, preset) {
         devField.hidden = type.value !== 'device';
         drawSameName();
         drawExtra();
+        exportEl.draw();
         heading.textContent = cur.section + ' › ' + cur.label;
         action.value = '';
         actionChanged();
@@ -718,7 +722,7 @@ async function showViewer(config, preset) {
                 tplField, field('Location', el('div', { class: 'locpick' }, locFilter, location, locCount)), dgScopeField, sameNameField, spField, devField, el('label', { class: 'grow' }, 'pan-os-php filter (runs on the server)', filterBox),
                 el('button', { class: 'primary', type: 'submit', text: 'Show' }), el('button', { type: 'button', text: 'Reload', onclick: () => run(() => load(true)) })),
             heading,
-            el('div', { class: 'row' }, field('Quick filter (in the browser)', quick), extraBox, info),
+            el('div', { class: 'row' }, field('Quick filter (in the browser)', quick), extraBox, exportEl, info),
             tableWrap, pager, changesCard, changeBox)));
     // a new location / device group scope / same-name choice / profile or device type: the list at once (no "Show")
     for (const sel of [tplSel, location, dgScope, sameName, sptype, devtype]) if (sel) sel.addEventListener('change', () => { view.page = 1; run(() => load(false)); });

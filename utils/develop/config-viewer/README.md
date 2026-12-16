@@ -364,6 +364,8 @@ A self-signed certificate: switch off "SSL certificate verification" in the Post
 | `…/<cid>/diff/runs` | POST | read, whole configuration | queues `type=diff`: this version = `file1`, body `other` (cid) = `file2`; optional `setcommands` (→ `set-commands.txt`, file1 → file2), `noruleordercheck`, `xpath` (an XPath of the configuration: `/config…`, `/policy…`, `/template…`, `/cloud_services…`; never a file) **or** `filter` (file id of a diff filter of the project → `filter=<file>.json`, checked again); no `in=`. **Two parts of this version:** `name1`, `name2` (e.g. two device groups) and `xpath` with `{{name}}` once (e.g. `/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='{{name}}']`) → `file1=<this version> filter=<xpath> name1= name2=`; no `other`, runs or diff filter |
 | `…/runs/<jid>/diff-filter` | POST | write | changes of a finished diff run accepted: body `items` (list of `entry` = index of the diff view, `mode` `expected` / `ignore`, `anyname`), optional `base` (a diff filter file to start from - it stays), `name` → `201` with a **new** project file (kind `difffilter`: `fid`, `name`, `filter`, `changed`) |
 | `projects/<pid>/runs/<jid>/save` | POST | write | the result configuration (`out.xml`) of a finished playbook run becomes a new version |
+| `…/<cid>/export/runs` | POST | read, whole configuration | an export of a list (tab **Exports**): body `type`, `action` (one of `exports` of the type in `meta`), the query of the list (`location`, `filter`, `ruletype`, `securityprofiletype`, `devicetype`, `template` - checked as for the list) and `args` (the other arguments of the action by name: a value of its `choices`, several as a list or with `\|`, or plain text) → `type=<type> … actions=<action>:<file>,…`; the file name is set by the viewer (`<type>[-<rule / profile / device type>]-<action>.html` / `.csv`) |
+| `projects/<pid>/exports` | GET | read, whole configuration | the exports (runs of type `export`), newest first, with `export` (type, action, file, format, location, filter, args, …), `version` and the files of a finished one; `?cid=` only of one version. Files, view and delete: as runs |
 | `projects/<pid>/runs` | GET | read, whole configuration | the last 200 runs |
 | `projects/<pid>/runs/<jid>` | GET / DELETE | read / who started it or write | `state` (`queued`, `running`, `done`, `failed`, `cancelled`), `files` / cancel an open run, delete a finished one with its files |
 | `projects/<pid>/runs/<jid>/files/<name>` | GET | read, whole configuration | one result file (e.g. `json/debugAPI_string.json`, `run.log`) |
@@ -501,9 +503,9 @@ class of every pan-os-php action, from its arguments and its source:
 |---|---|---|---|
 | `read` | shows objects | offered | offered |
 | `change` | changes the configuration in memory | offered | offered |
-| `writes-file` | writes a file (`export…`, `display-shadowrule`, …); `file_arg` = position of the file name | not offered | offered, plain file name, folder of the run |
+| `writes-file` | writes a file (`exportToExcel`, `exportToHtml`, `exportSPtoHTML`, `url-category-table`, …); `file_arg` = position of the file name | not offered - **Export as file** in the list instead (an export run, tab **Exports**) | offered, plain file name, folder of the run |
 | `reads-file` | reads a file of the server (`…-from-file`, …) | never | never |
-| `network` | reaches another system or handles keys (DNS lookup, LDAP, `…-fastapi`, `upload-…`, `authkey-…`, `system-…`) | never | never |
+| `network` | reaches another system or handles keys (DNS lookup, LDAP, `…-fastapi`, `upload-…`, `authkey-…`, `system-…`; `display-shadowrule` and `threat-report-bp-change-plan` read a live device - `"override"`) | never | never |
 
 An action that is not in the file is never offered. A type can be **changed** only when it is in `"reviewed"` – the 8
 types of the viewer today; add a type there after reading its classes (and correct single actions in `"override"`,

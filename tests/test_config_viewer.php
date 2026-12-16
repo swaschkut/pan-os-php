@@ -1806,6 +1806,65 @@ eq( status( $alice->call( 'DELETE', $run ) ), 200, 'runs: finished run deleted' 
 eq( status( $alice->call( 'GET', $run ) ), 404, 'runs: gone' );
 eq( status( $alice->call( 'DELETE', $J ) ), 200, 'runs project deleted' );
 
+// ---- 12j2. exports: a list as a file (HTML / Excel / CSV) in the area "Exports" of the project - a run of type export
+$m = $alice->call( 'GET', 'meta' )[1]['types'] ?? array();
+eq( array( isset( $m['rule']['exports']['exportToExcel'] ) || isset( $m['rule']['exports']['exporttoexcel'] ), count( $m['address']['exports'] ?? array() ) > 0,
+    isset( $m['device']['exports']['display-shadowrule'] ), isset( $m['device']['exports']['threat-report-bp-change-plan'] ) ),
+    array( TRUE, TRUE, FALSE, FALSE ), 'exports: offered per type; actions that need a live device are no export' );
+$withExports = count( array_filter( $m, function( $t ) { return count( $t['exports'] ?? array() ) > 0; } ) );
+eq( $withExports >= 10, TRUE, 'exports: many types offer exports (' . $withExports . ')' );
+$xf = null;
+foreach( $m['rule']['exports'] ?? array() as $an => $ad )
+    if( strtolower( $an ) === 'exporttoexcel' )
+        foreach( $ad['args'] as $aa )
+            if( $aa['name'] === 'additionalFields' )
+                $xf = $aa['choices'] ?? array();
+eq( array( is_array( $xf ), in_array( 'ResolveAddressSummary', (array)$xf, TRUE ), in_array( 'HitCount', (array)$xf, TRUE ), in_array( 'PSKcleartext', (array)$xf, TRUE ) ),
+    array( TRUE, TRUE, FALSE, FALSE ), 'exports: no field of a live device and no secret among the choices' );
+$r = $alice->call( 'POST', 'projects', array( 'name' => 'Exports' ) );
+$X = 'projects/' . $r[1]['pid'];
+$r = $alice->call( 'POST', $X . '/configs', null, array( 'x.xml', $xml ) );
+$XC = $X . '/configs/' . $r[1]['cid'];
+$xcid = $r[1]['cid'];
+eq( status( $alice->call( 'POST', $X . '/export/runs', array( 'type' => 'rule', 'action' => 'exporttohtml' ) ) ), 404, 'exports: only of a version' );
+eq( status( $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'rule', 'action' => 'delete' ) ) ), 400, 'exports: an action that changes is no export' );
+eq( status( $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'nosuchtype', 'action' => 'exporttohtml' ) ) ), 400, 'exports: type checked' );
+eq( status( $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'rule', 'action' => 'exporttohtml', 'location' => '../x' ) ) ), 400, 'exports: location checked' );
+eq( status( $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'rule', 'action' => 'exporttohtml', 'args' => array( 'filename' => '/tmp/x.html' ) ) ) ), 400, 'exports: the file name is not given by the request' );
+eq( status( $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'rule', 'action' => 'exporttoexcel', 'args' => array( 'additionalFields' => 'HitCount' ) ) ) ), 400, 'exports: a field of a live device refused' );
+eq( status( $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'rule', 'action' => 'exporttoexcel', 'args' => array( 'additionalFields' => 'WhereUsed,x:/etc' ) ) ) ), 400, 'exports: argument checked' );
+eq( status( $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'rule', 'action' => 'exporttohtml', 'filter' => '(name eq `id`)' ) ) ), 400, 'exports: filter checked' );
+$r = $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'rule', 'action' => 'exportToHtml', 'location' => 'any', 'ruletype' => 'security', 'in' => '/etc/passwd', 'actions' => 'delete' ) );
+eq( array( status( $r ), $r[1]['args'] ?? null ), array( 202, array( 'location=any', 'ruletype=security', 'actions=exporttohtml:rule-security-exporttohtml.html' ) ),
+    'exports: queued, the file named by the viewer, other fields of the request not taken over' );
+$e1 = $X . '/runs/' . $r[1]['jid'];
+$r = $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'address', 'action' => 'exporttoexcel', 'location' => 'any', 'args' => array( 'additionalFields' => array( 'WhereUsed' ) ) ) );
+eq( status( $r ), 202, 'exports: Excel with an additional field queued' );
+$e2 = $X . '/runs/' . $r[1]['jid'];
+$r = waitRun( $alice, $e1 );
+if( ( $r[1]['state'] ?? '' ) !== 'done' )
+    print "run.log:\n" . substr( (string)$alice->call( 'GET', $e1 . '/files/run.log' )[1], -1500 ) . "\n";
+eq( array( $r[1]['state'] ?? null, in_array( 'rule-security-exporttohtml.html', array_column( $r[1]['files'] ?? array(), 'name' ), TRUE ) ), array( 'done', TRUE ), 'exports: HTML written in the folder of the export' );
+$r = $alice->call( 'GET', $e1 . '/view/rule-security-exporttohtml.html' );
+eq( status( $r ), 200, 'exports: HTML shown in the result view' );
+$r = waitRun( $alice, $e2 );
+eq( array( $r[1]['state'] ?? null, in_array( 'address-exporttoexcel.html', array_column( $r[1]['files'] ?? array(), 'name' ), TRUE ) ), array( 'done', TRUE ), 'exports: Excel export written' );
+$r = $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'securityprofile', 'action' => 'exportsptohtml', 'location' => 'any', 'securityprofiletype' => 'any' ) );
+eq( status( $r ), 202, 'exports: report of the security profiles queued' );
+$r = waitRun( $alice, $X . '/runs/' . $r[1]['jid'] );
+eq( array( $r[1]['state'] ?? null, in_array( 'securityprofile-exportsptohtml.html', array_column( $r[1]['files'] ?? array(), 'name' ), TRUE ) ), array( 'done', TRUE ), 'exports: report of the security profiles written' );
+eq( status( $alice->call( 'DELETE', $X . '/runs/' . $r[1]['jid'] ) ), 200, 'exports: report deleted' );
+$r = $alice->call( 'GET', $X . '/exports' );
+$ex = $r[1]['exports'] ?? array();
+eq( array( count( $ex ), $ex[1]['export']['type'] ?? null, $ex[1]['export']['ruletype'] ?? null, $ex[0]['export']['args']['additionalFields'] ?? null, count( $ex[0]['files'] ?? array() ) > 0, $ex[0]['version'] ?? null ),
+    array( 2, 'rule', 'security', 'WhereUsed', TRUE, 'x.xml' ), 'exports: listed newest first with what was exported and their files' );
+eq( count( $alice->call( 'GET', $X . '/exports?cid=' . $xcid )[1]['exports'] ?? array() ), 2, 'exports: of one version' );
+eq( status( $alice->call( 'GET', $X . '/exports?cid=nosuch' ) ), 404, 'exports: unknown version' );
+eq( status( $bob->call( 'GET', $X . '/exports' ) ), 404, 'exports: no access' );
+eq( status( $alice->call( 'DELETE', $e1 ) ), 200, 'exports: deleted like a run' );
+eq( count( $alice->call( 'GET', $X . '/exports' )[1]['exports'] ?? array() ), 1, 'exports: gone from the list' );
+eq( status( $alice->call( 'DELETE', $X ) ), 200, 'exports project deleted' );
+
 // ---- 12p. project files (playbook JSON, BP JSON) and playbook runs
 $r = $alice->call( 'POST', 'projects', array( 'name' => 'Playbook' ) );
 $PB = 'projects/' . $r[1]['pid'];

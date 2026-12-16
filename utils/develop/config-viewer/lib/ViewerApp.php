@@ -1373,7 +1373,7 @@ class ViewerApp
      */
     const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover',
         'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support',
-        'device-write', 'device-commit', 'device-push' );
+        'device-write', 'device-commit', 'device-push', 'export' );
     /** the mergers of the Merger tab: their arguments (checked here, the merger checks their combination again) */
     const MERGER_OBJECTTYPES = array( 'tag', 'address', 'service', 'edl', 'region', 'application-custom', 'application-filter', 'addressgroup',
         'servicegroup', 'application-group', 'custom-url-category', 'schedule', 'log-profile', 'decryption-profile', 'hip-object', 'hip-profile',
@@ -2289,6 +2289,18 @@ class ViewerApp
         // 'tool': the pan-os-php type that runs - for a run type of a plug-in the one it names
         // environment a run type of a plug-in asks for: %PLUGIN% is the folder of the plug-in (in a container: where it is mounted)
         $pr = $this->pluginRuns()[$j['type']] ?? null;
+        // an export: the type of its list (checked when it was queued and again now - only a type of the page)
+        $tool = $pr['tool'] ?? $j['type'];
+        if( $j['type'] === 'export' )
+        {
+            $em = json_decode( (string)( $j['meta'] ?? '' ), TRUE );
+            $tool = is_array( $em['export'] ?? null ) ? (string)( $em['export']['type'] ?? '' ) : '';
+            if( !isset( $this->meta()['types'][$tool] ) )
+            {
+                $this->runnerFinish( (int)$j['id'], 'failed', 'export: the type of the export is not offered any more' );
+                return $this->runnerTake();
+            }
+        }
         $env = array();
         foreach( $pr['env'] ?? array() as $k => $v )
             $env[$k] = str_replace( '%PLUGIN%', $pr['dir'], $v );
@@ -2309,12 +2321,12 @@ class ViewerApp
         }
         return array( 'env' => $env, 'rawEnv' => $pr['env'] ?? array(), 'plugin' => $pr['plugin'] ?? null, 'pluginBuiltin' => $pr['builtin'] ?? FALSE,
             'pluginPackage' => $package, 'licence' => $licenceText,
-            'id' => (int)$j['id'], 'type' => $j['type'], 'tool' => $this->pluginRuns()[$j['type']]['tool'] ?? $j['type'], 'args' => $args, 'dir' => $jobDir, 'config' => $noIn ? null : $config,
+            'id' => (int)$j['id'], 'type' => $j['type'], 'tool' => $tool, 'args' => $args, 'dir' => $jobDir, 'config' => $noIn ? null : $config,
             'pid' => $j['pid'], 'jid' => $j['jid'], 'file' => $noIn ? null : $j['file'], 'rawArgs' => $rawArgs, 'created' => (int)$j['created'],
             // the image the run asked for by name ('' : the one of the viewer) - looked up by the job runner (ViewerContainer)
             'image' => (string)( $j['image'] ?? '' ),
             // steps of a run with more than one pan-os-php call (import); 'network': only this step reaches the network
-            'steps' => $steps ?? array( array( 'tool' => $this->pluginRuns()[$j['type']]['tool'] ?? $j['type'], 'args' => $args, 'rawArgs' => $rawArgs, 'network' => FALSE,
+            'steps' => $steps ?? array( array( 'tool' => $tool, 'args' => $args, 'rawArgs' => $rawArgs, 'network' => FALSE,
                 'rawEnv' => $dataEnv, 'env' => $this->resolveEnv( $dataEnv, $j['pid'], $jobDir ) ) ) );
     }
 
@@ -3212,7 +3224,8 @@ class ViewerApp
             $filters = self::filterMeta( (array)$j[$type]['filter'] );
             // 'references': the type has displayreferences - the page offers "References" per object
             $meta[$type] = array( 'actions' => $actions, 'filters' => $filters, 'readonly' => FALSE, 'resource' => self::resourceName( $type ),
-                'references' => isset( $j[$type]['action']['displayreferences'] ), 'columns' => self::exportColumns( $j[$type] ) );
+                'references' => isset( $j[$type]['action']['displayreferences'] ), 'columns' => self::exportColumns( $j[$type] ),
+                'exports' => $this->exportActions( $type, $j[$type] ) );
         }
         // every other type that shows objects (action 'display'): read only, until its actions are in a reviewed allow list
         foreach( $j as $type => $def )
@@ -3246,12 +3259,64 @@ class ViewerApp
                 }
             ksort( $actions );
             $meta[$type] = array( 'actions' => $actions, 'filters' => $filters, 'readonly' => count( $actions ) == 0, 'resource' => self::resourceName( $type ),
-                'references' => isset( $def['action']['displayreferences'] ), 'columns' => self::exportColumns( $def ) );
+                'references' => isset( $def['action']['displayreferences'] ), 'columns' => self::exportColumns( $def ),
+                'exports' => $this->exportActions( (string)$type, $def ) );
         }
         $this->meta = array( 'types' => $meta, 'ruletypes' => self::RULETYPES, 'securityprofiletypes' => self::SPTYPES_PANOS, 'securityprofiletypes_scm' => self::SPTYPES_SCM, 'securityprofileclasses' => self::SPCLASSES, 'devicetypes' => self::DEVICETYPES,
             'resources' => array_map( function( $t ) { return array( 'type' => $t, 'model' => 'scm-v1' ); }, self::SCM_RESOURCES ) );
         return $this->meta;
     }
+
+    /**
+     * Exports (tab "Exports" of a project, docs/3-runs-and-scripts.md): what a type can write as a file - the
+     * 'writes-file' actions of the allow list (action-classes.json), every type of the page, with their arguments but
+     * without the file name (the viewer names the file in the folder of the export). Not offered: an action with
+     * another argument of a file / path / folder, the deny list of playbooks; fields that need a live device or are a
+     * secret (EXPORT_FIELDS_NOT) are not among the choices.
+     *
+     * @return array action => array( 'args' => [ name, default, help, choices? ], 'format' => html | csv, 'file' => bool )
+     */
+    private function exportActions( string $type, array $def ): array
+    {
+        $out = array();
+        foreach( (array)( $def['action'] ?? array() ) as $name => $a )
+        {
+            $name = (string)$name;
+            $class = $this->actionClass( $type, $name );
+            if( $class === null || $class['class'] !== 'writes-file' || preg_match( self::PLAYBOOK_ACTION_DENY, strtolower( $name ) ) )
+                continue;
+            $fileAt = $class['file_arg'] ?? null;
+            $args = array();
+            $deny = FALSE;
+            $i = 0;
+            foreach( (array)( $a['args'] ?? array() ) as $argName => $arg )
+            {
+                $at = $i++;
+                if( $fileAt !== null && $at === (int)$fileAt )
+                    continue;
+                if( preg_match( self::ACTION_DENY_ARG, (string)$argName ) )
+                {
+                    $deny = TRUE;
+                    break;
+                }
+                $one = array( 'name' => (string)$argName, 'default' => isset( $arg['default'] ) && is_scalar( $arg['default'] ) ? (string)$arg['default'] : '',
+                    'help' => isset( $arg['help'] ) && is_string( $arg['help'] ) ? $arg['help'] : '' );
+                if( isset( $arg['choices'] ) && is_array( $arg['choices'] ) )
+                    $one['choices'] = array_values( array_diff( array_map( 'strval', array_filter( $arg['choices'], 'is_scalar' ) ), self::EXPORT_FIELDS_NOT ) );
+                $args[] = $one;
+            }
+            if( $deny )
+                continue;
+            $out[$name] = array( 'args' => $args, 'format' => in_array( strtolower( $name ), self::EXPORT_CSV, TRUE ) ? 'csv' : 'html', 'file' => $fileAt !== null );
+        }
+        ksort( $out );
+        return $out;
+    }
+
+    /** export fields that need a live device (hit count, application seen) or show a secret - never in an export */
+    const EXPORT_FIELDS_NOT = array( 'HitCount', 'ApplicationSeen', 'PSKcleartext' );
+    /** export actions that write CSV (the others: HTML) */
+    const EXPORT_CSV = array( 'display-ancestor-precedence-impact' );
 
     public static function resourceName( string $type ): string
     {
