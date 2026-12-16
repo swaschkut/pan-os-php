@@ -431,6 +431,15 @@ class cidr
         $result = array();
         $result['network'] = $value;
 
+        // a variable of SCM / a Panorama template ($srv-web, $net): no IP here - start / end null (before: a name with
+        // '-' was read as an IP range: "'$srv' is not a valid IP")
+        if( is_string( $value ) && strpos( ltrim( $value ), '$' ) === 0 )
+        {
+            $result['start'] = null;
+            $result['end'] = null;
+            return $result;
+        }
+
         $ex = explode('-', $value);
         if( filter_var($ex[0], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== FALSE )
             $version = "ipv4";
