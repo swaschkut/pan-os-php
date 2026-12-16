@@ -3102,6 +3102,29 @@ class ViewerApp
         return $this->configInsert( $p, $user, $label, $file, null, 'upload' );
     }
 
+    /**
+     * A version from a file on the disk - command line only (the local MCP server utils/pan-os-php-mcp.php: the file it
+     * was started with); the web part takes files by upload only (configUpload). The file is copied, never moved.
+     */
+    public function configAddFile( array $user, $pid, string $path, string $label, string $note = 'file' ): array
+    {
+        if( PHP_SAPI !== 'cli' )
+            throw new ViewerException( 'command line only', 403 );
+        $p = $this->projectGet( $user, $pid, 'write' );
+        self::needUnlimited( $p, 'upload' );
+        if( !is_file( $path ) || !is_readable( $path ) )
+            throw new ViewerException( 'file not readable: ' . basename( $path ), 400 );
+        if( filesize( $path ) > self::maxUpload() )
+            throw new ViewerException( 'file too large', 413 );
+        if( !self::isPanosConfig( $path ) )
+            throw new ViewerException( 'not a PAN-OS configuration (XML with root element <config> expected)', 400 );
+        $file = self::randomId() . '.xml';
+        if( !copy( $path, $this->projectDir( $p['pid'] ) . '/' . $file ) )
+            throw new ViewerException( 'file can not be stored', 500 );
+        @chmod( $this->projectDir( $p['pid'] ) . '/' . $file, 0600 );
+        return $this->configInsert( $p, $user, self::checkLabel( basename( $label ), 'file name', 120 ), $file, null, $note );
+    }
+
     private function configInsert( array $p, array $user, string $label, string $file, ?int $parentId, string $note, ?string $fromRun = null ): array
     {
         $cid = self::randomId();

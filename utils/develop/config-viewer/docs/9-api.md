@@ -106,5 +106,9 @@ REST: `GET|POST csp/shares`, `DELETE csp/shares/<id>`, `GET csp/accounts`, `GET 
 With Claude Code:
 `claude mcp add --transport http pan-os-php https://<address>/api.php/mcp --header "Authorization: Bearer pvt_…"`.
 
+Without a viewer: `utils/pan-os-php-mcp.php` is the same MCP server for one configuration file on your own computer,
+started by the client (stdio, no web server, no token): `claude mcp add pan-os-php -- php …/utils/pan-os-php-mcp.php
+in=<config.xml> [write=yes]` - see `utils/README_pan-os-php-mcp.md`.
+
 The content of the configuration goes to the provider of the assistant - use a project with an anonymised version
 (`type=config-anonymize`) where that is not allowed.

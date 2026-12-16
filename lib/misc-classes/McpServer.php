@@ -391,20 +391,47 @@ class McpServer
      * stdio transport: one JSON-RPC message per line on $in, the answers one per line on $out (nothing else may be
      * written to $out - logs go to STDERR). Ends at the end of $in.
      */
-    public function runStdio( $in = STDIN, $out = STDOUT ): void
+    /**
+     * stdio transport: one JSON-RPC message per line in, one answer per line out (nothing for a notification).
+     * $log: fn( string $message, ?string $answer, float $seconds ) - called for every message (the local MCP server writes
+     * its protocol with it)
+     */
+    public function runStdio( $in = STDIN, $out = STDOUT, ?callable $log = null ): void
     {
-        while( ( $line = fgets( $in ) ) !== FALSE )
+        // a pipe / file: wait with stream_select (1 s) - PHP repeats a blocking fgets() after a signal, so a signal handler
+        // (e.g. SIGTERM of the MCP client) would only run with the next line of input
+        $select = ( stream_get_meta_data( $in )['stream_type'] ?? '' ) === 'STDIO';
+        while( TRUE )
         {
+            if( $select )
+            {
+                $r = array( $in );
+                $w = null;
+                $e = null;
+                if( !@stream_select( $r, $w, $e, 1 ) )
+                    continue;
+            }
+            if( ( $line = fgets( $in ) ) === FALSE )
+                break;
             $line = trim( $line );
             if( $line === '' )
                 continue;
+            $t = microtime( TRUE );
             $answer = $this->handleJson( $line );
+            if( $log !== null )
+                $log( $line, $answer, microtime( TRUE ) - $t );
             if( $answer !== null )
             {
                 fwrite( $out, $answer . "\n" );
                 fflush( $out );
             }
         }
+    }
+
+    /** more text for the instructions (initialize / server/discover), e.g. of a local server */
+    public function addInstructions( string $text ): void
+    {
+        $this->instructions = trim( $this->instructions . ' ' . $text );
     }
 
     public static function toolError( string $text ): array
