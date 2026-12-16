@@ -133,7 +133,8 @@ function viewerBody(): array
 /**
  * POST api.php/mcp: the MCP server of the viewer (lib/ViewerMcp.php). Only with an API token (no session: a browser
  * never calls it). One JSON-RPC message per request, the answer as application/json; a notification: 202 without body.
- * GET (a stream of the server) is not offered: 405, as the Streamable HTTP transport allows.
+ * GET (a stream of the server, removed in 2026-07-28) and DELETE (end of a session): 405. Modern (2026-07-28) and legacy
+ * clients: McpServer::handleHttp (headers against the body, HTTP status of the modern errors).
  */
 function viewerMcp( ViewerApp $app, array $user, bool $byToken, string $method ): void
 {
@@ -150,9 +151,6 @@ function viewerMcp( ViewerApp $app, array $user, bool $byToken, string $method )
         header( 'Allow: POST' );
         throw new ViewerException( 'method not allowed', 405 );
     }
-    $pv = (string)( $_SERVER['HTTP_MCP_PROTOCOL_VERSION'] ?? '' );
-    if( $pv !== '' && !in_array( $pv, McpServer::PROTOCOL_VERSIONS, TRUE ) )
-        throw new ViewerException( 'MCP-Protocol-Version not supported: ' . substr( $pv, 0, 20 ), 400 );
     $raw = (string)file_get_contents( 'php://input', FALSE, null, 0, 1048576 );
     $msg = json_decode( $raw, TRUE );
     // audit: "<JSON-RPC method> <tool>" as action, the project and the known fields of the arguments (type, location,
@@ -161,8 +159,12 @@ function viewerMcp( ViewerApp $app, array $user, bool $byToken, string $method )
     $viewerAudit['body'] = is_array( $msg ) ? array( 'action' => trim( ( is_string( $msg['method'] ?? null ) ? $msg['method'] : '' ) . ' '
         . ( is_string( $msg['params']['name'] ?? null ) ? $msg['params']['name'] : '' ) ) ) + array_diff_key( $args, array( 'action' => 1 ) ) : array();
     $viewerAudit['pid'] = is_string( $args['project'] ?? null ) ? $args['project'] : null;
-    $answer = ViewerMcp::server( $app, $user )->handleJson( $raw );
-    $code = $answer === null ? 202 : 200;
+    // MCP-Protocol-Version, Mcp-Method, Mcp-Name against the body; legacy (initialize) and modern (2026-07-28, _meta per
+    // request) clients on the same endpoint (McpServer::handleHttp)
+    list( $code, $answer ) = ViewerMcp::server( $app, $user )->handleHttp( $raw, function( string $name ) {
+        $v = $_SERVER['HTTP_' . strtoupper( str_replace( '-', '_', $name ) )] ?? null;
+        return is_string( $v ) ? $v : null;
+    } );
     viewerAudit( $code );
     http_response_code( $code );
     if( $answer !== null )

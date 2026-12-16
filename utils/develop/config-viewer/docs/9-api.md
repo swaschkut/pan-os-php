@@ -57,6 +57,9 @@ The viewer is also an MCP server (Model Context Protocol) for AI assistants such
 https://<address>/api.php/mcp`, with an API token of the project (a login of the browser is not accepted). MCP is off
 for every project until its owner turns it on: project page, card API tokens, "MCP for this project". The
 assistant sees the project of the token with the role and grants of the token, and every call is in the audit log.
+Protocol versions: the current revision `2026-07-28` (no handshake: version, client capabilities and client in `_meta` of
+every request, headers `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`; `server/discover`) and the earlier ones with
+`initialize` (`2025-11-25` back to `2024-11-05`) - on the same address, the client chooses.
 The tools read projects, versions, locations, types, filters, objects (pan-os-php filter, paged), one object and where
 an object is used, and they start runs (stats, playbook, diff, merger report) and read their results. A run never
 changes a version. With a token of the role `write` the assistant also changes the version in memory (the

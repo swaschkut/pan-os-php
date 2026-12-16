@@ -101,6 +101,65 @@ eq( $call( 'resources/list' )['error']['code'], McpServer::METHOD_NOT_FOUND, 'un
 eq( json_decode( $s->handleJson( 'not json' ), TRUE )['error']['code'], McpServer::PARSE_ERROR, 'not JSON -> -32700' );
 eq( json_decode( $s->handleJson( '[{"jsonrpc":"2.0","id":1,"method":"ping"}]' ), TRUE )['error']['code'], McpServer::INVALID_REQUEST, 'batch -> -32600' );
 eq( json_decode( $s->handleJson( '{"jsonrpc":"1.0","id":1,"method":"ping"}' ), TRUE )['error']['code'], McpServer::INVALID_REQUEST, 'wrong jsonrpc version -> -32600' );
+// modern requests (MCP 2026-07-28): version and client capabilities in params._meta, no handshake
+$modern = function( string $method, array $params = array(), $version = '2026-07-28', $caps = TRUE ) use ( $call ) {
+    $meta = array( 'io.modelcontextprotocol/protocolVersion' => $version, 'io.modelcontextprotocol/clientInfo' => array( 'name' => 't', 'version' => '1' ) );
+    if( $caps )
+        $meta['io.modelcontextprotocol/clientCapabilities'] = new stdClass();
+    return $call( $method, $params + array( '_meta' => $meta ) );
+};
+$r = $modern( 'server/discover' );
+eq( array( $r['result']['resultType'] ?? null, $r['result']['supportedVersions'] ?? null, isset( $r['result']['capabilities']['tools'] ),
+        $r['result']['_meta']['io.modelcontextprotocol/serverInfo'] ?? null, $r['result']['instructions'] ?? null, $r['result']['ttlMs'] ?? null, $r['result']['cacheScope'] ?? null ),
+    array( 'complete', array( '2026-07-28' ), TRUE, array( 'name' => 'test', 'version' => '1.0' ), 'how to use it', 300000, 'private' ),
+    'modern: server/discover - versions, tools capability, server info in _meta, instructions, ttlMs / cacheScope' );
+$r = $modern( 'tools/list' );
+eq( array( $r['result']['resultType'] ?? null, count( $r['result']['tools'] ?? array() ), $r['result']['ttlMs'] ?? null, $r['result']['cacheScope'] ?? null,
+        isset( $r['result']['_meta']['io.modelcontextprotocol/serverInfo'] ) ),
+    array( 'complete', 5, 300000, 'private', TRUE ), 'modern: tools/list with resultType, ttlMs, cacheScope private (tools depend on the token), server info' );
+$r = $modern( 'tools/call', array( 'name' => 'echo', 'arguments' => array( 'text' => 'hi' ) ) );
+eq( array( $r['result']['resultType'] ?? null, $r['result']['structuredContent'] ?? null, isset( $r['result']['_meta']['io.modelcontextprotocol/serverInfo'] ) ),
+    array( 'complete', array( 'text' => 'hi' ), TRUE ), 'modern: tools/call with resultType and server info' );
+eq( $modern( 'tools/call', array( 'name' => 'fails' ) )['result']['resultType'] ?? null, 'complete', 'modern: a tool error is a complete result too' );
+$r = $modern( 'tools/list', array(), '1900-01-01' );
+eq( array( $r['error']['code'] ?? null, $r['error']['data']['requested'] ?? null, $r['error']['data']['supported'] ?? null ),
+    array( McpServer::UNSUPPORTED_PROTOCOL_VERSION, '1900-01-01', array( '2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05' ) ),
+    'modern: unknown version -> -32022 with the supported versions' );
+eq( $modern( 'tools/list', array(), '2025-11-25' )['error']['code'] ?? null, McpServer::UNSUPPORTED_PROTOCOL_VERSION, 'modern: a legacy version in _meta -> -32022 (legacy only with initialize)' );
+eq( $modern( 'tools/list', array(), '2026-07-28', FALSE )['error']['code'] ?? null, McpServer::INVALID_PARAMS, 'modern: client capabilities missing in _meta -> -32602' );
+eq( array( $modern( 'initialize' )['error']['code'] ?? null, $modern( 'ping' )['error']['code'] ?? null ), array( McpServer::METHOD_NOT_FOUND, McpServer::METHOD_NOT_FOUND ),
+    'modern: initialize and ping do not exist in 2026-07-28' );
+eq( array( isset( $call( 'tools/list' )['result']['resultType'] ), $call( 'server/discover' )['result']['supportedVersions'] ?? null ), array( FALSE, array( '2026-07-28' ) ),
+    'legacy request: results as before (no resultType); server/discover answered as well' );
+// Streamable HTTP: headers against the body (handleHttp)
+$hdr = function( array $h ) { return function( string $n ) use ( $h ) { foreach( $h as $k => $v ) if( strcasecmp( $k, $n ) === 0 ) return $v; return null; }; };
+$body = function( string $method, array $params = array(), $version = '2026-07-28' ) {
+    return json_encode( array( 'jsonrpc' => '2.0', 'id' => 7, 'method' => $method, 'params' => $params + array( '_meta' => array(
+        'io.modelcontextprotocol/protocolVersion' => $version, 'io.modelcontextprotocol/clientCapabilities' => new stdClass() ) ) ) );
+};
+$st = function( array $r ) { return array( $r[0], json_decode( (string)$r[1], TRUE )['error']['code'] ?? 'ok' ); };
+$ok = array( 'MCP-Protocol-Version' => '2026-07-28', 'Mcp-Method' => 'tools/call', 'Mcp-Name' => 'echo' );
+$echo = $body( 'tools/call', array( 'name' => 'echo', 'arguments' => array( 'text' => 'hi' ) ) );
+eq( array( $st( $s->handleHttp( $echo, $hdr( $ok ) ) ), $st( $s->handleHttp( $echo, $hdr( array( 'mcp-protocol-version' => '2026-07-28', 'MCP-METHOD' => 'tools/call', 'mcp-name' => 'echo' ) ) ) ),
+        $st( $s->handleHttp( $echo, $hdr( array( 'Mcp-Name' => '=?base64?' . base64_encode( 'echo' ) . '?=' ) + $ok ) ) ) ),
+    array( array( 200, 'ok' ), array( 200, 'ok' ), array( 200, 'ok' ) ), 'HTTP modern: headers match the body (names case-insensitive, Mcp-Name base64 sentinel decoded)' );
+$bad = array();
+foreach( array( array( 'MCP-Protocol-Version' => null ), array( 'MCP-Protocol-Version' => '2025-11-25' ), array( 'Mcp-Method' => null ), array( 'Mcp-Method' => 'tools/list' ),
+        array( 'Mcp-Name' => null ), array( 'Mcp-Name' => 'plain' ), array( 'Mcp-Name' => '=?base64?***?=' ) ) as $change )
+    $bad[] = $st( $s->handleHttp( $echo, $hdr( array_filter( $change + $ok, function( $v ) { return $v !== null; } ) ) ) );
+eq( $bad, array_fill( 0, 7, array( 400, McpServer::HEADER_MISMATCH ) ),
+    'HTTP modern: missing / wrong MCP-Protocol-Version, Mcp-Method, Mcp-Name (also invalid base64) -> 400 HeaderMismatch -32020' );
+eq( array( $st( $s->handleHttp( $body( 'tools/list', array(), '1900-01-01' ), $hdr( array( 'MCP-Protocol-Version' => '1900-01-01', 'Mcp-Method' => 'tools/list' ) ) ) ),
+        $st( $s->handleHttp( $body( 'resources/list' ), $hdr( array( 'MCP-Protocol-Version' => '2026-07-28', 'Mcp-Method' => 'resources/list' ) ) ) ),
+        $st( $s->handleHttp( $body( 'server/discover' ), $hdr( array( 'MCP-Protocol-Version' => '2026-07-28', 'Mcp-Method' => 'server/discover' ) ) ) ) ),
+    array( array( 400, McpServer::UNSUPPORTED_PROTOCOL_VERSION ), array( 404, McpServer::METHOD_NOT_FOUND ), array( 200, 'ok' ) ),
+    'HTTP modern: unsupported version -> 400 -32022, unknown method -> 404 -32601, server/discover -> 200' );
+$legacy = '{"jsonrpc":"2.0","id":3,"method":"tools/list"}';
+eq( array( $st( $s->handleHttp( $legacy, $hdr( array() ) ) ), $st( $s->handleHttp( $legacy, $hdr( array( 'MCP-Protocol-Version' => '2025-06-18' ) ) ) ),
+        $st( $s->handleHttp( $legacy, $hdr( array( 'MCP-Protocol-Version' => '2026-07-28' ) ) ) ), $st( $s->handleHttp( $legacy, $hdr( array( 'MCP-Protocol-Version' => '1999-01-01' ) ) ) ),
+        $s->handleHttp( '{"jsonrpc":"2.0","method":"notifications/initialized"}', $hdr( array() ) ) ),
+    array( array( 200, 'ok' ), array( 200, 'ok' ), array( 400, McpServer::HEADER_MISMATCH ), array( 400, McpServer::UNSUPPORTED_PROTOCOL_VERSION ), array( 202, null ) ),
+    'HTTP legacy: without header / legacy version as before; 2026-07-28 without _meta -> 400 HeaderMismatch; unknown version -> 400 -32022 (a modern client recognises it); notification 202' );
 // stdio: one message per line, answers one per line, nothing for a notification
 $in = fopen( 'php://memory', 'w+' );
 fwrite( $in, '{"jsonrpc":"2.0","id":1,"method":"ping"}' . "\n\n" . '{"jsonrpc":"2.0","method":"notifications/initialized"}' . "\n" . '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"plain"}}' . "\n" );
@@ -203,7 +262,30 @@ eq( http( 'POST', 'mcp', array_merge( $sess, array( 'Content-Type: application/j
 eq( http( 'POST', 'mcp', array( 'Authorization: Bearer pvt_' . str_repeat( '0', 16 ) . '_' . str_repeat( '0', 64 ) ), '{"jsonrpc":"2.0","id":1,"method":"ping"}' )[0], 401, 'mcp: unknown token -> 401' );
 eq( http( 'GET', 'mcp', array( 'Authorization: Bearer ' . $token ) )[0], 405, 'mcp: GET (server stream) -> 405' );
 eq( $mcp( 'ping', null, array( 'Origin: https://evil.example' ) )[0], 403, 'mcp: Origin of another site -> 403' );
-eq( $mcp( 'ping', null, array( 'MCP-Protocol-Version: 1999-01-01' ) )[0], 400, 'mcp: unsupported MCP-Protocol-Version -> 400' );
+$r = $mcp( 'ping', null, array( 'MCP-Protocol-Version: 1999-01-01' ) );
+eq( array( $r[0], $r[1]['error']['code'] ?? null ), array( 400, McpServer::UNSUPPORTED_PROTOCOL_VERSION ), 'mcp: unsupported MCP-Protocol-Version -> 400 UnsupportedProtocolVersion (JSON-RPC)' );
+eq( http( 'DELETE', 'mcp', array( 'Authorization: Bearer ' . $token ) )[0], 405, 'mcp: DELETE (end of a session, none here) -> 405' );
+// modern client (2026-07-28): no initialize, _meta and the headers on every request
+$modernHttp = function( string $method, array $params = array(), array $extra = array() ) use ( &$token, &$rpcId ) {
+    $m = array( 'jsonrpc' => '2.0', 'id' => ++$rpcId, 'method' => $method, 'params' => $params + array( '_meta' => array(
+        'io.modelcontextprotocol/protocolVersion' => '2026-07-28', 'io.modelcontextprotocol/clientCapabilities' => new stdClass(),
+        'io.modelcontextprotocol/clientInfo' => array( 'name' => 'test', 'version' => '1' ) ) ) );
+    $h = array( 'Authorization: Bearer ' . $token, 'Content-Type: application/json', 'Accept: application/json, text/event-stream',
+        'MCP-Protocol-Version: 2026-07-28', 'Mcp-Method: ' . $method );
+    if( isset( $params['name'] ) && !preg_grep( '/^Mcp-Name:/i', $extra ) )
+        $h[] = 'Mcp-Name: ' . $params['name'];
+    return http( 'POST', 'mcp', array_merge( $h, $extra ), json_encode( $m ) );
+};
+$r = $modernHttp( 'server/discover' );
+eq( array( $r[0], $r[1]['result']['supportedVersions'] ?? null, $r[1]['result']['_meta']['io.modelcontextprotocol/serverInfo']['name'] ?? null, $r[1]['result']['cacheScope'] ?? null ),
+    array( 200, array( '2026-07-28' ), 'pan-os-php-config-viewer', 'private' ), 'mcp modern: server/discover without initialize' );
+$r = $modernHttp( 'tools/list' );
+eq( array( $r[0], $r[1]['result']['resultType'] ?? null, count( $r[1]['result']['tools'] ?? array() ) > 20 ), array( 200, 'complete', TRUE ), 'mcp modern: tools/list' );
+$r = $modernHttp( 'tools/call', array( 'name' => 'list_panw_sources', 'arguments' => new stdClass() ) );
+eq( array( $r[0], $r[1]['result']['resultType'] ?? null, $r[1]['result']['isError'] ?? null ), array( 200, 'complete', FALSE ), 'mcp modern: tools/call' );
+$r = $modernHttp( 'tools/call', array( 'name' => 'list_panw_sources', 'arguments' => new stdClass() ), array( 'Mcp-Name: list_projects' ) );
+eq( array( $r[0], $r[1]['error']['code'] ?? null ), array( 400, McpServer::HEADER_MISMATCH ), 'mcp modern: Mcp-Name other than the tool of the body -> 400 HeaderMismatch' );
+eq( array( $modernHttp( 'ping' )[0], $modernHttp( 'ping' )[1]['error']['code'] ?? null ), array( 404, McpServer::METHOD_NOT_FOUND ), 'mcp modern: ping (removed in 2026-07-28) -> 404 -32601' );
 $r = $mcp( 'initialize', array( 'protocolVersion' => '2025-06-18', 'capabilities' => new stdClass(), 'clientInfo' => array( 'name' => 'test', 'version' => '1' ) ) );
 eq( array( $r[0], $r[1]['result']['protocolVersion'] ?? null, $r[1]['result']['serverInfo']['name'] ?? null ), array( 200, '2025-06-18', 'pan-os-php-config-viewer' ), 'mcp: initialize' );
 $r = http( 'POST', 'mcp', array( 'Authorization: Bearer ' . $token, 'Content-Type: application/json' ), '{"jsonrpc":"2.0","method":"notifications/initialized"}' );

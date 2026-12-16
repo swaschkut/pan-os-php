@@ -22,8 +22,17 @@
  * pan-os-php logic - the same class serves the config-viewer (Streamable HTTP, api.php/mcp) and a local server on
  * stdin / stdout (runStdio()). The tools are registered by the caller (addTool) with their JSON schema and a handler.
  *
- * Methods: initialize, notifications/initialized (and every other notification: no answer), ping, tools/list,
- * tools/call. No batches (removed from MCP in 2025-06-18), no resources / prompts yet.
+ * Dual-era (MCP 2026-07-28, "Versioning and Compatibility"): a request whose params._meta carries
+ * io.modelcontextprotocol/protocolVersion is served statelessly by the modern revision (MODERN_VERSIONS): server/discover,
+ * tools/list, tools/call - every result with resultType "complete" and the server in
+ * _meta.io.modelcontextprotocol/serverInfo, the lists with ttlMs / cacheScope; an unknown version gets
+ * UnsupportedProtocolVersion (-32022); initialize / ping do not exist there. A request without it is served by the legacy
+ * revisions (PROTOCOL_VERSIONS: initialize, notifications/initialized, ping, tools/list, tools/call) as before.
+ * handleHttp() adds the checks of the Streamable HTTP transport (MCP-Protocol-Version, Mcp-Method, Mcp-Name: HeaderMismatch
+ * -32020, HTTP status 400 / 404 of the modern errors).
+ *
+ * Notifications get no answer. No batches (removed from MCP in 2025-06-18), no resources / prompts yet. The server never
+ * sends requests to the client (no sampling, roots, elicitation, logging - deprecated in 2026-07-28 anyway).
  *
  * A handler gets the arguments (checked against the required properties and the JSON types of the schema) and returns
  * an array (sent as structuredContent and as JSON text) or a string. An exception of a handler is a tool error
@@ -36,14 +45,32 @@ class McpToolException extends Exception
 
 class McpServer
 {
-    /** protocol versions this server speaks, newest first */
+    /** legacy protocol versions (initialize handshake) this server speaks, newest first */
     const PROTOCOL_VERSIONS = array( '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05' );
+    /** modern protocol versions (per-request _meta, no handshake), newest first */
+    const MODERN_VERSIONS = array( '2026-07-28' );
+
+    /** the _meta keys of a modern request / result */
+    const META_VERSION = 'io.modelcontextprotocol/protocolVersion';
+    const META_CLIENT_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities';
+    const META_SERVER_INFO = 'io.modelcontextprotocol/serverInfo';
 
     const PARSE_ERROR = -32700;
     const INVALID_REQUEST = -32600;
     const METHOD_NOT_FOUND = -32601;
     const INVALID_PARAMS = -32602;
     const INTERNAL_ERROR = -32603;
+    /** 2026-07-28: the HTTP headers do not match the body, or a required header is missing */
+    const HEADER_MISMATCH = -32020;
+    /** 2026-07-28: the requested protocol version is not supported (data: supported, requested) */
+    const UNSUPPORTED_PROTOCOL_VERSION = -32022;
+
+    /**
+     * modern lists (server/discover, tools/list): how long a client may cache them, and for whom - 'private': the tools
+     * depend on the credential (e.g. the API token of the viewer)
+     */
+    public $listTtlMs = 300000;
+    public $cacheScope = 'private';
 
     /** @var array name => array( 'def' => tool definition for tools/list, 'handler' => callable ) */
     private $tools = array();
@@ -128,8 +155,15 @@ class McpServer
         if( !$hasId )
             return null;
 
+        // modern request (2026-07-28): the version in _meta, no handshake, every request on its own
+        $meta = is_array( $params['_meta'] ?? null ) ? $params['_meta'] : array();
+        if( array_key_exists( self::META_VERSION, $meta ) )
+            return $this->handleModern( $id, $method, $params, $meta );
+
         switch( $method )
         {
+            case 'server/discover':
+                return self::result( $id, $this->discover() );
             case 'initialize':
                 $asked = $params['protocolVersion'] ?? null;
                 $this->protocolVersion = is_string( $asked ) && in_array( $asked, self::PROTOCOL_VERSIONS, TRUE ) ? $asked : self::PROTOCOL_VERSIONS[0];
@@ -147,6 +181,134 @@ class McpServer
                 return $this->callTool( $id, $params );
         }
         return self::error( $id, self::METHOD_NOT_FOUND, 'method not found: ' . substr( $method, 0, 100 ) );
+    }
+
+    /** all versions this server speaks: modern and legacy, newest first */
+    public static function supportedVersions(): array
+    {
+        return array_merge( self::MODERN_VERSIONS, self::PROTOCOL_VERSIONS );
+    }
+
+    /** the modern protocol version of a request (params._meta), null: a legacy request */
+    public static function requestVersion( array $msg )
+    {
+        $meta = $msg['params']['_meta'] ?? null;
+        return is_array( $meta ) && array_key_exists( self::META_VERSION, $meta ) ? $meta[self::META_VERSION] : null;
+    }
+
+    /** server/discover: versions, capabilities, identity (2026-07-28: every server MUST implement it) */
+    private function discover(): array
+    {
+        $r = array( 'supportedVersions' => self::MODERN_VERSIONS, 'capabilities' => array( 'tools' => new stdClass() ),
+            '_meta' => array( self::META_SERVER_INFO => array( 'name' => $this->name, 'version' => $this->version ) ) );
+        if( $this->instructions !== '' )
+            $r['instructions'] = $this->instructions;
+        return $r + array( 'ttlMs' => $this->listTtlMs, 'cacheScope' => $this->cacheScope );
+    }
+
+    /** a request of a modern client: version in _meta checked, the methods of 2026-07-28, results with resultType / serverInfo */
+    private function handleModern( $id, string $method, array $params, array $meta ): array
+    {
+        $asked = $meta[self::META_VERSION];
+        if( !is_string( $asked ) || !in_array( $asked, self::MODERN_VERSIONS, TRUE ) )
+            return array( 'jsonrpc' => '2.0', 'id' => $id, 'error' => array( 'code' => self::UNSUPPORTED_PROTOCOL_VERSION, 'message' => 'Unsupported protocol version',
+                'data' => array( 'supported' => self::supportedVersions(), 'requested' => is_scalar( $asked ) ? (string)$asked : '' ) ) );
+        if( !is_array( $meta[self::META_CLIENT_CAPABILITIES] ?? null ) )
+            return self::error( $id, self::INVALID_PARAMS, '_meta: ' . self::META_CLIENT_CAPABILITIES . ' (an object) is required' );
+        switch( $method )
+        {
+            case 'server/discover':
+                $r = self::result( $id, $this->discover() );
+                break;
+            case 'tools/list':
+                $r = self::result( $id, array( 'tools' => array_values( array_map( function( $t ) { return $t['def']; }, $this->tools ) ),
+                    'ttlMs' => $this->listTtlMs, 'cacheScope' => $this->cacheScope ) );
+                break;
+            case 'tools/call':
+                $r = $this->callTool( $id, $params );
+                break;
+            default:
+                // initialize, ping, logging/setLevel: not part of 2026-07-28
+                return self::error( $id, self::METHOD_NOT_FOUND, 'method not found: ' . substr( $method, 0, 100 ) );
+        }
+        if( isset( $r['result'] ) && is_array( $r['result'] ) )
+        {
+            $r['result'] = array( 'resultType' => 'complete' ) + $r['result'];
+            $r['result']['_meta'] = array( self::META_SERVER_INFO => array( 'name' => $this->name, 'version' => $this->version ) )
+                + ( is_array( $r['result']['_meta'] ?? null ) ? $r['result']['_meta'] : array() );
+        }
+        return $r;
+    }
+
+    /**
+     * One message of the Streamable HTTP transport: the headers checked against the body, the answer with its HTTP status.
+     * Modern request: MCP-Protocol-Version must be the version of _meta, Mcp-Method the method, Mcp-Name the tool name
+     * (tools/call; resources/read, prompts/get: uri / name) - else 400 HeaderMismatch (-32020); 400 for an unsupported
+     * version, 404 for an unknown method. Legacy request: a header naming a modern version needs the _meta of a modern
+     * request (400 HeaderMismatch), an unknown version 400 UnsupportedProtocolVersion; otherwise as before.
+     *
+     * @param callable $header fn( string $name ): ?string - a request header (case-insensitive), null when missing
+     * @return array( int $status, ?string $body ) - body null: 202 without body (notification)
+     */
+    public function handleHttp( string $raw, callable $header ): array
+    {
+        $msg = json_decode( $raw, TRUE );
+        $id = is_array( $msg ) && ( is_string( $msg['id'] ?? null ) || is_int( $msg['id'] ?? null ) ) ? $msg['id'] : null;
+        $hv = (string)( $header( 'MCP-Protocol-Version' ) ?? '' );
+        $mismatch = function( string $text ) use ( $id ) {
+            return array( 400, self::encode( self::error( $id, self::HEADER_MISMATCH, 'Header mismatch: ' . $text ) ) );
+        };
+        $isRequest = is_array( $msg ) && array_key_exists( 'id', $msg ) && isset( $msg['method'] );
+        $version = is_array( $msg ) ? self::requestVersion( $msg ) : null;
+        if( $version !== null && $isRequest )
+        {
+            if( $hv === '' )
+                return $mismatch( 'MCP-Protocol-Version header missing' );
+            if( !is_string( $version ) || $hv !== $version )
+                return $mismatch( 'MCP-Protocol-Version header value \'' . substr( $hv, 0, 30 ) . '\' does not match the protocol version of _meta' );
+            $hm = $header( 'Mcp-Method' );
+            if( $hm === null || $hm === '' )
+                return $mismatch( 'Mcp-Method header missing' );
+            if( $hm !== $msg['method'] )
+                return $mismatch( 'Mcp-Method header value does not match the method of the body' );
+            $nameField = array( 'tools/call' => 'name', 'prompts/get' => 'name', 'resources/read' => 'uri' )[$msg['method']] ?? null;
+            if( $nameField !== null )
+            {
+                $hn = $header( 'Mcp-Name' );
+                if( $hn === null || $hn === '' )
+                    return $mismatch( 'Mcp-Name header missing' );
+                // a value outside the header-safe characters: =?base64?…?=
+                if( preg_match( '/^=\?base64\?(.*)\?=$/', $hn, $m ) )
+                {
+                    $hn = base64_decode( $m[1], TRUE );
+                    if( $hn === FALSE )
+                        return $mismatch( 'Mcp-Name header: invalid base64 value' );
+                }
+                if( $hn !== ( $msg['params'][$nameField] ?? null ) )
+                    return $mismatch( 'Mcp-Name header value does not match the ' . $nameField . ' of the body' );
+            }
+        }
+        elseif( $hv !== '' && $isRequest )
+        {
+            if( in_array( $hv, self::MODERN_VERSIONS, TRUE ) )
+                return $mismatch( 'MCP-Protocol-Version ' . $hv . ' needs ' . self::META_VERSION . ' in params._meta' );
+            if( !in_array( $hv, self::PROTOCOL_VERSIONS, TRUE ) )
+                return array( 400, self::encode( array( 'jsonrpc' => '2.0', 'id' => $id, 'error' => array( 'code' => self::UNSUPPORTED_PROTOCOL_VERSION,
+                    'message' => 'Unsupported protocol version', 'data' => array( 'supported' => self::supportedVersions(), 'requested' => substr( $hv, 0, 30 ) ) ) ) ) );
+        }
+        $answer = $this->handleJson( $raw );
+        if( $answer === null )
+            return array( 202, null );
+        $status = 200;
+        if( $version !== null )
+        {
+            $code = json_decode( $answer, TRUE )['error']['code'] ?? null;
+            if( $code === self::UNSUPPORTED_PROTOCOL_VERSION )
+                $status = 400;
+            elseif( $code === self::METHOD_NOT_FOUND )
+                $status = 404;
+        }
+        return array( $status, $answer );
     }
 
     private function callTool( $id, array $params ): array
