@@ -157,10 +157,10 @@ foreach( array( 'any', 'Rules-Child' ) as $loc )
     $got = array();
     foreach( $table( $dir . '/order-' . $loc . '.html' ) as $row )
         if( isset( $row['name'] ) && strpos( $row['name'], 'r-' ) === 0 )
-            $got[$row['name']] = array( preg_replace( '/[ |]*sport:.*$/', '', $row['service_resolved_sum'] ?? '' ), $row['service_resolved_nested_location'] ?? null, $row['src_resolved_sum'] ?? null );
+            $got[$row['name']] = array( $row['service_resolved_sum'] ?? null, $row['service_resolved_nested_location'] ?? null, $row['src_resolved_sum'] ?? null );
     ksort( $got );
     eq( array( $rc, $got ), array( 0, array(
-        'r-group' => array( 'tcp/443 udp/53', 'Objects-Parent|Objects-Parent', '0.0.0.0-255.255.255.255' ),
+        'r-group' => array( 'tcp/443|udp/53', 'Objects-Parent|Objects-Parent', '0.0.0.0-255.255.255.255' ),
         'r-object' => array( 'tcp/443', 'Objects-Parent', '192.0.2.30' ),
         'r-snippet' => array( 'tcp/8443', 'Snip-Child', '0.0.0.0-255.255.255.255' ) ) ),
         'load order: rules of a child folder listed before its parent resolve the objects of the parent and of a snippet attached to it (location=' . $loc . ')' );

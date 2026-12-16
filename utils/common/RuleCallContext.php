@@ -2398,8 +2398,12 @@ class RuleCallContext extends CallContext
                 $localMap = $leaf->dstPortMapping( array(), $location );
                 $mapObject->mergeWithMapping($localMap);
 
-                $localMapSrc = $leaf->srcPortMapping( array(), $location );
-                $mapObjectSrc->mergeWithMapping($localMapSrc);
+                // source ports only of a service that has one (none configured = every source port: not shown)
+                if( method_exists($leaf, 'getSourcePort') && (string)$leaf->getSourcePort() !== '' )
+                {
+                    $localMapSrc = $leaf->srcPortMapping( array(), $location );
+                    $mapObjectSrc->mergeWithMapping($localMapSrc);
+                }
 
                 /* @var Service $leaf */
                 if( $isGroup && method_exists($leaf, 'getTimeout') && $leaf->getTimeout() != '' )
@@ -2407,12 +2411,15 @@ class RuleCallContext extends CallContext
             }
         }
 
-        $strMapping = explode(',', $mapObject->mappingToText());
-        if( !empty($mapObjectSrc->mappingToText()) )
-        {
-            $strMappingSRC = explode(',', "sport:".$mapObjectSrc->mappingToText());
-            $strMapping = array_merge($strMapping, $strMappingSRC);
-        }
+        // one entry per port / range (the text separates tcp and udp by a space: "tcp/443,tcp/8080 udp/53")
+        $strMapping = preg_split('/[\s,]+/', trim((string)$mapObject->mappingToText()), -1, PREG_SPLIT_NO_EMPTY);
+        // every source port entry with its own prefix (before: only the first - "sport:tcp/1024-65535,udp/53" showed
+        // udp/53 as a destination port)
+        foreach( array( 'tcp' => $mapObjectSrc->hasTcpMappings() ? $mapObjectSrc->tcpMappingToText() : '',
+                     'udp' => $mapObjectSrc->hasUdpMappings() ? $mapObjectSrc->udpMappingToText() : '' ) as $proto => $ports )
+            foreach( explode(',', (string)$ports) as $e )
+                if( trim($e) !== '' )
+                    $strMapping[] = "sport:" . $proto . "/" . trim($e);
 
         if( $timeoutSet )
         {

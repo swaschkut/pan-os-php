@@ -162,7 +162,8 @@ The action name is case insensitive (`exporttohtml` = `exportToHtml`). A `/` in 
    * `…_resolved_nested_name / _value / _location`: the groups expanded to their members (nested groups and the
      members of dynamic groups too) – one line per member with its name, its value and the folder / snippet it is
      defined in.
-   * `service_resolved_sum`: the ports of all service objects, groups expanded (`tcp/443`, `udp/53`);
+   * `service_resolved_sum`: the ports of all service objects, groups expanded, one entry per port or range
+     (`tcp/443`, `udp/53`); a source port only of a service that has one, each entry as `sport:tcp/1024-65535`;
      `service_count*`: the number of ports, all / TCP / UDP.
 7. **Writing the file.**
    * HTML: one file, no other files needed. Each column has a filter (text and a drop-down of its values), long
@@ -180,7 +181,7 @@ The action name is case insensitive (`exporttohtml` = `exportToHtml`). A `/` in 
 | `src_resolved_nested_name` / `dst_…` | every address object after expanding the groups |
 | `src_resolved_nested_value` / `dst_…` | the value of each of them (same order) |
 | `src_resolved_nested_location` / `dst_…` | the folder / snippet each of them is defined in |
-| `service_resolved_sum` | all ports of the rule |
+| `service_resolved_sum` | all ports of the rule; source ports (only where configured) as `sport:<protocol>/<ports>` |
 | `service_resolved_nested_name` / `_value` / `_location` | the service objects after expanding the groups |
 | `service_count`, `service_count_tcp`, `service_count_udp` | number of ports |
 
