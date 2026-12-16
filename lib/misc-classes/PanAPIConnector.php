@@ -1153,6 +1153,10 @@ class PanAPIConnector
      */
     public function sendRequest(&$parameters, $checkResultTag = FALSE, &$filecontent = null, $filename = '', $moreOptions = array())
     {
+        // api-plan= / api-replay=: the answer comes from the plan / the recorded bundle, not from the device (PanAPIOffline)
+        if( PanAPIOffline::active() )
+            return $this->sendRequestReply( PanAPIOffline::reply( $this, $parameters, $filecontent !== null ), $checkResultTag, $filecontent );
+
         $sendThroughPost = FALSE;
         $apikeyrequest = FALSE;
 
@@ -1332,6 +1336,16 @@ class PanAPIConnector
         }
 
 
+        return $this->sendRequestReply( $httpReplyContent, $checkResultTag, $filecontent );
+    }
+
+    /**
+     * the answer of a request as XML document: status checked, with $checkResultTag only its <result> (or <msg>)
+     * @param string $httpReplyContent  answer of the device (or of PanAPIOffline)
+     * @return DOMDocument|null
+     */
+    private function sendRequestReply( $httpReplyContent, $checkResultTag, $filecontent )
+    {
         $xmlDoc = new DOMDocument();
 
         PH::enableExceptionSupport();
@@ -1393,6 +1407,9 @@ class PanAPIConnector
      */
     public function & sendExportRequest($category, $action = null, $jobID = null, $moreParams = array())
     {
+        if( PanAPIOffline::active() )
+            derr( "api-plan / api-replay: export requests (type=export) are not supported offline", null, FALSE );
+
         $this->_createOrRenewCurl();
 
         curl_setopt($this->_curl_handle, CURLOPT_RETURNTRANSFER, TRUE);

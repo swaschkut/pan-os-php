@@ -235,6 +235,7 @@ require_once $basedir . '/misc-classes/ProfileRQueryContext.php';
 require_once $basedir . '/misc-classes/CsvParser.php';
 require_once $basedir . '/misc-classes/trait/PanSubHelperTrait.php';
 require_once $basedir . '/misc-classes/PanAPIConnector.php';
+require_once $basedir . '/misc-classes/PanAPIOffline.php';
 require_once $basedir . '/misc-classes/PanSaseAPIConnector.php';
 require_once $basedir . '/misc-classes/PanSCMAPIConnector.php';
 require_once $basedir . '/misc-classes/PanSCMExportConnector.php';

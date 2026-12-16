@@ -307,6 +307,9 @@ class UTIL
         $this->supportedArguments['debugloadtime'] = array('niceName' => 'DebugLoadTime', 'shortHelp' => 'print LoadTime of specific config parts');
         $this->supportedArguments['filter'] = array('niceName' => 'Filter', 'shortHelp' => "filters objects based on a query. ie: 'filter=((from has external) or (source has privateNet1) and (to has external))'", 'argDesc' => '(field operator [value])');
         $this->supportedArguments['loadplugin'] = array('niceName' => 'loadPlugin', 'shortHelp' => 'a PHP file which contains a plugin to expand capabilities of this script', 'argDesc' => '[filename]');
+        $this->supportedArguments['api-plan'] = array('niceName' => 'api-plan', 'shortHelp' => 'with an offline configuration (in=<file.xml>): live filters / actions do not call the device, their read-only API requests are written into a PowerShell script - run it where the device is reached, then the same command with api-replay=', 'argDesc' => '[file.ps1]');
+        $this->supportedArguments['api-replay'] = array('niceName' => 'api-replay', 'shortHelp' => 'with an offline configuration (in=<file.xml>): the answers of the live API requests come from the bundle (zip or folder) written by the script of api-plan=', 'argDesc' => '[bundle.zip]');
+        $this->supportedArguments['api-host'] = array('niceName' => 'api-host', 'shortHelp' => 'with api-plan=: the host the script calls (default: the management IP of the configuration; the script can change it: -ApiHost)', 'argDesc' => '[host]');
         $this->supportedArguments['help'] = array('niceName' => 'help', 'shortHelp' => 'this message');
         // type=certificate: the CA certificates of the browsers for the issuers that are not in the configuration (CertificateChain)
         if( $this->utilType == 'certificate' )
@@ -1331,7 +1334,39 @@ class UTIL
 
         if( isset($this->configInput['type']) && ( $this->configInput['type'] == 'api' || $this->configInput['type'] == 'sase-api' || $this->configInput['type'] == 'scm-api' ) )
             $this->pan->connector = $this->configInput['connector'];
+        elseif( isset(PH::$args['api-plan']) || isset(PH::$args['api-replay']) )
+            $this->offlineAPI();
         // </editor-fold>
+    }
+
+    /**
+     * api-plan= / api-replay=: live filters / actions on an offline configuration (PanAPIOffline). The configuration
+     * gets a connector whose requests are planned (written into a PowerShell script) or answered from a bundle.
+     */
+    public function offlineAPI()
+    {
+        if( isset(PH::$args['api-plan']) && isset(PH::$args['api-replay']) )
+            derr( "api-plan= and api-replay= can not be used together", null, FALSE );
+        if( !isset($this->configInput['type']) || $this->configInput['type'] != 'file' )
+            derr( "api-plan= / api-replay= need an offline configuration: in=<file.xml>", null, FALSE );
+        if( !$this->pan->isFirewall() && !$this->pan->isPanorama() )
+            derr( "api-plan= / api-replay= support PAN-OS firewall and Panorama configurations", null, FALSE );
+
+        $host = isset(PH::$args['api-host']) ? (string)PH::$args['api-host'] : '';
+        $this->pan->connector = new PanAPIConnector( $host !== '' ? $host : 'offline', '', $this->pan->isPanorama() ? 'panorama' : 'panos' );
+
+        if( isset(PH::$args['api-plan']) )
+        {
+            PanAPIOffline::$commandLine = 'pan-os-php ' . implode( ' ', array_map( function( $a ) {
+                return preg_match( '/[\s()\'"]/', $a ) ? '"' . str_replace( '"', '\\"', $a ) . '"' : $a;
+            }, array_merge( array( 'type=' . $this->utilType ), array_filter( array_slice( $GLOBALS['argv'] ?? array(), 1 ), function( $a ) {
+                return stripos( $a, 'type=' ) !== 0;
+            } ) ) ) );
+            PanAPIOffline::startPlan( (string)PH::$args['api-plan'], $this->pan, $host );
+            PH::print_stdout( " - api-plan: API requests are planned into '" . PH::$args['api-plan'] . "' - no request is sent" );
+        }
+        else
+            PanAPIOffline::startReplay( (string)PH::$args['api-replay'] );
     }
 
     public function location_provided()
