@@ -113,7 +113,7 @@ pan-os-php type=rule in=scm-export://export/<TSG> location=any \
 | Argument | Meaning |
 |---|---|
 | `in=` | `scm-export://export/<TSG>` – the newest export of the TSG (or the folder of one export); `scm.xml` of step 2; `scm-api://<TSG>` – live from the tenant, nothing is kept |
-| `location=any` | rules of every folder and snippet; `location=<folder>` for one folder |
+| `location=any` | rules of every folder and snippet; `location=<folder>` for one folder (its parent folders and attached snippets are loaded with it, for their objects) |
 | `filter=` | only some rules, e.g. `'filter=(action eq allow)'`, `'filter=(name regex /^web-/)'`, `'filter=(dst has G-Servers)'` |
 | `actions=` | `exportToHtml:<file>` or `exportToExcel:<file>`, then options separated by `\|` |
 
@@ -135,7 +135,9 @@ The action name is case insensitive (`exporttohtml` = `exportToHtml`). A `/` in 
 
 1. **Loading the export.** `scm-export://export/<TSG>` takes the newest time stamped folder. The folder hierarchy is
    built first (Global → Prisma Access → Mobile Users / Remote Networks / own folders; snippets beside it). Then, for
-   every folder and snippet, the types the rules report needs are read from its JSON files:
+   every folder and snippet, the types the rules report needs are read from its JSON files - a folder always after
+   the snippets attached to it and after its parent folder, whatever the order of the folder list, so its rules find
+   the objects of these while loading:
    tags, addresses, address groups, regions, services, service groups, log forwarding profiles, security profiles,
    profile groups, schedules, security rules (pre and post). Each JSON object becomes the same object pan-os-php uses
    for a firewall or Panorama configuration (an SCM folder behaves like a device group).

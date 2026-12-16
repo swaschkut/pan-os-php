@@ -108,6 +108,73 @@ class PanSCMAPIConnector
     public $accountOfTsg = null;
 
 
+    /**
+     * The order in which the folders / snippets of a tenant are loaded: a folder after the snippets attached to it
+     * and after its parent folder (and that one's snippets, up to 'All'). Each folder is loaded with its objects and
+     * rules in one go; a rule or group that refers to an object of a parent folder not loaded yet got a placeholder
+     * of that name in its own folder, which then hid the real object (empty service_resolved_sum / src_resolved_sum of
+     * exportToHtml / exportToExcel, rules of a child folder listed before its parent in /config/setup/v1/folders).
+     * With $withAncestors the parents / snippets of the given containers are added (location=<folder>: its objects
+     * come from there as well).
+     *
+     * @param string[] $names container names as the loaders use them ('Shared' = 'Prisma Access')
+     * @return string[]
+     */
+    public static function loadOrder( BuckbeakConf $pan, array $names, $withAncestors = FALSE )
+    {
+        $find = function( $name ) use ( $pan ) {
+            if( $name === "Shared" )
+                return $pan->findContainer( "Prisma Access" );
+            foreach( array( 'findContainer', 'findSnippet', 'findDeviceCloud', 'findDeviceOnPrem' ) as $m )
+            {
+                $o = $pan->$m( $name );
+                if( $o !== null )
+                    return $o;
+            }
+            return null;
+        };
+        $nameOf = array();      // object id => the name the list uses for it
+        $subs = array();
+        foreach( $names as $name )
+        {
+            $o = $find( $name );
+            if( $o !== null && !isset( $nameOf[spl_object_id( $o )] ) )
+                $nameOf[spl_object_id( $o )] = $name;
+            $subs[] = array( $name, $o );
+        }
+        $out = array();
+        $done = array();
+        $visit = function( $o, $name, $depth ) use ( &$visit, &$out, &$done, &$nameOf, $withAncestors ) {
+            $id = spl_object_id( $o );
+            if( isset( $done[$id] ) || $depth > 50 )
+                return;
+            $done[$id] = TRUE;
+            $before = array();
+            if( method_exists( $o, 'getAttachedSnippets' ) )
+                foreach( (array)$o->getAttachedSnippets() as $s )
+                    if( is_object( $s ) )
+                        $before[] = $s;
+            if( isset( $o->parentContainer ) && is_object( $o->parentContainer ) )
+                $before[] = $o->parentContainer;
+            foreach( $before as $b )
+                if( $withAncestors || isset( $nameOf[spl_object_id( $b )] ) )
+                    $visit( $b, $nameOf[spl_object_id( $b )] ?? $b->name(), $depth + 1 );
+            $out[] = $name;
+        };
+        foreach( $subs as list( $name, $o ) )
+        {
+            if( $o === null )
+            {
+                // not a container of the configuration (reported by the caller)
+                if( !in_array( $name, $out, TRUE ) )
+                    $out[] = $name;
+                continue;
+            }
+            $visit( $o, $nameOf[spl_object_id( $o )], 0 );
+        }
+        return $out;
+    }
+
     static public $folderArray = array(
         "All",
         "Prisma Access",

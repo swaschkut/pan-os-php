@@ -23,6 +23,8 @@
  *  - dynamic address groups: members by their tag filter (own and parent folder)
  *  - type=rule actions=exporttohtml:…,ResolveAddressSummary|ResolveServiceSummary: the members of the groups resolved;
  *    the former address summary (…_resolved_sumOLD) only with ResolveAddressSummaryOLD
+ *  - load order: a folder listed before its parent folder in the folder list (rules of the child, objects of the
+ *    parent, a snippet attached to the child) - the objects resolved, also with location=<child folder>
  *   php tests/test_scm_rule_report.php
  */
 $repo = dirname( __DIR__ );
@@ -125,6 +127,45 @@ echo json_encode( $c->getDataFromObject( $pan->findContainer("Prisma Access")->a
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $dir . '/body.php' ) . ' 2>/dev/null', $bo );
 eq( json_decode( (string)end( $bo ), TRUE ), array( 'folder' => 'Prisma Access', 'name' => 'DAG-WebProd', 'description' => '', 'dynamic' => array( 'filter' => "'web' and 'prod'" ) ),
     'dynamic address group written to SCM (update): the filter as configured, not the internal (tag has …) form' );
+// load order (PanSCMAPIConnector::loadOrder): the API lists a child folder before its parent - its rules referred to
+// objects of the parent not loaded yet (a placeholder of the name in the child folder hid them: empty summaries)
+$exp2 = $dir . '/order/2222222222/20261216-120000';
+foreach( array( 'Rules-Child', 'Objects-Parent' ) as $x )
+    @mkdir( $exp2 . '/config/folders/' . $x, 0700, TRUE );
+@mkdir( $exp2 . '/config/snippets/Snip-Child', 0700, TRUE );
+$j( $exp2 . '/manifest.json', array( 'tsg_id' => '2222222222', 'areas' => array( 'config' ) ) );
+$j( $exp2 . '/config/01_folders.json', array( 'data' => array(
+    array( 'id' => 'f3', 'name' => 'Rules-Child', 'parent' => 'Objects-Parent', 'type' => 'container', 'snippets' => array( 'Snip-Child' ) ),
+    array( 'id' => 'f2', 'name' => 'Objects-Parent', 'parent' => 'All', 'type' => 'container' ),
+    array( 'id' => 'f1', 'name' => 'All', 'parent' => '', 'type' => 'container' ) ) ) );
+$j( $exp2 . '/config/02_snippets.json', array( 'data' => array( array( 'id' => 'n1', 'name' => 'Snip-Child', 'type' => 'custom' ) ) ) );
+$j( $exp2 . '/config/03_devices.json', array( 'data' => array() ) );
+$par = function( array $o ) { return $o + array( 'folder' => 'Objects-Parent' ); };
+$j( $exp2 . '/config/folders/Objects-Parent/20_addresses.json', array( 'data' => array( $par( array( 'id' => 'a1', 'name' => 'h-app', 'ip_netmask' => '192.0.2.30/32' ) ) ) ) );
+$j( $exp2 . '/config/folders/Objects-Parent/30_services.json', array( 'data' => array( $par( array( 'id' => 's1', 'name' => 'svc-https', 'protocol' => array( 'tcp' => array( 'port' => '443' ) ) ) ),
+    $par( array( 'id' => 's2', 'name' => 'svc-dns', 'protocol' => array( 'udp' => array( 'port' => '53' ) ) ) ) ) ) );
+$j( $exp2 . '/config/folders/Objects-Parent/31_service-groups.json', array( 'data' => array( $par( array( 'id' => 'g1', 'name' => 'SG-Parent', 'members' => array( 'svc-https', 'svc-dns' ) ) ) ) ) );
+$j( $exp2 . '/config/snippets/Snip-Child/30_services.json', array( 'data' => array( array( 'id' => 's3', 'name' => 'svc-snip', 'snippet' => 'Snip-Child', 'protocol' => array( 'tcp' => array( 'port' => '8443' ) ) ) ) ) );
+$rule = function( $id, $name, $src, $svc ) { return array( 'id' => $id, 'name' => $name, 'folder' => 'Rules-Child', 'from' => array( 'any' ), 'to' => array( 'any' ),
+    'source' => array( $src ), 'destination' => array( 'any' ), 'application' => array( 'any' ), 'service' => array( $svc ), 'action' => 'allow' ); };
+$j( $exp2 . '/config/folders/Rules-Child/84_security-rules-pre.json', array( 'data' => array( $rule( 'r1', 'r-object', 'h-app', 'svc-https' ),
+    $rule( 'r2', 'r-group', 'any', 'SG-Parent' ), $rule( 'r3', 'r-snippet', 'any', 'svc-snip' ) ) ) );
+$in2 = escapeshellarg( 'in=scm-export://' . $dir . '/order/2222222222' );
+foreach( array( 'any', 'Rules-Child' ) as $loc )
+{
+    list( $rc, $o ) = $run( 'type=rule ' . $in2 . ' location=' . $loc . ' ' . escapeshellarg( 'actions=exporttohtml:order-' . $loc . '.html,ResolveAddressSummary|ResolveServiceSummary' ) );
+    $got = array();
+    foreach( $table( $dir . '/order-' . $loc . '.html' ) as $row )
+        if( isset( $row['name'] ) && strpos( $row['name'], 'r-' ) === 0 )
+            $got[$row['name']] = array( preg_replace( '/[ |]*sport:.*$/', '', $row['service_resolved_sum'] ?? '' ), $row['service_resolved_nested_location'] ?? null, $row['src_resolved_sum'] ?? null );
+    ksort( $got );
+    eq( array( $rc, $got ), array( 0, array(
+        'r-group' => array( 'tcp/443 udp/53', 'Objects-Parent|Objects-Parent', '0.0.0.0-255.255.255.255' ),
+        'r-object' => array( 'tcp/443', 'Objects-Parent', '192.0.2.30' ),
+        'r-snippet' => array( 'tcp/8443', 'Snip-Child', '0.0.0.0-255.255.255.255' ) ) ),
+        'load order: rules of a child folder listed before its parent resolve the objects of the parent and of a snippet attached to it (location=' . $loc . ')' );
+}
+
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $x )
     echo $x . "\n";
