@@ -2094,6 +2094,17 @@ class RuleCallContext extends CallContext
         if( $rule->$typeSrcDst->isAny() )
             return array( '0.0.0.0/0', '::0-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff');
 
+        // one value per entry of AddressResolveNameNestedSummary() (same order): the object of the rule's location,
+        // else the member itself; an external dynamic list has no value here ('EDL'), an object without one ''
+        $valueOf = function( $member ) use ( $rule ) {
+            $tmp_member = $rule->owner->owner->addressStore->find( $member->name() );
+            if( $tmp_member === null )
+                $tmp_member = $member;
+            if( method_exists( $tmp_member, 'isEDL' ) && $tmp_member->isEDL() )
+                return 'EDL';
+            return method_exists( $tmp_member, 'value' ) ? (string)$tmp_member->value() : '';
+        };
+
         $allMembers = $rule->$typeSrcDst->getAll();
         $strMapping = array();
         foreach($allMembers as $member)
@@ -2103,28 +2114,12 @@ class RuleCallContext extends CallContext
                 /** @var AddressGroup $member */
                 $tmp_array = array();
                 $members = $member->expand(FALSE, $tmp_array, $rule->owner->owner);
-                #foreach($tmp_array as $groups)
-                #    $strMapping[] = "";
-                foreach( $members as $member )
-                {
-                    $tmp_member = $rule->owner->owner->addressStore->find($member->name());
-                    $strMapping[] = $tmp_member->value();
-                    #$strMapping[] = "group";
-                }
+                foreach( $members as $groupMember )
+                    $strMapping[] = $valueOf( $groupMember );
             }
-            elseif( $member->isEDL() )
-            {
-
-            }
-
             else
-            {
-                $tmp_member = $rule->owner->owner->addressStore->find($member->name());
-                $strMapping[] = $tmp_member->value();
-            }
-
+                $strMapping[] = $valueOf( $member );
         }
-
 
         if( count( $strMapping) === 1 && empty( $strMapping[0] ) )
             $strMapping = array();
