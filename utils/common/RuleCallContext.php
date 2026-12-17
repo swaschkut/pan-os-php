@@ -2095,14 +2095,17 @@ class RuleCallContext extends CallContext
             return array( '0.0.0.0/0', '::0-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff');
 
         // one value per entry of AddressResolveNameNestedSummary() (same order): the object of the rule's location,
-        // else the member itself; an external dynamic list has no value here ('EDL'), an object without one ''
+        // else the member itself; an external dynamic list has no value here ('EDL'), an object without one
+        // 'unresolved' (not in the configuration) / '---'
         $valueOf = function( $member ) use ( $rule ) {
             $tmp_member = $rule->owner->owner->addressStore->find( $member->name() );
             if( $tmp_member === null )
                 $tmp_member = $member;
             if( method_exists( $tmp_member, 'isEDL' ) && $tmp_member->isEDL() )
                 return 'EDL';
-            return method_exists( $tmp_member, 'value' ) ? (string)$tmp_member->value() : '';
+            // never empty: a list cell drops empty lines, every later value then stood next to the wrong name
+            $text = method_exists( $tmp_member, 'value' ) ? trim( (string)$tmp_member->value() ) : '';
+            return $text !== '' ? $text : self::nestedValueEmpty( $tmp_member );
         };
 
         $allMembers = $rule->$typeSrcDst->getAll();
@@ -2454,49 +2457,41 @@ class RuleCallContext extends CallContext
         else
             $allMembers = array();
 
+        // exactly one entry per entry of ServiceResolveNameNestedSummary(), same order: an entry is never left out
+        // and never empty - a list cell drops empty lines (config viewer columns, Excel), every later value then
+        // stood next to the wrong name
+        $valueOf = function( $member ) use ( $rule ) {
+            $tmp_member = $this->ServiceSummaryObject( $rule, $member );
+            $text = $tmp_member !== null ? trim( (string)$tmp_member->dstPortMapping( array(), $rule->owner->owner )->mappingToText() ) : '';
+            return $text !== '' ? $text : self::nestedValueEmpty( $tmp_member ?? $member );
+        };
+
         $strMapping = array();
-        foreach($allMembers as $member)
+        foreach( $allMembers as $member )
         {
             if( $member->isGroup() )
             {
                 $tmp_array = array();
-                $members = $member->expand(FALSE, $tmp_array, $rule->owner->owner);
-                foreach( $members as $member )
-                {
-                    $tmp_member = $this->ServiceSummaryObject( $rule, $member );
-                    if( $tmp_member === null )
-                        continue;
-
-                    $port_mapping = $tmp_member->dstPortMapping( array(), $rule->owner->owner );
-                    $mapping_texts = $port_mapping->mappingToText();
-
-
-                    $strMapping[] = $mapping_texts;
-                    #$strMapping[] = "group";
-                }
+                foreach( $member->expand( FALSE, $tmp_array, $rule->owner->owner ) as $groupMember )
+                    $strMapping[] = $valueOf( $groupMember );
             }
-
             else
-            {
-                $tmp_member = $this->ServiceSummaryObject( $rule, $member );
-                if( $tmp_member === null )
-                    continue;
-
-                $port_mapping = $tmp_member->dstPortMapping( array(), $rule->owner->owner );
-                $mapping_texts = $port_mapping->mappingToText();
-
-
-                $strMapping[] = $mapping_texts;
-
-            }
-
+                $strMapping[] = $valueOf( $member );
         }
 
-
-        if( count( $strMapping) === 1 && empty( $strMapping[0] ) )
-            $strMapping = array();
-
         return $strMapping;
+    }
+
+    /**
+     * the text of a ..._resolved_nested_value entry without a value: 'unresolved' for an object that is not in the
+     * configuration (tmp object), else '---'
+     */
+    private static function nestedValueEmpty( $object )
+    {
+        foreach( array( 'isTmpSrv', 'isTmpAddr', 'isTmp' ) as $m )
+            if( is_object( $object ) && method_exists( $object, $m ) && $object->$m() )
+                return 'unresolved';
+        return '---';
     }
     public function ServiceResolveNameNestedSummary( $rule )
     {
