@@ -24,7 +24,7 @@
  * which failed. Exit code 1 when a test failed. The output of every test is kept in a log file.
  *
  *   php tests/run_all.php                     every test
- *   php tests/run_all.php quick               without the long ones ( test_filters, test_actions: every filter /
+ *   php tests/run_all.php quick               without the long ones ( test_filters, test_actions, test_actions_scm: every filter /
  *                                             action through the CLI, about half an hour )
  *   php tests/run_all.php only=regions,mergers   only tests whose name contains one of these words
  *   php tests/run_all.php logdir=/path        where the log files go ( default: a new folder in the temp directory )
@@ -52,7 +52,7 @@ foreach( array_slice($argv, 1) as $arg )
 }
 
 // every filter / every action through the CLI
-$long = array('test_filters.php', 'test_actions.php');
+$long = array('test_filters.php', 'test_actions.php', 'test_actions_scm.php');
 
 // tests that work on files of their own and need arguments: not run here
 $needsArguments = array(
