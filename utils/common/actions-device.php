@@ -2424,6 +2424,93 @@ DeviceCallContext::$supportedActions['exportInventoryToExcel'] = array(
     )
 );
 
+/**
+ * the firewalls (serials) of a device group and of every device group below it - on screen, as HTML table
+ * (filename) and in the JSON output; hostname / model / IP / PAN-OS / connected only with a connector
+ * (in=api://, or api-replay=), from the configuration alone they are '-'
+ */
+DeviceCallContext::$supportedActions['display-devicegroup-firewalls'] = array(
+    'name' => 'display-devicegroup-firewalls',
+    'GlobalInitFunction' => function (DeviceCallContext $context) {
+        $context->dgFirewallRows = array();
+    },
+    'MainFunction' => function (DeviceCallContext $context) {
+        $dg = $context->object;
+        if( !( $dg instanceof DeviceGroup ) )
+            return;
+
+        $pathOf = function( DeviceGroup $g ) {
+            $names = array_keys( $g->parentDeviceGroups() );
+            if( ( $names[count( $names ) - 1] ?? '' ) !== 'shared' )
+                $names[] = 'shared';
+            return implode( ' > ', array_reverse( $names ) );
+        };
+
+        // the device group itself and every child device group (nested), each firewall with the group it is in
+        $groups = array( $dg->name() => $dg ) + $dg->childDeviceGroups( TRUE );
+        $store = $dg->owner->managedFirewallsStore ?? null;
+        $rows = array();
+        foreach( $groups as $g )
+            foreach( $g->getDevicesInGroup() as $serial => $device )
+            {
+                $fw = $store !== null ? $store->find( (string)$serial ) : null;
+                $text = function( $v ) { return ( $v === null || $v === '' ) ? '-' : (string)$v; };
+                $rows[] = array(
+                    'selected' => $dg->name(),
+                    'devicegroup' => $g->name(),
+                    'path' => $pathOf( $g ),
+                    'serial' => (string)$serial,
+                    'hostname' => $text( $fw->hostname ?? null ),
+                    'model' => $text( $fw->model ?? null ),
+                    'ip-address' => $text( $fw->mgmtIP ?? null ),
+                    'sw-version' => $text( $fw->version ?? null ),
+                    'connected' => ( $fw !== null && $fw->isConnected ) ? 'yes' : '-',
+                    'vsys' => implode( ',', (array)( $device['vsyslist'] ?? array() ) ),
+                );
+            }
+        usort( $rows, function( $a, $b ) { return strcmp( $a['path'], $b['path'] ) ?: strcmp( $a['serial'], $b['serial'] ); } );
+
+        PH::print_stdout( $context->padding . "* DeviceGroup '" . $dg->name() . "' - " . count( $rows ) . " firewall(s) incl. child device groups:" );
+        foreach( $rows as $r )
+            PH::print_stdout( $context->padding . "  - " . $r['serial'] . "  " . $r['hostname'] . "  [" . $r['path'] . "]" . ( $r['vsys'] !== '' ? "  vsys: " . $r['vsys'] : '' ) );
+
+        PH::$JSON_TMP['sub']['object'][$dg->name()]['name'] = $dg->name();
+        PH::$JSON_TMP['sub']['object'][$dg->name()]['firewalls'] = $rows;
+        foreach( $rows as $r )
+            $context->dgFirewallRows[] = $r;
+    },
+    'GlobalFinishFunction' => function (DeviceCallContext $context) {
+        $filename = $context->arguments['filename'];
+        if( $filename === 'false' || $filename === '' )
+            return;
+        if( isset( $_SERVER['REQUEST_METHOD'] ) )
+            $filename = "project/html/" . $filename;
+
+        $fields = array( 'selected' => 'selected DG', 'devicegroup' => 'device group', 'path' => 'DG hierarchy', 'serial' => 'serial',
+            'hostname' => 'hostname', 'model' => 'model', 'ip-address' => 'ip-address', 'sw-version' => 'sw-version', 'connected' => 'connected', 'vsys' => 'vsys' );
+        $headers = '';
+        foreach( $fields as $title )
+            $headers .= "<th>" . $title . "</th>\n";
+        $lines = '';
+        foreach( $context->dgFirewallRows as $i => $r )
+        {
+            $lines .= ( $i % 2 == 0 ) ? "<tr>\n" : "<tr bgcolor=\"#DDDDDD\">";
+            foreach( $fields as $key => $title )
+                $lines .= "<td>" . PH::panosphp_htmlspecialchars( $r[$key] ) . "</td>";
+            $lines .= "</tr>\n";
+        }
+
+        require_once dirname(__FILE__) . '/../lib/ExportToHtmlHelper.php';
+        require_once dirname(__FILE__) . '/../lib/FilePutContents.php';
+        FilePutContents::putContents( $filename, ExportToHtmlHelper::buildHtmlExport( $headers, $lines ) );
+    },
+    'args' => array(
+        'filename' => array('type' => 'string', 'default' => 'false',
+            'help' => "HTML table of the firewalls (optional, without: only on screen / JSON). Select the device group with devicetype=devicegroup 'filter=(name eq IDMZ)'"
+        )
+    )
+);
+
 DeviceCallContext::$supportedActions['exportLicenseToExcel'] = array(
     'name' => 'exportLicenseToExcel',
     'GlobalInitFunction' => function (DeviceCallContext $context) {

@@ -2774,6 +2774,19 @@
                 },
                 "help": "offline report: what changes on the firewalls of each device group when Panorama setting\n'ancestor-objects-take-precedence' is switched (no -> yes or yes -> no, depending on the current value)\noptional: filename=report.csv"
             },
+            "display-devicegroup-firewalls": {
+                "name": "display-devicegroup-firewalls",
+                "GlobalInitFunction": {},
+                "MainFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "false",
+                        "help": "HTML table of the firewalls (optional, without: only on screen \/ JSON). Select the device group with devicetype=devicegroup 'filter=(name eq IDMZ)'"
+                    }
+                }
+            },
             "display-shadowrule": {
                 "name": "display-shadowrule",
                 "GlobalInitFunction": {},

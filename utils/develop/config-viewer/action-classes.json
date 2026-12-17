@@ -469,6 +469,10 @@
                 "class": "writes-file",
                 "file_arg": 0
             },
+            "display-devicegroup-firewalls": {
+                "class": "writes-file",
+                "file_arg": 0
+            },
             "display-shadowrule": {
                 "class": "network"
             },
