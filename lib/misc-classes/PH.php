@@ -2945,6 +2945,9 @@ class PH
             return TRUE;
         if( $store instanceof ThreatStore )
             return TRUE;
+        // the predefined lists of Palo Alto Networks ( panw-… )
+        if( $store instanceof EDLStore && $store->isPredefinedStore() )
+            return TRUE;
         // SCM: the location of the store is the predefined snippet
         $location = $store->owner ?? null;
         if( $location instanceof Snippet && $location->isPredefined() )

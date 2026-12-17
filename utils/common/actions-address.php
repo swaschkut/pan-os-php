@@ -316,8 +316,19 @@ AddressCallContext::$supportedActions[] = array(
             elseif( get_class($object->owner->owner) == "PANConf" )
                 $deviceGroupToAdd = $object->owner->owner->findVirtualSystem($deviceGroupName);
             else
-                derr("action is not defined yet for class: " . get_class($object->owner->owner));
+            {
+                // a vsys / snippet: no location below it, a group elsewhere cannot reference the object ( before: the
+                // whole run ended with "action is not defined yet for class" )
+                $string = "because '" . $deviceGroupName . "' is not a location below '" . $objectlocation . "' ( " . get_class($object->owner->owner) . " ) - a group there cannot reference this object";
+                PH::ACTIONstatus( $context, "SKIPPED", $string );
+                return;
+            }
 
+            if( $deviceGroupToAdd === null )
+            {
+                PH::ACTIONstatus( $context, "SKIPPED", "location '" . $deviceGroupName . "' not found" );
+                return;
+            }
             $addressGroupToAdd = $deviceGroupToAdd->addressStore->find($addressGroupName);
         }
 

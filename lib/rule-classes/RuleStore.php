@@ -467,7 +467,9 @@ class RuleStore
             {
                 $nextDgToInspect = array();
 
-                foreach( $this->owner->_childDeviceGroups as $dg )
+                // the level being inspected - before always the direct children: with a device group two levels
+                // below ( grandchild ) the loop never ended ( rule copy / clone to a device group hung )
+                foreach( $dgToInspect as $dg )
                 {
                     if( !$dg->$varName->isRuleNameAvailable($name, FALSE) )
                         return FALSE;

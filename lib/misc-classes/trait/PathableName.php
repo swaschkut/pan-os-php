@@ -97,6 +97,10 @@ trait PathableName
         // every kind of location ( Panorama / firewall and SCM / Prisma Access folders, devices, snippets ) - before
         // only Panorama / firewall: "cannot find PanoramaConf or PANConf object" for an object of an SCM configuration
         $location = PH::getLocationString($this);
+        // a predefined object ( service-http, panw-… lists, predefined log forwarding profiles, … ) is in no location
+        // of the configuration
+        if( $location === FALSE && PH::isPredefinedObject($this) )
+            return 'predefined';
         if( $location === FALSE )
             derr("cannot find the location of '" . ( method_exists($this, 'name') ? $this->name() : get_class($this) ) . "'");
         return $location;

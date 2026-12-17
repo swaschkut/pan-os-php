@@ -2067,6 +2067,11 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( !isset( $rule->services ) || $rule->services === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "services are not supported for a rule of type '" . get_class( $rule ) . "'" );
+            return;
+        }
         if( !$rule->isSecurityRule()  )
         {
             $string = "Rule is of type ".get_class($rule)." - not supported";
@@ -2089,6 +2094,11 @@ RuleCallContext::$supportedActions[] = array(
         {
             $string = "DefaultSecurityRule - action not supported";
             PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
+        if( !isset( $rule->services ) || $rule->services === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "services are not supported for a rule of type '" . get_class( $rule ) . "'" );
             return;
         }
         if( $rule->isNatRule()  )
@@ -2123,6 +2133,11 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( !isset( $rule->services ) || $rule->services === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "services are not supported for a rule of type '" . get_class( $rule ) . "'" );
+            return;
+        }
         $objectFind = $rule->services->parentCentralStore->find($context->arguments['svcName']);
         if( $objectFind === null )
             derr("service named '{$context->arguments['svcName']}' not found", null, FALSE);
@@ -2145,6 +2160,11 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( !isset( $rule->services ) || $rule->services === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "services are not supported for a rule of type '" . get_class( $rule ) . "'" );
+            return;
+        }
         $objectFind = $rule->services->parentCentralStore->find($context->arguments['svcName']);
         if( $objectFind === null )
             derr("service named '{$context->arguments['svcName']}' not found", null, FALSE);
@@ -2165,6 +2185,11 @@ RuleCallContext::$supportedActions[] = array(
         {
             $string = "DefaultSecurityRule - action not supported";
             PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
+        if( !isset( $rule->services ) || $rule->services === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "services are not supported for a rule of type '" . get_class( $rule ) . "'" );
             return;
         }
         $objectFind = $rule->services->parentCentralStore->find($context->arguments['svcName']);

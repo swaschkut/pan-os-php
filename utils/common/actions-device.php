@@ -5320,6 +5320,13 @@ DeviceCallContext::$supportedActions['system-mgt-config_users'] = array(
             $cursor = DH::findXPathSingleEntryOrDie( "/config/mgt-config", $context->object->owner->xmldoc);
 
             $cursor = DH::findFirstElement('users', $cursor);
+            // a configuration without local users ( before: "Attempt to read property childNodes on false" )
+            if( $cursor === FALSE )
+            {
+                PH::print_stdout( $context->padding . "* no users in /config/mgt-config" );
+                $context->first = false;
+                return;
+            }
 
             foreach( $cursor->childNodes as $user )
             {

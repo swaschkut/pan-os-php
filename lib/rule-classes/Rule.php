@@ -2001,8 +2001,9 @@ class Rule
             foreach( $addressContainer->getAll() as $address )
             {
                 /* @var Address|AddressGroup $address */
-                $address->getIP4Mapping();
-                $containerMapping = $address->_ip4Map;
+                // the map getIP4Mapping() returns: an address group has no _ip4Map ( before: "Undefined property:
+                // AddressGroup::$_ip4Map" )
+                $containerMapping = $address->getIP4Mapping();
 
                 /* @var IP4Map $ipMapping */
                 if( !$fullIPv4ZoneMap->includesOtherMap($containerMapping) )

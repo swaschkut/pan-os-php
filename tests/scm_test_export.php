@@ -1,7 +1,7 @@
 <?php
 /**
  * A synthetic SCM configuration as scm_pa_export.php writes it ( for in=scm-export://<folder> ), shared by the tests
- * ( tests/test_actions_scm.php, tests/test_location_hierarchy.php ). No customer data:
+ * ( tests/test_actions_platforms.php, tests/test_location_hierarchy.php ). No customer data:
  *   folders All > ngfw-shared > OBJ > RULES, Prisma Access; snippet 'snip-obj' attached to All
  *   tags, addresses (ip / range / fqdn / duplicate), address groups (static / nested / dynamic), services, service
  *   groups, schedule, EDL, application group / filter, log forwarding profile, profile group, URL category,

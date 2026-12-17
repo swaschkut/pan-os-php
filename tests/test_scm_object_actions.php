@@ -1,7 +1,7 @@
 <?php
 /**
  * actions on objects / rules of an SCM configuration ( in=scm-export://, synthetic export of tests/scm_test_export.php ),
- * found by tests/test_actions_scm.php:
+ * found by tests/test_actions_platforms.php:
  * - tag actions: the tag container of an object made from the XML template had no store ( "find() on null" )
  * - zone actions of rules: the same for the zone container
  * - zone calculation: no routing in an SCM configuration - a clear error instead of "virtualRouterStore on null"
