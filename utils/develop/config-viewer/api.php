@@ -18,11 +18,18 @@
  */
 
 /**
- * config-viewer API (prototype). JSON only. Routes (api.php/<route>):
+ * config-viewer API. JSON only. Routes (api.php/<route>):
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
- *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT projects/<pid>/network (owner), POST projects/<pid>/import/runs
+ *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), PUT keys/token-access (what API tokens may do with them), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT offline (admin: offline mode, no internet), GET diagnostics, GET diagnostics/file?note= (admin: encrypted for the support), PUT projects/<pid>/network (owner), PUT projects/<pid>/mcp (owner), POST projects/<pid>/import/runs
  *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
- *   GET|POST users, PUT|DELETE users/<name> (network, conntest, hosts), POST users/<name>/password, GET audit   (admin)
+ *   POST projects/<pid>/configs/<cid>/device-write/runs {kid, mode dry-run|apply, dry_run}, POST projects/<pid>/device-commit/runs {kid}, POST projects/<pid>/device-push/runs {kid, devicegroups}, GET approvals, POST projects/<pid>/runs/<jid>/approval {decision approve|refuse}
+ *   GET|POST csp/shares, DELETE csp/shares/<id> (the owner shares a CSP account: user, perms read|sync, parts), GET csp/accounts (own + shared), GET csp/<csp>/<part>?serial=&q=&offset=&limit=&owner=, POST csp/<csp>/sync {full, owner}; GET|POST user-tokens, DELETE user-tokens/<tid> (API tokens without project: csp_perms, csp_ids)
+ *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), POST panw-data/<source>/calc {input} (the calculator of a source, e.g. the credits estimators), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}, POST / GET panw-data/support/licences (the licence files of a device), POST panw-data/support/download {csp, kind, content, file}, GET panw-data/support/files[/<folder>/<file>], DELETE panw-data/support/files/<folder>/<file>
+ *   (every row as a file), GET panw-data/<source>/images/<name>; GET panw-data/export (all sources with data as one zip), POST panw-data/import (file, newer, only), POST panw-data/runs {full} (all sources), POST panw-data/<source>/runs {full}, POST|DELETE panw-data/<source> (admin / user allowed to update)
+ *   GET|POST users, PUT|DELETE users/<name> (network, conntest, ssh, hosts), POST users/<name>/password, GET audit   (admin)
+ *   GET plugin-pages/<plugin>-<page>?<params> (a global page of a plug-in: its reports), POST plugin-pages/<plugin>-<page>/blocks/<block>/action?<params> {action, kid, values}, GET plugin-pages/<plugin>-<page>/blocks/<block>/export?<params>&format=; a project page: …/projects/<pid>/pages/<plugin>-<page>/blocks/<block>/action | export
+ *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
+ *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
  *   POST conntest (connection test), GET|POST requests, DELETE requests/<rid> (own requests: network to hosts, connection test),
  *   GET requests?all=1, PUT requests/<rid> (admin: approve / reject)
  *   GET projects/<pid>/audit                                              (owner)
@@ -33,10 +40,18 @@
  *   GET …/<cid>/<resource>[/<name>], POST …/<cid>/<resource>/actions            (REST per type, e.g. addresses, rules)
  *   POST …/<cid>/stats/runs; GET projects/<pid>/runs[/<jid>[/files/<name>]], DELETE projects/<pid>/runs/<jid>   (jobs)
  *   GET …/<cid>/objects, GET …/<cid>/status, POST …/<cid>/change, POST …/<cid>/undo, POST …/<cid>/save, POST …/<cid>/discard
+ *   POST mcp                                       (MCP server, Streamable HTTP, API token only: lib/ViewerMcp.php)
+ *   GET ssh, POST ssh/sessions {kid | host, port, user, password; transcript, cols, rows}, GET ssh/sessions/<sid>/output?since=&wait=,
+ *   POST ssh/sessions/<sid>/input {data}, POST ssh/sessions/<sid>/resize {cols, rows}, DELETE ssh/sessions/<sid>,
+ *   GET|DELETE ssh/transcripts/<sid>, DELETE ssh/hostkeys?host=&port=      (SSH console: a person only, lib/ViewerAppSsh.php)
  * Every route except login needs a session (browser) or "Authorization: Bearer <API token>" (scripts);
  * with a session every route that is not GET needs the header X-CSRF-Token.
  */
+// warnings / notices never into the answer (they would break the JSON and name paths of the server) - to the log
+ini_set( 'display_errors', '0' );
+ini_set( 'log_errors', '1' );
 require_once dirname(__FILE__) . '/lib/ViewerApp.php';
+require_once dirname(__FILE__) . '/lib/ViewerMcp.php';
 
 header( 'Content-Type: application/json; charset=utf-8' );
 header( 'Cache-Control: no-store' );
@@ -50,7 +65,7 @@ header( "Content-Security-Policy: default-src 'none'; frame-ancestors 'none'" );
  * download (configuration, project file, result file of a run). Filled while the request is handled.
  */
 $viewerAudit = array( 'app' => null, 'user' => null, 'token' => null, 'pid' => null, 'method' => $_SERVER['REQUEST_METHOD'] ?? 'GET',
-    'route' => (string)( $_SERVER['PATH_INFO'] ?? '' ), 'body' => array(), 'download' => FALSE );
+    'route' => (string)( $_SERVER['PATH_INFO'] ?? '' ), 'body' => array(), 'download' => FALSE, 'skip' => FALSE );
 
 /**
  * address of the client for the audit log and the login lock. Behind the reverse proxy (PANOSPHP_VIEWER_TLS_PROXY=1)
@@ -71,9 +86,28 @@ function viewerAudit( int $code ): void
 {
     global $viewerAudit;
     $a = $viewerAudit;
-    if( $a['app'] === null || ( $a['method'] === 'GET' && !$a['download'] ) )
+    // skip: the keys of an SSH console (one request per key; start and end of the session are logged)
+    if( $a['app'] === null || ( $a['method'] === 'GET' && !$a['download'] ) || !empty( $a['skip'] ) )
         return;
     $a['app']->auditWrite( $a['user'], $a['token'], viewerClientAddr(), $a['pid'], $a['method'], $a['route'], $code, $a['body'] + $_GET );
+}
+
+/**
+ * a file the viewer made (an export): an attachment, never shown by the browser as a page of the viewer (sandboxed),
+ * not cached; the audit log notes the download
+ */
+function viewerFileOut( array $d ): void
+{
+    global $viewerAudit;
+    $viewerAudit['download'] = TRUE;
+    viewerAudit( 200 );
+    header( 'Content-Type: ' . $d['type'] );
+    header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+    header( 'X-Content-Type-Options: nosniff' );
+    header( "Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'" );
+    header( 'Cache-Control: no-store' );
+    echo $d['body'];
+    exit;
 }
 
 function viewerOut( $data, int $code = 200 ): void
@@ -94,6 +128,48 @@ function viewerBody(): array
         throw new ViewerException( 'JSON body expected', 400 );
     $GLOBALS['viewerAudit']['body'] = $j;
     return $j;
+}
+
+/**
+ * POST api.php/mcp: the MCP server of the viewer (lib/ViewerMcp.php). Only with an API token (no session: a browser
+ * never calls it). One JSON-RPC message per request, the answer as application/json; a notification: 202 without body.
+ * GET (a stream of the server, removed in 2026-07-28) and DELETE (end of a session): 405. Modern (2026-07-28) and legacy
+ * clients: McpServer::handleHttp (headers against the body, HTTP status of the modern errors).
+ */
+function viewerMcp( ViewerApp $app, array $user, bool $byToken, string $method ): void
+{
+    global $viewerAudit;
+    if( !$byToken )
+        throw new ViewerException( 'MCP needs an API token (Authorization: Bearer)', 401 );
+    // DNS rebinding: a request of a web page of another site (it sends its Origin) is refused
+    $origin = (string)( $_SERVER['HTTP_ORIGIN'] ?? '' );
+    if( $origin !== '' && strcasecmp( (string)parse_url( $origin, PHP_URL_HOST ) . ( parse_url( $origin, PHP_URL_PORT ) ? ':' . parse_url( $origin, PHP_URL_PORT ) : '' ),
+            (string)( $_SERVER['HTTP_HOST'] ?? '' ) ) !== 0 )
+        throw new ViewerException( 'Origin not allowed', 403 );
+    if( $method !== 'POST' )
+    {
+        header( 'Allow: POST' );
+        throw new ViewerException( 'method not allowed', 405 );
+    }
+    $raw = (string)file_get_contents( 'php://input', FALSE, null, 0, 1048576 );
+    $msg = json_decode( $raw, TRUE );
+    // audit: "<JSON-RPC method> <tool>" as action, the project and the known fields of the arguments (type, location,
+    // filter, name, …: the allow list of the audit log)
+    $args = is_array( $msg['params']['arguments'] ?? null ) ? $msg['params']['arguments'] : array();
+    $viewerAudit['body'] = is_array( $msg ) ? array( 'action' => trim( ( is_string( $msg['method'] ?? null ) ? $msg['method'] : '' ) . ' '
+        . ( is_string( $msg['params']['name'] ?? null ) ? $msg['params']['name'] : '' ) ) ) + array_diff_key( $args, array( 'action' => 1 ) ) : array();
+    $viewerAudit['pid'] = is_string( $args['project'] ?? null ) ? $args['project'] : null;
+    // MCP-Protocol-Version, Mcp-Method, Mcp-Name against the body; legacy (initialize) and modern (2026-07-28, _meta per
+    // request) clients on the same endpoint (McpServer::handleHttp)
+    list( $code, $answer ) = ViewerMcp::server( $app, $user )->handleHttp( $raw, function( string $name ) {
+        $v = $_SERVER['HTTP_' . strtoupper( str_replace( '-', '_', $name ) )] ?? null;
+        return is_string( $v ) ? $v : null;
+    } );
+    viewerAudit( $code );
+    http_response_code( $code );
+    if( $answer !== null )
+        print $answer;
+    exit;
 }
 
 try
@@ -121,6 +197,21 @@ try
     // ---- without a session: help pages, the first administrator of a new installation, login
     if( $r0 === 'docs' && $method === 'GET' && count( $route ) <= 2 )
         viewerOut( count( $route ) === 1 ? array( 'docs' => ViewerApp::docsList() ) : ViewerApp::docsGet( $route[1] ) );
+    // a file of the help pages to download (fixed list, e.g. the Postman collection of this API)
+    if( $r0 === 'docs-files' && $method === 'GET' && count( $route ) === 2 )
+    {
+        $host = (string)( $_SERVER['HTTP_HOST'] ?? '' );
+        $script = (string)( $_SERVER['SCRIPT_NAME'] ?? '' );
+        $base = preg_match( '/^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$/', $host ) && preg_match( '#^(/[A-Za-z0-9._-]+)*/api\.php$#', $script )
+            ? ( $secure ? 'https://' : 'http://' ) . $host . $script : null;
+        $f = ViewerApp::docsFile( $route[1], $base );
+        header( 'Content-Type: ' . $f['type'] );
+        header( 'Content-Disposition: attachment; filename="' . $f['name'] . '"' );
+        header( 'Cache-Control: no-store' );
+        header( 'X-Content-Type-Options: nosniff' );
+        echo $f['content'];
+        exit;
+    }
     if( $r0 === 'setup' && count( $route ) === 1 )
     {
         if( $method === 'GET' )
@@ -161,7 +252,10 @@ try
         $user['is_admin'] = 0;
         $csrf = null;
         $viewerAudit['token'] = $user['token']['tid'];
-        if( in_array( $r0, array( 'logout', 'password', 'users', 'license', 'keys', 'network', 'ldap', 'conntest', 'requests' ), TRUE ) )
+        if( in_array( $r0, array( 'logout', 'password', 'users', 'license', 'keys', 'network', 'offline', 'diagnostics', 'ldap', 'conntest', 'requests', 'user-tokens', 'approvals', 'ssh' ), TRUE ) )
+            throw new ViewerException( 'not found', 404 );
+        // a token of the user without a project: the CSP data, the public PANW data, MCP and the help - nothing else
+        if( ( $user['token']['kind'] ?? '' ) === 'user' && !in_array( $r0, array( 'mcp', 'csp', 'panw-data', 'docs', 'docs-files' ), TRUE ) )
             throw new ViewerException( 'not found', 404 );
     }
     else
@@ -185,6 +279,10 @@ try
     $viewerAudit['user'] = $user['name'];
     $admin = (bool)$user['is_admin'];
     $key = $method . ' ' . $r0;
+
+    // MCP (Model Context Protocol, Streamable HTTP): one JSON-RPC message per POST, API token only (todo/mcp-server.md)
+    if( $r0 === 'mcp' && count( $route ) === 1 )
+        viewerMcp( $app, $user, $byToken, $method );
 
     if( $key === 'POST logout' )
     {
@@ -232,6 +330,35 @@ try
     if( $key === 'GET meta' )
         viewerOut( $app->meta() + array( 'plugins' => $app->pluginMeta( $admin ) ) );
 
+    // version and update: everybody sees the version and whether there is a newer one and may check now (a user who is
+    // no administrator: at most every 5 minutes); an administrator - or a user an administrator allows it - starts the
+    // update (the job runner does it: lib/ViewerAppUpdate.php)
+    if( $r0 === 'update' )
+    {
+        $mayUpdate = $app->updateAllowed( $user );
+        if( $method === 'GET' && count( $route ) === 1 )
+            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) );
+        if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'check' )
+        {
+            $app->updateCheck( TRUE, $admin ? 0 : ViewerApp::$updateCheckUser );
+            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) );
+        }
+        if( !$mayUpdate )
+            throw new ViewerException( 'not found', 404 );
+        if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'maintenance' )
+        {
+            $b = viewerBody();
+            $viewerAudit['body'] = array( 'maintenance' => !empty( $b['on'] ) ? 'on' : 'off', 'reason' => is_string( $b['reason'] ?? null ) ? substr( $b['reason'], 0, 200 ) : '' );
+            viewerOut( $app->maintenanceRequest( $user, !empty( $b['on'] ), is_string( $b['reason'] ?? null ) ? $b['reason'] : '' ) );
+        }
+        if( $method === 'POST' && count( $route ) === 1 )
+        {
+            $b = viewerBody();
+            $viewerAudit['body'] = array( 'force' => !empty( $b['force'] ) );
+            viewerOut( $app->updateRequest( $user, !empty( $b['force'] ) ), 202 );
+        }
+    }
+
     if( $r0 === 'audit' && $method === 'GET' && count( $route ) == 1 )
         viewerOut( array( 'audit' => $app->auditList( $user, null, $_GET ) ) );
 
@@ -264,7 +391,7 @@ try
         }
         // what the user may beyond projects: network, connection test, own hosts
         if( $method === 'PUT' && count( $route ) == 2 )
-            viewerOut( $app->userPermissions( $route[1], viewerBody() ) );
+            viewerOut( $app->userPermissions( $route[1], viewerBody(), $user ) );
         // a new password for a user (made by the viewer, shown once to the administrator)
         if( $method === 'POST' && count( $route ) == 3 && $route[2] === 'password' )
             viewerOut( array( 'user' => $route[1], 'password' => $app->userNewPassword( $route[1] ) ) );
@@ -303,6 +430,36 @@ try
             viewerOut( $app->requestDecide( $user, $route[1], viewerBody() ) );
         }
     }
+    // diagnostics of the installation (administrator): made here, not as a run - it works while the queue is stuck
+    if( $r0 === 'diagnostics' && $method === 'GET' )
+    {
+        if( !$admin )
+            throw new ViewerException( 'not found', 404 );
+        if( count( $route ) === 1 )
+            viewerOut( $app->diagnostics() );
+        if( count( $route ) === 2 && $route[1] === 'file' )
+        {
+            $d = $app->diagnosticsFile( is_string( $_GET['note'] ?? null ) ? $_GET['note'] : '' );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: application/octet-stream' );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( 'Content-Length: ' . strlen( $d['data'] ) );
+            print $d['data'];
+            exit;
+        }
+    }
+    // offline mode (administrator): nothing to the internet - update check, PANW data, Threat Vault, SCM / TSG, MaxMind
+    if( $r0 === 'offline' && count( $route ) === 1 && $method === 'PUT' )
+    {
+        if( !$admin )
+            throw new ViewerException( 'not found', 404 );
+        $b = viewerBody();
+        $viewerAudit['body'] = array( 'offline' => !empty( $b['on'] ) && $b['on'] !== 'false' ? 'on' : 'off' );
+        $app->offlineSet( $user, $b['on'] ?? FALSE );
+        viewerOut( $app->updateInfo( $app->updateAllowed( $user ) ) + array( 'offline_set' => TRUE ) );
+    }
     // network for runs (administrator): on / off, allow list, deny list
     if( $r0 === 'network' && count( $route ) === 1 )
     {
@@ -340,12 +497,234 @@ try
         }
         throw new ViewerException( 'not found', 404 );
     }
+    // tab "PANW data": public data of Palo Alto Networks (release notes, …) - read: every user; update (a run of the
+    // project of the installation), upload (zip of type=panw-data pack), back to the image: administrators
+    // the sign-in of the user at Palo Alto Networks (Threat Vault website, later the support portal): user name +
+    // password (kept encrypted, never shown), the second factor entered here; GET state, POST start, POST select / code,
+    // DELETE (session; ?all=1 also user name and password)
+    if( $r0 === 'panw-sso' )
+    {
+        $n = count( $route );
+        if( $method === 'GET' && $n === 1 )
+            viewerOut( $app->panwSsoInfo( $user ) );
+        if( $method === 'POST' && $n === 1 )
+        {
+            $b = viewerBody();
+            $viewerAudit['body'] = array( 'user' => is_string( $b['user'] ?? null ) ? substr( $b['user'], 0, 254 ) : '' );
+            viewerOut( $app->panwSsoStart( $user, $b ) );
+        }
+        if( $method === 'POST' && $n === 2 && in_array( $route[1], array( 'select', 'code' ), TRUE ) )
+        {
+            // never the code in the audit log
+            $viewerAudit['body'] = array();
+            viewerOut( $app->panwSsoNext( $user, $route[1], viewerBody() ) );
+        }
+        if( $method === 'DELETE' && $n === 1 )
+        {
+            $app->panwSsoForget( $user, ( $_GET['all'] ?? '' ) === '1' );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+    }
+
+    // CSP data shared per CSP account id (step 4b of todo/mcp-server.md): the shares of the owner, the accounts I reach
+    // (own and shared), the rows of a part, a sync with the sign-in of the owner
+    if( $r0 === 'csp' )
+    {
+        $n = count( $route );
+        if( $method === 'GET' && $n === 2 && $route[1] === 'shares' )
+            viewerOut( $app->cspShareList( $user ) );
+        if( $method === 'POST' && $n === 2 && $route[1] === 'shares' )
+            viewerOut( $app->cspShareSet( $user, viewerBody() ), 201 );
+        if( $method === 'DELETE' && $n === 3 && $route[1] === 'shares' )
+        {
+            $app->cspShareDelete( $user, $route[2] );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+        if( $method === 'GET' && $n === 2 && $route[1] === 'accounts' )
+            viewerOut( array( 'accounts' => $app->cspAccounts( $user ) ) );
+        if( $method === 'GET' && $n === 3 && ctype_digit( $route[1] ) )
+            viewerOut( $app->cspQuery( $user, $route[1], $route[2], $_GET ) );
+        if( $method === 'POST' && $n === 3 && ctype_digit( $route[1] ) && $route[2] === 'sync' )
+            viewerOut( $app->cspSync( $user, $route[1], viewerBody() ), 202 );
+    }
+    // the runs waiting for my approval (commit / push of an API token to a device, step 4a) - session only
+    if( $r0 === 'approvals' && $method === 'GET' && count( $route ) === 1 )
+        viewerOut( $app->deviceApprovals( $user ) );
+    // API tokens of the user without a project (CSP data, public PANW data) - session only
+    if( $r0 === 'user-tokens' )
+    {
+        if( $method === 'GET' && count( $route ) === 1 )
+            viewerOut( $app->userTokenList( $user ) );
+        if( $method === 'POST' && count( $route ) === 1 )
+            viewerOut( $app->userTokenCreate( $user, viewerBody() ), 201 );
+        if( $method === 'DELETE' && count( $route ) === 2 )
+        {
+            $app->userTokenDelete( $user, $route[1] );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+    }
+
+    // global pages of plug-ins (interface 2, scope global - report blocks): plugin-pages/<plugin>-<page>?<params>  GET;
+    // …/blocks/<block>/action  POST;  …/blocks/<block>/export?format=  GET
+    if( $r0 === 'plugin-pages' )
+    {
+        $n = count( $route );
+        if( $n === 2 && $method === 'GET' )
+            viewerOut( $app->pluginGlobalPageGet( $user, $route[1], $_GET ) );
+        if( $n === 5 && $route[2] === 'blocks' && $route[4] === 'action' && $method === 'POST' )
+            viewerOut( $app->pluginReportAction( $user, null, $route[1], $route[3], viewerBody(), $_GET ) );
+        if( $n === 5 && $route[2] === 'blocks' && $route[4] === 'export' && $method === 'GET' )
+            viewerFileOut( $app->pluginReportExport( $user, null, $route[1], $route[3], $_GET ) );
+        throw new ViewerException( 'not found', 404 );
+    }
+    if( $r0 === 'panw-data' )
+    {
+        $n = count( $route );
+        if( $method === 'GET' && $n === 1 )
+            viewerOut( $app->panwList( $user ) );
+        // export of every source with a local copy (every user), import of such an export (administrator / user allowed to update)
+        // the support portal - the copy of the user: state, a sync (run), automatic sync on / off, one asset again
+        if( $n === 2 && $route[1] === 'support' && $method === 'GET' )
+            viewerOut( $app->panwSupportStatus( $user ) );
+        if( $n === 3 && $route[1] === 'support' && $method === 'POST' && $route[2] === 'sync' )
+            viewerOut( $app->panwSupportSync( $user, viewerBody() ), 202 );
+        if( $n === 3 && $route[1] === 'support' && $method === 'POST' && $route[2] === 'refresh' )
+            viewerOut( $app->panwSupportRefresh( $user, viewerBody() ) );
+        // the licence files of a device: fetched now (POST), as a zip from the copy (GET)
+        if( $n === 3 && $route[1] === 'support' && $method === 'POST' && $route[2] === 'licences' )
+            viewerOut( $app->panwSupportLicences( $user, viewerBody() ) );
+        if( $n === 3 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'licences' )
+        {
+            $d = $app->panwSupportLicenceZip( $user, $_GET );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: application/zip' );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( 'Cache-Control: no-store' );
+            echo $d['body'];
+            exit;
+        }
+        // the files of the Updates page: a download into the installation (a run), the list, a file, removing it
+        if( $n === 3 && $route[1] === 'support' && $method === 'POST' && $route[2] === 'download' )
+            viewerOut( $app->panwSupportDownload( $user, viewerBody() ), 202 );
+        if( $n === 3 && $route[1] === 'support' && $method === 'GET' && $route[2] === 'files' )
+            viewerOut( $app->panwSupportFiles( $user ) );
+        if( $n === 5 && $route[1] === 'support' && $route[2] === 'files' && $method === 'DELETE' )
+            viewerOut( $app->panwSupportFile( $user, $route[3], $route[4], TRUE ) );
+        if( $n === 5 && $route[1] === 'support' && $route[2] === 'files' && $method === 'GET' )
+        {
+            $d = $app->panwSupportFile( $user, $route[3], $route[4] );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: application/octet-stream' );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( 'Content-Length: ' . filesize( $d['path'] ) );
+            if( $d['sha256'] !== '' )
+                header( 'X-Checksum-SHA256: ' . $d['sha256'] );
+            while( ob_get_level() > 0 )
+                ob_end_clean();
+            readfile( $d['path'] );
+            exit;
+        }
+        if( $n === 3 && $route[1] === 'support' && $method === 'PUT' && $route[2] === 'auto' )
+            viewerOut( $app->panwSupportAuto( $user, viewerBody() ) );
+        // troubleshooting of the user's last live queries (the requests, no secrets); download=1: as a file
+        if( $method === 'GET' && $n === 2 && $route[1] === 'trace' )
+        {
+            $t = $app->panwTrace( $user );
+            if( ( $_GET['download'] ?? '' ) === '1' )
+            {
+                header( 'Content-Type: application/json' );
+                header( 'Content-Disposition: attachment; filename="panw-live-trace-' . gmdate( 'Y-m-d-His' ) . 'Z.json"' );
+                header( 'X-Content-Type-Options: nosniff' );
+                echo json_encode( $t, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+                exit;
+            }
+            viewerOut( $t );
+        }
+        // the rows of one source as a file (CSV / JSON) - the same filters as the table; a live source with the user's own sign-in
+        if( $method === 'GET' && $n === 3 && $route[2] === 'export' )
+        {
+            $d = $app->panwTableExport( $user, $route[1], $_GET );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: ' . $d['type'] );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( 'Cache-Control: no-store' );
+            echo $d['body'];
+            exit;
+        }
+        if( $method === 'GET' && $n === 2 && $route[1] === 'export' )
+        {
+            $d = $app->panwExport( $user );
+            $viewerAudit['download'] = TRUE;
+            viewerAudit( 200 );
+            header( 'Content-Type: application/zip' );
+            header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( 'Content-Length: ' . filesize( $d['path'] ) );
+            readfile( $d['path'] );
+            @unlink( $d['path'] );
+            exit;
+        }
+        if( $method === 'GET' && $n === 2 )
+            viewerOut( $app->panwTable( $user, $route[1], $_GET ) );
+        if( $method === 'GET' && $n === 4 && $route[2] === 'images' )
+        {
+            // a picture of the data (front panel of a firewall): its type by its bytes, nothing else of the page can run in it
+            list( $path, $mime ) = $app->panwImage( $user, $route[1], $route[3] );
+            viewerAudit( 200 );
+            header( 'Content-Type: ' . $mime );
+            header( 'X-Content-Type-Options: nosniff' );
+            header( "Content-Security-Policy: default-src 'none'; sandbox" );
+            header( 'Cache-Control: private, max-age=3600' );
+            header( 'Content-Length: ' . filesize( $path ) );
+            readfile( $path );
+            exit;
+        }
+        if( $method === 'POST' && $n === 2 && $route[1] === 'import' )
+        {
+            $viewerAudit['body'] = array( 'newer' => !empty( $_POST['newer'] ) && $_POST['newer'] !== 'false', 'only' => is_string( $_POST['only'] ?? null ) ? substr( $_POST['only'], 0, 300 ) : '' );
+            viewerOut( $app->panwImport( $user, $_FILES['file'] ?? null, $_POST ) );
+        }
+        // "Update all": an update of every source with a local copy (administrator / user allowed to update)
+        if( $method === 'POST' && $n === 2 && $route[1] === 'runs' )
+        {
+            $b = viewerBody();
+            $viewerAudit['body'] = array( 'full' => !empty( $b['full'] ) );
+            viewerOut( $app->panwUpdateAll( $user, $b ), 202 );
+        }
+        // the calculator of a source (credits estimators): the same calculation as the command line (calc) - every user
+        if( $method === 'POST' && $n === 3 && $route[2] === 'calc' )
+            viewerOut( $app->panwCalc( $user, $route[1], viewerBody() ) );
+        if( $method === 'POST' && $n === 3 && $route[2] === 'runs' )
+        {
+            // an administrator or a user allowed to update (Account, Users: Update): a run of the installation
+            $runUser = $app->panwRunUser( $user );
+            $app->systemProject( $runUser );
+            viewerOut( $app->jobCreate( $runUser, ViewerApp::SYSTEM_PID, null, 'panw-data', array( 'source' => $route[1] ) + viewerBody() ), 202 );
+        }
+        if( $method === 'POST' && $n === 2 )
+            viewerOut( $app->panwUpload( $user, $route[1], $_FILES['file'] ?? null ) );
+        if( $method === 'DELETE' && $n === 2 )
+        {
+            $app->panwReset( $user, $route[1] );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+        throw new ViewerException( 'not found', 404 );
+    }
     // the API keys of the user (personal; the secret is never sent back)
     if( $r0 === 'keys' )
     {
         if( $method === 'GET' && count( $route ) === 1 )
-            viewerOut( array( 'keys' => $app->keyList( $user ), 'kinds' => ViewerApp::KEY_KINDS, 'named' => ViewerApp::KEY_NAMED, 'network' => $app->networkGet()['enabled'] )
-                + $app->accessInfo( $user ) );
+            viewerOut( array( 'keys' => $app->keyList( $user ), 'kinds' => ViewerApp::KEY_KINDS, 'named' => ViewerApp::KEY_NAMED, 'network' => $app->networkGet()['enabled'],
+                'token_access' => $app->keyTokenAccess( $user ) ) + $app->accessInfo( $user ) );
+        // what API tokens may do with the keys of the user in general: PUT {perms: ["read"]} (a key can have its own: PUT keys/<kid> {token_perms})
+        if( $method === 'PUT' && count( $route ) === 2 && $route[1] === 'token-access' )
+            viewerOut( $app->keyTokenAccessSet( $user, viewerBody()['perms'] ?? array() ) );
         // an existing .panconfkeystore: the file (multipart field "keystore") or its text (JSON "keystore")
         if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'import' )
         {
@@ -366,6 +745,60 @@ try
             $app->keyDelete( $user, $route[1] );
             viewerOut( array( 'ok' => TRUE ) );
         }
+    }
+
+    // the SSH console (tab SSH, lib/ViewerAppSsh.php): a person only - never an API token (refused above)
+    if( $r0 === 'ssh' )
+    {
+        $n = count( $route );
+        if( $method === 'GET' && $n === 1 )
+            viewerOut( $app->sshInfo( $user ) );
+        if( $method === 'POST' && $n === 2 && $route[1] === 'sessions' )
+        {
+            $b = viewerBody();
+            // the audit line: target, port, user name, saved login, transcript - never the password
+            $viewerAudit['body'] = array( 'target' => is_string( $b['host'] ?? null ) ? substr( $b['host'], 0, 200 ) : '', 'port' => is_scalar( $b['port'] ?? null ) ? (string)$b['port'] : '',
+                'user' => is_string( $b['user'] ?? null ) ? substr( $b['user'], 0, 64 ) : '', 'kid' => is_string( $b['kid'] ?? null ) ? $b['kid'] : '', 'transcript' => !empty( $b['transcript'] ) );
+            viewerOut( $app->sshOpen( $user, $b ), 201 );
+        }
+        if( $n === 4 && $route[1] === 'sessions' )
+        {
+            if( $method === 'GET' && $route[3] === 'output' )
+                viewerOut( $app->sshRead( $user, $route[2], $_GET['since'] ?? 0, $_GET['wait'] ?? 0 ) );
+            if( $method === 'POST' && $route[3] === 'input' )
+            {
+                $viewerAudit['skip'] = TRUE;
+                viewerOut( $app->sshWrite( $user, $route[2], viewerBody()['data'] ?? null ) );
+            }
+            if( $method === 'POST' && $route[3] === 'resize' )
+            {
+                $viewerAudit['skip'] = TRUE;
+                $b = viewerBody();
+                viewerOut( $app->sshResize( $user, $route[2], $b['cols'] ?? null, $b['rows'] ?? null ) );
+            }
+        }
+        if( $method === 'DELETE' && $n === 3 && $route[1] === 'sessions' )
+        {
+            $app->sshClose( $user, $route[2] );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+        if( $n === 3 && $route[1] === 'transcripts' )
+        {
+            if( $method === 'GET' )
+                viewerFileOut( $app->sshTranscript( $user, $route[2] ) );
+            if( $method === 'DELETE' )
+            {
+                $app->sshTranscriptDelete( $user, $route[2] );
+                viewerOut( array( 'ok' => TRUE ) );
+            }
+        }
+        // forget a known host key: DELETE ssh/hostkeys?host=&port=
+        if( $method === 'DELETE' && $n === 2 && $route[1] === 'hostkeys' )
+        {
+            $app->sshHostkeyDelete( $user, $_GET['host'] ?? '', $_GET['port'] ?? 22 );
+            viewerOut( array( 'ok' => TRUE ) );
+        }
+        throw new ViewerException( 'not found', 404 );
     }
 
     // the saved LDAP queries of the user (personal)
@@ -431,6 +864,11 @@ try
             viewerOut( $app->pluginPageGet( $user, $pid, $route[3] ) );
         if( $sub === 'pages' && $n == 6 && $route[4] === 'blocks' && $method === 'PUT' )
             viewerOut( $app->pluginPageSave( $user, $pid, $route[3], $route[5], viewerBody() ) );
+        // a report of a page: …/blocks/<block>/action  POST {action, kid, values};  …/blocks/<block>/export?format=  GET
+        if( $sub === 'pages' && $n == 7 && $route[4] === 'blocks' && $route[6] === 'action' && $method === 'POST' )
+            viewerOut( $app->pluginReportAction( $user, $pid, $route[3], $route[5], viewerBody(), $_GET ) );
+        if( $sub === 'pages' && $n == 7 && $route[4] === 'blocks' && $route[6] === 'export' && $method === 'GET' )
+            viewerFileOut( $app->pluginReportExport( $user, $pid, $route[3], $route[5], $_GET ) );
         // a matrix of a page: …/blocks/<block>/run  POST {action} | {row, column} - the runs of an action / of a cell
         if( $sub === 'pages' && $n == 7 && $route[4] === 'blocks' && $route[6] === 'run' && $method === 'POST' )
         {
@@ -452,6 +890,12 @@ try
         // network for the runs of this project (owner; works only while the administrator allows network)
         if( $n == 3 && $sub === 'network' && $method === 'PUT' )
             viewerOut( $app->projectNetworkSet( $user, $pid, viewerBody()['enabled'] ?? FALSE ) );
+        // MCP (AI assistants) for this project: PUT {enabled} (owner; off by default)
+        if( $n == 3 && $sub === 'mcp' && $method === 'PUT' )
+            viewerOut( $app->projectMcpSet( $user, $pid, viewerBody()['enabled'] ?? FALSE ) );
+        // the owner renames the project
+        if( $n == 2 && $method === 'PUT' )
+            viewerOut( ViewerApp::projectPublic( $app->projectRename( $user, $pid, viewerBody()['name'] ?? null ) ) );
         if( $n == 2 && $method === 'DELETE' )
         {
             $app->projectDelete( $user, $pid );
@@ -462,6 +906,9 @@ try
         {
             if( $n == 3 && $method === 'GET' )
                 viewerOut( array( 'members' => $app->memberList( $user, $pid ) ) );
+            // the users the owner can add (names; a member with its permission)
+            if( $n == 4 && $route[3] === 'candidates' && $method === 'GET' )
+                viewerOut( array( 'users' => $app->memberCandidates( $user, $pid ) ) );
             if( $n == 3 && $method === 'PUT' )
             {
                 $b = viewerBody();
@@ -482,7 +929,7 @@ try
             if( $n == 3 && $method === 'POST' )
             {
                 $b = viewerBody();
-                viewerOut( $app->tokenCreate( $user, $pid, $b['label'] ?? null, $b['role'] ?? 'read', $b['days'] ?? 30 ), 201 );
+                viewerOut( $app->tokenCreate( $user, $pid, $b['label'] ?? null, $b['role'] ?? 'read', $b['days'] ?? 30, $b['key_perms'] ?? array(), $b['key_kids'] ?? null ), 201 );
             }
             if( $n == 4 && $method === 'DELETE' )
             {
@@ -561,9 +1008,14 @@ try
         //              …/projects/<pid>/runs/<jid>/files/<name…>  GET  one result file
         //              …/projects/<pid>/runs/<jid>/stats-compare?other=<jid>  GET  two stats runs compared
         //              …/projects/<pid>/runs/<jid>/diff-view  GET  the differences of a diff run, by object
+        //              …/projects/<pid>/exports[?cid=]           GET  the exports (runs of type export) with what was exported
         // a run without a version (run type of a plug-in with 'input' => 'none'): …/projects/<pid>/<type>/runs  POST
         if( $n == 4 && $method === 'POST' && $route[3] === 'runs' && in_array( $sub, $app->jobTypes(), TRUE ) )
             viewerOut( $app->jobCreate( $user, $pid, null, $sub, viewerBody() ), 202 );
+        // the exports of the project (area "Exports"): …/projects/<pid>/exports[?cid=<cid>]  GET; an export is a run of type
+        // export (…/configs/<cid>/export/runs POST) - its files, view and delete are those of the runs
+        if( $sub === 'exports' && $n == 3 && $method === 'GET' )
+            viewerOut( array( 'exports' => $app->exportList( $user, $pid, is_string( $_GET['cid'] ?? null ) ? $_GET['cid'] : null ) ) );
         if( $sub === 'runs' )
         {
             if( $n == 3 && $method === 'GET' )
@@ -584,9 +1036,15 @@ try
             // the differences of a finished diff run, by object: …/runs/<jid>/diff-view
             if( $n == 5 && $method === 'GET' && $route[4] === 'diff-view' )
                 viewerOut( $app->jobDiffView( $user, $pid, $route[3] ) );
+            // changes of a finished diff run accepted: a new diff filter file (filter JSON of type=diff) of the project
+            if( $n == 5 && $method === 'POST' && $route[4] === 'diff-filter' )
+                viewerOut( $app->jobDiffFilter( $user, $pid, $route[3], viewerBody() ), 201 );
             // the servers an LDAP search found, with what the network rules allow, and a suggestion for a query
             if( $n == 5 && $method === 'GET' && $route[4] === 'ldap-servers' )
                 viewerOut( $app->ldapDiscoverResult( $user, $pid, $route[3] ) );
+            // a commit / push of an API token waiting for the approval of the user (step 4a): approve or refuse
+            if( $n == 5 && $method === 'POST' && $route[4] === 'approval' )
+                viewerOut( $app->deviceApprove( $user, $pid, $route[3], viewerBody() ) );
             // a failed SCM import: only the conversion again, from the export the run has downloaded
             if( $n == 5 && $method === 'POST' && $route[4] === 'convert' )
                 viewerOut( $app->jobConvert( $user, $pid, $route[3] ), 202 );
@@ -600,6 +1058,30 @@ try
                 header( 'Content-Disposition: attachment; filename="' . preg_replace( '/[^A-Za-z0-9._-]/', '_', $f['name'] ) . '"' );
                 header( 'Cache-Control: no-store' );
                 echo $f['content'];
+                exit;
+            }
+            // an HTML result file of a run (exportToExcel, exportSPtoHTML, …) shown in the page: in a frame with a sandbox -
+            // an origin of its own (no cookies, no API, no access to the viewer), no network; its own scripts run
+            if( $n >= 6 && $method === 'GET' && $route[4] === 'view' )
+            {
+                $name = implode( '/', array_map( 'rawurldecode', array_slice( $route, 5 ) ) );
+                if( !preg_match( '/\.html?$/i', $name ) )
+                    throw new ViewerException( 'only an HTML file of a run is shown - download the others', 404 );
+                // only inside the frame of the viewer page (sandbox: its scripts can not leave the frame). Alone in a tab
+                // the file is the top document and its script could send the tab anywhere (a page that looks like a login)
+                $dest = (string)( $_SERVER['HTTP_SEC_FETCH_DEST'] ?? '' );
+                if( $dest !== '' && $dest !== 'iframe' )
+                    throw new ViewerException( 'an HTML file of a run is shown inside the viewer only (list of runs: the file name) - or download it', 403 );
+                $f = $app->jobFile( $user, $pid, $route[3], $name );
+                $viewerAudit['download'] = TRUE;
+                viewerAudit( 200 );
+                header( 'Content-Type: text/html; charset=utf-8' );
+                header( 'Content-Disposition: inline; filename="' . preg_replace( '/[^A-Za-z0-9._-]/', '_', $f['name'] ) . '"' );
+                header( 'X-Frame-Options: SAMEORIGIN' );
+                header( "Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                    . "img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" );
+                header( 'Content-Length: ' . strlen( $f['content'] ) );
+                print $f['content'];
                 exit;
             }
             if( $n >= 6 && $method === 'GET' && $route[4] === 'files' )
@@ -647,7 +1129,7 @@ try
                 viewerOut( $app->candidates( $user, $pid, $cid, $_GET ) );
             // the change list as a pan-os-php playbook (?source=unsaved / version)
             if( $n == 5 && $method === 'GET' && $op === 'playbook' )
-                viewerOut( $app->playbook( $user, $pid, $cid, (string)( $_GET['source'] ?? 'unsaved' ) ) );
+                viewerOut( $app->playbook( $user, $pid, $cid, ViewerApp::str( $_GET['source'] ?? 'unsaved' ) ) );
             // one object for the object window (fields + structured model)
             if( $n == 5 && $method === 'GET' && $op === 'object' )
                 viewerOut( $app->objectGet( $user, $pid, $cid, $_GET ) );

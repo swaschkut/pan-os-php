@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # pan-os-php config viewer - installation / update without internet. Needs Docker with "docker compose".
 #
 #   ./install.sh        asks the first time: only this computer (http://127.0.0.1:8080/) or HTTPS for several users

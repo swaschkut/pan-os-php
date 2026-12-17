@@ -119,7 +119,8 @@ class HTMLmerger__
             PH::enableExceptionSupport();
             try
             {
-                $cli = "python3 " . $filename_generator . " " . $this->projectfolder . " ". "0_Introduction.html" ." ". $playbook_json_file;
+                // folder and file names come from arguments: never unquoted into a shell command
+                $cli = "python3 " . escapeshellarg( $filename_generator ) . " " . escapeshellarg( $this->projectfolder ) . " ". "0_Introduction.html" ." ". escapeshellarg( $playbook_json_file );
 
                 exec($cli, $output, $retValue);
             }
@@ -154,7 +155,7 @@ class HTMLmerger__
         PH::enableExceptionSupport();
         try
         {
-            $cli = "python3 " . $filename . " " . $this->projectfolder . " " . $excelfilename;
+            $cli = "python3 " . escapeshellarg( $filename ) . " " . escapeshellarg( $this->projectfolder ) . " " . escapeshellarg( $excelfilename );
 
             exec($cli, $output, $retValue);
 

@@ -589,6 +589,27 @@ class SUPPORTFILE__ extends UTIL
                 $o .= '</div>';
             }
         }
+        // diagnostics of the config viewer (Account, Diagnostics / ./panosphp-viewer diagnostics; a part in every support file of a project)
+        $dg = $json( 'diagnostics.json' ) ?? $json( 'viewer/diagnostics.json' );
+        if( is_array( $dg ) )
+        {
+            $o .= '<h2>Diagnostics (' . $h( $dg['scope'] ?? '?' ) . ', ' . $h( $dg['created'] ?? '' ) . ')</h2>';
+            $o .= $dg['problems'] ?? array() ? '<ul>' . implode( '', array_map( function( $p ) use ( $h ) {
+                    return '<li' . ( ( $p['level'] ?? '' ) === 'error' ? ' class="bad"' : '' ) . '>' . $h( ( $p['level'] ?? '' ) . ': ' . ( $p['text'] ?? '' ) ) . '</li>'; }, $dg['problems'] ) ) . '</ul>'
+                : '<p>No problem found.</p>';
+            foreach( array( 'viewer' => 'Viewer', 'runner' => 'Job runner', 'modes' => 'Maintenance, update, offline, network', 'disk' => 'Disk', 'users' => 'Users' ) as $k => $title )
+                if( is_array( $dg[$k] ?? null ) )
+                    $o .= '<h3>' . $title . '</h3><table>' . implode( '', array_map( function( $kk ) use ( $dg, $k, $h ) {
+                            $v = $dg[$k][$kk]; return '<tr><th>' . $h( $kk ) . '</th><td>' . $h( is_array( $v ) ? json_encode( $v, JSON_UNESCAPED_SLASHES ) : var_export( $v, TRUE ) ) . '</td></tr>'; },
+                        array_keys( $dg[$k] ) ) ) . '</table>';
+            foreach( array( 'queue' => 'Queue', 'failed_runs' => 'Failed runs (24 hours)', 'conntests' => 'Connection tests', 'web_errors' => 'Errors of the web part (7 days)' ) as $k => $title )
+                if( !empty( $dg[$k] ) )
+                    $o .= '<h3>' . $title . '</h3><pre>' . $h( json_encode( $dg[$k], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) ) . '</pre>';
+            if( !empty( $dg['jobs_log'] ) )
+                $o .= '<h3>Log of the job runner</h3><pre>' . $h( implode( "\n", (array)$dg['jobs_log'] ) ) . '</pre>';
+        }
+        if( isset( $files['host.txt'] ) )
+            $o .= '<h2>Docker on the computer of the viewer (compose ps, logs)</h2><pre>' . $h( substr( $files['host.txt'], -400000 ) ) . '</pre>';
         $rep = $json( 'case/report.json' );
         if( is_array( $rep ) )
             $o .= '<h2>Report of the run</h2><pre>' . $h( substr( json_encode( $rep, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 0, 200000 ) ) . '</pre>';

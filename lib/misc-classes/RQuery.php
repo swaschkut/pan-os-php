@@ -49,6 +49,39 @@ class RQuery
             self::$defaultFilters[$type][$field]['operators'][$operator] = $definition;
     }
 
+    /** the name filters every object type has (filters-Common.php, completeNameFilters) */
+    const NAME_OPERATORS = array( 'eq', 'eq.nocase', 'contains', 'contains.nocase', 'regex', 'is.in.file' );
+
+    /**
+     * every object type gets the name filters of NAME_OPERATORS: a type without its own definition of an operator gets
+     * the common one (the definition of type 'tag' in filters-Common.php - it only uses $object->name()). A definition of
+     * the type itself (e.g. name regex of rule / address / service) stays. Called once after all filter files are loaded,
+     * so a new object type has them without being added to the lists of filters-Common.php.
+     */
+    static public function completeNameFilters()
+    {
+        if( !isset(self::$defaultFilters['tag']['name']['operators']) )
+            return;
+        $common = self::$defaultFilters['tag']['name']['operators'];
+        // a test of each added filter (test_filters.php): on the input of the name eq of the type
+        $tests = array( 'eq' => '(%PROP% does-not-exist)', 'eq.nocase' => '(%PROP% DOES-NOT-EXIST)', 'contains' => '(%PROP% e)',
+            'contains.nocase' => '(%PROP% E)', 'regex' => '(%PROP% /./)' );
+        foreach( array_keys(self::$defaultFilters) as $type )
+        {
+            $input = self::$defaultFilters[$type]['name']['operators']['eq']['ci']['input'] ?? null;
+            foreach( self::NAME_OPERATORS as $op )
+            {
+                if( isset(self::$defaultFilters[$type]['name']['operators'][$op]) || !isset($common[$op]) )
+                    continue;
+                $def = $common[$op];
+                unset($def['ci']);
+                if( $input !== null && isset($tests[$op]) )
+                    $def['ci'] = array( 'fString' => $tests[$op], 'input' => $input );
+                self::$defaultFilters[$type]['name']['operators'][$op] = $def;
+            }
+        }
+    }
+
     static public $commonFilters = array();
 
     static public $mathOps = array('>' => '>', '<' => '<', '=' => '==', '==' => '==', '!=' => '!=', '<=' => '<=', '>=' => '>=');
@@ -781,5 +814,8 @@ require_once 'filters/filters-LogProfile.php';
 require_once 'filters/filters-Region.php';
 
 require_once 'filters/filters-Profile.php';
+
+// every object type: the name filters eq, eq.nocase, contains, contains.nocase, regex, is.in.file
+RQuery::completeNameFilters();
 
 

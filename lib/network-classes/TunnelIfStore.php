@@ -102,7 +102,7 @@ class TunnelIfStore extends ObjStore
             derr('Trying to add a TunnelInterface that has a owner already !');
 
 
-        $ser = spl_object_hash($tunnelIf);
+        $ser = panos_object_hash($tunnelIf);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

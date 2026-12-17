@@ -107,7 +107,7 @@ class LoopbackIfStore extends ObjStore
             derr('Trying to add a LoopbackInterface that has a owner already !');
 
 
-        $ser = spl_object_hash($loopbackIf);
+        $ser = panos_object_hash($loopbackIf);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

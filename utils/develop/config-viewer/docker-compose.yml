@@ -1,10 +1,10 @@
-# pan-os-php config viewer (prototype) - everything with one command (needs only this file and the image):
+# pan-os-php config viewer - everything with one command (needs only this file and the image):
 #
 #   docker compose -f docker-compose.yml up -d
 #   (or simply: ./panosphp-viewer start - shows the one-time code for the first administrator)
 #
 # then http://127.0.0.1:8080/ on this computer. Stop: ... down   (the data stays in the volume; "down -v" deletes it)
-# New version of the image: ... pull  and  ... up -d
+# New version of the image: ... pull  and  ... up -d   (or ./panosphp-viewer update, or in the browser: Account, Version)
 #
 # Image: the normal pan-os-php image (VIEWER_IMAGE, default swaschkut/pan-os-php:alpha). Own build from the
 # repository root:  docker build -t swaschkut/pan-os-php:alpha -f docker/Dockerfile .
@@ -40,9 +40,21 @@ services:
       # the names of the further images of runs (the form of a run offers them; the images: job runner only)
       PANOSPHP_VIEWER_CONTAINER_IMAGES: "${VIEWER_RUN_IMAGES:-}"
       PANOSPHP_VIEWER_ALLOW_HTTP: "1"
-      PHP_CLI_SERVER_WORKERS: "4"
+      # requests of the browsers at the same time (many users: more; .env VIEWER_WEB_WORKERS, 1-64)
+      PHP_CLI_SERVER_WORKERS: "${VIEWER_WEB_WORKERS:-8}"
       VIEWER_ADMIN_USER: "${VIEWER_ADMIN_USER:-admin}"
+      # version and update (Account, Version): the image of the viewer, compared with the registry every 6 hours
+      # (.env VIEWER_UPDATE_CHECK=no: only when an administrator clicks "Check now"); a proxy for that: HTTPS_PROXY
+      PANOSPHP_VIEWER_IMAGE: "${VIEWER_IMAGE:-swaschkut/pan-os-php:alpha}"
+      PANOSPHP_VIEWER_UPDATE_CHECK: "${VIEWER_UPDATE_CHECK:-yes}"
+      # offline mode always on (no internet: no update check, PANW data, Threat Vault, SCM); else the button at the top
+      PANOSPHP_VIEWER_OFFLINE: "${VIEWER_OFFLINE:-}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-}"
       VIEWER_ADMIN_PASSWORD: "${VIEWER_ADMIN_PASSWORD:-}"
+      PANOSPHP_VIEWER_SSH_MAX: "${VIEWER_SSH_MAX:-3}"
+      PANOSPHP_VIEWER_SSH_MAX_TOTAL: "${VIEWER_SSH_MAX_TOTAL:-6}"
+      PANOSPHP_VIEWER_SSH_IDLE_MIN: "${VIEWER_SSH_IDLE_MIN:-30}"
 
   service:
     <<: *viewer
@@ -52,6 +64,16 @@ services:
     environment:
       PANOSPHP_VIEWER_DATA: "/data"
       PANOSPHP_VIEWER_PLUGINS: "/plugins"
+      PANOSPHP_VIEWER_SERVICE_NO_NETWORK: "1"
+
+  # the SSH console (tab SSH): the sessions to firewalls / Panoramas - the only long running part with network to the
+  # devices besides the runs; it loads no configuration
+  ssh:
+    <<: *viewer
+    command: [ "ssh" ]
+    depends_on: [ web ]
+    environment:
+      PANOSPHP_VIEWER_DATA: "/data"
 
   # the only part with the docker socket: starts one container per run (no network, read-only, only the project folder)
   jobs:
@@ -63,10 +85,15 @@ services:
       - data:/data
       - "${VIEWER_PLUGINS_DIR:-./plugins}:/plugins:ro"
       - /var/run/docker.sock:/var/run/docker.sock
+    # SELinux (Podman Desktop / Podman machine, Fedora, RHEL) does not let a container open the socket of the host
+    # ("permission denied while trying to connect to the docker API") - not for this one: it is the only part with the
+    # socket (whoever has it can start containers anyway); ignored where there is no SELinux (Docker Desktop, Colima)
+    security_opt: [ "label=disable" ]
     environment:
       PANOSPHP_VIEWER_DATA: "/data"
       PANOSPHP_VIEWER_PLUGINS: "/plugins"
       PANOSPHP_VIEWER_CONTAINER: "docker"
+      PANOSPHP_VIEWER_OFFLINE: "${VIEWER_OFFLINE:-}"
       PANOSPHP_VIEWER_CONTAINER_IMAGE: "${VIEWER_IMAGE:-swaschkut/pan-os-php:alpha}"
       # further images a run may use, by name (a run type of a plug-in with a field of kind "image"), e.g.
       # VIEWER_RUN_IMAGES=main=swaschkut/pan-os-php:latest,dev=swaschkut/pan-os-php:develop,beta=swaschkut/pan-os-php:beta
@@ -76,12 +103,20 @@ services:
       PANOSPHP_VIEWER_CONTAINER_MEMORY: "${VIEWER_RUN_MEMORY:-2g}"
       PANOSPHP_VIEWER_CONTAINER_CPUS: "${VIEWER_RUN_CPUS:-2}"
       PANOSPHP_VIEWER_JOB_TIMEOUT: "${VIEWER_RUN_TIMEOUT:-3600}"
+      # how many runs at the same time (1-16; each one with the memory / CPUs above - the host needs them all)
+      PANOSPHP_VIEWER_JOBS: "${VIEWER_RUN_PARALLEL:-2}"
       # the network of an import step (download from a firewall / Panorama / SCM - only when an administrator allows it)
       PANOSPHP_VIEWER_CONTAINER_NETWORK: "${VIEWER_RUN_NETWORK:-bridge}"
       # DNS servers of such a step, e.g. the AD domain controllers for internal names (LDAP: find the servers of a domain)
       PANOSPHP_VIEWER_CONTAINER_DNS: "${VIEWER_RUN_DNS:-}"
       # the same folder as the Docker of the host sees it (a run of a plug-in gets its folder read-only)
       PANOSPHP_VIEWER_CONTAINER_PLUGINS: "${VIEWER_PLUGINS_DIR:-}"
+      # update from the browser: the folder of the installation on the host (./panosphp-viewer sets it) - the job runner
+      # starts a helper container there that runs ./panosphp-viewer update
+      PANOSPHP_VIEWER_HOST_DIR: "${VIEWER_HOST_DIR:-}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-}"
 
 volumes:
   data:

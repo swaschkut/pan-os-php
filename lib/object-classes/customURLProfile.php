@@ -160,6 +160,30 @@ class customURLProfile extends SecurityProfile2
 
         return FALSE;
     }
+    /** the type of the category: 'URL List' (the members are URLs) or 'Category Match' (members are URL categories) */
+    public function categoryType(): string
+    {
+        $t = $this->xmlroot === null ? FALSE : DH::findFirstElement( 'type', $this->xmlroot );
+        return $t === FALSE || trim( $t->textContent ) === '' ? 'URL List' : trim( $t->textContent );
+    }
+
+    /**
+     * an entry of a URL list as PAN-OS keeps it: without scheme (http:// / https://), without spaces, the host part in
+     * lower case (the path stays as it is) - null: no entry (empty, a comment, spaces / control characters inside)
+     */
+    public static function normalizeEntry( string $entry ): ?string
+    {
+        $e = trim( $entry );
+        if( $e === '' || $e[0] === '#' )
+            return null;
+        $e = preg_replace( '#^[a-z][a-z0-9+.-]*://#i', '', $e );
+        if( $e === '' || preg_match( '/[\s\x00-\x1f"<>]/', $e ) )
+            return null;
+        $slash = strpos( $e, '/' );
+        $host = $slash === FALSE ? $e : substr( $e, 0, $slash );
+        return strtolower( $host ) . ( $slash === FALSE ? '' : substr( $e, $slash ) );
+    }
+
     /**
      * @return array
      */
@@ -202,6 +226,9 @@ class customURLProfile extends SecurityProfile2
 
         if( strlen($this->name) < 1 )
             derr("CustomProfileURL name '" . $this->name . "' is not valid.", $xml);
+
+        // the description (kept when the category is sent to SCM: a PUT replaces the whole object)
+        $this->_load_description_from_domxml();
 
         $this->membersRoot = DH::findFirstElement('list', $xml);
         if( $this->membersRoot !== FALSE )

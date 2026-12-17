@@ -558,11 +558,15 @@ class SecurityRule extends RuleWithUserID
         if( $this->secproftype == 'group' && $this->secprofgroup !== null )
             return FALSE;
 
+        // the profiles read from the XML ( secprofProfiles ) or set by an action ( secprofProfiles_obj: setSecProf_AV(), … ) -
+        // before only the ones read: a profile set by securityProfile-Profile-Set made the rule "blank" and
+        // rewriteSecProfXML() removed the profile-setting again ( offline nothing was written )
         if( $this->secproftype == 'profile' )
         {
             if( is_array($this->secprofProfiles) && count($this->secprofProfiles) > 0 )
                 return FALSE;
-
+            if( is_array($this->secprofProfiles_obj) && count($this->secprofProfiles_obj) > 0 )
+                return FALSE;
         }
 
         return TRUE;
@@ -722,7 +726,7 @@ class SecurityRule extends RuleWithUserID
             $con = findConnectorOrDie($this);
 
             if( $con->isAPI() )
-                $con->sendEditRequest($xpath, '<profile-setting><group><member>' . $newgroup . '</member></group></profile-setting>');
+                $con->sendEditRequest($xpath, '<profile-setting><group><member>' . PH::panosphp_htmlspecialchars( $newgroup ) . '</member></group></profile-setting>');
         }
 
         return $ret;

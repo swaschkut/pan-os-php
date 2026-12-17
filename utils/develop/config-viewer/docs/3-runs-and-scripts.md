@@ -198,13 +198,13 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
 ## Runs
 
 A run works on a copy of one version in its own folder and container (no network). The project page has the tabs
-**Configuration versions**, **Runs and project files**, **Merger** (see below), **LDAP**, **Members, API tokens, audit log**. Under **Runs**:
+**Configuration versions**, **Runs and project files**, **Exports** (see below), **Merger** (see below), **LDAP**, **Members, API tokens, audit log**. Under **Runs**:
 
 | Run | What it does |
 |---|---|
 | stats | best practice figures of the configuration |
 | playbook | the steps of a playbook - exports, set commands, changed configuration |
-| diff | compares two versions (file1 = the original, file2 = the newer one): differences in `run.log`, set commands file1 → file2 in `set-commands.txt`; optional only a part (XPath) |
+| diff | compares two versions (file1 = the original, file2 = the newer one): differences in `run.log`, set commands file1 → file2 in `set-commands.txt`; optional only a part (XPath) or a diff filter (JSON of `type=diff`); or two parts of one version by name ("Compare: two parts of this version" - two device groups / vsys / templates, or an own XPath with `{{name}}`); in the diff view expected changes are ticked and saved as a diff filter - the diff again with it shows only what was not expected |
 | IKE gateways / PSK list | the IKE gateways of the version and their pre-shared keys; optional with one of your SCM keys also the firewalls managed by that SCM tenant (newest configuration SCM keeps of each firewall, read only, network) - then both compared |
 | migration (licence) | a configuration of another vendor (project file) to PAN-OS |
 
@@ -241,12 +241,39 @@ playbook is checked like an upload); the file that was opened stays as it is - t
 - **Memory use in run.log** (`debugmemory`) - to see what each step needs.
 - **Remove stage files** (`removestagefiles`) - less disk and memory.
 
+**A failing step does not end the playbook** when the playbook says so: the top-level key `"continue-on-error": true`
+(next to `"command"`). The step is reported in run.log (`PLAYBOOK STEP FAILED: step n …`), the next step goes on with the
+configuration of the step before it, the end lists the failed steps (`PLAYBOOK FAILED STEPS: n of m`) and the result
+files have `playbook-failed-steps.json`. The run is done (not failed). Every step runs as its own process then. On the
+command line the same: argument `continue-on-error`.
+
 A run stopped for memory is shown as **out of memory**, with the limit per run. The limit is set on the computer the
 viewer runs on: `VIEWER_RUN_MEMORY=4g` in `.env` next to `panosphp-viewer` (default `2g`), then
 `./panosphp-viewer restart`. With Docker Desktop, give the VM more memory than that (Settings → Resources).
 
 When a run is done: **Result files** to download (e.g. `out.xml`, `set-commands.txt`, `run.log`), and
-**Result as new version** - in this project or in another one.
+**Result as new version** - in this project or in another one. A click on the name opens a text, XML or HTML result
+file in a new tab: text with a search, XML also as a tree (**Tree**: the first 10 levels open and close, "open to
+level" 1 - 10 - at most 3000 elements at once, the others by a click), HTML (`exportToExcel`, security profile overviews, …) as the page itself - in a sandbox: its scripts run,
+nothing of the viewer and no network is reachable from it.
+
+## Exports
+
+Every list of a version (addresses, rules, security profiles, devices, … - every type with an action that writes a
+file) has **Export as file** under the filter: an action of pan-os-php that writes a report (`exportToExcel`,
+`exportToHtml`, `exportSPtoHTML`, `url-category-table`, `exportInventoryToExcel`, …) with its extra fields, e.g. rules with
+`ResolveAddressSummary` or addresses with `WhereUsed`. It takes over the location, filter, rule / profile / device type
+and template of the list.
+
+The export is a run on the **saved** version (unsaved changes of the viewer are not in it), in a folder of its own,
+without network. The viewer names the file (`rule-security-exporttohtml.html`, `address-exporttoexcel.html`, …) - a
+request never names a file or a path. The project page has the tab **Exports**: all exports (or those of one version)
+with what was exported, the state and the file - HTML opens in a new tab (sandbox, as the result files of runs), every
+file can be downloaded; **Delete** removes the export with its file. Exports need access to the whole configuration,
+like every run.
+
+Not offered as an export: actions that need a live device (`display-shadowrule`, `threat-report-bp-change-plan`, the
+fields `HitCount` / `ApplicationSeen`) and fields with a secret (`PSKcleartext`).
 
 ## Merger
 
@@ -268,6 +295,20 @@ in one copy is marked ∅). Copies with the same name and value in locations tha
 groups) are listed with the reason when the merger does not merge them (it would create the object in their common
 parent - needs allowMergingWithUpperLevel and a DupAlgorithm that creates, not Identical); the merger-possible-report
 shows them as **merge-into-parent** with the common parent.
+
+**SCM: copies without a common parent** (the same object in two snippets, or in a snippet and a folder): no merger can
+merge them. The merger-possible-report (with `mergecheck`) checks whether **one copy in `All` (Global)** would do -
+every folder and snippet sees `All`:
+
+* `All` has no object of that name with another value (or of another kind)
+* every folder, device and snippet that gets the name from one of the copies today would get it from `All` afterwards,
+  not from an object of that name with another value on a level in between
+* a group: each member is in `All` (or above) with the same value
+
+Possible: status **suggest-into-all** with the copies that could then be deleted. Not possible: the copies stay
+**not-checked**, with the reason ("one copy in 'All' not possible: member 'x' is not in 'All' (it would have to be
+there first)"). This is a **suggestion only**: no merger creates the object in `All` or deletes the copies - do it in
+SCM (or with a change set) after a review.
 
 **Explain**: a row that pan-os-php did not merge because the firewalls would receive something else ("effective policy
 would change for firewalls of … before […] after […]") has a button **Explain**. The window shows for the firewalls of

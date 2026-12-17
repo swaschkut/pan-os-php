@@ -18,24 +18,53 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
+require_once dirname(__FILE__) . '/../../lib/misc-classes/SshCliSession.php';
+
+/**
+ * CLI commands through SSH (type=ssh-connector, garp-send). Each answer is read up to the prompt of the device
+ * (SshCliSession): a command takes as long as the device needs - no fixed pause of a second, no waiting for the
+ * timeout after every command. In configure mode the commands are sent in blocks of $setcommandMaxLine lines.
+ * $output_string: the whole output (echo, answers, prompts) as before.
+ */
 class RUNSSH
 {
+    /** the login worked (ssh-connector saves the password then) */
+    public $loggedIn = FALSE;
+
     function __construct( $ip, $user, $password, $commands, &$output_string, $timeout = 10, $port = 22, $setcommandMaxLine = 20  )
     {
         PH::print_stdout();
 
-        $ssh = new Net_SSH2($ip, $port, $timeout);
+        try
+        {
+            $ssh = SshCliSession::newSsh( $ip, (int)$port, (int)$timeout );
+        }
+        catch( RuntimeException $e )
+        {
+            derr( $e->getMessage(), null, FALSE );
+        }
 
         PH::enableExceptionSupport();
         PH::print_stdout( " - connect to " . $ip . "...");
         try
         {
+            // the host key against the key store before the password is sent (SshKeyStore)
+            try
+            {
+                $verified = SshKeyStore::verifyHostKey( $ssh, (string)$ip, (int)$port );
+            }
+            catch( RuntimeException $e )
+            {
+                PH::disableExceptionSupport();
+                derr( $e->getMessage(), null, FALSE );
+            }
             if( !$ssh->login($user, $password) )
             {
                 PH::print_stdout( "Login Failed");
-                #PH::print_stdout( $ssh->getLog() );
                 exit('END');
             }
+            $this->loggedIn = TRUE;
+            SshKeyStore::rememberHostKey( (string)$ip, (int)$port, $verified );
         } catch(Exception $e)
         {
             PH::disableExceptionSupport();
@@ -44,113 +73,36 @@ class RUNSSH
         }
         PH::disableExceptionSupport();
 
-        $ssh->read();
+        $session = new SshCliSession( $ssh, (int)$timeout );
+        $session->detectPrompt();
+        if( $session->promptBase === null )
+            PH::print_stdout( " ! no prompt found after the login - every command waits for the timeout (" . $timeout . "s)" );
 
-        ############################################
-
-        end($commands);
-        //fetch key of the last element of the array.
-        $lastElementKey = key($commands);
-
-        $configureFound = false;
-        $combinedCommands = "";
-        $write = false;
-        $maxcommandCounter = count($commands)+1;
+        $setcommandMaxLine = max( 1, (int)$setcommandMaxLine );
+        $configure = FALSE;
+        $block = array();
+        $commands = array_values( $commands );
+        $last = count( $commands ) - 1;
         foreach( $commands as $k => $command )
         {
-            PH::print_stdout("-------------");
-            PH::print_stdout(  strtoupper($command) . ":");
-
-            if( strpos( $command, "set cli pager" ) !== FALSE )
+            if( !$configure )
             {
-                $configureFound = true;
-                print "write 1a\n";
-                print "command: ".$command."\n";
-                $ssh->write($command . "\n");
-                $configureCounter = 0;
-                $maxcommandCounter--;
-            }
-            elseif( strpos( $command, "configure" ) !== FALSE )
-            {
-                $configureFound = true;
-                print "write 1b\n";
-                print "command: ".$command."\n";
-                $ssh->write($command . "\n");
-                $configureCounter = 0;
-                $maxcommandCounter--;
+                $this->send( $session, array( $command ), $output_string );
+                // after "configure": the set commands in blocks
+                if( strpos( $command, "configure" ) !== FALSE )
+                    $configure = TRUE;
+                continue;
             }
 
-
-            if( $configureFound && $configureCounter > 0 )
+            $block[] = $command;
+            if( count( $block ) >= $setcommandMaxLine || $k == $last )
             {
-                print "TEST\n";
-                print "counter: ".$configureCounter."\n";
-                print "maxcounter: ".$maxcommandCounter."\n";
-
-                $combinedCommands .= $command."\n";
-                $configureCounter++;
-                if( $configureCounter == $setcommandMaxLine || $configureCounter == $maxcommandCounter )
-                {
-                    $configureCounter = 1;
-
-                    print "write 2\n";
-                    print "command: ".$combinedCommands."\n";
-                    $ssh->write( $combinedCommands );
-                    $write = true;
-                    $combinedCommands = "";
-                }
+                $this->send( $session, $block, $output_string );
+                $block = array();
             }
-            elseif( $configureFound && $configureCounter == 0 )
-            {
-                $configureCounter++;
-            }
-            else
-            {
-                print "write 3\n";
-                print "command: ".$command."\n";
-                $ssh->write($command . "\n");
-                $write = true;
-            }
-
-
-            //$ssh->write($command . "\n");
-
-            if( $write )
-            {
-                sleep(1);
-                print "read\n";
-                $tmp_string = $ssh->read();
-                PH::print_stdout( $tmp_string );
-
-                $checkArray = array( 'Invalid syntax.' );
-                foreach ($checkArray as $issue)
-                {
-                    if (strpos($tmp_string, $issue) !== FALSE)
-                    {
-                        $string = "this command was not correctly send: '".$command."'";
-                        PH::print_stdout( $string );
-                        derr( $string, null, false );
-                    }
-                }
-
-                $warningArray = array( "Object doesn't exist" );
-                foreach ($warningArray as $issue)
-                {
-                    if (strpos($tmp_string, $issue) !== FALSE)
-                    {
-                        $string = "this command was not correctly send: '".$command."'";
-                        PH::print_stdout( $string );
-                        mwarning( $string, null, false );
-                    }
-                }
-
-
-                $output_string .= $tmp_string;
-                $write = false;
-            }
-
         }
-
+        if( count( $block ) > 0 )
+            $this->send( $session, $block, $output_string );
 
         if( isset(PH::$args['debugapi']) )
         {
@@ -158,7 +110,38 @@ class RUNSSH
             PH::print_stdout( $ssh->getLog() );
         }
 
-
+        $session->close();
         PH::print_stdout();
+    }
+
+    /** lines sent, their output read up to the prompt; checked for errors */
+    private function send( SshCliSession $session, array $lines, &$output_string )
+    {
+        PH::print_stdout("-------------");
+        foreach( $lines as $l )
+            PH::print_stdout( strtoupper( $l ) . ":" );
+        $start = microtime( TRUE );
+        $tmp_string = $session->sendLines( $lines );
+        PH::print_stdout( $tmp_string );
+        if( $session->timedOut )
+            PH::print_stdout( " ! no prompt within " . "the timeout - output may be incomplete" );
+        PH::print_stdout( " (" . round( microtime( TRUE ) - $start, 1 ) . "s)" );
+
+        foreach( array( 'Invalid syntax.' ) as $issue )
+            if( strpos($tmp_string, $issue) !== FALSE )
+            {
+                $string = "this command was not correctly send: '" . implode( "' / '", $lines ) . "'";
+                PH::print_stdout( $string );
+                derr( $string, null, false );
+            }
+        foreach( array( "Object doesn't exist" ) as $issue )
+            if( strpos($tmp_string, $issue) !== FALSE )
+            {
+                $string = "this command was not correctly send: '" . implode( "' / '", $lines ) . "'";
+                PH::print_stdout( $string );
+                mwarning( $string, null, false );
+            }
+
+        $output_string .= $tmp_string;
     }
 }

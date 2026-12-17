@@ -234,7 +234,7 @@ class RuleStore
                 $rule->to->findParentCentralStore('zoneStore');
         }
 
-        $ser = spl_object_hash($rule);
+        $ser = panos_object_hash($rule);
 
         if( $inPost !== TRUE )
         {
@@ -312,7 +312,7 @@ class RuleStore
      */
     function inStore($rule): bool
     {
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( isset($this->fastMemToIndex[$serial]) )
             return TRUE;
@@ -334,7 +334,7 @@ class RuleStore
         if( !$this->inStore($rule) )
             derr('cannot move an object that is not part of this store: ' . $rule->toString());
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( !isset($this->fastMemToIndex[$serial]) )
             return FALSE;
@@ -357,7 +357,7 @@ class RuleStore
         if( !$this->inStore($rule) )
             derr('cannot move an object that is not part of this store: ' . $rule->toString());
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( !isset($this->fastMemToIndex[$serial]) )
             return FALSE;
@@ -381,7 +381,7 @@ class RuleStore
         if( !$this->inStore($rule) )
             derr('cannot move an object that is not part of this store: ' . $rule->toString());
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( !isset($this->fastMemToIndex_forPost[$serial]) )
             return FALSE;
@@ -404,7 +404,7 @@ class RuleStore
         if( !$this->inStore($rule) )
             derr('cannot move an object that is not part of this store: ' . $rule->toString());
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( !isset($this->fastMemToIndex_forPost[$serial]) )
             return FALSE;
@@ -467,7 +467,9 @@ class RuleStore
             {
                 $nextDgToInspect = array();
 
-                foreach( $this->owner->_childDeviceGroups as $dg )
+                // the level being inspected - before always the direct children: with a device group two levels
+                // below ( grandchild ) the loop never ended ( rule copy / clone to a device group hung )
+                foreach( $dgToInspect as $dg )
                 {
                     if( !$dg->$varName->isRuleNameAvailable($name, FALSE) )
                         return FALSE;
@@ -476,6 +478,30 @@ class RuleStore
                 }
 
                 $dgToInspect = $nextDgToInspect;
+            }
+        }
+        else if( in_array($ownerC, array('Container', 'DeviceCloud', 'DeviceOnPrem', 'Snippet'), TRUE) )
+        {
+            // SCM / Prisma Access: the rule name must be free in the folders above ( a firewall gets their rules ) and
+            // below ( folders and device folders that get the rules of this one ) - before: derr('unsupported'), rule
+            // copy / clone / rename on SCM stopped
+            $varName = $this->getStoreVarName();
+            $location = $this->owner;
+            $toInspect = array_merge(array_values($location->parentLocations()), array_values($location->childLocations(TRUE)));
+            $root = $location->owner;
+            if( $ownerC == 'Container' && is_object($root) )
+                foreach( array('getDeviceClouds', 'getDeviceOnPrems') as $getter )
+                    if( method_exists($root, $getter) )
+                        foreach( $root->$getter() as $device )
+                            if( in_array($location, $device->parentLocations(), TRUE) )
+                                $toInspect[] = $device;
+
+            foreach( $toInspect as $sub )
+            {
+                if( $sub === $location || !isset($sub->$varName) || !is_object($sub->$varName) )
+                    continue;
+                if( !$sub->$varName->isRuleNameAvailable($name, FALSE) )
+                    return FALSE;
             }
         }
         else
@@ -635,6 +661,10 @@ class RuleStore
         $xpath = $this->getXPath($rule);
         $element = $nr->getXmlText_inline();
 
+        // where the clone went ( null: the rule base of the rule - before null meant the pre rule base on the device,
+        // a clone of a post rule was sent to the pre rule base while it stayed a post rule in memory )
+        if( $inPostRuleBase === null )
+            $inPostRuleBase = $nr->isPostRule();
         if( $inPostRuleBase )
             $xpath = str_replace( "pre-rulebase", "post-rulebase", $xpath );
         else
@@ -711,8 +741,8 @@ class RuleStore
             return $this->moveRuleAfter($ruleToBeMoved, $tmpRule, $rewriteXml);
         }
 
-        $rtbmSerial = spl_object_hash($ruleToBeMoved);
-        $refSerial = spl_object_hash($ruleRef);
+        $rtbmSerial = panos_object_hash($ruleToBeMoved);
+        $refSerial = panos_object_hash($ruleRef);
         $refIsPost = FALSE;
 
         if( !$this->isPreOrPost )
@@ -885,8 +915,8 @@ class RuleStore
             return $this->moveRuleBefore($ruleToBeMoved, $tmpRule, $rewriteXml);
         }
 
-        $rtbmSerial = spl_object_hash($ruleToBeMoved);
-        $refSerial = spl_object_hash($ruleRef);
+        $rtbmSerial = panos_object_hash($ruleToBeMoved);
+        $refSerial = panos_object_hash($ruleRef);
         $refIsPost = FALSE;
 
         if( !$this->isPreOrPost )
@@ -1417,7 +1447,7 @@ class RuleStore
     {
 
         $found = FALSE;
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( isset($this->fastMemToIndex[$serial]) )
         {
@@ -1445,13 +1475,12 @@ class RuleStore
                 unset($this->_postRules[$this->fastMemToIndex_forPost[$serial]]);
                 unset($this->fastMemToIndex_forPost[$serial]);
 
+                // the last post rule: the post rule base is emptied - before the pre rule base ( xmlroot ) was: every pre
+                // rule was gone from the XML and the post rule stayed
                 if( count($this->_postRules ) > 0 )
                     $this->postRulesRoot->removeChild($rule->xmlroot);
-                else
-                {
-                    if( $this->xmlroot !== null )
-                        DH::clearDomNodeChilds($this->xmlroot);
-                }
+                elseif( $this->postRulesRoot !== null )
+                    DH::clearDomNodeChilds($this->postRulesRoot);
 
 
                 $rule->owner = null;
@@ -1526,8 +1555,8 @@ class RuleStore
 
         foreach( $this->_rules as $i => $rule )
         {
-            if( !empty(spl_object_hash($rule)) )
-                $this->fastMemToIndex[spl_object_hash($rule)] = $i;
+            if( !empty(panos_object_hash($rule)) )
+                $this->fastMemToIndex[panos_object_hash($rule)] = $i;
             if( !empty($rule->name()) )
                 $this->fastNameToIndex[$rule->name()] = $i;
             if( !empty($rule->uuid()) )
@@ -1543,8 +1572,8 @@ class RuleStore
 
         foreach( $this->_postRules as $i => $rule )
         {
-            if( !empty(spl_object_hash($rule)) )
-                $this->fastMemToIndex_forPost[spl_object_hash($rule)] = $i;
+            if( !empty(panos_object_hash($rule)) )
+                $this->fastMemToIndex_forPost[panos_object_hash($rule)] = $i;
             if( !empty($rule->name()) )
                 $this->fastNameToIndex_forPost[$rule->name()] = $i;
             if( !empty($rule->uuid()) )
@@ -1569,7 +1598,7 @@ class RuleStore
     {
 
         $class = get_class($this->owner);
-        $serial = spl_object_hash($contextRule);
+        $serial = panos_object_hash($contextRule);
 
         $str = '';
 
@@ -1656,7 +1685,7 @@ class RuleStore
         if( $rule === null )
             derr('null value is not supported');
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( isset($this->fastMemToIndex[$serial]) )
             return TRUE;
@@ -1677,7 +1706,7 @@ class RuleStore
         if( $rule === null )
             derr('null value is not supported');
 
-        $serial = spl_object_hash($rule);
+        $serial = panos_object_hash($rule);
 
         if( isset($this->fastMemToIndex_forPost[$serial]) )
             return TRUE;

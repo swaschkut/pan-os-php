@@ -102,7 +102,78 @@ class PanSCMAPIConnector
     #public $url_api = "https://api.sase.paloaltonetworks.com";
     //Strata Cloud Manager
     public $url_api = "https://api.strata.paloaltonetworks.com";
+    /** the tenancy service (tenant service groups: list_children) */
+    public $url_tenancy = "https://api.sase.paloaltonetworks.com";
+    /** the TSG whose service account is used, when it is not the TSG of the connector (a parent tenant) */
+    public $accountOfTsg = null;
 
+
+    /**
+     * The order in which the folders / snippets of a tenant are loaded: a folder after the snippets attached to it
+     * and after its parent folder (and that one's snippets, up to 'All'). Each folder is loaded with its objects and
+     * rules in one go; a rule or group that refers to an object of a parent folder not loaded yet got a placeholder
+     * of that name in its own folder, which then hid the real object (empty service_resolved_sum / src_resolved_sum of
+     * exportToHtml / exportToExcel, rules of a child folder listed before its parent in /config/setup/v1/folders).
+     * With $withAncestors the parents / snippets of the given containers are added (location=<folder>: its objects
+     * come from there as well).
+     *
+     * @param string[] $names container names as the loaders use them ('Shared' = 'Prisma Access')
+     * @return string[]
+     */
+    public static function loadOrder( BuckbeakConf $pan, array $names, $withAncestors = FALSE )
+    {
+        $find = function( $name ) use ( $pan ) {
+            if( $name === "Shared" )
+                return $pan->findContainer( "Prisma Access" );
+            foreach( array( 'findContainer', 'findSnippet', 'findDeviceCloud', 'findDeviceOnPrem' ) as $m )
+            {
+                $o = $pan->$m( $name );
+                if( $o !== null )
+                    return $o;
+            }
+            return null;
+        };
+        $nameOf = array();      // object id => the name the list uses for it
+        $subs = array();
+        foreach( $names as $name )
+        {
+            $o = $find( $name );
+            if( $o !== null && !isset( $nameOf[spl_object_id( $o )] ) )
+                $nameOf[spl_object_id( $o )] = $name;
+            $subs[] = array( $name, $o );
+        }
+        $out = array();
+        $done = array();
+        $visit = function( $o, $name, $depth ) use ( &$visit, &$out, &$done, &$nameOf, $withAncestors ) {
+            $id = spl_object_id( $o );
+            if( isset( $done[$id] ) || $depth > 50 )
+                return;
+            $done[$id] = TRUE;
+            $before = array();
+            if( method_exists( $o, 'getAttachedSnippets' ) )
+                foreach( (array)$o->getAttachedSnippets() as $s )
+                    if( is_object( $s ) )
+                        $before[] = $s;
+            if( isset( $o->parentContainer ) && is_object( $o->parentContainer ) )
+                $before[] = $o->parentContainer;
+            foreach( $before as $b )
+                if( $withAncestors || isset( $nameOf[spl_object_id( $b )] ) )
+                    $visit( $b, $nameOf[spl_object_id( $b )] ?? $b->name(), $depth + 1 );
+            $out[] = $name;
+        };
+        foreach( $subs as list( $name, $o ) )
+        {
+            if( $o === null )
+            {
+                // not a container of the configuration (reported by the caller)
+                if( !in_array( $name, $out, TRUE ) )
+                    $out[] = $name;
+                continue;
+            }
+            $visit( $o, $nameOf[spl_object_id( $o )], 0 );
+        }
+        return $out;
+    }
 
     static public $folderArray = array(
         "All",
@@ -141,6 +212,7 @@ class PanSCMAPIConnector
         {
             $this->url_token = "https://auth.qa.appsvc.paloaltonetworks.com/am/oauth2/access_token";
             $this->url_api = "https://qa.api.sase.paloaltonetworks.com";
+            $this->url_tenancy = "https://qa.api.sase.paloaltonetworks.com";
         }
     }
 
@@ -156,6 +228,9 @@ class PanSCMAPIConnector
         $folderNameArray = array();
         $pendingContainers = array();
         $deviceArray = array();
+
+        if( !isset($responseArray['data']) || !is_array($responseArray['data']) )
+            return $folderNameArray;
 
         foreach( $responseArray['data'] as $folder )
         {
@@ -303,6 +378,10 @@ class PanSCMAPIConnector
         $responseArray = $this->getResourceSetup( "snippets" );
 
         $folderNameArray = array();
+
+        if( !isset($responseArray['data']) || !is_array($responseArray['data']) )
+            return $folderNameArray;
+
         foreach( $responseArray['data'] as $folder )
         {
             $folderNameArray[] = $folder['name'];
@@ -365,7 +444,8 @@ class PanSCMAPIConnector
 
         foreach(PanAPIConnector::$savedConnectors as $connector )
         {
-            if( strpos($connector->apihost, $host) === 0 )
+            // the same TSG only (tsg_id123 is not tsg_id1234)
+            if( $connector->apihost === $host )
             {
                 $key = $connector->apikey;
                 $test = explode("%", $key);
@@ -376,6 +456,10 @@ class PanSCMAPIConnector
             else
                 $connector = null;
         }
+        // no service account of this TSG: the one of a parent tenant (service accounts are inherited by the children)
+        if( $connector === null && $this->useAccountOfParent( (string)$TSGid ) !== null )
+            return;
+
         if( $connector === null )
         {
             PH::print_stdout(" ** Please enter client_id");
@@ -402,13 +486,120 @@ class PanSCMAPIConnector
         }
     }
 
+    /**
+     * the service accounts of the key store (tsg_id<TSG>) of the tenants above $tsg: each one signs in for its own TSG
+     * and lists its children (tenancy list_children) - the first whose hierarchy holds $tsg is used for $tsg (a
+     * service account of a parent tenant is inherited by all its children). The key store is not changed.
+     * @return string|null the TSG whose service account is used
+     */
+    public function useAccountOfParent( string $tsg ): ?string
+    {
+        foreach( PanAPIConnector::$savedConnectors as $c )
+        {
+            if( !preg_match( '/^tsg_id(\d+)$/', (string)$c->apihost, $m ) || $m[1] === $tsg )
+                continue;
+            $parts = explode( '%', (string)$c->apikey, 2 );
+            if( count( $parts ) != 2 || $parts[0] === '' || $parts[1] === '' )
+                continue;
+            $own = $this->requestToken( $parts[0], $parts[1], $m[1] );
+            if( $own === null )
+                continue;
+            $tree = $this->requestChildren( $own, $m[1], TRUE, FALSE );
+            if( $tree === null || !in_array( $tsg, array_column( self::flattenTenants( $tree ), 'id' ), TRUE ) )
+                continue;
+            $token = $this->requestToken( $parts[0], $parts[1], $tsg );
+            if( $token === null )
+                continue;
+            $this->client_id = $parts[0];
+            $this->client_secret = $parts[1];
+            $this->access_token = $token;
+            $this->access_token_refreshed_time = time();
+            $this->accountOfTsg = $m[1];
+            PH::print_stdout( " - TSG " . $tsg . ": no service account of its own in the key store - the one of TSG " . $m[1] . " is used (a parent tenant: its service accounts are inherited)" );
+            return $m[1];
+        }
+        return null;
+    }
+
+    /** an access token for $tsg with a service account (null: not possible) - nothing is printed, nothing kept */
+    private function requestToken( string $clientId, string $clientSecret, string $tsg ): ?string
+    {
+        $ch = curl_init();
+        curl_setopt( $ch, CURLOPT_URL, $this->url_token );
+        curl_setopt( $ch, CURLOPT_HTTPHEADER, array( "Content-Type: application/x-www-form-urlencoded" ) );
+        curl_setopt( $ch, CURLOPT_SSL_VERIFYPEER, FALSE );
+        curl_setopt( $ch, CURLOPT_RETURNTRANSFER, TRUE );
+        curl_setopt( $ch, CURLOPT_POST, TRUE );
+        curl_setopt( $ch, CURLOPT_TIMEOUT, 60 );
+        curl_setopt( $ch, CURLOPT_POSTFIELDS, http_build_query( array( 'grant_type' => 'client_credentials', 'scope' => 'tsg_id:' . $tsg,
+            'client_id' => $clientId, 'client_secret' => $clientSecret ) ) );
+        $response = curl_exec( $ch );
+
+        $j = is_string( $response ) ? json_decode( $response, TRUE ) : null;
+        return ( is_array( $j ) && isset( $j['access_token'] ) && is_string( $j['access_token'] ) && $j['access_token'] !== '' ) ? $j['access_token'] : null;
+    }
+
+    /** tenancy list_children of $tsg with a token (null: the API answered an error) */
+    private function requestChildren( string $token, string $tsg, bool $hierarchy, bool $includeSelf, ?array &$errors = null ): ?array
+    {
+        $url = $this->url_tenancy . "/tenancy/v1/tenant_service_groups/" . rawurlencode( $tsg ) . "/operations/list_children?"
+            . http_build_query( array( 'hierarchy' => $hierarchy ? 'true' : 'false', 'include_self' => $includeSelf ? 'true' : 'false' ) );
+        $ch = curl_init();
+        curl_setopt( $ch, CURLOPT_URL, $url );
+        curl_setopt( $ch, CURLOPT_HTTPHEADER, array( "Authorization: Bearer " . $token, "Content-Type: application/json" ) );
+        curl_setopt( $ch, CURLOPT_SSL_VERIFYPEER, FALSE );
+        curl_setopt( $ch, CURLOPT_RETURNTRANSFER, TRUE );
+        curl_setopt( $ch, CURLOPT_POST, TRUE );
+        curl_setopt( $ch, CURLOPT_POSTFIELDS, '' );
+        curl_setopt( $ch, CURLOPT_TIMEOUT, 60 );
+        $response = curl_exec( $ch );
+        $httpCode = (int)curl_getinfo( $ch, CURLINFO_HTTP_CODE );
+        $curlError = $response === false ? curl_error( $ch ) : null;
+
+        $j = ( is_string( $response ) && $response !== '' ) ? json_decode( $response, TRUE ) : null;
+        $errors = self::errorsOf( $j, $httpCode, $response, $curlError );
+        if( $errors !== null || !is_array( $j ) )
+            return null;
+        return isset( $j['items'] ) && is_array( $j['items'] ) ? $j['items'] : ( array_is_list( $j ) ? $j : array() );
+    }
+
+    /**
+     * the tenant hierarchy below $tsg (tenancy list_children, with $tsg itself), with the service account of this
+     * connector - each tenant: id, name, parent_id, level (0 = $tsg)
+     */
+    public function listTenants( string $tsg ): array
+    {
+        $this->getAccessToken();
+        $errors = null;
+        $tree = $this->requestChildren( (string)$this->access_token, $tsg, TRUE, TRUE, $errors );
+        if( $tree === null )
+            derr( "tenant hierarchy of TSG " . $tsg . ": " . self::errorText( $errors !== null ? $errors : array( array( 'code' => 'NO_DATA', 'message' => 'no answer', 'details' => null ) ),
+                $this->url_tenancy . "/tenancy/v1/tenant_service_groups/" . $tsg . "/operations/list_children" ), null, FALSE );
+        return self::flattenTenants( $tree );
+    }
+
+    /** the tenants of a list_children answer (nested 'children') as a list, parents before their children */
+    public static function flattenTenants( array $items, int $level = 0, ?string $parent = null ): array
+    {
+        $out = array();
+        foreach( $items as $t )
+        {
+            if( !is_array( $t ) || !isset( $t['id'] ) )
+                continue;
+            $name = isset( $t['display_name'] ) && $t['display_name'] !== '' ? $t['display_name'] : ( $t['name'] ?? '' );
+            $out[] = array( 'id' => (string)$t['id'], 'name' => (string)$name,
+                'parent_id' => isset( $t['parent_id'] ) ? (string)$t['parent_id'] : ( $parent ?? '' ), 'level' => $level );
+            if( isset( $t['children'] ) && is_array( $t['children'] ) )
+                $out = array_merge( $out, self::flattenTenants( $t['children'], $level + 1, (string)$t['id'] ) );
+        }
+        return $out;
+    }
+
     ///////CURL
     private function _createOrRenewCurl()
     {
         if( (PHP_MAJOR_VERSION <= 5 && PHP_MINOR_VERSION < 5) || $this->_curl_handle === null || $this->_curl_count > 100 )
         {
-            #if( $this->_curl_handle !== null )
-            #    curl_close($this->_curl_handle);
 
             $this->_curl_handle = curl_init();
             $this->_curl_count = 0;
@@ -460,21 +651,23 @@ class PanSCMAPIConnector
 
 
             $response = curl_exec($this->_curl_handle);
+            $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
 
-            if( empty($response) )
-                derr("something went wrong - check internet connection", null, FALSE);
+            if( $response === false || $response === '' )
+                derr( "SCM API token: no answer of " . $this->url_token . ( $response === false ? " - curl error: " . curl_error($this->_curl_handle) : "" )
+                    . " - " . self::ERROR_HINTS['CURL'], null, FALSE );
 
             $jsonArray = json_decode($response, TRUE);
             if( !isset($jsonArray['access_token']) )
             {
-                if( isset($jsonArray['error']) )
-                {
-                    PH::print_stdout( );
-                    PH::print_stdout( PH::boldText("ERROR: " .$jsonArray['error'] ) );
-                    PH::print_stdout( "if your tenant: ".$this->scope." is NOT running in production environment this is expected | for QA environment use additional argument 'shadow-saseapiqa'" );
-                }
+                $errors = self::errorsOf( $jsonArray, $httpCode, $response );
+                if( $errors === null )
+                    $errors = array( array( 'code' => 'NO_TOKEN', 'message' => "no 'access_token' in the answer", 'details' => null ) );
+                PH::print_stdout( );
+                PH::print_stdout( PH::boldText( "ERROR: " . self::errorText( $errors ) ) );
+                PH::print_stdout( "if your tenant: ".$this->scope." is NOT running in production environment this is expected | for QA environment use additional argument 'shadow-saseapiqa'" );
 
-                derr( "problem with SCM API connection - not possible to get 'access_token'", null, FALSE );
+                derr( "problem with SCM API connection - not possible to get 'access_token': " . self::errorText( $errors ), null, FALSE );
             }
             elseif( $this->showApiCalls )
             {
@@ -619,6 +812,7 @@ class PanSCMAPIConnector
         }
         elseif( $utilType == "upload" )
         {
+            $this->typeArray[] = "url-categories";
             $this->typeArray[] = "addresses";
             $this->typeArray[] = "address-groups";
             $this->typeArray[] = "regions";
@@ -672,6 +866,8 @@ class PanSCMAPIConnector
         }
         elseif( $utilType == "securityprofile" )
         {
+            // custom URL categories (profiles/custom-url-category) - URL filtering profiles refer to them
+            $this->typeArray[] = "url-categories";
             $this->typeArray[] = "anti-spyware-profiles";
             $this->typeArray[] = "dns-security-profiles";
             $this->typeArray[] = "file-blocking-profiles";
@@ -679,6 +875,11 @@ class PanSCMAPIConnector
             $this->typeArray[] = "url-access-profiles";
             $this->typeArray[] = "wildfire-anti-virus-profiles";
             $this->typeArray[] = "vulnerability-protection-profiles";
+            // where the profiles are used (references: profile groups, security rules) and the decryption rules
+            // (actions=url-category-table: used by, not decrypted)
+            $this->typeArray[] = "profile-groups";
+            $this->typeArray[] = "security-rules";
+            $this->typeArray[] = "decryption-rules";
 
             //Todo: missing:
             //ai-security-profiles
@@ -696,6 +897,7 @@ class PanSCMAPIConnector
         {
             //Todo: out for faster validation of BPA
             $this->typeArray[] = "tags";
+            $this->typeArray[] = "url-categories";
 
             $this->typeArray[] = "addresses";
             $this->typeArray[] = "address-groups";
@@ -811,6 +1013,8 @@ class PanSCMAPIConnector
             return "saas-security-profiles";
         elseif( get_class($object) == "URLProfile" )
             return "url-access-profiles";
+        elseif( get_class($object) == "customURLProfile" )
+            return "url-categories";
         elseif( get_class($object) == "VirusAndWildfireProfile" )
             return "wildfire-anti-virus-profiles";
         elseif( get_class($object) == "VulnerabilityProfile" )
@@ -868,9 +1072,22 @@ class PanSCMAPIConnector
 
 
         $response = curl_exec($this->_curl_handle);
+        $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
+        $curlError = $response === false ? curl_error($this->_curl_handle) : null;
 
-        $jsonArray = json_decode($response, TRUE);
-        $this->displayCurlResponse($response, $url, $jsonArray);
+        $jsonArray = ( $response !== false && $response !== '' ) ? json_decode($response, TRUE) : null;
+        // stops on tenant-wide errors (connection, token, IP allow list) and on '_errors'; others are reported
+        $this->displayCurlResponse($response, $url, $jsonArray, $httpCode, $curlError);
+
+        // an error that does not stop: no entries of this endpoint - the callers read 'data' and page with 'total'
+        $errors = self::errorsOf( $jsonArray, $httpCode, $response, $curlError );
+        if( $errors !== null )
+        {
+            $jsonArray = ( is_array( $jsonArray ) ? $jsonArray : array() );
+            $jsonArray['data'] = array();
+            $jsonArray['total'] = 0;
+            $jsonArray['_pan_os_php_errors'] = $errors;
+        }
 
         /*
         if( $this->showApiCalls )
@@ -913,7 +1130,7 @@ class PanSCMAPIConnector
         elseif( in_array( $type, self::DEVICE_SETTINGS_TYPES, TRUE ) )
             $url .= "/config/device/v1/" . $type . "?".$foldertype."=" . urlencode( $folderName );
         elseif( $type !== null
-            && ( strpos( $type, "-rules") !== FALSE || strpos( $type, "-profiles") !== FALSE || strpos( $type, "profile-groups") !== FALSE )
+            && ( strpos( $type, "-rules") !== FALSE || strpos( $type, "-profiles") !== FALSE || strpos( $type, "profile-groups") !== FALSE || $type === "url-categories" )
             && $type !== "log-forwarding-profiles"
         )
             $url .= "/config/security/v1/" . $type . "?".$foldertype."=" . $folderName;
@@ -963,7 +1180,7 @@ class PanSCMAPIConnector
             $runtime++;
             $resource = $this->getResource( $type, $foldertype, $folderName, $jsonArray['limit'], $prePost, $offset, $runtime);
 
-            foreach( $resource['data'] as $data )
+            foreach( ( isset($resource['data']) && is_array($resource['data']) ) ? $resource['data'] : array() as $data )
                 $jsonArray['data'][] = $data;
         }
 
@@ -1004,7 +1221,7 @@ class PanSCMAPIConnector
             $runtime++;
             $resource = $this->getResourceSetup( $type, $foldertype, $folderName, $this->global_limit, $prePost, $offset, $runtime);
 
-            foreach( $resource['data'] as $data )
+            foreach( ( isset($resource['data']) && is_array($resource['data']) ) ? $resource['data'] : array() as $data )
                 $jsonArray['data'][] = $data;
         }
 
@@ -1121,7 +1338,7 @@ class PanSCMAPIConnector
                 derr( $resource['msg'], null, TRUE );
             }
 
-            foreach( $resource['data'] as $data )
+            foreach( ( isset($resource['data']) && is_array($resource['data']) ) ? $resource['data'] : array() as $data )
                 $jsonArray['data'][] = $data;
         }
 
@@ -1165,7 +1382,7 @@ class PanSCMAPIConnector
             $runtime++;
             $resource = $this->getNetworkResource( $type, $foldertype, $folderName, $this->global_limit, $prePost, $offset, $runtime);
 
-            foreach( $resource['data'] as $data )
+            foreach( ( isset($resource['data']) && is_array($resource['data']) ) ? $resource['data'] : array() as $data )
                 $jsonArray['data'][] = $data;
         }
 
@@ -1466,6 +1683,32 @@ class PanSCMAPIConnector
         if( !isset($jsonArray['data']) )
             return null;
 
+        // members of address / service groups that are not loaded yet when their group is created (a nested group
+        // that comes later in the answer): added after the loop; members still unknown then are reported
+        $pendingMembers = array();
+        $skippedDynamic = array();
+        try
+        {
+            $this->importConfigObjects( $baseSub, $folder, $type, $jsonArray, $pendingMembers, $skippedDynamic );
+        }
+        finally
+        {
+            foreach( $pendingMembers as list( $store, $sub, $group, $member ) )
+            {
+                $o = $sub->$store->find( $member );
+                if( $o !== null )
+                    $group->addMember( $o );
+                else
+                    PH::print_stdout( "         x " . $type . " '" . $group->name() . "' (" . $folder . "): member '" . $member . "' not found - not in the group" );
+            }
+            if( $skippedDynamic !== array() )
+                PH::print_stdout( "         x " . $type . " (" . $folder . "): dynamic address groups without members: " . implode( ', ', $skippedDynamic ) );
+        }
+        return null;
+    }
+
+    private function importConfigObjects( $baseSub, $folder, $type, $jsonArray, array &$pendingMembers, array &$skippedDynamic )
+    {
         foreach( $jsonArray['data'] as $object )
         {
             /** @var Container|DeviceCloud|Snippet $sub */
@@ -1534,7 +1777,7 @@ class PanSCMAPIConnector
                  */
                 if( isset( $object['id'] ) )
                 {
-                    $tmp_address = $sub->addressStore->find($object['name']);
+                    $tmp_address = $sub->addressStore->find($object['name'], null, FALSE);
                     if( $tmp_address !== null )
                         continue;
 
@@ -1585,7 +1828,7 @@ class PanSCMAPIConnector
                 if( isset( $object['id'] ) )
                 {
                     #$tmp_tag = $sub->tagStore->createTag($object['name']);
-                    $tmp_tag = $sub->tagStore->findOrCreate($object['name']);
+                    $tmp_tag = $sub->tagStore->findOrCreate($object['name'], null, FALSE);
 
                     if( isset($object['color']) )
                     {
@@ -1611,7 +1854,7 @@ class PanSCMAPIConnector
                 {
                     if( isset($object['static']) )
                     {
-                        $tmp_addressgroup = $sub->addressStore->find($object['name']);
+                        $tmp_addressgroup = $sub->addressStore->find($object['name'], null, FALSE);
                         if( $tmp_addressgroup !== null )
                             continue;
 
@@ -1621,11 +1864,34 @@ class PanSCMAPIConnector
                             $tmp_address = $sub->addressStore->find($member);
                             if( $tmp_address !== null )
                                 $tmp_addressgroup->addMember($tmp_address);
+                            else
+                                // a group defined later in the answer (nested group): added after all groups of the answer
+                                $pendingMembers[] = array( 'addressStore', $sub, $tmp_addressgroup, $member );
                         }
 
                         $tmp_addressgroup->setSaseID( $object['id'] );
                     }
-                    //elseif( isset($object['dynamic']) )
+                    elseif( isset($object['dynamic']) )
+                    {
+                        // dynamic address group: the filter as on PAN-OS (<dynamic><filter>); the members are the
+                        // tagged addresses of this folder and its parent folders, found while loading the group
+                        // (the addresses of the folder are loaded before the groups)
+                        $filter = ( is_array($object['dynamic']) && isset($object['dynamic']['filter']) && is_string($object['dynamic']['filter']) ) ? trim( $object['dynamic']['filter'] ) : '';
+                        if( $filter === '' )
+                        {
+                            $skippedDynamic[] = $object['name'] . " (no filter)";
+                            continue;
+                        }
+                        if( $sub->addressStore->find($object['name'], null, FALSE) !== null )
+                            continue;
+
+                        $tmp_addressgroup = $sub->addressStore->newAddressGroupDynamic($object['name']);
+                        DH::createElement( DH::findFirstElementOrCreate('dynamic', $tmp_addressgroup->xmlroot), 'filter', $filter );
+                        $tmp_addressgroup->load_from_domxml( $tmp_addressgroup->xmlroot );
+                        $tmp_addressgroup->setSaseID( $object['id'] );
+                        if( count( $tmp_addressgroup->members() ) == 0 )
+                            $skippedDynamic[] = $object['name'] . " (filter " . $filter . ": no address of the configuration matches)";
+                    }
                 }
             }
             elseif( $type === "services" )
@@ -1638,7 +1904,7 @@ class PanSCMAPIConnector
                 if( $return === "continue" )
                     continue;
                  */
-                $tmp_service = $sub->serviceStore->find($object['name']);
+                $tmp_service = $sub->serviceStore->find($object['name'], null, FALSE);
                 if( $tmp_service !== null )
                     continue;
 
@@ -1667,7 +1933,7 @@ class PanSCMAPIConnector
                  */
                 if( isset( $object['id'] ) )
                 {
-                    $tmp_servicegroup = $sub->serviceStore->find($object['name']);
+                    $tmp_servicegroup = $sub->serviceStore->find($object['name'], null, FALSE);
                     if( $tmp_servicegroup !== null )
                         continue;
 
@@ -1677,6 +1943,9 @@ class PanSCMAPIConnector
                         $tmp_service = $sub->serviceStore->find($member);
                         if( $tmp_service !== null )
                             $tmp_servicegroup->addMember($tmp_service);
+                        else
+                            // a group defined later in the answer (nested group): added after all groups of the answer
+                            $pendingMembers[] = array( 'serviceStore', $sub, $tmp_servicegroup, $member );
                     }
 
                     if( isset($object['tag']) )
@@ -1701,7 +1970,7 @@ class PanSCMAPIConnector
                 if( $return === "continue" )
                     continue;
                  */
-                $tmp_schedule = $sub->scheduleStore->find($object['name']);
+                $tmp_schedule = $sub->scheduleStore->find($object['name'], null, FALSE);
                 if( $tmp_schedule !== null )
                     continue;
 
@@ -1731,7 +2000,7 @@ class PanSCMAPIConnector
                 }
                 $tmp_schedule->setSaseID( $object['id'] );
             }
-            elseif( $type === "nat-rules" || $type === "external-dynamic-lists" )
+            elseif( $type === "nat-rules" || $type === "external-dynamic-lists" || $type === "decryption-rules" )
             {
                 $this->SCM_API_xml_import( $type, $object, $sub );
             }
@@ -1901,7 +2170,16 @@ class PanSCMAPIConnector
                 if( isset($object['profile_setting']['group']) )
                 {
                     foreach( $object['profile_setting']['group'] as $entry )
+                    {
                         $tmp_rule->setSecurityProfileGroup($entry);
+                        // the group object (own location or a parent): the rule is a reference of the group
+                        if( !$tmp_rule->resolveNameOnlySecurityProfileGroup() && isset($sub->securityProfileGroupStore) )
+                        {
+                            $tmp_group = $sub->securityProfileGroupStore->find($entry);
+                            if( is_object($tmp_group) )
+                                $tmp_rule->resolveNameOnlySecurityProfileGroup( $tmp_group->owner->owner );
+                        }
+                    }
                 }
                 /*
                 "profile_setting": {
@@ -1990,6 +2268,16 @@ class PanSCMAPIConnector
                 $return = $this->SCM_API_internal_profile_import($type, $object, $sub, $profileStoreName);
                 if( $return === null )
                     $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName);
+
+                if( $return === "continue" )
+                    continue;
+            }
+            elseif( $type === "url-categories" )
+            {
+                // custom URL category: {name, type (URL List | Category Match), list, description}
+                // -> <entry><list><member/></list><type/><description/></entry> below profiles/custom-url-category
+                $profileStoreName = "customURLProfileStore";
+                $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName);
 
                 if( $return === "continue" )
                     continue;
@@ -2144,7 +2432,11 @@ class PanSCMAPIConnector
                     $bodyArray['static'][] = $member->name();
             }
             else
-                $bodyArray['dynamic']['filter'] = $object->filter;
+            {
+                // the filter as configured ('web' and 'prod') - $object->filter holds the form pan-os-php matches with
+                $filterNode = ( $object->xmlroot !== null ) ? DH::findFirstElement( 'filter', DH::findFirstElementOrCreate( 'dynamic', $object->xmlroot ) ) : FALSE;
+                $bodyArray['dynamic']['filter'] = ( $filterNode !== FALSE ) ? $filterNode->textContent : $object->filter;
+            }
 
 
             return $bodyArray;
@@ -2175,6 +2467,17 @@ class PanSCMAPIConnector
             if( $color === "dark green" )
                $color = "Olive";
             $bodyArray['color'] = $color;
+
+            return $bodyArray;
+        }
+        elseif( get_class( $object ) == "customURLProfile" )
+        {
+            //SCM-API: /config/security/v1/url-categories - the whole list (PUT replaces it)
+            $desc = $object->description();
+            if( $desc !== null && $desc !== '' )
+                $bodyArray['description'] = $desc;
+            $bodyArray['type'] = $object->categoryType();
+            $bodyArray['list'] = array_values( $object->getmembers() );
 
             return $bodyArray;
         }
@@ -2241,6 +2544,17 @@ class PanSCMAPIConnector
             }
         }
     }
+    /** the API path of a resource type for create / update / delete: security (rules, profiles, URL categories), network (NAT), objects */
+    public static function configPathOf( $type )
+    {
+        if( $type === "nat-rules" )
+            return "/config/network/v1/";
+        if( $type === "url-categories" || ( ( strpos( (string)$type, "-rules" ) !== FALSE || strpos( (string)$type, "-profiles" ) !== FALSE
+                || strpos( (string)$type, "profile-groups" ) !== FALSE ) && $type !== "log-forwarding-profiles" ) )
+            return "/config/security/v1/";
+        return "/config/objects/v1/";
+    }
+
     public function sendCreateRequest( $element )
     {
         //sendPOSTRequest()
@@ -2295,7 +2609,7 @@ class PanSCMAPIConnector
             #PH::print_stdout( $folder );
             #PH::print_stdout();
         }
-        $url .= "/config/objects/v1/" . $type . "?".$sub_type."=" . $folder;
+        $url .= self::configPathOf( $type ) . $type . "?".$sub_type."=" . $folder;
 
         $body = json_encode($bodyArray);
 
@@ -2341,7 +2655,9 @@ class PanSCMAPIConnector
         //Fawkes
         #$url .= "/sse/config/v1/" . $type . "/" . $element->getSaseID();
         //Buckbeak
-        $url .= "/config/objects/v1/" . $type . "/" . $element->getSaseID();
+        if( $element->getSaseID() === null || $element->getSaseID() === '' )
+            derr( "SCM API update of " . $type . " '" . $element->name() . "': no SCM id (the object was not loaded from SCM)", null, FALSE );
+        $url .= self::configPathOf( $type ) . $type . "/" . $element->getSaseID();
 
         $body = json_encode($bodyArray);
 
@@ -2389,7 +2705,7 @@ class PanSCMAPIConnector
         #$url .= "/sse/config/v1/" . $type . "/" . $saseID;
 
         //Buckbeak
-        $url .= "/config/objects/v1/" . $type . "/" . $saseID;
+        $url .= self::configPathOf( $type ) . $type . "/" . $saseID;
 
         $this->sendSCMAPIRequest( "DELETE", $url);
 
@@ -2456,18 +2772,24 @@ class PanSCMAPIConnector
 
         $response = curl_exec($this->_curl_handle);
         $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
+        $curlError = $response === false ? curl_error($this->_curl_handle) : null;
         $jsonArray = ( $response !== false && $response !== '' ) ? json_decode($response, TRUE) : null;
 
-        $errors = null;
-        if( $response === false )
-            $errors = array( array( 'message' => 'curl error: '.curl_error($this->_curl_handle) ) );
-        elseif( isset($jsonArray['_errors']) )
-            $errors = $jsonArray['_errors'];
-        elseif( $httpCode >= 400 )
-            $errors = array( array( 'message' => 'HTTP '.$httpCode, 'details' => $jsonArray !== null ? $jsonArray : $response ) );
+        // every form of error of the APIs (errorsOf): '_errors', 'error' (e.g. NETWORK_IP_RESTRICTED), OAuth, HTTP, curl
+        $errors = self::errorsOf( $jsonArray, $httpCode, $response, $curlError );
+
+        // tenant-wide errors (IP allow list, token): every further request fails the same way - stop with the reason
+        // (connection errors are returned: the callers retry them)
+        if( $errors !== null && $curlError === null && self::isFatalError( $errors ) )
+            derr( self::errorText( $errors, $url ), null, FALSE );
 
         if( $exitOnError )
-            $this->displayCurlResponse( $response, $url, $jsonArray );
+        {
+            // a write request (POST / PUT / DELETE) that failed: stop - its result is needed
+            if( $errors !== null && $requestMethod !== 'GET' )
+                derr( self::errorText( $errors, $url ), null, FALSE );
+            $this->displayCurlResponse( $response, $url, $jsonArray, $httpCode, $curlError );
+        }
         elseif( $this->showApiCalls )
             PH::print_stdout( "HTTP: ".$httpCode." RESPONSE: '".$response."'" );
 
@@ -2699,22 +3021,21 @@ class PanSCMAPIConnector
                     continue;
                 }
 
-                $list = ( $curlError === null && $httpCode < 400 && !isset($json['_errors']) ) ? self::listOfAnswer( $json ) : null;
+                $answerErrors = self::errorsOf( $json, $httpCode, $body, $curlError );
+                // tenant-wide errors (IP allow list, token): stop with the reason (connection errors are retried)
+                if( $answerErrors !== null && $curlError === null && self::isFatalError( $answerErrors ) )
+                    derr( self::errorText( $answerErrors, $urls[$key] ), null, FALSE );
+                $list = $answerErrors === null ? self::listOfAnswer( $json ) : null;
                 if( $list === null )
                 {
-                    if( $offset == 0 && $curlError === null && ( $httpCode < 400 || in_array($httpCode, array(400, 403), TRUE) ) )
+                    if( $offset == 0 && $curlError === null && !self::isFatalError( $answerErrors ) && ( $httpCode < 400 || in_array($httpCode, array(400, 403), TRUE) ) )
                     {
                         //single object or limit/offset not accepted: sequential path
                         $sequential[$key] = true;
                         $state[$key]['error'] = 'sequential';
                         continue;
                     }
-                    if( $curlError !== null )
-                        $errors = array( array( 'message' => 'curl error: ' . $curlError ) );
-                    elseif( isset($json['_errors']) )
-                        $errors = $json['_errors'];
-                    else
-                        $errors = array( array( 'message' => 'HTTP ' . $httpCode, 'details' => $json !== null ? $json : $body ) );
+                    $errors = $answerErrors !== null ? $answerErrors : array( array( 'code' => 'HTTP ' . $httpCode, 'message' => 'no list in the answer', 'details' => $json !== null ? $json : $body ) );
                     $state[$key]['error'] = $errors;
                     $state[$key]['http_code'] = $httpCode;
                     continue;
@@ -2921,30 +3242,149 @@ class PanSCMAPIConnector
         if( $this->showApiCalls )
             PH::print_stdout( "HTTP: ".$httpCode." RESPONSE: '".$response."'" );
 
-        $errors = null;
-        if( $response === false )
-            $errors = array( array( 'message' => 'curl error: '.curl_error($this->_curl_handle) ) );
-        elseif( $httpCode >= 400 || !is_array($json) || ( isset($json['status']) && $json['status'] !== 'success' ) )
-            $errors = array( array( 'message' => 'HTTP '.$httpCode, 'details' => $json !== null ? $json : $response ) );
+        $errors = self::errorsOf( $json, $httpCode, $response, $response === false ? curl_error($this->_curl_handle) : null );
+        if( $errors === null && ( !is_array($json) || ( isset($json['status']) && $json['status'] !== 'success' ) ) )
+            $errors = array( array( 'code' => 'HTTP ' . $httpCode, 'message' => 'egress IP API: ' . ( is_array($json) && isset($json['status']) ? 'status ' . $json['status'] : 'no answer' ),
+                'details' => $json !== null ? $json : $response ) );
 
         return array( 'http_code' => $httpCode, 'json' => $json, 'errors' => $errors, 'url' => $url );
     }
 
 
-    private function displayCurlResponse( $response, $url, $jsonArray = null )
+    /**
+     * the errors of an answer of the SCM / SASE APIs, in one form - the APIs answer errors in different ways:
+     *   {"_errors": [{"code", "message", "details"}], "_request_id"}           config APIs
+     *   {"error": {"code", "message", "message_id"}}                            API gateway (e.g. NETWORK_IP_RESTRICTED)
+     *   {"error": "invalid_client", "error_description": "..."}                 OAuth (token)
+     *   {"errors": [...]} / {"msg": "Access denied"} / {"message": "Forbidden"}  other endpoints / gateways
+     *   HTTP >= 400 with another body (HTML, empty), no JSON at all, curl errors (connection, TLS, proxy)
+     *
+     * @return array|null list of array( 'code' => string, 'message' => string, 'details' => mixed ) - null: no error
+     */
+    public static function errorsOf( $json, $httpCode = 0, $response = null, $curlError = null )
     {
-        if( $jsonArray === null )
+        $httpCode = (int)$httpCode;
+        if( $curlError !== null && $curlError !== '' )
+            return array( array( 'code' => 'CURL', 'message' => 'curl error: ' . $curlError, 'details' => null ) );
+        if( $response === false )
+            return array( array( 'code' => 'CURL', 'message' => 'no answer (connection)', 'details' => null ) );
+
+        $one = function( $e, $fallbackCode ) {
+            if( !is_array( $e ) )
+                return array( 'code' => (string)$fallbackCode, 'message' => (string)$e, 'details' => null );
+            $code = $e['code'] ?? ( $e['error_code'] ?? ( $e['errorCode'] ?? $fallbackCode ) );
+            $msg = $e['message'] ?? ( $e['msg'] ?? ( $e['error_description'] ?? ( $e['detail'] ?? '' ) ) );
+            $details = $e['details'] ?? ( isset( $e['message_id'] ) ? array( 'message_id' => $e['message_id'] ) : null );
+            return array( 'code' => is_scalar( $code ) ? (string)$code : json_encode( $code ), 'message' => is_scalar( $msg ) ? (string)$msg : json_encode( $msg ),
+                'details' => $details );
+        };
+        $isList = function( $v ) { return is_array( $v ) && $v !== array() && array_keys( $v ) === range( 0, count( $v ) - 1 ); };
+
+        if( is_array( $json ) )
+        {
+            if( isset( $json['_errors'] ) && is_array( $json['_errors'] ) && $json['_errors'] !== array() )
+                return array_map( function( $e ) use ( $one, $httpCode ) { return $one( $e, $httpCode ? 'HTTP ' . $httpCode : 'ERROR' ); },
+                    $isList( $json['_errors'] ) ? $json['_errors'] : array( $json['_errors'] ) );
+            if( isset( $json['error'] ) && $json['error'] !== null && $json['error'] !== '' && $json['error'] !== FALSE )
+            {
+                if( is_string( $json['error'] ) )
+                    return array( array( 'code' => $json['error'], 'message' => (string)( $json['error_description'] ?? ( $json['message'] ?? $json['error'] ) ), 'details' => null ) );
+                return array_map( function( $e ) use ( $one, $httpCode ) { return $one( $e, $httpCode ? 'HTTP ' . $httpCode : 'ERROR' ); },
+                    $isList( $json['error'] ) ? $json['error'] : array( $json['error'] ) );
+            }
+            if( isset( $json['errors'] ) && is_array( $json['errors'] ) && $json['errors'] !== array() && !isset( $json['data'] ) )
+                return array_map( function( $e ) use ( $one, $httpCode ) { return $one( $e, $httpCode ? 'HTTP ' . $httpCode : 'ERROR' ); },
+                    $isList( $json['errors'] ) ? $json['errors'] : array( $json['errors'] ) );
+            if( isset( $json['msg'] ) && is_string( $json['msg'] ) && !isset( $json['data'] ) && ( $httpCode >= 400 || stripos( $json['msg'], 'denied' ) !== FALSE ) )
+                return array( array( 'code' => stripos( $json['msg'], 'denied' ) !== FALSE ? 'ACCESS_DENIED' : 'HTTP ' . $httpCode, 'message' => $json['msg'], 'details' => null ) );
+        }
+        if( $httpCode >= 400 )
+        {
+            $msg = is_array( $json ) && isset( $json['message'] ) && is_scalar( $json['message'] ) ? (string)$json['message'] : 'HTTP ' . $httpCode;
+            $body = is_array( $json ) ? $json : ( is_string( $response ) ? substr( trim( strip_tags( $response ) ), 0, 300 ) : null );
+            return array( array( 'code' => 'HTTP ' . $httpCode, 'message' => $msg, 'details' => $body !== '' ? $body : null ) );
+        }
+        if( $json === null && is_string( $response ) && trim( $response ) !== '' )
+            return array( array( 'code' => 'NO_JSON', 'message' => 'the answer is no JSON', 'details' => substr( trim( strip_tags( $response ) ), 0, 300 ) ) );
+        return null;
+    }
+
+    /** what to do about a known error code */
+    const ERROR_HINTS = array(
+        // Trusted IP List: the web interface and the API of a tenant; set on a parent tenant it is inherited by its children
+        'NETWORK_IP_RESTRICTED' => 'the public IP address this host reaches the API from (after NAT / proxy) is not in the Trusted IP List of the tenant: Strata Cloud Manager, System Settings > Trusted IP List (hub: Common Services > Trusted IP List) - in a multitenant hierarchy also the list of every parent tenant applies (inherited top-down); IPv4 addresses or ranges only',
+        'invalid_client' => 'client_id / client_secret of the service account are not valid (pan-os-php type=key-manager add=scm-service-account file=…)',
+        'invalid_scope' => 'the service account has no access to this TSG (tsg_id) - or the tenant is not in the production environment (QA: shadow-saseapiqa)',
+        'HTTP 401' => 'the access token is not accepted - service account / TSG',
+        'HTTP 403' => 'the role of the service account does not allow this (Strata Cloud Manager: Identity & Access, roles of the service account)',
+        'ACCESS_DENIED' => 'the role of the service account does not allow this (Strata Cloud Manager: Identity & Access, roles of the service account)',
+        'HTTP 429' => 'too many requests - rate limit of the API, try again later',
+        'CURL' => 'no connection to the API - internet access, proxy, DNS, TLS',
+    );
+
+    /** the errors of errorsOf() as one line each: code: message (details), with a hint for known codes */
+    public static function errorText( $errors, $url = null )
+    {
+        $lines = array();
+        foreach( (array)$errors as $e )
+        {
+            if( !is_array( $e ) )
+            {
+                $lines[] = (string)$e;
+                continue;
+            }
+            $code = (string)( $e['code'] ?? '' );
+            $msg = (string)( $e['message'] ?? '' );
+            $line = ( $code !== '' && $code !== $msg ? $code . ': ' : '' ) . $msg;
+            if( isset( $e['details'] ) && $e['details'] !== null && $e['details'] !== array() )
+                $line .= ' (' . ( is_scalar( $e['details'] ) ? (string)$e['details'] : json_encode( $e['details'], JSON_UNESCAPED_SLASHES ) ) . ')';
+            if( isset( self::ERROR_HINTS[$code] ) )
+                $line .= ' - ' . self::ERROR_HINTS[$code];
+            $lines[] = $line;
+        }
+        $text = implode( "\n", $lines );
+        if( $url !== null )
+            $text = "SCM API: " . self::urlWithoutQuerySecrets( $url ) . "\n" . $text;
+        return $text;
+    }
+
+    /** a URL for a message: without secrets of the query (client_secret, token, key) */
+    private static function urlWithoutQuerySecrets( $url )
+    {
+        return preg_replace( '/([?&](?:client_secret|access_token|token|key|api_key)=)[^&]*/i', '$1***', (string)$url );
+    }
+
+    /**
+     * errors that make every further request fail as well (connection, authentication, IP allow list): the script stops;
+     * other errors (an endpoint the tenant does not have, no rights for one area) are reported and the script continues
+     */
+    public static function isFatalError( $errors )
+    {
+        foreach( (array)$errors as $e )
+        {
+            $code = is_array( $e ) ? (string)( $e['code'] ?? '' ) : '';
+            // not HTTP 401 / 403 alone: optional endpoints answer them when a product is not licensed
+            if( in_array( $code, array( 'CURL', 'NETWORK_IP_RESTRICTED', 'HTTP 407', 'invalid_client', 'invalid_scope', 'invalid_grant',
+                'unauthorized_client', 'INVALID_TOKEN', 'TOKEN_EXPIRED' ), TRUE ) )
+                return TRUE;
+            if( stripos( $code, 'IP_RESTRICT' ) !== FALSE || stripos( $code, 'TOKEN' ) !== FALSE )
+                return TRUE;
+        }
+        return FALSE;
+    }
+
+    private function displayCurlResponse( $response, $url, $jsonArray = null, $httpCode = 0, $curlError = null )
+    {
+        if( $jsonArray === null && is_string( $response ) )
             $jsonArray = json_decode($response, TRUE);
 
-        if( isset($jsonArray['_errors']) )
+        $errors = self::errorsOf( $jsonArray, $httpCode, $response, $curlError );
+        if( $errors !== null )
         {
-            print_r($jsonArray['_errors']);
-            derr($jsonArray['_errors'][0]['message'], null, FALSE);
-        }
-
-        if( isset($jsonArray['msg']) && $jsonArray['msg'] == "Access denied" )
-        {
-            PH::print_stdout( "         x wrong Access rights for: '".$url."'");
+            // config API errors ('_errors') always stopped the script; tenant-wide errors stop it as well
+            if( isset( $jsonArray['_errors'] ) || self::isFatalError( $errors ) )
+                derr( self::errorText( $errors, $url ), null, FALSE );
+            PH::print_stdout( "         x SCM API: " . str_replace( "\n", "\n           ", self::errorText( $errors, $url ) ) );
         }
 
         if( $this->showApiCalls )
@@ -3146,7 +3586,7 @@ class PanSCMAPIConnector
     }
 
     /**
-     * NAT rule / external dynamic list: SCM JSON -> PAN-OS XML entry, loaded with the pan-os-php classes (references to
+     * NAT rule / decryption rule / external dynamic list: SCM JSON -> PAN-OS XML entry, loaded with the pan-os-php classes (references to
      * zones, addresses, services, tags are resolved like for an XML configuration)
      */
     private function SCM_API_xml_import( $type, $object, $sub )
@@ -3181,10 +3621,23 @@ class PanSCMAPIConnector
             if( isset($data['translated_port']) )
                 $data['translated_port'] = (string)$data['translated_port'];
         }
+        elseif( $type === 'decryption-rules' )
+        {
+            if( !isset($sub->decryptionRules) || $sub->decryptionRules === null || $sub->decryptionRules->find($object['name']) !== null )
+                return;
+            // booleans of the rule (disabled, log_success, negate_source, …): yes / no
+            foreach( $data as $k => $v )
+                if( is_bool($v) )
+                    $data[$k] = $v ? 'yes' : 'no';
+        }
         elseif( $type === 'external-dynamic-lists' )
         {
             if( $sub->EDLStore->find($object['name'], null, false) !== null )
                 return;
+            // the API answers some lists without 'type' (or with an empty one): loaded without type, reported
+            if( !isset($data['type']) || !is_array($data['type']) || $data['type'] === array() )
+                PH::print_stdout( "   - external dynamic list '" . $object['name'] . "'" . ( isset($object['folder']) ? " (" . $object['folder'] . ")" : "" )
+                    . ": the SCM API answer has no type - loaded without type" );
         }
 
         $dom = null;
@@ -3202,6 +3655,14 @@ class PanSCMAPIConnector
             $rule->load_from_domxml( $node );
             $rule->owner = null;
             $sub->natRules->addRule( $rule, $post );
+        }
+        elseif( $type === 'decryption-rules' )
+        {
+            $post = isset($object['position']) && $object['position'] === 'post';
+            $rule = new DecryptionRule( $sub->decryptionRules );
+            $rule->load_from_domxml( $node );
+            $rule->owner = null;
+            $sub->decryptionRules->addRule( $rule, $post );
         }
         else
         {
@@ -3416,10 +3877,20 @@ class PanSCMAPIConnector
             $newProf = new VirusAndWildfireProfile('dummy', $sub->$storeType);
         elseif( $storeType == 'URLProfileStore' )
             $newProf = new URLProfile('dummy', $sub->$storeType);
+        elseif( $storeType == 'customURLProfileStore' )
+        {
+            $newProf = new customURLProfile('dummy', $sub->$storeType);
+            // the description is no tag of the generic conversion
+            if( isset($object['description']) && ( $d = self::scmText( $object['description'] ) ) !== null && $d !== '' )
+                DH::createElement( $tmpNode, 'description', $d );
+            if( DH::findFirstElement( 'type', $tmpNode ) === FALSE )
+                DH::createElement( $tmpNode, 'type', 'URL List' );
+        }
 
 
         elseif( $storeType == 'securityProfileGroupStore' )
-            $newProf = new SecurityProfileGroup('dummy', $sub->$storeType);
+            // SecurityProfileGroup::load_from_domxml() does not read the name: given here (every group was 'dummy')
+            $newProf = new SecurityProfileGroup( (string)$object['name'], $sub->$storeType );
 
         elseif( $storeType == 'zoneStore' )
             $newProf = new Zone('dummy', $sub->$storeType);

@@ -9,6 +9,8 @@ h2 { font-size: 16px; margin: 0 0 10px; }
 h3 { font-size: 14px; margin: 18px 0 8px; }
 nav { display: flex; align-items: center; gap: 8px; }
 #who { color: var(--muted); margin: 0 6px; }
+#version { color: var(--muted); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+#version button.badge { cursor: pointer; }
 main { padding: 20px; max-width: 1500px; margin: 0 auto; }
 button, input, select { font: inherit; }
 button { padding: 5px 11px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
@@ -78,6 +80,9 @@ td.wrap { white-space: normal; overflow-wrap: anywhere; }
 
 textarea { width: 100%; box-sizing: border-box; font-family: monospace; font-size: 12px; }
 p.error { color: #b42318; }
+/* problems of the diagnostics (Account) */
+li.error { color: #b42318; }
+li.dirty { color: #8a6d00; }
 
 .loginpage { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .loginpage .login { flex: 0 1 380px; margin: 0; }
@@ -283,6 +288,16 @@ label.chk { display: inline-flex; flex-direction: row; align-items: center; gap:
 .fielderror:empty { display: none; }
 .pfield input[type=checkbox] { align-self: flex-start; }
 .ptable td { vertical-align: top; }
+/* a column with "lines": one entry per line, long ones broken anywhere (XPaths) */
+.ptable td.plines { min-width: 28em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.ptable td.plines > div { overflow-wrap: anywhere; padding: 1px 0; border-bottom: 1px dotted var(--line); }
+.ptable td.plines > div:last-child { border-bottom: 0; }
+.ptable tr.pclick { cursor: pointer; }
+.ptable tr.pshown > td { background: #e8f0fa; }
+div.pdetails { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 8px 12px; margin: 8px 0; }
+div.pdetails dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 6px 0 0; }
+div.pdetails dt { font-weight: 600; }
+div.pdetails dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .ptable td input[type=text], .ptable td input[type=number], .ptable td select { min-width: 120px; }
 td.pchanged { background: color-mix(in srgb, #f5c400 18%, transparent); }
 .badge.ok { background: #e3f4e8; color: #1d6b35; border-color: #b7dfc3; }
@@ -301,3 +316,82 @@ p.notice { background: #e8f4ec; border: 1px solid #b9dcc5; padding: 6px 10px; bo
 /* object window - Details of a security profile (lists as tables): names in one line, compact controls */
 .spdetails td:first-child { white-space: nowrap; }
 .spdetails td input, .spdetails td select { width: auto; min-width: 7em; max-width: 14em; }
+
+/* a result file of a run: HTML in a frame with a sandbox, XML as a tree */
+iframe.htmlframe { width: 100%; height: calc(100vh - 230px); min-height: 400px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.xmltree { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; overflow-x: auto; }
+.xmltree details.xnode > summary { cursor: pointer; white-space: nowrap; }
+.xmltree .xkids { margin-left: 18px; border-left: 1px dotted var(--line); padding-left: 8px; }
+.xmltree .xleaf { white-space: nowrap; padding-left: 14px; }
+.xmltree .xtag { color: #0b62a8; }
+.xmltree .xval { margin-left: 6px; color: var(--fg); }
+.xmltree pre.xtext { margin: 4px 0 4px 18px; white-space: pre; background: var(--bg); padding: 6px; border-radius: 4px; max-height: 60vh; overflow: auto; }
+.xmltree .xmore { margin: 4px 0 4px 14px; }
+/* tab PANW data: sub tabs of a group, facet buttons, pictures (front panel: click for the large view) */
+.tabs.panw-sub { margin-top: -12px; }
+.tabs.panw-sub button { padding: 5px 12px; font-size: 0.92em; }
+.panw-facets { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 8px 0; }
+.panw-facets button { padding: 3px 9px; font-size: 0.88em; }
+.panw-facets button.on { background: var(--fg); color: #fff; }
+tr.panw-row-busy td { background: #fff7e0; }
+tr.panw-row-done td { background: #eef8ee; }
+tr.panw-row-failed td { background: #fdeeee; }
+td.panw-row-action { white-space: nowrap; }
+div.panw-row-action { display: inline-flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 4px; }
+div.panw-row-action.panw-row-busy { background: #fff7e0; }
+div.panw-row-action.panw-row-done { background: #eef8ee; }
+div.panw-row-action.panw-row-failed { background: #fdeeee; }
+/* the action at the end of a wide row stays in view (licence files of a firewall) */
+table.plain .panw-sticky-end, .panw-sticky-end { position: sticky; right: 0; background: var(--bg, #fff); box-shadow: -6px 0 6px -6px rgba(0, 0, 0, 0.25); z-index: 1; }
+tr.panw-row-busy td.panw-sticky-end { background: #fff7e0; }
+tr.panw-row-done td.panw-sticky-end { background: #eef8ee; }
+tr.panw-row-failed td.panw-sticky-end { background: #fdeeee; }
+.panw-row-state { font-weight: 600; }
+.panw-calc fieldset.panw-calc-multi { border: 1px solid var(--line); margin: 8px 0; padding: 6px 10px; }
+.panw-calc-group { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 2px 0; }
+.panw-calc-group > .muted { min-width: 12em; }
+.panw-calc-check, .panw-calc-counts label { display: inline-flex; flex-direction: row; gap: 6px; align-items: center; font-size: 13px; color: var(--fg); }
+.panw-calc-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(22em, 1fr)); gap: 4px 14px; margin: 4px 0 8px; }
+.panw-calc-counts input { width: 5em; }
+.panw-family { display: flex; gap: 16px; align-items: center; margin: 8px 0; }
+img.panw-picture { max-height: 120px; max-width: 320px; cursor: zoom-in; }
+img.panw-front { display: block; max-width: 260px; max-height: 80px; margin: 2px 0; cursor: zoom-in; background: #fff; }
+.objwin.panw-imagewin { width: auto; max-width: 96vw; }
+.panw-imagewin .grow { flex: 1; }
+img.panw-large { display: block; max-width: min(1600px, 92vw); max-height: 82vh; margin: 8px auto 0; background: #fff; cursor: zoom-out; }
+/* tab PANW data, compare: the list to choose from, the chips, groups of rows, differences */
+.panw-pickrow { align-items: flex-start; gap: 24px; flex-wrap: wrap; }
+.panw-col { display: flex; flex-direction: column; gap: 6px; min-width: 320px; }
+.panw-check { display: flex; gap: 6px; align-items: center; }
+select.panw-pick { min-width: 320px; max-width: 100%; }
+.panw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; min-height: 28px; }
+.panw-chip { display: inline-flex; gap: 4px; align-items: center; }
+table.panw-compare th, table.panw-compare td { vertical-align: top; }
+table.panw-compare tr.panw-group th { background: var(--bg-soft, #f3f5f8); text-align: left; }
+table.panw-compare tr.panw-diff td { background: #fff8e1; }
+table.panw-compare tr.panw-diff td:first-child { font-weight: 600; }
+/* tab PANW data: a text of several lines (the end-of-life policy: paragraphs, list items) */
+td.panw-lines { white-space: pre-line; min-width: 420px; }
+/* affected / fixed of an advisory: one line per version (a long one wraps, nothing cut off) */
+td.panw-lines.panw-versions { min-width: 260px; max-width: 460px; white-space: pre-line; overflow: visible; text-overflow: clip; }
+
+/* reports of plug-ins (js/plugin-pages.js) */
+tr.plugin-report-row-bad td { background: #fdeeee; }
+tr.plugin-report-row-warn td { background: #fff7e0; }
+tr.plugin-report-row-ok td { background: #eef8ee; }
+tr.plugin-report-row-muted td, .plugin-report-muted { color: #666; }
+.plugin-report-bad { color: #b42318; font-weight: 600; }
+.plugin-report-warn { color: #9a6700; }
+.plugin-report-ok { color: #1a7f37; }
+.plugin-report-section { margin-top: 12px; }
+.plugin-report td.nowrap { white-space: nowrap; }
+.plugin-report td.wrap { min-width: 16em; }
+.plugin-report-facts th { text-align: left; white-space: nowrap; }
+.plugin-report-download { display: inline-flex; gap: 4px; margin-left: 6px; border: 0; padding: 0; }
+/* the SSH console (js/ssh.js): a terminal, always dark */
+pre.ssh-term { background: #111; color: #ddd; font-family: ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 13px; line-height: 1.25;
+    white-space: pre; overflow: auto; height: 62vh; margin: 8px 0 0; padding: 8px 10px; border-radius: 6px; border: 1px solid #333; outline: none; cursor: text; }
+pre.ssh-term:focus { border-color: #4a90d9; box-shadow: 0 0 0 2px rgba(74, 144, 217, .35); }
+pre.ssh-term .ssh-cursor { background: #ddd; color: #111; }
+pre.ssh-term:not(:focus) .ssh-cursor { background: transparent; outline: 1px solid #ddd; color: #ddd; }
+pre.ssh-term.ssh-bell { background: #333; }

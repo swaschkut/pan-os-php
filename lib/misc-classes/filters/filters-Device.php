@@ -32,11 +32,23 @@ RQuery::$defaultFilters['device']['name']['operators']['is.child.of'] = array(
         $value = $context->value;
 
         $sub = $context->object->owner;
-        while( get_class($sub) == "RuleStore" || get_class($sub) == "DeviceGroup" || get_class($sub) == "VirtualSystem" )
+        while( get_class($sub) == "RuleStore" || get_class($sub) == "DeviceGroup" || get_class($sub) == "VirtualSystem"
+            || $sub instanceof Container || $sub instanceof DeviceCloud || $sub instanceof DeviceOnPrem || $sub instanceof Snippet )
             $sub = $sub->owner;
 
+        // SCM / Prisma Access: the folder named and the folders / devices below it ( 'All' is the top, as 'shared' )
+        if( $sub instanceof BuckbeakConf || $sub instanceof FawkesConf )
+        {
+            if( strtolower($value) == 'shared' || $value == 'All' || $value == $object->name() )
+                return TRUE;
+            $folder = $sub->findContainer($value);
+            if( $folder === null )
+                derr("location '{$value}' was not found", null, FALSE);
+            return isset( $folder->childLocations(TRUE)[$object->name()] );
+        }
+
         if( get_class($sub) !== "PanoramaConf" )
-            derr("filter location is.child.of is only working against a panorama configuration");
+            derr("filter location is.child.of is only working against a Panorama / SCM configuration", null, FALSE);
 
         if( strtolower($context->value) == 'shared' )
             return TRUE;
@@ -54,7 +66,7 @@ RQuery::$defaultFilters['device']['name']['operators']['is.child.of'] = array(
             exit(1);
         }
 
-        $childDeviceGroups = $DG->childDeviceGroups(TRUE);
+        $childDeviceGroups = $DG->childLocations(TRUE);
 
         if( strtolower($context->value) == strtolower($object->name()) )
             return TRUE;

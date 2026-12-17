@@ -54,7 +54,7 @@ trait ReferenceableObject
         if( $ref === null )
             return;
 
-        // integer key: same identity as spl_object_hash(), without a 32 character string per reference
+        // integer key: the identity of the object (spl_object_id()), without a 32 character string per reference
         $serial = spl_object_id($ref);
 
         if( isset($this->refrules[$serial]) )
@@ -220,7 +220,7 @@ trait ReferenceableObject
 
         foreach( $tmpa as $o )
         {
-            $fasthashcomp .= '.*/' . spl_object_hash($o);
+            $fasthashcomp .= '.*/' . panos_object_hash($o);
         }
 
         $this->refcomphash = md5($fasthashcomp, TRUE);
@@ -793,7 +793,7 @@ trait ReferenceableObject
             }
         if( $storeProperty !== null )
         {
-            $descendants = ($locationClass == 'PanoramaConf') ? $location->getDeviceGroups() : $location->childDeviceGroups(TRUE);
+            $descendants = ($locationClass == 'PanoramaConf') ? $location->getDeviceGroups() : $location->childLocations(TRUE);
             foreach( $descendants as $dg )
             {
                 if( !isset($dg->$storeProperty) || $dg->$storeProperty === null )
@@ -933,7 +933,7 @@ trait ReferenceableObject
         for( $dg = $location->parentDeviceGroup; $dg !== null; $dg = $dg->parentDeviceGroup )
             $scope[spl_object_id($dg)] = TRUE;
         $scope[spl_object_id($location->owner)] = TRUE;
-        foreach( $location->childDeviceGroups(TRUE) as $dg )
+        foreach( $location->childLocations(TRUE) as $dg )
             $scope[spl_object_id($dg)] = TRUE;
 
         foreach( $info['usedVia'] as $entry )

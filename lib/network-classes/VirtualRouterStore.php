@@ -106,7 +106,7 @@ class VirtualRouterStore extends ObjStore
             derr('Trying to add a virtualRouter that has a owner already !');
 
 
-        $ser = spl_object_hash($virtualRouter);
+        $ser = panos_object_hash($virtualRouter);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

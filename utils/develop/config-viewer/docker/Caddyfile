@@ -1,14 +1,28 @@
-# HTTPS in front of the config viewer (docker-compose.https.yml). VIEWER_TLS decides where the certificate comes from:
+# HTTPS in front of the config viewer (docker-compose.https.yml). VIEWER_TLS decides where the certificate of the name
+# (VIEWER_DOMAIN) comes from:
 #   internal                          certificate of Caddy's own CA (default; air-gapped / internal networks)
 #   /certs/cert.pem /certs/key.pem    your own certificate (folder VIEWER_CERTS on the host)
 #   name@example.com                  public DNS name with internet access: certificate from Let's Encrypt
+# VIEWER_LOCAL_SITES: HTTPS on these addresses as well (localhost, 127.0.0.1, the interface addresses), always with
+# Caddy's own CA - Let's Encrypt gives no certificate for them. VIEWER_DEFAULT_SNI: the certificate for a client that
+# names no server (an IP address in the browser or in Postman) - without it such a client got "SSL alert 80".
 {
 	admin off
+	default_sni {$VIEWER_DEFAULT_SNI:127.0.0.1}
+}
+
+(viewer) {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy web:8080
 }
 
 {$VIEWER_DOMAIN:localhost} {
 	tls {$VIEWER_TLS:internal}
-	encode gzip
-	header Strict-Transport-Security "max-age=31536000"
-	reverse_proxy web:8080
+	import viewer
+}
+
+{$VIEWER_LOCAL_SITES:127.0.0.1} {
+	tls internal
+	import viewer
 }

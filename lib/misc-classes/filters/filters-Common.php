@@ -1538,7 +1538,7 @@ RQuery::registerFilter( array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
-        return $object->tags->parentCentralStore->find( $value );
+        return $object->tags->centralStore()->find( $value );
     },
     'ci' => array(
         'fString' => '(%PROP% grp.shared-group1)',

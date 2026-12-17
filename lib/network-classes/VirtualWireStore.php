@@ -114,7 +114,7 @@ class VirtualWireStore extends ObjStore
             derr('Trying to add a VirtualWire that has a owner already !');
 
 
-        $ser = spl_object_hash($virtualWire);
+        $ser = panos_object_hash($virtualWire);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

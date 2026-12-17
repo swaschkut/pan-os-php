@@ -124,9 +124,14 @@ class ServiceRuleContainer extends ObjRuleContainer
      */
     public function API_remove($Obj, $rewriteXml = TRUE, $forceAny = FALSE)
     {
+        $disabledBefore = $this->owner->isDisabled();
         if( $this->remove($Obj, $rewriteXml, $forceAny) )
         {
             $this->API_sync();
+            // the last one removed: remove() disables the rule ( else it would match any ) - on the device as well
+            // ( before only in memory: the rule matched any on the device )
+            if( !$disabledBefore && $this->owner->isDisabled() )
+                findConnectorOrDie($this)->sendEditRequest($this->owner->getXPath() . '/disabled', '<disabled>yes</disabled>');
             return TRUE;
         }
 

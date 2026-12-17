@@ -46,15 +46,6 @@ jobs:
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/pan-os-php-cli-amd:${{ secrets.DOCKER_HUB_TAG }}
 
       -
-        name: Build and push pan-os-php-api-amd
-        uses: docker/build-push-action@ac9327eae2b366085ac7f6a2d02df8aa8ead720a # v2
-        with:
-          context: .
-          file: docker/Dockerfile-API_amd
-          push: true
-          tags: ${{ secrets.DOCKER_HUB_USERNAME }}/pan-os-php-api-amd:${{ secrets.DOCKER_HUB_TAG }}
-
-      -
         name: Build and push pan-os-php-cli_php8_2
         uses: docker/build-push-action@ac9327eae2b366085ac7f6a2d02df8aa8ead720a # v2
         with:

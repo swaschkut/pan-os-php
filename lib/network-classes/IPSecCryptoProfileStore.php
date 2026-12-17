@@ -87,7 +87,7 @@ class IPSecCryptoProfileStore extends ObjStore
             derr('Trying to add a IPsecCryptoProfile that has a owner already !');
 
 
-        $ser = spl_object_hash($CryptoProfile);
+        $ser = panos_object_hash($CryptoProfile);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

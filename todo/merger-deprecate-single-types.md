@@ -43,7 +43,7 @@ not by renaming or removing the internal names.
    Optional: argument to silence the warning for existing automation.
 2. help / type listing: mark the types as deprecated (or hide them) in the `supportedUTILTypes` output.
 3. update references to the new call (counts of `xyz-merger` occurrences):
-   - `utils/api/PAN-OS-PHP.postman_collection.json` (27), `utils/lib/util_action_filter.json` (16)
+   - `utils/lib/util_action_filter.json` (16)
    - `utils/api/v1/playbook/panorama-cleanup.json` (5), `missconfiguration.json` (4), `misconfiguration_analysis.json` (4)
    - `READMEutil.md`, `READMEdocker.md`, `utils/README.md` (5 each)
    - `utils/develop/migration_playbook.php` (13), `utils/develop/sase/scm/scm_pa_xml_to_change.php` + README (1)

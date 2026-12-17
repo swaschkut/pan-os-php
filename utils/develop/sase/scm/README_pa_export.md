@@ -50,7 +50,7 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
 | `area=` | comma separated: `infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`; default: all |
 | `container=` | config: comma separated folder / snippet names (default: all containers; the hierarchy is always exported) |
 | `config-scope=` | config: groups `identity`, `objects`, `network`, `policies`, `device` (default: all) |
-| `config-mode=leaf\|all` | config: `leaf` (default) queries only the deepest folders, `all` every container (slower, for verification) |
+| `config-mode=all\|leaf` | config: `all` (default) queries every container directly - the complete configuration; `leaf` only the deepest folders (faster, **not complete**: the SCM API may leave out inherited objects of a parent folder in the answer of a child folder) |
 | `config-types=` | config: comma separated types, e.g. `addresses,security-rules` (default: all) |
 | `config-parallel=N` | config: concurrent API requests (default `8`, `1` = one after the other); HTTP 429 / 5xx are retried with backoff |
 | `config-page-size=N` | config: entries per API page (default `1000`; if the server returns fewer, the next offsets follow the received count) |
@@ -367,17 +367,21 @@ once per exported folder (the answer contains the folder, its parents and attach
 loads these profiles complete; `scm_pa_xml_to_change.php` turns changes of these sections into `_internal`. If the
 first folder is refused (wrong region host, no permission) the type is skipped with a message (`ui-api-host=`).
 
-**Query plan (`config-mode`).** `leaf` (default): the answer for a folder contains the objects of its parent folders
-and of the snippets attached on the way, so per type only the deepest eligible folders are queried; their answers
-are split by owner. Device folders and snippets that are not attached to a queried folder are queried directly.
-A type that answers 401 / 403 / 404 is not queried again for the same kind of container (folder / device / snippet).
-Rule bases: folders have a `pre` and a `post` rule base (files `<nn>_<type>-pre.json` / `-post.json`), snippets have
-one rule base, queried without `position` (file `<nn>_<type>.json`).
-Exceptions found on a live tenant: rule bases (`policies` group) – the folder answer does **not** contain the rules
-of attached snippets, so snippets are queried directly; `variables` (`CONFIG_ALL_MODE_TYPES`) – an override in a
-child folder hides the parent value, so every folder is queried.
-`all`: every container is queried (the previous behaviour – slower; both modes must give the same files, see
-[NEXT_STEPS](../../../../todo/scm-pa-export-next-steps.md) §4.8). An explicit `container=` filter always queries exactly those containers.
+**Query plan (`config-mode`).** `all` (default): every container (folder, device folder with `config-devices`,
+snippet) is queried directly per type; the answer of a container also contains the inherited objects of its parents and
+snippets, they are split by owner and every object is stored once, in its own container.
+`leaf` (on request only, faster): per type only the deepest eligible folders are queried and their answers are split
+by owner; device folders and snippets not attached to a queried folder are queried directly. **Not complete:** on a
+live tenant the answer of a child folder left out objects of its parent folder that the direct query of the parent
+returned (services and service groups of a folder were missing in the export, rules of the child folder then
+referred to objects that seemed not to exist). The export prints a warning in `leaf` mode. Use it only for a quick
+look, never as the base of a migration or a report.
+Both modes: a type that answers 401 / 403 / 404 is not queried again for the same kind of container (folder / device /
+snippet). Rule bases: folders have a `pre` and a `post` rule base (files `<nn>_<type>-pre.json` / `-post.json`),
+snippets have one rule base, queried without `position` (file `<nn>_<type>.json`); the folder answer does not contain
+the rules of attached snippets, so snippets are always queried directly; `variables` (`CONFIG_ALL_MODE_TYPES`) are
+queried for every folder in both modes (an override in a child folder hides the parent value).
+An explicit `container=` filter always queries exactly those containers.
 Every file lists the queries it was built from (`source_queries`); `manifest.json` → `config.mode`, `api_queries`,
 `skipped_unavailable`, `http_requests`, `parallel`, `page_size`, `seconds`, `warnings`.
 

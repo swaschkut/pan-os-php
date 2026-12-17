@@ -795,15 +795,30 @@ trait sp_action_spyware
      *  - another severity listed: for every category the first matching rule (PAN-OS order) must pass
      * bp: the visibility check must pass as well (when it is asked for); categories in category-exclude are skipped.
      */
-    private function spyware_rules_check( string $type ): ?bool
+    private function spyware_rules_check( string $type, ?array &$reasons = null ): ?bool
     {
         $details = PH::getBPjsonFile();
         $check_array = $details['spyware']['rule'][$type] ?? array();
         $severities = ThreatPolicy::checkedSeverities( $check_array );
         if( count($severities) == 0 )
             return null;
+        // $reasons (an array): every reason why the check fails is collected (each severity, category, host) - the
+        // check goes on after the first one; null: the check stops at the first one (the result is the same)
+        $failed = FALSE;
+        $fail = function( string $reason ) use ( &$reasons, &$failed ): bool {
+            $failed = TRUE;
+            if( $reasons !== null && !in_array( $reason, $reasons, TRUE ) )
+                $reasons[] = $reason;
+            return $reasons === null;     // TRUE: stop here
+        };
+        $where = function( $category, $host = null ): string {
+            return ( $category === ThreatPolicy::OTHER_CATEGORY ? "" : ", category: " . $category ) . ( $host === null ? "" : ", host: " . $host );
+        };
         if( empty( $this->rules_obj ) )
+        {
+            $fail( "the profile has no rule" );
             return FALSE;       // asked for, but the profile has no rule: no action, no log
+        }
 
         $exclude = ( $type == "bp" ) ? ( $check_array['category-exclude'] ?? array() ) : array();
         $categories = ThreatPolicy::categoriesOf( $this->rules_obj );
@@ -828,6 +843,7 @@ trait sp_action_spyware
                         break;
                     }
                 // or: every single severity covered with category any (first matching rule, PAN-OS order)
+                $missing = array();
                 if( !$found )
                 {
                     $found = TRUE;
@@ -835,11 +851,21 @@ trait sp_action_spyware
                     {
                         $rule = $this->spyware_rules_first_match( $single, ThreatPolicy::OTHER_CATEGORY );
                         if( $rule === null || ( $rule->category() ?? "any" ) !== "any" || !$passes( $rule, $single ) )
+                        {
                             $found = FALSE;
+                            $missing[] = $rule === null ? "no rule covers severity: " . $single
+                                : "severity: " . $single . " - rule '" . $rule->name() . "' does not pass";
+                        }
                     }
                 }
                 if( !$found )
-                    return FALSE;
+                {
+                    if( $reasons === null )
+                        return FALSE;
+                    $fail( "no rule covers every threat (severity: any)" );
+                    foreach( $missing as $m )
+                        $fail( $m );
+                }
                 continue;
             }
             foreach( $categories as $category )
@@ -847,11 +873,33 @@ trait sp_action_spyware
                 if( in_array( $category, $exclude, TRUE ) )
                     continue;   // the BP file leaves these categories out of best practice
                 $rule = $this->spyware_rules_first_match( $severity, $category );
-                if( $rule === null || !$passes( $rule, $severity ) )
-                    return FALSE;
+                if( $rule === null )
+                {
+                    if( $fail( "no rule covers severity: " . $severity . $where( $category ) ) )
+                        return FALSE;
+                }
+                elseif( !$passes( $rule, $severity ) )
+                {
+                    if( $fail( "severity: " . $severity . $where( $category ) . " - rule '" . $rule->name() . "' does not pass" ) )
+                        return FALSE;
+                }
             }
         }
-        return TRUE;
+        return $failed ? FALSE : TRUE;
+    }
+
+    /**
+     * why spyware_rules_visibility() / spyware_rules_best_practice() fail: e.g. "no rule covers severity: medium",
+     * "severity: high, category: dns - rule 'x' does not pass"; empty when they pass or are not checked
+     * @param string $type visibility | bp
+     */
+    public function spyware_rules_reasons( string $type = "visibility" ): array
+    {
+        $reasons = array();
+        if( $type == "bp" )
+            $this->spyware_rules_check( "visibility", $reasons );
+        $this->spyware_rules_check( $type, $reasons );
+        return $reasons;
     }
 
     /** null: not asked for by the BP JSON (N/A) */

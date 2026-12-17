@@ -85,7 +85,7 @@ class ZoneProtectionProfileStore extends ObjStore
             derr('Trying to add a ZoneProtectionProfile that has a owner already !');
 
 
-        $ser = spl_object_hash($ZoneProtectionProfile);
+        $ser = panos_object_hash($ZoneProtectionProfile);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

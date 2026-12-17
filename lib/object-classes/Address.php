@@ -930,6 +930,9 @@ class Address
         if( $this->isType_ipNetmask() )
         {
             $startEndArray = CIDR::stringToStartEnd( $value );
+            // a variable of SCM / a template: no IP here
+            if( $startEndArray['start'] === null )
+                return false;
             $start = $startEndArray['start'];
             $end = $startEndArray['end'];
 
@@ -945,6 +948,8 @@ class Address
         elseif( $this->isType_ipRange() )
         {
             $startEndArray = CIDR::stringToStartEnd( $value );
+            if( $startEndArray['start'] === null )
+                return false;
             $start = $startEndArray['start'];
             $end = $startEndArray['end'];
 

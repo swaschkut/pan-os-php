@@ -38,6 +38,20 @@ class TagRuleContainer extends ObjRuleContainer
         $this->findParentCentralStore( 'tagStore' );
     }
 
+    /**
+     * the tag store the tags of this object come from. Looked up again when it was not found when the container was
+     * created: an object made from the XML template (newAddress(), newService(), objects of an SCM / Prisma Access
+     * configuration) has no owner at that moment - the tag actions then failed with "Call to a member function find()
+     * on null"
+     * @return TagStore|null
+     */
+    public function centralStore()
+    {
+        if( $this->parentCentralStore === null )
+            $this->findParentCentralStore( 'tagStore' );
+        return $this->parentCentralStore;
+    }
+
 
     public function removeAllTags()
     {
@@ -134,7 +148,7 @@ class TagRuleContainer extends ObjRuleContainer
     {
         if( is_string($Obj) )
         {
-            $f = $this->parentCentralStore->findOrCreate($Obj);
+            $f = $this->centralStore()->findOrCreate($Obj);
             if( $f === null )
             {
                 derr(": Error : cannot find tag named '" . $Obj . "'\n");
@@ -209,7 +223,7 @@ class TagRuleContainer extends ObjRuleContainer
             }
             else
             {
-                $f = $this->parentCentralStore->findOrCreate($node->textContent, $this);
+                $f = $this->centralStore()->findOrCreate($node->textContent, $this);
                 $this->o[] = $f;
 
                 if( !PH::$shadow_loadreduce )

@@ -19,7 +19,7 @@ RQuery::$defaultFilters['rule']['from']['operators']['has'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
-        return $object->from->parentCentralStore->find( $value );
+        return $object->from->centralStore()->find( $value );
     }
 
 
@@ -36,7 +36,7 @@ RQuery::$defaultFilters['rule']['from']['operators']['has.only'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
-        return $object->from->parentCentralStore->find( $value );
+        return $object->from->centralStore()->find( $value );
     }
 );
 RQuery::$defaultFilters['rule']['from']['operators']['has.from.query'] = array(
@@ -263,7 +263,7 @@ RQuery::$defaultFilters['rule']['to']['operators']['has'] = array(
         if( $object->isPbfRule() )
             return FALSE;
 
-        return $object->to->parentCentralStore->find($argument);
+        return $object->to->centralStore()->find($argument);
     },
     'help' => 'returns TRUE if field TO is using zone mentionned in argument. Ie: "(to has Untrust)"'
 );
@@ -280,7 +280,7 @@ RQuery::$defaultFilters['rule']['to']['operators']['has.only'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
-        return $object->to->parentCentralStore->find( $value );
+        return $object->to->centralStore()->find( $value );
     }
 );
 RQuery::$defaultFilters['rule']['to']['operators']['has.from.query'] = array(
@@ -1695,7 +1695,7 @@ RQuery::$defaultFilters['rule']['tag']['operators']['has'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
-        return $object->tags->parentCentralStore->find( $value );
+        return $object->tags->centralStore()->find( $value );
     },
     'ci' => array(
         'fString' => '(%PROP% test.tag)',
@@ -1746,7 +1746,7 @@ RQuery::$defaultFilters['rule']['group-tag']['operators']['is'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
-        return $object->tags->parentCentralStore->find( $value );
+        return $object->tags->centralStore()->find( $value );
     },
     'ci' => array(
         'fString' => '(%PROP% test.tag)',
@@ -1834,7 +1834,7 @@ RQuery::$defaultFilters['rule']['app']['operators']['has.nocase'] = array(
         'fString' => '(%PROP% icmp)',
         'input' => 'input/panorama-8.0.xml'
     )
-    //'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->tags->parentCentralStore->find('!value!');"
+    //'argObjectFinder' => "\$objectFind=null;\n\$objectFind=\$object->tags->centralStore()->find('!value!');"
 );
 RQuery::$defaultFilters['rule']['app']['operators']['has.regex'] = array(
     'Function' => function (RuleRQueryContext $context) {

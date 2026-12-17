@@ -3567,7 +3567,7 @@ trait MergerEngine
         $out = array( $location );
         $below = array();
         if( $location instanceof DeviceGroup )
-            $below = $location->childDeviceGroups( TRUE );
+            $below = $location->childLocations( TRUE );
         elseif( $location instanceof Container )
             $below = $location->childContainers( TRUE );
         elseif( $location instanceof PanoramaConf )

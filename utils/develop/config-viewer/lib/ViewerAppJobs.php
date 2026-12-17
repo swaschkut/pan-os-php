@@ -38,11 +38,13 @@ trait ViewerAppJobs
         // a run works on the whole configuration
         self::needUnlimited( $p, 'a ' . $type . ' run' );
         // a run type of a plug-in with 'input' => 'none' has no version (its input is a project file); an import neither
-        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa' ), TRUE )
+        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE )
             // the PSK list: of a version and / or (with an SCM key) of the firewalls managed by SCM
             || ( $type === 'psk-list' && $cid === null );
-        // the project of the installation-wide runs has only App-ID / MaxMind runs; MaxMind is installation-wide only
-        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip' ), TRUE ) ) || ( $type === 'geoip' && $p['pid'] !== self::SYSTEM_PID ) )
+        // the project of the installation-wide runs has only App-ID / MaxMind / PANW data runs; MaxMind and PANW data are
+        // installation-wide only
+        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip', 'panw-data', 'panw-support' ), TRUE ) )
+            || ( in_array( $type, array( 'geoip', 'panw-data', 'panw-support' ), TRUE ) && $p['pid'] !== self::SYSTEM_PID ) )
             throw new ViewerException( 'not found', 404 );
         if( $noVersion !== ( $cid === null ) )
             throw new ViewerException( 'not found', 404 );
@@ -55,11 +57,11 @@ trait ViewerAppJobs
             // user; becomes a new version. Needs: network for runs (administrator), network of this project (owner),
             // the target allowed by the lists of the administrator, write permission.
             $this->projectGet( $user, $pid, 'write' );
-            if( isset( $user['token'] ) )
-                throw new ViewerException( 'not allowed with an API token', 403 );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k || !in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) )
                 throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama or an SCM tenant (Account, My API keys)', 400 );
+            // an API token: only with the permission "read" of the token for this key, unlocked by the user (todo/mcp-server.md, step 4)
+            $this->tokenKeyCheck( $user, $k, 'read' );
             // the order of the reasons: installation, project, target
             if( !$this->networkGet()['enabled'] )
                 throw new ViewerException( (string)$this->networkRefusal( $k['kind'], $k['target'], $user ), 403 );
@@ -77,6 +79,9 @@ trait ViewerAppJobs
             if( $busy )
                 throw new ViewerException( 'an import of this project is already queued / running (run ' . substr( $busy['jid'], 0, 8 ) . ') - see Runs and project files', 409 );
             $args = array( 'x-import-key=' . $k['kid'], 'x-import-target=' . $k['kind'] . ':' . $k['target'], 'x-import-source=' . $source );
+            // started with an API token: the runner checks the token again when the run starts (taken back in between: no import)
+            if( isset( $user['token'] ) )
+                $args[] = 'x-import-token=' . $user['token']['tid'];
             if( $role !== null )
                 $args[] = 'x-role=' . $role;
             // SCM: the scope of the import - given with the import (chosen the first time / changed by the owner) or the
@@ -102,6 +107,14 @@ trait ViewerAppJobs
                     $args[] = 'x-import-cscope=' . implode( ',', $scope['config_scope'] );
             }
         }
+        // writing to a firewall / Panorama with an API key of the user (todo/mcp-server.md, step 4a): ViewerAppDevice
+        $deviceState = null;
+        if( in_array( $type, self::DEVICE_TYPES, TRUE ) )
+        {
+            list( $args, $devicePlaybook, $deviceState ) = $this->deviceJobArgs( $user, $p, $c, $type, $in );
+            if( $devicePlaybook !== null )
+                $playbookJoined = $devicePlaybook;
+        }
         if( $type === 'egress-ip' )
         {
             // SCM tab: the egress IPs of a Prisma Access tenant, live with the egress-IP API key of this user (key store
@@ -109,7 +122,7 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k || $k['kind'] !== 'egressip' )
                 throw new ViewerException( 'kid: one of your egress-IP API keys (Account, My API keys, kind egress IP)', 400 );
             $role = self::bindRole( $p, 'scm', $k['target'], $in['role'] ?? null );
@@ -122,14 +135,14 @@ trait ViewerAppJobs
             self::egressLib();
             try
             {
-                $req = SCMEgressIP::request( null, array( 'servicetype' => (string)( $in['servicetype'] ?? 'all' ), 'addrtype' => (string)( $in['addrtype'] ?? 'all' ),
-                    'location' => (string)( $in['location'] ?? 'all' ) ) );
+                $req = SCMEgressIP::request( null, array( 'servicetype' => self::str( $in['servicetype'] ?? 'all' ), 'addrtype' => self::str( $in['addrtype'] ?? 'all' ),
+                    'location' => self::str( $in['location'] ?? 'all' ) ) );
             }
             catch( Exception $e )
             {
                 throw new ViewerException( $e->getMessage(), 400 );
             }
-            $env = (string)( $in['env'] ?? 'prod8' );
+            $env = self::str( $in['env'] ?? 'prod8' );
             if( !SCMEgressIP::validEnv( $env ) )
                 throw new ViewerException( 'env: prod8 (default), prod6, prod (older tenants) or another prod<N>', 400 );
             $args = array( 'x-egress-key=' . $k['kid'], 'x-egress-target=egressip:' . $k['target'], 'servicetype=' . $req['serviceType'],
@@ -144,10 +157,10 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $page = (string)( $in['page'] ?? '' );
+            $page = self::str( $in['page'] ?? '' );
             if( $page !== 'all' && !isset( self::SCM_PA_PAGES[$page] ) )
                 throw new ViewerException( 'page: all | ' . implode( ' | ', array_keys( self::SCM_PA_PAGES ) ), 400 );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k || $k['kind'] !== 'scm' )
                 throw new ViewerException( 'kid: one of your SCM keys (Account, My API keys, kind SCM)', 400 );
             $role = self::bindRole( $p, 'scm', $k['target'], $in['role'] ?? null );
@@ -170,7 +183,7 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $kid = (string)( $in['kid'] ?? '' );
+            $kid = self::str( $in['kid'] ?? '' );
             if( $kid === '' && $cid === null )
                 throw new ViewerException( 'a version and / or kid (one of your SCM keys) is needed', 400 );
             if( $kid !== '' )
@@ -198,7 +211,7 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $domain = strtolower( trim( (string)( $in['domain'] ?? '' ) ) );
+            $domain = strtolower( trim( self::str( $in['domain'] ?? '' ) ) );
             if( strlen( $domain ) > 253 || !preg_match( '/^([a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/', $domain ) )
                 throw new ViewerException( 'domain: the DNS name of the AD domain, e.g. example.local', 400 );
             if( !$this->networkGet()['enabled'] )
@@ -219,7 +232,7 @@ trait ViewerAppJobs
             $this->projectGet( $user, $pid, 'write' );
             if( isset( $user['token'] ) )
                 throw new ViewerException( 'not allowed with an API token', 403 );
-            $qr = $this->q( 'SELECT * FROM ldap_queries WHERE qid = ? AND user_id = ?', array( (string)( $in['qid'] ?? '' ), $user['id'] ) )->fetch();
+            $qr = $this->q( 'SELECT * FROM ldap_queries WHERE qid = ? AND user_id = ?', array( self::str( $in['qid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$qr )
                 throw new ViewerException( 'qid: one of your saved LDAP queries', 400 );
             $k = $this->q( "SELECT * FROM user_keys WHERE user_id = ? AND kind = 'ldap' AND target = ?", array( $user['id'], strtolower( $qr['bind_user'] ) ) )->fetch();
@@ -276,6 +289,31 @@ trait ViewerAppJobs
                     $args[] = 'out=%JOB%/out.xml';
             }
         }
+        if( $type === 'panw-support' )
+        {
+            // the support portal: the sync of the copy of the user (PanwSupportStore) with the user's sign-in - every user
+            // for himself; the session goes into the key store of the run when it starts (panwSupportSteps)
+            $this->panwLoad();
+            $args = $this->panwSupportJobArgs( $user, $p, $in );
+        }
+        if( $type === 'panw-data' )
+        {
+            // PANW data (tab "PANW data"): download of a source into the installation - administrator or user allowed to
+            // update, network for runs, the hosts of the source on the allow list of the installation; no key
+            $this->panwAdmin( $user );
+            $src = $this->panwSource( $in['source'] ?? '' );
+            if( $src->mode() !== 'cache' )
+                throw new ViewerException( $src->title() . ' is asked live - nothing to update', 400 );
+            foreach( $src->hosts() as $h )
+                if( ( $why = $this->networkRefusal( 'panos', $h ) ) !== null )
+                    throw new ViewerException( $why, 403 );
+            if( $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = 'panw-data' AND state IN ('queued', 'running') AND args LIKE ?",
+                array( $p['id'], '%"x-panw-source=' . $src->id() . '"%' ) )->fetch() )
+                throw new ViewerException( 'an update of ' . $src->id() . ' is queued / running already', 409 );
+            $args = array( 'x-panw-source=' . $src->id() );
+            if( !empty( $in['full'] ) )
+                $args[] = 'x-panw-full=yes';
+        }
         if( $type === 'appid' || $type === 'geoip' )
         {
             // App-ID database from a firewall / Panorama (type=download-predefined, read only): for the installation
@@ -286,7 +324,7 @@ trait ViewerAppJobs
             $central = $p['pid'] === self::SYSTEM_PID;
             if( !$central )
                 $this->projectGet( $user, $pid, 'write' );
-            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             $want = $type === 'appid' ? 'panos' : 'named';
             if( !$k || $k['kind'] !== $want || ( $type === 'geoip' && $k['target'] !== 'maxmind-licensekey' ) )
                 throw new ViewerException( 'kid: ' . ( $type === 'appid' ? 'one of your API keys of a firewall / Panorama' : 'your maxmind-licensekey' ) . ' (Account, My API keys)', 400 );
@@ -323,7 +361,24 @@ trait ViewerAppJobs
             // … or the result configurations of two finished runs of the project (run1 = file1, run2 = file2), e.g. the
             // same playbook on the same version with two pan-os-php images - without making versions of the results.
             // The version of the request is the one run1 ran on.
-            if( isset( $in['run1'] ) || isset( $in['run2'] ) )
+            // … or two parts of this one version: the XPath with {{name}} (e.g. …/device-group/entry[@name='{{name}}']),
+            // name1 = file1, name2 = file2 - type=diff file1=<version> filter=<XPath> name1= name2= (e.g. two device groups)
+            $twoNames = isset( $in['name1'] ) || isset( $in['name2'] );
+            if( $twoNames )
+            {
+                if( isset( $in['run1'] ) || isset( $in['run2'] ) || ( $in['other'] ?? null ) !== null || ( $in['filter'] ?? null ) !== null && $in['filter'] !== '' )
+                    throw new ViewerException( 'diff: two names compare two parts of this version - no other version, runs or diff filter', 400 );
+                foreach( array( 'name1', 'name2' ) as $k )
+                    if( !is_string( $in[$k] ?? null ) || !preg_match( '/^[A-Za-z0-9][A-Za-z0-9 _.:\-]{0,62}$/', $in[$k] ) )
+                        throw new ViewerException( 'diff: ' . $k . ' - the name of a device group / vsys / template / … (letters, digits, space . _ : -)', 400 );
+                if( $in['name1'] === $in['name2'] )
+                    throw new ViewerException( 'diff: two different names', 400 );
+                $xt = $in['xpath'] ?? '';
+                if( !is_string( $xt ) || substr_count( $xt, '{{name}}' ) !== 1 )
+                    throw new ViewerException( 'diff: xpath with {{name}} once, e.g. /config/devices/entry[@name=\'localhost.localdomain\']/device-group/entry[@name=\'{{name}}\']', 400 );
+                $args = array( 'file1=%PROJECT%/' . $c['file'] );
+            }
+            elseif( isset( $in['run1'] ) || isset( $in['run2'] ) )
             {
                 $r1 = $this->jobResultArg( $p, $in['run1'] ?? null, 'run1' );
                 $r2 = $this->jobResultArg( $p, $in['run2'] ?? null, 'run2' );
@@ -349,6 +404,17 @@ trait ViewerAppJobs
             }
             if( !empty( $in['noruleordercheck'] ) )
                 $args[] = 'noruleordercheck';
+            // filter: a diff filter file of the project (filter JSON: include, exclude, added, deleted, …) - checked again now
+            $ff = $in['filter'] ?? null;
+            if( $ff !== null && $ff !== '' )
+            {
+                if( ( $in['xpath'] ?? '' ) !== '' && ( $in['xpath'] ?? null ) !== null )
+                    throw new ViewerException( 'diff: either a filter file or an XPath', 400 );
+                $f = $this->fileGet( $p, $ff, 'difffilter' );
+                if( ( $why = DiffLog::filterCheck( json_decode( (string)file_get_contents( $f['path'] ), TRUE ) ) ) !== null )
+                    throw new ViewerException( 'diff filter: ' . $why, 400 );
+                $args[] = 'filter=%FILES%/' . $f['file'];
+            }
             // filter: an XPath of the configuration (never a file - type=diff reads a filter that is a file name)
             $xf = $in['xpath'] ?? '';
             if( $xf !== '' && $xf !== null )
@@ -357,6 +423,11 @@ trait ViewerAppJobs
                     || !preg_match( '#^/(config|policy|template|template-stack|cloud_services|device-group)(/|\[|$)#', $xf ) )
                     throw new ViewerException( 'diff: xpath - an XPath of the configuration, e.g. /config/devices/entry[@name=\'localhost.localdomain\']/device-group', 400 );
                 $args[] = 'filter=' . $xf;
+                if( $twoNames )
+                {
+                    $args[] = 'name1=' . $in['name1'];
+                    $args[] = 'name2=' . $in['name2'];
+                }
             }
         }
         if( $type === 'playbook' )
@@ -417,6 +488,8 @@ trait ViewerAppJobs
             }
             $args = array_merge( array( $json, 'out=%JOB%/out.xml', 'stagename=stage/step-', 'outputformatset=set-commands.txt' ), self::playbookOptions( $in ) );
         }
+        if( $type === 'export' )
+            list( $args, $meta ) = $this->exportArgs( $p, $in );
         if( $plugin !== null )
         {
             // a run type of a plug-in: it builds the arguments from checked values (ViewerPluginRun); in= is always
@@ -466,11 +539,25 @@ trait ViewerAppJobs
             else
                 $state = 'waiting';
         }
+        if( $deviceState !== null )
+            $state = $deviceState;
         $jid = self::randomId();
         // sensitive files of the run (fields 'secret' of a plug-in): moved from the upload into the hidden folder of the
         // run before it can start; removed when the run ends (runnerFinish)
         if( $plugin !== null )
             $this->secretMove( $user, $p, $plugin, $in, $jid );
+        // PANW data: the cache of the installation into the run (the update reuses what does not change)
+        if( $type === 'panw-data' )
+            $this->panwSeed( $this->jobDir( $p, $jid ), $src->id() );
+        // the support portal: the copy of the user into the run (it goes on from it)
+        if( $type === 'panw-support' && !count( preg_grep( '/^x-panws-download=/', $args ) ) )
+        {
+            $csp = '';
+            foreach( $args as $a )
+                if( preg_match( '/^x-panws-csp=([0-9]*)$/', $a, $m ) )
+                    $csp = $m[1];
+            $this->panwSupportSeed( $user, $this->jobDir( $p, $jid ), $csp );
+        }
         // a support file: what goes in is put next to the run now (hidden folder .support of the run)
         if( $type === 'support-file' )
             $args = $this->supportStage( $user, $p, $c, $jid, $in );
@@ -485,6 +572,100 @@ trait ViewerAppJobs
         $this->q( 'INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created, image, meta) VALUES (?,?,?,?,?,?,?,?,?,?)',
             array( $jid, $p['id'], $c['id'], $user['id'], $type, json_encode( $args ), $state, time(), ( $image ?? '' ) !== '' ? $image : null, isset( $meta ) ? json_encode( $meta ) : null ) );
         return $this->jobGet( $user, $pid, $jid );
+    }
+
+    /**
+     * the arguments of an export (area "Exports" of a version): the query of a list - type, location, template,
+     * ruletype / securityprofiletype / devicetype, filter: queryArgs(), the same checks and grants as the list - and one
+     * action that writes a file (meta: 'exports' of the type). The file name is set here, in the folder of the run; the
+     * other arguments of the action: a value of its choices (several with |) or plain text. The run is type=<type> of the
+     * list on the version (runnerTake: the type from meta).
+     *
+     * @return array( args, meta )
+     */
+    private function exportArgs( array $p, array $in ): array
+    {
+        $query = $this->queryArgs( $in, $p );
+        $type = substr( (string)array_shift( $query ), 5 );
+        $offered = $this->meta()['types'][$type]['exports'] ?? array();
+        $want = strtolower( self::str( $in['action'] ?? '' ) );
+        $action = null;
+        foreach( array_keys( $offered ) as $name )
+            if( strtolower( $name ) === $want )
+                $action = $name;
+        if( $action === null )
+            throw new ViewerException( 'action: one of the exports of type ' . $type . ( count( $offered ) ? ': ' . implode( ', ', array_keys( $offered ) ) : ' (none)' ), 400 );
+        $def = $offered[$action];
+        $given = is_array( $in['args'] ?? null ) ? $in['args'] : array();
+        foreach( array_keys( $given ) as $k )
+            if( !in_array( $k, array_column( $def['args'], 'name' ), TRUE ) )
+                throw new ViewerException( 'args: ' . substr( (string)$k, 0, 60 ) . ' is no argument of ' . $action . ( count( $def['args'] ) ? ' (' . implode( ', ', array_column( $def['args'], 'name' ) ) . ')' : '' ), 400 );
+        $values = array();
+        foreach( $def['args'] as $a )
+        {
+            $v = $given[$a['name']] ?? null;
+            if( is_array( $v ) )
+                $v = implode( '|', array_map( 'strval', array_filter( $v, 'is_scalar' ) ) );
+            $v = $v === null || $v === '' ? $a['default'] : trim( (string)$v );
+            if( isset( $a['choices'] ) && $v !== $a['default'] )
+            {
+                foreach( explode( '|', $v ) as $one )
+                    if( !in_array( $one, $a['choices'], TRUE ) )
+                        throw new ViewerException( $a['name'] . ': ' . ( count( $a['choices'] ) ? 'one or more of ' . implode( ', ', $a['choices'] ) . ' (separated by |)' : 'no value' ), 400 );
+            }
+            elseif( !preg_match( '/^[A-Za-z0-9 _.|*\-]{0,200}$/', $v ) )
+                throw new ViewerException( $a['name'] . ': letters, digits, space and . _ - | * only', 400 );
+            $values[] = $v;
+        }
+        $named = count( $values ) ? array_combine( array_column( $def['args'], 'name' ), $values ) : array();
+        // the defaults at the end are left out (the action uses them anyway)
+        $defaults = array_column( $def['args'], 'default' );
+        while( count( $values ) && end( $values ) === $defaults[count( $values ) - 1] )
+            array_pop( $values );
+        // the file: <type>[-<rule / profile / device type>]-<action>.<format>, in the folder of the run
+        $kind = '';
+        foreach( $query as $q )
+            if( preg_match( '/^(ruletype|securityprofiletype|devicetype)=([a-z0-9-]+)$/', $q, $m ) && $m[2] !== 'any' )
+                $kind = '-' . $m[2];
+        $file = null;
+        if( $def['file'] )
+        {
+            $file = $type . $kind . '-' . strtolower( $action ) . '.' . $def['format'];
+            $fileAt = (int)( $this->actionClass( $type, $action )['file_arg'] ?? 0 );
+            array_splice( $values, min( $fileAt, count( $values ) ), 0, array( $file ) );
+        }
+        $args = array_merge( $query, array( 'actions=' . $action . ( count( $values ) ? ':' . implode( ',', $values ) : '' ) ) );
+        $show = array( 'type' => $type, 'action' => $action, 'file' => $file, 'format' => $def['format'], 'args' => $named );
+        foreach( $query as $q )
+            if( preg_match( '/^(location|template|ruletype|securityprofiletype|devicetype|filter)=(.*)$/s', $q, $m ) )
+                $show[$m[1]] = $m[2];
+        return array( $args, array( 'export' => $show ) );
+    }
+
+    /**
+     * the exports of a project (area "Exports"): newest first, optional of one version (cid), with what was exported
+     * (type, action, location, filter, …) and the result files of a finished export
+     */
+    public function exportList( array $user, $pid, $cid = null ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        self::needUnlimited( $p, 'the exports' );
+        $where = '';
+        $params = array( $p['id'] );
+        if( $cid !== null && $cid !== '' )
+        {
+            $c = $this->configGet( $p, $cid );
+            $where = ' AND j.config_id = ?';
+            $params[] = $c['id'];
+        }
+        $rows = $this->q( "SELECT j.*, u.name AS user, c.cid, c.name AS version FROM jobs j LEFT JOIN users u ON u.id = j.user_id LEFT JOIN configs c ON c.id = j.config_id
+            WHERE j.project_id = ? AND j.type = 'export'" . $where . " ORDER BY j.id DESC LIMIT 500", $params )->fetchAll();
+        return array_map( function( $j ) use ( $p ) {
+            $m = json_decode( (string)( $j['meta'] ?? '' ), TRUE );
+            $done = in_array( $j['state'], array( 'done', 'failed' ), TRUE );
+            return self::jobPublic( $j ) + array( 'version' => $j['version'], 'export' => is_array( $m['export'] ?? null ) ? $m['export'] : null,
+                'files' => $done ? $this->jobFiles( $p, $j['jid'] ) : array() );
+        }, $rows );
     }
 
     /**
@@ -557,10 +738,12 @@ trait ViewerAppJobs
             'php' => PHP_VERSION, 'sapi' => PHP_SAPI, 'container' => getenv( 'PANOSPHP_VIEWER_CONTAINER' ) ?: null,
             'network' => array( 'enabled' => $net['enabled'], 'users' => $net['users'], 'conntest' => $net['conntest'], 'allow' => count( $net['allow'] ), 'deny' => count( $net['deny'] ) ),
             'userAgent' => substr( (string)( $_SERVER['HTTP_USER_AGENT'] ?? '' ), 0, 300 ) ) );
+        // the diagnostics: the job runner, the queue (counts), maintenance / update / offline - nothing of other projects
+        $put( 'diagnostics.json', $this->diagnostics( $p ) );
         if( $browser )
             $put( 'browser.json', array_map( function( $b ) { return array_map( function( $v ) { return is_scalar( $v ) ? substr( (string)$v, 0, 2000 ) : null; }, array_slice( $b, 0, 10, TRUE ) ); }, $browser ) );
         // options
-        $names = trim( (string)( $in['names'] ?? '' ) );
+        $names = trim( self::str( $in['names'] ?? '' ) );
         if( $names !== '' )
         {
             if( strlen( $names ) > 20000 || preg_match( '/[\x00-\x1f]/', $names ) )
@@ -577,7 +760,7 @@ trait ViewerAppJobs
             if( ( $in['ip'] ?? '' ) === 'keep-private' )
                 $args[] = 'ip=keep-private';
         }
-        $note = trim( (string)( $in['note'] ?? '' ) );
+        $note = trim( self::str( $in['note'] ?? '' ) );
         if( $note !== '' )
             $args[] = 'note=' . substr( preg_replace( '/[\x00-\x1f]+/', ' ', $note ), 0, 4000 );
         return $args;
@@ -835,8 +1018,10 @@ trait ViewerAppJobs
             {
                 if( $f['size'] > self::JOB_FILE_MAX )
                     throw new ViewerException( 'file too large', 413 );
-                // the name comes from the list of the folder, never from the request
-                return array( 'name' => basename( $f['name'] ), 'content' => $this->hidePaths( (string)file_get_contents( $this->jobDir( $p, $j['jid'] ) . '/' . $f['name'] ) ) );
+                // the name comes from the list of the folder, never from the request. A log / text: server paths hidden;
+                // a result (XML, HTML, JSON, CSV) as it is - a replacement would break it (the XML tree, a download)
+                $content = (string)file_get_contents( $this->jobDir( $p, $j['jid'] ) . '/' . $f['name'] );
+                return array( 'name' => basename( $f['name'] ), 'content' => preg_match( '/\.(xml|html?|json|csv)$/i', $f['name'] ) ? $content : $this->hidePaths( $content ) );
             }
         throw new ViewerException( 'not found', 404 );
     }
@@ -948,13 +1133,10 @@ trait ViewerAppJobs
     /** adds keys to the meta of a run (what is there now is kept: two readers may each add their key) */
     private function jobMetaMerge( int $id, array $add ): void
     {
-        $own = !$this->db->inTransaction();
-        if( $own )
-            $this->db->beginTransaction();
-        $meta = json_decode( (string)$this->q( 'SELECT meta FROM jobs WHERE id = ?', array( $id ) )->fetchColumn(), TRUE );
-        $this->q( 'UPDATE jobs SET meta = ? WHERE id = ?', array( json_encode( $add + ( is_array( $meta ) ? $meta : array() ) ), $id ) );
-        if( $own )
-            $this->db->commit();
+        $this->writeTx( function() use ( $id, $add ) {
+            $meta = json_decode( (string)$this->q( 'SELECT meta FROM jobs WHERE id = ?', array( $id ) )->fetchColumn(), TRUE );
+            $this->q( 'UPDATE jobs SET meta = ? WHERE id = ?', array( json_encode( $add + ( is_array( $meta ) ? $meta : array() ) ), $id ) );
+        } );
     }
 
     /**
@@ -983,7 +1165,7 @@ trait ViewerAppJobs
      */
     private function diffInputs( array $p, array $j ): array
     {
-        $out = array( 'run1' => null, 'run2' => null, 'other' => null );
+        $out = array( 'run1' => null, 'run2' => null, 'other' => null, 'filter' => null, 'xpath' => null, 'name1' => null, 'name2' => null );
         if( $j['type'] !== 'diff' )
             return $out;
         foreach( (array)json_decode( (string)$j['args'], TRUE ) as $a )
@@ -992,6 +1174,15 @@ trait ViewerAppJobs
                 continue;
             if( preg_match( '#^file([12])=%PROJECT%/jobs/([0-9a-f]{32})/[A-Za-z0-9._-]+$#', $a, $m ) )
                 $out['run' . $m[1]] = $m[2];
+            elseif( preg_match( '#^(name[12])=(.+)$#', $a, $m ) )
+                $out[$m[1]] = $m[2];
+            elseif( preg_match( '#^filter=(/.+)$#', $a, $m ) )
+                $out['xpath'] = $m[1];
+            elseif( preg_match( '#^filter=%FILES%/([0-9a-f]{32})\.json$#', $a, $m ) )
+            {
+                $f = $this->q( "SELECT fid FROM files WHERE project_id = ? AND file = ? AND kind = 'difffilter'", array( $p['id'], $m[1] . '.json' ) )->fetch();
+                $out['filter'] = $f ? $f['fid'] : null;
+            }
             elseif( preg_match( '#^file2=%PROJECT%/([0-9a-f]{32}\.xml)$#', $a, $m ) )
             {
                 $c = $this->q( 'SELECT cid FROM configs WHERE project_id = ? AND file = ?', array( $p['id'], $m[1] ) )->fetch();
@@ -1031,7 +1222,18 @@ trait ViewerAppJobs
             return array( 'run' => null, 'label' => $c ? 'version ' . $c['name'] . ( $c['note'] !== '' && $c['note'] !== null ? ' - ' . $c['note'] : '' ) : '(deleted version)' );
         };
         $in = $this->diffInputs( $p, $j );
-        return array( 'run' => self::jobPublic( $j ), 'file1' => $side( $j['cid'], $in['run1'] ), 'file2' => $side( $in['other'], $in['run2'] ),
+        $f1 = $side( $j['cid'], $in['run1'] );
+        $f2 = $side( $in['other'], $in['run2'] );
+        // two parts of one version ({{name}}): both sides are the version, with their name
+        if( $in['name1'] !== null )
+        {
+            $f2 = $f1;
+            $f1['label'] .= ' - ' . $in['name1'];
+            $f2['label'] .= ' - ' . $in['name2'];
+        }
+        return array( 'run' => self::jobPublic( $j ), 'file1' => $f1, 'file2' => $f2,
+            // what the diff compared (to run it again, e.g. with a filter) and the diff filter file it used
+            'inputs' => $in, 'filter' => $in['filter'],
             'final' => $d['final'], 'count' => $d['count'], 'truncated' => $d['truncated'], 'entries' => $d['entries'],
             'setcommands' => is_file( $dir . '/set-commands.txt' ) && !is_link( $dir . '/set-commands.txt' ) );
     }
@@ -1073,6 +1275,132 @@ trait ViewerAppJobs
                         $out[] = array( 'block' => (string)$header, 'name' => (string)$name, 'group' => $d['group'] ?? null, 'value' => $d['value'] );
                 return $out;
             } );
+        }
+        catch( ViewerException $e )
+        {
+            return null;
+        }
+    }
+
+    /**
+     * for a page of a plug-in: the figures of a finished run with a stats result, every statistics block as one level
+     * (StatsCompare::blocks / flat): header => name => value ("address objects / total" => 12); null: no such run
+     */
+    private function pageStats( array $p, $jid ): ?array
+    {
+        try
+        {
+            if( !is_string( $jid ) )
+                return null;
+            return $this->statsCached( $p, $jid, 'stats-flat', array(), function() use ( $p, $jid ) {
+                $out = array();
+                foreach( StatsCompare::blocks( $this->statsRun( $p, $jid )['json'] ) as $header => $block )
+                    $out[(string)$header] = StatsCompare::flat( $block );
+                return $out;
+            } );
+        }
+        catch( ViewerException $e )
+        {
+            return null;
+        }
+    }
+
+    /**
+     * Changes of a finished diff run accepted (the diff view): a NEW diff filter file of the project - the filter JSON
+     * of type=diff (include, exclude, added, deleted, …), made from the entries of the run (never from the request):
+     *   items   list of { entry: <index of the entry of the diff view>, mode: ignore | expected, anyname: bool }
+     *             ignore: exclude; expected: added / deleted (a changed value: the old value deleted, the new one added),
+     *             anyname: every entry name * (the same change in every device group / profile / …) - DiffLog::filterRules()
+     *   base    optional: a diff filter file of the project the new one starts from (it stays as it is)
+     *   name    file name (default diff-filter.json)
+     * An entry with cut lines (not every line known) or without elements: exclude of its XPath.
+     */
+    public function jobDiffFilter( array $user, $pid, $jid, array $in ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'write' );
+        self::needUnlimited( $p, 'a diff filter' );
+        $j = $this->jobRow( $p, $jid );
+        $d = $j['type'] === 'diff' ? $this->pageDiffEntries( $p, $j['jid'] ) : null;
+        if( $d === null )
+            throw new ViewerException( 'diff filter: a finished diff run of this project', 409 );
+        $items = $in['items'] ?? null;
+        if( !is_array( $items ) || count( $items ) === 0 || count( $items ) > 5000 )
+            throw new ViewerException( 'items: a list of { entry, mode, anyname } (1 to 5000)', 400 );
+        $filter = array();
+        if( ( $in['base'] ?? null ) !== null && $in['base'] !== '' )
+        {
+            $filter = json_decode( (string)file_get_contents( $this->fileGet( $p, $in['base'], 'difffilter' )['path'] ), TRUE );
+            if( DiffLog::filterCheck( $filter ) !== null )
+                throw new ViewerException( 'base: not a valid diff filter file', 400 );
+        }
+        $byEntry = array();
+        foreach( DiffLog::changes( $d['entries'] ) as $c )
+            $byEntry[$c['entry']][] = $c;
+        $added = 0;
+        foreach( array_values( $items ) as $k => $it )
+        {
+            $i = $it['entry'] ?? null;
+            $mode = $it['mode'] ?? null;
+            if( !is_int( $i ) || !isset( $d['entries'][$i] ) || !in_array( $mode, array( 'ignore', 'expected' ), TRUE ) )
+                throw new ViewerException( 'items[' . $k . ']: entry (an index of the diff view), mode ignore / expected', 400 );
+            $any = !empty( $it['anyname'] );
+            $e = $d['entries'][$i];
+            $changes = $byEntry[$i] ?? array();
+            $rules = array();
+            if( !count( $changes ) || ( $e['lines_cut'] ?? 0 ) > 0 )
+                $rules = array( 'exclude' => array( $any ? DiffLog::generalize( $e['xpath'] ) : $e['xpath'] ) );
+            else
+                foreach( $changes as $c )
+                    $rules = DiffLog::filterMerge( $rules, DiffLog::filterRules( $c, $mode, $any ) );
+            $before = json_encode( $filter );
+            $filter = DiffLog::filterMerge( $filter, $rules );
+            $added += $before !== json_encode( $filter ) ? 1 : 0;
+        }
+        if( ( $why = DiffLog::filterCheck( $filter ) ) !== null )
+            throw new ViewerException( 'diff filter: ' . $why, 400 );
+        $name = $in['name'] ?? '';
+        $name = self::checkLabel( $name === '' || $name === null ? 'diff-filter.json' : $name, 'name', 120 );
+        if( !preg_match( '/\.json$/i', $name ) )
+            $name .= '.json';
+        $f = $this->fileCreate( $p, $user, 'difffilter', $name, json_encode( $filter, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
+        return $f + array( 'filter' => $filter, 'changed' => $added );
+    }
+
+    /**
+     * for a page of a plug-in: the differences of a finished diff run as the diff view has them (DiffLog::read of its
+     * run.log): final (PASS / FAIL), count, truncated, entries (xpath, lines '+…' / '-…', lines_cut). Kept in the hidden
+     * folder of the run (.cache/diff-entries.json) - the output of a finished run does not change. null: no finished
+     * diff run of the project
+     */
+    private function pageDiffEntries( array $p, $jid ): ?array
+    {
+        try
+        {
+            if( !is_string( $jid ) )
+                return null;
+            $j = $this->jobRow( $p, $jid );
+            if( $j['type'] !== 'diff' || $j['state'] !== 'done' )
+                return null;
+            $dir = $this->jobDir( $p, $j['jid'] );
+            $file = $dir . '/.cache/diff-entries.json';
+            if( is_file( $file ) && !is_link( $file ) )
+            {
+                $v = json_decode( (string)file_get_contents( $file ), TRUE );
+                if( is_array( $v ) )
+                    return $v;
+            }
+            $log = $dir . '/run.log';
+            if( !is_file( $log ) || is_link( $log ) )
+                return null;
+            $d = DiffLog::read( $log );
+            $v = array( 'final' => $d['final'], 'count' => $d['count'], 'truncated' => $d['truncated'],
+                'entries' => array_map( function( $e ) { return array( 'xpath' => $e['xpath'], 'lines' => $e['lines'], 'lines_cut' => $e['lines_cut'] ); }, $d['entries'] ) );
+            if( is_dir( $dir . '/.cache' ) || @mkdir( $dir . '/.cache', 0700 ) )
+            {
+                @file_put_contents( $file . '.tmp', json_encode( $v ) );
+                @rename( $file . '.tmp', $file );
+            }
+            return $v;
         }
         catch( ViewerException $e )
         {

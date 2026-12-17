@@ -195,7 +195,11 @@ trait ViewerAppWorker
     /** server paths never leave the server */
     private function hidePaths( string $text ): string
     {
-        $text = str_replace( array( $this->dataDir, $this->repoDir ), array( '<data>', '<pan-os-php>' ), $text );
+        // only a whole path (the folder itself or below it), not the same letters inside a word, a URL or another path:
+        // with the data folder /data of a container, "/data" of every text (e.g. http://host/data/…) became "<data>"
+        foreach( array( '<data>' => $this->dataDir, '<pan-os-php>' => $this->repoDir ) as $as => $dir )
+            if( is_string( $dir ) && $dir !== '' )
+                $text = (string)preg_replace( '#(?<![A-Za-z0-9._/-])' . preg_quote( $dir, '#' ) . '(?=/|$|[\s"\':,;)\]])#m', $as, $text );
         return preg_replace( '#<data>/projects/[0-9a-f]{32}/(work/)?[0-9a-f]{32}(\.autosave)?\.xml#', '<config>', $text );
     }
 
@@ -655,7 +659,7 @@ trait ViewerAppWorker
         if( !is_numeric( $limit ) || (int)$limit < 1 || (int)$limit > self::PAGE_MAX || !is_numeric( $offset ) || (int)$offset < 0 )
             throw new ViewerException( 'limit: 1-' . self::PAGE_MAX . ', offset: 0 or more', 400 );
         // ?computed=1: the values pan-os-php calculates (references, visibility, best practice, checks) as _panosphp
-        $computed = isset( $in['computed'] ) && (string)$in['computed'] === '1';
+        $computed = isset( $in['computed'] ) && self::str( $in['computed'] ) === '1';
         if( $computed && $model !== 'scm-v1' )
             throw new ViewerException( 'computed=1 needs the scm-v1 model', 400 );
         $r = $this->objects( $user, $pid, $cid, $in, PHP_INT_MAX, $computed );

@@ -25,6 +25,241 @@ trait ViewerAppPluginPages
 {
     // ------------------------------------------------------------------ pages of plug-ins (interface 2)
 
+    // ---- reports (block kind report) and global pages: read only - what the plug-in builds from the data of the viewer
+    // for the user who looks at it (ViewerPluginContext); actions change only what belongs to the user
+
+    /**
+     * a report block of a page: the project (project page: read permission) or the parameters (global page: checked
+     * against the patterns of the page) - list( project or null, page, block, ViewerPluginPage, params )
+     */
+    private function pluginReportBlock( array $user, ?string $pid, $key, $block, array $q ): array
+    {
+        $pg = $this->pluginPage( $key );
+        if( ( $pg['scope'] ?? 'project' ) === 'global' )
+        {
+            if( $pid !== null || isset( $user['token'] ) )
+                throw new ViewerException( 'not found', 404 );
+            $p = null;
+        }
+        else
+        {
+            if( $pid === null )
+                throw new ViewerException( 'not found', 404 );
+            $p = $this->projectGet( $user, $pid, 'read' );
+            self::needUnlimited( $p, 'pages of plug-ins' );
+            self::pageForProject( $p, $pg );
+        }
+        $params = array();
+        foreach( $pg['params'] ?? array() as $n => $re )
+        {
+            $v = $q[$n] ?? '';
+            if( !is_string( $v ) || ( $v !== '' && !preg_match( $re, $v ) ) )
+                throw new ViewerException( $n . ': not a value of this page', 400 );
+            $params[$n] = $v;
+        }
+        $b = $block === null ? null : ( is_string( $block ) ? ( $pg['blocks'][$block] ?? null ) : null );
+        if( $block !== null && ( $b === null || $b['kind'] !== 'report' ) )
+            throw new ViewerException( 'not found', 404 );
+        if( $p !== null )
+        {
+            $saved = array_map( function( $s ) { return $s['values']; }, $this->pluginPageStored( $p, (string)$key, $pg ) );
+            $view = new ViewerPluginPage( $saved, $this->pluginReader( $p, $pg, $saved ) );
+        }
+        else
+            $view = new ViewerPluginPage( array(), function( string $what, ...$a ) {
+                return $what === 'panw-data' && count( $a ) >= 1 && count( $a ) <= 3 ? $this->pagePanwData( $a[0], $a[1] ?? array(), $a[2] ?? 0 ) : null;
+            } );
+        return array( $p, $pg, $b, $view, $params );
+    }
+
+    /** the state of a plug-in for a user: <data>/plugin-state/<plugin>/<user id>/<name>.json */
+    private function pluginStateFile( array $user, array $pg, string $name ): string
+    {
+        if( !preg_match( '/^[a-z0-9][a-z0-9-]{0,80}$/', $name ) )
+            throw new ViewerException( 'plug-in: a state name is [a-z0-9-]', 500 );
+        return $this->dataDir . '/plugin-state/' . $pg['plugin'] . '/' . (int)$user['id'] . '/' . $name . '.json';
+    }
+
+    /** the newest version of a project: cid, name, created, platform, file (the configuration) - null: none */
+    private function pluginNewestConfig( array $p ): ?array
+    {
+        $c = $this->q( 'SELECT cid, name, file, created FROM configs WHERE project_id = ? ORDER BY created DESC, id DESC LIMIT 1', array( $p['id'] ) )->fetch();
+        if( !$c || !preg_match( '/^[0-9a-f]{32}\.xml$/', (string)$c['file'] ) )
+            return null;
+        $file = $this->projectDir( $p['pid'] ) . '/' . $c['file'];
+        if( !is_file( $file ) )
+            return null;
+        return array( 'cid' => $c['cid'], 'name' => $c['name'], 'created' => (int)$c['created'], 'platform' => self::configPlatform( $file ), 'file' => $file );
+    }
+
+    /** what a report / action / export of a plug-in may read for this user (ViewerPluginContext) */
+    private function pluginContext( array $user, ?array $p, array $pg, array $params, ?array $key = null ): ViewerPluginContext
+    {
+        // the classes of PANW data and of the support portal for the plug-in (PanwData, PanwSupportStore)
+        $this->panwSupportLoad();
+        return new ViewerPluginContext( $params, function( string $what, ...$a ) use ( $user, $p, $pg, $key ) {
+            switch( $what )
+            {
+                case 'project':
+                    return $p === null ? null : array( 'pid' => $p['pid'], 'name' => $p['name'], 'platform' => $this->pluginNewestConfig( $p )['platform'] ?? 'unknown' );
+                case 'user':
+                    return (string)$user['name'];
+                case 'support-store':
+                    if( isset( $user['token'] ) )
+                        throw new ViewerException( 'not with an API token', 403 );
+                    $this->panwSupportUser( $user );
+                    return $this->panwSupportStore( $user );
+                case 'panw-dir':
+                    $w = $this->panwRoot( (string)$a[0] );
+                    return PanwData::meta( $w['root'], (string)$a[0] ) !== null ? $w['root'] . '/' . $a[0] : null;
+                case 'signed-in':
+                    return !isset( $user['token'] ) && $this->panwKey( $user, PanwData::source( (string)$a[0] ) ) !== null;
+                case 'panw-live':
+                    if( isset( $user['token'] ) )
+                        throw new ViewerException( 'not with an API token', 403 );
+                    return $this->panwLive( $user, PanwData::source( (string)$a[0] ), (array)$a[1] );
+                case 'projects':
+                    return array_values( array_map( function( $x ) { return array( 'pid' => $x['pid'], 'name' => $x['name'] ); },
+                        array_filter( $this->projectList( $user ), function( $x ) { return $x['pid'] !== self::SYSTEM_PID; } ) ) );
+                case 'project-config':
+                    try
+                    {
+                        $pr = $this->projectGet( $user, (string)$a[0], 'read' );
+                    }
+                    catch( ViewerException $e )
+                    {
+                        return null;
+                    }
+                    return $this->pluginNewestConfig( $pr );
+                case 'keys':
+                    return $this->panwProjectKeys( $user, $a[0] ?? null );
+                case 'key':
+                    return $key === null ? null : array( 'kid' => $key['kid'], 'label' => $key['label'], 'target' => $key['target'], 'port' => $key['port'] !== null ? (int)$key['port'] : null );
+                case 'panos-op':
+                    if( $key === null )
+                        throw new ViewerException( 'plug-in: panosOp only in an action with an API key', 500 );
+                    if( !is_string( $a[0] ) || !preg_match( '#^<show>.*</show>$#s', trim( $a[0] ) ) )
+                        throw new ViewerException( 'plug-in: panosOp runs read-only commands (<show>…</show>) only', 500 );
+                    return $this->panosOp( $user, $key, trim( $a[0] ) );
+                case 'state':
+                    $j = json_decode( (string)@file_get_contents( $this->pluginStateFile( $user, $pg, (string)$a[0] ) ), TRUE );
+                    return is_array( $j ) ? $j : null;
+                case 'set-state':
+                    $f = $this->pluginStateFile( $user, $pg, (string)$a[0] );
+                    if( $a[1] === null )
+                    {
+                        @unlink( $f );
+                        return null;
+                    }
+                    if( !is_dir( dirname( $f ) ) )
+                        @mkdir( dirname( $f ), 0700, TRUE );
+                    file_put_contents( $f . '.tmp', json_encode( $a[1], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+                    rename( $f . '.tmp', $f );
+                    return null;
+            }
+            return null;
+        } );
+    }
+
+    /** a report block as the browser gets it: the report (checked: ViewerPlugins::report), the actions, the formats, the keys for actions with a key */
+    private function pluginReportPublic( array $user, ?array $p, array $pg, array $b, ViewerPluginPage $view, array $params ): array
+    {
+        $rep = ViewerPlugins::report( array() );
+        $error = null;
+        try
+        {
+            $rep = ViewerPlugins::report( ( $b['report'] )( $view, $this->pluginContext( $user, $p, $pg, $params ) ) );
+        }
+        catch( ViewerException $e )
+        {
+            $error = $e->getMessage();
+        }
+        catch( Throwable $e )
+        {
+            $error = 'report of the plug-in: ' . substr( $e->getMessage(), 0, 300 );
+        }
+        $withKey = count( array_filter( $b['actions'], function( $a ) { return $a['key'] !== null; } ) ) > 0;
+        return array( 'name' => $b['name'], 'kind' => 'report', 'title' => $b['title'], 'text' => $b['text'], 'report' => $rep, 'error' => $error,
+            'actions' => array_values( array_map( function( $a ) { return array( 'name' => $a['name'], 'label' => $a['label'], 'title' => $a['title'], 'key' => $a['key'],
+                'fields' => (object)$a['fields'], 'confirm' => $a['confirm'] ); }, $b['actions'] ) ),
+            'formats' => $b['formats'], 'keys' => $withKey && !isset( $user['token'] ) ? $this->panwProjectKeys( $user, $p['pid'] ?? null ) : array() );
+    }
+
+    /** GET plugin-pages/<plugin>-<page>?<params>: a global page (its report blocks) */
+    public function pluginGlobalPageGet( array $user, $key, array $q ): array
+    {
+        list( , $pg, , $view, $params ) = $this->pluginReportBlock( $user, null, $key, null, $q );
+        $blocks = array();
+        foreach( $pg['blocks'] as $b )
+            $blocks[] = $this->pluginReportPublic( $user, null, $pg, $b, $view, $params );
+        return array( 'key' => $key, 'plugin' => $pg['plugin'], 'title' => $pg['title'], 'text' => $pg['text'], 'blocks' => $blocks, 'params' => (object)$params, 'write' => FALSE );
+    }
+
+    /**
+     * POST …/pages/<plugin>-<page>/blocks/<report>/action {action, kid, values} (project page; a global page:
+     * plugin-pages/<plugin>-<page>/blocks/<report>/action?<params>): runs an action of the plug-in - with one of the
+     * user's API keys when the action asks for one (the plug-in gets the answers, never the key). Not with an API token.
+     */
+    public function pluginReportAction( array $user, ?string $pid, $key, $block, array $in, array $q ): array
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not found', 404 );
+        list( $p, $pg, $b, $view, $params ) = $this->pluginReportBlock( $user, $pid, $key, $block, $q );
+        $a = is_string( $in['action'] ?? null ) ? ( $b['actions'][$in['action']] ?? null ) : null;
+        if( $a === null )
+            throw new ViewerException( 'action: not an action of this report', 404 );
+        $k = null;
+        if( $a['key'] === 'panos' )
+        {
+            $k = $this->q( "SELECT * FROM user_keys WHERE kid = ? AND user_id = ? AND kind = 'panos'", array( is_string( $in['kid'] ?? null ) ? $in['kid'] : '', $user['id'] ) )->fetch();
+            if( !$k )
+                throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama (Account, My API keys)', 400 );
+        }
+        $values = array();
+        foreach( array_keys( $a['fields'] ) as $fn )
+            $values[$fn] = is_string( $in['values'][$fn] ?? null ) ? mb_substr( $in['values'][$fn], 0, 200 ) : '';
+        try
+        {
+            $r = ( $a['call'] )( $view, $this->pluginContext( $user, $p, $pg, $params, $k ?: null ), $values );
+        }
+        catch( ViewerException $e )
+        {
+            throw $e;
+        }
+        catch( Throwable $e )
+        {
+            throw new ViewerException( substr( $e->getMessage(), 0, 500 ), 400 );
+        }
+        return array( 'message' => is_array( $r ) && is_scalar( $r['message'] ?? null ) ? mb_substr( (string)$r['message'], 0, 500 ) : 'done' );
+    }
+
+    /** GET …/blocks/<report>/export?format=html|csv|json: the report as a file - type, name, body */
+    public function pluginReportExport( array $user, ?string $pid, $key, $block, array $q ): array
+    {
+        list( $p, $pg, $b, $view, $params ) = $this->pluginReportBlock( $user, $pid, $key, $block, $q );
+        $format = is_string( $q['format'] ?? null ) ? $q['format'] : '';
+        if( !in_array( $format, $b['formats'], TRUE ) )
+            throw new ViewerException( 'format: ' . implode( ', ', $b['formats'] ), 400 );
+        try
+        {
+            $r = ( $b['export'] )( $view, $this->pluginContext( $user, $p, $pg, $params ), $format );
+        }
+        catch( ViewerException $e )
+        {
+            throw $e;
+        }
+        catch( Throwable $e )
+        {
+            throw new ViewerException( substr( $e->getMessage(), 0, 500 ), 400 );
+        }
+        if( !is_array( $r ) || !is_string( $r['body'] ?? null ) )
+            throw new ViewerException( 'not found: nothing to export (yet)', 404 );
+        $name = preg_replace( '/[^A-Za-z0-9._-]+/', '_', (string)( $r['name'] ?? $key ) );
+        if( !preg_match( '/\.' . $format . '$/', $name ) )
+            $name .= '.' . $format;
+        return array( 'type' => ViewerPlugins::REPORT_FORMATS[$format], 'name' => $name, 'body' => $r['body'] );
+    }
+
     /** a page of a plug-in that is switched on (an encrypted package only while licensed) */
     private function pluginPage( $key ): array
     {
@@ -40,6 +275,9 @@ trait ViewerAppPluginPages
     /** a page of project types: only in a project of one of them */
     private static function pageForProject( array $p, array $pg ): void
     {
+        // a global page belongs to no project
+        if( ( $pg['scope'] ?? 'project' ) === 'global' )
+            throw new ViewerException( 'not found', 404 );
         if( count( $pg['types'] ?? array() ) > 0 && !in_array( $p['ptype'] ?? null, $pg['types'], TRUE ) )
             throw new ViewerException( 'not found', 404 );
     }
@@ -95,6 +333,15 @@ trait ViewerAppPluginPages
                 return $this->pageStatsCompare( $p, $args[0], $args[1] );
             if( $what === 'not-full' && count( $args ) === 1 )
                 return $this->pageNotFull( $p, $args[0] );
+            // the rows of a source of PANW data (read only; no live source)
+            if( $what === 'panw-data' && count( $args ) >= 1 && count( $args ) <= 3 )
+                return $this->pagePanwData( $args[0], $args[1] ?? array(), $args[2] ?? 0 );
+            // the figures of a finished run with a stats result, every statistics block (read only)
+            if( $what === 'stats' && count( $args ) === 1 )
+                return $this->pageStats( $p, $args[0] );
+            // the differences of a finished diff run, one entry per XPath (read only)
+            if( $what === 'diff-entries' && count( $args ) === 1 )
+                return $this->pageDiffEntries( $p, $args[0] );
             $roles = self::rolesOf( $p );
             if( $what === 'role' && count( $args ) === 1 )
                 return $roles[$args[0]] ?? null;
@@ -150,7 +397,8 @@ trait ViewerAppPluginPages
                     $j = $this->q( 'SELECT jid FROM jobs WHERE project_id = ? AND jid LIKE ?', array( $p['id'], $m[1] . '%' ) )->fetch();
                     $from = $j ? $j['jid'] : substr( $m[1], 0, 8 );
                 }
-                $out[] = array( 'cid' => $c['cid'], 'name' => $c['name'], 'note' => (string)$c['note'], 'created' => (int)$c['created'], 'size' => (int)$c['size'], 'from_run' => $from );
+                $out[] = array( 'cid' => $c['cid'], 'name' => $c['name'], 'note' => (string)$c['note'], 'created' => (int)$c['created'], 'size' => (int)$c['size'], 'from_run' => $from,
+                    'platform' => $this->configPlatformOf( $p, $c ) );
             }
             return $out;
         }
@@ -164,8 +412,31 @@ trait ViewerAppPluginPages
                 'created' => (int)$j['created'], 'started' => $j['started'] !== null ? (int)$j['started'] : null, 'finished' => $j['finished'] !== null ? (int)$j['finished'] : null,
                 'error' => $j['error'], 'playbook' => $meta['playbook'] ?? null, 'then' => $meta['then'] ?? null, 'bp' => $meta['bp'] ?? null )
                 + $this->diffInputs( $p, $j ) + array( 'diff' => ( $dr = $this->diffResult( $p, $j ) )['result'], 'diff_hash' => $dr['hash'],
-                    'panosphp' => $this->runPanosphpVersion( $p, $j ) ) + $this->jobHas( $p, $j );
+                    'panosphp' => $this->runPanosphpVersion( $p, $j ), 'failed_steps' => $this->runFailedSteps( $p, $j ) ) + $this->jobHas( $p, $j );
         }
+        return $out;
+    }
+
+    /**
+     * the steps of a finished playbook run with continue-on-error that failed (playbook-failed-steps.json of pan-os-php):
+     * list of step (number), command (type and arguments, without in= / out=), exit (code) - at most 500; null: not a run
+     * with continue-on-error (or not finished)
+     */
+    private function runFailedSteps( array $p, array $j ): ?array
+    {
+        if( $j['type'] !== 'playbook' || $j['state'] !== 'done' )
+            return null;
+        $f = $this->jobDir( $p, $j['jid'] ) . '/playbook-failed-steps.json';
+        if( !is_file( $f ) || is_link( $f ) || filesize( $f ) > 4000000 )
+            return null;
+        $d = json_decode( (string)file_get_contents( $f ), TRUE );
+        if( !is_array( $d ) || !is_array( $d['failed'] ?? null ) )
+            return null;
+        $out = array();
+        foreach( array_slice( $d['failed'], 0, 500 ) as $x )
+            if( is_array( $x ) )
+                $out[] = array( 'step' => (int)( $x['step'] ?? 0 ), 'command' => substr( preg_replace( '/[\x00-\x1F]/', ' ', (string)( $x['command'] ?? '' ) ), 0, 2000 ),
+                    'exit' => (int)( $x['exit'] ?? 0 ) );
         return $out;
     }
 
@@ -187,7 +458,7 @@ trait ViewerAppPluginPages
             // actions of the block: name, label and how many runs they start now (the runs are not sent to the browser)
             foreach( self::matrixActions( $m ) as $name => $a )
                 $out['actions'][] = array( 'name' => $name, 'label' => $a['label'], 'title' => $a['title'], 'kind' => $a['kind'],
-                    'count' => count( $a['kind'] === 'delete' ? $a['delete'] : $a['runs'] ) );
+                    'count' => count( $a['kind'] === 'delete' ? $a['delete'] : ( $a['kind'] === 'files' ? $a['files'] : $a['runs'] ) ) );
             // a note of the plug-in above the matrix (e.g. a newer file than the one of the settings)
             $out['note'] = isset( $m['note'] ) && is_scalar( $m['note'] ) && (string)$m['note'] !== '' ? substr( preg_replace( '/[\x00-\x1f]/', ' ', (string)$m['note'] ), 0, 500 ) : null;
             $txt = function( $v, int $max ) { return is_scalar( $v ) ? substr( preg_replace( '/[\x00-\x1f]/', ' ', (string)$v ), 0, $max ) : ''; };
@@ -246,6 +517,8 @@ trait ViewerAppPluginPages
     const MATRIX_ACTION_RUNS = 500;
     /** runs one action may delete at most (the list of runs of a page holds the newest 1000) */
     const MATRIX_ACTION_DELETE = 1000;
+    /** project files one action of a matrix saves */
+    const MATRIX_ACTION_FILES = 20;
 
     /**
      * a run a matrix describes: type (a run type of the viewer), cid (the version; null: a run type without one), values
@@ -282,9 +555,67 @@ trait ViewerAppPluginPages
             foreach( (array)( $a['delete'] ?? array() ) as $jid )
                 if( is_string( $jid ) && preg_match( '/^[0-9a-f]{32}$/', $jid ) && count( $delete ) < self::MATRIX_ACTION_DELETE )
                     $delete[$jid] = TRUE;
+            // an action that saves project files (e.g. a diff filter made of what is accepted on the page): kind, name, the JSON
+            // (null: the file of that name and kind is removed) - checked and written by the viewer when the action is clicked
+            $files = array();
+            foreach( array_slice( (array)( $a['files'] ?? array() ), 0, self::MATRIX_ACTION_FILES ) as $f )
+                if( is_array( $f ) && is_string( $f['kind'] ?? null ) && is_string( $f['name'] ?? null ) && preg_match( '/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.json$/', $f['name'] )
+                    && ( !isset( $f['json'] ) || is_array( $f['json'] ) ) )
+                    $files[$f['kind'] . ' ' . $f['name']] = array( 'kind' => $f['kind'], 'name' => $f['name'], 'json' => $f['json'] ?? null );
             $txt = function( $v, int $max ) { return is_scalar( $v ) ? substr( preg_replace( '/[\x00-\x1f]/', ' ', (string)$v ), 0, $max ) : ''; };
-            $out[$name] = array( 'label' => $txt( $a['label'] ?? $name, 60 ), 'title' => $txt( $a['title'] ?? '', 300 ), 'kind' => isset( $a['delete'] ) ? 'delete' : 'run',
-                'runs' => isset( $a['delete'] ) ? array() : $runs, 'delete' => array_keys( $delete ) );
+            $kind = isset( $a['delete'] ) ? 'delete' : ( isset( $a['files'] ) ? 'files' : 'run' );
+            $out[$name] = array( 'label' => $txt( $a['label'] ?? $name, 60 ), 'title' => $txt( $a['title'] ?? '', 300 ), 'kind' => $kind,
+                'runs' => $kind === 'run' ? $runs : array(), 'delete' => array_keys( $delete ), 'files' => $kind === 'files' ? array_values( $files ) : array() );
+        }
+        return $out;
+    }
+
+    /**
+     * an action of a matrix that saves project files ('files' of the action): each file replaces the project files of the
+     * same kind and name (json null: they are removed). As an upload: write permission, a member without limits, the
+     * checks of the kind - difffilter (DiffLog::filterCheck), playbook (the steps the viewer allows), bp, or a JSON kind
+     * of a plug-in (its check). The plug-in only describes the content; the viewer writes it.
+     * @return array saved, removed (count), files (fid, kind, name of the new ones), errors (at most 10 texts)
+     */
+    private function pluginFilesSave( array $user, array $p, array $files ): array
+    {
+        $p = $this->projectGet( $user, $p['pid'], 'write' );
+        self::needUnlimited( $p, 'saving project files' );
+        $pluginKinds = $this->pluginKinds();
+        $out = array( 'saved' => 0, 'removed' => 0, 'files' => array(), 'errors' => array() );
+        foreach( $files as $f )
+        {
+            try
+            {
+                $kind = $f['kind'];
+                if( !in_array( $kind, self::FILE_KINDS, TRUE ) && ( !isset( $pluginKinds[$kind] ) || ( $pluginKinds[$kind]['format'] ?? 'json' ) !== 'json' ) )
+                    throw new ViewerException( 'kind "' . substr( $kind, 0, 40 ) . '" is no JSON kind of project files', 400 );
+                $old = $this->q( 'SELECT fid FROM files WHERE project_id = ? AND kind = ? AND name = ?', array( $p['id'], $kind, $f['name'] ) )->fetchAll();
+                if( $f['json'] !== null )
+                {
+                    if( $kind === 'playbook' )
+                        $this->playbookCheck( $f['json'] );
+                    if( $kind === 'difffilter' && ( $why = DiffLog::filterCheck( $f['json'] ) ) !== null )
+                        throw new ViewerException( 'diff filter: ' . $why, 400 );
+                    if( isset( $pluginKinds[$kind]['check'] ) && is_string( $why = ( $pluginKinds[$kind]['check'] )( $f['json'] ) ) && $why !== '' )
+                        throw new ViewerException( substr( $why, 0, 300 ), 400 );
+                    $new = $this->fileCreate( $p, $user, $kind, $f['name'], (string)json_encode( $f['json'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+                    $out['files'][] = $new;
+                    $out['saved']++;
+                }
+                // the file of that name before (a new one has a new id: what used the old one can tell)
+                foreach( $old as $o )
+                {
+                    $this->fileDelete( $user, $p['pid'], $o['fid'] );
+                    if( $f['json'] === null )
+                        $out['removed']++;
+                }
+            }
+            catch( ViewerException $e )
+            {
+                if( count( $out['errors'] ) < 10 )
+                    $out['errors'][] = $f['name'] . ': ' . $e->getMessage();
+            }
         }
         return $out;
     }
@@ -295,9 +626,10 @@ trait ViewerAppPluginPages
      * action / the cell, never a run. Every run is started as from the list of runs (jobCreate: the rights of the user,
      * every check of the run type); when the queue of the project is full a playbook / stats / diff run waits (state
      * 'waiting': the job runner queues it when there is room), any other run type is not started.
-     * An action that deletes runs ('delete': run ids) deletes each finished one as "Delete" in the list of runs.
+     * An action that deletes runs ('delete': run ids) deletes each finished one as "Delete" in the list of runs; an
+     * action that saves project files ('files') writes them as pluginFilesSave().
      * @return array started (run ids, the waiting ones too), waiting (count), not_started (count), errors (at most 10 texts);
-     *               an action that deletes: deleted, kept (count), errors
+     *               an action that deletes: deleted, kept (count), errors; an action that saves files: saved, removed, files, errors
      */
     public function pluginMatrixRun( array $user, $pid, $key, $block, array $in ): array
     {
@@ -326,6 +658,8 @@ trait ViewerAppPluginPages
                 throw new ViewerException( 'action: not an action of this matrix', 404 );
             // delete runs: each as "Delete" in the list of runs (the rights of the user); only finished ones - a run that
             // is still open is left as it is
+            if( $a['kind'] === 'files' )
+                return $this->pluginFilesSave( $user, $p, $a['files'] );
             if( $a['kind'] === 'delete' )
             {
                 $out = array( 'deleted' => 0, 'kept' => 0, 'errors' => array() );
@@ -432,7 +766,8 @@ trait ViewerAppPluginPages
         {
             $source = $this->tableSource( $b, $view );
             foreach( self::tableMerge( $b, $source, $stored['values'] ) as $k => $row )
-                $rows[] = array( 'key' => (string)$k, 'value' => $row, 'source' => $source[$k], 'changed' => array_keys( (array)( $stored['values'][$k] ?? array() ) ) );
+                $rows[] = array( 'key' => (string)$k, 'value' => $row, 'source' => $source[$k],
+                    'changed' => array_values( array_filter( array_keys( (array)( $stored['values'][$k] ?? array() ) ), function( $c ) use ( $b ) { return !empty( $b['fields'][$c]['edit'] ); } ) ) );
         }
         catch( Throwable $e )
         {
@@ -608,6 +943,20 @@ trait ViewerAppPluginPages
         // the choices of a field "file" (the files of the project of its kind) and "images" (the images of the installation)
         foreach( $fields as $i => $f )
         {
+            // a select whose options come with the page (the callable is never sent)
+            if( isset( $f['optionsOf'] ) )
+            {
+                unset( $fields[$i]['optionsOf'] );
+                try
+                {
+                    $fields[$i]['options'] = (object)ViewerPlugins::pageOptions( $f, $view );
+                }
+                catch( Throwable $e )
+                {
+                    $fields[$i]['options'] = (object)array();
+                    $error = 'options of ' . $f['name'] . ': ' . substr( $e->getMessage(), 0, 300 );
+                }
+            }
             if( $f['type'] === 'file' && $p !== null )
             {
                 // the files of its kind, the newest first; with the time of the upload (two files can have one name)
@@ -646,7 +995,7 @@ trait ViewerAppPluginPages
         $view = new ViewerPluginPage( $saved, $this->pluginReader( $p, $pg, $saved ) );
         $blocks = array();
         foreach( $pg['blocks'] as $name => $b )
-            $blocks[] = $this->pluginBlockPublic( $b, $stored[$name], $view, $p );
+            $blocks[] = $b['kind'] === 'report' ? $this->pluginReportPublic( $user, $p, $pg, $b, $view, array() ) : $this->pluginBlockPublic( $b, $stored[$name], $view, $p );
         return array( 'key' => $key, 'plugin' => $pg['plugin'], 'title' => $pg['title'], 'text' => $pg['text'], 'blocks' => $blocks,
             'write' => in_array( $p['role'], array( 'owner', 'write' ), TRUE ) );
     }
@@ -668,8 +1017,8 @@ trait ViewerAppPluginPages
             return $this->tableSave( $user, $p, $key, $pg, $b, $in );
         if( $b['kind'] === 'approval' )
             return $this->approvalSave( $user, $p, $key, $pg, $b, $in );
-        if( $b['kind'] === 'matrix' )
-            throw new ViewerException( 'a matrix is read only', 405 );
+        if( $b['kind'] === 'matrix' || $b['kind'] === 'report' )
+            throw new ViewerException( 'a ' . $b['kind'] . ' is read only', 405 );
         $raw = $in['values'] ?? null;
         if( !is_array( $raw ) )
             throw new ViewerException( 'values: an object field => value expected', 400 );
@@ -677,10 +1026,24 @@ trait ViewerAppPluginPages
         foreach( array_keys( $raw ) as $k )
             if( !isset( $b['fields'][$k] ) )
                 $errors[(string)$k] = 'not a field of this form';
+        // a select whose options come with the page: checked against the options of now
+        foreach( $b['fields'] as $name => $f )
+            if( isset( $f['optionsOf'] ) )
+                try
+                {
+                    $now = array_map( function( $s ) { return $s['values']; }, $this->pluginPageStored( $p, $key, $pg ) );
+                    $b['fields'][$name]['options'] = ViewerPlugins::pageOptions( $f, new ViewerPluginPage( $now, $this->pluginReader( $p, $pg, $now ) ) );
+                }
+                catch( Throwable $e )
+                {
+                    $errors[$name] = 'options of the plug-in: ' . substr( $e->getMessage(), 0, 300 );
+                }
         $values = array();
         foreach( $b['fields'] as $name => $f )
             try
             {
+                if( isset( $errors[$name] ) )
+                    continue;
                 $values[$name] = ViewerPlugins::fieldValue( $f, $raw[$name] ?? null );
             }
             catch( Exception $e )
@@ -806,6 +1169,22 @@ trait ViewerAppPluginPages
                 if( isset( $changes[$k] ) && $changes[$k] === array() )
                     unset( $changes[$k] );
             }
+        }
+        // a row is stored with its changes only (a row without changes any more: not at all); a table with 'keep': with
+        // the other columns of the row as well (the plug-in can give the row again from them)
+        foreach( $changes as $k => $c )
+        {
+            $c = array_intersect_key( (array)$c, array_filter( $b['fields'], function( $f ) { return $f['edit']; } ) );
+            if( $c === array() )
+            {
+                unset( $changes[$k] );
+                continue;
+            }
+            if( !empty( $b['keep'] ) && isset( $source[(string)$k] ) )
+                foreach( $b['fields'] as $col => $f )
+                    if( !$f['edit'] && array_key_exists( $col, $source[(string)$k] ) && ( is_scalar( $source[(string)$k][$col] ) || $source[(string)$k][$col] === null ) )
+                        $c[$col] = $source[(string)$k][$col];
+            $changes[$k] = $c;
         }
         if( count( $errors ) === 0 && $b['check'] !== null )
         {

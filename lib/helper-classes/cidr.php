@@ -431,6 +431,15 @@ class cidr
         $result = array();
         $result['network'] = $value;
 
+        // a variable of SCM / a Panorama template ($srv-web, $net): no IP here - start / end null (before: a name with
+        // '-' was read as an IP range: "'$srv' is not a valid IP")
+        if( is_string( $value ) && strpos( ltrim( $value ), '$' ) === 0 )
+        {
+            $result['start'] = null;
+            $result['end'] = null;
+            return $result;
+        }
+
         $ex = explode('-', $value);
         if( filter_var($ex[0], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== FALSE )
             $version = "ipv4";
@@ -676,17 +685,19 @@ class cidr
             $decimal = bcadd($decimal, bcmul($parts[2], '18446744073709551616'));
             $decimal = bcadd($decimal, bcmul($parts[1], '79228162514264337593543950336'));
         }
-        // Otherwise use the pure PHP BigInteger class
+        // Otherwise the BigInteger class of phpseclib 3 (composer install)
         else
         {
-            $decimal = new Math_BigInteger($parts[4]);
-            $part3   = new Math_BigInteger($parts[3]);
-            $part2   = new Math_BigInteger($parts[2]);
-            $part1   = new Math_BigInteger($parts[1]);
+            if( !class_exists( '\phpseclib3\Math\BigInteger' ) )
+                derr( "IPv6 calculation needs the PHP extension bcmath (or composer install: phpseclib)", null, FALSE );
+            $decimal = new \phpseclib3\Math\BigInteger($parts[4]);
+            $part3   = new \phpseclib3\Math\BigInteger($parts[3]);
+            $part2   = new \phpseclib3\Math\BigInteger($parts[2]);
+            $part1   = new \phpseclib3\Math\BigInteger($parts[1]);
 
-            $decimal = $decimal->add($part3->multiply(new Math_BigInteger('4294967296')));
-            $decimal = $decimal->add($part2->multiply(new Math_BigInteger('18446744073709551616')));
-            $decimal = $decimal->add($part1->multiply(new Math_BigInteger('79228162514264337593543950336')));
+            $decimal = $decimal->add($part3->multiply(new \phpseclib3\Math\BigInteger('4294967296')));
+            $decimal = $decimal->add($part2->multiply(new \phpseclib3\Math\BigInteger('18446744073709551616')));
+            $decimal = $decimal->add($part1->multiply(new \phpseclib3\Math\BigInteger('79228162514264337593543950336')));
 
             $decimal = $decimal->toString();
         }
@@ -726,16 +737,18 @@ class cidr
             $decimal  = bcsub($decimal, bcmul($parts[3], '4294967296'));
             $parts[4] = $decimal;
         }
-        // Otherwise use the pure PHP BigInteger class
+        // Otherwise the BigInteger class of phpseclib 3 (composer install)
         else
         {
-            $decimal = new Math_BigInteger($decimal);
-            list($parts[1],) = $decimal->divide(new Math_BigInteger('79228162514264337593543950336'));
-            $decimal = $decimal->subtract($parts[1]->multiply(new Math_BigInteger('79228162514264337593543950336')));
-            list($parts[2],) = $decimal->divide(new Math_BigInteger('18446744073709551616'));
-            $decimal = $decimal->subtract($parts[2]->multiply(new Math_BigInteger('18446744073709551616')));
-            list($parts[3],) = $decimal->divide(new Math_BigInteger('4294967296'));
-            $decimal = $decimal->subtract($parts[3]->multiply(new Math_BigInteger('4294967296')));
+            if( !class_exists( '\phpseclib3\Math\BigInteger' ) )
+                derr( "IPv6 calculation needs the PHP extension bcmath (or composer install: phpseclib)", null, FALSE );
+            $decimal = new \phpseclib3\Math\BigInteger($decimal);
+            list($parts[1],) = $decimal->divide(new \phpseclib3\Math\BigInteger('79228162514264337593543950336'));
+            $decimal = $decimal->subtract($parts[1]->multiply(new \phpseclib3\Math\BigInteger('79228162514264337593543950336')));
+            list($parts[2],) = $decimal->divide(new \phpseclib3\Math\BigInteger('18446744073709551616'));
+            $decimal = $decimal->subtract($parts[2]->multiply(new \phpseclib3\Math\BigInteger('18446744073709551616')));
+            list($parts[3],) = $decimal->divide(new \phpseclib3\Math\BigInteger('4294967296'));
+            $decimal = $decimal->subtract($parts[3]->multiply(new \phpseclib3\Math\BigInteger('4294967296')));
             $parts[4] = $decimal;
 
             $parts[1] = $parts[1]->toString();

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Makes the bundle for an installation without internet (air gap): images + compose files + install.sh in one file.
 # Run it on a computer with internet and Docker:
 #

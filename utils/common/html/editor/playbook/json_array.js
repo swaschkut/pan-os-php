@@ -7,11 +7,12 @@ var subjectObject =
                 "name": "add-member",
                 "MainFunction": {},
                 "args": {
-                    "addressobjectname": {
+                    "membername": {
                         "type": "string",
                         "default": "*nodefault*"
                     }
-                }
+                },
+                "help": "adds an object \/ group of the location of the group or above it to a static address \/ service group.\nExample: 'actions=add-member:h-10.0.0.1'"
             },
             "addobjectwhereused": {
                 "name": "addObjectWhereUsed",
@@ -161,7 +162,7 @@ var subjectObject =
                     "stringFormula": {
                         "type": "string",
                         "default": "*nodefault*",
-                        "help": "This string is used to compose a name. You can use the following aliases :\n  - $$current.name$$ : current name of the object\n"
+                        "help": "This string is used to compose a name. You can use the following aliases :\n  - $$current.name$$ : current name of the object\n  - $$comma$$ or $$forwardslash$$ or $$colon$$ or $$pipe$$ or $$newline$$ or $$space$$ ; example 'actions=description-append:$$comma$$word1'\n"
                     }
                 },
                 "help": ""
@@ -184,6 +185,18 @@ var subjectObject =
                     }
                 },
                 "help": "possible variable $$comma$$ or $$forwardslash$$ or $$colon$$ or $$pipe$$  or $$pipe$$; example \"actions=description-Replace-Character:$$comma$$word1\""
+            },
+            "description-set": {
+                "name": "description-set",
+                "MainFunction": {},
+                "args": {
+                    "description": {
+                        "type": "string",
+                        "default": "",
+                        "help": "the new description (empty: removed); , : \/ | written as $$comma$$ $$colon$$ $$forwardslash$$ $$pipe$$"
+                    }
+                },
+                "help": "sets (replaces) the description of an address, service, rule or security profile; empty: removed.\nExample: 'actions=description-set:web servers$$comma$$ DMZ'"
             },
             "display": {
                 "name": "display",
@@ -212,6 +225,30 @@ var subjectObject =
             },
             "exporttoexcel": {
                 "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "ResolveIP",
+                            "NestedMembers"
+                        ],
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
                 "MainFunction": {},
                 "GlobalInitFunction": {},
                 "GlobalFinishFunction": {},
@@ -361,6 +398,17 @@ var subjectObject =
                 "name": "name-toUpperCase",
                 "MainFunction": {}
             },
+            "remove-member": {
+                "name": "remove-member",
+                "MainFunction": {},
+                "args": {
+                    "membername": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes a member of a static address \/ service group (not the last one).\nExample: 'actions=remove-member:h-10.0.0.1'"
+            },
             "removewhereused": {
                 "name": "removeWhereUsed",
                 "MainFunction": {},
@@ -373,8 +421,17 @@ var subjectObject =
                             "disable",
                             "setAny"
                         ]
+                    },
+                    "actionIfLastMemberInGroup": {
+                        "type": "string",
+                        "default": "delete",
+                        "choices": [
+                            "delete",
+                            "skip"
+                        ]
                     }
-                }
+                },
+                "help": "removes the object from every rule and group it is used in.\n  - actionIfLastMemberInRule: what to do with a rule if the object is the last member of its source\/destination\/service: delete | disable | setAny\n  - actionIfLastMemberInGroup: what to do with a group if the object is its last member:\n     - delete: remove the group where it is used (using actionIfLastMemberInRule, also for nested groups) and delete it\n     - skip: keep the object in this group\n  example: 'actions=removeWhereUsed:disable,skip'"
             },
             "replace-ip-by-mt-like-object": {
                 "name": "replace-IP-by-MT-like-Object",
@@ -550,6 +607,23 @@ var subjectObject =
                 },
                 "help": "search for a full or partial value and replace; example \"actions=value-replace:1.1.1.,2.2.2.\" it is recommend to use additional filter: \"filter=(value string.regex \/^1.1.1.\/)\"\n                \"actions=value-replace:$$netmask.32$$,$$netmask.blank32$$\"\n    "
             },
+            "value-set": {
+                "name": "value-set",
+                "MainFunction": {},
+                "args": {
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "the new value; '\/' written as '\/\/' or $$forwardslash$$, ':' (IPv6) as $$colon$$"
+                    },
+                    "type": {
+                        "type": "string",
+                        "default": "",
+                        "help": "ip-netmask, ip-range, ip-wildcard or fqdn; empty: the type stays"
+                    }
+                },
+                "help": "sets the value (and the type) of an address object. Examples: 'actions=value-set:10.0.0.0\/\/24', 'actions=value-set:www.example.com,fqdn', 'actions=value-set:2001$$colon$$db8$$colon$$$$colon$$1,ip-netmask'"
+            },
             "value-set-ip-for-fqdn": {
                 "name": "value-set-ip-for-fqdn",
                 "MainFunction": {}
@@ -602,6 +676,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared)",
                             "input": "input\/panorama-8.0.xml"
@@ -610,6 +685,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -618,7 +694,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -627,7 +703,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -637,11 +713,11 @@ var subjectObject =
             },
             "member.name": {
                 "operators": {
-                    "is.in.file": {
+                    "is": {
                         "Function": {},
                         "arg": true
                     },
-                    "is": {
+                    "is.in.file": {
                         "Function": {},
                         "arg": true
                     }
@@ -650,7 +726,7 @@ var subjectObject =
             "members.count": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->isGroup() && !$object->isDynamic() && $object->count() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -661,9 +737,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% -)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% new test 1)",
                             "input": "input\/panorama-8.0.xml"
@@ -672,16 +758,30 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% new test 2)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "has.wrong.characters": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
+                    },
+                    "contains.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
                         "ci": {
-                            "fString": "(%PROP% -)",
+                            "fString": "(%PROP% grp)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -694,19 +794,7 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.in.file": {
-                        "Function": {},
-                        "arg": true
-                    },
                     "same.as.region.predefined": {
-                        "Function": {},
-                        "arg": false,
-                        "ci": {
-                            "fString": "(%PROP%)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
-                    },
-                    "has.wrong.characters": {
                         "Function": {},
                         "arg": false,
                         "ci": {
@@ -719,7 +807,7 @@ var subjectObject =
             "name.length": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "strlen($object->name()) !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 63)",
@@ -731,7 +819,7 @@ var subjectObject =
             "netmask": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "!$object->isGroup() && !$object->isRegion() && !$object->isEDL() && $object->isType_ipNetmask() && $object->getNetworkMask() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 27)",
@@ -742,6 +830,52 @@ var subjectObject =
             },
             "object": {
                 "operators": {
+                    "has.group.as.member": {
+                        "Function": {},
+                        "arg": false
+                    },
+                    "has.same-name.other.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when a firewall of the location in the argument (device group \/ vsys \/ SCM folder, or shared) gets another object of this name - the object is on a level of the location (its parents, shared) and is hidden by a nearer copy (or a higher one with ancestor-objects-take-precedence; an EDL before an address of the same name). ie: (object is.overriden.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when this object is the one a firewall of the location in the argument gets and another object of the same name is on a level of that location (it hides it). ie: (object is.overriding.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.unused": {
                         "Function": {},
                         "arg": false,
@@ -758,9 +892,52 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
+                    "overriden.at.lower.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overrides.upper.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.member.of": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if the object is a direct member of the group specified in argument (members of sub-groups: is.recursive.member.of)",
+                        "ci": {
+                            "fString": "(%PROP% shared-group1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.group": {
                         "Function": {},
                         "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.missconfigured": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "the name names another IPv4 value than the object has (ip-netmask: address \/ prefix, ip-range: start \/ end, fqdn with an IPv4 address in the name)",
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
@@ -838,30 +1015,6 @@ var subjectObject =
                         "Function": {},
                         "arg": false
                     },
-                    "overrides.upper.level": {
-                        "Function": {},
-                        "arg": false,
-                        "ci": {
-                            "fString": "(%PROP%)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
-                    },
-                    "overriden.at.lower.level": {
-                        "Function": {},
-                        "arg": false,
-                        "ci": {
-                            "fString": "(%PROP%)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
-                    },
-                    "is.member.of": {
-                        "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% shared-group1)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
-                    },
                     "is.recursive.member.of": {
                         "Function": {},
                         "arg": true,
@@ -869,17 +1022,13 @@ var subjectObject =
                             "fString": "(%PROP% grp-in-grp-test-1)",
                             "input": "input\/panorama-8.0-merger.xml"
                         }
-                    },
-                    "has.group.as.member": {
-                        "Function": {},
-                        "arg": false
                     }
                 }
             },
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -893,7 +1042,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches",
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -902,7 +1051,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches",
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -913,7 +1062,7 @@ var subjectObject =
             "reflocationcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countLocationReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -1190,7 +1339,7 @@ var subjectObject =
                     "has": {
                         "Function": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->tags->parentCentralStore->find('!value!');",
+                        "argObjectFinder": {},
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -1215,7 +1364,7 @@ var subjectObject =
                     "is.set": {
                         "Function": {},
                         "arg": false,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->tags->parentCentralStore->find('!value!');",
+                        "argObjectFinder": {},
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
@@ -1226,7 +1375,7 @@ var subjectObject =
             "tag.count": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "!$object->isRegion() && !$object->isEDL() && $object->tags->count() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -1355,6 +1504,54 @@ var subjectObject =
                 "name": "delete-Force",
                 "MainFunction": {}
             },
+            "detail-entry-add": {
+                "name": "detail-entry-add",
+                "MainFunction": {},
+                "args": {
+                    "list": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "custom application: port; group: member; filter: category, subcategory, technology, risk, tag, exclude"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "adds an entry: the default port of a custom application (tcp\/80,443 - '\/' and ',' as aliases), a member of an application group, a category \/ subcategory \/ technology \/ risk \/ tag \/ excluded application of an application filter. Example: 'actions=detail-entry-add:port,tcp$$forwardslash$$8443'"
+            },
+            "detail-entry-remove": {
+                "name": "detail-entry-remove",
+                "MainFunction": {},
+                "args": {
+                    "list": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes an entry (see detail-entry-add); the last member of a group stays"
+            },
+            "detail-option-set": {
+                "name": "detail-option-set",
+                "MainFunction": {},
+                "args": {
+                    "option": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "custom application: category, subcategory, technology, description, timeout, tcp-timeout, udp-timeout, tcp-half-closed-timeout, tcp-time-wait-timeout, risk, evasive-behavior, consume-big-bandwidth, used-by-malware, able-to-transfer-files, has-known-vulnerabilities, tunnels-other-apps, prone-to-misuse, pervasive-use, file-type-ident, virus-ident, data-ident, parent-app, ip-protocol - application filter: evasive, excessive-bandwidth-use, used-by-malware, transfers-files, has-known-vulnerabilities, tunnels-other-apps, prone-to-misuse, pervasive"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "",
+                        "help": "empty: removed (description, timeouts, parent-app, ip-protocol); yes \/ no for the characteristics"
+                    }
+                },
+                "help": "an option of a custom application (category, subcategory, technology, risk, description, timeouts, characteristics, content scanning, parent-app, ip-protocol) or a characteristic of an application filter. Example: 'actions=detail-option-set:risk,4'"
+            },
             "display": {
                 "name": "display",
                 "GlobalInitFunction": {},
@@ -1367,6 +1564,28 @@ var subjectObject =
             },
             "exporttoexcel": {
                 "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
                 "MainFunction": {},
                 "GlobalInitFunction": {},
                 "GlobalFinishFunction": {},
@@ -1403,6 +1622,17 @@ var subjectObject =
                         ]
                     }
                 }
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a custom application, application group or filter and every rule \/ group that uses it"
             }
         },
         "filter": {
@@ -1424,7 +1654,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP%)",
+                            "fString": "(%PROP% Web App)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -1436,7 +1666,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP%)",
+                            "fString": "(%PROP% networking)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -1460,7 +1690,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% evasive) ",
+                            "fString": "(%PROP% http)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -1468,7 +1698,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% evasive) ",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -1480,7 +1710,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% evasive) ",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -1499,6 +1729,7 @@ var subjectObject =
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% ftp)",
                             "input": "input\/panorama-8.0.xml"
@@ -1508,17 +1739,57 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% \/tcp\/)",
+                            "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     }
                 }
             },
             "object": {
                 "operators": {
+                    "is.tmp": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.predefined": {
                         "Function": {},
                         "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
@@ -1548,14 +1819,6 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.tmp": {
-                        "Function": {},
-                        "arg": false,
-                        "ci": {
-                            "fString": "(%PROP%)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
-                    },
                     "is.container": {
                         "Function": {},
                         "arg": false,
@@ -1568,7 +1831,75 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
+                            "fString": "(%PROP% ftp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
                             "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "has.same-name.other.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overriden.at.lower.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overrides.upper.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.unused.recursive": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -1577,7 +1908,7 @@ var subjectObject =
             "risk": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->risk !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -1600,7 +1931,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP%)",
+                            "fString": "(%PROP% file-sharing)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -1620,7 +1951,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP%)",
+                            "fString": "(%PROP% 80)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -1712,7 +2043,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP%)",
+                            "fString": "(%PROP% ssl)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -1724,7 +2055,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP%)",
+                            "fString": "(%PROP% application-group)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -1744,7 +2075,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP%)",
+                            "fString": "(%PROP% 53)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -1803,9 +2134,60 @@ var subjectObject =
                         "default": "*nodefault*"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
             }
         },
         "filter": {
+            "ca": {
+                "operators": {
+                    "is.set": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if the certificate is a CA (<ca>yes<\/ca> of the configuration or basicConstraints CA:TRUE)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "chain": {
+                "operators": {
+                    "is.incomplete": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if an issuer of the chain is not in the configuration (its key can not be checked here)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "chain-ca-curve": {
+                "operators": {
+                    "is.p256": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if a CA of the chain (the certificate itself when it is a CA, its issuers in the configuration) has an ECDSA P-256 key - Chrome distrusts such CA keys from 2027-03-15 (CertificateChain::CHROME_P256_DISTRUST)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
             "expired": {
                 "operators": {
                     ">,<,=,!": {
@@ -1817,9 +2199,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% -)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% new test 1)",
                             "input": "input\/panorama-8.0.xml"
@@ -1828,18 +2220,32 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% new test 2)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% -)",
+                            "fString": "(%PROP% \/.\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     }
                 }
             },
@@ -1858,6 +2264,46 @@ var subjectObject =
                         "arg": false,
                         "ci": {
                             "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "publickey-curve": {
+                "operators": {
+                    "is.p256": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if the public key is EC with the curve P-256 (prime256v1 \/ secp256r1)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.p384": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if the public key is EC with the curve P-384 (secp384r1)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.p521": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if the public key is EC with the curve P-521 (secp521r1)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if the public key is EC with this curve: P-256 \/ secp256r1 \/ prime256v1, P-384, P-521 or an OpenSSL name",
+                        "ci": {
+                            "fString": "(%PROP% P-256)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -1911,7 +2357,7 @@ var subjectObject =
             "publickey-length": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->hasPublicKey() && $object->getPkeyBits() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -1919,8 +2365,204 @@ var subjectObject =
                         }
                     }
                 }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "used-by": {
+                "operators": {
+                    "is.set": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if the certificate is used: SSL\/TLS service profile, SSL decryption (forward trust \/ untrust, trusted root CA, inbound inspection), certificate profile",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "has.text": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if a use of the certificate contains this text, e.g. \"GlobalProtect\", \"forward trust\", \"management\"",
+                        "ci": {
+                            "fString": "(%PROP% GlobalProtect)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
             }
         }
+    },
+    "certificate-profile": {
+        "name": "certificate-profile",
+        "action": {
+            "display": {
+                "name": "display",
+                "MainFunction": {}
+            },
+            "displayreferences": {
+                "name": "displayReferences",
+                "MainFunction": {}
+            },
+            "exporttoexcel": {
+                "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
+            }
+        },
+        "filter": {
+            "ca": {
+                "operators": {
+                    "has": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% RootCA)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "has.regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/root\/i)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "has.unresolved": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.empty": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "name": {
+                "operators": {
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% -)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
+                        "ci": {
+                            "fString": "(%PROP% new test 1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% new test 2)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/-group\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "setting": {
+                "operators": {
+                    "is.yes": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "setting name, e.g. use-ocsp, use-crl, block-expired-cert, block-unknown-cert",
+                        "ci": {
+                            "fString": "(%PROP% block-expired-cert)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "chainguard": {
+        "name": "chainguard",
+        "action": [],
+        "filter": []
+    },
+    "config-anonymize": {
+        "name": "config-anonymize",
+        "action": [],
+        "filter": []
     },
     "config-commit": {
         "name": "config-commit",
@@ -1932,8 +2574,18 @@ var subjectObject =
         "action": [],
         "filter": []
     },
+    "config-section": {
+        "name": "config-section",
+        "action": [],
+        "filter": []
+    },
     "config-size": {
         "name": "config-size",
+        "action": [],
+        "filter": []
+    },
+    "config-split": {
+        "name": "config-split",
         "action": [],
         "filter": []
     },
@@ -2110,6 +2762,32 @@ var subjectObject =
                     }
                 }
             },
+            "display-ancestor-precedence-impact": {
+                "name": "display-ancestor-precedence-impact",
+                "GlobalInitFunction": {},
+                "MainFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*none*"
+                    }
+                },
+                "help": "offline report: what changes on the firewalls of each device group when Panorama setting\n'ancestor-objects-take-precedence' is switched (no -> yes or yes -> no, depending on the current value)\noptional: filename=report.csv"
+            },
+            "display-devicegroup-firewalls": {
+                "name": "display-devicegroup-firewalls",
+                "GlobalInitFunction": {},
+                "MainFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "false",
+                        "help": "HTML table of the firewalls (optional, without: only on screen \/ JSON). Select the device group with devicetype=devicegroup 'filter=(name eq IDMZ)'"
+                    }
+                }
+            },
             "display-shadowrule": {
                 "name": "display-shadowrule",
                 "GlobalInitFunction": {},
@@ -2155,6 +2833,28 @@ var subjectObject =
             },
             "exporttoexcel": {
                 "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
                 "MainFunction": {},
                 "GlobalInitFunction": {},
                 "GlobalFinishFunction": {},
@@ -2418,6 +3118,16 @@ var subjectObject =
                 "name": "template-delete",
                 "MainFunction": {}
             },
+            "template-remove": {
+                "name": "template-remove",
+                "MainFunction": {},
+                "args": {
+                    "templateName": {
+                        "type": "string",
+                        "default": "false"
+                    }
+                }
+            },
             "templatestack-addserial": {
                 "name": "templatestack-addserial",
                 "MainFunction": {},
@@ -2477,6 +3187,63 @@ var subjectObject =
                 "name": "templatestack-removeserial-any",
                 "MainFunction": {}
             },
+            "threat-report-bp-change-plan": {
+                "name": "threat-report-bp-change-plan",
+                "GlobalInitFunction": {},
+                "MainFunction": {},
+                "args": {
+                    "csvfilename": {
+                        "type": "string",
+                        "default": "bp_threat_report.csv"
+                    },
+                    "days": {
+                        "type": "string",
+                        "default": "30"
+                    }
+                },
+                "help": "enable function: possible values: 'yes' or 'no'"
+            },
+            "variable-remove": {
+                "name": "variable-remove",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "serial": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
+            },
+            "variable-set": {
+                "name": "variable-set",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "type": {
+                        "type": "string",
+                        "default": "ip-netmask"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "serial": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "template stack: the variable of this firewall (override)"
+                    },
+                    "description": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
+            },
             "virtualsystem-delete": {
                 "name": "virtualsystem-delete",
                 "MainFunction": {}
@@ -2513,7 +3280,23 @@ var subjectObject =
         "filter": {
             "devicegroup": {
                 "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "has.vsys": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "has.template-name-reference": {
                         "Function": {},
                         "arg": true,
                         "ci": {
@@ -2525,7 +3308,20 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% grp)",
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "level": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "help": "level in the hierarchy (shared = 1, top device group = 2, \u2026); a firewall \/ template stack \/ template: one of the levels of its device groups. ie: (level >= 3)",
+                        "ci": {
+                            "fString": "(%PROP% 2)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -2537,7 +3333,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% grp)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -2548,10 +3344,15 @@ var subjectObject =
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -2561,16 +3362,64 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.in.file": {
-                        "Function": {},
-                        "arg": true
-                    },
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
                         "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "object": {
+                "operators": {
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -2582,9 +3431,45 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% grp)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.unused.recursive": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "manageddevice.all.in.file": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when every firewall that receives the template (through any template stack) or the template-stack is listed in the file, one serial per line, e.g. 'filter=(template manageddevice.all.in.file FILENAME)'"
+                    },
+                    "manageddevice.all.in.list": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when every firewall that receives the template (through any template stack) or the template-stack is listed, e.g. 'filter=(template manageddevice.all.in.list serial1,serial2)'"
+                    },
+                    "manageddevice.all.with-no-dg": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "TRUE when the template (through any template stack) or the template-stack reaches at least one firewall and none of these firewalls is assigned to a device group, e.g. 'filter=(template manageddevice.all.with-no-dg)'"
+                    },
+                    "manageddevice.with-no-dg": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "TRUE when at least one firewall that receives the template (through any template stack) or the template-stack is not assigned to a device group, e.g. 'filter=(template manageddevice.with-no-dg)'"
                     }
                 }
             },
@@ -2595,6 +3480,14 @@ var subjectObject =
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -2628,6 +3521,21 @@ var subjectObject =
                 "name": "display",
                 "MainFunction": {}
             },
+            "dns-set": {
+                "name": "dns-Set",
+                "MainFunction": {},
+                "args": {
+                    "primary": {
+                        "type": "string",
+                        "default": ""
+                    },
+                    "secondary": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "DNS servers; empty: removed"
+            },
             "exporttoexcel": {
                 "name": "exportToExcel",
                 "MainFunction": {},
@@ -2651,6 +3559,174 @@ var subjectObject =
                         "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "ResolveIP",
+                            "NestedMembers"
+                        ],
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                    }
+                }
+            },
+            "gateway-set": {
+                "name": "gateway-Set",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "default gateway; empty: removed"
+            },
+            "ip-pool-add": {
+                "name": "ip-pool-Add",
+                "MainFunction": {},
+                "args": {
+                    "pool": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "a range (10.0.0.10-10.0.0.99) or a network (\/\/ is a \/)"
+                    }
+                },
+                "help": "add an IP pool"
+            },
+            "ip-pool-remove": {
+                "name": "ip-pool-Remove",
+                "MainFunction": {},
+                "args": {
+                    "pool": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "remove an IP pool"
+            },
+            "lease-set": {
+                "name": "lease-Set",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "unlimited",
+                            "timeout"
+                        ]
+                    },
+                    "minutes": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "lease"
+            },
+            "mode-set": {
+                "name": "mode-Set",
+                "MainFunction": {},
+                "args": {
+                    "mode": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "auto",
+                            "enabled",
+                            "disabled"
+                        ]
+                    }
+                },
+                "help": "DHCP server mode"
+            },
+            "relay-server-add": {
+                "name": "relay-server-Add",
+                "MainFunction": {},
+                "args": {
+                    "server": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "add a DHCP relay server"
+            },
+            "relay-server-remove": {
+                "name": "relay-server-Remove",
+                "MainFunction": {},
+                "args": {
+                    "server": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "remove a DHCP relay server"
+            },
+            "relay-set": {
+                "name": "relay-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "DHCP relay (IPv4)"
+            },
+            "reservation-add": {
+                "name": "reservation-Add",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "mac": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "e.g. 00-11-22-33-44-55"
+                    },
+                    "description": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "reserve an address for a MAC"
+            },
+            "reservation-remove": {
+                "name": "reservation-Remove",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "remove a reserved address"
+            },
+            "subnet-mask-set": {
+                "name": "subnet-mask-Set",
+                "MainFunction": {},
+                "args": {
+                    "mask": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "subnet mask; empty: removed"
             }
         },
         "filter": {
@@ -2663,6 +3739,45 @@ var subjectObject =
                             "fString": "(%PROP% ethernet1\/1)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/.\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     }
                 }
             }
@@ -2709,6 +3824,28 @@ var subjectObject =
                         "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
             }
         },
         "filter": {
@@ -2729,6 +3866,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -2737,6 +3875,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -2745,7 +3884,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -2754,7 +3893,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -2776,13 +3915,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -2791,18 +3936,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -2811,11 +3953,28 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
+                    "is.tmp": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.unused": {
                         "Function": {},
                         "arg": false,
@@ -2824,9 +3983,10 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.tmp": {
+                    "is.predefined": {
                         "Function": {},
                         "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
@@ -2849,7 +4009,7 @@ var subjectObject =
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -2863,6 +4023,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -2871,6 +4032,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -2912,13 +4074,42 @@ var subjectObject =
     "edl": {
         "name": "edl",
         "action": {
+            "certificate-profile-set": {
+                "name": "certificate-profile-set",
+                "MainFunction": {},
+                "args": {
+                    "profile": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "name of the certificate profile, none: removed"
+                    }
+                },
+                "help": "the certificate profile that checks the server of an https source. Example: 'actions=certificate-profile-set:none'"
+            },
             "delete": {
                 "name": "delete",
                 "MainFunction": {}
             },
+            "delete-force": {
+                "name": "delete-Force",
+                "MainFunction": {}
+            },
             "deleteforce": {
                 "name": "deleteForce",
-                "MainFunction": {}
+                "MainFunction": {},
+                "deprecated": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!",
+                "help": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!"
+            },
+            "description-set": {
+                "name": "description-set",
+                "MainFunction": {},
+                "args": {
+                    "description": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "the description of the list (empty: removed); in the type element of the EDL"
             },
             "display": {
                 "name": "display",
@@ -2928,8 +4119,63 @@ var subjectObject =
                 "name": "displayReferences",
                 "MainFunction": {}
             },
+            "exception-add": {
+                "name": "exception-add",
+                "MainFunction": {},
+                "args": {
+                    "entry": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "an entry of the list the firewall ignores (IP, domain, URL). Example: 'actions=exception-add:192.0.2.10'"
+            },
+            "exception-remove": {
+                "name": "exception-remove",
+                "MainFunction": {},
+                "args": {
+                    "entry": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes an entry of the exception list"
+            },
+            "expand-domain-set": {
+                "name": "expand-domain-set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "type domain: also the subdomains of every entry. Example: 'actions=expand-domain-set:true'"
+            },
             "exporttoexcel": {
                 "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
                 "MainFunction": {},
                 "GlobalInitFunction": {},
                 "GlobalFinishFunction": {},
@@ -3008,6 +4254,17 @@ var subjectObject =
                     }
                 }
             },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames the list and every rule that uses it (as source \/ destination)"
+            },
             "name-tolowercase": {
                 "name": "name-toLowerCase",
                 "MainFunction": {}
@@ -3019,17 +4276,73 @@ var subjectObject =
             "name-touppercase": {
                 "name": "name-toUpperCase",
                 "MainFunction": {}
+            },
+            "recurring-set": {
+                "name": "recurring-set",
+                "MainFunction": {},
+                "args": {
+                    "interval": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "five-minute",
+                            "hourly",
+                            "daily",
+                            "weekly",
+                            "monthly"
+                        ]
+                    },
+                    "at": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "daily \/ weekly \/ monthly: the hour 0-23"
+                    },
+                    "day": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "weekly: monday \u2026 sunday; monthly: 1-31"
+                    }
+                },
+                "help": "how often the firewall reads the list. Example: 'actions=recurring-set:hourly', 'actions=recurring-set:weekly,3,monday'"
+            },
+            "source-set": {
+                "name": "source-set",
+                "MainFunction": {},
+                "args": {
+                    "source": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "the URL of the list (predefined types: the name of the predefined list). ':' and '\/' as aliases. Example: 'actions=source-set:https$$colon$$$$forwardslash$$$$forwardslash$$lists.example.com$$forwardslash$$ip.txt'"
+            },
+            "type-set": {
+                "name": "type-set",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "ip",
+                            "domain",
+                            "url",
+                            "imsi",
+                            "imei",
+                            "predefined-ip",
+                            "predefined-url"
+                        ]
+                    },
+                    "source": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "needed when the source does not fit the new type (URL \/ name of a predefined list)"
+                    }
+                },
+                "help": "the type of the list: ip, domain, url, imsi, imei, predefined-ip, predefined-url. Example: 'actions=type-set:domain' or 'actions=type-set:predefined-ip,panw-bulletproof-ip-list'"
             }
         },
         "filter": {
-            "expire.in.days": {
-                "operators": {
-                    ">,<,=,!": {
-                        "Function": {},
-                        "arg": true
-                    }
-                }
-            },
             "location": {
                 "operators": {
                     "is": {
@@ -3043,6 +4356,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -3051,7 +4365,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -3060,7 +4374,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -3070,13 +4384,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -3085,18 +4405,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -3105,11 +4422,70 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
+                    "has.same-name.other.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when a firewall of the location in the argument (device group \/ vsys \/ SCM folder, or shared) gets another object of this name - the object is on a level of the location (its parents, shared) and is hidden by a nearer copy (or a higher one with ancestor-objects-take-precedence; an EDL before an address of the same name). ie: (object is.overriden.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when this object is the one a firewall of the location in the argument gets and another object of the same name is on a level of that location (it hides it). ie: (object is.overriding.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.tmp": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.unused": {
                         "Function": {},
                         "arg": false,
@@ -3118,17 +4494,26 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.expired": {
-                        "Function": {},
-                        "arg": false
-                    },
-                    "expire.in.days": {
-                        "Function": {},
-                        "arg": true
-                    },
-                    "is.tmp": {
+                    "overriden.at.lower.level": {
                         "Function": {},
                         "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overrides.upper.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
@@ -3139,7 +4524,7 @@ var subjectObject =
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -3153,6 +4538,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -3161,6 +4547,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -3246,9 +4633,162 @@ var subjectObject =
     "gp-gateway": {
         "name": "gp-gateway",
         "action": {
+            "client-access-route-add": {
+                "name": "client-access-route-Add",
+                "MainFunction": {},
+                "args": {
+                    "config": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "network (\/\/ is a \/), range or address object"
+                    }
+                },
+                "help": "add access route (split tunnel) of a client setting"
+            },
+            "client-access-route-remove": {
+                "name": "client-access-route-Remove",
+                "MainFunction": {},
+                "args": {
+                    "config": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "network (\/\/ is a \/), range or address object"
+                    }
+                },
+                "help": "remove access route (split tunnel) of a client setting"
+            },
+            "client-exclude-access-route-add": {
+                "name": "client-exclude-access-route-Add",
+                "MainFunction": {},
+                "args": {
+                    "config": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "network (\/\/ is a \/), range or address object"
+                    }
+                },
+                "help": "add excluded access route (split tunnel) of a client setting"
+            },
+            "client-exclude-access-route-remove": {
+                "name": "client-exclude-access-route-Remove",
+                "MainFunction": {},
+                "args": {
+                    "config": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "network (\/\/ is a \/), range or address object"
+                    }
+                },
+                "help": "remove excluded access route (split tunnel) of a client setting"
+            },
+            "client-ip-pool-add": {
+                "name": "client-ip-pool-Add",
+                "MainFunction": {},
+                "args": {
+                    "config": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "network (\/\/ is a \/), range or address object"
+                    }
+                },
+                "help": "add IP pool of a client setting"
+            },
+            "client-ip-pool-remove": {
+                "name": "client-ip-pool-Remove",
+                "MainFunction": {},
+                "args": {
+                    "config": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "network (\/\/ is a \/), range or address object"
+                    }
+                },
+                "help": "remove IP pool of a client setting"
+            },
             "display": {
                 "name": "display",
                 "MainFunction": {}
+            },
+            "local-interface-set": {
+                "name": "local-interface-Set",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "local interface (an interface of the vsys)"
+            },
+            "local-ip-set": {
+                "name": "local-ip-Set",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": "",
+                        "help": "IPv4 address with mask (\/\/ is a \/) or address object; empty: removed"
+                    }
+                },
+                "help": "local IPv4 address"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
+            },
+            "ssl-tls-profile-set": {
+                "name": "ssl-tls-profile-Set",
+                "MainFunction": {},
+                "args": {
+                    "profile": {
+                        "type": "string",
+                        "default": "",
+                        "help": "empty: removed"
+                    }
+                },
+                "help": "SSL\/TLS service profile of the gateway"
+            },
+            "tunnel-interface-set": {
+                "name": "tunnel-interface-Set",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "tunnel interface for remote users"
             }
         },
         "filter": {
@@ -3265,6 +4805,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -3273,7 +4814,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -3282,7 +4823,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -3292,13 +4833,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -3307,24 +4854,30 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% \/-group\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -3345,7 +4898,7 @@ var subjectObject =
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -3359,6 +4912,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -3367,6 +4921,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -3406,6 +4961,52 @@ var subjectObject =
             "display": {
                 "name": "display",
                 "MainFunction": {}
+            },
+            "local-interface-set": {
+                "name": "local-interface-Set",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "local interface (an interface of the vsys)"
+            },
+            "local-ip-set": {
+                "name": "local-ip-Set",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": "",
+                        "help": "IPv4 address with mask (\/\/ is a \/) or address object; empty: removed"
+                    }
+                },
+                "help": "local IPv4 address"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
+            },
+            "ssl-tls-profile-set": {
+                "name": "ssl-tls-profile-Set",
+                "MainFunction": {},
+                "args": {
+                    "profile": {
+                        "type": "string",
+                        "default": "",
+                        "help": "empty: removed"
+                    }
+                },
+                "help": "SSL\/TLS service profile of the portal"
             }
         },
         "filter": {
@@ -3422,6 +5023,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -3430,7 +5032,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -3439,7 +5041,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -3449,13 +5051,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -3464,24 +5072,30 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% \/-group\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -3502,7 +5116,7 @@ var subjectObject =
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -3516,6 +5130,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -3524,6 +5139,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -3565,21 +5181,6 @@ var subjectObject =
                 "MainFunction": {}
             }
         },
-        "filter": []
-    },
-    "gratuitous-arp": {
-        "name": "gratuitous-arp",
-        "action": [],
-        "filter": []
-    },
-    "gre-tunnel": {
-        "name": "gre-tunnel",
-        "action": {
-            "display": {
-                "name": "display",
-                "MainFunction": {}
-            }
-        },
         "filter": {
             "name": {
                 "operators": {
@@ -3590,6 +5191,229 @@ var subjectObject =
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/.\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
+                    }
+                }
+            }
+        }
+    },
+    "gratuitous-arp": {
+        "name": "gratuitous-arp",
+        "action": [],
+        "filter": []
+    },
+    "gre-tunnel": {
+        "name": "gre-tunnel",
+        "action": {
+            "copy-tos-set": {
+                "name": "copy-tos-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "copy TOS header"
+            },
+            "disabled-set": {
+                "name": "disabled-Set",
+                "MainFunction": {},
+                "args": {
+                    "disabled": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "disable the tunnel"
+            },
+            "display": {
+                "name": "display",
+                "MainFunction": {}
+            },
+            "keep-alive-set": {
+                "name": "keep-alive-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    },
+                    "interval": {
+                        "type": "string",
+                        "default": "",
+                        "help": "1-50 s; empty: kept"
+                    },
+                    "retry": {
+                        "type": "string",
+                        "default": "",
+                        "help": "1-255; empty: kept"
+                    },
+                    "hold-timer": {
+                        "type": "string",
+                        "default": "",
+                        "help": "1-64; empty: kept"
+                    }
+                },
+                "help": "keep alive"
+            },
+            "local-interface-set": {
+                "name": "local-interface-Set",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "local interface (it must exist)"
+            },
+            "local-ip-set": {
+                "name": "local-ip-Set",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": "",
+                        "help": "IPv4 address with mask (\/\/ is a \/) or address object; empty: removed"
+                    }
+                },
+                "help": "local IP"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
+            },
+            "peer-address-set": {
+                "name": "peer-address-Set",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "peer address"
+            },
+            "ttl-set": {
+                "name": "ttl-Set",
+                "MainFunction": {},
+                "args": {
+                    "ttl": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "1-255"
+                    }
+                },
+                "help": "TTL"
+            },
+            "tunnel-interface-set": {
+                "name": "tunnel-interface-Set",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "tunnel interface (it must exist)"
+            }
+        },
+        "filter": {
+            "name": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
+                        "ci": {
+                            "fString": "(%PROP% grp.shared-group1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/.\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     }
                 }
             }
@@ -3600,12 +5424,290 @@ var subjectObject =
         "action": [],
         "filter": []
     },
+    "idmz-onboarding": {
+        "name": "idmz-onboarding",
+        "action": [],
+        "filter": []
+    },
     "ike-gateway": {
         "name": "ike-gateway",
         "action": {
+            "disabled-set": {
+                "name": "disabled-Set",
+                "MainFunction": {},
+                "args": {
+                    "disabled": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "disable the gateway"
+            },
             "display": {
                 "name": "display",
+                "MainFunction": {},
+                "args": {
+                    "psk-cleartext": {
+                        "type": "bool",
+                        "default": false
+                    },
+                    "master-key": {
+                        "type": "string",
+                        "default": "--default--"
+                    }
+                }
+            },
+            "displayreferences": {
+                "name": "displayReferences",
                 "MainFunction": {}
+            },
+            "dpd-set": {
+                "name": "dpd-Set",
+                "MainFunction": {},
+                "args": {
+                    "ike-version": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "ikev1",
+                            "ikev2"
+                        ]
+                    },
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "dead peer detection of IKEv1 \/ IKEv2"
+            },
+            "exchange-mode-set": {
+                "name": "exchange-mode-Set",
+                "MainFunction": {},
+                "args": {
+                    "mode": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "auto",
+                            "main",
+                            "aggressive"
+                        ]
+                    }
+                },
+                "help": "IKEv1 exchange mode"
+            },
+            "exporttoexcel": {
+                "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "PSKcleartext"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - PSKcleartext : show IKE gateway PSK in cleartext\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "PSKcleartext"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - PSKcleartext : show IKE gateway PSK in cleartext\n"
+                    }
+                }
+            },
+            "fragmentation-set": {
+                "name": "fragmentation-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "IKEv2 fragmentation"
+            },
+            "ike-crypto-profile-set": {
+                "name": "ike-crypto-profile-Set",
+                "MainFunction": {},
+                "args": {
+                    "profile": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "ike-version": {
+                        "type": "string",
+                        "default": "ikev2",
+                        "choices": [
+                            "ikev1",
+                            "ikev2"
+                        ]
+                    }
+                },
+                "help": "IKE crypto profile of IKEv1 or IKEv2 - must exist in the location of the gateway or above it"
+            },
+            "local-id-set": {
+                "name": "local-id-Set",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "",
+                        "choices": [
+                            "",
+                            "ipaddr",
+                            "fqdn",
+                            "ufqdn",
+                            "keyid",
+                            "dn"
+                        ]
+                    },
+                    "id": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "local identification; type empty: removed"
+            },
+            "local-interface-set": {
+                "name": "local-interface-Set",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "local interface of the gateway"
+            },
+            "local-ip-set": {
+                "name": "local-ip-Set",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "local IP address (with mask, or address object); empty: removed"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
+            },
+            "nat-traversal-set": {
+                "name": "nat-traversal-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "NAT traversal"
+            },
+            "passive-mode-set": {
+                "name": "passive-mode-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "passive mode"
+            },
+            "peer-address-set": {
+                "name": "peer-address-Set",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "ip",
+                            "fqdn",
+                            "dynamic"
+                        ]
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "peer address: ip (address or address object), fqdn, or dynamic"
+            },
+            "peer-id-set": {
+                "name": "peer-id-Set",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "",
+                        "choices": [
+                            "",
+                            "ipaddr",
+                            "fqdn",
+                            "ufqdn",
+                            "keyid",
+                            "dn"
+                        ]
+                    },
+                    "id": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "peer identification; type empty: removed"
+            },
+            "version-set": {
+                "name": "version-Set",
+                "MainFunction": {},
+                "args": {
+                    "version": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "ikev1",
+                            "ikev2",
+                            "ikev2-preferred"
+                        ]
+                    }
+                },
+                "help": "IKE version"
             }
         },
         "filter": {
@@ -3614,8 +5716,72 @@ var subjectObject =
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/.\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
+                    }
+                }
+            },
+            "object": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -3626,19 +5792,261 @@ var subjectObject =
     "ike-profile": {
         "name": "ike-profile",
         "action": {
+            "authentication-multiple-set": {
+                "name": "authentication-multiple-Set",
+                "MainFunction": {},
+                "args": {
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "0-50 (0: off)"
+                    }
+                },
+                "help": "IKEv2 authentication multiple"
+            },
+            "delete": {
+                "name": "delete",
+                "MainFunction": {}
+            },
+            "delete-force": {
+                "name": "delete-Force",
+                "MainFunction": {}
+            },
+            "deleteforce": {
+                "name": "deleteForce",
+                "MainFunction": {},
+                "deprecated": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!",
+                "help": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!"
+            },
+            "dh-group-set": {
+                "name": "dh-group-Set",
+                "MainFunction": {},
+                "args": {
+                    "groups": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "one or more, separated by | (e.g. group14|group19)"
+                    }
+                },
+                "help": "DH groups"
+            },
             "display": {
                 "name": "display",
                 "MainFunction": {}
+            },
+            "displayreferences": {
+                "name": "displayReferences",
+                "MainFunction": {}
+            },
+            "encryption-set": {
+                "name": "encryption-Set",
+                "MainFunction": {},
+                "args": {
+                    "algorithms": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "one or more, separated by | (e.g. aes-256-cbc|aes-128-cbc)"
+                    }
+                },
+                "help": "encryption algorithms"
+            },
+            "exporttoexcel": {
+                "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "hash-set": {
+                "name": "hash-Set",
+                "MainFunction": {},
+                "args": {
+                    "algorithms": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "one or more, separated by | (e.g. sha256|sha384)"
+                    }
+                },
+                "help": "authentication (hash) algorithms"
+            },
+            "lifetime-set": {
+                "name": "lifetime-Set",
+                "MainFunction": {},
+                "args": {
+                    "unit": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "seconds",
+                            "minutes",
+                            "hours",
+                            "days"
+                        ]
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "key lifetime"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
             }
         },
         "filter": {
-            "name": {
+            "authentication": {
                 "operators": {
                     "eq": {
                         "Function": {},
                         "arg": true,
                         "ci": {
+                            "fString": "(%PROP% sha1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "dhgroup": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% group2)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "encryption": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% aes-128-cbc)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "name": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
+                        "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/.\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
+                    }
+                }
+            },
+            "object": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -3649,6 +6057,17 @@ var subjectObject =
     "interface": {
         "name": "interface",
         "action": {
+            "adjust-tcp-mss-set": {
+                "name": "adjust-tcp-mss-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "adjust TCP MSS"
+            },
             "ae-group-set": {
                 "name": "ae-group-set",
                 "MainFunction": {},
@@ -3658,6 +6077,17 @@ var subjectObject =
                         "default": "*nodefault*"
                     }
                 }
+            },
+            "comment-set": {
+                "name": "comment-Set",
+                "MainFunction": {},
+                "args": {
+                    "comment": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "comment; empty: removed"
             },
             "display": {
                 "name": "display",
@@ -3695,6 +6125,92 @@ var subjectObject =
                     }
                 }
             },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "ResolveIP",
+                            "NestedMembers"
+                        ],
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                    }
+                }
+            },
+            "interface-management-profile-set": {
+                "name": "interface-management-profile-Set",
+                "MainFunction": {},
+                "args": {
+                    "profile": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "interface management profile - must exist in the location or above it; empty: removed"
+            },
+            "ip-add": {
+                "name": "ip-Add",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "IPv4 address with mask (e.g. 10.0.0.1\/\/24 - \/\/ is a \/) or an address object"
+                    }
+                },
+                "help": "add an IPv4 address (layer3 \/ loopback \/ tunnel \/ VLAN \/ sub-interface)"
+            },
+            "ip-remove": {
+                "name": "ip-Remove",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "remove an IPv4 address"
+            },
+            "link-state-set": {
+                "name": "link-state-Set",
+                "MainFunction": {},
+                "args": {
+                    "state": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "auto",
+                            "up",
+                            "down"
+                        ]
+                    }
+                },
+                "help": "link state of an ethernet \/ aggregate interface"
+            },
+            "mtu-set": {
+                "name": "mtu-Set",
+                "MainFunction": {},
+                "args": {
+                    "mtu": {
+                        "type": "string",
+                        "default": "",
+                        "help": "576-9216; empty: default"
+                    }
+                },
+                "help": "MTU"
+            },
             "name-rename": {
                 "name": "name-Rename",
                 "MainFunction": {},
@@ -3718,6 +6234,18 @@ var subjectObject =
                 "name": "replace_IPv6_objects_by_value",
                 "MainFunction": {}
             },
+            "tag-set": {
+                "name": "tag-Set",
+                "MainFunction": {},
+                "args": {
+                    "tag": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "1-4094"
+                    }
+                },
+                "help": "VLAN tag of a sub-interface"
+            },
             "type-aggregate-ethernet-set": {
                 "name": "type-aggregate-ethernet-set",
                 "MainFunction": {},
@@ -3736,7 +6264,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP% 192.0.2.1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -3757,6 +6285,14 @@ var subjectObject =
             },
             "name": {
                 "operators": {
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/-group\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "eq": {
                         "Function": {},
                         "arg": true,
@@ -3765,13 +6301,36 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "regex": {
+                    "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
-                            "fString": "(%PROP% \/tcp\/)",
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     }
                 }
             },
@@ -3781,7 +6340,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -3789,7 +6348,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -3797,7 +6356,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -3805,7 +6364,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -3813,7 +6372,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -3821,7 +6380,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -3829,7 +6388,19 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -3841,7 +6412,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -3849,7 +6420,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -3890,6 +6461,91 @@ var subjectObject =
                         "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - TotalUse : list a counter how often this object is used\n"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "TotalUse"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - TotalUse : list a counter how often this object is used\n"
+                    }
+                }
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
+            },
+            "permitted-ip-add": {
+                "name": "permitted-ip-Add",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "address \/ network (e.g. 10.0.0.0\/\/24 - \/\/ is a \/)"
+                    }
+                },
+                "help": "add a permitted IP"
+            },
+            "permitted-ip-remove": {
+                "name": "permitted-ip-Remove",
+                "MainFunction": {},
+                "args": {
+                    "ip": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "remove a permitted IP"
+            },
+            "service-set": {
+                "name": "service-Set",
+                "MainFunction": {},
+                "args": {
+                    "service": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "ping",
+                            "telnet",
+                            "ssh",
+                            "http",
+                            "https",
+                            "snmp",
+                            "response-pages",
+                            "http-ocsp",
+                            "userid-service",
+                            "userid-syslog-listener-ssl",
+                            "userid-syslog-listener-udp"
+                        ]
+                    },
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "allow a service"
             }
         },
         "filter": {
@@ -3946,6 +6602,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -3954,7 +6611,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -3963,7 +6620,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -3973,13 +6630,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -3988,18 +6651,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -4008,12 +6668,21 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
-                    "is.unused": {
+                    "is.tmp": {
                         "Function": {},
                         "arg": false,
                         "ci": {
@@ -4021,7 +6690,7 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.tmp": {
+                    "is.unused": {
                         "Function": {},
                         "arg": false,
                         "ci": {
@@ -4042,7 +6711,7 @@ var subjectObject =
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -4056,6 +6725,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -4064,6 +6734,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -4100,19 +6771,271 @@ var subjectObject =
     "ipsec-profile": {
         "name": "ipsec-profile",
         "action": {
+            "delete": {
+                "name": "delete",
+                "MainFunction": {}
+            },
+            "delete-force": {
+                "name": "delete-Force",
+                "MainFunction": {}
+            },
+            "deleteforce": {
+                "name": "deleteForce",
+                "MainFunction": {},
+                "deprecated": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!",
+                "help": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!"
+            },
+            "dh-group-set": {
+                "name": "dh-group-Set",
+                "MainFunction": {},
+                "args": {
+                    "group": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "no-pfs or a group (e.g. group14)"
+                    }
+                },
+                "help": "DH group (PFS)"
+            },
             "display": {
                 "name": "display",
                 "MainFunction": {}
+            },
+            "displayreferences": {
+                "name": "displayReferences",
+                "MainFunction": {}
+            },
+            "esp-authentication-set": {
+                "name": "esp-authentication-Set",
+                "MainFunction": {},
+                "args": {
+                    "algorithms": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "one or more, separated by | (e.g. sha256 or none)"
+                    }
+                },
+                "help": "ESP authentication algorithms"
+            },
+            "esp-encryption-set": {
+                "name": "esp-encryption-Set",
+                "MainFunction": {},
+                "args": {
+                    "algorithms": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "one or more, separated by | (e.g. aes-256-gcm|aes-128-gcm)"
+                    }
+                },
+                "help": "ESP encryption algorithms (an AH profile becomes ESP)"
+            },
+            "exporttoexcel": {
+                "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "lifesize-set": {
+                "name": "lifesize-Set",
+                "MainFunction": {},
+                "args": {
+                    "unit": {
+                        "type": "string",
+                        "default": "",
+                        "choices": [
+                            "",
+                            "kb",
+                            "mb",
+                            "gb",
+                            "tb"
+                        ]
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "lifesize; unit empty: removed"
+            },
+            "lifetime-set": {
+                "name": "lifetime-Set",
+                "MainFunction": {},
+                "args": {
+                    "unit": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "seconds",
+                            "minutes",
+                            "hours",
+                            "days"
+                        ]
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "lifetime"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
             }
         },
         "filter": {
-            "name": {
+            "authentication": {
                 "operators": {
                     "eq": {
                         "Function": {},
                         "arg": true,
                         "ci": {
+                            "fString": "(%PROP% sha1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "dhgroup": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% group2)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "encryption": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% aes-128-cbc)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "name": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
+                        "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/.\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
+                    }
+                }
+            },
+            "object": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -4123,9 +7046,175 @@ var subjectObject =
     "ipsec-tunnel": {
         "name": "ipsec-tunnel",
         "action": {
+            "anti-replay-set": {
+                "name": "anti-replay-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "anti replay"
+            },
+            "copy-tos-set": {
+                "name": "copy-tos-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "copy TOS header"
+            },
+            "disabled-set": {
+                "name": "disabled-Set",
+                "MainFunction": {},
+                "args": {
+                    "disabled": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "disable the tunnel"
+            },
             "display": {
                 "name": "display",
                 "MainFunction": {}
+            },
+            "exporttoexcel": {
+                "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "ike-gateway-set": {
+                "name": "ike-gateway-Set",
+                "MainFunction": {},
+                "args": {
+                    "gateway": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "IKE gateway - must exist in the location of the tunnel or above it"
+            },
+            "ipsec-crypto-profile-set": {
+                "name": "ipsec-crypto-profile-Set",
+                "MainFunction": {},
+                "args": {
+                    "profile": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "IPsec crypto profile - must exist in the location of the tunnel or above it"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
+            },
+            "proxy-id-add": {
+                "name": "proxy-id-Add",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "local": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "remote": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "add a proxy ID (protocol any)"
+            },
+            "proxy-id-remove": {
+                "name": "proxy-id-Remove",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "remove a proxy ID"
+            },
+            "tunnel-interface-set": {
+                "name": "tunnel-interface-Set",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "tunnel interface"
+            },
+            "tunnel-monitor-set": {
+                "name": "tunnel-monitor-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    },
+                    "destination-ip": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "tunnel monitor (with a destination IP)"
             }
         },
         "filter": {
@@ -4134,10 +7223,50 @@ var subjectObject =
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/.\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     }
                 }
             }
@@ -4145,6 +7274,11 @@ var subjectObject =
     },
     "key-manager": {
         "name": "key-manager",
+        "action": [],
+        "filter": []
+    },
+    "ldap-query": {
+        "name": "ldap-query",
         "action": [],
         "filter": []
     },
@@ -4167,6 +7301,22 @@ var subjectObject =
                     }
                 }
             },
+            "delete": {
+                "name": "delete",
+                "MainFunction": {}
+            },
+            "description-set": {
+                "name": "description-set",
+                "MainFunction": {},
+                "args": {
+                    "description": {
+                        "type": "string",
+                        "default": "",
+                        "help": "the new description (empty: removed); , : \/ | written as $$comma$$ $$colon$$ $$forwardslash$$ $$pipe$$"
+                    }
+                },
+                "help": "sets (replaces) the description of an address, service, rule or security profile; empty: removed.\nExample: 'actions=description-set:web servers$$comma$$ DMZ'"
+            },
             "display": {
                 "name": "display",
                 "MainFunction": {}
@@ -4174,6 +7324,17 @@ var subjectObject =
             "displayreferences": {
                 "name": "displayReferences",
                 "MainFunction": {}
+            },
+            "enhanced-application-logging-set": {
+                "name": "enhanced-application-logging-set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "enhanced application logging to Cortex Data Lake \/ Strata Logging Service"
             },
             "exporttoexcel": {
                 "name": "exportToExcel",
@@ -4197,6 +7358,171 @@ var subjectObject =
                         "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - TotalUse : list a counter how often this object is used\n"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "TotalUse"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - TotalUse : list a counter how often this object is used\n"
+                    }
+                }
+            },
+            "match-add": {
+                "name": "match-add",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "logtype": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "traffic, threat, wildfire, url, data, tunnel, auth, decryption, dns-security, gtp, sctp"
+                    },
+                    "filter": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "All Logs (default) or a log filter, e.g. (severity geq high)"
+                    },
+                    "panorama": {
+                        "type": "bool",
+                        "default": "false"
+                    }
+                },
+                "help": "a match list entry. Example: 'actions=match-add:threat-high,threat,(severity geq high),true'"
+            },
+            "match-remove": {
+                "name": "match-remove",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes a match list entry"
+            },
+            "match-send-add": {
+                "name": "match-send-add",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "kind": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "syslog",
+                            "email",
+                            "http",
+                            "snmptrap"
+                        ]
+                    },
+                    "profile": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "name of the server profile"
+                    }
+                },
+                "help": "sends the logs of a match list entry to a server profile. Example: 'actions=match-send-add:threat-high,syslog,siem'"
+            },
+            "match-send-remove": {
+                "name": "match-send-remove",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "kind": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "syslog",
+                            "email",
+                            "http",
+                            "snmptrap"
+                        ]
+                    },
+                    "profile": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "name of the server profile"
+                    }
+                },
+                "help": "stops sending to a server profile. Example: 'actions=match-send-remove:threat-high,syslog,siem'"
+            },
+            "match-set": {
+                "name": "match-set",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "field": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "log-type",
+                            "filter",
+                            "send-to-panorama",
+                            "quarantine"
+                        ]
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "one field of a match list entry. Example: 'actions=match-set:threat-high,send-to-panorama,yes'"
+            },
+            "move": {
+                "name": "move",
+                "MainFunction": {},
+                "args": {
+                    "location": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "mode": {
+                        "type": "string",
+                        "default": "skipIfConflict",
+                        "choices": [
+                            "skipIfConflict",
+                            "removeIfMatch"
+                        ]
+                    }
+                }
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames the profile and every rule \/ zone that names it"
             }
         },
         "filter": {
@@ -4221,6 +7547,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -4229,7 +7556,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -4238,7 +7565,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -4248,13 +7575,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -4263,18 +7596,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -4283,12 +7613,55 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
-                    "is.unused": {
+                    "has.same-name.other.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when a firewall of the location in the argument (device group \/ vsys \/ SCM folder, or shared) gets another object of this name - the object is on a level of the location (its parents, shared) and is hidden by a nearer copy (or a higher one with ancestor-objects-take-precedence; an EDL before an address of the same name). ie: (object is.overriden.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when this object is the one a firewall of the location in the argument gets and another object of the same name is on a level of that location (it hides it). ie: (object is.overriding.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding": {
                         "Function": {},
                         "arg": false,
                         "ci": {
@@ -4303,13 +7676,46 @@ var subjectObject =
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overriden.at.lower.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overrides.upper.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -4323,6 +7729,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -4331,6 +7738,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -4408,8 +7816,23 @@ var subjectObject =
             }
         }
     },
+    "master-key": {
+        "name": "master-key",
+        "action": [],
+        "filter": []
+    },
     "maxmind-update": {
         "name": "maxmind-update",
+        "action": [],
+        "filter": []
+    },
+    "merger-possible-report": {
+        "name": "merger-possible-report",
+        "action": [],
+        "filter": []
+    },
+    "object-merger": {
+        "name": "object-merger",
         "action": [],
         "filter": []
     },
@@ -4418,8 +7841,23 @@ var subjectObject =
         "action": [],
         "filter": []
     },
+    "panorama-move": {
+        "name": "panorama-move",
+        "action": [],
+        "filter": []
+    },
+    "panw-data": {
+        "name": "panw-data",
+        "action": [],
+        "filter": []
+    },
     "playbook": {
         "name": "playbook",
+        "action": [],
+        "filter": []
+    },
+    "playbook-validation": {
+        "name": "playbook-validation",
         "action": [],
         "filter": []
     },
@@ -4430,9 +7868,15 @@ var subjectObject =
                 "name": "delete",
                 "MainFunction": {}
             },
+            "delete-force": {
+                "name": "delete-Force",
+                "MainFunction": {}
+            },
             "deleteforce": {
                 "name": "deleteForce",
-                "MainFunction": {}
+                "MainFunction": {},
+                "deprecated": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!",
+                "help": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!"
             },
             "display": {
                 "name": "display",
@@ -4444,6 +7888,28 @@ var subjectObject =
             },
             "exporttoexcel": {
                 "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
                 "MainFunction": {},
                 "GlobalInitFunction": {},
                 "GlobalFinishFunction": {},
@@ -4531,6 +7997,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -4539,7 +8006,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -4548,7 +8015,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -4558,13 +8025,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -4573,18 +8046,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -4593,11 +8063,28 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
+                    "is.tmp": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.unused": {
                         "Function": {},
                         "arg": false,
@@ -4606,7 +8093,7 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.tmp": {
+                    "is.unused.recursive": {
                         "Function": {},
                         "arg": false,
                         "ci": {
@@ -4619,7 +8106,7 @@ var subjectObject =
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -4633,6 +8120,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -4641,6 +8129,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -4679,6 +8168,294 @@ var subjectObject =
         "action": [],
         "filter": []
     },
+    "region": {
+        "name": "region",
+        "action": {
+            "address-add": {
+                "name": "address-add",
+                "MainFunction": {},
+                "args": {
+                    "address": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "ip-netmask or ip-range, IPv4 or IPv6"
+                    }
+                },
+                "help": "adds an address to the region. '\/' and ':' as aliases. Example: 'actions=address-add:192.0.2.0$$forwardslash$$24', 'actions=address-add:198.51.100.1-198.51.100.20'"
+            },
+            "address-remove": {
+                "name": "address-remove",
+                "MainFunction": {},
+                "args": {
+                    "address": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes an address of the region"
+            },
+            "delete": {
+                "name": "delete",
+                "MainFunction": {}
+            },
+            "display": {
+                "name": "display",
+                "MainFunction": {}
+            },
+            "displayreferences": {
+                "name": "displayReferences",
+                "MainFunction": {}
+            },
+            "geo-location-remove": {
+                "name": "geo-location-remove",
+                "MainFunction": {},
+                "help": "removes the geo-location of the region"
+            },
+            "geo-location-set": {
+                "name": "geo-location-set",
+                "MainFunction": {},
+                "args": {
+                    "latitude": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "-90 .. 90"
+                    },
+                    "longitude": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "-180 .. 180"
+                    }
+                },
+                "help": "the place of the region on the map (ACC \/ reports). Example: 'actions=geo-location-set:48.137,11.575'"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames the region and every rule \/ address group that uses it; not to a predefined region (country code) or an IP value"
+            }
+        },
+        "filter": {
+            "address": {
+                "operators": {
+                    "has": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "the region has this address (ip-netmask \/ ip-range, as written)",
+                        "ci": {
+                            "fString": "(%PROP% 192.0.2.0\/24)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.empty": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a custom region without addresses"
+                    }
+                }
+            },
+            "address.count": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "geo-location": {
+                "operators": {
+                    "is.set": {
+                        "Function": {},
+                        "arg": false
+                    }
+                }
+            },
+            "location": {
+                "operators": {
+                    "is": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% shared )",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
+                        "ci": {
+                            "fString": "(%PROP% \/shared\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.child.of": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
+                        "ci": {
+                            "fString": "(%PROP%  Datacenter-Firewalls)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.parent.of": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
+                        "ci": {
+                            "fString": "(%PROP%  Datacenter-Firewalls)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "name": {
+                "operators": {
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
+                        "ci": {
+                            "fString": "(%PROP% grp.shared-group1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp.shared-group1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/-group\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "object": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.custom": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a region of the configuration (not a predefined region \/ country code)"
+                    }
+                }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "reflocation": {
+                "operators": {
+                    "is": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
+                        "ci": {
+                            "fString": "(%PROP% shared )",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.only": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
+                        "ci": {
+                            "fString": "(%PROP% shared )",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "refstore": {
+                "operators": {
+                    "is": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% rulestore )",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "reftype": {
+                "operators": {
+                    "is": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% securityrule )",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            }
+        }
+    },
     "register-ip-mgr": {
         "name": "register-ip-mgr",
         "action": [],
@@ -4687,9 +8464,51 @@ var subjectObject =
     "routing": {
         "name": "routing",
         "action": {
+            "admin-distance-set": {
+                "name": "admin-distance-Set",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "static",
+                            "static-ipv6",
+                            "ospf-int",
+                            "ospf-ext",
+                            "ospfv3-int",
+                            "ospfv3-ext",
+                            "ibgp",
+                            "ebgp",
+                            "rip"
+                        ]
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "",
+                        "help": "10-240; empty: default"
+                    }
+                },
+                "help": "administrative distance of a route type"
+            },
             "display": {
                 "name": "display",
                 "MainFunction": {}
+            },
+            "display-route-table-fast": {
+                "name": "display-route-table-fast",
+                "MainFunction": {}
+            },
+            "ecmp-set": {
+                "name": "ecmp-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "ECMP"
             },
             "exporttoexcel": {
                 "name": "exportToExcel",
@@ -4712,6 +8531,101 @@ var subjectObject =
                         "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "interface-add": {
+                "name": "interface-add",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "an interface of the location or above it ('\/' written as '\/\/'); a zone: of its type, imported into its vsys, in no other zone; a router: in no other router"
+                    }
+                },
+                "help": "adds an interface to a virtual \/ logical router or a zone. Example: 'actions=interface-add:ethernet1\/\/2'"
+            },
+            "interface-remove": {
+                "name": "interface-remove",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes an interface from a virtual \/ logical router or a zone. Example: 'actions=interface-remove:ethernet1\/\/2'"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
+            },
+            "static-route-add": {
+                "name": "static-route-Add",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "destination": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "IPv4 network (e.g. 10.0.0.0\/\/8 - \/\/ is a \/) or address object"
+                    },
+                    "nexthop-type": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "ip-address",
+                            "next-vr",
+                            "discard",
+                            "none"
+                        ]
+                    },
+                    "nexthop": {
+                        "type": "string",
+                        "default": ""
+                    },
+                    "interface": {
+                        "type": "string",
+                        "default": ""
+                    },
+                    "metric": {
+                        "type": "string",
+                        "default": "",
+                        "help": "1-65535; empty: 10"
+                    }
+                },
+                "help": "add an IPv4 static route"
             }
         },
         "filter": {
@@ -4724,6 +8638,45 @@ var subjectObject =
                             "fString": "(%PROP% ethernet1\/1)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/.\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     }
                 }
             },
@@ -4733,7 +8686,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -4743,9 +8696,6 @@ var subjectObject =
     },
     "rule": {
         "name": "rule",
-        "subTypeField": "ruletype",
-        "subTypeDefault": "security",
-        "subTypeChoices": ["security", "nat", "decryption", "app-override", "pbf", "qos", "captive-portal", "authentication"],
         "action": {
             "action-set": {
                 "name": "action-Set",
@@ -4841,6 +8791,33 @@ var subjectObject =
                         "default": "-DST"
                     }
                 }
+            },
+            "category-add": {
+                "name": "category-add",
+                "MainFunction": {},
+                "args": {
+                    "category": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "adds a URL category (custom URL category, EDL of type URL, predefined category) to a security \/ decryption rule. Example: 'actions=category-add:social-networking'"
+            },
+            "category-remove": {
+                "name": "category-remove",
+                "MainFunction": {},
+                "args": {
+                    "category": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes a URL category of a security \/ decryption rule (not the last one - see category-set-any). Example: 'actions=category-remove:social-networking'"
+            },
+            "category-set-any": {
+                "name": "category-set-any",
+                "MainFunction": {},
+                "help": "sets the URL category of a security \/ decryption rule to any"
             },
             "clone": {
                 "name": "clone",
@@ -4952,6 +8929,18 @@ var subjectObject =
                 },
                 "help": "possible variable $$comma$$ or $$forwardslash$$ or $$colon$$ or $$pipe$$ or $$newline$$ or $$space$$ or $$appRID#$$; example \"actions=description-Replace-Character:$$comma$$word1\""
             },
+            "description-set": {
+                "name": "description-set",
+                "MainFunction": {},
+                "args": {
+                    "description": {
+                        "type": "string",
+                        "default": "",
+                        "help": "the new description (empty: removed); , : \/ | written as $$comma$$ $$colon$$ $$forwardslash$$ $$pipe$$"
+                    }
+                },
+                "help": "sets (replaces) the description of an address, service, rule or security profile; empty: removed.\nExample: 'actions=description-set:web servers$$comma$$ DMZ'"
+            },
             "disabled-set": {
                 "name": "disabled-Set",
                 "MainFunction": {},
@@ -4990,7 +8979,7 @@ var subjectObject =
                             "ApplicationSeen",
                             "HitCount"
                         ],
-                        "help": "example: 'actions=display:HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column)\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column)\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column)\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk)\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time)\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' will be listed"
+                        "help": "example: 'actions=display:HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column)\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column)\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column)\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk)\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time)\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls) and 'hit-count-per-firewall' will be listed"
                     }
                 }
             },
@@ -5002,6 +8991,15 @@ var subjectObject =
             },
             "display-app-seen": {
                 "name": "display-app-seen",
+                "MainFunction": {}
+            },
+            "display-nat-security": {
+                "name": "display-nat-security",
+                "MainFunction": {},
+                "help": "NAT rule: the allow security rules its traffic really reaches, in their order (a deny rule that blocks it before is named) - pre-NAT addresses and service, post-NAT zones (destination NAT: the zone of the translated address by the route lookup in the virtual \/ logical router of the ingress interface). Per rule zones \/ source \/ destination \/ service full or partial, until the first rule that covers the traffic fully. Destination NAT: also the allow rules to adapt (written the way of other vendors - see nat-security-fix). Panorama: per firewall of the device group (template stack merged, variables of the firewall); bi-directional static NAT also the reverse direction. Limits: dynamic routes are not in the configuration (default route: uncertain), IPv4 NAT rules only."
+            },
+            "dnat-remove": {
+                "name": "DNat-remove",
                 "MainFunction": {}
             },
             "dnat-set": {
@@ -5190,6 +9188,7 @@ var subjectObject =
                         "default": "*NONE*",
                         "choices": [
                             "ResolveAddressSummary",
+                            "ResolveAddressSummaryOLD",
                             "ResolveServiceSummary",
                             "ResolveServiceAppDefaultSummary",
                             "ResolveApplicationSummary",
@@ -5198,9 +9197,44 @@ var subjectObject =
                             "HitCount",
                             "BestPractice",
                             "Visibility",
-                            "Adoption"
+                            "Adoption",
+                            "Visibility-from-ZPP",
+                            "Visibility-from-LFP"
                         ],
-                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
+                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "GlobalInitFunction": {},
+                "MainFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "ResolveAddressSummary",
+                            "ResolveAddressSummaryOLD",
+                            "ResolveServiceSummary",
+                            "ResolveServiceAppDefaultSummary",
+                            "ResolveApplicationSummary",
+                            "ResolveScheduleSummary",
+                            "ApplicationSeen",
+                            "HitCount",
+                            "BestPractice",
+                            "Visibility",
+                            "Adoption",
+                            "Visibility-from-ZPP",
+                            "Visibility-from-LFP"
+                        ],
+                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
                     }
                 }
             },
@@ -5294,6 +9328,18 @@ var subjectObject =
                         "default": "*nodefault*"
                     }
                 }
+            },
+            "from-remove-objects-matching-filter": {
+                "name": "from-Remove-Objects-Matching-Filter",
+                "MainFunction": {},
+                "args": {
+                    "SubqueryFilterName": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "specify the subquery that will be used to filter the objects to be removed: \"actions=from-Remove-Objects-Matching-Filter:subquery1\" \"subquery1=!(interface is.set)\""
+                    }
+                },
+                "help": "this action will go through all objects and see if they match the query you input and then remove them if it's the case."
             },
             "from-replace": {
                 "name": "from-Replace",
@@ -5586,6 +9632,41 @@ var subjectObject =
                 },
                 "help": ""
             },
+            "name-tolowercase": {
+                "name": "name-toLowerCase",
+                "MainFunction": {}
+            },
+            "name-touppercase": {
+                "name": "name-toUpperCase",
+                "MainFunction": {}
+            },
+            "nat-security-fix": {
+                "name": "nat-security-fix",
+                "MainFunction": {},
+                "args": {
+                    "mode": {
+                        "type": "string",
+                        "default": "report",
+                        "choices": [
+                            "report",
+                            "fix",
+                            "clone"
+                        ],
+                        "help": "report: only show; fix: adapt the security rule in place where it carries only this NAT traffic, else a clone before it; clone: always a clone before it (the rule stays)"
+                    },
+                    "approvePartial": {
+                        "type": "bool",
+                        "default": "false",
+                        "help": "also adapt rules that cover only a part (the corrected rule would allow more than the rule names) - only after a review"
+                    },
+                    "suffix": {
+                        "type": "string",
+                        "default": "-nat",
+                        "help": "name of a clone: the name of the rule + suffix"
+                    }
+                },
+                "help": "destination NAT rule: allow security rules written the way of other vendors - the translated (post-NAT) address instead of the original one, the pre-NAT zone instead of the post-NAT zone, the translated port instead of the original one - adapted to PAN-OS (pre-NAT addresses \/ service, post-NAT zones). A full match is adapted (in place or as a clone) so that it allows exactly the NAT traffic the rule names; a partial one only with approvePartial. Panorama: other post-NAT zones on other firewalls = partial."
+            },
             "position-move-after": {
                 "name": "position-Move-After",
                 "MainFunction": {},
@@ -5626,11 +9707,13 @@ var subjectObject =
                 "args": {
                     "arg1": {
                         "type": "string",
-                        "default": "*nodefault*"
+                        "default": "*nodefault*",
+                        "help": "ip-dscp, ip-precedence or follow-c2s-flow"
                     },
                     "arg2": {
                         "type": "string",
-                        "default": "*nodefault*"
+                        "default": "",
+                        "help": "ip-dscp: af11 \u2026 ef, cs0 \u2026 cs7; ip-precedence: cs0 \u2026 cs7; follow-c2s-flow: none"
                     }
                 }
             },
@@ -5715,7 +9798,9 @@ var subjectObject =
                             "data-filtering",
                             "file-blocking",
                             "spyware",
-                            "wildfire"
+                            "wildfire",
+                            "virus-and-wildfire",
+                            "dns-security"
                         ]
                     },
                     "profName": {
@@ -5739,7 +9824,9 @@ var subjectObject =
                             "data-filtering",
                             "file-blocking",
                             "spyware",
-                            "wildfire"
+                            "wildfire",
+                            "virus-and-wildfire",
+                            "dns-security"
                         ]
                     }
                 }
@@ -5811,6 +9898,36 @@ var subjectObject =
                 "name": "service-Set-AppDefault",
                 "section": "service",
                 "MainFunction": {}
+            },
+            "snat-remove": {
+                "name": "SNat-remove",
+                "MainFunction": {}
+            },
+            "snat-set": {
+                "name": "SNat-set",
+                "MainFunction": {},
+                "args": {
+                    "SNATtype": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "dynamic-ip-and-port, dynamic-ip, static-ip or none"
+                    },
+                    "addresses": {
+                        "type": "string",
+                        "default": "-",
+                        "help": "the translated address objects, separated by '|' (static-ip: one; dynamic-ip-and-port with an interface: optional, the IP of the interface); - = none"
+                    },
+                    "interface": {
+                        "type": "string",
+                        "default": "-",
+                        "help": "dynamic-ip-and-port: the interface whose address is used (ethernet1\/\/1 or ethernet1$$1 for ethernet1\/1)"
+                    },
+                    "bidirectional": {
+                        "type": "bool",
+                        "default": "no",
+                        "help": "static-ip: bi-directional"
+                    }
+                }
             },
             "snat-set-interface": {
                 "name": "SNat-set-interface",
@@ -6200,6 +10317,18 @@ var subjectObject =
                     }
                 }
             },
+            "to-remove-objects-matching-filter": {
+                "name": "to-Remove-Objects-Matching-Filter",
+                "MainFunction": {},
+                "args": {
+                    "SubqueryFilterName": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "specify the subquery that will be used to filter the objects to be removed: \"actions=to-Remove-Objects-Matching-Filter:subquery1\" \"subquery1=!(interface is.set)\""
+                    }
+                },
+                "help": "this action will go through all objects and see if they match the query you input and then remove them if it's the case."
+            },
             "to-replace": {
                 "name": "to-Replace",
                 "section": "zone",
@@ -6253,12 +10382,55 @@ var subjectObject =
                     "ldapServer": {
                         "type": "string",
                         "default": "*nodefault*",
-                        "help": "LDAP server fqdn \/ IP"
+                        "help": "LDAP server fqdn \/ IP, or ldaps%fqdn[%port] \/ ldap%fqdn[%port], or auto \/ auto-ldap[%domain]: the domain controllers of the domain (default: the DC= parts of dn) from DNS (LDAPS \/ LDAP), the first that works"
                     },
                     "dn": {
                         "type": "string",
                         "default": "OU=TEST;DC=domain;DC=local",
                         "help": "full OU to an LDAP part, sparated with ';' - this is a specific setting"
+                    },
+                    "filtercriteria": {
+                        "type": "string",
+                        "default": "mailNickname",
+                        "help": "Domain\\username - specify the search filter criteria where your Security Rule defined user name can be found in LDAP"
+                    },
+                    "existentUser": {
+                        "type": "bool",
+                        "default": "false",
+                        "help": "users no longer available in LDAP => false | users available in LDAP => true, e.g. if users are disabled and available in a specific LDAP group"
+                    }
+                }
+            },
+            "user-check-ldap_new": {
+                "name": "user-check-ldap_new",
+                "GlobalInitFunction": {},
+                "MainFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "actionType": {
+                        "type": "string",
+                        "default": "show",
+                        "help": "'show' and 'remove' are supported."
+                    },
+                    "ldapUser": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "define LDAP user for authentication to server"
+                    },
+                    "dn": {
+                        "type": "string",
+                        "default": "OU=TEST;DC=domain;DC=local",
+                        "help": "full OU to an LDAP part, separated with ';' - used to extract domain for auto-discovery"
+                    },
+                    "ldapServer": {
+                        "type": "string",
+                        "default": "auto",
+                        "help": "LDAP server fqdn \/ IP. Set to 'auto' or leave blank to discover automatically via DNS SRV records."
+                    },
+                    "useLdaps": {
+                        "type": "bool",
+                        "default": "true",
+                        "help": "Use LDAPS (Port 636) instead of LDAP (Port 389) when auto-discovering servers."
                     },
                     "filtercriteria": {
                         "type": "string",
@@ -6360,7 +10532,7 @@ var subjectObject =
                     "has": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->apps->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.nocase": {
                         "Function": {},
@@ -6542,12 +10714,20 @@ var subjectObject =
             "description.length": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "strlen($object->description() ) !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    }
+                }
+            },
+            "device": {
+                "operators": {
+                    "is.buckbeak": {
+                        "Function": {},
+                        "arg": false
                     }
                 }
             },
@@ -6592,7 +10772,7 @@ var subjectObject =
                     "has": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->owner->owner->addressStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "included-in.full": {
                         "Function": {},
@@ -6675,7 +10855,7 @@ var subjectObject =
                     "has": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->destination->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.edl": {
                         "eval": {},
@@ -6684,12 +10864,12 @@ var subjectObject =
                     "has.only": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->destination->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.recursive": {
-                        "eval": "$object->destination->hasObjectRecursive(!value!, false) === true",
+                        "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->destination->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.recursive.regex": {
                         "Function": {},
@@ -6823,12 +11003,12 @@ var subjectObject =
                     "has": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->from->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.only": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->from->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.from.query": {
                         "Function": {},
@@ -6839,6 +11019,16 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "help": "example: 'filter=(from all.has.from.query subquery1)' 'subquery1=(zpp is.set)'"
+                    },
+                    "all.targets.has.from.query": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE if subquery matches on ALL Serial\/vsys the rule is deployed to. example: 'filter=(from all.targets.has.from.query subquery1)' 'subquery1=(zpp is.set)'"
+                    },
+                    "targets.has.from.query": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE if subquery matches on AT LEAST ONE Serial\/vsys the rule is deployed to. example: 'filter=(from targets.has.from.query subquery1)' 'subquery1=!(zpp is.set)'"
                     },
                     "has.regex": {
                         "Function": {},
@@ -6870,7 +11060,7 @@ var subjectObject =
             "from.count": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "!$object->isPbfRule() && $object->from->count() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -6884,7 +11074,7 @@ var subjectObject =
                     "is": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->tags->parentCentralStore->find('!value!');",
+                        "argObjectFinder": {},
                         "ci": {
                             "fString": "(%PROP% test.tag)",
                             "input": "input\/panorama-8.0.xml"
@@ -6924,7 +11114,7 @@ var subjectObject =
                         "arg": true,
                         "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the one specified in argument",
                         "ci": {
-                            "fString": "(%PROP%  Datacenter)",
+                            "fString": "(%PROP% shared)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -6933,14 +11123,14 @@ var subjectObject =
                         "arg": true,
                         "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
-                            "fString": "(%PROP%  \/DC\/)",
+                            "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -6949,11 +11139,36 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.type.snippet": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if object location is Snippet"
+                    },
+                    "is.type.folder": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if object location is Folder"
+                    },
+                    "is.type.container": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if object location is Container"
+                    },
+                    "is.type.devicecloud": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if object location is DeviceCloud"
+                    },
+                    "is.type.deviceonprem": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if object location is DeviceOnPrem"
                     }
                 }
             },
@@ -7003,9 +11218,48 @@ var subjectObject =
                     "eq": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if rule name matches the one specified in argument",
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
-                            "fString": "(%PROP%  rule1)",
+                            "fString": "(%PROP% new test 1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% new test 2)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "has.wrong.characters": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% udp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -7018,34 +11272,10 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "eq.nocase": {
-                        "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP%  rule1)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
-                    },
-                    "contains": {
-                        "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP%  searchME)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
-                    },
-                    "is.in.file": {
+                    "is.in.csv-report-file": {
                         "Function": {},
                         "arg": true,
                         "help": "returns TRUE if rule name matches one of the names found in text file provided in argument"
-                    },
-                    "has.wrong.characters": {
-                        "Function": {},
-                        "arg": false,
-                        "ci": {
-                            "fString": "(%PROP%)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
                     }
                 }
             },
@@ -7054,6 +11284,104 @@ var subjectObject =
                     "find.dnat.sec.pair.beta": {
                         "Function": {},
                         "arg": false
+                    }
+                }
+            },
+            "nat.security": {
+                "operators": {
+                    "is.full": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "NAT rule: every direction \/ firewall has a security rule that covers the traffic fully (the worst of all directions and firewalls; display-nat-security shows the details)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.partial": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "NAT rule: only security rules that cover a part of the traffic (somewhere) (the worst of all directions and firewalls; display-nat-security shows the details)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.missing": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "NAT rule: no security rule for the traffic (somewhere) (the worst of all directions and firewalls; display-nat-security shows the details)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.blocked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "NAT rule: the traffic is blocked by a deny \/ drop \/ reset rule before any allow rule (somewhere) (the worst of all directions and firewalls; display-nat-security shows the details)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.unknown": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "NAT rule: not determined (zones unknown, IPv6 NAT rule types, \u2026) (the worst of all directions and firewalls; display-nat-security shows the details)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "has": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "NAT rule: its traffic meets the security rule (name) - not shadowed by an earlier one",
+                        "ci": {
+                            "fString": "(%PROP% allow-web)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "nat.security.mismatch": {
+                "operators": {
+                    "is.set": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "destination NAT rule: has allow security rules to adapt (post-NAT address, pre-NAT zone or translated port)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.full": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "destination NAT rule: has allow security rules to adapt that can be corrected exactly (nat-security-fix)",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.partial": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "destination NAT rule: has allow security rules to adapt that cover only a part - a correction would allow more, needs approval",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "has": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "destination NAT rule: the allow security rule (name) is written for it the way of another vendor and needs to be adapted",
+                        "ci": {
+                            "fString": "(%PROP% allow-web)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
@@ -7374,6 +11702,14 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
+                    "avwf-profile.is.set": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "vuln-profile.is.set": {
                         "Function": {},
                         "arg": false,
@@ -7398,10 +11734,35 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
+                    "dnssec-profile.is.set": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "has.from.query": {
                         "Function": {},
                         "arg": true,
                         "help": "example: 'filter=(secprof has.from.query subquery1)' 'subquery1=(av is.best-practice)'"
+                    },
+                    "has.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "secprofgroup": {
+                "operators": {
+                    "has.from.query": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "example: 'filter=(secprofgroup has.from.query subquery1)' 'subquery1=(nothing is.set)'"
                     }
                 }
             },
@@ -7443,12 +11804,12 @@ var subjectObject =
                     "has": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->services->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.only": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->services->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.regex": {
                         "Function": {},
@@ -7621,7 +11982,7 @@ var subjectObject =
                     "has": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->owner->owner->addressStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.from.query": {
                         "Function": {},
@@ -7633,7 +11994,7 @@ var subjectObject =
             "snathost.count": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->isNatRule() && $object->snathosts->count() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -7659,7 +12020,7 @@ var subjectObject =
                     "has": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->source->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.edl": {
                         "eval": {},
@@ -7668,12 +12029,12 @@ var subjectObject =
                     "has.only": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->source->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.recursive": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->source->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.recursive.regex": {
                         "Function": {},
@@ -7794,7 +12155,7 @@ var subjectObject =
                     "has": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->tags->parentCentralStore->find('!value!');",
+                        "argObjectFinder": {},
                         "ci": {
                             "fString": "(%PROP% test.tag)",
                             "input": "input\/panorama-8.0.xml"
@@ -7821,7 +12182,7 @@ var subjectObject =
             "tag.count": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->tags->count() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -7847,6 +12208,23 @@ var subjectObject =
                             "fString": "(%PROP%  00YC25C)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "has.regex": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if one of the target serial numbers matches the regular expression. Negated targets are taken into account. Ie: \"(target has.regex \/00YC25C\/)\"",
+                        "ci": {
+                            "fString": "(%PROP%  \/00YC25C\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.negated": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
@@ -7855,7 +12233,7 @@ var subjectObject =
                     ">,<,=,!": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if rule name matches the specified timestamp MM\/DD\/YYYY [american] \/ DD-MM-YYYY [european]"
+                        "help": "returns TRUE if threat logs (severity >= medium) exist for this rule before (<) \/ since (>) the date: MM\/DD\/YYYY [american] \/ DD-MM-YYYY [european] \/ YYYY\/MM\/DD \/ -7 [days]; on Panorama only logs of the firewalls of the rule's DeviceGroup are used"
                     }
                 }
             },
@@ -7864,7 +12242,7 @@ var subjectObject =
                     ">,<,=,!": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if rule name matches the specified timestamp MM\/DD\/YYYY [american] \/ DD-MM-YYYY [european]"
+                        "help": "same as threat-log.occurrence.date.fast, but with one log query per rule (slower, for rules with many logs)"
                     }
                 }
             },
@@ -7915,7 +12293,7 @@ var subjectObject =
                     "has.only": {
                         "eval": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->to->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {}
                     },
                     "has.from.query": {
                         "Function": {},
@@ -7957,7 +12335,7 @@ var subjectObject =
             "to.count": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "!$object->isPbfRule() && $object->to->count() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -7989,7 +12367,7 @@ var subjectObject =
             "url.category.count": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->isSecurityRule() && $object->urlCategoriescount() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -8058,7 +12436,7 @@ var subjectObject =
             "user.count": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->isSecurityRule() && $object->userID_count() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -8099,9 +12477,15 @@ var subjectObject =
                 "name": "delete",
                 "MainFunction": {}
             },
+            "delete-force": {
+                "name": "delete-Force",
+                "MainFunction": {}
+            },
             "deleteforce": {
                 "name": "deleteForce",
-                "MainFunction": {}
+                "MainFunction": {},
+                "deprecated": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!",
+                "help": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!"
             },
             "display": {
                 "name": "display",
@@ -8151,6 +12535,17 @@ var subjectObject =
                     }
                 }
             },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames the schedule and every rule that uses it"
+            },
             "name-tolowercase": {
                 "name": "name-toLowerCase",
                 "MainFunction": {}
@@ -8163,6 +12558,56 @@ var subjectObject =
                 "name": "name-toUpperCase",
                 "MainFunction": {}
             },
+            "range-add": {
+                "name": "range-add",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "daily",
+                            "weekly",
+                            "non-recurring"
+                        ]
+                    },
+                    "day": {
+                        "type": "string",
+                        "default": "-",
+                        "help": "weekly: monday \u2026 sunday, else - (or empty)"
+                    },
+                    "range": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "a range more, same type as the schedule. Example: 'actions=range-add:weekly,monday,0800-1200'"
+            },
+            "range-remove": {
+                "name": "range-remove",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "daily",
+                            "weekly",
+                            "non-recurring"
+                        ]
+                    },
+                    "day": {
+                        "type": "string",
+                        "default": "-",
+                        "help": "weekly: monday \u2026 sunday, else - (or empty)"
+                    },
+                    "range": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes a range (the last one stays). Example: 'actions=range-remove:daily,-,0800-1700'"
+            },
             "replacewithobject": {
                 "name": "replaceWithObject",
                 "MainFunction": {},
@@ -8172,6 +12617,31 @@ var subjectObject =
                         "default": "*nodefault*"
                     }
                 }
+            },
+            "type-set": {
+                "name": "type-set",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "daily",
+                            "weekly",
+                            "non-recurring"
+                        ]
+                    },
+                    "day": {
+                        "type": "string",
+                        "default": "-",
+                        "help": "weekly: monday \u2026 sunday, else - (or empty)"
+                    },
+                    "range": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "the type of the schedule with one range - every other range goes. Example: 'actions=type-set:non-recurring,-,20260101@0000-20260131@2359'"
             }
         },
         "filter": {
@@ -8205,6 +12675,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -8213,7 +12684,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -8222,7 +12693,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -8232,13 +12703,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -8247,18 +12724,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -8267,14 +12741,98 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
+                    "has.same-name.other.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when a firewall of the location in the argument (device group \/ vsys \/ SCM folder, or shared) gets another object of this name - the object is on a level of the location (its parents, shared) and is hidden by a nearer copy (or a higher one with ancestor-objects-take-precedence; an EDL before an address of the same name). ie: (object is.overriden.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when this object is the one a firewall of the location in the argument gets and another object of the same name is on a level of that location (it hides it). ie: (object is.overriding.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.tmp": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.unused": {
                         "Function": {},
                         "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overriden.at.lower.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overrides.upper.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
@@ -8291,21 +12849,13 @@ var subjectObject =
                     "expired.at.date": {
                         "Function": {},
                         "arg": true
-                    },
-                    "is.tmp": {
-                        "Function": {},
-                        "arg": false,
-                        "ci": {
-                            "fString": "(%PROP%)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
                     }
                 }
             },
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -8319,6 +12869,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -8327,6 +12878,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -8360,12 +12912,98 @@ var subjectObject =
             }
         }
     },
+    "scm-apply": {
+        "name": "scm-apply",
+        "action": [],
+        "filter": []
+    },
+    "scm-change": {
+        "name": "scm-change",
+        "action": [],
+        "filter": []
+    },
+    "scm-changes": {
+        "name": "scm-changes",
+        "action": [],
+        "filter": []
+    },
+    "scm-compare": {
+        "name": "scm-compare",
+        "action": [],
+        "filter": []
+    },
+    "scm-egress-ip": {
+        "name": "scm-egress-ip",
+        "action": [],
+        "filter": []
+    },
+    "scm-export": {
+        "name": "scm-export",
+        "action": [],
+        "filter": []
+    },
+    "scm-export-xml": {
+        "name": "scm-export-xml",
+        "action": [],
+        "filter": []
+    },
+    "scm-import": {
+        "name": "scm-import",
+        "action": [],
+        "filter": []
+    },
+    "scm-local-config-probe": {
+        "name": "scm-local-config-probe",
+        "action": [],
+        "filter": []
+    },
+    "scm-ngfw-psk-list": {
+        "name": "scm-ngfw-psk-list",
+        "action": [],
+        "filter": []
+    },
+    "scm-panorama-to-change": {
+        "name": "scm-panorama-to-change",
+        "action": [],
+        "filter": []
+    },
+    "scm-report": {
+        "name": "scm-report",
+        "action": [],
+        "filter": []
+    },
+    "scm-sync": {
+        "name": "scm-sync",
+        "action": [],
+        "filter": []
+    },
+    "scm-tenants": {
+        "name": "scm-tenants",
+        "action": [],
+        "filter": []
+    },
+    "scm-xml-to-change": {
+        "name": "scm-xml-to-change",
+        "action": [],
+        "filter": []
+    },
     "securityprofile": {
         "name": "securityprofile",
-        "subTypeField": "securityprofiletype",
-        "subTypeDefault": "any",
-        "subTypeChoices": ["any", "url-filtering", "virus", "vulnerability", "spyware", "file-blocking", "data-filtering", "wildfire-analysis", "custom-url-category", "dns-security", "saas-security", "predefined-url", "predefined-url-filtering"],
         "action": {
+            "alert-only-set": {
+                "name": "alert-only-set",
+                "MainFunction": {},
+                "help": "runs the alert-only-set action of the profile's type for every profile selected with securityprofiletype= (any: all types): virus, spyware, vulnerability, url, file-blocking, wildfire, virus-and-wildfire, dns-security. Predefined profiles and types without alert-only-set are skipped."
+            },
+            "best-practice-set": {
+                "name": "best-practice-set",
+                "MainFunction": {},
+                "help": "runs the best-practice-set action of the profile's type for every profile selected with securityprofiletype= (any: all types): virus, spyware, vulnerability, url, wildfire, virus-and-wildfire, dns-security. Predefined profiles and types without best-practice-set (e.g. file-blocking) are skipped."
+            },
+            "clone-predefined-and-change-references": {
+                "name": "clone-predefined-and-change-references",
+                "MainFunction": {}
+            },
             "custom-url-category-add-ending-token": {
                 "name": "custom-url-category-add-ending-token",
                 "MainFunction": {},
@@ -8376,6 +13014,23 @@ var subjectObject =
                         "help": "supported ending token: '.', '\/', '?', '&', '=', ';', '+', '*', '\/*' - please be aware for '\/*' please use '$$*'\n\n'actions=custom-url-category-add-ending-token:\/' is the default value, it can NOT be run directly\nplease use: 'actions=custom-url-category-add-ending-token' to avoid problems like: '**ERROR** unsupported Action:\"\"'"
                     }
                 }
+            },
+            "custom-url-category-add-member": {
+                "name": "custom-url-category-add-member",
+                "MainFunction": {},
+                "args": {
+                    "members": {
+                        "type": "string",
+                        "default": "*none*",
+                        "help": "entries separated by '|', e.g. 'www.example.com|*.example.org\/\/path' - in an action argument '\/' is written '\/\/' and ':' is not possible (no http:\/\/; in the file both are fine)"
+                    },
+                    "file": {
+                        "type": "string",
+                        "default": "*none*",
+                        "help": "file with one entry per line ('#' comments; http:\/\/ \/ https:\/\/ are removed, the host in lower case) - relative to the working folder, or '\/' written as '\/\/'"
+                    }
+                },
+                "help": "adds entries to custom URL categories of type URL List (offline XML, api:\/\/ firewall \/ Panorama, scm-api:\/\/ SCM directly: PUT of the category; or in=scm-export:\/\/ then type=scm-xml-to-change \/ scm-change with dry-run)\ne.g. 'actions=custom-url-category-add-member:www.example.com|*.example.org' or 'actions=custom-url-category-add-member:*none*,urls.txt' with 'filter=(name eq My-Category)';\nonly categories of type URL List (Category Match: skipped); api:\/\/ sends the changed category (commit separately)"
             },
             "custom-url-category-fix-leading-dot": {
                 "name": "custom-url-category-fix-leading-dot",
@@ -8392,13 +13047,121 @@ var subjectObject =
                     }
                 }
             },
+            "custom-url-category-remove-member": {
+                "name": "custom-url-category-remove-member",
+                "MainFunction": {},
+                "args": {
+                    "members": {
+                        "type": "string",
+                        "default": "*none*",
+                        "help": "entries separated by '|' (normalized like custom-url-category-add-member)"
+                    },
+                    "file": {
+                        "type": "string",
+                        "default": "*none*",
+                        "help": "file with one entry per line ('#' comments)"
+                    }
+                },
+                "help": "removes entries from custom URL categories (offline XML, api:\/\/ firewall \/ Panorama, scm-api:\/\/ SCM directly; or in=scm-export:\/\/ then type=scm-xml-to-change \/ scm-change)"
+            },
             "delete": {
                 "name": "delete",
                 "MainFunction": {}
             },
+            "delete-force": {
+                "name": "delete-Force",
+                "MainFunction": {}
+            },
             "deleteforce": {
                 "name": "deleteForce",
-                "MainFunction": {}
+                "MainFunction": {},
+                "deprecated": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!",
+                "help": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!"
+            },
+            "description-set": {
+                "name": "description-set",
+                "MainFunction": {},
+                "args": {
+                    "description": {
+                        "type": "string",
+                        "default": "",
+                        "help": "the new description (empty: removed); , : \/ | written as $$comma$$ $$colon$$ $$forwardslash$$ $$pipe$$"
+                    }
+                },
+                "help": "sets (replaces) the description of an address, service, rule or security profile; empty: removed.\nExample: 'actions=description-set:web servers$$comma$$ DMZ'"
+            },
+            "detail-entry-add": {
+                "name": "detail-entry-add",
+                "MainFunction": {},
+                "args": {
+                    "list": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "rule, threat-exception, application-exception, dns-category (per profile type)"
+                    },
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "rule name, threat ID, application"
+                    }
+                },
+                "help": "an entry of a list of the profile with the PAN-OS defaults (rules: at the end) - detail-entry-set for its fields. Example: 'actions=detail-entry-add:rule,block-critical\/detail-entry-set:rule,block-critical,severity,critical+high\/detail-entry-set:rule,block-critical,action,reset-both'"
+            },
+            "detail-entry-remove": {
+                "name": "detail-entry-remove",
+                "MainFunction": {},
+                "args": {
+                    "list": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes an entry of a list of the profile (not the fixed ones: decoders)"
+            },
+            "detail-entry-set": {
+                "name": "detail-entry-set",
+                "MainFunction": {},
+                "args": {
+                    "list": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "field": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "e.g. action, severity, packet-capture, host, file-type, direction, analysis, wildfire-action, mlav-action, log-level, exempt-ip"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "several values joined with +"
+                    }
+                },
+                "help": "one field of an entry of a list of the profile. Examples: 'actions=detail-entry-set:decoder,smtp,action,reset-both', 'actions=detail-entry-set:dns-category,pan-dns-sec-malware,action,sinkhole', 'actions=detail-entry-set:threat-exception,30003,exempt-ip,192.0.2.10+192.0.2.11'"
+            },
+            "detail-option-set": {
+                "name": "detail-option-set",
+                "MainFunction": {},
+                "args": {
+                    "option": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "virus: packet-capture; spyware: sinkhole-ipv4, sinkhole-ipv6; url-filtering: log-container-page-only, safe-search-enforcement, log-http-hdr-xff, log-http-hdr-user-agent, log-http-hdr-referer, local-inline-cat, cloud-inline-cat"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "an option of the profile. Example: 'actions=detail-option-set:log-http-hdr-xff,yes'"
             },
             "display": {
                 "name": "display",
@@ -8411,6 +13174,40 @@ var subjectObject =
             "displayreferences": {
                 "name": "displayReferences",
                 "MainFunction": {}
+            },
+            "dns-security.alert-only-set": {
+                "name": "dns-security.alert-only-set",
+                "MainFunction": {},
+                "args": {
+                    "has-DNS-license": {
+                        "type": "bool",
+                        "default": "true",
+                        "help": "[has-DNS-license] 'dns-security.alert-only-set:FALSE' - define correct DNSSecurity Profile setting if License is NOT available"
+                    }
+                }
+            },
+            "dns-security.best-practice-set": {
+                "name": "dns-security.best-practice-set",
+                "MainFunction": {},
+                "args": {
+                    "has-DNS-license": {
+                        "type": "bool",
+                        "default": "true",
+                        "help": "[has-DNS-license] 'dns-security.best-practice-set:FALSE' - define correct AS Profile setting if License is NOT available"
+                    }
+                }
+            },
+            "exportsptohtml": {
+                "name": "exportSPtoHTML",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
             },
             "exporttoexcel": {
                 "name": "exportToExcel",
@@ -8439,6 +13236,41 @@ var subjectObject =
                     }
                 }
             },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "TotalUse",
+                            "BestPractice",
+                            "Visibility",
+                            "Adoption",
+                            "URLmembers"
+                        ],
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - TotalUse : list a counter how often this object is used\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if SP log is configured\n  - Adoption : show if SP log is used\n  - URLmembers : add URL members also if bestpractice or visibility is added\n"
+                    }
+                }
+            },
+            "file-blocking.alert-only-set": {
+                "name": "file-blocking.alert-only-set",
+                "MainFunction": {}
+            },
+            "file-blocking.rules.alert-only-set": {
+                "name": "file-blocking.rules.alert-only-set",
+                "MainFunction": {}
+            },
             "move": {
                 "name": "move",
                 "MainFunction": {},
@@ -8456,6 +13288,10 @@ var subjectObject =
                         ]
                     }
                 }
+            },
+            "move_from-shared_to_lowest_possible_dg": {
+                "name": "move_from-shared_to_lowest_possible_DG",
+                "MainFunction": {}
             },
             "name-addprefix": {
                 "name": "name-addPrefix",
@@ -8531,6 +13367,80 @@ var subjectObject =
                     }
                 }
             },
+            "spyware.botnet.alert-only-set": {
+                "name": "spyware.botnet.alert-only-set",
+                "MainFunction": {},
+                "args": {
+                    "has-DNS-license": {
+                        "type": "bool",
+                        "default": "true",
+                        "help": "[has-DNS-license] 'spyware.best-practice-set:FALSE' - define correct AS Profile setting if License is NOT available"
+                    }
+                }
+            },
+            "spyware.botnet.best-practice-set": {
+                "name": "spyware.botnet.best-practice-set",
+                "MainFunction": {},
+                "args": {
+                    "has-DNS-license": {
+                        "type": "bool",
+                        "default": "true",
+                        "help": "[has-DNS-license] 'spyware.best-practice-set:FALSE' - define correct AS Profile setting if License is NOT available"
+                    }
+                }
+            },
+            "spyware.dns.alert-only-set": {
+                "name": "spyware.dns.alert-only-set",
+                "MainFunction": {},
+                "args": {
+                    "has-DNS-license": {
+                        "type": "bool",
+                        "default": "true",
+                        "help": "[has-DNS-license] 'spyware.best-practice-set:FALSE' - define correct AS Profile setting if License is NOT available"
+                    }
+                }
+            },
+            "spyware.dns.best-practice-set": {
+                "name": "spyware.dns.best-practice-set",
+                "MainFunction": {},
+                "args": {
+                    "has-DNS-license": {
+                        "type": "bool",
+                        "default": "true",
+                        "help": "[has-DNS-license] 'spyware.best-practice-set:FALSE' - define correct AS Profile setting if License is NOT available"
+                    }
+                }
+            },
+            "spyware.inline-ml.alert-only-set": {
+                "name": "spyware.inline-ml.alert-only-set",
+                "MainFunction": {}
+            },
+            "spyware.inline-ml.best-practice-set": {
+                "name": "spyware.inline-ml.best-practice-set",
+                "MainFunction": {}
+            },
+            "spyware.rules.alert-only-set": {
+                "name": "spyware.rules.alert-only-set",
+                "MainFunction": {}
+            },
+            "spyware.rules.best-practice-set": {
+                "name": "spyware.rules.best-practice-set",
+                "MainFunction": {}
+            },
+            "url-category-table": {
+                "name": "url-category-table",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "the HTML file of the table ('\/' in a path written as '\/\/')"
+                    }
+                },
+                "help": "url-filtering: a table of all URL categories (every predefined category, then the custom categories) and the selected URL filtering profiles - the action of each profile per category, the first row: where the profile is used (profile groups \/ rules), the last column: SSL decryption ('not decrypted' where an enabled no-decrypt decryption rule lists the category). Example: 'type=securityprofile securityprofiletype=url-filtering location=any actions=url-category-table:urls.html'"
+            },
             "url-filtering-action-set": {
                 "name": "url-filtering-action-set",
                 "MainFunction": {},
@@ -8569,6 +13479,53 @@ var subjectObject =
                 "name": "url.best-practice-set",
                 "MainFunction": {}
             },
+            "url.category-action-set": {
+                "name": "url.category-action-set",
+                "MainFunction": {},
+                "args": {
+                    "category": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "action": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "alert",
+                            "allow",
+                            "block",
+                            "continue",
+                            "override"
+                        ]
+                    }
+                },
+                "help": "url-filtering: the site access action of one URL category (the credential detection: url.credential-action-set). Example: 'actions=url.category-action-set:gambling,block'"
+            },
+            "url.credential-action-set": {
+                "name": "url.credential-action-set",
+                "MainFunction": {},
+                "args": {
+                    "category": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "action": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "alert",
+                            "allow",
+                            "block",
+                            "continue"
+                        ]
+                    }
+                },
+                "help": "url-filtering: the action of a URL category for the user credential detection. Example: 'actions=url.credential-action-set:financial-services,block'"
+            },
+            "url.credential-enforcement.alert-only-set": {
+                "name": "url.credential-enforcement.alert-only-set",
+                "MainFunction": {}
+            },
             "url.credential-enforcement.log-severity": {
                 "name": "url.credential-enforcement.log-severity",
                 "MainFunction": {},
@@ -8591,6 +13548,42 @@ var subjectObject =
                     }
                 }
             },
+            "url.credential-enforcement.mode.alert-only-set": {
+                "name": "url.credential-enforcement.mode.alert-only-set",
+                "MainFunction": {}
+            },
+            "url.inline-ml.alert-only-set": {
+                "name": "url.inline-ml.alert-only-set",
+                "MainFunction": {}
+            },
+            "url.siteaccess.alert-only-set": {
+                "name": "url.siteaccess.alert-only-set",
+                "MainFunction": {}
+            },
+            "url.user-credential-detection.action-set": {
+                "name": "url.user-credential-detection.action-set",
+                "MainFunction": {},
+                "args": {
+                    "action": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "allow, alert, block, continue, override"
+                    },
+                    "filter": {
+                        "type": "string",
+                        "default": "all",
+                        "help": "all \/ all-[action] \/ category"
+                    }
+                }
+            },
+            "virus-and-wildfire.alert-only-set": {
+                "name": "virus-and-wildfire.alert-only-set",
+                "MainFunction": {}
+            },
+            "virus-and-wildfire.best-practice-set": {
+                "name": "virus-and-wildfire.best-practice-set",
+                "MainFunction": {}
+            },
             "virus.alert-only-set": {
                 "name": "virus.alert-only-set",
                 "MainFunction": {}
@@ -8599,12 +13592,64 @@ var subjectObject =
                 "name": "virus.best-practice-set",
                 "MainFunction": {}
             },
+            "virus.decoder.alert-only-set": {
+                "name": "virus.decoder.alert-only-set",
+                "MainFunction": {}
+            },
+            "virus.decoder.best-practice-set": {
+                "name": "virus.decoder.best-practice-set",
+                "MainFunction": {}
+            },
+            "virus.inline-ml.alert-only-set": {
+                "name": "virus.inline-ml.alert-only-set",
+                "MainFunction": {}
+            },
+            "virus.inline-ml.best-practice-set": {
+                "name": "virus.inline-ml.best-practice-set",
+                "MainFunction": {}
+            },
             "vulnerability.alert-only-set": {
                 "name": "vulnerability.alert-only-set",
                 "MainFunction": {}
             },
             "vulnerability.best-practice-set": {
                 "name": "vulnerability.best-practice-set",
+                "MainFunction": {}
+            },
+            "vulnerability.inline-ml.alert-only-set": {
+                "name": "vulnerability.inline-ml.alert-only-set",
+                "MainFunction": {}
+            },
+            "vulnerability.inline-ml.best-practice-set": {
+                "name": "vulnerability.inline-ml.best-practice-set",
+                "MainFunction": {}
+            },
+            "vulnerability.rules.alert-only-set": {
+                "name": "vulnerability.rules.alert-only-set",
+                "MainFunction": {}
+            },
+            "vulnerability.rules.best-practice-set": {
+                "name": "vulnerability.rules.best-practice-set",
+                "MainFunction": {}
+            },
+            "wildfire.alert-only-set": {
+                "name": "wildfire.alert-only-set",
+                "MainFunction": {}
+            },
+            "wildfire.best-practice-set": {
+                "name": "wildfire.best-practice-set",
+                "MainFunction": {}
+            },
+            "wildfire.inline-ml.alert-only-set": {
+                "name": "wildfire.inline-ml.alert-only-set",
+                "MainFunction": {}
+            },
+            "wildfire.inline-ml.best-practice-set": {
+                "name": "wildfire.inline-ml.best-practice-set",
+                "MainFunction": {}
+            },
+            "wildfire.rules.alert-only-set": {
+                "name": "wildfire.rules.alert-only-set",
                 "MainFunction": {}
             }
         },
@@ -8625,6 +13670,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=spyware' e.g. 'filter=(as is.adoption)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware"
                     }
                 }
             },
@@ -8639,6 +13704,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=spyware' e.g. 'filter=(as.mica-engine is.visibility)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware"
                     }
                 }
             },
@@ -8653,6 +13738,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=spyware' e.g. 'filter=(as.rules is.visibility)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware"
                     }
                 }
             },
@@ -8672,6 +13777,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=virus' e.g. 'filter=(av is.adoption)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -8686,6 +13811,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=virus'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -8700,6 +13845,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=virus'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -8714,6 +13879,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=virus' e.g. 'filter=(av.mica-engine is.best-practice)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -8728,6 +13913,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=virus'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -8742,6 +13947,65 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=virus'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus,virus-and-wildfire-analysis"
+                    }
+                }
+            },
+            "avwf": {
+                "operators": {
+                    "is.best-practice": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=virus-and-wildfire-analysis' e.g. 'filter=(avwf is.best-practice)'"
+                    },
+                    "is.visibility": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=virus-and-wildfire-analysis' e.g. 'filter=(avwf is.visibility)'"
+                    },
+                    "is.adoption": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=virus-and-wildfire-analysis' e.g. 'filter=(avwf is.adoption)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=virus-and-wildfire-analysis"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -8751,20 +14015,40 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         },
-                        "help": "'securityprofiletype=spyware,vulnerability'"
+                        "help": "'securityprofiletype=spyware,vulnerability,wildfire'"
                     },
                     "is.best-practice": {
                         "Function": {},
                         "arg": false,
-                        "help": "'securityprofiletype=spyware,vulnerability'"
+                        "help": "'securityprofiletype=spyware,vulnerability,wildfire'"
                     },
                     "is.visibility": {
                         "Function": {},
                         "arg": false,
-                        "help": "'securityprofiletype=spyware,vulnerability'"
+                        "help": "'securityprofiletype=spyware,vulnerability,wildfire'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware,vulnerability,virus,wildfire"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware,vulnerability,virus,wildfire"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware,vulnerability,virus,wildfire"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware,vulnerability,virus,wildfire"
                     }
                 }
             },
@@ -8777,7 +14061,15 @@ var subjectObject =
                             "fString": "(%PROP% client )",
                             "input": "input\/panorama-8.0.xml"
                         },
-                        "help": "'securityprofiletype=spyware,vulnerability'"
+                        "help": "'securityprofiletype=spyware,vulnerability,wildfire'"
+                    }
+                }
+            },
+            "device": {
+                "operators": {
+                    "is.buckbeak": {
+                        "Function": {},
+                        "arg": false
                     }
                 }
             },
@@ -8792,6 +14084,16 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=data-filtering' e.g. 'filter=(df is.adoption)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=data-filtering"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=data-filtering"
                     }
                 }
             },
@@ -8811,6 +14113,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=spyware' e.g. 'filter=(dns-list is.adoption)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware,dns-security"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware,dns-security"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware,dns-security"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware,dns-security"
                     }
                 }
             },
@@ -8820,7 +14142,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP% sinkhole)",
                             "input": "input\/panorama-8.0.xml"
                         },
                         "help": "'securityprofiletype=spyware' e.g. 'filter=(dns-list.action has sinkhole)' possible values: alert\/allow\/block\/sinkhole"
@@ -8833,7 +14155,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP% disable)",
                             "input": "input\/panorama-8.0.xml"
                         },
                         "help": "'securityprofiletype=spyware' e.g. 'filter=(dns-list.packet-capture has disable)' possible values: disable\/single-packet\/extended-capture"
@@ -8865,6 +14187,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=spyware' e.g. 'filter=(dns-security is.adoption)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=spyware,dns-security"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=spyware,dns-security"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=spyware,dns-security"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=spyware,dns-security"
                     }
                 }
             },
@@ -8874,7 +14216,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP% sinkhole)",
                             "input": "input\/panorama-8.0.xml"
                         },
                         "help": "'securityprofiletype=spyware' e.g. 'filter=(dns-security.action has sinkhole)' possible values: default\/allow\/block\/sinkhole"
@@ -8887,10 +14229,49 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP% disable)",
                             "input": "input\/panorama-8.0.xml"
                         },
                         "help": "'securityprofiletype=spyware' e.g. 'filter=(dns-security.packet-capture has disable)' possible values: disable\/single-packet\/extended-capture"
+                    }
+                }
+            },
+            "dnssec": {
+                "operators": {
+                    "is.best-practice": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=dns-security' e.g. 'filter=(dnssec is.best-practice)'"
+                    },
+                    "is.visibility": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=dns-security' e.g. 'filter=(dnssec is.visibility)'"
+                    },
+                    "is.adoption": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=virus' e.g. 'filter=(av is.adoption)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=dns-security"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=dns-security"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=dns-security"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=dns-security"
                     }
                 }
             },
@@ -8908,7 +14289,7 @@ var subjectObject =
                     "is.set": {
                         "Function": {},
                         "ci": {
-                            "fString": "(%PROP% securityrule )",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         },
                         "help": "'securityprofiletype=spyware,vulnerability'"
@@ -8944,6 +14325,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=file-blocking' e.g. 'filter=(fb is.adoption)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=file-blocking"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=file-blocking"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=file-blocking"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=file-blocking"
                     }
                 }
             },
@@ -8958,6 +14359,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=file-blocking' e.g. 'filter=(fb.rules is.visibility)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=file-blocking"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=file-blocking"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=file-blocking"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=file-blocking"
                     }
                 }
             },
@@ -8966,6 +14387,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -8974,6 +14396,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -8982,7 +14405,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -8991,7 +14414,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -9001,13 +14424,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -9016,18 +14445,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -9036,11 +14462,49 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "name.length": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 63)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
+                    "is.tmp": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.unused": {
                         "Function": {},
                         "arg": false,
@@ -9049,20 +14513,64 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.tmp": {
+                    "has.same-name.other.level": {
                         "Function": {},
                         "arg": false,
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.overriding": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overriden.at.lower.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overrides.upper.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.unused.recursive": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.visibility": {
+                        "Function": {},
+                        "arg": false
                     }
                 }
             },
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -9076,6 +14584,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -9084,6 +14593,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -9220,6 +14730,65 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=url-filtering' e.g. 'filter=(url is.best-practice)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=url-filtering"
+                    }
+                }
+            },
+            "url.mica-engine": {
+                "operators": {
+                    "is.visibility": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=url-filtering' e.g. 'filter=(url.mica-engine is.visibility)'"
+                    },
+                    "is.best-practice": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=url-filtering' e.g. 'filter=(url.mica-engine is.best-practice)'"
+                    },
+                    "is.adoption": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=url-filtering' e.g. 'filter=(url.mica-engine is.best-practice)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=url-filtering"
                     }
                 }
             },
@@ -9244,6 +14813,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=url-filtering' e.g. 'filter=(url.site-access allow.is.set)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=url-filtering"
                     }
                 }
             },
@@ -9260,7 +14849,7 @@ var subjectObject =
                     "is.ip-user-mapping": {
                         "Function": {},
                         "ci": {
-                            "fString": "(%PROP% )",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         },
                         "help": "'securityprofiletype=url'"
@@ -9284,6 +14873,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=url-filtering' e.g. 'filter=(user-credential-detection allow.is.set)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=url-filtering"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=url-filtering"
                     }
                 }
             },
@@ -9303,6 +14912,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=vulnerability' e.g. 'filter=(vb is.adoption)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=vulnerability"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=vulnerability"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=vulnerability"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=vulnerability"
                     }
                 }
             },
@@ -9317,6 +14946,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=vulnerability' e.g. 'filter=(vp.mica-engine is.visibility)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=vulnerability"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=vulnerability"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=vulnerability"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=vulnerability"
                     }
                 }
             },
@@ -9331,6 +14980,26 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=vulnerability' e.g. 'filter=(vp.rules is.visibility)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=vulnerability"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=vulnerability"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=vulnerability"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=vulnerability"
                     }
                 }
             },
@@ -9350,6 +15019,60 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=wildfire-analysis' e.g. 'filter=(wf is.adoption)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    }
+                }
+            },
+            "wf.mica-engine": {
+                "operators": {
+                    "is.best-practice": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=wildfire-analysis' e.g. 'filter=(wf.mica-engine is.best-practice)'"
+                    },
+                    "is.visibility": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "'securityprofiletype=wildfire-analysis' e.g. 'filter=(wf.mica-engine is.visibility)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
                     }
                 }
             },
@@ -9364,10 +15087,35 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "'securityprofiletype=wildfire-analysis' e.g. 'filter=(wf.rules is.visibility)'"
+                    },
+                    "is.visibility.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.visibility' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.visibility.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.visibility' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.na": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "N\/A: the BP JSON lists nothing to check for this profile ('is.best-practice' returns null); securityprofiletype=wildfire,virus-and-wildfire-analysis"
+                    },
+                    "is.best-practice.checked": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "checked: the BP JSON lists something to check for this profile ('is.best-practice' returns TRUE or FALSE); securityprofiletype=wildfire,virus-and-wildfire-analysis"
                     }
                 }
             }
         }
+    },
+    "securityprofile-merger": {
+        "name": "securityprofile-merger",
+        "action": [],
+        "filter": []
     },
     "securityprofilegroup": {
         "name": "securityprofilegroup",
@@ -9382,6 +15130,14 @@ var subjectObject =
                         "default": "*nodefault*"
                     }
                 }
+            },
+            "delete": {
+                "name": "delete",
+                "MainFunction": {}
+            },
+            "delete-force": {
+                "name": "delete-Force",
+                "MainFunction": {}
             },
             "display": {
                 "name": "display",
@@ -9417,6 +15173,83 @@ var subjectObject =
                     }
                 }
             },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "TotalUse",
+                            "BestPractice",
+                            "Visibility",
+                            "Adoption"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - TotalUse : list a counter how often this object is used\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if SP log is configured\n  - Adoption : show if SP log is used\n"
+                    }
+                }
+            },
+            "name-addprefix": {
+                "name": "name-addPrefix",
+                "MainFunction": {},
+                "args": {
+                    "prefix": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
+            },
+            "name-addsuffix": {
+                "name": "name-addSuffix",
+                "MainFunction": {},
+                "args": {
+                    "suffix": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
+            },
+            "name-removeprefix": {
+                "name": "name-removePrefix",
+                "MainFunction": {},
+                "args": {
+                    "prefix": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
+            },
+            "name-removesuffix": {
+                "name": "name-removeSuffix",
+                "MainFunction": {},
+                "args": {
+                    "suffix": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames the profile group and every rule that uses it"
+            },
             "securityprofile-remove": {
                 "name": "securityProfile-Remove",
                 "MainFunction": {},
@@ -9432,10 +15265,14 @@ var subjectObject =
                             "data-filtering",
                             "file-blocking",
                             "spyware",
-                            "wildfire"
+                            "wildfire",
+                            "virus-and-wildfire",
+                            "dns-security",
+                            "saas-security"
                         ]
                     }
-                }
+                },
+                "help": "removes the profile of a type, any: every profile of the group"
             },
             "securityprofile-set": {
                 "name": "securityProfile-Set",
@@ -9451,17 +15288,29 @@ var subjectObject =
                             "data-filtering",
                             "file-blocking",
                             "spyware",
-                            "wildfire"
+                            "wildfire",
+                            "virus-and-wildfire",
+                            "dns-security",
+                            "saas-security"
                         ]
                     },
                     "profName": {
                         "type": "string",
                         "default": "*nodefault*"
                     }
-                }
+                },
+                "help": "sets the profile of a type - a profile of the location of the group, above it or a predefined one (default, strict, \u2026). SCM: virus \/ wildfire set the virus-and-wildfire-analysis profile. Example: 'actions=securityProfile-Set:spyware,strict'"
             }
         },
         "filter": {
+            "device": {
+                "operators": {
+                    "is.buckbeak": {
+                        "Function": {},
+                        "arg": false
+                    }
+                }
+            },
             "location": {
                 "operators": {
                     "is": {
@@ -9475,6 +15324,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -9483,7 +15333,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -9492,7 +15342,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -9502,13 +15352,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -9517,18 +15373,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -9537,12 +15390,55 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
-                    "is.unused": {
+                    "has.same-name.other.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when a firewall of the location in the argument (device group \/ vsys \/ SCM folder, or shared) gets another object of this name - the object is on a level of the location (its parents, shared) and is hidden by a nearer copy (or a higher one with ancestor-objects-take-precedence; an EDL before an address of the same name). ie: (object is.overriden.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when this object is the one a firewall of the location in the argument gets and another object of the same name is on a level of that location (it hides it). ie: (object is.overriding.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding": {
                         "Function": {},
                         "arg": false,
                         "ci": {
@@ -9553,6 +15449,39 @@ var subjectObject =
                     "is.tmp": {
                         "Function": {},
                         "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overriden.at.lower.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overrides.upper.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
@@ -9581,13 +15510,21 @@ var subjectObject =
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "has.predefined.secprof": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -9601,6 +15538,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -9609,8 +15547,22 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "refobject": {
+                "operators": {
+                    "rule.is.enabled": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "returns TRUE if refobject is SecurityRule and disabled",
+                        "ci": {
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -9738,6 +15690,22 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
+                    "avwf-profile.is.set": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "dnssec-profile.is.set": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "vuln-profile.is.set": {
                         "Function": {},
                         "arg": false,
@@ -9761,14 +15729,38 @@ var subjectObject =
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "nothing.is.set": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             }
         }
     },
+    "securityprofilegroup-merger": {
+        "name": "securityprofilegroup-merger",
+        "action": [],
+        "filter": []
+    },
     "service": {
         "name": "service",
         "action": {
+            "add-member": {
+                "name": "add-member",
+                "MainFunction": {},
+                "args": {
+                    "membername": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "adds an object \/ group of the location of the group or above it to a static address \/ service group.\nExample: 'actions=add-member:h-10.0.0.1'"
+            },
             "addobjectwhereused": {
                 "name": "addObjectWhereUsed",
                 "MainFunction": {},
@@ -9842,7 +15834,7 @@ var subjectObject =
                     "stringFormula": {
                         "type": "string",
                         "default": "*nodefault*",
-                        "help": "This string is used to compose a name. You can use the following aliases :\n  - $$current.name$$ : current name of the object\n"
+                        "help": "This string is used to compose a name. You can use the following aliases :\n  - $$current.name$$ : current name of the object\n  - $$comma$$ or $$forwardslash$$ or $$colon$$ or $$pipe$$ or $$newline$$ or $$space$$ ; example 'actions=description-append:$$comma$$word1'\n"
                     }
                 },
                 "help": ""
@@ -9850,6 +15842,18 @@ var subjectObject =
             "description-delete": {
                 "name": "description-Delete",
                 "MainFunction": {}
+            },
+            "description-set": {
+                "name": "description-set",
+                "MainFunction": {},
+                "args": {
+                    "description": {
+                        "type": "string",
+                        "default": "",
+                        "help": "the new description (empty: removed); , : \/ | written as $$comma$$ $$colon$$ $$forwardslash$$ $$pipe$$"
+                    }
+                },
+                "help": "sets (replaces) the description of an address, service, rule or security profile; empty: removed.\nExample: 'actions=description-set:web servers$$comma$$ DMZ'"
             },
             "display": {
                 "name": "display",
@@ -9859,8 +15863,44 @@ var subjectObject =
                 "name": "displayReferences",
                 "MainFunction": {}
             },
+            "dstport-set": {
+                "name": "dstport-set",
+                "MainFunction": {},
+                "args": {
+                    "ports": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "ports \/ ranges, separated by | (or ; or $$comma$$), e.g. 80|443|8000-8080"
+                    }
+                },
+                "help": "sets the destination port(s) of a service. Example: 'actions=dstport-set:80|443|8000-8080'"
+            },
             "exporttoexcel": {
                 "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "ResolveSRV",
+                            "NestedMembers"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveSRV\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
                 "MainFunction": {},
                 "GlobalInitFunction": {},
                 "GlobalFinishFunction": {},
@@ -10002,6 +16042,32 @@ var subjectObject =
                 "name": "name-toUpperCase",
                 "MainFunction": {}
             },
+            "protocol-set": {
+                "name": "protocol-set",
+                "MainFunction": {},
+                "args": {
+                    "protocol": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "tcp",
+                            "udp"
+                        ]
+                    }
+                },
+                "help": "sets the protocol of a service (tcp \/ udp); ports and timeout stay. Example: 'actions=protocol-set:udp'"
+            },
+            "remove-member": {
+                "name": "remove-member",
+                "MainFunction": {},
+                "args": {
+                    "membername": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes a member of a static address \/ service group (not the last one).\nExample: 'actions=remove-member:h-10.0.0.1'"
+            },
             "removewhereused": {
                 "name": "removeWhereUsed",
                 "MainFunction": {},
@@ -10014,8 +16080,17 @@ var subjectObject =
                             "disable",
                             "setAny"
                         ]
+                    },
+                    "actionIfLastMemberInGroup": {
+                        "type": "string",
+                        "default": "delete",
+                        "choices": [
+                            "delete",
+                            "skip"
+                        ]
                     }
-                }
+                },
+                "help": "removes the object from every rule and group it is used in.\n  - actionIfLastMemberInRule: what to do with a rule if the object is the last member of its source\/destination\/service: delete | disable | setAny\n  - actionIfLastMemberInGroup: what to do with a group if the object is its last member:\n     - delete: remove the group where it is used (using actionIfLastMemberInRule, also for nested groups) and delete it\n     - skip: keep the object in this group\n  example: 'actions=removeWhereUsed:disable,skip'"
             },
             "replacebymembers": {
                 "name": "replaceByMembers",
@@ -10177,6 +16252,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared)",
                             "input": "input\/panorama-8.0.xml"
@@ -10185,6 +16261,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -10193,7 +16270,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -10202,7 +16279,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -10212,11 +16289,11 @@ var subjectObject =
             },
             "member.name": {
                 "operators": {
-                    "is.in.file": {
+                    "is": {
                         "Function": {},
                         "arg": true
                     },
-                    "is": {
+                    "is.in.file": {
                         "Function": {},
                         "arg": true
                     }
@@ -10225,7 +16302,7 @@ var subjectObject =
             "members.count": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->isGroup() && $object->count() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -10236,9 +16313,23 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "eq": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
+                        "ci": {
+                            "fString": "(%PROP% new test 1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% new test 2)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "has.wrong.characters": {
                         "Function": {},
@@ -10248,27 +16339,25 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "eq": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% tcp-80)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
-                    },
-                    "eq.nocase": {
-                        "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% udp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "contains": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
                         "ci": {
                             "fString": "(%PROP% udp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -10285,6 +16374,52 @@ var subjectObject =
             },
             "object": {
                 "operators": {
+                    "has.group.as.member": {
+                        "Function": {},
+                        "arg": false
+                    },
+                    "has.same-name.other.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when a firewall of the location in the argument (device group \/ vsys \/ SCM folder, or shared) gets another object of this name - the object is on a level of the location (its parents, shared) and is hidden by a nearer copy (or a higher one with ancestor-objects-take-precedence; an EDL before an address of the same name). ie: (object is.overriden.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when this object is the one a firewall of the location in the argument gets and another object of the same name is on a level of that location (it hides it). ie: (object is.overriding.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.unused": {
                         "Function": {},
                         "arg": false,
@@ -10301,16 +16436,29 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
+                    "overriden.at.lower.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overrides.upper.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.member.of": {
                         "Function": {},
-                        "arg": true
-                    },
-                    "is.recursive.member.of": {
-                        "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is a direct member of the group specified in argument (members of sub-groups: is.recursive.member.of)",
                         "ci": {
-                            "fString": "(%PROP% grp-in-grp-srv)",
-                            "input": "input\/panorama-8.0-merger.xml"
+                            "fString": "(%PROP% shared-group1)",
+                            "input": "input\/panorama-8.0.xml"
                         }
                     },
                     "is.group": {
@@ -10319,6 +16467,23 @@ var subjectObject =
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.recursive.member.of": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% grp-in-grp-srv)",
+                            "input": "input\/panorama-8.0-merger.xml"
                         }
                     },
                     "is.tcp": {
@@ -10332,6 +16497,15 @@ var subjectObject =
                     "is.udp": {
                         "Function": {},
                         "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.missconfigured": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "the name says another protocol: \/udp\/i in the name but protocol tcp, \/tcp\/i but protocol udp",
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
@@ -10354,26 +16528,6 @@ var subjectObject =
                         }
                     },
                     "srcport.is.set": {
-                        "Function": {},
-                        "arg": false,
-                        "ci": {
-                            "fString": "(%PROP%)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
-                    },
-                    "has.group.as.member": {
-                        "Function": {},
-                        "arg": false
-                    },
-                    "overrides.upper.level": {
-                        "Function": {},
-                        "arg": false,
-                        "ci": {
-                            "fString": "(%PROP%)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
-                    },
-                    "overriden.at.lower.level": {
                         "Function": {},
                         "arg": false,
                         "ci": {
@@ -10422,7 +16576,7 @@ var subjectObject =
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -10436,6 +16590,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -10444,6 +16599,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -10454,7 +16610,7 @@ var subjectObject =
             "reflocationcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countLocationReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -10519,7 +16675,7 @@ var subjectObject =
                         }
                     },
                     ">,<,=,!": {
-                        "eval": "!$object->isGroup() && $object->getSourcePort() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -10565,13 +16721,17 @@ var subjectObject =
                     "has": {
                         "Function": {},
                         "arg": true,
-                        "argObjectFinder": "$objectFind=null;\n$objectFind=$object->tags->parentCentralStore->find('!value!');"
+                        "argObjectFinder": {},
+                        "ci": {
+                            "fString": "(%PROP% grp.shared-group1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "has.nocase": {
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% test )",
+                            "fString": "(%PROP% test)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -10588,7 +16748,7 @@ var subjectObject =
             "tag.count": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->tags->count() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -10616,7 +16776,7 @@ var subjectObject =
             "timeout-halfclose.value": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "!$object->isGroup() && $object->getHalfcloseTimeout() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -10636,7 +16796,7 @@ var subjectObject =
             "timeout-timewait.value": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "!$object->isGroup() && $object->getTimewaitTimeout() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -10648,7 +16808,7 @@ var subjectObject =
             "timeout.value": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "!$object->isGroup() && $object->getTimeout() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -10668,7 +16828,7 @@ var subjectObject =
                         }
                     },
                     ">,<,=,!": {
-                        "eval": "!$object->isGroup() && $object->getDestPort() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -10712,7 +16872,7 @@ var subjectObject =
             "value.length": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "!$object->isGroup() && strlen($object->getDestPort()) !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -10781,6 +16941,18 @@ var subjectObject =
                         "default": "*nodefault*"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
             }
         },
         "filter": []
@@ -10788,9 +16960,33 @@ var subjectObject =
     "static-route": {
         "name": "static-route",
         "action": {
+            "admin-distance-set": {
+                "name": "admin-distance-Set",
+                "MainFunction": {},
+                "args": {
+                    "value": {
+                        "type": "string",
+                        "default": "",
+                        "help": "10-240; empty: default of the router"
+                    }
+                },
+                "help": "administrative distance"
+            },
             "delete": {
                 "name": "delete",
                 "MainFunction": {}
+            },
+            "destination-set": {
+                "name": "destination-Set",
+                "MainFunction": {},
+                "args": {
+                    "destination": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "IPv4 network (e.g. 10.0.0.0\/\/8 - \/\/ is a \/) or address object"
+                    }
+                },
+                "help": "destination"
             },
             "display": {
                 "name": "display",
@@ -10825,6 +17021,102 @@ var subjectObject =
                         "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "ResolveIP",
+                            "NestedMembers"
+                        ],
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                    }
+                }
+            },
+            "interface-set": {
+                "name": "interface-Set",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "interface; empty: removed"
+            },
+            "metric-set": {
+                "name": "metric-Set",
+                "MainFunction": {},
+                "args": {
+                    "metric": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "1-65535"
+                    }
+                },
+                "help": "metric"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
+            },
+            "nexthop-set": {
+                "name": "nexthop-Set",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "ip-address",
+                            "next-vr",
+                            "discard",
+                            "none"
+                        ]
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "next hop"
+            },
+            "route-table-set": {
+                "name": "route-table-Set",
+                "MainFunction": {},
+                "args": {
+                    "table": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "unicast",
+                            "multicast",
+                            "both",
+                            "no-install"
+                        ]
+                    }
+                },
+                "help": "route table"
             }
         },
         "filter": {
@@ -10849,6 +17141,45 @@ var subjectObject =
                             "fString": "(%PROP% ethernet1\/1)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/.\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     }
                 }
             },
@@ -10858,7 +17189,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -10870,7 +17201,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -10890,7 +17221,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ethernet1\/1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -10912,6 +17243,16 @@ var subjectObject =
     },
     "stats": {
         "name": "stats",
+        "action": [],
+        "filter": []
+    },
+    "support-file": {
+        "name": "support-file",
+        "action": [],
+        "filter": []
+    },
+    "support-file-read": {
+        "name": "support-file-read",
         "action": [],
         "filter": []
     },
@@ -10959,7 +17300,8 @@ var subjectObject =
                 "args": {
                     "comments": {
                         "type": "string",
-                        "default": "*nodefault*"
+                        "default": "*nodefault*",
+                        "help": "possible aliases: $$comma$$ or $$forwardslash$$ or $$colon$$ or $$pipe$$ or $$newline$$ or $$space$$ ; example 'actions=comments-add:a$$comma$$b'"
                     }
                 }
             },
@@ -10982,9 +17324,15 @@ var subjectObject =
                 "name": "delete",
                 "MainFunction": {}
             },
+            "delete-force": {
+                "name": "delete-Force",
+                "MainFunction": {}
+            },
             "deleteforce": {
                 "name": "deleteForce",
-                "MainFunction": {}
+                "MainFunction": {},
+                "deprecated": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!",
+                "help": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!"
             },
             "display": {
                 "name": "display",
@@ -10996,6 +17344,28 @@ var subjectObject =
             },
             "exporttoexcel": {
                 "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
                 "MainFunction": {},
                 "GlobalInitFunction": {},
                 "GlobalFinishFunction": {},
@@ -11074,6 +17444,17 @@ var subjectObject =
                     }
                 }
             },
+            "name-rename": {
+                "name": "name-Rename",
+                "MainFunction": {},
+                "args": {
+                    "stringFormula": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "This string is used to compose a name. You can use the following aliases :\n  - $$current.name$$ : current name of the object\n  - $$location$$ : name of the location where this object is based\n  - $$comma$$ or $$forwardslash$$ or $$colon$$ or $$pipe$$ or $$space$$\n"
+                    }
+                }
+            },
             "name-tolowercase": {
                 "name": "name-toLowerCase",
                 "MainFunction": {}
@@ -11143,6 +17524,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -11151,7 +17533,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -11160,7 +17542,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -11170,13 +17552,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -11185,18 +17573,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -11205,12 +17590,55 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
-                    "is.unused": {
+                    "has.same-name.other.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when a firewall of the location in the argument (device group \/ vsys \/ SCM folder, or shared) gets another object of this name - the object is on a level of the location (its parents, shared) and is hidden by a nearer copy (or a higher one with ancestor-objects-take-precedence; an EDL before an address of the same name). ie: (object is.overriden.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding.for": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when this object is the one a firewall of the location in the argument gets and another object of the same name is on a level of that location (it hides it). ie: (object is.overriding.for DG-Berlin)",
+                        "ci": {
+                            "fString": "(%PROP% shared)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriden": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.overriding": {
                         "Function": {},
                         "arg": false,
                         "ci": {
@@ -11225,13 +17653,46 @@ var subjectObject =
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overriden.at.lower.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "overrides.upper.level": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -11245,6 +17706,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -11253,6 +17715,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -11350,6 +17813,28 @@ var subjectObject =
                         "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
             }
         },
         "filter": {
@@ -11392,7 +17877,7 @@ var subjectObject =
             "max-engine-version": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "!empty($object->max_engine_version) && $object->max_engine_version !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -11400,10 +17885,10 @@ var subjectObject =
                         }
                     },
                     "is.empty": {
-                        "eval": "empty($object->max_engine_version)",
+                        "eval": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% 1)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -11412,7 +17897,7 @@ var subjectObject =
             "min-engine-version": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "!empty($object->min_engine_version) && $object->min_engine_version !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -11423,31 +17908,72 @@ var subjectObject =
             },
             "name": {
                 "operators": {
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% -)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% ftp)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% -)",
+                            "fString": "(%PROP% \/.\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     }
                 }
             },
             "object": {
                 "operators": {
+                    "is.predefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.disabled": {
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ftp)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -11469,11 +17995,35 @@ var subjectObject =
                     }
                 }
             },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
             "refobject.ip_exemption.count": {
                 "operators": {
                     ">,<,=,!": {
                         "Function": {},
                         "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% 1)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    }
+                }
+            },
+            "refobject.time_attribute": {
+                "operators": {
+                    "is.set": {
+                        "Function": {},
+                        "arg": false,
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
@@ -11511,7 +18061,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ftp)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -11519,7 +18069,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% ftp)",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -11568,6 +18118,28 @@ var subjectObject =
                         "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                    }
+                }
             }
         },
         "filter": {
@@ -11589,7 +18161,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -11617,7 +18189,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% brute-force )",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -11629,7 +18201,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -11649,7 +18221,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -11675,9 +18247,9 @@ var subjectObject =
                     },
                     "is.any": {
                         "Function": {},
-                        "arg": true,
+                        "arg": false,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -11688,6 +18260,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -11696,6 +18269,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -11704,7 +18278,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -11713,7 +18287,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -11723,13 +18297,19 @@ var subjectObject =
             },
             "name": {
                 "operators": {
-                    "is.in.file": {
+                    "contains": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -11738,18 +18318,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -11758,11 +18335,28 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
+                    "is.tmp": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.unused": {
                         "Function": {},
                         "arg": false,
@@ -11771,9 +18365,10 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.tmp": {
+                    "is.predefined": {
                         "Function": {},
                         "arg": false,
+                        "help": "a predefined object (PAN-OS \/ SCM: predefined store, threat database, predefined snippet), read only",
                         "ci": {
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
@@ -11796,7 +18391,7 @@ var subjectObject =
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -11810,6 +18405,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -11818,6 +18414,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -11863,7 +18460,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% critical )",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -11875,7 +18472,7 @@ var subjectObject =
                         "Function": {},
                         "arg": true,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP% any )",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
@@ -11883,7 +18480,7 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "ci": {
-                            "fString": "(%PROP% client )",
+                            "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     }
@@ -11903,6 +18500,11 @@ var subjectObject =
     },
     "upload": {
         "name": "upload",
+        "action": [],
+        "filter": []
+    },
+    "url-check": {
+        "name": "url-check",
         "action": [],
         "filter": []
     },
@@ -11927,6 +18529,70 @@ var subjectObject =
             "display": {
                 "name": "display",
                 "MainFunction": {}
+            },
+            "interface-set": {
+                "name": "interface-Set",
+                "MainFunction": {},
+                "args": {
+                    "number": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "1",
+                            "2"
+                        ]
+                    },
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "interface 1 \/ 2 (of type virtual-wire)"
+            },
+            "link-state-pass-through-set": {
+                "name": "link-state-pass-through-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "link state pass through"
+            },
+            "multicast-firewalling-set": {
+                "name": "multicast-firewalling-Set",
+                "MainFunction": {},
+                "args": {
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "multicast firewalling"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
+            },
+            "tag-allowed-set": {
+                "name": "tag-allowed-Set",
+                "MainFunction": {},
+                "args": {
+                    "tags": {
+                        "type": "string",
+                        "default": "",
+                        "help": "tags \/ ranges, separated by | (e.g. 0|10-20); empty: removed"
+                    }
+                },
+                "help": "allowed VLAN tags"
             }
         },
         "filter": {
@@ -11939,6 +18605,45 @@ var subjectObject =
                             "fString": "(%PROP% ethernet1\/1)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% DOES-NOT-EXIST)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% e)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% E)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true,
+                        "ci": {
+                            "fString": "(%PROP% \/.\/)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
                     }
                 }
             }
@@ -11966,9 +18671,15 @@ var subjectObject =
                 "name": "delete",
                 "MainFunction": {}
             },
+            "delete-force": {
+                "name": "delete-Force",
+                "MainFunction": {}
+            },
             "deleteforce": {
                 "name": "deleteForce",
-                "MainFunction": {}
+                "MainFunction": {},
+                "deprecated": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!",
+                "help": "this action \"deleteForce\" is deprecated, you should use \"delete-Fore\" instead!"
             },
             "display": {
                 "name": "display",
@@ -12001,6 +18712,53 @@ var subjectObject =
                         "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "ResolveIP",
+                            "NestedMembers"
+                        ],
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                    }
+                }
+            },
+            "interface-add": {
+                "name": "interface-add",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "an interface of the location or above it ('\/' written as '\/\/'); a zone: of its type, imported into its vsys, in no other zone; a router: in no other router"
+                    }
+                },
+                "help": "adds an interface to a virtual \/ logical router or a zone. Example: 'actions=interface-add:ethernet1\/\/2'"
+            },
+            "interface-remove": {
+                "name": "interface-remove",
+                "MainFunction": {},
+                "args": {
+                    "interface": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "removes an interface from a virtual \/ logical router or a zone. Example: 'actions=interface-remove:ethernet1\/\/2'"
             },
             "logsetting-set": {
                 "name": "logsetting-Set",
@@ -12155,6 +18913,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -12163,7 +18922,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -12172,7 +18931,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -12201,15 +18960,59 @@ var subjectObject =
                     }
                 }
             },
-            "name": {
+            "manageddevice": {
                 "operators": {
                     "is.in.file": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "TRUE when at least one firewall that receives the owning template (through any template stack) is listed, e.g. 'filter=(manageddevice is.in.file FILENAME)'"
+                    },
+                    "is.in.list": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when at least one firewall that receives the owning template (through any template stack) is listed, e.g. 'filter=(manageddevice is.in.list serial1,serial2)'"
+                    },
+                    "with-no-dg": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "TRUE when at least one firewall that receives the owning template (through any template stack) is not assigned to a device group, e.g. 'filter=(manageddevice with-no-dg)'"
+                    }
+                }
+            },
+            "manageddevice.all": {
+                "operators": {
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when every firewall that receives the owning template (through any template stack) is listed, e.g. 'filter=(manageddevice.all is.in.file FILENAME)'"
+                    },
+                    "is.in.list": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when every firewall that receives the owning template (through any template stack) is listed, e.g. 'filter=(manageddevice.all is.in.list serial1,serial2)'"
+                    },
+                    "with-no-dg": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "TRUE when the owning template (through any template stack) reaches at least one firewall and none of these firewalls is assigned to a device group, e.g. 'filter=(manageddevice.all with-no-dg)'"
+                    }
+                }
+            },
+            "name": {
+                "operators": {
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -12218,18 +19021,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -12238,11 +19038,28 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
+                    "is.tmp": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.unused": {
                         "Function": {},
                         "arg": false,
@@ -12251,7 +19068,7 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.tmp": {
+                    "is.visible": {
                         "Function": {},
                         "arg": false,
                         "ci": {
@@ -12264,7 +19081,7 @@ var subjectObject =
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -12278,6 +19095,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -12286,6 +19104,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -12314,6 +19133,19 @@ var subjectObject =
                             "fString": "(%PROP% securityrule )",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    }
+                }
+            },
+            "template.owner": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false
+                    },
+                    "is.unused.recursive": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "TRUE when no template stack holding the owning template (or the owning template stack itself) carries a firewall"
                     }
                 }
             },
@@ -12363,6 +19195,21 @@ var subjectObject =
     "zone-protection-profile": {
         "name": "zone-protection-profile",
         "action": {
+            "alert-only-set": {
+                "name": "alert-only-set",
+                "MainFunction": {}
+            },
+            "description-set": {
+                "name": "description-Set",
+                "MainFunction": {},
+                "args": {
+                    "description": {
+                        "type": "string",
+                        "default": ""
+                    }
+                },
+                "help": "description; empty: removed"
+            },
             "display": {
                 "name": "display",
                 "MainFunction": {}
@@ -12393,6 +19240,175 @@ var subjectObject =
                         "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - TotalUse : list a counter how often this object is used\n"
                     }
                 }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "additionalFields": {
+                        "type": "pipeSeparatedList",
+                        "subtype": "string",
+                        "default": "*NONE*",
+                        "choices": [
+                            "WhereUsed",
+                            "UsedInLocation",
+                            "TotalUse"
+                        ],
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - TotalUse : list a counter how often this object is used\n"
+                    }
+                }
+            },
+            "flood-set": {
+                "name": "flood-Set",
+                "MainFunction": {},
+                "args": {
+                    "type": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "tcp-syn",
+                            "udp",
+                            "icmp",
+                            "icmpv6",
+                            "other-ip"
+                        ]
+                    },
+                    "enable": {
+                        "type": "bool",
+                        "default": "*nodefault*"
+                    },
+                    "alarm-rate": {
+                        "type": "string",
+                        "default": "",
+                        "help": "connections \/ s; empty: kept"
+                    },
+                    "activate-rate": {
+                        "type": "string",
+                        "default": "",
+                        "help": "connections \/ s; empty: kept"
+                    },
+                    "maximal-rate": {
+                        "type": "string",
+                        "default": "",
+                        "help": "connections \/ s; empty: kept"
+                    },
+                    "syn-action": {
+                        "type": "string",
+                        "default": "",
+                        "choices": [
+                            "",
+                            "red",
+                            "syn-cookies"
+                        ]
+                    }
+                },
+                "help": "flood protection of a type"
+            },
+            "name-rename": {
+                "name": "name-rename",
+                "MainFunction": {},
+                "args": {
+                    "newname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                },
+                "help": "renames a network object and updates every object that names it. Example: 'actions=name-rename:ike-aes256'"
+            },
+            "packet-set": {
+                "name": "packet-Set",
+                "MainFunction": {},
+                "args": {
+                    "option": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "a packet based protection, e.g. discard-ip-spoof, strict-ip-check, discard-tcp-split-handshake, routing-header-0"
+                    },
+                    "value": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "yes \/ no (tcp-reject-non-syn: global \/ yes \/ no; asymmetric-path: global \/ drop \/ bypass)"
+                    }
+                },
+                "help": "packet based attack protection"
+            },
+            "scan-set": {
+                "name": "scan-Set",
+                "MainFunction": {},
+                "args": {
+                    "scan": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "tcp-port-scan",
+                            "host-sweep",
+                            "udp-port-scan"
+                        ]
+                    },
+                    "action": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "choices": [
+                            "allow",
+                            "alert",
+                            "block",
+                            "block-ip"
+                        ]
+                    },
+                    "interval": {
+                        "type": "string",
+                        "default": "",
+                        "help": "seconds 2-65535; empty: kept"
+                    },
+                    "threshold": {
+                        "type": "string",
+                        "default": "",
+                        "help": "events 2-65535; empty: kept"
+                    },
+                    "track-by": {
+                        "type": "string",
+                        "default": "",
+                        "choices": [
+                            "",
+                            "source",
+                            "source-and-destination"
+                        ]
+                    },
+                    "duration": {
+                        "type": "string",
+                        "default": "",
+                        "help": "block-ip: seconds 1-3600"
+                    }
+                },
+                "help": "reconnaissance protection of a scan"
+            },
+            "scan.alert-only-set": {
+                "name": "scan.alert-only-set",
+                "MainFunction": {}
+            },
+            "scan.whitelist.add": {
+                "name": "scan.whitelist.add",
+                "MainFunction": {},
+                "args": {
+                    "name": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "ip_value_objname": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    },
+                    "ip_type": {
+                        "type": "string",
+                        "default": "ipv4"
+                    }
+                }
             }
         },
         "filter": {
@@ -12409,6 +19425,7 @@ var subjectObject =
                     "regex": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches the regular expression specified in argument",
                         "ci": {
                             "fString": "(%PROP% \/shared\/)",
                             "input": "input\/panorama-8.0.xml"
@@ -12417,7 +19434,7 @@ var subjectObject =
                     "is.child.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is child the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its descendants (shared: every object). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -12426,7 +19443,7 @@ var subjectObject =
                     "is.parent.of": {
                         "Function": {},
                         "arg": true,
-                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) matches \/ is parent the one specified in argument",
+                        "help": "returns TRUE if object location (shared\/device-group\/vsys name) is the one specified in argument or one of its ancestors (shared: only objects in shared). Objects in a template are not listed.",
                         "ci": {
                             "fString": "(%PROP%  Datacenter-Firewalls)",
                             "input": "input\/panorama-8.0.xml"
@@ -12434,15 +19451,59 @@ var subjectObject =
                     }
                 }
             },
-            "name": {
+            "manageddevice": {
                 "operators": {
                     "is.in.file": {
                         "Function": {},
-                        "arg": true
+                        "arg": true,
+                        "help": "TRUE when at least one firewall that receives the owning template (through any template stack) is listed, e.g. 'filter=(manageddevice is.in.file FILENAME)'"
+                    },
+                    "is.in.list": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when at least one firewall that receives the owning template (through any template stack) is listed, e.g. 'filter=(manageddevice is.in.list serial1,serial2)'"
+                    },
+                    "with-no-dg": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "TRUE when at least one firewall that receives the owning template (through any template stack) is not assigned to a device group, e.g. 'filter=(manageddevice with-no-dg)'"
+                    }
+                }
+            },
+            "manageddevice.all": {
+                "operators": {
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when every firewall that receives the owning template (through any template stack) is listed, e.g. 'filter=(manageddevice.all is.in.file FILENAME)'"
+                    },
+                    "is.in.list": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "TRUE when every firewall that receives the owning template (through any template stack) is listed, e.g. 'filter=(manageddevice.all is.in.list serial1,serial2)'"
+                    },
+                    "with-no-dg": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "TRUE when the owning template (through any template stack) reaches at least one firewall and none of these firewalls is assigned to a device group, e.g. 'filter=(manageddevice.all with-no-dg)'"
+                    }
+                }
+            },
+            "name": {
+                "operators": {
+                    "contains": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument (case-sensitive; see contains.nocase)",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     },
                     "eq": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
@@ -12451,18 +19512,15 @@ var subjectObject =
                     "eq.nocase": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case",
                         "ci": {
                             "fString": "(%PROP% grp.shared-group1)",
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "contains": {
+                    "is.in.file": {
                         "Function": {},
-                        "arg": true,
-                        "ci": {
-                            "fString": "(%PROP% grp)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": true
                     },
                     "regex": {
                         "Function": {},
@@ -12471,11 +19529,28 @@ var subjectObject =
                             "fString": "(%PROP% \/-group\/)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case",
+                        "ci": {
+                            "fString": "(%PROP% grp)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
                     }
                 }
             },
             "object": {
                 "operators": {
+                    "is.tmp": {
+                        "Function": {},
+                        "arg": false,
+                        "ci": {
+                            "fString": "(%PROP%)",
+                            "input": "input\/panorama-8.0.xml"
+                        }
+                    },
                     "is.unused": {
                         "Function": {},
                         "arg": false,
@@ -12484,20 +19559,16 @@ var subjectObject =
                             "input": "input\/panorama-8.0.xml"
                         }
                     },
-                    "is.tmp": {
+                    "is.visibility": {
                         "Function": {},
-                        "arg": false,
-                        "ci": {
-                            "fString": "(%PROP%)",
-                            "input": "input\/panorama-8.0.xml"
-                        }
+                        "arg": false
                     }
                 }
             },
             "refcount": {
                 "operators": {
                     ">,<,=,!": {
-                        "eval": "$object->countReferences() !operator! !value!",
+                        "eval": {},
                         "arg": true,
                         "ci": {
                             "fString": "(%PROP% 1)",
@@ -12511,6 +19582,7 @@ var subjectObject =
                     "is": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -12519,6 +19591,7 @@ var subjectObject =
                     "is.only": {
                         "Function": {},
                         "arg": true,
+                        "help": "returns TRUE if the object is referenced, and only from the location (shared\/device-group\/vsys name) specified in argument",
                         "ci": {
                             "fString": "(%PROP% shared )",
                             "input": "input\/panorama-8.0.xml"
@@ -12547,6 +19620,19 @@ var subjectObject =
                             "fString": "(%PROP% securityrule )",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    }
+                }
+            },
+            "template.owner": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false
+                    },
+                    "is.unused.recursive": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "TRUE when no template stack holding the owning template (or the owning template stack itself) carries a firewall"
                     }
                 }
             }

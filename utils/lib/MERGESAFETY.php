@@ -419,7 +419,7 @@ class MergeSafety
         if( $loc instanceof PanoramaConf )
             $ret = array_values( $loc->getDeviceGroups() );
         elseif( $loc instanceof DeviceGroup )
-            $ret = array_merge( array( $loc ), array_values( $loc->childDeviceGroups(TRUE) ) );
+            $ret = array_merge( array( $loc ), array_values( $loc->childLocations(TRUE) ) );
         elseif( $loc instanceof PANConf )
             $ret = array_values( $loc->getVirtualSystems() );
         elseif( $this->isScm() )

@@ -1,8 +1,8 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # pan-os-php config viewer - start and look after it with one command. Needs Docker with "docker compose".
 #
 #   ./panosphp-viewer start              first time: asks a few questions (port, HTTPS), then starts
-#   ./panosphp-viewer stop | restart | status | logs [web|service|jobs|proxy]
+#   ./panosphp-viewer stop | restart | status | logs [web|service|ssh|jobs|proxy]
 #   ./panosphp-viewer setup              answer the questions again (port, HTTPS, certificate)
 #   ./panosphp-viewer user add <name> admin   the first administrator without a browser (only while there is none)
 #   ./panosphp-viewer user list | projects <user> | token list <user> <project>
@@ -11,6 +11,13 @@
 #   ./panosphp-viewer plugin <file.ppp>  add a licensed plug-in;  plugin  lists them
 #   ./panosphp-viewer update             newer images (images.tar.gz next to this script, else from Docker Hub), restart;
 #                                        an image an update replaced is removed (VIEWER_KEEP_OLD_IMAGES=yes keeps it)
+#                                        (an administrator can start the same in the browser: Account, Version)
+#                                        maintenance mode meanwhile: waits for the runs that run (--now: does not wait);
+#                                        ends it when the update worked
+#   ./panosphp-viewer maintenance [on [reason] | off | status | wait]   no new runs from the queue (they wait), the runs
+#                                        that still run; off: the queue goes on (Account, Version in the browser)
+#   ./panosphp-viewer diagnostics [note]  why runs wait, is the job runner alive, ... - and a file for the support
+#                                        (encrypted, with the state and logs of the containers); also when they do not run
 #
 # The answers are kept in .env next to this script; plug-ins in the folder plugins/ next to it.
 # Data (users, projects, versions, licence) is in the Docker volume panosphp-viewer-data and stays on stop / update.
@@ -85,9 +92,9 @@ remove_replaced_images() {
 
 # the limits of one run as the job runner has them (from docker-compose.yml + .env), compared with .env
 run_limits() {
-    local got m c t want
-    got="$(compose exec -T jobs sh -c 'echo "${PANOSPHP_VIEWER_CONTAINER_MEMORY:-}|${PANOSPHP_VIEWER_CONTAINER_CPUS:-}|${PANOSPHP_VIEWER_JOB_TIMEOUT:-}"' 2>/dev/null | tr -d '\r' | tail -1)" || return 0
-    IFS='|' read -r m c t <<< "$got"
+    local got m c t p want
+    got="$(compose exec -T jobs sh -c 'echo "${PANOSPHP_VIEWER_CONTAINER_MEMORY:-}|${PANOSPHP_VIEWER_CONTAINER_CPUS:-}|${PANOSPHP_VIEWER_JOB_TIMEOUT:-}|${PANOSPHP_VIEWER_JOBS:-}"' 2>/dev/null | tr -d '\r' | tail -1)" || return 0
+    IFS='|' read -r m c t p <<< "$got"
     if [ -z "$m" ]; then
         say "limits per run: 2g memory (default) - docker-compose.yml here is older than VIEWER_RUN_MEMORY:"
         say "  run the installer again (it keeps .env and the data), then ./panosphp-viewer restart"
@@ -97,6 +104,42 @@ run_limits() {
     want="$(setting VIEWER_RUN_MEMORY)"
     if [ -n "$want" ] && [ "$want" != "$m" ]; then
         say "  .env says VIEWER_RUN_MEMORY=$want - not in use yet: ./panosphp-viewer restart"
+    fi
+    if [ -z "$p" ]; then
+        say "runs at the same time: 2 (default) - docker-compose.yml here is older than VIEWER_RUN_PARALLEL:"
+        say "  run the installer again (it keeps .env and the data), then ./panosphp-viewer restart"
+    else
+        say "runs at the same time: $p   (.env: VIEWER_RUN_PARALLEL)"
+        want="$(setting VIEWER_RUN_PARALLEL)"
+        if [ -n "$want" ] && [ "$want" != "$p" ]; then
+            say "  .env says VIEWER_RUN_PARALLEL=$want - not in use yet: ./panosphp-viewer restart"
+        fi
+    fi
+    capacity "${p:-2}" "$c" "$m"
+}
+
+# bytes of a memory value of docker (2g, 512m, 1024k, 1073741824)
+bytes() {
+    local v n
+    v="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+    n="${v%[bkmg]}"; [[ "$n" =~ ^[0-9]+$ ]] || { echo 0; return; }
+    case "$v" in *g) echo $(( n * 1073741824 )) ;; *m) echo $(( n * 1048576 )) ;; *k) echo $(( n * 1024 )) ;; *) echo "$n" ;; esac
+}
+
+# what the runs at the same time need against what Docker has (Docker Desktop: its VM, Settings -> Resources)
+capacity() {   # capacity <runs at the same time> <CPUs per run> <memory per run>
+    local info ncpu mem needc needm
+    info="$("$DOCKER" info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null)" || return 0
+    read -r ncpu mem <<< "$info"
+    [[ "$ncpu" =~ ^[0-9]+$ ]] && [[ "$mem" =~ ^[0-9]+$ ]] || return 0
+    needc="$(awk -v p="$1" -v c="$2" 'BEGIN { printf "%g", p * c }')"
+    needm=$(( $1 * $(bytes "$3") ))
+    say "Docker has: $ncpu CPUs, $(( mem / 1073741824 )) GB memory; the runs at the same time may use: $needc CPUs, $(( needm / 1073741824 )) GB"
+    if awk -v n="$needc" -v h="$ncpu" 'BEGIN { exit !( n > h ) }'; then
+        say "  more CPUs than Docker has: runs share them and get slow - VIEWER_RUN_PARALLEL x VIEWER_RUN_CPUS <= $ncpu (better: 2 less, for the viewer itself)"
+    fi
+    if [ "$needm" -gt $(( mem * 9 / 10 )) ]; then
+        say "  more memory than Docker has: a run can be stopped (out of memory) - VIEWER_RUN_PARALLEL x VIEWER_RUN_MEMORY below $(( mem * 9 / 10 / 1073741824 )) GB"
     fi
 }
 
@@ -109,9 +152,35 @@ ask() {   # ask <question> <default> -> answer (default when there is no termina
     printf '%s' "${a:-$2}"
 }
 
+# the IPv4 addresses of the interfaces of this computer (not loopback, not the bridges of Docker / VMs), one per line
+local_ips() {
+    if command -v ip >/dev/null 2>&1; then
+        ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker|br-|veth|virbr|cni|flannel|cali|vmnet|vboxnet)/ { split($4, a, "/"); print a[1] }'
+    elif command -v ipconfig >/dev/null 2>&1; then
+        for i in en0 en1 en2 en3 en4 en5 en6 en7; do ipconfig getifaddr "$i" 2>/dev/null; done
+    fi | awk 'NF && !seen[$0]++'
+}
+
+# the addresses of HTTPS besides the name: "a, b, c" without the name itself, without doubles (bad_site: the first
+# entry that is no host name / IP address)
+bad_site() {
+    local x
+    for x in ${1//,/ }; do [[ "$x" =~ ^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$ ]] || { printf '%s' "$x"; return; }; done
+}
+https_sites() {   # https_sites <name> <list>
+    # (no array: bash 3.2 of macOS stops on an empty one with "set -u" - "unbound variable")
+    local out="" x
+    for x in ${2//,/ }; do
+        [ -n "$x" ] && [ "$x" != "$1" ] || continue
+        case ", $out, " in *", $x, "*) continue ;; esac
+        out="${out:+$out, }$x"
+    done
+    printf '%s' "$out"
+}
+
 setup() {
     say "Settings of the config viewer (Enter keeps the value in [brackets])."
-    local port https domain tls certs mode image k v re runlimits=''
+    local port https domain tls certs mode image k v re runlimits='' sites='' sni='' ips
     image="$(setting VIEWER_IMAGE)"; image="${image:-${VIEWER_IMAGE:-swaschkut/pan-os-php:alpha}}"
     say ""
     say "Who uses the viewer?"
@@ -136,19 +205,35 @@ setup() {
                [[ "$tls" == *@* ]] || fail "an e-mail address is needed" ;;
             *) tls="internal"; certs="" ;;
         esac
+        # HTTPS on this computer itself (localhost, 127.0.0.1) and on its interface addresses as well - always with the
+        # certificate authority of the viewer (Let's Encrypt gives none for them); a client that names no server (an
+        # IP address in the browser / Postman) gets the certificate of VIEWER_DEFAULT_SNI
+        ips="$(local_ips | tr '\n' ' ')"
+        sites="$(setting VIEWER_LOCAL_SITES)"
+        [ -z "$(bad_site "$sites")" ] || fail "VIEWER_LOCAL_SITES: \"$(bad_site "$sites")\" is no host name / IP address"
+        sites="$(ask "HTTPS on these addresses as well (comma separated)" "$(https_sites "$domain" "${sites:-localhost, 127.0.0.1, $ips}")")"
+        [ -z "$(bad_site "$sites")" ] || fail "VIEWER_LOCAL_SITES: \"$(bad_site "$sites")\" is no host name / IP address"
+        sites="$(https_sites "$domain" "$sites")"
+        [ -n "$sites" ] || sites="$(https_sites "$domain" "127.0.0.1")"
+        sni="$(setting VIEWER_DEFAULT_SNI)"
+        if [ -z "$sni" ] || { [ "$sni" != "$domain" ] && [[ ", $sites, " != *", $sni, "* ]]; }; then
+            sni="$domain"
+            for v in $ips; do [[ ", $sites, " == *", $v, "* ]] && { sni="$v"; break; }; done
+        fi
         port="$(setting VIEWER_PORT)"; port="${port:-8080}"
     else
         https=no; domain=""; tls=""; certs=""
         port="$(ask "port" "$(setting VIEWER_PORT)")"; port="${port:-8080}"
         [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "port: a number 1-65535"
     fi
-    for k in VIEWER_RUN_MEMORY VIEWER_RUN_CPUS VIEWER_RUN_TIMEOUT VIEWER_RUN_DNS VIEWER_RUN_IMAGES; do
+    for k in VIEWER_RUN_MEMORY VIEWER_RUN_CPUS VIEWER_RUN_TIMEOUT VIEWER_RUN_PARALLEL VIEWER_WEB_WORKERS VIEWER_RUN_DNS VIEWER_RUN_IMAGES VIEWER_UPDATE_CHECK VIEWER_UPDATE_FILES VIEWER_KEEP_OLD_IMAGES; do
         v="$(setting "$k")"
         case "$k" in
-            VIEWER_RUN_MEMORY) re='^[0-9]+[bkmg]?$' ;; VIEWER_RUN_CPUS) re='^[0-9]+(\.[0-9]+)?$' ;; VIEWER_RUN_DNS) re='^[0-9a-fA-F.:]+(,[0-9a-fA-F.:]+)*$' ;;
-            VIEWER_RUN_IMAGES) re='^[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*(,[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*)*$' ;; *) re='^[0-9]+$' ;;
+            VIEWER_RUN_MEMORY) re='^[0-9]+[bkmg]?$' ;; VIEWER_RUN_PARALLEL) re='^([1-9]|1[0-6])$' ;; VIEWER_WEB_WORKERS) re='^([1-9]|[1-5][0-9]|6[0-4])$' ;; VIEWER_RUN_CPUS) re='^[0-9]+(\.[0-9]+)?$' ;; VIEWER_RUN_DNS) re='^[0-9a-fA-F.:]+(,[0-9a-fA-F.:]+)*$' ;;
+            VIEWER_RUN_IMAGES) re='^[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*(,[a-z][a-z0-9-]*=[A-Za-z0-9][A-Za-z0-9._/:@-]*)*$' ;;
+            VIEWER_UPDATE_CHECK|VIEWER_UPDATE_FILES|VIEWER_KEEP_OLD_IMAGES) re='^(yes|no)$' ;; *) re='^[0-9]+$' ;;
         esac
-        [ -z "$v" ] || [[ "$v" =~ $re ]] || fail "$k: not a valid value ($v) - e.g. VIEWER_RUN_MEMORY=4g, VIEWER_RUN_CPUS=2, VIEWER_RUN_TIMEOUT=7200, VIEWER_RUN_IMAGES=beta=swaschkut/pan-os-php:beta,dev=swaschkut/pan-os-php:develop"
+        [ -z "$v" ] || [[ "$v" =~ $re ]] || fail "$k: not a valid value ($v) - e.g. VIEWER_RUN_MEMORY=4g, VIEWER_RUN_CPUS=2, VIEWER_RUN_TIMEOUT=7200, VIEWER_RUN_PARALLEL=4 (1-16), VIEWER_WEB_WORKERS=8 (1-64), VIEWER_RUN_IMAGES=beta=swaschkut/pan-os-php:beta,dev=swaschkut/pan-os-php:develop, VIEWER_UPDATE_CHECK=no (yes / no)"
         # limits of one run - kept when the questions are answered again (read now: the file is rewritten below)
         if [ -n "$v" ]; then runlimits+="$k=$v"$'\n'; else runlimits+="# $k="$'\n'; fi
     done
@@ -162,6 +247,9 @@ setup() {
         echo "VIEWER_DOMAIN=$domain"
         echo "VIEWER_TLS=\"$tls\""
         [ -n "$certs" ] && echo "VIEWER_CERTS=$certs"
+        # HTTPS besides the name (certificate authority of the viewer), and the certificate for a client without a name
+        [ -n "$sites" ] && echo "VIEWER_LOCAL_SITES=\"$sites\""
+        [ -n "$sni" ] && echo "VIEWER_DEFAULT_SNI=$sni"
         echo "VIEWER_PLUGINS_DIR=$PLUGINS"
         # limits of one run (large configurations: VIEWER_RUN_MEMORY=4g or more), then ./panosphp-viewer restart
         printf '%s' "$runlimits"
@@ -173,8 +261,35 @@ setup() {
 
 compose() {
     local files=( -f docker-compose.yml )
-    [ "$(setting VIEWER_HTTPS)" = "yes" ] && files+=( -f docker-compose.https.yml )
+    # the folder of this installation: the job runner starts the update from the browser here (docker/update.sh)
+    export VIEWER_HOST_DIR="$HERE"
+    if [ "$(setting VIEWER_HTTPS)" = "yes" ]; then
+        files+=( -f docker-compose.https.yml )
+        https_env
+    fi
     "$DOCKER" compose "${files[@]}" "$@"
+}
+
+# the addresses of the proxy as Caddy needs them, whatever .env says (e.g. written by hand): never the name itself in
+# VIEWER_LOCAL_SITES (Caddy stops: "ambiguous site definition"), no doubles, never empty; VIEWER_DEFAULT_SNI one of
+# them. Given to compose in the environment (it wins over .env); a change is said once.
+https_env() {
+    local domain sites clean sni
+    domain="$(setting VIEWER_DOMAIN)"; domain="${domain:-localhost}"
+    sites="$(setting VIEWER_LOCAL_SITES)"
+    if [ -n "$(bad_site "$sites")" ]; then
+        say "VIEWER_LOCAL_SITES: \"$(bad_site "$sites")\" is no host name / IP address - left out"
+        sites="$(for x in ${sites//,/ }; do [ -z "$(bad_site "$x")" ] && printf '%s ' "$x"; done)"
+    fi
+    clean="$(https_sites "$domain" "${sites:-127.0.0.1}")"
+    [ -n "$clean" ] || clean="$(https_sites "$domain" "127.0.0.1 localhost")"
+    if [ -n "$sites" ] && [ "$clean" != "$(https_sites "" "$sites")" ] && [ -z "${HTTPS_ENV_SAID:-}" ]; then
+        say "VIEWER_LOCAL_SITES in .env: \"$sites\" - used: \"$clean\" (not the name $domain itself, no doubles)"
+        HTTPS_ENV_SAID=1
+    fi
+    sni="$(setting VIEWER_DEFAULT_SNI)"
+    [ -n "$sni" ] && { [ "$sni" = "$domain" ] || [[ ", $clean, " == *", $sni, "* ]]; } || sni="$domain"
+    export VIEWER_LOCAL_SITES="$clean" VIEWER_DEFAULT_SNI="$sni"
 }
 
 url() {
@@ -251,6 +366,7 @@ status)
     compose ps
     say ""
     say "address: $(url)"
+    [ "$(setting VIEWER_HTTPS)" = "yes" ] && [ -n "$(setting VIEWER_LOCAL_SITES)" ] && say "HTTPS as well: $(setting VIEWER_LOCAL_SITES) (certificate authority of the viewer; a client without a server name gets the certificate of $(setting VIEWER_DEFAULT_SNI))"
     in_web php bin/license.php show 2>/dev/null || say "(not running)"
     run_limits
     first_admin
@@ -313,10 +429,52 @@ plugin|plugins)
     chmod 644 "$PLUGINS/$name"
     say "plug-in $name added - it is on when the licence holds its feature (./panosphp-viewer license)"
     ;;
+maintenance)
+    need_docker
+    case "${1:-status}" in
+        on|off|status|wait) in_web php bin/maintenance.php "$@" || fail "the viewer does not run (./panosphp-viewer start)" ;;
+        *) fail "maintenance [on [reason] | off | status | wait [seconds]]" ;;
+    esac
+    ;;
+diagnostics)
+    # the diagnostics for the support (help page "Support file") - also while the web part or the job runner does not
+    # run: then in a container of its own; with the state and the last log lines of the containers (encrypted)
+    need_docker
+    out="$HERE/diagnostics-$(date -u +%Y-%m-%d-%H%M%S)Z.tsf"
+    hostinfo="$( { echo "== docker compose ps -a"; compose ps -a; for s in web service ssh jobs; do echo ""; echo "== docker compose logs $s (last 300 lines)"; compose logs --no-color --tail 300 "$s"; done; } 2>&1 || true )"
+    if [ -n "$(compose ps --status running -q web 2>/dev/null || true)" ]; then
+        diag() { compose exec -T -u ubuntu -w "$VIEWER_IN_IMAGE" web php bin/diagnostics.php "$@"; }
+    else
+        say "(the web part does not run - the diagnostics run in a container of their own)"
+        diag() { compose run --rm --no-deps -T -u ubuntu -w "$VIEWER_IN_IMAGE" --entrypoint php web bin/diagnostics.php "$@"; }
+    fi
+    diag || true
+    if printf '%s\n' "$hostinfo" | diag --tsf --host "--note=$*" > "$out" 2>/dev/null && [ -s "$out" ]; then
+        chmod 600 "$out"
+        say ""
+        say "for the support (encrypted - only the support of pan-os-php can open it): $out"
+    else
+        rm -f "$out"
+        fail "the file for the support could not be made - send the text above and: ./panosphp-viewer logs jobs"
+    fi
+    ;;
 update)
     need_docker
+    now=no
+    for a in "$@"; do
+        case "$a" in --now) now=yes ;; *) fail "update [--now]" ;; esac
+    done
+    # maintenance mode: no new runs from the queue; the runs that run are waited for (not when the job runner started
+    # this update from the browser: it waited already) - the viewer not running: nothing runs
+    if in_web php bin/maintenance.php on --update 2>/dev/null; then
+        if [ -z "${VIEWER_UPDATE_OLD:-}" ] && [ "$now" = no ]; then
+            in_web php bin/maintenance.php wait || fail "stopped - the maintenance mode stays on (./panosphp-viewer maintenance off, or update again)"
+        fi
+    fi
     # the ids of the images of this installation before - an image an update replaced is removed afterwards
     before="$(our_image_ids)"
+    # an update from the browser: the job runner pulled the image of the viewer already and names the one before
+    if [ -n "${VIEWER_UPDATE_OLD:-}" ]; then before="$VIEWER_UPDATE_OLD"$'\n'"$before"; fi
     if [ -f "$HERE/images.tar.gz" ]; then
         say "loading the images from images.tar.gz ..."
         gunzip -c "$HERE/images.tar.gz" | "$DOCKER" load
@@ -332,10 +490,17 @@ update)
     configured || setup
     compose up -d
     remove_replaced_images "$before"
+    # the update worked: maintenance mode off - the runs of the queue go on (the viewer needs a moment after the start)
+    ended=no
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        if in_web php bin/maintenance.php off --update 2>/dev/null; then ended=yes; break; fi
+        sleep 2
+    done
+    [ "$ended" = yes ] || say "the maintenance mode could not be ended (the viewer does not answer yet): ./panosphp-viewer maintenance off"
     say "config viewer: $(url)"
     ;;
 help|-h|--help)
-    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
 *)
     fail "unknown command: $cmd (./panosphp-viewer help)" ;;
 esac

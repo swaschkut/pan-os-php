@@ -57,14 +57,15 @@ with a config area is used (the tools print which one).
 * `location=` works as with `scm-api://`; the result is written with `out=` like an XML file
 * offline: no credentials, no API request – a utility that would send something stops with a message
 * loaded types: tags, addresses, address groups, external dynamic lists, regions, services, service groups,
-  schedules, application groups / filters / custom applications, log forwarding / zone protection / security profiles,
+  schedules, application groups / filters / custom applications, custom URL categories, log forwarding / zone
+  protection / security profiles,
   profile groups, zones, security and NAT rules (the address / service types and the mergers load NAT rules too, so
   their references are replaced), IKE / IPsec crypto profiles, tunnel interfaces, IKE gateways, IPsec tunnels (below
   `devices/entry[@name='localhost.localdomain']/network` of the folder / snippet / device, where SCM keeps them;
   `type=ike-gateway`, `ipsec-tunnel`, `ike-profile`, `ipsec-profile`; the pre-shared key stays encrypted as SCM gives it)
 * not yet in the XML (in the export as JSON only): the other network types (interfaces other than tunnel, routers,
   routing profiles, QoS, SD-WAN, DNS proxy, LLDP), identity (certificates, server / authentication profiles, local
-  users), dynamic user groups, URL categories, HIP objects / profiles, HTTP / syslog server profiles, auto-tag actions,
+  users), dynamic user groups, HIP objects / profiles, HTTP / syslog server profiles, auto-tag actions,
   decryption / AI security profiles, the rules other than security / NAT, the log match lists
 * security profiles (vulnerability, virus-and-wildfire, anti-spyware, DNS security) are loaded complete – decoder
   actions, inline ML, inline cloud analysis, rule action `default`, advanced DNS – when the export has their internal
@@ -145,3 +146,28 @@ of the utilities show up:
 
 The age of the export matters: `scm_pa_change.php` checks with its hash check that the objects it changes are still
 as in its own export; objects changed in SCM since then are reported as conflict, not overwritten.
+
+## Example: entries of a custom URL category
+
+Both ways (change request and directly) for firewall, Panorama and SCM: [README_custom-url-category.md](../../../README_custom-url-category.md).
+
+```
+pan-os-php type=scm-export in=scm-api://1234 area=config outdir=export
+pan-os-php type=securityprofile securityprofiletype=custom-url-category in=scm-export://export/1234 'location=Prisma Access' \
+    'filter=(name eq Allow-List)' 'actions=custom-url-category-add-member:*none*,urls.txt' out=changed.xml
+pan-os-php type=scm-xml-to-change in=scm-export://export/1234 file2=changed.xml out=change.json
+pan-os-php type=scm-change in=scm-api://1234 changes=change.json diff=diff.json          # dry-run + differences
+pan-os-php type=scm-change in=scm-api://1234 changes=change.json execute
+```
+
+`urls.txt`: one entry per line (`#` comments, `http://` / `https://` are removed). Firewall / Panorama: the same action
+with `in=config.xml out=…` or `in=api://<host>` (then commit).
+
+Directly, without export and change request (no dry-run - each changed category is sent at once with PUT, the whole
+list; then push in SCM):
+
+```
+pan-os-php type=securityprofile securityprofiletype=custom-url-category in=scm-api://1234 location=test-custom-url \
+    'filter=(name eq dummy)' 'actions=custom-url-category-add-member:*none*,urls.txt'
+```
+

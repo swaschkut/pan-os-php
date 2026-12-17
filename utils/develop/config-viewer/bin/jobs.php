@@ -50,6 +50,7 @@ $lock = fopen( $app->dataDir . '/jobs.lock', 'c' );
 if( !$lock || !flock( $lock, LOCK_EX | LOCK_NB ) )
 {
     fwrite( STDERR, "config-viewer jobs: already running for " . $app->dataDir . "\n" );
+    $app->runnerLog( 'not started: another job runner runs for this data folder' );
     exit( 1 );
 }
 try
@@ -62,6 +63,9 @@ catch( Exception $e )
 {
     // no fall back to runs without a container: that would be less isolation than configured
     fwrite( STDERR, "config-viewer jobs: container: " . $e->getMessage() . "\n" );
+    // for the diagnostics (Account, Diagnostics): why the runs stay in the queue
+    $app->runnerStatus( array( 'state' => 'failed', 'error' => 'container: ' . substr( $e->getMessage(), 0, 500 ), 'error_at' => time(), 'parallel' => $parallel, 'timeout' => $timeout ) );
+    $app->runnerLog( 'not started - container: ' . $e->getMessage() );
     exit( 1 );
 }
 $app->runnerReset();
@@ -76,6 +80,21 @@ if( function_exists( 'pcntl_async_signals' ) )
     foreach( array( SIGTERM, SIGINT ) as $sig )
         pcntl_signal( $sig, function() use ( &$stop ) { $stop = TRUE; } );
 }
+// the state for the diagnostics: every 5 seconds and when it changes (Account, Diagnostics)
+$runnerStarted = time();
+$runnerSaid = array( 'at' => 0, 'key' => '' );
+$runnerError = array( 'error' => null, 'error_at' => null, 'db_errors' => 0 );
+$runnerReport = function( string $state, string $hold = '' ) use ( $app, &$running, &$runnerSaid, &$runnerError, $runnerStarted, $parallel, $timeout, &$container ) {
+    $ids = array_values( array_map( function( $r ) { return $r['jid']; }, $running ) );
+    $key = $state . '|' . $hold . '|' . implode( ',', $ids ) . '|' . $runnerError['error_at'];
+    if( $key === $runnerSaid['key'] && time() - $runnerSaid['at'] < 5 )
+        return;
+    $runnerSaid = array( 'at' => time(), 'key' => $key );
+    $app->runnerStatus( array( 'state' => $state, 'hold' => $hold !== '' ? $hold : null, 'started' => $runnerStarted, 'parallel' => $parallel, 'timeout' => $timeout,
+        'container' => $container !== null ? $container->program : null, 'image' => $container !== null ? $container->image : null, 'running' => $ids ) + $runnerError );
+};
+$app->runnerLog( 'started: ' . $parallel . ' parallel, time limit ' . $timeout . ' s, ' . ( $container !== null ? $container->program . ' container per run, image ' . $container->image : 'no container' ) );
+$runnerReport( 'running' );
 print "config-viewer jobs: running (" . $parallel . " parallel, data " . $app->dataDir . ", " . ( $container !== null ? "one " . $container->program . " container per run, image " . $container->image . ( count( $container->images ) ? ", further images: " . implode( ", ", array_keys( $container->images ) ) : "" ) : "no container" ) . ")\n";
 
 function jobsKill( $proc, ?string $jid = null ): void
@@ -123,6 +142,13 @@ function jobsStart( array $job, int $n )
     // tests only: the extra licence keys of the test (lib/misc-classes/PluginLicense.php)
     if( getenv( 'PANOSPHP_LICENSE_TEST_KEYS' ) )
         $env['PANOSPHP_LICENSE_TEST_KEYS'] = (string)getenv( 'PANOSPHP_LICENSE_TEST_KEYS' );
+    // tests only: the pages of type=panw-data from a folder instead of the internet (lib/misc-classes/PanwData.php)
+    if( getenv( 'PANOSPHP_PANW_DATA_TEST_PAGES' ) )
+        $env['PANOSPHP_PANW_DATA_TEST_PAGES'] = (string)getenv( 'PANOSPHP_PANW_DATA_TEST_PAGES' );
+    // tests only: the stand-ins of the sign-in at Palo Alto Networks and of the support portal (lib/misc-classes/PanwSso.php)
+    foreach( array( 'PANOSPHP_PANW_SSO_TEST', 'PANOSPHP_PANW_SSO_MOCK_STATE', 'PANOSPHP_PANW_PORTAL_MOCK_STATE' ) as $k )
+        if( getenv( $k ) )
+            $env[$k] = (string)getenv( $k );
     // tests only: the support key of the test (lib/misc-classes/SupportFile.php)
     if( getenv( 'PANOSPHP_SUPPORT_TEST_KEYS' ) )
         $env['PANOSPHP_SUPPORT_TEST_KEYS'] = (string)getenv( 'PANOSPHP_SUPPORT_TEST_KEYS' );
@@ -166,14 +192,45 @@ function jobsStart( array $job, int $n )
     return $proc;
 }
 
-// the ids of the images now (for "outdated" on pages of plug-ins): at the start, after a run and every 5 minutes
+// the ids of the images now (for "outdated" on pages of plug-ins): at the start, after a run and every 5 minutes;
+// with them the image of the viewer for Account, Version (and whether an update from the browser is possible here)
 $imageIdsAt = 0;
+// the automatic sync of the support portal: checked every minute (tests only: PANOSPHP_VIEWER_SUPPORT_CHECK seconds)
+$supportAt = 0;
+$supportEvery = max( 1, (int)( getenv( 'PANOSPHP_VIEWER_SUPPORT_CHECK' ) ?: 60 ) );
+// an update from the browser (lib/ViewerAppUpdate.php): the pull while it runs
+$updateProc = null;
 while( !$stop )
 {
-    if( $container !== null && time() - $imageIdsAt >= 300 )
+  // the database busy for longer than its time limit (many requests at once): this turn again - not the end of the job
+  // runner (its runs would be lost)
+  try
+  {
+    // the support portal: the automatic sync of the copies of the users that are due (every minute; tests: sooner)
+    if( time() - $supportAt >= $supportEvery )
     {
-        $app->runnerImageIds( $container->imageIds() );
+        $supportAt = time();
+        if( ( $due = $app->panwSupportDue() ) > 0 )
+            $app->runnerLog( 'support portal: ' . $due . ' automatic sync run(s) queued' );
+    }
+    if( time() - $imageIdsAt >= 300 )
+    {
+        if( $container !== null )
+            $app->runnerImageIds( $container->imageIds() );
+        $app->runnerUpdateLocal( $container );
         $imageIdsAt = time();
+    }
+    // an update requested by an administrator: no new runs meanwhile; the runs that run are waited for (or stopped)
+    $update = $app->runnerUpdate( $container, count( $running ), $updateProc );
+    if( $update === 'stop-runs' )
+    {
+        foreach( $running as $id => $r )
+        {
+            jobsKill( $r['proc'], $r['jid'] );
+            $app->runnerFinish( $id, 'failed', 'stopped for the update of the viewer - start it again' );
+            $app->runnerLog( 'run ' . $r['jid'] . ' stopped for the update of the viewer' );
+        }
+        $running = array();
     }
     // finished, cancelled, deleted or too long
     foreach( $running as $id => $r )
@@ -205,6 +262,8 @@ while( !$stop )
                 // a run may have pulled its image: the ids of the images again
                 $imageIdsAt = 0;
             }
+            $app->runnerLog( 'run ' . $r['jid'] . ' (' . $r['job']['type'] . ') ' . ( $exit === 0 && empty( $st['signaled'] ) ? 'done' : 'failed, exit code ' . $exit
+                . ( !empty( $st['signaled'] ) ? ', signal ' . (int)$st['termsig'] : '' ) ) . ' after ' . ( time() - $r['started'] ) . ' s' );
             if( $exit === 0 && empty( $st['signaled'] ) )
                 $app->runnerFinish( $id, 'done' );
             else
@@ -220,6 +279,7 @@ while( !$stop )
         }
         elseif( $state !== 'running' )
         {
+            $app->runnerLog( 'run ' . $r['jid'] . ' ' . ( $state === null ? 'deleted' : $state ) . ' while it ran - stopped' );
             jobsKill( $r['proc'], $r['jid'] );
             if( $state === null )
                 ViewerApp::rmTree( $r['dir'] );
@@ -228,18 +288,33 @@ while( !$stop )
         elseif( time() - $r['started'] > $timeout )
         {
             jobsKill( $r['proc'], $r['jid'] );
+            $app->runnerLog( 'run ' . $r['jid'] . ' stopped after the time limit (' . $timeout . ' s)' );
             $app->runnerFinish( $id, 'failed', 'stopped after ' . $timeout . ' seconds (setting PANOSPHP_VIEWER_JOB_TIMEOUT)', 'timeout' );
             unset( $running[$id] );
         }
     }
 
-    while( count( $running ) < $parallel && ( $job = $app->runnerTake() ) !== null )
+    // maintenance mode (an administrator, or an update): no new runs - they wait in the queue until it ends
+    while( $update === '' && !$app->maintenanceOn() && count( $running ) < $parallel && ( $job = $app->runnerTake() ) !== null )
     {
         $proc = jobsStart( $job, 0 );
         if( $proc === null )
+        {
+            $app->runnerLog( 'run ' . $job['jid'] . ' (' . $job['type'] . ', project ' . $job['pid'] . ') could not be started - see the run' );
             continue;
+        }
+        $app->runnerLog( 'run ' . $job['jid'] . ' (' . $job['type'] . ', project ' . $job['pid'] . ') started, waited ' . ( time() - (int)$job['created'] ) . ' s' );
         $running[$job['id']] = array( 'proc' => $proc, 'started' => time(), 'dir' => $job['dir'], 'jid' => $job['jid'], 'job' => $job, 'step' => 0 );
     }
+    $runnerReport( 'running', $update !== '' ? 'update' : ( $app->maintenanceOn() ? 'maintenance' : '' ) );
+  }
+  catch( PDOException $e )
+  {
+    fwrite( STDERR, "config-viewer jobs: database: " . $e->getMessage() . " - again in a second\n" );
+    $runnerError = array( 'error' => 'database: ' . substr( $e->getMessage(), 0, 300 ), 'error_at' => time(), 'db_errors' => $runnerError['db_errors'] + 1 );
+    $app->runnerLog( 'database: ' . $e->getMessage() . ' - again in a second' );
+    sleep( 1 );
+  }
     usleep( 250000 );
 }
 
@@ -248,4 +323,6 @@ foreach( $running as $id => $r )
     jobsKill( $r['proc'], $r['jid'] );
     $app->runnerFinish( $id, 'failed', 'the job runner was stopped' );
 }
+$app->runnerLog( 'stopped' );
+$runnerReport( 'stopped' );
 print "config-viewer jobs: stopped\n";

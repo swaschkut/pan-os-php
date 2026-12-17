@@ -110,7 +110,7 @@ const BP_VALIDATION = {
                 "inline-policy-action": {
                     "type": { "multi": true, "options": ["any", "HTTP Command and Control detector", "HTTP2 Command and Control detector", "SSL Command and Control detector", "Unknown-TCP Command and Control detector", "Unknown-UDP Command and Control detector"] },
                     "action": { "multi": false, "options": ["!allow"] },
-                    "local-deep-learning": { "multi": false, "options": ["enable"] }
+                    "local-deep-learning": { "multi": true, "options": ["enable", "disable"] }
                 }
             }
         }
@@ -132,13 +132,15 @@ const BP_VALIDATION = {
             "bp": {
                 "inline-policy-action": {
                     "type": { "multi": false, "options": ["any"] },
-                    "action": { "multi": false, "options": ["alert", "allow", "reset-both", "reset-client", "reset-server"] }
+                    "action": { "multi": false, "options": ["alert", "allow", "reset-both", "reset-client", "reset-server"] },
+                    "local-deep-learning": { "multi": false, "options": ["enable", "disable"] }
                 }
             },
             "visibility": {
                 "inline-policy-action": {
                     "type": { "multi": false, "options": ["any"] },
-                    "action": { "multi": false, "options": ["!allow"] }
+                    "action": { "multi": false, "options": ["!allow"] },
+                    "local-deep-learning": { "multi": true, "options": ["enable", "disable"] }
                 }
             }
         }
@@ -158,13 +160,15 @@ const BP_VALIDATION = {
                     "action": { "multi": false, "options": ["block", "alert", "allow", "continue"] }
                 },
                 "tab": {
-                    "mode": { "multi": false, "options": ["disabled", "ip-user", "domain-user"] }
+                    "mode": { "multi": false, "options": ["disabled", "ip-user", "domain-user"] },
+                    "log-severity": { "multi": true, "options": ["!informational, !low"] }
                 }
             },
             "visibility": {
                 "category": { "multi": false, "options": ["!allow"] },
                 "tab": {
-                    "mode": { "multi": false, "options": ["!disabled"] }
+                    "mode": { "multi": false, "options": ["!disabled"] },
+                    "log-severity": { "multi": true, "options": ["!informational, !low"] }
                 }
             }
         },

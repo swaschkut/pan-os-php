@@ -125,6 +125,23 @@ CertificateCallContext::$supportedActions['display'] = Array(
         PH::print_stdout( "       - Issuer:  ".$issuer );
         PH::print_stdout( "       - CA: ".$CA );
 
+        // the curve, the chain in the configuration, Chrome's distrust of P-256 CA keys, the use (CertificateChain)
+        $a = $object->chainAnalysis();
+        if( $object->getPkeyCurve() !== null )
+            PH::print_stdout( "       - Curve: ".CertificateChain::curveText( $object->getPkeyCurve() )." (".$object->getPkeyCurve().")" );
+        if( $a['info'] !== null )
+        {
+            PH::print_stdout( "       - Chain: ".CertificateChain::chainText( $a ) );
+            PH::print_stdout( "       - Chrome P-256 CA distrust (".CertificateChain::CHROME_P256_DISTRUST."): ".CertificateChain::chromeText( $a ) );
+        }
+        PH::print_stdout( "       - Used by: ".( count( $a['used_by'] ) ? implode( '; ', $a['used_by'] ) : '---' ) );
+        PH::$JSON_TMP['sub']['object'][$object->name()]['curve'] = (string)$object->getPkeyCurve();
+        PH::$JSON_TMP['sub']['object'][$object->name()]['ca'] = $object->isCA();
+        PH::$JSON_TMP['sub']['object'][$object->name()]['chain'] = $a['chain'];
+        PH::$JSON_TMP['sub']['object'][$object->name()]['chain_complete'] = $a['complete'];
+        PH::$JSON_TMP['sub']['object'][$object->name()]['chrome_p256_ca'] = $a['chrome'];
+        PH::$JSON_TMP['sub']['object'][$object->name()]['used_by'] = $a['used_by'];
+
         #print_r( $object->publicKeyDetailArray );
     },
 );
@@ -151,6 +168,7 @@ CertificateCallContext::$supportedActions['exportToExcel'] = array(
         $headers = '<th>ID</th><th>template</th><th>location</th><th>name</th>';
         $headers .= '<th>Algorithm</th><th>not Valid before</th><th>not Valid after</th>';
         $headers .= '<th>Subject</th><th>Issuer</th><th>CA</th>';
+        $headers .= '<th>Key</th><th>Chain</th><th>Chrome P-256 CA distrust (' . CertificateChain::CHROME_P256_DISTRUST . ')</th><th>Used by</th>';
 
 
 
@@ -284,6 +302,15 @@ CertificateCallContext::$supportedActions['exportToExcel'] = array(
                 }
                 $lines .= $context->encloseFunction($CA);
 
+                // the key, the chain in the configuration, Chrome's distrust of P-256 CA keys, the use (CertificateChain)
+                $a = $object->chainAnalysis();
+                $key = '';
+                if( $a['info'] !== null )
+                    $key = $a['info']['algorithm'] === 'ec' ? 'EC ' . CertificateChain::curveText( $a['info']['curve'] ) : strtoupper( $a['info']['algorithm'] ) . ' ' . $a['info']['bits'];
+                $lines .= $context->encloseFunction($key);
+                $lines .= $context->encloseFunction(CertificateChain::chainText( $a ));
+                $lines .= $context->encloseFunction(CertificateChain::chromeText( $a ));
+                $lines .= $context->encloseFunction($a['used_by']);
 
                 $lines .= "</tr>\n";
 

@@ -113,7 +113,8 @@ Security:
 - [ ] audit log (login, member changes, downloads), password reset, OIDC login
   (see [api-rest.md](api-rest.md) decision 1)
 - [ ] adding a member tells the owner whether a user name exists
-- [ ] `tool.php` stays without authentication – replace it by this API or protect it ([api-rest.md](api-rest.md))
+- [x] `tool.php` stays without authentication – replace it by this API or protect it ([api-rest.md](api-rest.md)) –
+  2026-11-29: `tool.php` and the old UI are removed
 
 Model:
 

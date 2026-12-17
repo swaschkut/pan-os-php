@@ -463,7 +463,7 @@ class MERGER extends UTIL
                 $location_array[$key]['parentStore'] = $parentStore;
                 if( $pan->isPanorama() )
                 {
-                    $childDeviceGroups = $findLocation->childDeviceGroups(TRUE);
+                    $childDeviceGroups = $findLocation->childLocations(TRUE);
                     $location_array[$key]['childDeviceGroups'] = $childDeviceGroups;
                 }
                 elseif( ($pan->isFawkes() || $pan->isBuckbeak()) )
@@ -624,7 +624,7 @@ class MERGER extends UTIL
                     if( $objectsLocation == 'shared' )
                         $childDeviceGroups = $pan->deviceGroups;
                     else
-                        $childDeviceGroups = $findLocation->childDeviceGroups(TRUE);
+                        $childDeviceGroups = $findLocation->childLocations(TRUE);
                     $location_array[$key]['childDeviceGroups'] = $childDeviceGroups;
                 }
 

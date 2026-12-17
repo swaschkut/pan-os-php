@@ -1,4 +1,10 @@
 ARG IMAGE=ubuntu:24.10
+# the composer dependencies of composer.json (phpseclib 3 for SSH) - copied to vendor/ below
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json ./
+RUN composer install --no-dev --no-interaction --no-progress --ignore-platform-reqs --optimize-autoloader
+
 FROM ${IMAGE}
 
 ARG php_var="8.3"
@@ -34,7 +40,7 @@ WORKDIR /tools/pan-os-php
 
 COPY appid-toolbox ./appid-toolbox
 COPY lib ./lib
-COPY phpseclib ./phpseclib
+COPY --from=vendor /app/vendor ./vendor
 COPY git-php ./git-php
 COPY utils ./utils
 COPY tests ./tests

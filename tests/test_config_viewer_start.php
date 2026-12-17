@@ -62,6 +62,9 @@ file_put_contents( $bin . '/docker', '#!' . PHP_BINARY . "\n" . <<<'FAKE'
 $a = array_slice( $argv, 1 );
 file_put_contents( getenv( 'FAKE_LOG' ), json_encode( $a ) . "\n", FILE_APPEND );
 if( $a[0] === 'version' ) exit( 0 );
+if( $a[0] === 'compose' ) file_put_contents( getenv( 'FAKE_LOG' ) . '.hostdir', getenv( 'VIEWER_HOST_DIR' ) . "\n" );
+if( $a[0] === 'compose' ) file_put_contents( getenv( 'FAKE_LOG' ) . '.https', json_encode( array( getenv( 'VIEWER_LOCAL_SITES' ), getenv( 'VIEWER_DEFAULT_SNI' ) ) ) . "\n" );
+if( $a[0] === 'info' ) { if( getenv( 'FAKE_INFO' ) === FALSE ) exit( 1 ); echo getenv( 'FAKE_INFO' ), "\n"; exit( 0 ); }
 // images: FAKE_IMAGES (JSON image => id); a pull gives an image a new id; "image rm" of an id in FAKE_INUSE fails
 $imgFile = (string)getenv( 'FAKE_IMAGES' );
 $imgs = $imgFile !== '' && is_file( $imgFile ) ? json_decode( file_get_contents( $imgFile ), TRUE ) : array();
@@ -105,6 +108,10 @@ exit( 0 );
 FAKE
 );
 chmod( $bin . '/docker', 0755 );
+// the stand-in "ip" (interface addresses for setup): two interfaces and the bridge of Docker
+file_put_contents( $bin . '/ip', "#!/bin/sh\nprintf '%s\\n' '2: eth0    inet 10.1.2.3/24 brd 10.1.2.255 scope global eth0\\       valid_lft forever' "
+    . "'3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\\       valid_lft forever' '4: wlan0    inet 192.168.1.20/24 brd 192.168.1.255 scope global wlan0'\n" );
+chmod( $bin . '/ip', 0755 );
 
 $log = $tmp . '/calls.log';
 $baseEnv = array( 'PATH' => $bin . ':' . getenv( 'PATH' ), 'HOME' => $tmp, 'FAKE_LOG' => $log, 'FAKE_DATA' => $data, 'FAKE_VIEWER' => realpath( $viewer ),
@@ -159,6 +166,33 @@ list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_HTTPS' => 'yes', 'VIE
 unlink( $dir . '/.env' );
 list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_HTTPS' => 'yes', 'VIEWER_DOMAIN' => 'viewer.example.com' ) );
 eq( array( $code, env( 'VIEWER_HTTPS' ), env( 'VIEWER_DOMAIN' ), env( 'VIEWER_TLS' ) ), array( 0, 'yes', 'viewer.example.com', 'internal' ), 'setup: HTTPS, own certificate authority' );
+eq( array( env( 'VIEWER_LOCAL_SITES' ), env( 'VIEWER_DEFAULT_SNI' ) ), array( 'localhost, 127.0.0.1, 10.1.2.3, 192.168.1.20', '10.1.2.3' ),
+    'setup with HTTPS: also localhost, 127.0.0.1 and the interface addresses (not the bridge of Docker); a client without a server name gets the certificate of the first interface address' );
+list( $code, $out ) = pv( array( 'status' ) );
+eq( strpos( $out, 'HTTPS as well: localhost, 127.0.0.1, 10.1.2.3, 192.168.1.20' ) !== FALSE, TRUE, 'status: the other HTTPS addresses' );
+list( $code ) = pv( array( 'setup' ), array( 'VIEWER_HTTPS' => 'yes', 'VIEWER_DOMAIN' => 'viewer.example.com', 'VIEWER_LOCAL_SITES' => '127.0.0.1,viewer.example.com, 127.0.0.1  localhost' ) );
+eq( array( $code, env( 'VIEWER_LOCAL_SITES' ), env( 'VIEWER_DEFAULT_SNI' ) ), array( 0, '127.0.0.1, localhost', 'viewer.example.com' ),
+    'setup: own list - the name itself and doubles left out; no interface address in it: a client without a server name gets the certificate of the name' );
+list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_HTTPS' => 'yes', 'VIEWER_DOMAIN' => 'viewer.example.com', 'VIEWER_LOCAL_SITES' => 'localhost, a;b' ) );
+eq( array( $code !== 0, strpos( $out, 'is no host name / IP address' ) !== FALSE, env( 'VIEWER_LOCAL_SITES' ) ), array( TRUE, TRUE, '127.0.0.1, localhost' ), 'setup: a wrong address is refused, the settings stay' );
+// written by hand: the name itself in the list (Caddy would stop), doubles, a default SNI that is none of them - compose
+// gets a clean list, said once
+$keep = (string)file_get_contents( $dir . '/.env' );
+file_put_contents( $dir . '/.env', preg_replace( array( '/^VIEWER_LOCAL_SITES=.*$/m', '/^VIEWER_DEFAULT_SNI=.*$/m' ),
+    array( 'VIEWER_LOCAL_SITES="viewer.example.com, localhost, 127.0.0.1, 127.0.0.1, 10.9.9.9"', 'VIEWER_DEFAULT_SNI=10.1.1.1' ), $keep ) );
+@unlink( $log . '.https' );
+list( $code, $out ) = pv( array( 'restart' ) );
+$https = array_map( function( $l ) { return json_decode( $l, TRUE ); }, file( $log . '.https', FILE_IGNORE_NEW_LINES ) ?: array() );
+eq( array( $code, array_unique( array_map( 'json_encode', $https ) ), substr_count( $out, 'used: "localhost, 127.0.0.1, 10.9.9.9"' ) ),
+    array( 0, array( json_encode( array( 'localhost, 127.0.0.1, 10.9.9.9', 'viewer.example.com' ) ) ), 1 ),
+    'restart: VIEWER_LOCAL_SITES of .env without the name and doubles, a default SNI that is none of them -> the name; said once' );
+file_put_contents( $dir . '/.env', $keep );
+$caddy = (string)file_get_contents( $viewer . '/docker/Caddyfile' );
+$https = (string)file_get_contents( $viewer . '/docker-compose.https.yml' );
+eq( array( (bool)preg_match( '/default_sni \{\$VIEWER_DEFAULT_SNI:127\.0\.0\.1\}/', $caddy ), (bool)preg_match( '/\{\$VIEWER_LOCAL_SITES:127\.0\.0\.1\} \{\s*tls internal\s*import viewer/', $caddy ),
+        (bool)preg_match( '/\{\$VIEWER_DOMAIN:localhost\} \{\s*tls \{\$VIEWER_TLS:internal\}\s*import viewer/', $caddy ),
+        strpos( $https, 'VIEWER_LOCAL_SITES: "${VIEWER_LOCAL_SITES:-127.0.0.1}"' ) !== FALSE, strpos( $https, 'VIEWER_DEFAULT_SNI: "${VIEWER_DEFAULT_SNI:-127.0.0.1}"' ) !== FALSE ),
+    array( TRUE, TRUE, TRUE, TRUE, TRUE ), 'Caddyfile: the name with its certificate, the other addresses with the CA of the viewer, default_sni; compose hands both over (never empty)' );
 list( $code, $out, $calls ) = pv( array( 'restart' ) );
 eq( array( in_array( 'compose -f docker-compose.yml -f docker-compose.https.yml down', $calls, TRUE ), in_array( 'compose -f docker-compose.yml -f docker-compose.https.yml up -d', $calls, TRUE ),
     strpos( $out, 'https://viewer.example.com/' ) !== FALSE ), array( TRUE, TRUE, TRUE ), 'restart with HTTPS: both compose files, https address' );
@@ -185,6 +219,43 @@ eq( array( strpos( $out, 'docker-compose.yml here is older' ) !== FALSE, strpos(
     'status: an old docker-compose.yml without the limits is named' );
 $out = $limits( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '2g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '2', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600' ) );
 eq( strpos( $out, '.env says VIEWER_RUN_MEMORY=6g - not in use yet' ) !== FALSE, TRUE, 'status: .env differs from what runs - restart' );
+// runs at the same time: VIEWER_RUN_PARALLEL (not VIEWER_RUN_CPUS, which is per run)
+eq( array( strpos( $out, 'runs at the same time: 2 (default) - docker-compose.yml here is older than VIEWER_RUN_PARALLEL' ) !== FALSE ), array( TRUE ),
+    'status: a docker-compose.yml without VIEWER_RUN_PARALLEL is named' );
+file_put_contents( $dir . '/.env', "VIEWER_RUN_PARALLEL=4\n", FILE_APPEND );
+list( $code ) = pv( array( 'setup' ) );
+eq( array( $code, env( 'VIEWER_RUN_PARALLEL' ) ), array( 0, '4' ), 'setup: VIEWER_RUN_PARALLEL kept' );
+$out = $limits( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '6g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '2', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600', 'PANOSPHP_VIEWER_JOBS' => '4' ) );
+eq( strpos( $out, 'runs at the same time: 4   (.env: VIEWER_RUN_PARALLEL)' ) !== FALSE, TRUE, 'status: the runs at the same time the job runner has' );
+$out = $limits( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '6g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '2', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600', 'PANOSPHP_VIEWER_JOBS' => '2' ) );
+eq( strpos( $out, '.env says VIEWER_RUN_PARALLEL=4 - not in use yet' ) !== FALSE, TRUE, 'status: VIEWER_RUN_PARALLEL of .env not in use yet - restart' );
+// what the runs at the same time need against what Docker has (CPUs, memory of Docker / its VM)
+$cap = function( array $jobsEnv, string $info ) { return pv( array( 'status' ), array( 'FAKE_JOBS_ENV' => json_encode( $jobsEnv ), 'FAKE_INFO' => $info ) )[1]; };
+$out = $cap( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '6g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '2', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600', 'PANOSPHP_VIEWER_JOBS' => '4' ), '6 17179869184' );
+eq( array( strpos( $out, 'Docker has: 6 CPUs, 16 GB memory; the runs at the same time may use: 8 CPUs, 24 GB' ) !== FALSE, strpos( $out, 'more CPUs than Docker has' ) !== FALSE,
+        strpos( $out, 'more memory than Docker has' ) !== FALSE ), array( TRUE, TRUE, TRUE ), 'status: 4 runs x 2 CPUs / 6g on 6 CPUs / 16 GB - both named' );
+$out = $cap( array( 'PANOSPHP_VIEWER_CONTAINER_MEMORY' => '2g', 'PANOSPHP_VIEWER_CONTAINER_CPUS' => '1.5', 'PANOSPHP_VIEWER_JOB_TIMEOUT' => '3600', 'PANOSPHP_VIEWER_JOBS' => '4' ), '16 34359738368' );
+eq( array( strpos( $out, 'may use: 6 CPUs, 8 GB' ) !== FALSE, strpos( $out, 'more CPUs' ), strpos( $out, 'more memory' ) ), array( TRUE, FALSE, FALSE ), 'status: enough for the runs - no warning (CPUs with a fraction)' );
+file_put_contents( $dir . '/.env', "VIEWER_WEB_WORKERS=16\n", FILE_APPEND );
+list( $code ) = pv( array( 'setup' ) );
+list( $code2, $out2 ) = pv( array( 'setup' ), array( 'VIEWER_WEB_WORKERS' => '100' ) );
+eq( array( $code, env( 'VIEWER_WEB_WORKERS' ), $code2 !== 0, strpos( $out2, 'VIEWER_WEB_WORKERS: not a valid value' ) !== FALSE,
+        strpos( (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/docker-compose.yml' ), 'PHP_CLI_SERVER_WORKERS: "${VIEWER_WEB_WORKERS:-8}"' ) !== FALSE ),
+    array( 0, '16', TRUE, TRUE, TRUE ), 'VIEWER_WEB_WORKERS: kept by setup, checked (1-64), the web part gets it (default 8)' );
+file_put_contents( $dir . '/.env', "VIEWER_UPDATE_CHECK=no\n", FILE_APPEND );
+list( $code ) = pv( array( 'setup' ) );
+list( $code2, $out2 ) = pv( array( 'setup' ), array( 'VIEWER_UPDATE_CHECK' => 'maybe' ) );
+eq( array( $code, env( 'VIEWER_UPDATE_CHECK' ), $code2 !== 0, strpos( $out2, 'VIEWER_UPDATE_CHECK: not a valid value' ) !== FALSE,
+        strpos( (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/docker-compose.yml' ), 'PANOSPHP_VIEWER_UPDATE_CHECK: "${VIEWER_UPDATE_CHECK:-yes}"' ) !== FALSE ),
+    array( 0, 'no', TRUE, TRUE, TRUE ), 'VIEWER_UPDATE_CHECK: kept by setup, yes / no, the web part gets it (default yes)' );
+foreach( array( '0', '17', 'many' ) as $bad )
+{
+    list( $code, $out ) = pv( array( 'setup' ), array( 'VIEWER_RUN_PARALLEL' => $bad ) );
+    eq( array( $code !== 0, strpos( $out, 'VIEWER_RUN_PARALLEL: not a valid value' ) !== FALSE, env( 'VIEWER_RUN_PARALLEL' ) ), array( TRUE, TRUE, '4' ), 'setup: VIEWER_RUN_PARALLEL=' . $bad . ' refused' );
+}
+// the compose file hands it to the job runner
+eq( strpos( (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/docker-compose.yml' ), 'PANOSPHP_VIEWER_JOBS: "${VIEWER_RUN_PARALLEL:-2}"' ) !== FALSE, TRUE,
+    'docker-compose.yml: VIEWER_RUN_PARALLEL -> PANOSPHP_VIEWER_JOBS of the job runner' );
 
 // ---- after the setup: no changes on the command line (users, passwords, projects, tokens: in the browser)
 list( $code, $out, $calls ) = pv( array( 'password', 'admin' ) );
@@ -265,8 +336,29 @@ eq( array( $code, $rm, strpos( $out, 'removed the old image of ' . $viewerImage 
 $setImages();
 list( $code, $out, $calls ) = pv( array( 'update' ), array( 'FAKE_IMAGES' => $imgFile, 'VIEWER_KEEP_OLD_IMAGES' => 'yes' ) );
 eq( array( $code, preg_grep( '/^image rm /', $calls ), preg_grep( '/prune/', $calls ) ), array( 0, array(), array() ), 'update with VIEWER_KEEP_OLD_IMAGES=yes: nothing removed' );
+// update from the browser: the job runner pulled the image of the viewer already and names the one before
+// (VIEWER_UPDATE_OLD) - that one is removed; compose gets the folder of the installation (VIEWER_HOST_DIR)
+$ids = $setImages();
+$before = 'sha256:' . str_repeat( 'e', 64 );
+list( $code, $out, $calls ) = pv( array( 'update' ), array( 'FAKE_IMAGES' => $imgFile, 'VIEWER_UPDATE_OLD' => $viewerImage . ' ' . $before ) );
+eq( array( $code, in_array( 'image rm ' . $before, $calls, TRUE ), trim( (string)file_get_contents( $log . '.hostdir' ) ) ),
+    array( 0, TRUE, $dir ), 'update from the browser: the image of the viewer before the pull of the job runner is removed; compose knows the folder of the installation' );
+eq( strpos( (string)file_get_contents( $viewer . '/docker-compose.yml' ), 'PANOSPHP_VIEWER_HOST_DIR: "${VIEWER_HOST_DIR:-}"' ) !== FALSE, TRUE, 'docker-compose.yml: the job runner gets the folder of the installation' );
 
 eq( pv( array( 'start' ), array( 'PATH' => '/usr/bin:/bin', 'DOCKER' => '/nonexistent/docker' ) )[0] !== 0, TRUE, 'no Docker: a clear error' );
+// bash 3.2 (macOS) stops on an empty array with set -u ("out[@]: unbound variable"); the tests run with a newer bash -
+// so: no array in the scripts except the list of compose files (never empty)
+$arr = array();
+foreach( array( 'panosphp-viewer', 'install-viewer.sh', 'airgap/install.sh' ) as $f )
+    foreach( file( $viewer . '/' . $f ) as $i => $l )
+        if( preg_match( '/\[[@*]\]|=\(\s*\)|\+=\(/', $l ) && strpos( $l, 'files' ) === FALSE )
+            $arr[] = $f . ':' . ( $i + 1 );
+eq( $arr, array(), 'scripts for macOS too (bash 3.2): no array that can be empty' );
+// the scripts of the computer start the bash of the PATH (macOS: a newer one of Homebrew, when there is one)
+$sb = array();
+foreach( array( 'panosphp-viewer', 'install-viewer.sh', 'airgap/install.sh', 'airgap/make-bundle.sh', 'examples/viewer-playbook-run.sh' ) as $f )
+    $sb[$f] = trim( (string)fgets( fopen( $viewer . '/' . $f, 'r' ) ) );
+eq( array_unique( array_values( $sb ) ), array( '#!/usr/bin/env bash' ), 'scripts of the computer: #!/usr/bin/env bash' );
 
 // ---- install-viewer.sh: one file for a computer with internet (downloads from a file:// address here)
 function inst( string $cwd, array $args, array $env = array() ): array

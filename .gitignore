@@ -5,3 +5,8 @@ outputtest.xml
 ext
 # the branch of a built image (docker/Dockerfile, PH::frameworkRelease()) - never in git
 lib/RELEASE
+# composer install (composer.json): the dependencies, e.g. phpseclib - never in git
+/vendor/
+
+# sessions of the local MCP server (utils/pan-os-php-mcp.php): copies of configurations, protocol
+*.mcp/

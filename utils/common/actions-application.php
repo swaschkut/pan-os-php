@@ -474,6 +474,11 @@ ApplicationCallContext::$supportedActions[] = array_merge(ApplicationCallContext
 ApplicationCallContext::$supportedActions['move'] = array(
     'name' => 'move',
     'MainFunction' => function (ApplicationCallContext $context) {
+        if( ( $snippetReason = PH::moveSnippetSkipReason( $context->object, $context->arguments['location'] ) ) !== null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", $snippetReason );
+            return;
+        }
         $object = $context->object;
 
         if( !$object->isApplicationCustom() && !$object->isApplicationFilter() && !$object->isApplicationGroup() )
@@ -523,7 +528,7 @@ ApplicationCallContext::$supportedActions['move'] = array(
                 {
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
-                    $locations = $findSubSystem->childDeviceGroups(TRUE);
+                    $locations = $findSubSystem->childLocations(TRUE);
                     foreach( $locations as $childloc )
                     {
                         if( PH::getLocationString($ref) == $childloc->name() )
@@ -555,7 +560,7 @@ ApplicationCallContext::$supportedActions['move'] = array(
                 {
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
-                    $locations = $findSubSystem->childDeviceGroups(TRUE);
+                    $locations = $findSubSystem->childLocations(TRUE);
                     foreach( $locations as $childloc )
                     {
                         if( PH::getLocationString($ref) == $childloc->name() )

@@ -185,6 +185,67 @@ foreach( array( 'enable', 'disable', null ) as $ldlValue )
 }
 PH::$shadow_bp_jsonfile = $shipped;
 
+// visibility of the shipped BP JSON: [ "enable", "disable" ] - every setting is visible, alert-only-set changes nothing
+$ldlVisibility = array();
+foreach( array( 'spyware', 'vulnerability' ) as $type )
+    foreach( SecurityProfile2::inlineML_localDeepLearningEntries( $shipped[$type]['cloud-inline']['visibility'] ) as $e )
+        $ldlVisibility[] = $type . ':' . implode( ',', $e['types'] ) . '=' . implode( ',', $e['validates'] );
+eq( $ldlVisibility, array( 'spyware:any=enable,disable', 'vulnerability:any=enable,disable' ), 'shipped BP JSON visibility: local-deep-learning enable and disable' );
+eq( SecurityProfile2::localDeepLearningAnyValue( array( 'enable', 'disable' ) ), TRUE, 'enable + disable: every value' );
+eq( SecurityProfile2::localDeepLearningAnyValue( array( 'enable', '!enable' ) ), TRUE, 'enable + !enable: every value' );
+eq( SecurityProfile2::localDeepLearningAnyValue( array( 'enable' ) ), FALSE, 'enable only' );
+eq( SecurityProfile2::localDeepLearningAnyValue( array( '!disable' ) ), FALSE, '!disable only' );
+eq( SecurityProfile2::localDeepLearningValueComplies( 'disable', array( 'disable', 'enable' ) ), TRUE, 'disable complies with [ disable, enable ]' );
+eq( SecurityProfile2::localDeepLearningValueComplies( '', array( 'enable', 'disable' ) ), TRUE, 'no element complies with [ enable, disable ]' );
+eq( SecurityProfile2::localDeepLearningValueComplies( 'disable', array( 'enable' ) ), FALSE, 'disable does not comply with [ enable ]' );
+eq( SecurityProfile2::localDeepLearningValueComplies( '', array( 'enable' ) ), FALSE, 'no element does not comply with [ enable ]' );
+
+/** configuration of PAN-OS 12.2: AS HTTP enable / HTTP2 disable / others none, VP SQL Injection disable / Command Injection none */
+function configMixed()
+{
+    $e = function( $name, $ldl ) {
+        return '<entry name="' . $name . '"><inline-policy-action>reset-both</inline-policy-action>' . ( $ldl === '-' ? '' : '<local-deep-learning>' . $ldl . '</local-deep-learning>' ) . '</entry>';
+    };
+    $xml = '<config version="12.2.0" urldb="paloaltonetworks"><mgt-config><users/></mgt-config><shared/>'
+        . '<devices><entry name="localhost.localdomain"><vsys><entry name="vsys1"><profiles>'
+        . '<spyware><entry name="AS-1"><rules/><mica-engine-spyware-enabled>' . $e( 'HTTP Command and Control detector', 'enable' )
+        . $e( 'HTTP2 Command and Control detector', 'disable' ) . $e( 'SSL Command and Control detector', '-' ) . $e( 'Unknown-TCP Command and Control detector', '-' )
+        . $e( 'Unknown-UDP Command and Control detector', '-' ) . '</mica-engine-spyware-enabled><cloud-inline-analysis>yes</cloud-inline-analysis></entry></spyware>'
+        . '<vulnerability><entry name="VP-1"><rules/><mica-engine-vulnerability-enabled>' . $e( 'SQL Injection', 'disable' ) . $e( 'Command Injection', '-' )
+        . '</mica-engine-vulnerability-enabled><cloud-inline-analysis>yes</cloud-inline-analysis></entry></vulnerability>'
+        . '</profiles></entry></vsys></entry></devices></config>';
+    $pan = new PANConf();
+    ob_start();
+    $pan->load_from_xmlstring( $xml );
+    ob_end_clean();
+    $vsys = $pan->findVirtualSystem( 'vsys1' );
+    return array( $vsys->AntiSpywareProfileStore->find( 'AS-1' ), $vsys->VulnerabilityProfileStore->find( 'VP-1' ) );
+}
+$asMixed = array( 'HTTP' => 'enable', 'HTTP2' => 'disable', 'SSL' => '-', 'Unknown-TCP' => '-', 'Unknown-UDP' => '-' );
+$vpMixed = array( 'SQL Injection' => 'disable', 'Command Injection' => '-' );
+list( $as, $vp ) = configMixed();
+foreach( array( 'HTTP', 'HTTP2' ) as $d )
+    eq( $as->inlineML_localDeepLearningDetectorComplies( 'visibility', $d . ' Command and Control detector' ), TRUE, 'shipped visibility: AS ' . $d . ' (' . $asMixed[$d] . ') visible' );
+eq( $vp->inlineML_localDeepLearningDetectorComplies( 'visibility', 'SQL Injection', 'vulnerability' ), TRUE, 'shipped visibility: VP SQL Injection (disable) visible' );
+eq( $vp->inlineML_localDeepLearningDetectorComplies( 'visibility', 'Command Injection', 'vulnerability' ), TRUE, 'shipped visibility: VP Command Injection (no element) visible' );
+eq( $as->inlineML_localDeepLearningComplies( 'visibility' ), TRUE, 'shipped visibility: AS profile local deep learning visible' );
+eq( $vp->inlineML_localDeepLearningComplies( 'visibility', 'vulnerability' ), TRUE, 'shipped visibility: VP profile local deep learning visible' );
+eq( $as->inlineML_localDeepLearningComplies( 'bp' ), FALSE, 'shipped bp ([ enable ]): AS with HTTP2 disable is not best practice' );
+ob_start();
+$as->inlineML_AlertOnlySet();
+$sendAPI = false;
+$vp->inlineML_AlertOnlySet( $sendAPI );
+ob_end_clean();
+eq( ldl( $as, 'mica-engine-spyware-enabled' ), $asMixed, 'shipped visibility: AS alert-only-set keeps every local-deep-learning setting' );
+eq( ldl( $vp, 'mica-engine-vulnerability-enabled' ), $vpMixed, 'shipped visibility: VP alert-only-set keeps every local-deep-learning setting (no element stays)' );
+list( $as, $vp ) = configMixed();
+ob_start();
+$as->inlineML_BestPracticeSet();
+$vp->inlineML_BestPracticeSet();
+ob_end_clean();
+eq( ldl( $as, 'mica-engine-spyware-enabled' ), array( 'HTTP' => 'enable', 'HTTP2' => 'enable' ) + $asMixed, 'shipped bp: AS best-practice-set sets enable' );
+eq( ldl( $vp, 'mica-engine-vulnerability-enabled' ), array( 'SQL Injection' => 'enable', 'Command Injection' => 'enable' ), 'shipped bp: VP best-practice-set sets enable' );
+
 // iron-skillet snippets: no local-deep-learning in any version (as the firewall writes a new profile)
 foreach( array( '11.1', '11.2', '12.1', '12.2' ) as $version )
 {

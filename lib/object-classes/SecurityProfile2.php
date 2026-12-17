@@ -1446,7 +1446,9 @@ class SecurityProfile2
 
     /**
      * AS inline cloud analysis: the BP JSON spyware -> cloud-inline -> bp|visibility -> inline-policy-action entries
-     * with 'local-deep-learning'; each as array( 'types' => detector names or 'any', 'validate' => 'enable' / '!disable' )
+     * with 'local-deep-learning'; each as array( 'types' => detector names or 'any', 'validate' => first value
+     * ('enable' / '!disable'), 'validates' => all values of the list - a value complies when it complies with one of
+     * them; a list with 'enable' and 'disable' allows every setting, also no element )
      */
     public static function inlineML_localDeepLearningEntries( $check_array ): array
     {
@@ -1457,11 +1459,40 @@ class SecurityProfile2
         {
             if( empty( $entry['local-deep-learning'] ) || empty( $entry['type'] ) )
                 continue;
-            $validate = is_array( $entry['local-deep-learning'] ) ? (string)$entry['local-deep-learning'][0] : (string)$entry['local-deep-learning'];
+            $validates = array_values( array_map( 'strval', is_array( $entry['local-deep-learning'] ) ? $entry['local-deep-learning'] : array( $entry['local-deep-learning'] ) ) );
             $types = is_array( $entry['type'] ) ? $entry['type'] : array( $entry['type'] );
-            $ret[] = array( 'types' => $types, 'validate' => $validate );
+            $ret[] = array( 'types' => $types, 'validate' => $validates[0], 'validates' => $validates );
         }
         return $ret;
+    }
+
+    /**
+     * local-deep-learning value ('' = no element) against the values of one BP JSON entry (inlineML_localDeepLearningEntries()):
+     * complies with one of them; a list that allows 'enable' and 'disable' allows every setting (also no element)
+     */
+    public static function localDeepLearningValueComplies( $value, array $validates ): bool
+    {
+        if( self::localDeepLearningAnyValue( $validates ) )
+            return TRUE;
+        foreach( $validates as $validate )
+            if( self::bpValueComplies( $value, (string)$validate ) )
+                return TRUE;
+        return FALSE;
+    }
+
+    /** TRUE when the values of one BP JSON entry allow 'enable' and 'disable' (e.g. [ "enable", "disable" ]): nothing to check, nothing to set */
+    public static function localDeepLearningAnyValue( array $validates ): bool
+    {
+        foreach( array( 'enable', 'disable' ) as $value )
+        {
+            $ok = FALSE;
+            foreach( $validates as $validate )
+                if( self::bpValueComplies( $value, (string)$validate ) )
+                    $ok = TRUE;
+            if( !$ok )
+                return FALSE;
+        }
+        return TRUE;
     }
 
     /**
@@ -1480,7 +1511,7 @@ class SecurityProfile2
             if( !in_array( 'any', $entry['types'], TRUE ) && !in_array( $detector, $entry['types'], TRUE ) )
                 continue;
             $value = $this->additional[$t['container']][$detector]['local-deep-learning'] ?? '';
-            if( !self::bpValueComplies( $value, $entry['validate'] ) )
+            if( !self::localDeepLearningValueComplies( $value, $entry['validates'] ) )
                 return FALSE;
             $ret = TRUE;
         }
@@ -1510,6 +1541,7 @@ class SecurityProfile2
      * (positive: that value; '!disable': 'enable', '!enable': 'disable'). Only detectors that have local deep learning
      * in the PAN-OS version of the location ($localDeepLearningMinVersion); others are never set.
      * A listed model without the element gets it written explicitly (no element: not set; PANW documents no default).
+     * A list with 'enable' and 'disable' (e.g. visibility) allows every setting: the model is not changed, no element written.
      * Nothing listed / PAN-OS without local deep learning: no change, nothing written. @return bool TRUE: changed
      */
     public function inlineML_localDeepLearningSetFromJSON( string $section, string $secprof_type = 'spyware' ): bool
@@ -1536,9 +1568,12 @@ class SecurityProfile2
                 if( !in_array( 'any', $entry['types'], TRUE ) && !in_array( $detector, $entry['types'], TRUE ) )
                     continue;
                 // the BP JSON lists it: an existing element that complies is kept; otherwise the element is written
-                // explicitly - also when it is missing (no element: not set, PANW documents no default)
+                // explicitly - also when it is missing (no element: not set, PANW documents no default).
+                // Both values allowed ([ "enable", "disable" ]): every setting is kept, also no element
+                if( self::localDeepLearningAnyValue( $entry['validates'] ) )
+                    continue;
                 $node = DH::findFirstElement( 'local-deep-learning', $detectorNode );
-                if( $node !== FALSE && self::bpValueComplies( $node->textContent, $entry['validate'] ) )
+                if( $node !== FALSE && self::localDeepLearningValueComplies( $node->textContent, $entry['validates'] ) )
                     continue;
                 $target = $entry['validate'];
                 if( strpos( $target, '!' ) === 0 )

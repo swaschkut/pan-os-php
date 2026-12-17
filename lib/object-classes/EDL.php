@@ -147,8 +147,9 @@ class EDL
         if( strlen($this->name) < 1 )
             derr("edl name '" . $this->name . "' is not valid.", $xml);
 
+        // an entry without <type> (e.g. an external dynamic list of the SCM API without 'type'): no type
         $tmp_type_node = DH::findFirstElement('type', $xml);
-        $tmp_type = DH::firstChildElement($tmp_type_node);
+        $tmp_type = $tmp_type_node === FALSE ? FALSE : DH::firstChildElement($tmp_type_node);
         if( $tmp_type !== FALSE )
         {
             $this->type = $tmp_type->nodeName;

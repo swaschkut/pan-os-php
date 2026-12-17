@@ -41,6 +41,58 @@ trait ViewerAppKeys
             'conntest' => ( $n['conntest'] ?? 'selected' ) === 'all' ? 'all' : 'selected' );
     }
 
+    // ------------------------------------------------------------------ offline mode (no internet)
+
+    /**
+     * the hosts of the internet the viewer itself talks to (besides the SCM tenants, kind scm = TSG): PANW data, Threat
+     * Vault, the sign-in at Palo Alto Networks, MaxMind. Firewalls / Panoramas, LDAP servers and the hosts of users are no
+     * internet here - the offline mode does not touch them.
+     */
+    const INTERNET_HOSTS = array( '*.paloaltonetworks.com', '*.prismaaccess.com', 'download.maxmind.com' );
+    const OFFLINE_WHY = 'offline mode: the viewer does not use the internet (an administrator turns it off: the button "offline" at the top)';
+
+    /**
+     * offline mode: nothing goes to the internet (update check of the image, PANW data, Threat Vault, SCM / TSG, MaxMind),
+     * so the viewer does not wait for time-outs without internet. Firewalls / Panoramas stay reachable as before.
+     * An administrator turns it on / off; PANOSPHP_VIEWER_OFFLINE=yes (.env VIEWER_OFFLINE=yes) keeps it on.
+     */
+    public function offlineGet(): array
+    {
+        $fixed = in_array( strtolower( (string)getenv( 'PANOSPHP_VIEWER_OFFLINE' ) ), array( 'yes', 'on', '1', 'true' ), TRUE );
+        $row = $this->q( "SELECT value FROM settings WHERE name = 'offline'" )->fetch();
+        $o = $row ? json_decode( $row['value'], TRUE ) : null;
+        return array( 'on' => $fixed || !empty( $o['on'] ), 'fixed' => $fixed,
+            'by' => is_string( $o['by'] ?? null ) ? $o['by'] : null, 'at' => isset( $o['at'] ) ? (int)$o['at'] : null );
+    }
+
+    public function offlineOn(): bool
+    {
+        return $this->offlineGet()['on'];
+    }
+
+    /** PUT offline (administrator) */
+    public function offlineSet( array $user, $on ): array
+    {
+        $on = !empty( $on ) && $on !== 'false';
+        if( !$on && $this->offlineGet()['fixed'] )
+            throw new ViewerException( 'the offline mode is set on the computer of the viewer (VIEWER_OFFLINE=yes in .env)', 409 );
+        $this->q( "INSERT INTO settings (name, value) VALUES ('offline', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+            array( json_encode( array( 'on' => $on, 'by' => (string)$user['name'], 'at' => time() ) ) ) );
+        return $this->offlineGet();
+    }
+
+    /** is this target in the internet (offline mode): an SCM tenant, or one of INTERNET_HOSTS */
+    public static function internetTarget( string $kind, string $target ): bool
+    {
+        if( $kind === 'scm' || $kind === 'egressip' )
+            return TRUE;
+        $target = strtolower( $target );
+        foreach( self::INTERNET_HOSTS as $e )
+            if( self::networkMatch( $e, 'panos', $target, array() ) )
+                return TRUE;
+        return FALSE;
+    }
+
     public function networkSet( array $in ): array
     {
         $lists = array();
@@ -54,7 +106,7 @@ trait ViewerAppKeys
             $lists[$k] = array();
             foreach( $v as $e )
             {
-                $e = strtolower( trim( (string)$e ) );
+                $e = strtolower( trim( self::str( $e ) ) );
                 if( $e === '' )
                     continue;
                 if( !self::networkPattern( $e ) )
@@ -133,6 +185,9 @@ trait ViewerAppKeys
      */
     public function networkRefusal( string $kind, string $target, ?array $user = null ): ?string
     {
+        // offline mode: the internet first - without a DNS query (that waits without internet)
+        if( self::internetTarget( $kind, $target ) && $this->offlineOn() )
+            return self::OFFLINE_WHY;
         $n = $this->networkGet();
         if( !$n['enabled'] )
             return 'network for runs is off (an administrator turns it on: Account, Network for runs)';
@@ -171,6 +226,148 @@ trait ViewerAppKeys
     {
         $p = $this->projectGet( $user, $pid, 'owner' );
         $this->q( 'UPDATE projects SET network = ? WHERE id = ?', array( !empty( $enabled ) && $enabled !== 'false' ? 1 : 0, $p['id'] ) );
+        return self::projectPublic( $this->projectGet( $user, $pid, 'owner' ) );
+    }
+
+    // ------------------------------------------------------------------ API keys through API tokens (todo/mcp-server.md, step 4)
+
+    /** a stored comma list of permissions as a list (only known ones, in the order of TOKEN_KEY_PERMS) */
+    public static function permList( $stored ): array
+    {
+        $have = array_filter( array_map( 'trim', explode( ',', is_string( $stored ) ? $stored : '' ) ), 'strlen' );
+        return array_values( array_intersect( self::TOKEN_KEY_PERMS, $have ) );
+    }
+
+    /** permissions of a request (list of names): checked, in the order of TOKEN_KEY_PERMS */
+    private static function permArg( $in, string $what ): array
+    {
+        if( $in === null || $in === '' )
+            return array();
+        if( !is_array( $in ) )
+            throw new ViewerException( $what . ': a list of ' . implode( ', ', self::TOKEN_KEY_PERMS ), 400 );
+        foreach( $in as $x )
+            if( !is_string( $x ) || !in_array( $x, self::TOKEN_KEY_PERMS, TRUE ) )
+                throw new ViewerException( $what . ': a list of ' . implode( ', ', self::TOKEN_KEY_PERMS ), 400 );
+        // the chain read -> write -> commit -> push -> push-unapproved: each needs the one before it
+        foreach( self::TOKEN_KEY_PERMS as $i => $perm )
+            if( $i > 0 && in_array( $perm, $in, TRUE ) && !in_array( self::TOKEN_KEY_PERMS[$i - 1], $in, TRUE ) )
+                throw new ViewerException( $what . ': "' . $perm . '" needs "' . self::TOKEN_KEY_PERMS[$i - 1] . '" (read -> write -> commit -> push -> push-unapproved)', 400 );
+        return array_values( array_intersect( self::TOKEN_KEY_PERMS, $in ) );
+    }
+
+    /** what the user unlocks for this key: its own setting, else the general one of the user */
+    private function keyUnlocked( array $user, array $k ): array
+    {
+        if( !in_array( $k['kind'], self::TOKEN_KEY_KINDS, TRUE ) )
+            return array();
+        if( $k['token_perms'] !== null )
+            return self::permList( $k['token_perms'] );
+        $u = $this->q( 'SELECT token_key_perms FROM users WHERE id = ?', array( $user['id'] ) )->fetch();
+        return self::permList( $u ? $u['token_key_perms'] : '' );
+    }
+
+    /**
+     * the permissions and keys of a new token: only what the user unlocks (in general or for one of the keys), keys of
+     * the user only. The use is checked again every time (tokenKeyCheck): what the user takes back stops at once.
+     * @return array( perms, kids|null )
+     */
+    private function tokenKeyArgs( array $user, $perms, $kids ): array
+    {
+        $perms = self::permArg( $perms, 'key_perms' );
+        if( count( $perms ) === 0 )
+            return array( array(), null );
+        $keys = $this->q( 'SELECT * FROM user_keys WHERE user_id = ?', array( $user['id'] ) )->fetchAll();
+        if( $kids !== null )
+        {
+            if( !is_array( $kids ) || count( $kids ) === 0 || count( $kids ) > 100 )
+                throw new ViewerException( 'key_kids: a list of your keys (kid), or none for every key', 400 );
+            $mine = array_column( $keys, null, 'kid' );
+            foreach( $kids as $kid )
+                if( !is_string( $kid ) || !isset( $mine[$kid] ) || !in_array( $mine[$kid]['kind'], self::TOKEN_KEY_KINDS, TRUE ) )
+                    throw new ViewerException( 'key_kids: ' . ( is_string( $kid ) ? substr( $kid, 0, 40 ) : '?' ) . ' is not one of your keys of a firewall / Panorama / SCM tenant', 400 );
+            $kids = array_values( array_unique( $kids ) );
+            $keys = array_values( array_filter( $keys, function( $k ) use ( $kids ) { return in_array( $k['kid'], $kids, TRUE ); } ) );
+        }
+        foreach( $perms as $perm )
+        {
+            $ok = FALSE;
+            foreach( $keys as $k )
+                if( in_array( $perm, $this->keyUnlocked( $user, $k ), TRUE ) )
+                    $ok = TRUE;
+            if( !$ok )
+                throw new ViewerException( 'key_perms: "' . $perm . '" is not unlocked for ' . ( $kids === null ? 'any' : 'these' ) . ' of your keys (Account, My API keys: API tokens)', 403 );
+        }
+        return array( $perms, $kids );
+    }
+
+    /**
+     * may the caller use the API key $k for $perm? A person: yes (his own key - the query found it by his user). A token:
+     * the permission of the token, the key in its list (when it has one), and the user unlocks it for this key now.
+     */
+    public function tokenKeyCheck( array $user, array $k, string $perm ): void
+    {
+        if( !isset( $user['token'] ) )
+            return;
+        $t = $user['token'];
+        if( !in_array( $perm, (array)( $t['key_perms'] ?? array() ), TRUE ) )
+            throw new ViewerException( 'not allowed with this API token: it may not use your API keys for "' . $perm . '" (a new token with key permission)', 403 );
+        if( isset( $t['key_kids'] ) && is_array( $t['key_kids'] ) && !in_array( $k['kid'], $t['key_kids'], TRUE ) )
+            throw new ViewerException( 'not allowed with this API token: the key ' . $k['kid'] . ' is not one of the keys of the token', 403 );
+        if( !in_array( $perm, $this->keyUnlocked( $user, $k ), TRUE ) )
+            throw new ViewerException( 'not allowed with an API token: you have not unlocked "' . $perm . '" of this key for API tokens (Account, My API keys)', 403 );
+    }
+
+    /** PUT keys/token-access {perms}: what API tokens may do with the keys of the user in general (a key can have its own) */
+    public function keyTokenAccessSet( array $user, $perms ): array
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not found', 404 );
+        $this->q( 'UPDATE users SET token_key_perms = ? WHERE id = ?', array( implode( ',', self::permArg( $perms, 'perms' ) ), $user['id'] ) );
+        return array( 'token_access' => $this->keyTokenAccess( $user ) );
+    }
+
+    public function keyTokenAccess( array $user ): array
+    {
+        $u = $this->q( 'SELECT token_key_perms FROM users WHERE id = ?', array( $user['id'] ) )->fetch();
+        return array( 'perms' => self::permList( $u ? $u['token_key_perms'] : '' ), 'known' => self::TOKEN_KEY_PERMS, 'kinds' => self::TOKEN_KEY_KINDS );
+    }
+
+    /**
+     * for an API token (MCP list_keys): the keys of its user it may use - kid, kind, target, port, label and what the token
+     * may do with each (empty: nothing; why). Never the secret, not its last characters.
+     */
+    public function tokenKeys( array $user ): array
+    {
+        $out = array();
+        foreach( $this->q( 'SELECT * FROM user_keys WHERE user_id = ? ORDER BY kind, target', array( $user['id'] ) )->fetchAll() as $k )
+        {
+            if( !in_array( $k['kind'], self::TOKEN_KEY_KINDS, TRUE ) )
+                continue;
+            $perms = array();
+            $why = null;
+            foreach( self::TOKEN_KEY_PERMS as $perm )
+            {
+                try
+                {
+                    $this->tokenKeyCheck( $user, $k, $perm );
+                    $perms[] = $perm;
+                }
+                catch( ViewerException $e )
+                {
+                    $why = $why ?? $e->getMessage();
+                }
+            }
+            $out[] = array( 'kid' => $k['kid'], 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $k['port'] !== null ? (int)$k['port'] : null, 'label' => $k['label'],
+                'perms' => $perms, 'why' => count( $perms ) > 0 ? null : $why, 'network_refused' => $this->networkRefusal( $k['kind'], $k['target'], $user ) );
+        }
+        return $out;
+    }
+
+    /** MCP (AI assistants, api.php/mcp) for this project on / off: the owner (a token is never the owner) */
+    public function projectMcpSet( array $user, $pid, $enabled ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'owner' );
+        $this->q( 'UPDATE projects SET mcp = ? WHERE id = ?', array( $enabled === TRUE || $enabled === 1 || $enabled === '1' || $enabled === 'true' ? 1 : 0, $p['id'] ) );
         return self::projectPublic( $this->projectGet( $user, $pid, 'owner' ) );
     }
 
@@ -233,6 +430,16 @@ trait ViewerAppKeys
                 throw new ViewerException( 'target: one of ' . implode( ', ', self::KEY_NAMED ), 400 );
             return strtolower( $t );
         }
+        // SSH console: user@host (the user may contain '@' - the host is after the last one)
+        if( $kind === 'ssh' )
+        {
+            $at = strrpos( $t, '@' );
+            $u = $at !== FALSE ? substr( $t, 0, $at ) : '';
+            $h = $at !== FALSE ? strtolower( substr( $t, $at + 1 ) ) : '';
+            if( !preg_match( '/^[A-Za-z0-9][A-Za-z0-9._@\\\\-]{0,63}$/', $u ) || ( filter_var( $h, FILTER_VALIDATE_IP ) === FALSE && !preg_match( '/^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$/', $h ) ) )
+                throw new ViewerException( 'target: user@host of the firewall / Panorama (user: letters, digits . _ @ \\ -)', 400 );
+            return $u . '@' . $h;
+        }
         if( $kind === 'other' )
         {
             if( !preg_match( '/^[A-Za-z0-9][A-Za-z0-9._@-]{0,99}$/', $t ) || self::keyKindOf( $t ) !== 'other' )
@@ -248,6 +455,11 @@ trait ViewerAppKeys
     /** the kind of a key store entry name (without the port) */
     private static function keyKindOf( string $name ): string
     {
+        // the key store of the command line (SshKeyStore): SSH logins ssh_<user>@<host>, host keys sshhostkey_<host>
+        if( strpos( $name, 'sshhostkey_' ) === 0 && strlen( $name ) > 11 )
+            return 'sshhostkey';
+        if( strpos( $name, 'ssh_' ) === 0 && strpos( $name, '@' ) !== FALSE )
+            return 'ssh';
         if( preg_match( '/^tsg_id[0-9]{1,20}$/', $name ) )
             return 'scm';
         if( preg_match( '/^egressip_tsg_id[0-9]{1,20}$/', $name ) )
@@ -271,6 +483,9 @@ trait ViewerAppKeys
             return 'egressip_tsg_id' . $target . ':' . $secret;
         if( $kind === 'ldap' )
             return 'ldap_user' . $target . ':' . $secret;
+        // as the command line keeps it (SshKeyStore): the password in base64, the port always
+        if( $kind === 'ssh' )
+            return 'ssh_' . $target . '%' . ( $port ?? 22 ) . ':' . base64_encode( $secret );
         if( $kind === 'panos' && $port !== null && $port !== 443 )
             return $target . '%' . $port . ':' . $secret;
         return $target . ':' . $secret;
@@ -294,11 +509,14 @@ trait ViewerAppKeys
         if( isset( $user['token'] ) )
             throw new ViewerException( 'not found', 404 );
         $out = array();
-        foreach( $this->q( 'SELECT kid, kind, target, port, label, hint, created, last_used FROM user_keys WHERE user_id = ? ORDER BY kind, target', array( $user['id'] ) )->fetchAll() as $k )
+        foreach( $this->q( 'SELECT kid, kind, target, port, label, hint, created, last_used, token_perms FROM user_keys WHERE user_id = ? ORDER BY kind, target', array( $user['id'] ) )->fetchAll() as $k )
             $out[] = array( 'kid' => $k['kid'], 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $k['port'] !== null ? (int)$k['port'] : null, 'label' => $k['label'],
                 'hint' => '…' . $k['hint'], 'created' => (int)$k['created'], 'last_used' => $k['last_used'] !== null ? (int)$k['last_used'] : null,
                 'import' => in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ),
-                'refused' => in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) ? $this->networkRefusal( $k['kind'], $k['target'], $user ) : null );
+                'refused' => in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) ? $this->networkRefusal( $k['kind'], $k['target'], $user ) : null,
+                // API tokens: the setting of this key (null: the general one) and what it gives
+                'token_perms' => $k['token_perms'] !== null ? self::permList( $k['token_perms'] ) : null,
+                'token_unlocked' => $this->keyUnlocked( $user, $k ) );
         return $out;
     }
 
@@ -308,7 +526,8 @@ trait ViewerAppKeys
         $label = $label === '' ? $target : self::checkLabel( $label, 'label' );
         $this->q( 'INSERT INTO user_keys (kid, user_id, kind, target, port, label, secret, hint, created) VALUES (?,?,?,?,?,?,?,?,?)
             ON CONFLICT(user_id, kind, target) DO UPDATE SET secret = excluded.secret, hint = excluded.hint, label = excluded.label, port = excluded.port, created = excluded.created',
-            array( self::randomId( 8 ), $user['id'], $kind, $target, $port, $label, $this->seal( $secret ), substr( $secret, -4 ), time() ) );
+            // an SSH password: no part of it is shown
+            array( self::randomId( 8 ), $user['id'], $kind, $target, $port, $label, $this->seal( $secret ), $kind === 'ssh' ? '' : substr( $secret, -4 ), time() ) );
     }
 
     /**
@@ -324,9 +543,9 @@ trait ViewerAppKeys
             throw new ViewerException( 'kind: ' . implode( ', ', array_keys( self::KEY_KINDS ) ), 400 );
         $target = self::keyTarget( $kind, $in['target'] ?? null );
         $port = null;
-        if( $kind === 'panos' && isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
+        if( ( $kind === 'panos' || $kind === 'ssh' ) && isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
         {
-            if( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
+            if( !ctype_digit( self::str( $in['port'] ) ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
                 throw new ViewerException( 'port: 1-65535', 400 );
             $port = (int)$in['port'];
         }
@@ -338,11 +557,18 @@ trait ViewerAppKeys
                 throw new ViewerException( 'client_id / client_secret: no "%" or ":"', 400 );
             $secret = $id . '%' . $sec;
         }
+        elseif( $kind === 'ssh' )
+        {
+            // the password of the SSH login (any character but control characters; ':' is fine - it is no key store line)
+            $secret = $in['key'] ?? $in['password'] ?? null;
+            if( !is_string( $secret ) || $secret === '' || strlen( $secret ) > 1000 || preg_match( '/[\x00-\x1F\x7F]/', $secret ) )
+                throw new ViewerException( 'password: 1-1000 characters, no control characters', 400 );
+        }
         else
             $secret = self::keySecret( $in['key'] ?? null, 'key', in_array( $kind, array( 'named', 'other', 'ldap' ), TRUE ) );
-        if( !in_array( $kind, array( 'named', 'other', 'ldap' ), TRUE ) && strlen( $secret ) < 8 )
+        if( !in_array( $kind, array( 'named', 'other', 'ldap', 'ssh' ), TRUE ) && strlen( $secret ) < 8 )
             throw new ViewerException( 'key: at least 8 characters', 400 );
-        $this->keyStore( $user, $kind, $target, $port, (string)( $in['label'] ?? '' ), $secret );
+        $this->keyStore( $user, $kind, $target, $port, self::str( $in['label'] ?? '' ), $secret );
         foreach( $this->keyList( $user ) as $k )
             if( $k['kind'] === $kind && $k['target'] === $target )
                 return $k;
@@ -392,7 +618,6 @@ trait ViewerAppKeys
         $sslv = curl_getinfo( $ch, CURLINFO_SSL_VERIFYRESULT );
         $certs = curl_getinfo( $ch, CURLINFO_CERTINFO );
         $https = stripos( $url, 'https:' ) === 0;
-        curl_close( $ch );
         rewind( $verbose );
         $vlog = (string)stream_get_contents( $verbose, 64000 );
         fclose( $verbose );
@@ -449,7 +674,7 @@ trait ViewerAppKeys
         $port = null;
         if( isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
         {
-            if( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
+            if( !ctype_digit( self::str( $in['port'] ) ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
                 throw new ViewerException( 'port: 1-65535', 400 );
             $port = (int)$in['port'];
         }
@@ -459,12 +684,12 @@ trait ViewerAppKeys
         $path = $in['path'] ?? '/api/';
         if( !in_array( $path, array( '/api/', '/', '/php/login.php' ), TRUE ) )
             throw new ViewerException( 'path: /api/, / or /php/login.php', 400 );
-        $tls = (string)( $in['tls'] ?? '' );
+        $tls = self::str( $in['tls'] ?? '' );
         if( !in_array( $tls, array( '', '1.2', '1.3' ), TRUE ) )
             throw new ViewerException( 'tls: empty (auto), 1.2 or 1.3', 400 );
         $verify = !empty( $in['verify'] ) && $in['verify'] !== 'false';
         $proxy = !( isset( $in['proxy'] ) && ( $in['proxy'] === FALSE || $in['proxy'] === 'false' ) );
-        $sni = trim( strtolower( (string)( $in['servername'] ?? '' ) ) );
+        $sni = trim( strtolower( self::str( $in['servername'] ?? '' ) ) );
         if( $sni !== '' && ( strlen( $sni ) > 253 || !preg_match( '/^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$/', $sni ) ) )
             throw new ViewerException( 'servername: the host name of the certificate (only the name is sent, the connection goes to the target)', 400 );
         if( ( $why = $this->networkRefusal( 'panos', $target, $user ) ) !== null )
@@ -472,7 +697,7 @@ trait ViewerAppKeys
         $secret = null;
         if( $mode === 'api' )
         {
-            $k = $this->q( "SELECT * FROM user_keys WHERE kid = ? AND user_id = ? AND kind = 'panos'", array( (string)( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            $k = $this->q( "SELECT * FROM user_keys WHERE kid = ? AND user_id = ? AND kind = 'panos'", array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k )
                 throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama (Account, My API keys)', 400 );
             $secret = $this->unseal( $k['secret'] );
@@ -539,7 +764,40 @@ trait ViewerAppKeys
             if( strpos( $l, 'hint: ' ) === 0 )
                 $summary[] = $l;
         unset( $secret );
+        // for the diagnostics (Account, Diagnostics): the result without the trace
+        $this->diagConnTest( $user, $target, $port, $mode, $ok, $summary );
         return array( 'ok' => $ok, 'summary' => $summary, 'curl' => $cmd, 'debug' => $mask( implode( "\n", $trace ) ) );
+    }
+
+    /**
+     * one read-only operational command with an own API key of a firewall / Panorama (XML API type=op, the key in the
+     * header X-PAN-KEY, never shown) - the answer as XML; only to hosts the user may reach. TLS as pan-os-php (the
+     * certificate of the device is not checked). An error of the device or of the connection: ViewerException.
+     */
+    private function panosOp( array $user, array $k, string $cmd ): DOMDocument
+    {
+        if( ( $why = $this->networkRefusal( 'panos', (string)$k['target'], $user ) ) !== null )
+            throw new ViewerException( 'can not reach ' . $k['target'] . ': ' . $why, 403 );
+        $secret = $this->unseal( $k['secret'] );
+        if( $secret === null )
+            throw new ViewerException( 'the API key can not be read (key of the installation changed?) - store it again', 400 );
+        if( !function_exists( 'curl_init' ) )
+            throw new ViewerException( 'the PHP curl extension is missing on the server', 500 );
+        $scheme = getenv( 'PANOSPHP_VIEWER_TEST_KEYGEN_PLAIN_HTTP' ) === '1' ? 'http' : 'https';
+        $host = filter_var( $k['target'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) !== FALSE ? '[' . $k['target'] . ']' : $k['target'];
+        $url = $scheme . '://' . $host . ( $k['port'] !== null && $k['port'] !== '' ? ':' . (int)$k['port'] : '' ) . '/api/';
+        $trace = array();
+        $c = $this->curlTraced( $url, array( 'post' => 'type=op&cmd=' . rawurlencode( $cmd ), 'verify' => FALSE, 'headers' => array( 'X-PAN-KEY: ' . $secret ) ), $trace );
+        unset( $secret );
+        if( $c['raw'] === FALSE )
+            throw new ViewerException( $k['target'] . ': no answer' . ( $c['err'] !== '' ? ' - ' . substr( $c['err'], 0, 200 ) : '' ), 502 );
+        $doc = new DOMDocument();
+        if( trim( $c['body'] ) === '' || !@$doc->loadXML( trim( $c['body'] ), LIBXML_NONET ) || $doc->documentElement->nodeName !== 'response' )
+            throw new ViewerException( $k['target'] . ': no XML API answer (HTTP ' . $c['code'] . ')', 502 );
+        if( $doc->documentElement->getAttribute( 'status' ) !== 'success' )
+            throw new ViewerException( $k['target'] . ': ' . ( substr( trim( (string)preg_replace( '/\s+/', ' ', $doc->documentElement->textContent ) ), 0, 200 ) ?: 'refused' ), 400 );
+        $this->q( 'UPDATE user_keys SET last_used = ? WHERE kid = ?', array( time(), $k['kid'] ) );
+        return $doc;
     }
 
     /**
@@ -559,7 +817,7 @@ trait ViewerAppKeys
         $port = null;
         if( isset( $in['port'] ) && $in['port'] !== '' && $in['port'] !== null )
         {
-            if( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
+            if( !ctype_digit( self::str( $in['port'] ) ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
                 throw new ViewerException( 'port: 1-65535', 400 );
             $port = (int)$in['port'];
         }
@@ -629,7 +887,7 @@ trait ViewerAppKeys
         $trace[] = ' OK, key is ' . $short( $key );
         try
         {
-            $this->keyStore( $user, 'panos', $target, $port, (string)( $in['label'] ?? '' ), $key );
+            $this->keyStore( $user, 'panos', $target, $port, self::str( $in['label'] ?? '' ), $key );
         }
         catch( ViewerException $e )
         {
@@ -677,13 +935,37 @@ trait ViewerAppKeys
                     $port = (int)$p;
             }
             $kind = self::keyKindOf( $name );
+            // a host key of the command line: the known host key of this user for the SSH console
+            if( $kind === 'sshhostkey' )
+            {
+                $h = strtolower( substr( $name, 11 ) );
+                if( ( filter_var( $h, FILTER_VALIDATE_IP ) !== FALSE || preg_match( '/^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$/', $h ) ) && preg_match( '#^SHA256:[A-Za-z0-9+/]{20,64}$#', $value ) )
+                {
+                    $this->q( 'INSERT OR IGNORE INTO ssh_hostkeys (user_id, host, port, fingerprint, created) VALUES (?,?,?,?,?)', array( $user['id'], $h, $port ?? 22, $value, time() ) );
+                    $done[] = array( 'kind' => 'sshhostkey', 'target' => $h . ':' . ( $port ?? 22 ) );
+                }
+                else
+                    $skipped[] = array( 'line' => $i + 1, 'reason' => 'sshhostkey: no host / SHA256 fingerprint' );
+                continue;
+            }
             try
             {
-                $in = array( 'kind' => $kind, 'port' => $kind === 'panos' ? $port : null );
+                $in = array( 'kind' => $kind, 'port' => $kind === 'panos' || $kind === 'ssh' ? $port : null );
                 if( $kind === 'scm' )
                 {
                     $in['target'] = substr( $name, 6 );
                     list( $in['client_id'], $in['client_secret'] ) = array_pad( explode( '%', $value, 2 ), 2, '' );
+                }
+                elseif( $kind === 'ssh' )
+                {
+                    // ssh_<user>@<host>%<port>:<password base64>
+                    $in['target'] = substr( $name, 4 );
+                    $pw = base64_decode( $value, TRUE );
+                    if( $pw === FALSE || $pw === '' )
+                        throw new ViewerException( 'the password is not base64 (as type=key-manager add=ssh_… writes it)', 400 );
+                    $in['key'] = $pw;
+                    if( $in['port'] === 22 )
+                        $in['port'] = null;
                 }
                 else
                 {
@@ -709,23 +991,31 @@ trait ViewerAppKeys
         $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)$kid, $user['id'] ) )->fetch();
         if( !$k )
             throw new ViewerException( 'not found', 404 );
-        $newSecret = ( isset( $in['key'] ) && $in['key'] !== '' ) || ( isset( $in['client_id'] ) && $in['client_id'] !== '' ) || ( isset( $in['client_secret'] ) && $in['client_secret'] !== '' );
+        $newSecret = ( isset( $in['key'] ) && $in['key'] !== '' ) || ( $k['kind'] === 'ssh' && isset( $in['password'] ) && $in['password'] !== '' ) || ( isset( $in['client_id'] ) && $in['client_id'] !== '' ) || ( isset( $in['client_secret'] ) && $in['client_secret'] !== '' );
         if( $newSecret )
             // the same checks as a new entry; it replaces the secret of this kind and target
             return $this->keyAdd( $user, array( 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $in['port'] ?? $k['port'], 'label' => $in['label'] ?? $k['label'] ) + $in );
-        $label = trim( (string)( $in['label'] ?? '' ) );
+        // not given (e.g. only token_perms): the label stays
+        $label = trim( self::str( array_key_exists( 'label', $in ) ? $in['label'] : $k['label'] ) );
         $label = $label === '' ? $k['target'] : self::checkLabel( $label, 'label' );
         $port = $k['port'];
-        if( $k['kind'] === 'panos' && array_key_exists( 'port', $in ) )
+        if( ( $k['kind'] === 'panos' || $k['kind'] === 'ssh' ) && array_key_exists( 'port', $in ) )
         {
             if( $in['port'] === '' || $in['port'] === null )
                 $port = null;
-            elseif( !ctype_digit( (string)$in['port'] ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
+            elseif( !ctype_digit( self::str( $in['port'] ) ) || (int)$in['port'] < 1 || (int)$in['port'] > 65535 )
                 throw new ViewerException( 'port: 1-65535', 400 );
             else
                 $port = (int)$in['port'];
         }
         $this->q( 'UPDATE user_keys SET label = ?, port = ? WHERE id = ?', array( $label, $port, $k['id'] ) );
+        // API tokens: this key's own setting (a list) or null = the general setting of the user
+        if( array_key_exists( 'token_perms', $in ) )
+        {
+            if( !in_array( $k['kind'], self::TOKEN_KEY_KINDS, TRUE ) && $in['token_perms'] !== null && $in['token_perms'] !== array() )
+                throw new ViewerException( 'token_perms: only keys of a firewall / Panorama / SCM tenant can be used by API tokens', 400 );
+            $this->q( 'UPDATE user_keys SET token_perms = ? WHERE id = ?', array( $in['token_perms'] === null ? null : implode( ',', self::permArg( $in['token_perms'], 'token_perms' ) ), $k['id'] ) );
+        }
         foreach( $this->keyList( $user ) as $x )
             if( $x['kid'] === $k['kid'] )
                 return $x;

@@ -99,7 +99,7 @@ class LogicalRouterStore extends ObjStore
             derr('Trying to add a logicalRouter that has a owner already !');
 
 
-        $ser = spl_object_hash($logicalRouter);
+        $ser = panos_object_hash($logicalRouter);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

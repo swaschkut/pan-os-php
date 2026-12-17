@@ -254,7 +254,6 @@ Todo: [todo/config-viewer-api.md](../../../todo/config-viewer-api.md)
 * container per worker (decision 2, second part)
 * Podman
 * secrets at rest
-* `tool.php` behind the login
 * errors as HTTP status
 
 ---

@@ -1241,10 +1241,13 @@ class Rule
 
         //Workaround
         $zoneContainer->findParentCentralStore('zoneStore');
-        $zoneStore = $zoneContainer->parentCentralStore;
+        $zoneStore = $zoneContainer->centralStore();
 
 
         $system = $this->owner->owner;
+        // SCM / Prisma Access: no virtual routers / interfaces of a firewall in the configuration
+        if( $system instanceof Container || $system instanceof DeviceCloud || $system instanceof DeviceOnPrem || $system instanceof Snippet )
+            derr( "zone calculation needs the routing (virtual routers / interfaces) of a firewall - not available in an SCM / Prisma Access configuration", null, FALSE );
 
         $RouterStore = "virtualRouterStore";
         if( get_class($system) == "VirtualSystem" && isset($system->owner) && get_class($system->owner) == "PANConf" )
@@ -1259,7 +1262,7 @@ class Rule
         if( !isset($cachedIPmapping) )
             $cachedIPmapping = array();
 
-        $serial = spl_object_hash($this->owner);
+        $serial = panos_object_hash($this->owner);
         $configIsOnLocalFirewall = FALSE;
 
         if( !isset($cachedIPmapping[$serial]) )
@@ -1581,12 +1584,9 @@ class Rule
             {
                 if( $this->isNatRule() && $fromOrTo == 'to' )
                 {
-                    foreach( $zoneStore->getAll() as $zone )
-                        $allZones[] = $zone->name();
-
-                    //swaschkut 20220316 - for migration parser
-                    $this->setDisabled( TRUE );
-                    //self::zoneCalculationNatClone( $allZones, $zoneStore, $padding, $isAPI );
+                    // destination any: no zone can be calculated - the rule is left as it is (before: it was
+                    // disabled, for the migration parser; the migration sets the NAT zones itself now)
+                    PH::print_stdout( $padding . " *** IGNORED because value is 'ANY' - NAT rule '" . $this->name() . "' needs its destination zone set by hand ***" );
                 }
                 else
                     PH::print_stdout( " *** IGNORED because value is 'ANY' ***" );
@@ -1635,12 +1635,12 @@ class Rule
                 elseif( $fromOrTo == 'to' )
                     $tag_add = 'unneeded-to-zone';
 
-                $objectFind = $this->tags->parentCentralStore->findOrCreate($tag_add);
+                $objectFind = $this->tags->centralStore()->findOrCreate($tag_add);
                 $this->tags->addTag($objectFind);
 
                 if( $isAPI )
                 {
-                    $this->tags->parentCentralStore->API_sync();
+                    $this->tags->centralStore()->API_sync();
                     $this->API_sync();
                 }
             }
@@ -1687,10 +1687,13 @@ class Rule
 
         //Workaround
         $zoneContainer->findParentCentralStore('zoneStore');
-        $zoneStore = $zoneContainer->parentCentralStore;
+        $zoneStore = $zoneContainer->centralStore();
 
 
         $system = $this->owner->owner;
+        // SCM / Prisma Access: no virtual routers / interfaces of a firewall in the configuration
+        if( $system instanceof Container || $system instanceof DeviceCloud || $system instanceof DeviceOnPrem || $system instanceof Snippet )
+            derr( "zone calculation needs the routing (virtual routers / interfaces) of a firewall - not available in an SCM / Prisma Access configuration", null, FALSE );
 
         $RouterStore = "virtualRouterStore";
         if( get_class($system) == "VirtualSystem" && isset($system->owner) && get_class($system->owner) == "PANConf" )
@@ -1707,7 +1710,7 @@ class Rule
         if( !isset($cachedIPmapping) )
             $cachedIPmapping = array();
 
-        $serial = spl_object_hash($this->owner);
+        $serial = panos_object_hash($this->owner);
         $configIsOnLocalFirewall = FALSE;
 
         if( !isset($cachedIPmapping[$serial]) )
@@ -1998,8 +2001,9 @@ class Rule
             foreach( $addressContainer->getAll() as $address )
             {
                 /* @var Address|AddressGroup $address */
-                $address->getIP4Mapping();
-                $containerMapping = $address->_ip4Map;
+                // the map getIP4Mapping() returns: an address group has no _ip4Map ( before: "Undefined property:
+                // AddressGroup::$_ip4Map" )
+                $containerMapping = $address->getIP4Mapping();
 
                 /* @var IP4Map $ipMapping */
                 if( !$fullIPv4ZoneMap->includesOtherMap($containerMapping) )
@@ -2141,12 +2145,9 @@ class Rule
             {
                 if( $this->isNatRule() && $fromOrTo == 'to' )
                 {
-                    foreach( $zoneStore->getAll() as $zone )
-                        $allZones[] = $zone->name();
-
-                    //swaschkut 20220316 - for migration parser
-                    $this->setDisabled( TRUE );
-                    //self::zoneCalculationNatClone( $allZones, $zoneStore, $padding, $isAPI );
+                    // destination any: no zone can be calculated - the rule is left as it is (before: it was
+                    // disabled, for the migration parser; the migration sets the NAT zones itself now)
+                    PH::print_stdout( $padding . " *** IGNORED because value is 'ANY' - NAT rule '" . $this->name() . "' needs its destination zone set by hand ***" );
                 }
                 else
                     PH::print_stdout( " *** IGNORED because value is 'ANY' ***" );
@@ -2195,12 +2196,12 @@ class Rule
                 elseif( $fromOrTo == 'to' )
                     $tag_add = 'unneeded-to-zone';
 
-                $objectFind = $this->tags->parentCentralStore->findOrCreate($tag_add);
+                $objectFind = $this->tags->centralStore()->findOrCreate($tag_add);
                 $this->tags->addTag($objectFind);
 
                 if( $isAPI )
                 {
-                    $this->tags->parentCentralStore->API_sync();
+                    $this->tags->centralStore()->API_sync();
                     $this->API_sync();
                 }
 

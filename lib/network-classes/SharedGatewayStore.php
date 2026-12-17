@@ -129,7 +129,7 @@ class SharedGatewayStore extends ObjStore
             derr('Trying to add a dhcp that has a owner already !');
 
 
-        $ser = spl_object_hash($SharedGateway);
+        $ser = panos_object_hash($SharedGateway);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

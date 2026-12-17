@@ -32,6 +32,9 @@
  * With mergecheck: for the object types the mergers check (address, service, their groups,
  * security profiles, security profile groups) MergeSafety tells whether replacing each copy by the
  * copy in the highest location would change what a firewall receives.
+ * SCM: copies of one name that do not see each other and have no common parent (two snippets, a snippet and a
+ * folder): checked whether one copy in 'All' (Global) would give every user the same object - status
+ * suggest-into-all, a suggestion only (no merger creates it).
  *
  * The configuration is not changed.
  */
@@ -507,7 +510,7 @@ class MERGERPOSSIBLEREPORT extends MERGER
         }
 
         $sum = array( 'objects' => count($entries), 'same-name-same-value' => 0, 'same-name-different-value' => 0,
-            'overlapping-conflicts' => 0, 'same-value-different-names' => 0, 'merge-ok' => 0, 'merge-blocked' => 0, 'merge-into-parent' => 0 );
+            'overlapping-conflicts' => 0, 'same-value-different-names' => 0, 'merge-ok' => 0, 'merge-blocked' => 0, 'merge-into-parent' => 0, 'suggest-into-all' => 0 );
 
         PH::print_stdout();
         PH::print_stdout( "######################## objecttype: {$type} ({$sum['objects']} objects) ########################" );
@@ -568,7 +571,7 @@ class MERGERPOSSIBLEREPORT extends MERGER
         // the merge check as data (status, kept copy, the copies that can not be merged and why) and as text (HTML, log)
         $check = '';
         $result = array( 'status' => $kind === 'same name, different value' ? 'conflict' : 'unchecked', 'keep' => '', 'ok' => 0, 'blocked' => array(), 'notChecked' => array(),
-            'intoParent' => array(), 'parent' => '' );
+            'intoParent' => array(), 'parent' => '', 'suggestAll' => array(), 'allBlocks' => array() );
         if( $this->mergeCheck && isset($def['safety']) && $kind !== 'same name, different value' )
         {
             $result = $this->mergeCheckResult( $idx, $entries, $def, $sum );
@@ -580,9 +583,11 @@ class MERGERPOSSIBLEREPORT extends MERGER
         $this->findings[] = array( 'type' => $type, 'kind' => $kind, 'key' => $key, 'overlap' => $overlap ? 'yes' : '',
             'copies' => $copies, 'check' => $check,
             // status: merge-ok | merge-into-parent (copies that do not see each other: a copy in their common parent 'parent')
+            //         | suggest-into-all (SCM, copies without a common parent: one copy in 'All' would give every user the same object - a suggestion, no merger does it)
             //         | would-change-policy | not-checked (kept copy not visible, no common parent) | conflict (same name, other value) | unchecked (no mergecheck)
             'status' => $result['status'], 'keep' => $result['keep'], 'blocked' => $result['blocked'], 'notChecked' => $result['notChecked'],
-            'intoParent' => $result['intoParent'] ?? array(), 'parent' => $result['parent'] ?? '' );
+            'intoParent' => $result['intoParent'] ?? array(), 'parent' => $result['parent'] ?? '',
+            'suggestAll' => $result['suggestAll'] ?? array(), 'allBlocks' => $result['allBlocks'] ?? array() );
     }
 
     /** MergeSafety: replace every copy by the copy in the highest location */
@@ -633,14 +638,129 @@ class MERGERPOSSIBLEREPORT extends MERGER
                 }
             }
         }
+        // SCM: copies without a common parent (two snippets, a snippet and a folder): a suggestion only - one copy in
+        // 'All' (Global), which every folder and snippet sees. Checked here, never done by a merger.
+        $suggestAll = array();
+        $allBlocks = array();
+        if( count($notVisible) > 0 && $this->isScmReport() )
+        {
+            $reasons = $this->intoAllBlocks( $idx, $entries, $entries[$keep], $def );
+            if( $reasons === array() )
+            {
+                foreach( $idx as $i )
+                    $suggestAll[] = $entries[$i]['label'] . ':' . $entries[$i]['name'];
+                $notVisible = array();
+            }
+            elseif( $reasons !== null )
+                $allBlocks = $reasons;
+        }
+
         $sum['merge-ok'] += $ok;
         $sum['merge-blocked'] += count($blocked);
         $sum['merge-into-parent'] = ( $sum['merge-into-parent'] ?? 0 ) + ( count($intoParent) > 0 ? 1 : 0 );
+        $sum['suggest-into-all'] = ( $sum['suggest-into-all'] ?? 0 ) + ( count($suggestAll) > 0 ? 1 : 0 );
 
-        $status = count($blocked) > 0 ? 'would-change-policy' : ( count($notVisible) > 0 ? 'not-checked' : ( count($intoParent) > 0 ? 'merge-into-parent' : 'merge-ok' ) );
+        $status = count($blocked) > 0 ? 'would-change-policy' : ( count($notVisible) > 0 ? 'not-checked'
+            : ( count($intoParent) > 0 ? 'merge-into-parent' : ( count($suggestAll) > 0 ? 'suggest-into-all' : 'merge-ok' ) ) );
         return array( 'status' => $status, 'keep' => $entries[$keep]['label'] . ':' . $entries[$keep]['name'], 'ok' => $ok,
             'blocked' => $blocked, 'notChecked' => $notVisible, 'intoParent' => $intoParent,
-            'parent' => $parent !== null && count($intoParent) > 0 ? $this->locationName( $parent ) : '' );
+            'parent' => $parent !== null && count($intoParent) > 0 ? $this->locationName( $parent ) : '',
+            'suggestAll' => $suggestAll, 'allBlocks' => $allBlocks );
+    }
+
+    /**
+     * SCM: would one copy of the kept object in 'All' (Global) give every folder, device and snippet that uses one of
+     * the copies today the same object - the copies then deleted? Only checked, never done (no merger creates it).
+     *  - 'All' has no object of that name with another value / of another kind
+     *  - every location that gets the name from one of the copies today gets it from 'All' afterwards - not from an
+     *    object of that name with another value on a level in between (a parent folder, a snippet of a folder)
+     *  - a group: each member is in 'All' (or above) with the same value
+     * @return string[]|null the reasons against it (empty: possible); null: no 'All' or a copy does not see it
+     */
+    private function intoAllBlocks( array $idx, array $entries, array $keepEntry, array $def )
+    {
+        $all = method_exists( $this->pan, 'findContainer' ) ? $this->pan->findContainer( 'All' ) : null;
+        $prop = $def['store'];
+        if( $all === null || !isset($all->$prop) || !is_object($all->$prop) )
+            return null;
+        $copyLocs = array();
+        foreach( $idx as $i )
+        {
+            // only copies of one name (different names: the rules would have to be changed as well)
+            if( $entries[$i]['name'] !== $keepEntry['name'] )
+                return null;
+            if( $entries[$i]['loc'] !== $all && !in_array( $all, $this->scmLevels( $entries[$i]['loc'] ), TRUE ) )
+                return null;
+            $copyLocs[spl_object_id( $entries[$i]['loc'] )] = TRUE;
+        }
+        $name = $keepEntry['name'];
+        $reasons = $this->parentBlocks( $all, $keepEntry, $idx, $entries, $def );
+
+        $own = function( $level ) use ( $prop, $name ) {
+            if( !isset($level->$prop) || !is_object($level->$prop) )
+                return null;
+            $o = $level->$prop->find( $name, null, FALSE );
+            return ( is_object($o) && $o->owner === $level->$prop ) ? $o : null;
+        };
+        $valueOf = function( $object, $loc ) use ( $def ) {
+            if( $def['eligible'] !== null && !$def['eligible']( $object ) )
+                return "\0other-kind:" . get_class( $object );
+            return $def['value']( $object, array( 'label' => $this->locationName( $loc ), 'loc' => $loc ) );
+        };
+        // every folder, device and snippet: where does it get the name from today - and afterwards
+        foreach( $this->scmReportLocations() as $view )
+        {
+            $levels = $this->scmLevels( $view['loc'] );
+            $now = null;
+            foreach( $levels as $l )
+                if( $own( $l ) !== null )
+                {
+                    $now = $l;
+                    break;
+                }
+            if( $now === null || !isset($copyLocs[spl_object_id( $now )]) )
+                continue;
+            foreach( $levels as $l )
+            {
+                if( $l === $all )
+                    break;
+                if( isset($copyLocs[spl_object_id( $l )]) )
+                    continue;
+                $o = $own( $l );
+                if( $o !== null && $valueOf( $o, $l ) !== $keepEntry['value'] )
+                {
+                    $reasons[] = "'" . $view['label'] . "' would then get '" . $name . "' from '" . $this->locationName( $l ) . "' (another value) instead of 'All'";
+                    break;
+                }
+            }
+        }
+
+        // a group: its members as 'All' sees them
+        $object = $keepEntry['object'];
+        if( method_exists( $object, 'isGroup' ) && $object->isGroup() && method_exists( $object, 'members' )
+            && !( method_exists( $object, 'isDynamic' ) && $object->isDynamic() ) )
+        {
+            $simple = function( $o ) {
+                if( method_exists( $o, 'isGroup' ) && $o->isGroup() && method_exists( $o, 'members' ) )
+                {
+                    $n = array_map( function( $m ) { return $m->name(); }, $o->members() );
+                    sort( $n, SORT_STRING );
+                    return 'members:' . implode( ',', $n );
+                }
+                if( $o instanceof Address )
+                    return $o->type() . '-' . $o->value();
+                return isset($o->xmlroot) && $o->xmlroot instanceof DOMElement ? $this->canonicalValue( MERGER::xmlWithoutTags( $o->xmlroot, array( 'description', 'tag' ) ) ) : get_class( $o );
+            };
+            foreach( $object->members() as $m )
+            {
+                $there = $all->$prop->find( $m->name() );
+                if( $there === null )
+                    $reasons[] = "member '" . $m->name() . "' is not in 'All' (it would have to be there first)";
+                elseif( $there !== $m && $simple( $there ) !== $simple( $m ) )
+                    $reasons[] = "member '" . $m->name() . "' has another value in 'All'";
+            }
+        }
+        return array_values( array_unique( $reasons ) );
     }
 
     /** the locations above a location: device group → parents → shared; vsys → shared; folder → parent folders */
@@ -750,8 +870,12 @@ class MERGERPOSSIBLEREPORT extends MERGER
                 . implode('; ', array_map( function( $b ) { return $b['copy'] . ' (' . $b['reason'] . ')'; }, $r['blocked'] ));
         if( count($r['intoParent'] ?? array()) > 0 )
             $text .= ", merge into the common parent '" . $r['parent'] . "' (object-merger allowMergingWithUpperLevel creates it there): " . implode('; ', $r['intoParent']);
+        if( count($r['suggestAll'] ?? array()) > 0 )
+            $text .= ", suggestion (checked, not done by a merger): one copy in 'All' (Global) - every folder and snippet that uses one of the copies sees it; then the copies can be deleted: " . implode('; ', $r['suggestAll']);
         if( count($r['notChecked']) > 0 )
             $text .= ", not checked (kept copy not visible there, needs a copy in a common parent): " . implode('; ', $r['notChecked']);
+        if( count($r['allBlocks'] ?? array()) > 0 )
+            $text .= ", one copy in 'All' (Global) not possible: " . implode('; ', $r['allBlocks']);
         return $text;
     }
 
@@ -787,7 +911,7 @@ class MERGERPOSSIBLEREPORT extends MERGER
                 continue;
             PH::print_stdout( sprintf( " - %-34s objects %5d | same name+value %4d | same name, other value %4d (%d overlapping) | same value, other name %4d%s",
                 $type, $s['objects'], $s['same-name-same-value'], $s['same-name-different-value'], $s['overlapping-conflicts'], $s['same-value-different-names'],
-                $this->mergeCheck && isset($this->reportTypes[$type]['safety']) ? sprintf( " | merge ok %d / would change policy %d", $s['merge-ok'], $s['merge-blocked'] ) : "" ) );
+                $this->mergeCheck && isset($this->reportTypes[$type]['safety']) ? sprintf( " | merge ok %d / would change policy %d", $s['merge-ok'], $s['merge-blocked'] ) . ( ( $s['suggest-into-all'] ?? 0 ) > 0 ? sprintf( " / suggestion: into 'All' %d", $s['suggest-into-all'] ) : "" ) : "" ) );
         }
     }
 
@@ -796,11 +920,12 @@ class MERGERPOSSIBLEREPORT extends MERGER
         $esc = function( $t ) { return htmlspecialchars( (string)$t, ENT_QUOTES ); };
         $html = "<html><head><meta charset=\"utf-8\"><title>merger-possible-report</title>"
             . "<style>body{font-family:sans-serif;font-size:13px}table{border-collapse:collapse}td,th{border:1px solid #999;padding:3px 6px;vertical-align:top}th{background:#eee}</style></head><body>";
-        $html .= "<h2>Summary</h2><table><tr><th>object type</th><th>objects</th><th>same name, same value</th><th>same name, different value</th><th>overlapping</th><th>same value, different names</th><th>merge ok</th><th>merge into parent</th><th>would change policy</th></tr>";
+        $html .= "<h2>Summary</h2><table><tr><th>object type</th><th>objects</th><th>same name, same value</th><th>same name, different value</th><th>overlapping</th><th>same value, different names</th><th>merge ok</th><th>merge into parent</th><th>suggestion: into 'All' (not done)</th><th>would change policy</th></tr>";
         foreach( $this->summary as $type => $s )
             $html .= "<tr><td>" . $esc($type) . "</td><td>{$s['objects']}</td><td>{$s['same-name-same-value']}</td><td>{$s['same-name-different-value']}</td><td>{$s['overlapping-conflicts']}</td><td>{$s['same-value-different-names']}</td><td>"
                 . ( $this->mergeCheck && isset($this->reportTypes[$type]['safety']) ? $s['merge-ok'] : '' ) . "</td><td>"
                 . ( $this->mergeCheck && isset($this->reportTypes[$type]['safety']) ? ( $s['merge-into-parent'] ?? 0 ) : '' ) . "</td><td>"
+                . ( $this->mergeCheck && isset($this->reportTypes[$type]['safety']) ? ( $s['suggest-into-all'] ?? 0 ) : '' ) . "</td><td>"
                 . ( $this->mergeCheck && isset($this->reportTypes[$type]['safety']) ? $s['merge-blocked'] : '' ) . "</td></tr>";
         $html .= "</table><h2>Findings</h2><table><tr><th>object type</th><th>merge</th><th>finding</th><th>name / names</th><th>overlapping</th><th>copies (location:name=value)</th><th>merge check</th></tr>";
         foreach( $this->findings as $f )

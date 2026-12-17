@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Working rules (all pan-os-php repositories)
 
 These rules apply to every repository of this project: `pan-os-php` (public), `pan-os-php_scm-migration`,
-`pan-os-php_migration`, `pan-os-php_license`, `pan-os-php_validation` (private).
+`pan-os-php_migration`, `pan-os-php_cdss`, `pan-os-php_license`, `pan-os-php_validation`,
+`pan-os-php_prisma-access-design` (private).
 
 ### Delivery: patch files only
 
@@ -26,7 +27,8 @@ These rules apply to every repository of this project: `pan-os-php` (public), `p
 - Every delivered patch file is kept unchanged (never overwritten) for the rest of the work, so the next patch can be
   built against it.
 - Branches: `pan-os-php` → **alpha** (fetch dev and beta as well; fixes for dev / beta only when asked).
-  `pan-os-php_scm-migration`, `pan-os-php_migration`, `pan-os-php_license`, `pan-os-php_validation` → **main**.
+  `pan-os-php_scm-migration`, `pan-os-php_migration`, `pan-os-php_cdss`, `pan-os-php_license`,
+  `pan-os-php_validation`, `pan-os-php_prisma-access-design` → **main**.
 - "nur beantworten" / "nicht arbeiten" / "erst darüber reden": answer only, no code, no patch.
 
 ### Language
@@ -49,6 +51,9 @@ These rules apply to every repository of this project: `pan-os-php` (public), `p
 - API keys and secrets are never returned to the browser, never written to an audit log, stored encrypted, and are
   personal (no key shared by all users). Keys are not deleted automatically after use.
 - Import from devices is read-only.
+- Exception (decided 2026-12-15): the SSH console of the config viewer (tab SSH) is an interactive CLI session of a
+  logged-in person on a firewall / Panorama and may change the device (configure / commit) - as the person's own
+  terminal. Never for automation: no API token, no MCP.
 
 ### Code
 

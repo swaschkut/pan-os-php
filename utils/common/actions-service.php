@@ -622,6 +622,11 @@ ServiceCallContext::$supportedActions[] = array_merge(ServiceCallContext::$suppo
 ServiceCallContext::$supportedActions[] = array(
     'name' => 'move',
     'MainFunction' => function (ServiceCallContext $context) {
+        if( ( $snippetReason = PH::moveSnippetSkipReason( $context->object, $context->arguments['location'] ) ) !== null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", $snippetReason );
+            return;
+        }
         $object = $context->object;
 
         if( $object->isGroup() && $context->arguments['recursive'] )
@@ -1414,7 +1419,7 @@ ServiceCallContext::$supportedActions[] = array(
     'section' => 'tag',
     'MainFunction' => function (ServiceCallContext $context) {
         $object = $context->object;
-        $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
+        $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found");
 
@@ -1432,12 +1437,12 @@ ServiceCallContext::$supportedActions[] = array(
         $object = $context->object;
         if( $context->isAPI )
         {
-            $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
+            $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
             if( $objectFind === null )
-                $objectFind = $object->tags->parentCentralStore->API_createTag($context->arguments['tagName']);
+                $objectFind = $object->tags->centralStore()->API_createTag($context->arguments['tagName']);
         }
         else
-            $objectFind = $object->tags->parentCentralStore->findOrCreate($context->arguments['tagName']);
+            $objectFind = $object->tags->centralStore()->findOrCreate($context->arguments['tagName']);
 
         if( $context->isAPI )
             $object->tags->API_addTag($objectFind);
@@ -1451,7 +1456,7 @@ ServiceCallContext::$supportedActions[] = array(
     'section' => 'tag',
     'MainFunction' => function (ServiceCallContext $context) {
         $object = $context->object;
-        $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
+        $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found");
 

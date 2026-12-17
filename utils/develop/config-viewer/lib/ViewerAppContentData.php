@@ -225,7 +225,8 @@ trait ViewerAppContentData
             throw new ViewerException( 'file: the GeoLite2-Country-CSV zip of MaxMind', 400 );
         self::needZip();
         $zip = new ZipArchive();
-        $ok = $zip->open( $upload['tmp_name'] ) === TRUE;
+        // an empty file is no zip (ZipArchive would open it, with a deprecation warning)
+        $ok = filesize( $upload['tmp_name'] ) > 0 && $zip->open( $upload['tmp_name'] ) === TRUE;
         $names = array();
         for( $i = 0; $ok && $i < $zip->numFiles; $i++ )
             $names[] = (string)$zip->getNameIndex( $i );

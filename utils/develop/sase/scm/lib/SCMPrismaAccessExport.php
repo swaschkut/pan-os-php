@@ -79,7 +79,7 @@ class SCMPrismaAccessExport
     const EP_FOLDER = 'Mobile Users Explicit Proxy';
 
     /** config area options, set by the CLI: container / type filter, device folders, predefined snippets */
-    public $configOptions = array( 'containers' => null, 'types' => null, 'scope' => null, 'devices' => false, 'predefined_snippets' => false, 'mode' => 'leaf' );
+    public $configOptions = array( 'containers' => null, 'types' => null, 'scope' => null, 'devices' => false, 'predefined_snippets' => false, 'mode' => 'all' );
 
     /** @var array|null config hierarchy (folders, snippets) after exportConfig() */
     public $configHierarchy = null;
@@ -2066,9 +2066,13 @@ class SCMPrismaAccessExport
         foreach( $containers as $c )
             $this->configStats['containers'][$c['kind'] . ":" . $c['name']] = array();
 
-        //query plan: leaf (default) or all; an explicit container filter always queries exactly those containers
-        $mode = ( isset($opt['mode']) && $opt['mode'] === 'all' ) || $opt['containers'] !== null ? 'all' : 'leaf';
+        //query plan: all (default: every container directly) or leaf (on request only); an explicit container filter
+        //always queries exactly those containers. leaf is not complete: on a live tenant the answer of a child folder
+        //left out objects of its parent folder that the direct query of the parent returned
+        $mode = ( isset($opt['mode']) && $opt['mode'] === 'leaf' ) && $opt['containers'] === null ? 'leaf' : 'all';
         $this->configStats['mode'] = $mode;
+        if( $mode == 'leaf' )
+            $this->warnings[] = "config-mode=leaf: only the deepest folders are queried - the SCM API may leave out inherited objects of a parent folder in the answer of a child folder; config-mode=all (default) for the complete configuration";
 
         $folderInfo = array();
         foreach( $hierarchy['folders'] as $f )
@@ -3475,15 +3479,22 @@ class SCMPrismaAccessExport
 
     public static function errorMessage( $errors )
     {
+        // code: message (details) - hint, as PanSCMAPIConnector::errorText (one form for every SCM API error)
         $messages = array();
         foreach( (array)$errors as $error )
         {
-            $msg = isset($error['message']) ? $error['message'] : json_encode($error);
-            if( isset($error['details']) && !is_array($error['details']) )
-                $msg .= " - " . substr((string)$error['details'], 0, 200);
+            if( !is_array($error) )
+            {
+                $messages[] = (string)$error;
+                continue;
+            }
+            if( isset($error['details']) && !is_scalar($error['details']) )
+                $error['details'] = substr( json_encode($error['details'], JSON_UNESCAPED_SLASHES), 0, 200 );
             elseif( isset($error['details']) )
-                $msg .= " - " . substr(json_encode($error['details']), 0, 200);
-            $messages[] = $msg;
+                $error['details'] = substr( (string)$error['details'], 0, 200 );
+            if( !isset($error['message']) && !isset($error['code']) )
+                $error = array( 'message' => json_encode($error) );
+            $messages[] = PanSCMAPIConnector::errorText( array( $error ) );
         }
         return implode("; ", $messages);
     }

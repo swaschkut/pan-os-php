@@ -39,7 +39,11 @@ class SSH_CONNECTOR__ extends UTIL
             "  - pan-os-php type=ssh-connector in=[USER@MGMT-IP] setcommand-file=FILE.txt setcommand-maxlinecount=20\n".
             "\n".
             "  possible additional arguments:\n".
-            "  password=PW\n".
+            "  password=PW         (else the key store: entry ssh_<user>@<host>, else asked; saved there after a successful login)\n".
+            "  port=22\n".
+            "  nosave-login        do not save the password in the key store\n".
+            "  key=FILE            private key file instead of a password (nothing is saved)\n".
+            "  the host key of the device is kept at the first login (entry sshhostkey_<host>); another one stops the connection\n".
             "  timeout=10\n".
             "  nohiddenpw\n".
             "  debug\n".
@@ -71,7 +75,9 @@ class SSH_CONNECTOR__ extends UTIL
 
          */
 
-        define('NET_SSH2_LOGGING', NET_SSH2_LOG_COMPLEX);
+        // phpseclib: log of the SSH packets (SSH2::LOG_COMPLEX) - shown with debugapi
+        if( !defined('NET_SSH2_LOGGING') )
+            define('NET_SSH2_LOGGING', 2);
 
 
         #PH::processCliArgs();
@@ -215,6 +221,7 @@ class SSH_CONNECTOR__ extends UTIL
 ///
 ///
 
+        $port = isset( PH::$args['port'] ) && ctype_digit( (string)PH::$args['port'] ) ? (int)PH::$args['port'] : 22;
         $handle = fopen("php://stdin", "r");
         if( $user == "" )
         {
@@ -226,9 +233,18 @@ class SSH_CONNECTOR__ extends UTIL
         }
 
 
+        // the password: argument, else the key store (SshKeyStore), else asked - saved after a successful login
+        $fromStore = FALSE;
         if( $inputpassword != null )
         {
             $password = $inputpassword;
+        }
+        elseif( $RSAkey == null && ( $stored = $this->storedPassword( $user, $ip, $port ) ) !== null )
+        {
+            $password = $stored;
+            $fromStore = TRUE;
+            PH::print_stdout( " - password of " . $user . "@" . $ip . " from the key store (" . SshKeyStore::loginEntry( $user, $ip ) . ")"
+                . " - wrong? pan-os-php type=key-manager delete=" . SshKeyStore::loginEntry( $user, $ip ) );
         }
         elseif( $RSAkey == null )
         {
@@ -239,9 +255,14 @@ class SSH_CONNECTOR__ extends UTIL
             $pw_prompt = " --- using USER: '" . $user . "' , and private key.";
             PH::print_stdout($pw_prompt);
 
-            $password = new Crypt_RSA();
-            $private_key = file_get_contents($RSAkey);
-            $password->loadKey($private_key);
+            try
+            {
+                $password = SshCliSession::loadKey( $RSAkey );
+            }
+            catch( RuntimeException $e )
+            {
+                derr( $e->getMessage(), null, FALSE );
+            }
         }
 
 
@@ -249,7 +270,10 @@ class SSH_CONNECTOR__ extends UTIL
 //START SSH connection
 ############################################
 
-        $ssh = new RUNSSH($ip, $user, $password, $commands, $output_string, $timeout, 22, $setcommandMaxLine);
+        $ssh = new RUNSSH($ip, $user, $password, $commands, $output_string, $timeout, $port, $setcommandMaxLine);
+        if( $ssh->loggedIn && $RSAkey == null && !$fromStore && !isset( PH::$args['nosave-login'] ) && is_string( $password ) && $password !== '' )
+            $this->savePassword( $user, $ip, $port, $password );
+        unset( $password );
 
 ############################################
 //START output string manipulation
@@ -416,5 +440,31 @@ class SSH_CONNECTOR__ extends UTIL
 
          */
 
+    }
+
+    /** the password of user@host:port in the key store (SshKeyStore), null: none / not storable (e.g. an IPv6 address) */
+    private function storedPassword( string $user, string $host, int $port ): ?string
+    {
+        try
+        {
+            return SshKeyStore::password( $user, $host, $port );
+        }
+        catch( RuntimeException $e )
+        {
+            return null;
+        }
+    }
+
+    private function savePassword( string $user, string $host, int $port, string $password ): void
+    {
+        try
+        {
+            SshKeyStore::savePassword( $user, $host, $port, $password );
+            PH::print_stdout( " - password saved in the key store: " . SshKeyStore::loginEntry( $user, $host ) . ( $port !== 22 ? ' (port ' . $port . ')' : '' ) );
+        }
+        catch( RuntimeException $e )
+        {
+            PH::print_stdout( " ! password not saved: " . $e->getMessage() );
+        }
     }
 }

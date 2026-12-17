@@ -46,7 +46,12 @@ class IPMap
         elseif( get_called_class() == "IP6Map" )
             $map = new IP6Map();
 
-        $map->_map[] = cidr::stringToStartEnd($text);
+        $entry = cidr::stringToStartEnd($text);
+        // no IP (a variable of SCM / a template): no entry - the caller lists the object by name (count() == 0).
+        // Before: an entry with start null ("Using null as an array offset", bcdiv(null) in cidr::inet_itop, "::" in
+        // the address summary of exportToHtml / exportToExcel)
+        if( $entry['start'] !== null && $entry['end'] !== null )
+            $map->_map[] = $entry;
         return $map;
     }
 

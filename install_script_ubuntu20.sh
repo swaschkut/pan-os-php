@@ -46,6 +46,8 @@ echo "" \
 && cd ${FOLDER_PATH} \
 && GIT_SSL_NO_VERIFY=true git submodule init \
 && GIT_SSL_NO_VERIFY=true git submodule update --remote \
+&& echo "composer dependencies (phpseclib 3 for SSH)" \
+&& if command -v composer >/dev/null 2>&1; then composer install --no-dev --no-interaction --working-dir=${FOLDER_PATH} ; else echo "composer not found - install it and run: composer install --no-dev in ${FOLDER_PATH} (needed for SSH: type=ssh-connector, gratuitous-arp, url-check lookup=ssh)" ; fi \
 && echo "" \
 && echo "" \
 && echo "" \

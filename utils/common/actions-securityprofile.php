@@ -1684,90 +1684,160 @@ SecurityProfileCallContext::$supportedActions[] = array(
 );
 SecurityProfileCallContext::$supportedActions[] = array_merge(SecurityProfileCallContext::$supportedActions[array_key_last(SecurityProfileCallContext::$supportedActions)], array('name' => 'exportToHtml'));
 
+/**
+ * the locations that hold the rules of the configuration (SPR-filter, SPR-zones): Panorama itself and its device
+ * groups, the vsys of a firewall, the folders / Prisma Access folders / firewalls / snippets of SCM
+ */
+SecurityProfileCallContext::$commonActionFunctions['SPR-locations']= array(
+    'name' => 'SPR-locations',
+    'MainFunction' => function (SecurityProfileCallContext $context)
+    {
+        $sub = $context->subSystem;
+        if( $sub->isDeviceGroup() )
+            $sub = $sub->owner;
+        elseif( $sub->isVirtualSystem() )
+            $sub = $sub->owner;
+        elseif( $sub->isContainer() || $sub->isDeviceCloud() || $sub->isDeviceOnPrem() || $sub->isSnippet() )
+            $sub = $sub->owner;
+
+        if( $sub->isPanorama() )
+            return array_merge( array( $sub ), $sub->getDeviceGroups() );
+        if( $sub->isFirewall() )
+            return $sub->getVirtualSystems();
+        if( $sub->isBuckbeak() || $sub->isFawkes() )
+            //Todo - snippets: only if the snippet is used - swaschkut 20260614
+            return array_merge( $sub->getContainers(), $sub->getDeviceClouds(), $sub->getDeviceOnPrems(), $sub->getSnippets() );
+        return array();
+    }
+);
+
+/** the name of a location of SPR-locations as the rows name it: Panorama / firewall itself is 'shared' */
+SecurityProfileCallContext::$commonActionFunctions['SPR-location-name']= array(
+    'name' => 'SPR-location-name',
+    'MainFunction' => function ( $owner )
+    {
+        $name = method_exists( $owner, 'isPanorama' ) && ( $owner->isPanorama() || $owner->isFirewall() ) ? '' : (string)$owner->name();
+        return $name === '' ? 'shared' : $name;
+    }
+);
+
+/**
+ * zone protection per location: the enabled allow security rules and their from-zones. A rule is protected when every
+ * from-zone on every firewall / vsys the rule goes to has a zone protection profile (as 'zone protection all-targets'
+ * of the statistics: Panorama resolves the zone in the template stack of each target). Per zone: rules, targets
+ * without the zone (tmp zone: not in a template / no firewall), targets without a profile, the profiles and whether
+ * their reconnaissance protection is visible (ZoneProtectionProfile::is_visibility()).
+ * SCM: Prisma Access ("Prisma Access", "Mobile Users Container" and the folders below them, the Prisma Access
+ * folders) has no zone protection profile - 'applies' FALSE there.
+ *
+ * @return array location => array( applies, rules, any, protected, unprotected, tmp, zones => name => array( rules,
+ *               tmp, missing, protected, profiles => profile => reconnaissance visible true|false|null ) )
+ */
+SecurityProfileCallContext::$commonActionFunctions['SPR-zones']= array(
+    'name' => 'SPR-zones',
+    'MainFunction' => function (SecurityProfileCallContext $context)
+    {
+        $nameOf = SecurityProfileCallContext::$commonActionFunctions['SPR-location-name']['MainFunction'];
+        // the zone protection profile object of a zone: vsys (template / stack aware), SCM folder (and the folders above)
+        $profileOf = function( Zone $zone ) {
+            $name = $zone->zoneProtectionProfile;
+            if( get_class( $zone->owner->owner ) == 'VirtualSystem' )
+                return $zone->findZoneProtectionProfileObject( $name );
+            for( $c = $zone->owner->owner, $i = 0; is_object( $c ) && $i < 50; $c = $c->parentContainer ?? null, $i++ )
+                if( isset( $c->network ) && is_object( $c->network ) && isset( $c->network->zoneProtectionProfileStore ) )
+                {
+                    $zpp = $c->network->zoneProtectionProfileStore->find( $name );
+                    if( $zpp !== null )
+                        return $zpp;
+                }
+            return null;
+        };
+
+        $out = array();
+        foreach( SecurityProfileCallContext::$commonActionFunctions['SPR-locations']['MainFunction']( $context ) as $owner )
+        {
+            if( !isset( $owner->securityRules ) || !is_object( $owner->securityRules ) )
+                continue;
+            $name = $nameOf( $owner );
+            if( PH::scmInPrismaAccess( $owner ) )
+            {
+                $out[$name] = array( 'applies' => FALSE );
+                continue;
+            }
+            $loc = array( 'applies' => TRUE, 'rules' => 0, 'any' => 0, 'protected' => 0, 'unprotected' => 0, 'tmp' => 0, 'zones' => array() );
+            foreach( $owner->securityRules->rules( "(rule is.enabled) and (action is.allow)" ) as $rule )
+            {
+                /** @var SecurityRule $rule */
+                $loc['rules']++;
+                if( $rule->from->isAny() )
+                {
+                    $loc['any']++;
+                    $loc['unprotected']++;
+                    continue;
+                }
+                $ok = TRUE;
+                $tmp = FALSE;
+                foreach( $rule->from->getAll() as $zone )
+                {
+                    if( $zone === null )
+                        continue;
+                    $zname = $zone->name();
+                    if( !isset( $loc['zones'][$zname] ) )
+                        $loc['zones'][$zname] = array( 'rules' => 0, 'tmp' => 0, 'missing' => 0, 'protected' => 0, 'profiles' => array() );
+                    $loc['zones'][$zname]['rules']++;
+                    foreach( $rule->from->zonesForAllTargets( $zone ) as $target => $z )
+                    {
+                        if( $z === null || $z->isTmp() )
+                        {
+                            $loc['zones'][$zname]['tmp']++;
+                            $tmp = TRUE;
+                            $ok = FALSE;
+                        }
+                        elseif( $z->zoneProtectionProfile === null || $z->zoneProtectionProfile === '' )
+                        {
+                            $loc['zones'][$zname]['missing']++;
+                            $ok = FALSE;
+                        }
+                        else
+                        {
+                            $loc['zones'][$zname]['protected']++;
+                            $zpp = $profileOf( $z );
+                            $loc['zones'][$zname]['profiles'][$z->zoneProtectionProfile] = $zpp === null ? null : $zpp->is_visibility();
+                        }
+                    }
+                }
+                if( $tmp )
+                    $loc['tmp']++;
+                if( $ok )
+                    $loc['protected']++;
+                else
+                    $loc['unprotected']++;
+            }
+            $out[$name] = $loc;
+        }
+        return $out;
+    }
+);
+
 SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
     'name' => 'SPR-filter',
-    'MainFunction' => function (SecurityProfileCallContext $context, $ruleFilter)
+    'MainFunction' => function (SecurityProfileCallContext $context, $ruleFilter, $perLocation = FALSE, $ruleStore = 'securityRules')
     {
+        // $perLocation: the count per location of the rules (location name => count; Panorama / firewall itself: 'shared')
+        // $ruleStore: the rules of which type - securityRules (default), decryptionRules, …
         $ruleCount = 0;
-        if( $context->subSystem->isPanorama() )
+        $byLocation = array();
+        $nameOf = SecurityProfileCallContext::$commonActionFunctions['SPR-location-name']['MainFunction'];
+        foreach( SecurityProfileCallContext::$commonActionFunctions['SPR-locations']['MainFunction']( $context ) as $owner )
         {
-            $RuleArray = $context->subSystem->securityRules->rules($ruleFilter);
-            $ruleCount += count($RuleArray);
-            foreach( $context->subSystem->getDeviceGroups() as $dg )
-            {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
-            }
-        }
-        elseif( $context->subSystem->isDeviceGroup() )
-        {
-            $panorama = $context->subSystem->owner;
-
-            $RuleArray = $panorama->securityRules->rules($ruleFilter);
-            $ruleCount += count($RuleArray);
-
-            foreach( $panorama->getDeviceGroups() as $dg )
-            {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
-            }
-        }
-        elseif( $context->subSystem->isFirewall() )
-        {
-            foreach( $context->subSystem->getVirtualSystems() as $dg )
-            {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
-            }
-        }
-        elseif( $context->subSystem->isVirtualSystem() )
-        {
-            $firewall = $context->subSystem->owner;
-
-            foreach( $firewall->getVirtualSystems() as $dg )
-            {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
-            }
-        }
-        elseif( $context->subSystem->isBuckbeak()
-            || $context->subSystem->isFawkes()
-            || $context->subSystem->isContainer()
-            || $context->subSystem->isDeviceCloud()
-            || $context->subSystem->isDeviceOnPrem()
-            || $context->subSystem->isSnippet()
-        )
-        {
-            /** @var BuckbeakConf $panorama */
-            $panorama = $context->subSystem->owner;
-
-            foreach( $panorama->getContainers() as $dg )
-            {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
-            }
-
-            foreach( $panorama->getDeviceClouds() as $dg )
-            {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
-            }
-
-            foreach( $panorama->getDeviceOnPrems() as $dg )
-            {
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
-            }
-
-            foreach( $panorama->getSnippets() as $dg )
-            {
-                //Todo - only if snippet is used - swaschkut 20260614
-                $RuleArray = $dg->securityRules->rules($ruleFilter);
-                $ruleCount += count($RuleArray);
-            }
+            if( !isset( $owner->$ruleStore ) || !is_object( $owner->$ruleStore ) )
+                continue;
+            $n = count( $owner->$ruleStore->rules( $ruleFilter ) );
+            $ruleCount += $n;
+            $byLocation[$nameOf( $owner )] = ( $byLocation[$nameOf( $owner )] ?? 0 ) + $n;
         }
 
-        return $ruleCount;
+        return $perLocation ? $byLocation : $ruleCount;
     }
 );
 
@@ -1946,16 +2016,31 @@ SecurityProfileCallContext::$supportedActions[] = array(
             $f = SecurityProfileCallContext::$commonActionFunctions['SPR-filter']['MainFunction'];
             $matchedRulesCount = $f($context, $ruleFilter);
 
-            $av_blank = $f($context, $ruleFilter." and !(secprof av-profile.is.set)");
-            $as_blank = $f($context, $ruleFilter." and !(secprof as-profile.is.set)");
-            $vp_blank = $f($context, $ruleFilter." and !(secprof vuln-profile.is.set)");
-            $url_blank = $f($context, $ruleFilter." and !(secprof url-profile.is.set)");
-            $fb_blank = $f($context, $ruleFilter." and !(secprof file-profile.is.set)");
-            $wf_blank = $f($context, $ruleFilter." and !(secprof wf-profile.is.set)");
+            $av_blank_at = $f($context, $ruleFilter." and !(secprof av-profile.is.set)", TRUE);
+            $av_blank = array_sum( $av_blank_at );
+            $as_blank_at = $f($context, $ruleFilter." and !(secprof as-profile.is.set)", TRUE);
+            $as_blank = array_sum( $as_blank_at );
+            $vp_blank_at = $f($context, $ruleFilter." and !(secprof vuln-profile.is.set)", TRUE);
+            $vp_blank = array_sum( $vp_blank_at );
+            $url_blank_at = $f($context, $ruleFilter." and !(secprof url-profile.is.set)", TRUE);
+            $url_blank = array_sum( $url_blank_at );
+            $fb_blank_at = $f($context, $ruleFilter." and !(secprof file-profile.is.set)", TRUE);
+            $fb_blank = array_sum( $fb_blank_at );
+            $wf_blank_at = $f($context, $ruleFilter." and !(secprof wf-profile.is.set)", TRUE);
+            $wf_blank = array_sum( $wf_blank_at );
 
             // SCM related
-            $avwf_blank = $f($context, $ruleFilter." and !(secprof avwf-profile.is.set)");
-            $dnssec_blank = $f($context, $ruleFilter." and !(secprof dnssec-profile.is.set)");
+            $avwf_blank_at = $f($context, $ruleFilter." and !(secprof avwf-profile.is.set)", TRUE);
+            $avwf_blank = array_sum( $avwf_blank_at );
+            $dnssec_blank_at = $f($context, $ruleFilter." and !(secprof dnssec-profile.is.set)", TRUE);
+            $dnssec_blank = array_sum( $dnssec_blank_at );
+
+            // decryption rules (enabled) and those with a log forwarding profile, per location - for the pages of
+            // $exportSPPages (log forwarding of decryption rules)
+            $decryption_at = $f($context, "(rule is.enabled)", TRUE, 'decryptionRules');
+            $decryption_lfp_at = $f($context, "(rule is.enabled) and (logprof is.set)", TRUE, 'decryptionRules');
+            // zone protection per location and zone - for the pages of $exportSPPages
+            $zones_at = SecurityProfileCallContext::$commonActionFunctions['SPR-zones']['MainFunction']( $context );
 
             $f = SecurityProfileCallContext::$commonActionFunctions['bp-stats']['MainFunction'];
             $bp_stats_array = $f($context, true );
@@ -2162,13 +2247,22 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 $info['profile'] = $object->name();
 
             $info['count'] = 0;
+            // count_at: the same count per location of the rules (for the pages of $exportSPPages; not part of the page of exportSPtoHTML)
+            $info['count_at'] = array();
+            $countRule = function( $rule ) use ( &$info ) {
+                $info['count']++;
+                $owner = $rule->owner->owner;
+                $name = method_exists( $owner, 'isPanorama' ) && ( $owner->isPanorama() || $owner->isFirewall() ) ? '' : (string)$owner->name();
+                $name = $name === '' ? 'shared' : $name;
+                $info['count_at'][$name] = ( $info['count_at'][$name] ?? 0 ) + 1;
+            };
             foreach( $object->refrules as $rule )
             {
                 /** @var SecurityRule|SecurityProfileGroup $rule */
                 if( get_class($rule) == "SecurityRule" )
                 {
                     if( $rule->isEnabled() && $rule->actionIsAllow() )
-                        $info['count']++;
+                        $countRule( $rule );
                 }
                 elseif( get_class($rule) == "SecurityProfileGroup" )
                 {
@@ -2177,7 +2271,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         if( get_class($rule2) == "SecurityRule" )
                         {
                             if( $rule2->isEnabled() && $rule2->actionIsAllow() )
-                                $info['count']++;
+                                $countRule( $rule2 );
                         }
                     }
                 }
@@ -3003,6 +3097,19 @@ SecurityProfileCallContext::$supportedActions[] = array(
 
 
 
+            // rules_reasons / bp_rules_reasons: why the rules of the profile fail, one reason per line (e.g. "no rule covers
+            // severity: medium") - for the pages of $exportSPPages; not part of the page of exportSPtoHTML
+            if( get_class($object) == "AntiSpywareProfile" )
+            {
+                $info['rules_reasons'] = $object->spyware_rules_reasons( "visibility" );
+                $info['bp_rules_reasons'] = $object->spyware_rules_reasons( "bp" );
+            }
+            elseif( get_class($object) == "VulnerabilityProfile" )
+            {
+                $info['rules_reasons'] = $object->vulnerability_rules_reasons( "visibility" );
+                $info['bp_rules_reasons'] = $object->vulnerability_rules_reasons( "bp" );
+            }
+
             if( get_class($object) == "AntiVirusProfile" ) { $sections['sec-av']['rows'][] = $info; }
             elseif( get_class($object) == "AntiSpywareProfile" ) { $sections['sec-as']['rows'][] = $info; }
             elseif( get_class($object) == "VulnerabilityProfile" ) { $sections['sec-vp']['rows'][] = $info; }
@@ -3029,16 +3136,16 @@ SecurityProfileCallContext::$supportedActions[] = array(
         ];
 
         if( !$isSCM ) {
-            $sections['sec-av']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $av_blank, "visible" => 0], $blankDefaults);
-            $sections['sec-wf']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $wf_blank, "visible" => 0], $blankDefaults);
+            $sections['sec-av']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $av_blank, "count_at" => $av_blank_at, "visible" => 0], $blankDefaults);
+            $sections['sec-wf']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $wf_blank, "count_at" => $wf_blank_at, "visible" => 0], $blankDefaults);
         } else {
-            $sections['sec-avwf']['rows'][]   = array_merge(["location" => "N/A", "profile" => "blank", "count" => $avwf_blank, "visible" => 0], $blankDefaults);
-            $sections['sec-dnssec']['rows'][] = array_merge(["location" => "N/A", "profile" => "blank", "count" => $dnssec_blank, "visible" => 0], $blankDefaults);
+            $sections['sec-avwf']['rows'][]   = array_merge(["location" => "N/A", "profile" => "blank", "count" => $avwf_blank, "count_at" => $avwf_blank_at, "visible" => 0], $blankDefaults);
+            $sections['sec-dnssec']['rows'][] = array_merge(["location" => "N/A", "profile" => "blank", "count" => $dnssec_blank, "count_at" => $dnssec_blank_at, "visible" => 0], $blankDefaults);
         }
-        $sections['sec-as']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $as_blank, "visible" => 0], $blankDefaults);
-        $sections['sec-vp']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $vp_blank, "visible" => 0], $blankDefaults);
-        $sections['sec-fb']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $fb_blank, "visible" => 0], $blankDefaults);
-        $sections['sec-url']['rows'][] = array_merge(["location" => "N/A", "profile" => "blank", "count" => $url_blank, "visible" => 0], $blankDefaults);
+        $sections['sec-as']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $as_blank, "count_at" => $as_blank_at, "visible" => 0], $blankDefaults);
+        $sections['sec-vp']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $vp_blank, "count_at" => $vp_blank_at, "visible" => 0], $blankDefaults);
+        $sections['sec-fb']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $fb_blank, "count_at" => $fb_blank_at, "visible" => 0], $blankDefaults);
+        $sections['sec-url']['rows'][] = array_merge(["location" => "N/A", "profile" => "blank", "count" => $url_blank, "count_at" => $url_blank_at, "visible" => 0], $blankDefaults);
 
         // --- MOCK INFRAS DATA SET ---
         $network_zone_protection = [
@@ -3082,6 +3189,38 @@ SecurityProfileCallContext::$supportedActions[] = array(
         $logging_pass               = $logging_parts[0] ?? 0;
         $logging_total              = $logging_parts[1] ?? 0;
         $logging_coverage           = $device_stats_source['log at end percentage'] ?? 0;
+
+        // another page for the same data: a plug-in (loadplugin= / PANOSPHP_LOADPLUGIN) registers an action with the
+        // GlobalFinishFunction of this one and its page in SecurityProfileCallContext::$exportSPPages[<action, lower case>]
+        $exportSPPage = SecurityProfileCallContext::$exportSPPages[strtolower( $context->actionRef['name'] )] ?? null;
+        if( $exportSPPage !== null )
+        {
+            $page = $exportSPPage( $context, array(
+                'sections' => $sections,
+                'stats' => $bp_stats_raw,
+                'pills' => $pillMetaMapping,
+                'scope' => $securityRulesScope,
+                // decryption rules (enabled) per location, and those of them with a log forwarding profile
+                'decryption' => array( 'rules' => $decryption_at ?? array(), 'lfp' => $decryption_lfp_at ?? array() ),
+                // zone protection per location and zone (SPR-zones)
+                'zones' => $zones_at ?? array(),
+                'isSCM' => $isSCM,
+                // the diagram of pan-os-php (d3, createCoxcombChart, font Lato) - the BP JSON editor uses it as well
+                'diagram' => dirname( __FILE__ ) . '/html/diagram',
+            ) );
+            file_put_contents( $filename, $page );
+
+            return TRUE;
+        }
+
+        // the page of exportSPtoHTML stays as it is: without the data only the other pages use
+        foreach( $sections as $sectionId => $section )
+            foreach( $section['rows'] as $rowId => $row )
+                unset( $sections[$sectionId]['rows'][$rowId]['count_at'], $sections[$sectionId]['rows'][$rowId]['rules_reasons'], $sections[$sectionId]['rows'][$rowId]['bp_rules_reasons'] );
+
+        // the overview at the top (visibility / best-practice / adoption): the diagram of pan-os-php
+        // (utils/common/html/diagram, as in the BP JSON editor) with every value at the start, the table by a button
+        $diagramDir = dirname( __FILE__ ) . '/html/diagram';
 
         ob_start();
         ?>
@@ -3310,6 +3449,22 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 }
                 .badge-green { background: #dcfce7; color: #15803d; }
                 .badge-red { background: #fee2e2; color: #b91c1c; }
+<?php
+    // the font Lato of the diagram as data: URLs - the page is one file
+    $latoDir = $diagramDir . '/fonts/Lato';
+    echo preg_replace_callback( '/url\(([A-Za-z0-9_.-]+\.ttf)\)/', function( $m ) use ( $latoDir ) {
+        $font = @file_get_contents( $latoDir . '/' . $m[1] );
+        return $font === FALSE ? $m[0] : 'url(data:font/ttf;base64,' . base64_encode( $font ) . ')';
+    }, (string)@file_get_contents( $latoDir . '/lato-local.css' ) );
+?>
+                #chart { flex: 1; display: flex; justify-content: center; align-items: center; min-height: 520px; }
+                .spr-view-toggle { margin-left: auto; display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; align-self: center; }
+                .spr-view-toggle button { border: 0; background: #fff; color: #334155; font-weight: 600; font-size: 12px; padding: 6px 14px; cursor: pointer; }
+                .spr-view-toggle button + button { border-left: 1px solid var(--border); }
+                .spr-view-toggle button.active { background: #1d4ed8; color: #fff; }
+                #chart svg { max-width: 100%; height: auto; max-height: 760px; }
+                .tooltip { position: absolute; background: rgba(255, 255, 255, 0.97); color: #333; padding: 12px; border-radius: 6px; font-family: 'Lato', sans-serif;
+                    font-size: 13px; pointer-events: none; opacity: 0; border: 1px solid #ddd; box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15); z-index: 1000; }
             </style>
         </head>
         <body>
@@ -3449,9 +3604,15 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     <div class="spr-tab-btn active" onclick="switchMetricsTab('visibility', this)">Visibility</div>
                     <div class="spr-tab-btn" onclick="switchMetricsTab('best-practice', this)">Best-Practice</div>
                     <div class="spr-tab-btn" onclick="switchMetricsTab('adoption', this)">Adoption</div>
+                    <div class="spr-view-toggle" role="group" aria-label="view of the overview">
+                        <button type="button" class="active" data-view="graph" onclick="switchOverviewView('graph')">Graph</button>
+                        <button type="button" data-view="table" onclick="switchOverviewView('table')">Table</button>
+                    </div>
                 </div>
 
-                <div style="flex: 1; overflow-y: auto;">
+                <div id="chart"></div>
+                <div id="tooltip" class="tooltip"></div>
+                <div id="overview-table-view" style="flex: 1; overflow-y: auto; display: none;">
                     <table class="spr-table" style="margin: 0;">
                         <thead>
                         <tr>
@@ -3612,6 +3773,12 @@ SecurityProfileCallContext::$supportedActions[] = array(
             </table>
         </section>
 
+        <script><?php echo str_ireplace( '</script', '<\/script', (string)file_get_contents( $diagramDir . '/d3.v7.min.js' ) ); ?></script>
+        <script><?php echo str_ireplace( '</script', '<\/script', (string)file_get_contents( $diagramDir . '/diagram_script.js' ) ); ?></script>
+        <script>
+            // diagram_script.js starts a page of its own on load (sample buttons, first sample): not here
+            window.onload = null;
+        </script>
         <script>
             const fullDeviceDatasetArray = <?php echo json_encode($bp_stats_raw); ?>;
             const activePillSectionMapping = <?php echo json_encode($pillMetaMapping); ?>;
@@ -3969,14 +4136,68 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 renderDetailedSectionsLayouts();
             }
 
+            // the overview: every value of the tab in the diagram of pan-os-php (createCoxcombChart), grouped as the
+            // statistics group them; a value without a number (N/A) is not drawn
+            function renderMetricsChart() {
+                const dataset = fullDeviceDatasetArray[currentSelectedIndex];
+                if (!dataset || typeof createCoxcombChart !== 'function') return;
+                const words = {
+                    'visibility': ['Visible', 'Not Visible'],
+                    'best-practice': ['in BP Mode', 'Not in BP Mode'],
+                    'adoption': ['Adopted', 'Not Adopted']
+                }[currentActiveTab] || ['Adopted', 'Not Adopted'];
+                isLightMode = true;
+                adoptedText = words[0];
+                notAdoptedText = words[1];
+
+                const targetedSubSet = (dataset['percentage'] && dataset['percentage'][currentActiveTab]) || {};
+                const groups = [];
+                const categories = [];
+                for (const name in targetedSubSet) {
+                    if (!targetedSubSet.hasOwnProperty(name)) continue;
+                    const data = targetedSubSet[name];
+                    const raw = (data !== null && typeof data === 'object') ? data['value'] : data;
+                    const value = parseInt(raw, 10);
+                    if (isNaN(value)) continue;
+                    const group = (data !== null && typeof data === 'object' && data['group']) ? data['group'] : 'Security Profiles';
+                    if (!groups.includes(group)) groups.push(group);
+                    categories.push({ name: name, shortName: name, value: value, group: group });
+                }
+                categories.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group));
+                if (!categories.length) {
+                    d3.select('#chart').selectAll('*').remove();
+                    return;
+                }
+                currentData = { title: currentActiveTab, categories: categories };
+                createCoxcombChart(categories);
+                // the chart fades its parts in: the report shows them at once (also for printing)
+                d3.select('#chart').selectAll('*').interrupt().each(function () {
+                    if (this.style.opacity !== '' && this.style.opacity !== '1') {
+                        this.style.opacity = this.tagName === 'path' && this.parentNode.classList.contains('segment') ? '0.9' : '1';
+                    }
+                });
+                // the chart has a fixed size: it follows the width of its panel
+                const svg = d3.select('#chart svg');
+                if (!svg.empty()) svg.attr('viewBox', '0 0 ' + svg.attr('width') + ' ' + svg.attr('height')).attr('preserveAspectRatio', 'xMidYMid meet');
+            }
+
+            // the overview as Graph (start) or as Table: both are kept up to date, the button shows one of them
+            function switchOverviewView(view) {
+                document.getElementById('chart').style.display = view === 'graph' ? '' : 'none';
+                document.getElementById('overview-table-view').style.display = view === 'table' ? '' : 'none';
+                document.querySelectorAll('.spr-view-toggle button').forEach(b => b.classList.toggle('active', b.getAttribute('data-view') === view));
+            }
+
             function renderMetricsTable() {
+                renderMetricsChart();
                 const dataset = fullDeviceDatasetArray[currentSelectedIndex];
                 const tbody = document.getElementById('overview-metrics-tbody');
                 if (!dataset || !tbody) return;
 
                 tbody.innerHTML = '';
 
-                const theadRow = document.querySelector('.spr-header-panel table thead tr');
+                // the head of this table (the first table of a .spr-header-panel is the scope summary)
+                const theadRow = tbody.closest('table').querySelector('thead tr');
                 if (theadRow && theadRow.cells.length === 4) {
                     const th = document.createElement('th');
                     th.classList.add('num');
@@ -4133,6 +4354,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
     )
 );
 
+
 SecurityProfileCallContext::$supportedActions['custom-url-category-add-ending-token'] = array(
     'name' => 'custom-url-category-add-ending-token',
     'MainFunction' => function (SecurityProfileCallContext $context) {
@@ -4284,6 +4506,103 @@ SecurityProfileCallContext::$supportedActions['custom-url-category-fix-leading-d
             }
         }
     }
+);
+
+/**
+ * the entries of the actions custom-url-category-add-member / -remove-member: argument 'members' (separated by '|') and /
+ * or 'file' (one entry per line, '#' comments) - normalized as PAN-OS keeps them (customURLProfile::normalizeEntry)
+ */
+function customUrlCategoryEntries( SecurityProfileCallContext $context ): array
+{
+    static $cache = array();
+    $members = (string)$context->arguments['members'];
+    $file = (string)$context->arguments['file'];
+    $key = $members . "\n" . $file;
+    if( isset( $cache[$key] ) )
+        return $cache[$key];
+    $raw = array();
+    if( $members !== '' && $members !== '*none*' )
+        $raw = array_merge( $raw, explode( '|', $members ) );
+    if( $file !== '' && $file !== '*none*' )
+    {
+        if( !is_file( $file ) || !is_readable( $file ) )
+            derr( "custom-url-category: file '" . $file . "' not readable", null, FALSE );
+        $raw = array_merge( $raw, preg_split( '/\r\n|\r|\n/', (string)file_get_contents( $file ) ) );
+    }
+    $out = array();
+    foreach( $raw as $line )
+    {
+        $line = trim( $line );
+        if( $line === '' || $line[0] === '#' )
+            continue;
+        $e = customURLProfile::normalizeEntry( $line );
+        if( $e === null )
+        {
+            PH::print_stdout( $context->padding . " * skipped, not a URL entry: '" . $line . "'" );
+            continue;
+        }
+        $out[$e] = $e;
+    }
+    if( $out === array() )
+        derr( "custom-url-category: no entries - members=<a.example.com|b.example.com/path> and / or file=<one entry per line>", null, FALSE );
+    return $cache[$key] = array_values( $out );
+}
+
+SecurityProfileCallContext::$supportedActions['custom-url-category-add-member'] = array(
+    'name' => 'custom-url-category-add-member',
+    'MainFunction' => function (SecurityProfileCallContext $context) {
+        $object = $context->object;
+        if( get_class( $object ) !== "customURLProfile" )
+            return null;
+        if( $object->categoryType() !== 'URL List' )
+        {
+            PH::print_stdout( $context->padding . " * skipped: type '" . $object->categoryType() . "' (entries can be added to a URL List only)" );
+            return null;
+        }
+        $added = array();
+        foreach( customUrlCategoryEntries( $context ) as $e )
+            if( $object->addMember( $e ) )
+                $added[] = $e;
+        foreach( $added as $e )
+            PH::print_stdout( $context->padding . " - added: " . $e );
+        PH::print_stdout( $context->padding . " * " . count( $added ) . " added, " . count( $object->getmembers() ) . " entries" );
+        PH::$JSON_TMP['sub']['object'][$object->name()]['added'] = $added;
+        if( count( $added ) > 0 && $context->isAPI )
+            $object->API_sync();
+    },
+    'args' => array(
+        'members' => array( 'type' => 'string', 'default' => '*none*',
+            'help' => "entries separated by '|', e.g. 'www.example.com|*.example.org//path' - in an action argument '/' is written '//' and ':' is not possible (no http://; in the file both are fine)" ),
+        'file' => array( 'type' => 'string', 'default' => '*none*',
+            'help' => "file with one entry per line ('#' comments; http:// / https:// are removed, the host in lower case) - relative to the working folder, or '/' written as '//'" ),
+    ),
+    'help' => "adds entries to custom URL categories of type URL List (offline XML, api:// firewall / Panorama, scm-api:// SCM directly: PUT of the category; or in=scm-export:// then type=scm-xml-to-change / scm-change with dry-run)\n" .
+        "e.g. 'actions=custom-url-category-add-member:www.example.com|*.example.org' or 'actions=custom-url-category-add-member:*none*,urls.txt' with 'filter=(name eq My-Category)';\n" .
+        "only categories of type URL List (Category Match: skipped); api:// sends the changed category (commit separately)",
+);
+
+SecurityProfileCallContext::$supportedActions['custom-url-category-remove-member'] = array(
+    'name' => 'custom-url-category-remove-member',
+    'MainFunction' => function (SecurityProfileCallContext $context) {
+        $object = $context->object;
+        if( get_class( $object ) !== "customURLProfile" )
+            return null;
+        $removed = array();
+        foreach( customUrlCategoryEntries( $context ) as $e )
+            if( $object->deleteMember( $e ) )
+                $removed[] = $e;
+        foreach( $removed as $e )
+            PH::print_stdout( $context->padding . " - removed: " . $e );
+        PH::print_stdout( $context->padding . " * " . count( $removed ) . " removed, " . count( $object->getmembers() ) . " entries" );
+        PH::$JSON_TMP['sub']['object'][$object->name()]['removed'] = $removed;
+        if( count( $removed ) > 0 && $context->isAPI )
+            $object->API_sync();
+    },
+    'args' => array(
+        'members' => array( 'type' => 'string', 'default' => '*none*', 'help' => "entries separated by '|' (normalized like custom-url-category-add-member)" ),
+        'file' => array( 'type' => 'string', 'default' => '*none*', 'help' => "file with one entry per line ('#' comments)" ),
+    ),
+    'help' => "removes entries from custom URL categories (offline XML, api:// firewall / Panorama, scm-api:// SCM directly; or in=scm-export:// then type=scm-xml-to-change / scm-change)",
 );
 
 SecurityProfileCallContext::$supportedActions['virus.decoder.best-practice-set'] = array(
@@ -5191,6 +5510,11 @@ SecurityProfileCallContext::$supportedActions['url.credential-enforcement.log-se
 SecurityProfileCallContext::$supportedActions[] = array(
     'name' => 'move',
     'MainFunction' => function (SecurityProfileCallContext $context) {
+        if( ( $snippetReason = PH::moveSnippetSkipReason( $context->object, $context->arguments['location'] ) ) !== null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", $snippetReason );
+            return;
+        }
         $object = $context->object;
 
         $localLocation = 'shared';
@@ -5237,7 +5561,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
-                        $locations = $findSubSystem->childDeviceGroups(TRUE);
+                        $locations = $findSubSystem->childLocations(TRUE);
                     elseif( $findSubSystem->owner->isFirewall() )
                     {
                         $locations = array();
@@ -5275,7 +5599,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 {
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
-                    $locations = $findSubSystem->childDeviceGroups(TRUE);
+                    $locations = $findSubSystem->childLocations(TRUE);
                     foreach( $locations as $childloc )
                     {
                         if( PH::getLocationString($ref) == $childloc->name() )
@@ -5423,7 +5747,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
 
                 if( get_class($findSubSystem) == "DeviceGroup" )
                 {
-                    $parentDGS = $findSubSystem->parentDeviceGroups();
+                    $parentDGS = $findSubSystem->parentLocations();
                     $parentDGS['shared'] = $findSubSystem->owner;
 
 
@@ -5503,7 +5827,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
-                        $locations = $findSubSystem->childDeviceGroups(TRUE);
+                        $locations = $findSubSystem->childLocations(TRUE);
                     elseif( $findSubSystem->owner->isFirewall() )
                     {
                         $locations = array();
@@ -5862,5 +6186,239 @@ SecurityProfileCallContext::$supportedActions[] = array(
         'action' => array( 'type' => 'string', 'default' => '*nodefault*', 'choices' => array( 'alert', 'allow', 'block', 'continue' ) ),
     ),
     'help' => "url-filtering: the action of a URL category for the user credential detection. Example: 'actions=url.credential-action-set:financial-services,block'"
+);
+// </editor-fold>
+
+// <editor-fold desc=" ***** url-category-table *****" defaultstate="collapsed" >
+require_once dirname(__FILE__) . '/../../lib/misc-classes/UrlCheck.php';
+require_once dirname(__FILE__) . '/../lib/ExportToHtmlHelper.php';
+
+/**
+ * actions=url-category-table:FILE (utils/README_url-category-table.md): one row per URL category (every predefined
+ * category of PAN-DB, then the custom URL categories), one column per URL filtering profile (URL access management
+ * profile in SCM) with its action for the category; the first row: where the profile is used (profile groups and the
+ * rules using them, rules with the profile); the last column: SSL decryption - "not decrypted" where a no-decrypt
+ * decryption rule lists the category, else "decrypted". Nothing is changed.
+ */
+class UrlCategoryTable
+{
+    /** the configuration (PANConf, PanoramaConf, BuckbeakConf, …) of a location */
+    public static function rootOf( $loc )
+    {
+        for( $i = 0; $i < 5 && is_object( $loc ); $i++ )
+        {
+            if( isset( $loc->urlStore ) && is_object( $loc->urlStore ) )
+                return $loc;
+            $loc = $loc->owner ?? null;
+        }
+        return null;
+    }
+
+    public static function locationName( $loc ): string
+    {
+        if( $loc instanceof PANConf || $loc instanceof PanoramaConf )
+            return 'shared';
+        return ( $loc instanceof Snippet ? 'snippet:' : '' ) . ( method_exists( $loc, 'name' ) ? (string)$loc->name() : '?' );
+    }
+
+    /** every location that holds rules: shared, device groups / vsys, SCM folders, devices and snippets */
+    public static function ruleLocations( $root ): array
+    {
+        $out = array();
+        if( $root instanceof PanoramaConf )
+        {
+            $out[] = $root;
+            foreach( $root->getDeviceGroups() as $dg )
+                $out[] = $dg;
+        }
+        elseif( $root instanceof PANConf )
+            foreach( $root->getVirtualSystems() as $v )
+                $out[] = $v;
+        else
+            foreach( array( 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems', 'getSnippets' ) as $m )
+                if( method_exists( $root, $m ) )
+                    foreach( $root->$m() as $l )
+                        $out[] = $l;
+        return $out;
+    }
+
+    /** where a profile is used: profile groups (with the rules that use them) and rules that use the profile itself */
+    public static function usage( $profile ): array
+    {
+        $out = array();
+        foreach( $profile->getReferences() as $ref )
+        {
+            if( $ref instanceof SecurityProfileGroup )
+            {
+                $rules = array();
+                foreach( $ref->getReferences() as $r )
+                    if( $r instanceof Rule )
+                        $rules[] = self::locationName( $r->owner->owner ) . '/' . $r->name();
+                sort( $rules, SORT_STRING );
+                $out[] = 'group ' . self::locationName( $ref->owner->owner ) . '/' . $ref->name() . ( count( $rules ) ? ' - rules: ' . implode( ', ', $rules ) : ' - not used by a rule' );
+            }
+            elseif( $ref instanceof Rule )
+                $out[] = 'rule ' . self::locationName( $ref->owner->owner ) . '/' . $ref->name();
+        }
+        sort( $out, SORT_STRING );
+        return array_values( array_unique( $out ) );
+    }
+
+    /**
+     * the no-decrypt decryption rules: category => rules (enabled), the rules with category any, the disabled ones
+     * @return array array( 'byCategory' => array( cat => string[] ), 'any' => string[], 'disabled' => string[] )
+     */
+    public static function noDecrypt( $root ): array
+    {
+        $by = array();
+        $any = array();
+        $disabled = array();
+        foreach( self::ruleLocations( $root ) as $loc )
+        {
+            if( !isset( $loc->decryptionRules ) || !is_object( $loc->decryptionRules ) )
+                continue;
+            foreach( $loc->decryptionRules->rules() as $r )
+            {
+                $a = DH::findFirstElement( 'action', $r->xmlroot );
+                if( $a === FALSE || trim( $a->textContent ) !== 'no-decrypt' )
+                    continue;
+                $label = self::locationName( $loc ) . '/' . $r->name() . ( method_exists( $r, 'isPostRule' ) && $r->isPostRule() ? ' (post)' : '' );
+                if( $r->isDisabled() )
+                {
+                    $disabled[] = $label;
+                    continue;
+                }
+                if( $r->urlCategoryIsAny() )
+                {
+                    $any[] = $label;
+                    continue;
+                }
+                foreach( $r->urlCategories() as $c )
+                    $by[(string)$c][] = $label;
+            }
+        }
+        return array( 'byCategory' => $by, 'any' => $any, 'disabled' => $disabled );
+    }
+
+    /**
+     * the table
+     * @param URLProfile[] $profiles
+     * @return array array( 'headers' => string[], 'rows' => array( string[] ) ) - cells as text, lines separated by "\n"
+     */
+    public static function build( array $profiles ): array
+    {
+        $root = count( $profiles ) ? self::rootOf( $profiles[0]->owner->owner ) : null;
+        $predefined = array();
+        if( $root !== null )
+            foreach( $root->urlStore->securityProfiles() as $c )
+                $predefined[] = $c->name();
+        sort( $predefined, SORT_STRING );
+
+        // the custom categories each profile sees (its location, snippets, parents)
+        $customs = array();
+        $visible = array();
+        foreach( $profiles as $i => $p )
+        {
+            $visible[$i] = UrlCheck::visibleCustomCategories( $p->owner->owner );
+            foreach( $visible[$i] as $n => $c )
+                if( !isset( $customs[$n] ) )
+                    $customs[$n] = $c;
+        }
+        ksort( $customs, SORT_STRING );
+
+        $nd = $root !== null ? self::noDecrypt( $root ) : array( 'byCategory' => array(), 'any' => array(), 'disabled' => array() );
+
+        $headers = array( 'URL category' );
+        foreach( $profiles as $p )
+            $headers[] = $p->name() . "\n(" . self::locationName( $p->owner->owner ) . ")";
+        $headers[] = 'SSL decryption';
+
+        $rows = array();
+        $usageRow = array( 'used by' );
+        foreach( $profiles as $p )
+        {
+            $u = self::usage( $p );
+            $usageRow[] = count( $u ) ? implode( "\n", $u ) : 'not used';
+        }
+        $notes = array();
+        if( count( $nd['any'] ) )
+            $notes[] = 'no-decrypt with URL category any (not decrypted for every category it matches): ' . implode( ', ', $nd['any'] );
+        if( count( $nd['disabled'] ) )
+            $notes[] = 'disabled no-decrypt rules (not counted): ' . implode( ', ', $nd['disabled'] );
+        $usageRow[] = implode( "\n", $notes );
+        $rows[] = $usageRow;
+
+        $decrypt = function( $cat ) use ( $nd ) {
+            return isset( $nd['byCategory'][$cat] ) ? "not decrypted\n" . implode( "\n", $nd['byCategory'][$cat] ) : 'decrypted';
+        };
+        foreach( $predefined as $cat )
+        {
+            $row = array( $cat );
+            foreach( $profiles as $p )
+                $row[] = ( is_array( $p->_all_all ) && isset( $p->_all_all[$cat] ) ) ? $p->_all_all[$cat] : 'allow';
+            $row[] = $decrypt( $cat );
+            $rows[] = $row;
+        }
+        foreach( $customs as $cat => $c )
+        {
+            $row = array( $cat . "\n(custom: " . $c->categoryType() . ", " . self::locationName( $c->owner->owner ) . ")" );
+            foreach( $profiles as $i => $p )
+            {
+                if( !isset( $visible[$i][$cat] ) )
+                    $row[] = 'n/a';
+                else
+                    $row[] = ( is_array( $p->_all_all ) && isset( $p->_all_all[$cat] ) ) ? $p->_all_all[$cat] : 'none';
+            }
+            $row[] = $decrypt( $cat );
+            $rows[] = $row;
+        }
+        return array( 'headers' => $headers, 'rows' => $rows );
+    }
+
+    /** the table as a self-contained HTML page (the export page of pan-os-php: a filter per column) */
+    public static function html( array $table ): string
+    {
+        $h = function( $s ) { return nl2br( htmlspecialchars( (string)$s, ENT_QUOTES, 'UTF-8' ), FALSE ); };
+        $headers = '';
+        foreach( $table['headers'] as $c )
+            $headers .= '<th>' . $h( $c ) . '</th>';
+        $lines = '';
+        foreach( $table['rows'] as $row )
+            $lines .= '<tr><td>' . implode( '</td><td>', array_map( $h, $row ) ) . "</td></tr>\n";
+        return ExportToHtmlHelper::buildHtmlExport( $headers, $lines );
+    }
+}
+
+SecurityProfileCallContext::$supportedActions['url-category-table'] = array(
+    'name' => 'url-category-table',
+    'MainFunction' => function (SecurityProfileCallContext $context) {
+        if( get_class( $context->object ) === 'URLProfile' )
+            $context->objectList[spl_object_id( $context->object )] = $context->object;
+    },
+    'GlobalInitFunction' => function (SecurityProfileCallContext $context) {
+        $context->objectList = array();
+    },
+    'GlobalFinishFunction' => function (SecurityProfileCallContext $context) {
+        $file = (string)$context->arguments['filename'];
+        $profiles = array_values( $context->objectList );
+        if( count( $profiles ) == 0 )
+        {
+            PH::print_stdout( " * url-category-table: no URL filtering profile selected (securityprofiletype=url-filtering, location=, filter=)" );
+            return;
+        }
+        $table = UrlCategoryTable::build( $profiles );
+        if( file_put_contents( $file, UrlCategoryTable::html( $table ) ) === FALSE )
+            derr( "url-category-table: '" . $file . "' can not be written", null, FALSE );
+        PH::print_stdout( " * url-category-table: " . ( count( $table['rows'] ) - 1 ) . " URL categories x " . count( $profiles ) . " profiles, written to " . $file );
+        PH::print_stdout( $table, false, 'url-category-table' );
+    },
+    'args' => array(
+        'filename' => array( 'type' => 'string', 'default' => '*nodefault*',
+            'help' => "the HTML file of the table ('/' in a path written as '//')" ),
+    ),
+    'help' => "url-filtering: a table of all URL categories (every predefined category, then the custom categories) and the selected URL filtering profiles - " .
+        "the action of each profile per category, the first row: where the profile is used (profile groups / rules), the last column: SSL decryption " .
+        "('not decrypted' where an enabled no-decrypt decryption rule lists the category). Example: " .
+        "'type=securityprofile securityprofiletype=url-filtering location=any actions=url-category-table:urls.html'",
 );
 // </editor-fold>

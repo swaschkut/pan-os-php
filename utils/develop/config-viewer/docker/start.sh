@@ -27,13 +27,18 @@ web)
             echo "config-viewer: first start - administrator \"$name\" created with VIEWER_ADMIN_PASSWORD"
         fi
     fi
+    # router.php: only the page, the API and the editors are served - nothing else of this folder
     echo "config-viewer: web part on port 8080"
     # uploads: the limit of the viewer (PANOSPHP_VIEWER_MAX_UPLOAD_MB, default 200) instead of PHP's 2 MB
     mb="${PANOSPHP_VIEWER_MAX_UPLOAD_MB:-200}"
-    as_user "$groups_default" php -d upload_max_filesize="${mb}M" -d post_max_size="$((mb + 8))M" -S 0.0.0.0:8080 -t .
+    as_user "$groups_default" php -d upload_max_filesize="${mb}M" -d post_max_size="$((mb + 8))M" -S 0.0.0.0:8080 -t . router.php
     ;;
 service)
     as_user "$groups_default" php bin/service.php
+    ;;
+ssh)
+    # the SSH console sessions (tab SSH): a container of its own with network - the service of the workers has none
+    as_user "$groups_default" php bin/service.php ssh
     ;;
 jobs)
     g="$groups_default"

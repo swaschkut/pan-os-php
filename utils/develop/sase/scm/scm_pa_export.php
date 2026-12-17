@@ -44,7 +44,7 @@ $supportedArguments['mu-folder'] = Array('niceName' => 'mu-folder', 'shortHelp' 
 $supportedArguments['container'] = Array('niceName' => 'container', 'shortHelp' => 'config area: comma separated folder / snippet names to export (default: all containers; the hierarchy is always exported)', 'argDesc' => '[name1,name2]');
 $supportedArguments['config-types'] = Array('niceName' => 'config-types', 'shortHelp' => 'config area: comma separated object types, e.g. addresses,security-rules (default: all)', 'argDesc' => '[type1,type2]');
 $supportedArguments['config-scope'] = Array('niceName' => 'config-scope', 'shortHelp' => 'config area: comma separated groups ' . implode(",", SCMPrismaAccessExport::CONFIG_GROUPS) . ' (default: all)', 'argDesc' => '[group1,group2]');
-$supportedArguments['config-mode'] = Array('niceName' => 'config-mode', 'shortHelp' => 'config area: leaf (default, query only the deepest folders - their answers contain the parent objects) | all (query every container, slower; for verification)', 'argDesc' => 'leaf|all');
+$supportedArguments['config-mode'] = Array('niceName' => 'config-mode', 'shortHelp' => 'config area: all (default, every container is queried directly - complete) | leaf (only the deepest folders, faster - not complete: the SCM API may leave out inherited objects of a parent folder in the answer of a child folder)', 'argDesc' => 'leaf|all');
 $supportedArguments['config-devices'] = Array('niceName' => 'config-devices', 'shortHelp' => 'config area: also export device folders (type cloud / on-prem)');
 $supportedArguments['config-parallel'] = Array('niceName' => 'config-parallel', 'shortHelp' => 'config area: concurrent API requests (default 8, 1 = sequential)', 'argDesc' => 'N');
 $supportedArguments['config-page-size'] = Array('niceName' => 'config-page-size', 'shortHelp' => 'config area: entries per API page (default 1000; the server may cap it)', 'argDesc' => 'N');
@@ -106,7 +106,7 @@ $export->configOptions = array(
     'containers' => $listArg('container'),
     'types' => $listArg('config-types'),
     'scope' => $listArg('config-scope'),
-    'mode' => isset(PH::$args['config-mode']) ? PH::$args['config-mode'] : 'leaf',
+    'mode' => isset(PH::$args['config-mode']) ? PH::$args['config-mode'] : 'all',
     'devices' => isset(PH::$args['config-devices']),
     'predefined_snippets' => isset(PH::$args['config-predefined-snippets']),
     'heavy_types' => isset(PH::$args['config-heavy-types']),

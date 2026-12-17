@@ -13,6 +13,7 @@ into the job runner:
 | `VIEWER_RUN_MEMORY` | `PANOSPHP_VIEWER_CONTAINER_MEMORY` (`docker run --memory`) | `2g` |
 | `VIEWER_RUN_CPUS` | `PANOSPHP_VIEWER_CONTAINER_CPUS` (`--cpus`) | `2` |
 | `VIEWER_RUN_TIMEOUT` | `PANOSPHP_VIEWER_JOB_TIMEOUT` (seconds) | `3600` |
+| `VIEWER_RUN_PARALLEL` | `PANOSPHP_VIEWER_JOBS` (runs at the same time, 1-16; since 2026-11-29) | `2` |
 
 Changed on the computer the viewer runs on, then `./panosphp-viewer restart`; `./panosphp-viewer status` shows what
 the job runner has. A run killed for memory is shown as "out of memory" (reason `memory`).

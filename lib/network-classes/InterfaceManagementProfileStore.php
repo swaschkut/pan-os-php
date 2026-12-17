@@ -85,7 +85,7 @@ class InterfaceManagementProfileStore extends ObjStore
             derr('Trying to add a InterfaceManagementProfile that has a owner already !');
 
 
-        $ser = spl_object_hash($InterfaceManagementProfile);
+        $ser = panos_object_hash($InterfaceManagementProfile);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

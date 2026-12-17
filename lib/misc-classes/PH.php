@@ -291,7 +291,7 @@ class PH
      */
     public static $releaseVersions = array(
         'main'  => array( '2.1.62', '' ),
-        'dev'   => array( '2.1.62', '' ),
+        'dev'   => array( '2.1.62', 'dev' ),
         'beta'  => array( '2.1.63', 'beta' ),
         'alpha' => array( '2.1.64', 'alpha' ),
     );
@@ -2072,6 +2072,21 @@ class PH
      * @return PANConf|PanoramaConf|BuckbeakConf|FawkesConf
      * @throws Exception
      */
+    /**
+     * the configuration a store of predefined objects belongs to (ServiceStore / EDLStore / AddressStore regions): the
+     * configuration itself, or the one of a location of it; null: no object given, or no configuration above it
+     * @param object|null $owner
+     * @return PANConf|PanoramaConf|FawkesConf|BuckbeakConf|null
+     */
+    public static function predefinedStoreRoot( $owner )
+    {
+        // the first configuration up the owners (as findRootObjectOrDie(), without stopping the script: null when none)
+        for( $o = $owner, $i = 0; is_object( $o ) && $i < 50; $o = $o->owner ?? null, $i++ )
+            if( in_array( get_class( $o ), array( 'PANConf', 'PanoramaConf', 'FawkesConf', 'BuckbeakConf' ), TRUE ) )
+                return $o;
+        return null;
+    }
+
     public static function findRootObjectOrDie($panConfObject)
     {
         while( TRUE )
@@ -2088,6 +2103,31 @@ class PH
         }
 
         derr("cannot find PanoramaConf or PANConf | Fawkesconf or BuckbeackConf object");
+        return null;
+    }
+
+    /**
+     * action "move" on SCM / Prisma Access: a snippet is attached to folders and its objects are seen in every one of
+     * them - moving an object out of a snippet or into one changes what other folders see, which the checks of move
+     * (references of the target location and below) do not cover. Until move knows snippets, it skips them.
+     * @param object $object the object / rule to move
+     * @param string $targetLocation the argument location
+     * @return string|null the reason to skip, null: move may go on
+     */
+    public static function moveSnippetSkipReason( $object, $targetLocation )
+    {
+        $source = $object;
+        while( is_object( $source ) && !( $source instanceof Snippet ) && !( $source instanceof Container ) && !( $source instanceof DeviceCloud )
+            && !( $source instanceof DeviceOnPrem ) && isset( $source->owner ) && is_object( $source->owner ) )
+            $source = $source->owner;
+        if( $source instanceof Snippet )
+            return "the object is in snippet '" . $source->name() . "' - moving out of a snippet is not supported (a snippet is attached to folders, its objects are seen in all of them)";
+
+        $root = is_object( $source ) && isset( $source->owner ) ? $source->owner : null;
+        if( is_object( $root ) && method_exists( $root, 'findSnippet' ) && $root->findSnippet( (string)$targetLocation ) !== null
+            && ( !method_exists( $root, 'findContainer' ) || $root->findContainer( (string)$targetLocation ) === null ) )
+            return "target '" . $targetLocation . "' is a snippet - moving into a snippet is not supported (a snippet is attached to folders, its objects are seen in all of them)";
+
         return null;
     }
 
@@ -2297,6 +2337,27 @@ class PH
      *  DeviceGroup -> the device group, its parent device groups, Shared
      *  PanoramaConf -> Shared;  VirtualSystem -> the vsys, the firewall's shared;  PANConf -> shared
      */
+    /**
+     * SCM: is the location part of Prisma Access - a Prisma Access folder (DeviceCloud: Mobile Users, Remote Networks,
+     * Service Connections, …), or the folder "Prisma Access" / "Mobile Users Container" or a folder below them.
+     * Prisma Access has no zone protection profile (statistics 'zone protection': N/A there).
+     */
+    public static function scmInPrismaAccess( $location ): bool
+    {
+        if( !is_object( $location ) )
+            return FALSE;
+        if( get_class( $location ) == 'DeviceCloud' )
+            return TRUE;
+        for( $c = $location, $i = 0; is_object( $c ) && $i < 50; $c = $c->parentContainer ?? null, $i++ )
+        {
+            if( !in_array( get_class( $c ), array( 'Container', 'DeviceCloud', 'DeviceOnPrem' ), TRUE ) )
+                break;
+            if( get_class( $c ) == 'DeviceCloud' || in_array( strtolower( (string)$c->name() ), array( 'prisma access', 'mobile users container' ), TRUE ) )
+                return TRUE;
+        }
+        return FALSE;
+    }
+
     public static function firewallResolutionLevels($location): array
     {
         $class = get_class($location);
@@ -2884,6 +2945,9 @@ class PH
             return TRUE;
         if( $store instanceof ThreatStore )
             return TRUE;
+        // the predefined lists of Palo Alto Networks ( panw-… )
+        if( $store instanceof EDLStore && $store->isPredefinedStore() )
+            return TRUE;
         // SCM: the location of the store is the predefined snippet
         $location = $store->owner ?? null;
         if( $location instanceof Snippet && $location->isPredefined() )
@@ -3016,6 +3080,7 @@ class PH
         "playbook",
         "playbook-validation",
         "maxmind-update",
+        "panw-data",
         "ldap-query",
         "config-split",
         "util_get-action-filter",
@@ -3031,6 +3096,7 @@ class PH
         "config-download-all",
         "spiffy",
         "config-commit",
+        "chainguard",
         "protocoll-number-download",
         "html-merger",
         "tsf",
@@ -3047,16 +3113,21 @@ class PH
         "object-merger",
         "merger-possible-report",
         "device-config-bundle",
+        "idmz-onboarding",
         "config-section",
         "master-key",
         "config-anonymize",
         "support-file",
-        "support-file-read"
+        "support-file-read",
+        "url-check",
+        "scm-tenants"
         );
 
 
     public static $in_exclude = array(
+        "idmz-onboarding",
         "maxmind-update",
+        "panw-data",
         "ldap-query",
         "config-split",
         "util_get-action-filter",
@@ -3065,12 +3136,14 @@ class PH
     );
 
     public static $out_exclude = array(
+        "idmz-onboarding",
         'stats',
         'download-predefined',
         'config-size',
         "xml-op-json",
         "bpa-generator",
         "maxmind-update",
+        "panw-data",
         "ldap-query",
         "config-split",
         "util_get-action-filter",
@@ -3081,6 +3154,7 @@ class PH
         "config-download-all",
         "spiffy",
         'config-commit',
+        'chainguard',
         "protocoll-number-download",
         "html-merger",
         "tsf",
@@ -3091,7 +3165,9 @@ class PH
         "master-key",
         "config-anonymize",
         "support-file",
-        "support-file-read"
+        "support-file-read",
+        "url-check",
+        "scm-tenants"
     );
 
     /**
@@ -3381,6 +3457,13 @@ class PH
             $util = new MAXMIND__( );
         }
 
+        elseif( $type == "panw-data" )
+        {
+            // public PANW data as a local cache (release notes, ...): pan-os-php.php has emptied PH::$args before
+            PH::resetCliArgs( $argv );
+            PH::processCliArgs();
+            $util = new PANWDATA__( );
+        }
         elseif( $type == "ldap-query" )
         {
             // the LDAP tools of utils/develop/ldap without questions; its arguments: pan-os-php.php has emptied PH::$args
@@ -3426,6 +3509,9 @@ class PH
             #$util = new SOFTWARE_PREPARATION__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
             $util = new SOFTWARE_PREPARATION__( $argv, $argc );
 
+        elseif( $type == "idmz-onboarding" )
+            $util = new IDMZ_ONBOARDING__( $argv, $argc );
+
         elseif( $type == "license" )
             #$util = new SOFTWARE_PREPARATION__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
             $util = new LICENSE__( $argv, $argc );
@@ -3438,6 +3524,9 @@ class PH
 
         elseif( $type == "config-commit" )
             $util = new CONFIG_COMMIT__( $type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+
+        elseif( $type == "chainguard" )
+            $util = new CHAINGUARD__( $type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
 
         elseif( $type == "html-merger" )
             $util = new HTMLmerger__( $argv, $argc);
@@ -3453,6 +3542,12 @@ class PH
 
         elseif( $type == "master-key" )
             $util = new MASTER_KEY__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+
+        elseif( $type == "url-check" )
+            $util = new URL_CHECK__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+
+        elseif( $type == "scm-tenants" )
+            $util = new SCM_TENANTS__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
 
         elseif( $type == "config-anonymize" )
             $util = new CONFIG_ANONYMIZE__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);

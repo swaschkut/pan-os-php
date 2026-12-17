@@ -18,7 +18,7 @@
  */
 
 /**
- * Prototype: configuration viewer / editor on top of pan-os-php with users, projects and project members.
+ * Configuration viewer / editor on top of pan-os-php with users, projects and project members.
  *
  * Security model (see README.md):
  *  - every request needs a logged in user (session cookie), every changing request the CSRF token of the session
@@ -45,6 +45,12 @@ require_once dirname(__FILE__) . '/ViewerAppJobs.php';
 require_once dirname(__FILE__) . '/ViewerAppKeys.php';
 require_once dirname(__FILE__) . '/ViewerAppContentData.php';
 require_once dirname(__FILE__) . '/ViewerAppLdap.php';
+require_once dirname(__FILE__) . '/ViewerAppUpdate.php';
+require_once dirname(__FILE__) . '/ViewerAppPanwData.php';
+require_once dirname(__FILE__) . '/ViewerAppDiagnostics.php';
+require_once dirname(__FILE__) . '/ViewerAppCsp.php';
+require_once dirname(__FILE__) . '/ViewerAppDevice.php';
+require_once dirname(__FILE__) . '/ViewerAppSsh.php';
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/ConfigObjectSplit.php';
 // compare of two stats results: the same code as type=playbook-validation compare-stats-…
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/StatsCompare.php';
@@ -87,6 +93,12 @@ class ViewerApp
     use ViewerAppKeys;
     use ViewerAppContentData;
     use ViewerAppLdap;
+    use ViewerAppUpdate;
+    use ViewerAppCsp;
+    use ViewerAppDevice;
+    use ViewerAppPanwData;
+    use ViewerAppDiagnostics;
+    use ViewerAppSsh;
 
     const ROLES = array( 'read', 'write' );
     const TYPES = array( 'address', 'service', 'tag', 'rule', 'zone', 'schedule', 'securityprofile', 'securityprofilegroup' );
@@ -164,7 +176,7 @@ class ViewerApp
     const PAGE_DEFAULT = 1000;
     const PAGE_MAX = 5000;
 
-    /** actions that read / write other files or reach other systems are not offered by the prototype */
+    /** actions that read / write other files or reach other systems are not offered by the viewer */
     const ACTION_DENY_NAME = '/^export|^upload-|-fastapi$|reverse-dns|^decommission$|from-file|-edl-/';
     /**
      * actions of the class 'network' that are offered when their arguments can not reach the network: type => action =>
@@ -175,6 +187,9 @@ class ViewerApp
     const ACTION_DENY_ARG = '/(?<!pro)file|path|folder/i';
 
     const LOGIN_MAX_FAILS = 5;
+    /** failed logins of one name from any address / from one address with any name, within LOGIN_WINDOW */
+    const LOGIN_MAX_FAILS_NAME = 20;
+    const LOGIN_MAX_FAILS_IP = 30;
     const LOGIN_WINDOW = 900;
     const PASSWORD_MIN = 10;
 
@@ -239,6 +254,8 @@ class ViewerApp
         $this->db->exec( 'CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY, jid TEXT NOT NULL UNIQUE,
             project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, config_id INTEGER NOT NULL, user_id INTEGER,
             type TEXT NOT NULL, args TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, started INTEGER, finished INTEGER, error TEXT)' );
+        // the job runner looks for queued / running runs of a user / project on every take
+        $this->db->exec( 'CREATE INDEX IF NOT EXISTS jobs_state ON jobs (state, user_id, project_id)' );
         // project files: playbook JSON and BP JSON, used by runs
         $this->db->exec( 'CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, fid TEXT NOT NULL UNIQUE,
             project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, kind TEXT NOT NULL, name TEXT NOT NULL, file TEXT NOT NULL,
@@ -264,6 +281,12 @@ class ViewerApp
             $this->db->exec( 'ALTER TABLE users ADD COLUMN network INTEGER NOT NULL DEFAULT 0' );
         if( !in_array( 'conntest', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE users ADD COLUMN conntest INTEGER NOT NULL DEFAULT 0' );
+        // per user (administrator, Account, Users): may start the update of the viewer (Account, Version)
+        if( !in_array( 'can_update', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE users ADD COLUMN can_update INTEGER NOT NULL DEFAULT 0' );
+        // per user: may update the data of PANW data (update runs, upload, back to the image) - apart from the viewer update
+        if( !in_array( 'can_panw', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE users ADD COLUMN can_panw INTEGER NOT NULL DEFAULT 0' );
         // hosts / networks the administrator allows one user (own allow list, e.g. from an approved request)
         $this->db->exec( 'CREATE TABLE IF NOT EXISTS user_hosts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             entry TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE (user_id, entry))' );
@@ -274,6 +297,12 @@ class ViewerApp
         $cols = array_column( $this->db->query( 'PRAGMA table_info(projects)' )->fetchAll(), 'name' );
         if( !in_array( 'network', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE projects ADD COLUMN network INTEGER NOT NULL DEFAULT 0' );
+        // MCP (AI assistants, api.php/mcp) allowed for this project: off for every project until its owner turns it on
+        // (also the projects that existed before the switch)
+        if( !in_array( 'mcp', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE projects ADD COLUMN mcp INTEGER NOT NULL DEFAULT 0' );
+        // CSP data shared per CSP account id, API tokens of a user without a project (todo/mcp-server.md, step 4b)
+        $this->cspSchema();
         // the kind of device a project is bound to by its first import / read from an API: 'panos' (firewall /
         // Panorama) or 'scm' (with the TSG of the tenant in bind_target); set from the runs a project already has
         // the scope of the SCM import of the project (JSON: kind, areas, egress, config scope; null = all)
@@ -303,6 +332,21 @@ class ViewerApp
         $cols = array_column( $this->db->query( 'PRAGMA table_info(user_keys)' )->fetchAll(), 'name' );
         if( !in_array( 'port', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE user_keys ADD COLUMN port INTEGER' );
+        // API keys through API tokens (todo/mcp-server.md, step 4): what the user unlocks for this key (comma list of
+        // TOKEN_KEY_PERMS); NULL = the general setting of the user (users.token_key_perms)
+        if( !in_array( 'token_perms', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE user_keys ADD COLUMN token_perms TEXT' );
+        // … in general for all keys of the user (off = empty) …
+        $cols = array_column( $this->db->query( 'PRAGMA table_info(users)' )->fetchAll(), 'name' );
+        if( !in_array( 'token_key_perms', $cols, TRUE ) )
+            $this->db->exec( "ALTER TABLE users ADD COLUMN token_key_perms TEXT NOT NULL DEFAULT ''" );
+        // … and what one token may (at most what the user unlocks, checked on every use): permissions and optionally the keys
+        $cols = array_column( $this->db->query( 'PRAGMA table_info(tokens)' )->fetchAll(), 'name' );
+        if( !in_array( 'key_perms', $cols, TRUE ) )
+        {
+            $this->db->exec( "ALTER TABLE tokens ADD COLUMN key_perms TEXT NOT NULL DEFAULT ''" );
+            $this->db->exec( 'ALTER TABLE tokens ADD COLUMN key_kids TEXT' );
+        }
         // saved LDAP queries of a user (server, bind user, base DN, what to ask); the password: the user's key store entry
         // ldap_user<bind user> (kind ldap)
         $this->db->exec( 'CREATE TABLE IF NOT EXISTS ldap_queries (id INTEGER PRIMARY KEY, qid TEXT NOT NULL UNIQUE,
@@ -316,6 +360,9 @@ class ViewerApp
         // the run a version was made from ("Result as new version" in the same project): offered once per run
         if( !in_array( 'from_run', array_column( $this->db->query( 'PRAGMA table_info(configs)' )->fetchAll(), 'name' ), TRUE ) )
             $this->db->exec( 'ALTER TABLE configs ADD COLUMN from_run TEXT' );
+        // the platform of a version (configPlatform(): panorama, firewall, scm, unknown) - found once, when it is asked for
+        if( !in_array( 'platform', array_column( $this->db->query( 'PRAGMA table_info(configs)' )->fetchAll(), 'name' ), TRUE ) )
+            $this->db->exec( 'ALTER TABLE configs ADD COLUMN platform TEXT' );
         // the server of a query: given, or automatic (server '') - the domain controllers of 'domain' from DNS
         $cols = array_column( $this->db->query( 'PRAGMA table_info(ldap_queries)' )->fetchAll(), 'name' );
         if( !in_array( 'domain', $cols, TRUE ) )
@@ -343,6 +390,36 @@ class ViewerApp
         $cols = array_column( $this->db->query( 'PRAGMA table_info(users)' )->fetchAll(), 'name' );
         if( !in_array( 'cli_seen', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE users ADD COLUMN cli_seen INTEGER NOT NULL DEFAULT 0' );
+        // SSH console (lib/ViewerAppSsh.php): on for every user, an administrator switches it off per user
+        if( !in_array( 'ssh_off', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE users ADD COLUMN ssh_off INTEGER NOT NULL DEFAULT 0' );
+        // the consoles (the password is never stored here) and the host keys a user has seen (first login)
+        $this->db->exec( 'CREATE TABLE IF NOT EXISTS ssh_sessions (id INTEGER PRIMARY KEY, sid TEXT NOT NULL UNIQUE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kid TEXT, host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT NOT NULL,
+            transcript INTEGER NOT NULL DEFAULT 0, fingerprint TEXT, started INTEGER NOT NULL, ended INTEGER)' );
+        $this->db->exec( 'CREATE TABLE IF NOT EXISTS ssh_hostkeys (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            host TEXT NOT NULL, port INTEGER NOT NULL, fingerprint TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE (user_id, host, port))' );
+    }
+
+    /**
+     * a transaction that reads and then writes: with the write lock at once (BEGIN IMMEDIATE - busy_timeout waits for
+     * it). A transaction that reads first and writes later ends with "database is locked" when another process wrote in
+     * between; busy_timeout does not wait for that.
+     */
+    private function writeTx( callable $fn )
+    {
+        $this->db->exec( 'BEGIN IMMEDIATE' );
+        try
+        {
+            $r = $fn();
+            $this->db->exec( 'COMMIT' );
+            return $r;
+        }
+        catch( Throwable $e )
+        {
+            try { $this->db->exec( 'ROLLBACK' ); } catch( Throwable $x ) { }
+            throw $e;
+        }
     }
 
     private function q( string $sql, array $args = array() ): PDOStatement
@@ -519,6 +596,33 @@ class ViewerApp
         return $out;
     }
 
+    /** files the help pages offer for download: name in the address => file below the viewer folder */
+    const DOCS_FILES = array( 'postman' => 'postman/pan-os-php-config-viewer.postman_collection.json' );
+
+    /**
+     * A file of DOCS_FILES for download from the help pages. The Postman collection gets the address of this viewer
+     * as baseUrl (when the address of the request is a plain host name / IP), so it works right after the import.
+     */
+    public static function docsFile( $name, ?string $baseUrl = null ): array
+    {
+        if( !is_string( $name ) || !isset( self::DOCS_FILES[$name] ) || !is_file( dirname( __FILE__, 2 ) . '/' . self::DOCS_FILES[$name] ) )
+            throw new ViewerException( 'not found', 404 );
+        $content = (string)file_get_contents( dirname( __FILE__, 2 ) . '/' . self::DOCS_FILES[$name] );
+        if( $name === 'postman' && $baseUrl !== null )
+        {
+            $c = json_decode( $content, TRUE );
+            if( is_array( $c ) && is_array( $c['variable'] ?? null ) )
+            {
+                foreach( $c['variable'] as &$v )
+                    if( is_array( $v ) && ( $v['key'] ?? null ) === 'baseUrl' )
+                        $v['value'] = $baseUrl;
+                unset( $v );
+                $content = json_encode( $c, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n";
+            }
+        }
+        return array( 'name' => basename( self::DOCS_FILES[$name] ), 'type' => 'application/json', 'content' => $content );
+    }
+
     public static function docsGet( $name ): array
     {
         if( !is_string( $name ) || !preg_match( '/^[a-z0-9][a-z0-9-]{0,60}$/', $name ) || !is_file( dirname( __FILE__, 2 ) . '/docs/' . $name . '.md' ) )
@@ -547,24 +651,46 @@ class ViewerApp
 
     public function userList(): array
     {
-        return array_map( function( $u ) { $u['network'] = (bool)$u['network']; $u['conntest'] = (bool)$u['conntest'];
+        return array_map( function( $u ) { $u['network'] = (bool)$u['network']; $u['conntest'] = (bool)$u['conntest']; $u['update'] = (bool)$u['update']; $u['panw'] = (bool)$u['panw'];
+                $u['ssh'] = empty( $u['ssh_off'] ); unset( $u['ssh_off'] );
                 $u['hosts'] = $this->userHosts( array( 'id' => $u['id'] ) ); unset( $u['id'] ); return $u; },
-            $this->q( 'SELECT id, name, is_admin AS admin, created, network, conntest FROM users ORDER BY name' )->fetchAll() );
+            $this->q( 'SELECT id, name, is_admin AS admin, created, network, conntest, can_update AS "update", can_panw AS panw, ssh_off FROM users ORDER BY name' )->fetchAll() );
     }
 
     /** administrator: what a user may beyond the projects - network (runs, key from a device), the connection test */
-    public function userPermissions( string $name, array $in ): array
+    public function userPermissions( string $name, array $in, ?array $by = null ): array
     {
         $u = $this->userByName( $name );
         if( $u === null )
             throw new ViewerException( 'not found', 404 );
-        foreach( array( 'network', 'conntest' ) as $k )
+        // admin: an existing user becomes administrator / is one no more - not oneself (an administrator can not lock
+        // himself out), never the last administrator
+        if( array_key_exists( 'admin', $in ) )
+        {
+            if( !is_bool( $in['admin'] ) && !in_array( $in['admin'], array( 0, 1, '0', '1' ), TRUE ) )
+                throw new ViewerException( 'admin: true or false', 400 );
+            $make = (bool)$in['admin'];
+            if( $by !== null && isset( $by['id'] ) && (int)$by['id'] === (int)$u['id'] && $make !== !empty( $u['is_admin'] ) )
+                throw new ViewerException( 'you can not change your own administrator role - another administrator does it', 400 );
+            if( !$make && !empty( $u['is_admin'] ) && (int)$this->q( 'SELECT COUNT(*) AS c FROM users WHERE is_admin = 1' )->fetch()['c'] <= 1 )
+                throw new ViewerException( 'the last administrator stays administrator', 400 );
+            $this->q( 'UPDATE users SET is_admin = ? WHERE id = ?', array( $make ? 1 : 0, $u['id'] ) );
+        }
+        // update: may start the update of the viewer (Account, Version)
+        foreach( array( 'network' => 'network', 'conntest' => 'conntest', 'update' => 'can_update', 'panw' => 'can_panw' ) as $k => $col )
             if( array_key_exists( $k, $in ) )
             {
                 if( !is_bool( $in[$k] ) && !in_array( $in[$k], array( 0, 1, '0', '1' ), TRUE ) )
                     throw new ViewerException( $k . ': true or false', 400 );
-                $this->q( 'UPDATE users SET ' . $k . ' = ? WHERE id = ?', array( $in[$k] ? 1 : 0, $u['id'] ) );
+                $this->q( 'UPDATE users SET ' . $col . ' = ? WHERE id = ?', array( $in[$k] ? 1 : 0, $u['id'] ) );
             }
+        // ssh: the SSH console (on by default; false switches it off for this user - also for an administrator)
+        if( array_key_exists( 'ssh', $in ) )
+        {
+            if( !is_bool( $in['ssh'] ) && !in_array( $in['ssh'], array( 0, 1, '0', '1' ), TRUE ) )
+                throw new ViewerException( 'ssh: true or false', 400 );
+            $this->q( 'UPDATE users SET ssh_off = ? WHERE id = ?', array( $in['ssh'] ? 0 : 1, $u['id'] ) );
+        }
         // the user's own hosts: the whole list (one entry per line, as the allow list)
         if( array_key_exists( 'hosts', $in ) )
         {
@@ -604,7 +730,7 @@ class ViewerApp
         $out = array();
         foreach( $v as $e )
         {
-            $e = strtolower( trim( (string)$e ) );
+            $e = strtolower( trim( self::str( $e ) ) );
             if( $e === '' )
                 continue;
             if( !self::networkPattern( $e ) )
@@ -634,7 +760,7 @@ class ViewerApp
         $hosts = self::hostList( $in['hosts'] ?? array(), 'hosts', FALSE );
         if( $kind === 'network' && count( $hosts ) === 0 )
             throw new ViewerException( 'hosts: the firewalls / Panoramas / LDAP servers (name, IP address, network, *.domain, tsg:<id>) you want to reach', 400 );
-        $reason = trim( (string)( $in['reason'] ?? '' ) );
+        $reason = trim( self::str( $in['reason'] ?? '' ) );
         if( $reason === '' || strlen( $reason ) > 1000 || preg_match( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $reason ) )
             throw new ViewerException( 'reason: why you need it (1-1000 characters)', 400 );
         if( (int)$this->q( "SELECT COUNT(*) FROM access_requests WHERE user_id = ? AND state = 'open'", array( $user['id'] ) )->fetchColumn() >= 10 )
@@ -683,7 +809,7 @@ class ViewerApp
         $decision = $in['decision'] ?? '';
         if( !in_array( $decision, array( 'approve', 'reject' ), TRUE ) )
             throw new ViewerException( 'decision: approve or reject', 400 );
-        $note = trim( (string)( $in['note'] ?? '' ) );
+        $note = trim( self::str( $in['note'] ?? '' ) );
         if( strlen( $note ) > 1000 )
             throw new ViewerException( 'note: at most 1000 characters', 400 );
         if( $decision === 'approve' )
@@ -747,13 +873,24 @@ class ViewerApp
         $this->q( 'DELETE FROM users WHERE id = ?', array( $u['id'] ) );
     }
 
-    /** @return array user row; throws 401 on wrong credentials, 429 when too many failed logins */
+    /** a value of a request as text: a text / number as it is, anything else (a list, an object, null) is '' */
+    public static function str( $v ): string
+    {
+        return is_string( $v ) || is_int( $v ) || is_float( $v ) ? (string)$v : '';
+    }
+
+    /**
+     * @return array user row; throws 401 on wrong credentials, 429 when too many failed logins: LOGIN_MAX_FAILS of this
+     * name from this address (another address does not lock the user out), LOGIN_MAX_FAILS_NAME of this name from
+     * anywhere, LOGIN_MAX_FAILS_IP from this address with any name (many names, one password each) - within LOGIN_WINDOW
+     */
     public function login( $name, $password, string $ip ): array
     {
         $name = is_string( $name ) ? substr( $name, 0, 64 ) : '';
         $this->q( 'DELETE FROM login_fail WHERE ts < ?', array( time() - self::LOGIN_WINDOW ) );
-        $fails = (int)$this->q( 'SELECT COUNT(*) AS c FROM login_fail WHERE name = ? COLLATE NOCASE', array( $name ) )->fetch()['c'];
-        if( $fails >= self::LOGIN_MAX_FAILS )
+        $f = $this->q( 'SELECT SUM( name = :n COLLATE NOCASE AND ip = :i ) AS both, SUM( name = :n COLLATE NOCASE ) AS name, SUM( ip = :i ) AS ip FROM login_fail WHERE name != \'#first-admin\'',
+            array( ':n' => $name, ':i' => $ip ) )->fetch();
+        if( (int)$f['both'] >= self::LOGIN_MAX_FAILS || (int)$f['name'] >= self::LOGIN_MAX_FAILS_NAME || (int)$f['ip'] >= self::LOGIN_MAX_FAILS_IP )
             throw new ViewerException( 'too many failed logins - try again later', 429 );
 
         $u = $this->userByName( $name );
@@ -765,7 +902,8 @@ class ViewerApp
             $this->q( 'INSERT INTO login_fail (name, ip, ts) VALUES (?,?,?)', array( $name, $ip, time() ) );
             throw new ViewerException( 'user name or password wrong', 401 );
         }
-        $this->q( 'DELETE FROM login_fail WHERE name = ? COLLATE NOCASE', array( $name ) );
+        // a login: the failed ones of this name from this address are forgotten (not the ones of other addresses)
+        $this->q( 'DELETE FROM login_fail WHERE name = ? COLLATE NOCASE AND ip = ?', array( $name, $ip ) );
         if( password_needs_rehash( $u['pass'], PASSWORD_DEFAULT ) )
             $this->userSetPassword( (int)$u['id'], $password );
         return $u;
@@ -800,6 +938,29 @@ class ViewerApp
             throw new ViewerException( 'project folder can not be created', 500 );
         $this->q( 'INSERT INTO projects (pid, name, owner_id, created) VALUES (?,?,?,?)', array( $pid, $name, $user['id'], time() ) );
         return $this->projectGet( $user, $pid );
+    }
+
+    /** the owner gives the project another name */
+    public function projectRename( array $user, $pid, $name ): array
+    {
+        if( isset( $user['token'] ) )
+            throw new ViewerException( 'not allowed with an API token', 403 );
+        $p = $this->projectGet( $user, $pid, 'owner' );
+        $name = self::checkLabel( $name, 'project name' );
+        $this->q( 'UPDATE projects SET name = ? WHERE id = ?', array( $name, $p['id'] ) );
+        return $this->projectGet( $user, $pid );
+    }
+
+    /**
+     * the owner adds a member: the users of the installation (names only) - not the owner; a member with its permission
+     * @return array list of name, role (null: no member yet)
+     */
+    public function memberCandidates( array $user, $pid ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'owner' );
+        return array_map( function( $r ) { return array( 'name' => $r['name'], 'role' => $r['role'] ); },
+            $this->q( 'SELECT u.name, m.role FROM users u LEFT JOIN members m ON m.user_id = u.id AND m.project_id = ? WHERE u.id != ? ORDER BY u.name',
+                array( $p['id'], $p['owner_id'] ) )->fetchAll() );
     }
 
     public function projectList( array $user ): array
@@ -879,7 +1040,7 @@ class ViewerApp
     public static function projectPublic( array $p ): array
     {
         return array( 'pid' => $p['pid'], 'name' => $p['name'], 'owner' => $p['owner'], 'role' => $p['role'], 'created' => (int)$p['created'],
-            'types' => $p['types'] ?? null, 'scope' => $p['scope'] ?? null, 'network' => !empty( $p['network'] ),
+            'types' => $p['types'] ?? null, 'scope' => $p['scope'] ?? null, 'network' => !empty( $p['network'] ), 'mcp' => !empty( $p['mcp'] ),
             'binding' => !empty( $p['bind_kind'] ) ? array( 'kind' => $p['bind_kind'], 'target' => $p['bind_target'] ?? null ) : null,
             'import_scope' => self::scopeOf( $p ), 'scm_areas' => self::scmPaAreas(), 'scm_config_groups' => self::SCM_CONFIG_GROUPS,
             'four_eyes' => !empty( $p['approval_four_eyes'] ),
@@ -1019,7 +1180,7 @@ class ViewerApp
     {
         if( !is_array( $in ) )
             throw new ViewerException( 'scope: an object (kind, areas, egress, config_scope)', 400 );
-        $kind = (string)( $in['kind'] ?? '' );
+        $kind = self::str( $in['kind'] ?? '' );
         if( !in_array( $kind, array( 'config', 'areas', 'all', 'future' ), TRUE ) )
             throw new ViewerException( 'scope.kind: config | areas | all | future', 400 );
         $areas = array();
@@ -1170,13 +1331,33 @@ class ViewerApp
      * reach, and named entries for other pan-os-php types (stored; used by the runs that need them - see
      * todo/config-viewer-device-access.md). 'other': any further entry name, kept as it is.
      */
+    /**
+     * what an API token may do with an API key of its user (todo/mcp-server.md, step 4): read = import of a configuration
+     * (PAN-OS XML API, SCM). Unlocked by the user (in general / per key), given to a token (at most that). Writing to a
+     * device (write, commit, push, approve) follows in step 4a.
+     */
+    // the chain: each needs the one before it (step 4a: write / commit / push to a device; push-unapproved: a commit /
+    // push without the approval of the user in the viewer - only when the user unlocks it explicitly)
+    const TOKEN_KEY_PERMS = array( 'read', 'write', 'commit', 'push', 'push-unapproved' );
+    /** the kinds of keys a token can use */
+    const TOKEN_KEY_KINDS = array( 'panos', 'scm' );
+
+    // ------------------------------------------------------------------ SSH console (tab SSH)
+    // the methods: trait ViewerAppSsh (lib/ViewerAppSsh.php); its constants (a trait holds none before PHP 8.2):
+    /** consoles of one user at a time (PANOSPHP_VIEWER_SSH_MAX) and of the viewer (PANOSPHP_VIEWER_SSH_MAX_TOTAL): every
+     *  console keeps one request of the web part waiting most of the time (long poll) - see VIEWER_WEB_WORKERS */
+    const SSH_MAX_USER = 3;
+    const SSH_MAX_TOTAL = 6;
+    /** a console without a key typed for this many minutes ends (PANOSPHP_VIEWER_SSH_IDLE_MIN) */
+    const SSH_IDLE_MIN = 30;
     const KEY_KINDS = array( 'panos' => 'PAN-OS firewall / Panorama (XML API key)', 'scm' => 'SCM / SASE tenant (client id + secret)',
         'egressip' => 'Prisma Access egress-IP API key (tenant)', 'ldap' => 'LDAP account (bind user + password)',
-        'named' => 'named entry (BPA / licence / MaxMind key, GCP MySQL password, old ldap-password)',
+        'ssh' => 'SSH login of a firewall / Panorama for the SSH console (user@host + password)',
+        'named' => 'named entry (BPA / licence / MaxMind / Threat Vault key, GCP MySQL password, old ldap-password)',
         'other' => 'other entry (name as in .panconfkeystore)' );
 
     /** named entries pan-os-php knows (PanAPIConnector::findOrCreateConnectorFromHost) */
-    const KEY_NAMED = array( 'ldap-password', 'bpa-apikey', 'license-apikey', 'maxmind-licensekey', 'gcp-mysql-password' );
+    const KEY_NAMED = array( 'ldap-password', 'bpa-apikey', 'license-apikey', 'maxmind-licensekey', 'gcp-mysql-password', 'threatvault-apikey' );
 
     // ------------------------------------------------------------------ LDAP queries of a user (type=ldap-query, user-check-ldap)
     // the methods: trait ViewerAppLdap (lib/ViewerAppLdap.php); its constants (a trait holds none before PHP 8.2):
@@ -1191,7 +1372,8 @@ class ViewerApp
      * path of the request. 'in=' is the version file, the working directory is the folder of the job.
      */
     const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover',
-        'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list' );
+        'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support',
+        'device-write', 'device-commit', 'device-push', 'export' );
     /** the mergers of the Merger tab: their arguments (checked here, the merger checks their combination again) */
     const MERGER_OBJECTTYPES = array( 'tag', 'address', 'service', 'edl', 'region', 'application-custom', 'application-filter', 'addressgroup',
         'servicegroup', 'application-group', 'custom-url-category', 'schedule', 'log-profile', 'decryption-profile', 'hip-object', 'hip-profile',
@@ -1440,7 +1622,8 @@ class ViewerApp
             foreach( $p['runs'] as $name => $r )
                 $out['runs'][$name] = array( 'title' => $r['title'], 'fields' => $r['fields'], 'bp' => $r['bp'], 'result' => $r['result'] !== null, 'input' => $r['input'] );
             foreach( $p['pages'] ?? array() as $name => $pg )
-                $out['pages'][$name] = array( 'title' => $pg['title'], 'plugin' => $p['name'], 'types' => $pg['types'] );
+                $out['pages'][$name] = array( 'title' => $pg['title'], 'plugin' => $p['name'], 'types' => $pg['types'], 'scope' => $pg['scope'] ?? 'project',
+                    'anchor' => $pg['anchor'] ?? null, 'params' => array_keys( $pg['params'] ?? array() ) );
             foreach( $p['projectTypes'] ?? array() as $name => $t )
                 $out['projectTypes'][$name] = array( 'title' => $t['title'], 'text' => $t['text'], 'plugin' => $p['name'], 'roles' => array_values( $t['roles'] ) );
             foreach( $p['kinds'] as $name => $k )
@@ -1598,9 +1781,9 @@ class ViewerApp
         $j = $this->jobRow( $p, $jid );
         if( $p['role'] === 'read' && (int)$j['user_id'] !== (int)$user['id'] )
             throw new ViewerException( 'not allowed: only who started the run, or the project permission "write"', 403 );
-        if( in_array( $j['state'], array( 'waiting', 'queued', 'running' ), TRUE ) )
+        if( in_array( $j['state'], array( 'waiting', 'queued', 'running', 'approval' ), TRUE ) )
         {
-            $this->q( "UPDATE jobs SET state = 'cancelled', finished = ? WHERE id = ? AND state IN ('waiting','queued','running')", array( time(), $j['id'] ) );
+            $this->q( "UPDATE jobs SET state = 'cancelled', finished = ? WHERE id = ? AND state IN ('waiting','queued','running','approval')", array( time(), $j['id'] ) );
             // an import: its key store goes at once (the job runner stops the run); sensitive inputs and what the run has
             // written of its sensitive results as well (a cancelled run never offers them)
             @unlink( $this->jobDir( $p, $j['jid'] ) . '/.panconfkeystore' );
@@ -1657,7 +1840,8 @@ class ViewerApp
 
     // ------------------------------------------------------------------ project files (playbook JSON, BP JSON)
 
-    const FILE_KINDS = array( 'playbook', 'bp' );
+    /** playbook JSON, BP JSON, filter JSON of type=diff (include / exclude / added / deleted / …, DiffLog::filterCheck()) */
+    const FILE_KINDS = array( 'playbook', 'bp', 'difffilter' );
     const FILE_MAX = 2097152;
 
     /** types a playbook step may run: they work on the configuration file only (no device, no other system) */
@@ -1686,6 +1870,9 @@ class ViewerApp
                 $bad( 'the key "' . $k . '" is not allowed (input, output and folders are set by the run)' );
         if( count( $j['command'] ) > 500 )
             $bad( 'too many steps' );
+        // a failing step does not end the run (pan-os-php: listed at the end and in playbook-failed-steps.json)
+        if( array_key_exists( 'continue-on-error', $j ) && !is_bool( $j['continue-on-error'] ) )
+            $bad( '"continue-on-error": true or false' );
         foreach( array_values( $j['command'] ) as $n => $step )
         {
             $at = 'step ' . ( $n + 1 ) . ': ';
@@ -1941,6 +2128,8 @@ class ViewerApp
         }
         if( $kind === 'playbook' )
             $this->playbookCheck( $j );
+        if( $kind === 'difffilter' && ( $why = DiffLog::filterCheck( $j ) ) !== null )
+            throw new ViewerException( 'diff filter: ' . $why, 400 );
         $ext = $raw ? '.dat' : '.json';
         if( isset( $pluginKinds[$kind]['check'] ) )
         {
@@ -1960,6 +2149,23 @@ class ViewerApp
         $this->q( 'INSERT INTO files (fid, project_id, kind, name, file, size, created_by, created) VALUES (?,?,?,?,?,?,?,?)',
             array( $fid, $p['id'], $kind, $label, $fid . $ext, filesize( $dir . '/' . $fid . $ext ), $user['id'], time() ) );
         return array( 'fid' => $fid, 'kind' => $kind, 'name' => $label );
+    }
+
+    /** a project file made by the viewer itself (e.g. a diff filter from the diff view) - stored as an upload is */
+    private function fileCreate( array $p, array $user, string $kind, string $name, string $content ): array
+    {
+        $dir = $this->projectDir( $p['pid'] ) . '/files';
+        if( !is_dir( $dir ) && !@mkdir( $dir, 0700, TRUE ) )
+            throw new ViewerException( 'file can not be stored', 500 );
+        if( strlen( $content ) > self::FILE_MAX )
+            throw new ViewerException( 'file too large', 413 );
+        $fid = self::randomId();
+        if( @file_put_contents( $dir . '/' . $fid . '.json', $content ) === FALSE )
+            throw new ViewerException( 'file can not be stored', 500 );
+        @chmod( $dir . '/' . $fid . '.json', 0600 );
+        $this->q( 'INSERT INTO files (fid, project_id, kind, name, file, size, created_by, created) VALUES (?,?,?,?,?,?,?,?)',
+            array( $fid, $p['id'], $kind, $name, $fid . '.json', strlen( $content ), $user['id'], time() ) );
+        return array( 'fid' => $fid, 'kind' => $kind, 'name' => $name );
     }
 
     public function fileDownload( array $user, $pid, $fid ): array
@@ -1984,36 +2190,50 @@ class ViewerApp
 
     // ---- used by bin/jobs.php only (CLI)
 
+    /**
+     * the queued run that is next - fair to the users: the oldest one of the user with the fewest running runs (then of
+     * the project with the fewest). A user who starts many runs (a matrix) does not make all others wait behind them.
+     * @return array|null the row of the run (with pid, file of its version)
+     */
+    public function runnerNext(): ?array
+    {
+        $j = $this->q( "SELECT j.*, p.pid, c.file FROM jobs j JOIN projects p ON p.id = j.project_id LEFT JOIN configs c ON c.id = j.config_id
+            WHERE j.state = 'queued'
+            ORDER BY ( SELECT COUNT(*) FROM jobs r WHERE r.state = 'running' AND COALESCE( r.user_id, 0 ) = COALESCE( j.user_id, 0 ) ),
+                ( SELECT COUNT(*) FROM jobs r WHERE r.state = 'running' AND r.project_id = j.project_id ), j.id LIMIT 1" )->fetch();
+        return $j ?: null;
+    }
+
     /** @return array|null the next queued job with 'dir', 'config' (absolute paths) - marked as running */
     public function runnerTake(): ?array
     {
         $this->refreshPlugins();
-        $this->db->beginTransaction();
-        // waiting runs (started from a matrix when the queue was full): queued as the queue of their project has room
-        foreach( $this->q( "SELECT DISTINCT project_id FROM jobs WHERE state = 'waiting'" )->fetchAll() as $w )
-        {
-            $open = (int)$this->q( "SELECT COUNT(*) AS c FROM jobs WHERE project_id = ? AND state IN ('queued','running')", array( $w['project_id'] ) )->fetch()['c'];
-            if( $open < self::JOB_QUEUE_MAX )
-                $this->q( "UPDATE jobs SET state = 'queued' WHERE id IN ( SELECT id FROM jobs WHERE project_id = ? AND state = 'waiting' ORDER BY id LIMIT " . (int)( self::JOB_QUEUE_MAX - $open ) . " )",
-                    array( $w['project_id'] ) );
-        }
-        $j = $this->q( "SELECT j.*, p.pid, c.file FROM jobs j JOIN projects p ON p.id = j.project_id LEFT JOIN configs c ON c.id = j.config_id
-            WHERE j.state = 'queued' ORDER BY j.id LIMIT 1" )->fetch();
-        if( $j )
-            $this->q( "UPDATE jobs SET state = 'running', started = ? WHERE id = ?", array( time(), $j['id'] ) );
-        $this->db->commit();
+        $j = $this->writeTx( function() {
+            // waiting runs (started from a matrix when the queue was full): queued as the queue of their project has room
+            foreach( $this->q( "SELECT DISTINCT project_id FROM jobs WHERE state = 'waiting'" )->fetchAll() as $w )
+            {
+                $open = (int)$this->q( "SELECT COUNT(*) AS c FROM jobs WHERE project_id = ? AND state IN ('queued','running')", array( $w['project_id'] ) )->fetch()['c'];
+                if( $open < self::JOB_QUEUE_MAX )
+                    $this->q( "UPDATE jobs SET state = 'queued' WHERE id IN ( SELECT id FROM jobs WHERE project_id = ? AND state = 'waiting' ORDER BY id LIMIT " . (int)( self::JOB_QUEUE_MAX - $open ) . " )",
+                        array( $w['project_id'] ) );
+            }
+            $j = $this->runnerNext();
+            if( $j )
+                $this->q( "UPDATE jobs SET state = 'running', started = ? WHERE id = ?", array( time(), $j['id'] ) );
+            return $j;
+        } );
         if( !$j )
             return null;
         $dir = $this->dataDir . '/projects/' . $j['pid'];
         $config = $j['file'] !== null && preg_match( '/^[0-9a-f]{32}\.xml$/', $j['file'] ) ? $dir . '/' . $j['file'] : null;
         $args = json_decode( $j['args'], TRUE );
         // a run type of a plug-in without a version: no in=
-        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list' ), TRUE ) ) && (int)$j['config_id'] === 0;
-        // type=diff: its versions are file1= / file2= (%PROJECT%), never in=
-        $noIn = $noVersion || $j['type'] === 'diff';
+        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE ) ) && (int)$j['config_id'] === 0;
+        // type=diff: its versions are file1= / file2= (%PROJECT%), never in=; device-write: the version gives only its changes
+        $noIn = $noVersion || $j['type'] === 'diff' || $j['type'] === 'device-write';
         // App-ID database / MaxMind data of the installation or of the project: for every run (not for the runs that
         // fetch them) - %CENTRAL% / %PROJECT% / %JOB% become the folders of the run (ViewerContainer: /central, …)
-        $dataEnv = in_array( $j['type'], array( 'appid', 'geoip' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
+        $dataEnv = in_array( $j['type'], array( 'appid', 'geoip', 'panw-data', 'panw-support' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
         if( ( !$noVersion && ( $config === null || !is_file( $config ) ) ) || !in_array( $j['type'], $this->jobTypes(), TRUE ) || !is_array( $args ) || !preg_match( '/^[0-9a-f]{32}$/', $j['jid'] ) )
         {
             $this->runnerFinish( (int)$j['id'], 'failed', 'the configuration version does not exist any more' );
@@ -2049,7 +2269,7 @@ class ViewerApp
         // an import: checked again now (the administrator / owner may have turned network off, the lists may have changed),
         // the key store of the run (only this one entry; removed when the run ends: runnerFinish), and its steps
         $steps = null;
-        if( in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list' ), TRUE ) )
+        if( in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
         {
             try
             {
@@ -2069,6 +2289,18 @@ class ViewerApp
         // 'tool': the pan-os-php type that runs - for a run type of a plug-in the one it names
         // environment a run type of a plug-in asks for: %PLUGIN% is the folder of the plug-in (in a container: where it is mounted)
         $pr = $this->pluginRuns()[$j['type']] ?? null;
+        // an export: the type of its list (checked when it was queued and again now - only a type of the page)
+        $tool = $pr['tool'] ?? $j['type'];
+        if( $j['type'] === 'export' )
+        {
+            $em = json_decode( (string)( $j['meta'] ?? '' ), TRUE );
+            $tool = is_array( $em['export'] ?? null ) ? (string)( $em['export']['type'] ?? '' ) : '';
+            if( !isset( $this->meta()['types'][$tool] ) )
+            {
+                $this->runnerFinish( (int)$j['id'], 'failed', 'export: the type of the export is not offered any more' );
+                return $this->runnerTake();
+            }
+        }
         $env = array();
         foreach( $pr['env'] ?? array() as $k => $v )
             $env[$k] = str_replace( '%PLUGIN%', $pr['dir'], $v );
@@ -2089,12 +2321,12 @@ class ViewerApp
         }
         return array( 'env' => $env, 'rawEnv' => $pr['env'] ?? array(), 'plugin' => $pr['plugin'] ?? null, 'pluginBuiltin' => $pr['builtin'] ?? FALSE,
             'pluginPackage' => $package, 'licence' => $licenceText,
-            'id' => (int)$j['id'], 'type' => $j['type'], 'tool' => $this->pluginRuns()[$j['type']]['tool'] ?? $j['type'], 'args' => $args, 'dir' => $jobDir, 'config' => $noIn ? null : $config,
-            'pid' => $j['pid'], 'jid' => $j['jid'], 'file' => $noIn ? null : $j['file'], 'rawArgs' => $rawArgs,
+            'id' => (int)$j['id'], 'type' => $j['type'], 'tool' => $tool, 'args' => $args, 'dir' => $jobDir, 'config' => $noIn ? null : $config,
+            'pid' => $j['pid'], 'jid' => $j['jid'], 'file' => $noIn ? null : $j['file'], 'rawArgs' => $rawArgs, 'created' => (int)$j['created'],
             // the image the run asked for by name ('' : the one of the viewer) - looked up by the job runner (ViewerContainer)
             'image' => (string)( $j['image'] ?? '' ),
             // steps of a run with more than one pan-os-php call (import); 'network': only this step reaches the network
-            'steps' => $steps ?? array( array( 'tool' => $this->pluginRuns()[$j['type']]['tool'] ?? $j['type'], 'args' => $args, 'rawArgs' => $rawArgs, 'network' => FALSE,
+            'steps' => $steps ?? array( array( 'tool' => $tool, 'args' => $args, 'rawArgs' => $rawArgs, 'network' => FALSE,
                 'rawEnv' => $dataEnv, 'env' => $this->resolveEnv( $dataEnv, $j['pid'], $jobDir ) ) ) );
     }
 
@@ -2115,7 +2347,7 @@ class ViewerApp
         $type = $j['type'];
         $x = array();
         foreach( $args as $a )
-            if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope)=(.*)$/', $a, $m ) )
+            if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope|full)=(.*)$/', $a, $m ) )
                 $x[$m[1]] = $m[2];
         $projectDir = $this->dataDir . '/projects/' . $j['pid'];
         $step = function( string $tool, array $raw, bool $network, array $rawEnv = array() ) use ( $jobDir, $projectDir, $j ) {
@@ -2123,6 +2355,12 @@ class ViewerApp
                 'args' => array_map( function( $a ) use ( $jobDir, $projectDir ) {
                     return str_replace( array( '%FILES%', '%JOB%', '%PROJECT%' ), array( $projectDir . '/files', $jobDir, $projectDir ), $a ); }, $raw ) );
         };
+        // the support portal: the sync of the copy of the user (the key store of the run: the session of the sign-in)
+        if( $type === 'panw-support' )
+        {
+            $this->panwLoad();
+            return $this->panwSupportSteps( $j, $args, $jobDir, $step );
+        }
         // the PSK list: first the version (offline - the first step gets in=), then with a key the firewalls managed by SCM
         // (network), compared with the version
         $pskSteps = array();
@@ -2160,11 +2398,34 @@ class ViewerApp
                 throw new ViewerException( 'the uploaded zip is not there any more' );
             return array( $step( 'maxmind-update', array( 'maxmind-zip=%JOB%/GeoLite2-Country-CSV-upload.zip' ), FALSE, array( 'PANOSPHP_GEOIP_DIR' => '%JOB%/geoip' ) ) );
         }
+        // PANW data (tab "PANW data"): no key; the hosts of the source again - the lists of the installation (the data is
+        // the installation's: an administrator or a user allowed to update started it)
+        if( $type === 'panw-data' )
+        {
+            $this->panwLoad();
+            $src = $this->panwSource( (string)( $x['source'] ?? '' ) );
+            foreach( $src->hosts() as $h )
+                if( ( $why = $this->networkRefusal( 'panos', $h ) ) !== null )
+                    throw new ViewerException( $why );
+            return array( $step( 'panw-data', array_merge( array( 'source=' . $src->id(), 'update', 'dir=%JOB%/panw-data' ),
+                ( $x['full'] ?? '' ) === 'yes' ? array( 'full' ) : array() ), TRUE ) );
+        }
         $kinds = array( 'import' => array( 'panos', 'scm' ), 'appid' => array( 'panos' ), 'geoip' => array( 'named' ), 'ldap' => array( 'ldap' ), 'ldap-users' => array( 'ldap' ),
-            'egress-ip' => array( 'egressip' ), 'scm-pa' => array( 'scm' ), 'psk-list' => array( 'scm' ) )[$type];
+            'egress-ip' => array( 'egressip' ), 'scm-pa' => array( 'scm' ), 'psk-list' => array( 'scm' ),
+            'device-write' => array( 'panos', 'scm' ), 'device-commit' => array( 'panos', 'scm' ), 'device-push' => array( 'panos', 'scm' ) )[$type];
         $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $x['key'] ?? '' ), (int)$j['user_id'] ) )->fetch();
         if( !$k || !in_array( $k['kind'], $kinds, TRUE ) )
             throw new ViewerException( 'the API key of the run does not exist any more' );
+        // an import started with an API token: the token and what the user unlocks for this key, again now
+        foreach( $args as $a )
+            if( is_string( $a ) && preg_match( '/^x-import-token=([0-9a-f]{16})$/', $a, $m ) )
+            {
+                $t = $this->q( 'SELECT * FROM tokens WHERE tid = ? AND user_id = ?', array( $m[1], (int)$j['user_id'] ) )->fetch();
+                if( !$t || (int)$t['expires'] < time() )
+                    throw new ViewerException( 'the API token that started the run does not exist any more or has expired' );
+                $this->tokenKeyCheck( array( 'id' => (int)$j['user_id'], 'token' => array( 'tid' => $t['tid'], 'key_perms' => self::permList( $t['key_perms'] ),
+                    'key_kids' => $t['key_kids'] !== null ? array_values( (array)json_decode( $t['key_kids'], TRUE ) ) : null ) ), $k, 'read' );
+            }
         $p = $this->q( 'SELECT network FROM projects WHERE pid = ?', array( $j['pid'] ) )->fetch();
         if( $j['pid'] !== self::SYSTEM_PID && ( !$p || empty( $p['network'] ) ) )
             throw new ViewerException( 'network is off for this project' );
@@ -2230,6 +2491,9 @@ class ViewerApp
             return array( $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . $area, 'outdir=%JOB%/scm-export' ),
                 $area === 'infra' ? array( 'egressip-key-out=%JOB%/.egress-key' ) : array() ), TRUE ) );
         }
+        // writing to a device (step 4a): the token again, dry run / apply / commit / push
+        if( in_array( $type, self::DEVICE_TYPES, TRUE ) )
+            return $this->deviceSteps( $j, $args, $k, $step );
         if( $type === 'appid' )
             return array( $step( 'download-predefined', array( 'in=api://' . $k['target'], 'predefined-out=%JOB%/predefined.xml' ), TRUE ) );
         if( $type === 'geoip' )
@@ -2268,7 +2532,7 @@ class ViewerApp
         // sensitive inputs of the run (fields 'secret' of a plug-in): gone when the run ends
         if( $j )
             self::rmTree( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret' );
-        if( $j && in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list' ), TRUE ) )
+        if( $j && in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
             $this->importFinish( $j );
     }
 
@@ -2287,12 +2551,27 @@ class ViewerApp
             $secret = substr( $line, strpos( $line, ':' ) + 1 );
             @unlink( $store );
         }
+        // the support portal: the session afterwards and the copy of the run go to the user (panwSupportFinish)
+        if( $j['type'] === 'panw-support' )
+        {
+            $this->panwLoad();
+            $this->panwSupportFinish( $j, $dir, $secret );
+        }
         if( $secret !== null && $secret !== '' && is_file( $dir . '/run.log' ) )
         {
             $log = (string)file_get_contents( $dir . '/run.log' );
             $clean = str_replace( array_filter( array_merge( array( $secret ), explode( '%', $secret ) ), function( $s ) { return strlen( $s ) >= 8; } ), '********', $log );
             if( $clean !== $log )
                 file_put_contents( $dir . '/run.log', $clean );
+        }
+        // the support portal: taken over above (panwSupportFinish) - no configuration of it
+        if( $j['type'] === 'panw-support' )
+            return;
+        // writing to a device: its results stay in the folder of the run; a commit may wait for its approval now
+        if( in_array( $j['type'], self::DEVICE_TYPES, TRUE ) )
+        {
+            $this->deviceFinish( $j, $dir );
+            return;
         }
         // the egress-IP API key the SCM API gave (shared-infrastructure-settings api_key; scm_pa_export.php
         // egressip-key-out=): into the key store of the user who ran the import / live read, the file goes at once
@@ -2333,6 +2612,25 @@ class ViewerApp
             }
             if( $n === 0 )
                 $this->q( "UPDATE jobs SET state = 'failed', error = ?, reason = 'error' WHERE id = ?", array( 'nothing was read (see run.log)', $j['id'] ) );
+            return;
+        }
+        // PANW data: the cache of the run into the installation
+        if( $j['type'] === 'panw-data' )
+        {
+            $this->panwLoad();
+            if( $j['state'] !== 'done' )
+            {
+                PanwData::rmTree( $dir . '/panw-data' );
+                return;
+            }
+            try
+            {
+                $this->panwInstall( $j, $dir );
+            }
+            catch( ViewerException $e )
+            {
+                $this->q( "UPDATE jobs SET state = 'failed', error = ?, reason = 'error' WHERE id = ?", array( $e->getMessage(), $j['id'] ) );
+            }
             return;
         }
         // App-ID database / MaxMind data: in place for the installation (project of the installation) or the project
@@ -2494,6 +2792,11 @@ class ViewerApp
         // key stores of imports that were running
         foreach( array_merge( glob( $this->dataDir . '/projects/*/jobs/*/.panconfkeystore' ) ?: array(), glob( $this->dataDir . '/projects/*/jobs/*/.egress-key' ) ?: array() ) as $f )
             @unlink( $f );
+        // a sync of the support portal that was running: its copy (plain, in the folder of the run) goes
+        foreach( glob( $this->dataDir . '/projects/' . self::SYSTEM_PID . '/jobs/*/.sensitive/support-store', GLOB_ONLYDIR ) ?: array() as $d )
+            self::rmTree( $d );
+        // a restart / an update of the viewer signs every user out of Palo Alto Networks (panwSsoEndAll)
+        $this->panwSsoEndAll( 'restart of the viewer' );
     }
 
     // ------------------------------------------------------------------ audit log
@@ -2501,7 +2804,7 @@ class ViewerApp
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
     const AUDIT_FIELDS = array( 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
         'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
-        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column' );
+        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw', 'csp', 'perms', 'parts', 'csp_perms', 'csp_ids', 'full', 'ssh', 'transcript' );
 
     /** one line of the audit log; old lines are removed after PANOSPHP_VIEWER_AUDIT_DAYS (default 365) */
     public function auditWrite( ?string $user, ?string $token, string $ip, ?string $pid, string $method, string $route, int $status, array $detail = array() ): void
@@ -2569,7 +2872,7 @@ class ViewerApp
      * The token acts as the user, on this project only, with at most $role - and with the types / scope of the member.
      * @return array token (incl. 'token' = the value for "Authorization: Bearer")
      */
-    public function tokenCreate( array $user, $pid, $label, $role, $days ): array
+    public function tokenCreate( array $user, $pid, $label, $role, $days, $keyPerms = array(), $keyKids = null ): array
     {
         if( isset( $user['token'] ) )
             throw new ViewerException( 'not allowed with an API token', 403 );
@@ -2581,26 +2884,32 @@ class ViewerApp
             throw new ViewerException( 'not allowed: your own permission on this project is "read"', 403 );
         if( !is_int( $days ) || $days < 1 || $days > self::TOKEN_MAX_DAYS )
             throw new ViewerException( 'days: 1-' . self::TOKEN_MAX_DAYS, 400 );
+        list( $keyPerms, $keyKids ) = $this->tokenKeyArgs( $user, $keyPerms, $keyKids );
         $tid = self::randomId( 8 );
         $secret = self::randomId( 32 );
         $expires = time() + $days * 86400;
-        $this->q( 'INSERT INTO tokens (tid, hash, user_id, project_id, role, label, expires, created) VALUES (?,?,?,?,?,?,?,?)',
-            array( $tid, hash( 'sha256', $secret ), $user['id'], $p['id'], $role, $label, $expires, time() ) );
-        return array( 'tid' => $tid, 'label' => $label, 'role' => $role, 'expires' => $expires, 'token' => 'pvt_' . $tid . '_' . $secret );
+        $this->q( 'INSERT INTO tokens (tid, hash, user_id, project_id, role, label, expires, created, key_perms, key_kids) VALUES (?,?,?,?,?,?,?,?,?,?)',
+            array( $tid, hash( 'sha256', $secret ), $user['id'], $p['id'], $role, $label, $expires, time(), implode( ',', $keyPerms ), $keyKids === null ? null : json_encode( $keyKids ) ) );
+        return array( 'tid' => $tid, 'label' => $label, 'role' => $role, 'expires' => $expires, 'key_perms' => $keyPerms, 'key_kids' => $keyKids,
+            'token' => 'pvt_' . $tid . '_' . $secret );
     }
 
     /** tokens of a project: the owner sees all, a member its own. Never the secret. */
     public function tokenList( array $user, $pid ): array
     {
         $p = $this->projectGet( $user, $pid, 'read' );
-        $sql = 'SELECT t.tid, t.label, t.role, t.expires, t.created, t.last_used, u.name AS user FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.project_id = ?';
+        $sql = 'SELECT t.tid, t.label, t.role, t.expires, t.created, t.last_used, t.key_perms, t.key_kids, u.name AS user FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.project_id = ?';
         $args = array( $p['id'] );
         if( $p['role'] !== 'owner' )
         {
             $sql .= ' AND t.user_id = ?';
             $args[] = $user['id'];
         }
-        return $this->q( $sql . ' ORDER BY t.id', $args )->fetchAll();
+        return array_map( function( $t ) {
+            $t['key_perms'] = self::permList( $t['key_perms'] );
+            $t['key_kids'] = $t['key_kids'] === null ? null : array_values( (array)json_decode( $t['key_kids'], TRUE ) );
+            return $t;
+        }, $this->q( $sql . ' ORDER BY t.id', $args )->fetchAll() );
     }
 
     public function tokenDelete( array $user, $pid, $tid ): void
@@ -2624,14 +2933,19 @@ class ViewerApp
         if( !is_string( $bearer ) || !preg_match( '/^pvt_([0-9a-f]{16})_([0-9a-f]{64})$/', $bearer, $m ) )
             return null;
         $t = $this->q( 'SELECT * FROM tokens WHERE tid = ?', array( $m[1] ) )->fetch();
-        if( !$t || !hash_equals( $t['hash'], hash( 'sha256', $m[2] ) ) || (int)$t['expires'] < time() )
+        // a token of the user without a project (CSP data, public PANW data)
+        if( !$t )
+            return $this->userByUserToken( $m[1], $m[2] );
+        if( !hash_equals( $t['hash'], hash( 'sha256', $m[2] ) ) || (int)$t['expires'] < time() )
             return null;
         $u = $this->userById( (int)$t['user_id'] );
         if( $u === null )
             return null;
         if( (int)$t['last_used'] < time() - 60 )
             $this->q( 'UPDATE tokens SET last_used = ? WHERE id = ?', array( time(), $t['id'] ) );
-        $u['token'] = array( 'project_id' => (int)$t['project_id'], 'role' => $t['role'], 'tid' => $t['tid'] );
+        $u['token'] = array( 'kind' => 'project', 'project_id' => (int)$t['project_id'], 'role' => $t['role'], 'tid' => $t['tid'],
+            // the user's API keys through this token (step 4 of todo/mcp-server.md): checked with tokenKeyCheck()
+            'key_perms' => self::permList( $t['key_perms'] ?? '' ), 'key_kids' => isset( $t['key_kids'] ) ? array_values( (array)json_decode( $t['key_kids'], TRUE ) ) : null );
         return $u;
     }
 
@@ -2664,6 +2978,79 @@ class ViewerApp
         if( !is_file( $c['path'] ) )
             throw new ViewerException( 'not found', 404 );
         return $c;
+    }
+
+    /**
+     * the platform of a configuration file, as pan-os-php tells it (UTIL::determineConfigType): scm (an attribute
+     * buckbeak / fawkes-config-version / fawkes-config of <config>), firewall (/config/devices/entry/vsys), panorama
+     * (else), unknown (no <config>). Read as a stream - only the upper levels, the rest is skipped.
+     */
+    public static function configPlatform( string $file ): string
+    {
+        $r = new XMLReader();
+        if( !@$r->open( $file, null, LIBXML_NONET | LIBXML_COMPACT ) )
+            return 'unknown';
+        try
+        {
+            $path = array();
+            while( @$r->read() )
+            {
+                if( $r->nodeType !== XMLReader::ELEMENT )
+                    continue;
+                $depth = $r->depth;
+                if( $depth === 0 )
+                {
+                    if( $r->name !== 'config' )
+                        return 'unknown';
+                    foreach( array( 'buckbeak', 'fawkes-config-version', 'fawkes-config' ) as $a )
+                        if( $r->getAttribute( $a ) !== null )
+                            return 'scm';
+                    $path = array( 'config' );
+                    continue;
+                }
+                $path = array_slice( $path, 0, $depth );
+                $path[$depth] = $r->name;
+                if( $depth === 3 && $path[1] === 'devices' && $path[2] === 'entry' && $r->name === 'vsys' )
+                    return 'firewall';
+                // only /config/devices/entry/* is of interest: skip every other subtree
+                $want = ( $depth === 1 && $r->name === 'devices' ) || ( $depth === 2 && $path[1] === 'devices' && $r->name === 'entry' );
+                if( !$want && !$r->isEmptyElement )
+                {
+                    if( !@$r->next() )
+                        break;
+                    // next() is on the following sibling now: look at it in the next turn
+                    while( $r->nodeType === XMLReader::ELEMENT )
+                    {
+                        $depth = $r->depth;
+                        $path = array_slice( $path, 0, $depth );
+                        $path[$depth] = $r->name;
+                        if( $depth === 3 && ( $path[1] ?? '' ) === 'devices' && ( $path[2] ?? '' ) === 'entry' && $r->name === 'vsys' )
+                            return 'firewall';
+                        $want = ( $depth === 1 && $r->name === 'devices' ) || ( $depth === 2 && ( $path[1] ?? '' ) === 'devices' && $r->name === 'entry' );
+                        if( $want || $r->isEmptyElement || !@$r->next() )
+                            break;
+                    }
+                }
+            }
+            return 'panorama';
+        }
+        finally
+        {
+            $r->close();
+        }
+    }
+
+    /** the platform of a version (configPlatform(), kept in the row of the version) */
+    private function configPlatformOf( array $p, array $c ): string
+    {
+        if( in_array( $c['platform'] ?? null, array( 'panorama', 'firewall', 'scm', 'unknown' ), TRUE ) )
+            return $c['platform'];
+        $file = $this->projectDir( $p['pid'] ) . '/' . $c['file'];
+        if( !preg_match( '/^[0-9a-f]{32}\.xml$/', (string)$c['file'] ) || !is_file( $file ) )
+            return 'unknown';
+        $platform = self::configPlatform( $file );
+        $this->q( 'UPDATE configs SET platform = ? WHERE id = ?', array( $platform, $c['id'] ) );
+        return $platform;
     }
 
     public static function maxUpload(): int
@@ -2715,6 +3102,29 @@ class ViewerApp
         return $this->configInsert( $p, $user, $label, $file, null, 'upload' );
     }
 
+    /**
+     * A version from a file on the disk - command line only (the local MCP server utils/pan-os-php-mcp.php: the file it
+     * was started with); the web part takes files by upload only (configUpload). The file is copied, never moved.
+     */
+    public function configAddFile( array $user, $pid, string $path, string $label, string $note = 'file' ): array
+    {
+        if( PHP_SAPI !== 'cli' )
+            throw new ViewerException( 'command line only', 403 );
+        $p = $this->projectGet( $user, $pid, 'write' );
+        self::needUnlimited( $p, 'upload' );
+        if( !is_file( $path ) || !is_readable( $path ) )
+            throw new ViewerException( 'file not readable: ' . basename( $path ), 400 );
+        if( filesize( $path ) > self::maxUpload() )
+            throw new ViewerException( 'file too large', 413 );
+        if( !self::isPanosConfig( $path ) )
+            throw new ViewerException( 'not a PAN-OS configuration (XML with root element <config> expected)', 400 );
+        $file = self::randomId() . '.xml';
+        if( !copy( $path, $this->projectDir( $p['pid'] ) . '/' . $file ) )
+            throw new ViewerException( 'file can not be stored', 500 );
+        @chmod( $this->projectDir( $p['pid'] ) . '/' . $file, 0600 );
+        return $this->configInsert( $p, $user, self::checkLabel( basename( $label ), 'file name', 120 ), $file, null, $note );
+    }
+
     private function configInsert( array $p, array $user, string $label, string $file, ?int $parentId, string $note, ?string $fromRun = null ): array
     {
         $cid = self::randomId();
@@ -2748,7 +3158,7 @@ class ViewerApp
 
     // ------------------------------------------------------------------ pan-os-php: meta data, read, change
 
-    /** types, actions and filters the prototype offers (from utils/lib/util_action_filter.json) */
+    /** types, actions and filters the viewer offers (from utils/lib/util_action_filter.json) */
     private $actionClasses = null;
 
     /**
@@ -2837,7 +3247,8 @@ class ViewerApp
             $filters = self::filterMeta( (array)$j[$type]['filter'] );
             // 'references': the type has displayreferences - the page offers "References" per object
             $meta[$type] = array( 'actions' => $actions, 'filters' => $filters, 'readonly' => FALSE, 'resource' => self::resourceName( $type ),
-                'references' => isset( $j[$type]['action']['displayreferences'] ), 'columns' => self::exportColumns( $j[$type] ) );
+                'references' => isset( $j[$type]['action']['displayreferences'] ), 'columns' => self::exportColumns( $j[$type] ),
+                'exports' => $this->exportActions( $type, $j[$type] ) );
         }
         // every other type that shows objects (action 'display'): read only, until its actions are in a reviewed allow list
         foreach( $j as $type => $def )
@@ -2871,12 +3282,64 @@ class ViewerApp
                 }
             ksort( $actions );
             $meta[$type] = array( 'actions' => $actions, 'filters' => $filters, 'readonly' => count( $actions ) == 0, 'resource' => self::resourceName( $type ),
-                'references' => isset( $def['action']['displayreferences'] ), 'columns' => self::exportColumns( $def ) );
+                'references' => isset( $def['action']['displayreferences'] ), 'columns' => self::exportColumns( $def ),
+                'exports' => $this->exportActions( (string)$type, $def ) );
         }
         $this->meta = array( 'types' => $meta, 'ruletypes' => self::RULETYPES, 'securityprofiletypes' => self::SPTYPES_PANOS, 'securityprofiletypes_scm' => self::SPTYPES_SCM, 'securityprofileclasses' => self::SPCLASSES, 'devicetypes' => self::DEVICETYPES,
             'resources' => array_map( function( $t ) { return array( 'type' => $t, 'model' => 'scm-v1' ); }, self::SCM_RESOURCES ) );
         return $this->meta;
     }
+
+    /**
+     * Exports (tab "Exports" of a project, docs/3-runs-and-scripts.md): what a type can write as a file - the
+     * 'writes-file' actions of the allow list (action-classes.json), every type of the page, with their arguments but
+     * without the file name (the viewer names the file in the folder of the export). Not offered: an action with
+     * another argument of a file / path / folder, the deny list of playbooks; fields that need a live device or are a
+     * secret (EXPORT_FIELDS_NOT) are not among the choices.
+     *
+     * @return array action => array( 'args' => [ name, default, help, choices? ], 'format' => html | csv, 'file' => bool )
+     */
+    private function exportActions( string $type, array $def ): array
+    {
+        $out = array();
+        foreach( (array)( $def['action'] ?? array() ) as $name => $a )
+        {
+            $name = (string)$name;
+            $class = $this->actionClass( $type, $name );
+            if( $class === null || $class['class'] !== 'writes-file' || preg_match( self::PLAYBOOK_ACTION_DENY, strtolower( $name ) ) )
+                continue;
+            $fileAt = $class['file_arg'] ?? null;
+            $args = array();
+            $deny = FALSE;
+            $i = 0;
+            foreach( (array)( $a['args'] ?? array() ) as $argName => $arg )
+            {
+                $at = $i++;
+                if( $fileAt !== null && $at === (int)$fileAt )
+                    continue;
+                if( preg_match( self::ACTION_DENY_ARG, (string)$argName ) )
+                {
+                    $deny = TRUE;
+                    break;
+                }
+                $one = array( 'name' => (string)$argName, 'default' => isset( $arg['default'] ) && is_scalar( $arg['default'] ) ? (string)$arg['default'] : '',
+                    'help' => isset( $arg['help'] ) && is_string( $arg['help'] ) ? $arg['help'] : '' );
+                if( isset( $arg['choices'] ) && is_array( $arg['choices'] ) )
+                    $one['choices'] = array_values( array_diff( array_map( 'strval', array_filter( $arg['choices'], 'is_scalar' ) ), self::EXPORT_FIELDS_NOT ) );
+                $args[] = $one;
+            }
+            if( $deny )
+                continue;
+            $out[$name] = array( 'args' => $args, 'format' => in_array( strtolower( $name ), self::EXPORT_CSV, TRUE ) ? 'csv' : 'html', 'file' => $fileAt !== null );
+        }
+        ksort( $out );
+        return $out;
+    }
+
+    /** export fields that need a live device (hit count, application seen) or show a secret - never in an export */
+    const EXPORT_FIELDS_NOT = array( 'HitCount', 'ApplicationSeen', 'PSKcleartext' );
+    /** export actions that write CSV (the others: HTML) */
+    const EXPORT_CSV = array( 'display-ancestor-precedence-impact' );
 
     public static function resourceName( string $type ): string
     {

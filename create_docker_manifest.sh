@@ -1,6 +1,5 @@
 
 
-TYPE='-api'
 TYPE='-cli'
 TYPE=''
 #&& echo "" \

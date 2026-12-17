@@ -19,6 +19,19 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
+if( !function_exists('panos_object_hash') )
+{
+    /**
+     * the identity of an object as a string of 32 hex characters, as spl_object_hash() gave it - spl_object_hash() is
+     * deprecated since PHP 8.6. Unique while the object lives (like spl_object_hash(): the id of a freed object can
+     * come again). Never an integer array key (leading zeros), so array_merge() etc. keep the keys.
+     */
+    function panos_object_hash( object $o ): string
+    {
+        return sprintf( '%032x', spl_object_id( $o ) );
+    }
+}
+
 if( PHP_MAJOR_VERSION <= 5 && PHP_MINOR_VERSION <= 4 )
     die("\n*** ERROR **** PAN-OS-PHP requires PHP version >= 5.5\n");
 #elseif( PHP_MAJOR_VERSION == 8 && PHP_MINOR_VERSION > 1 )
@@ -134,7 +147,11 @@ function my_shutdown()
 
 $basedir = dirname(__FILE__);
 
-require_once $basedir . '/../phpseclib/Math/BigInteger.php';
+// composer dependencies (composer install in the pan-os-php folder): phpseclib 3 for SSH (type=ssh-connector,
+// gratuitous-arp, url-check lookup=ssh) - without it only SSH is not available (SshCliSession says so). pan-os-php as a
+// composer package: the autoloader of the project is loaded already
+if( is_file( $basedir . '/../vendor/autoload.php' ) )
+    require_once $basedir . '/../vendor/autoload.php';
 
 require_once $basedir . '/ErrorReporter.php';
 require_once $basedir . '/classes/taskManagement/TaskReporter.php';
@@ -218,6 +235,7 @@ require_once $basedir . '/misc-classes/ProfileRQueryContext.php';
 require_once $basedir . '/misc-classes/CsvParser.php';
 require_once $basedir . '/misc-classes/trait/PanSubHelperTrait.php';
 require_once $basedir . '/misc-classes/PanAPIConnector.php';
+require_once $basedir . '/misc-classes/PanAPIOffline.php';
 require_once $basedir . '/misc-classes/PanSaseAPIConnector.php';
 require_once $basedir . '/misc-classes/PanSCMAPIConnector.php';
 require_once $basedir . '/misc-classes/PanSCMExportConnector.php';
@@ -231,6 +249,7 @@ require_once $basedir . '/misc-classes/PluginPackage.php';
 PluginPackage::bootFromEnv();
 require_once $basedir . '/misc-classes/SCMCommon.php';
 require_once $basedir . '/misc-classes/IKEPSKList.php';
+require_once $basedir . '/misc-classes/ChainGuard.php';
 // Panorama / firewall -> SCM import: part of the SCM migration - from the plug-in scm-migration (PANOSPHP_SCM_MIGRATION),
 // else from here as long as it is part of this installation
 $scmImporterFile = PH::scmMigrationFile( 'lib/SCMImporter.php' ) ?? ( is_file( $basedir . '/misc-classes/SCMImporter.php' ) ? $basedir . '/misc-classes/SCMImporter.php' : null );
@@ -422,6 +441,7 @@ require_once $basedir . '/network-classes/InterfaceManagementProfileStore.php';
 require_once $basedir . '/network-classes/SharedGatewayStore.php';
 
 require_once $basedir . '/network-classes/Certificate.php';
+require_once $basedir . '/network-classes/CertificateChain.php';
 require_once $basedir . '/network-classes/CertificateStore.php';
 
 require_once $basedir . '/network-classes/CertificateProfile.php';
@@ -656,7 +676,7 @@ function __CmpObjName($objA, $objB)
 
 function __CmpObjMemID($objA, $objB)
 {
-    return strcmp(spl_object_hash($objA), spl_object_hash($objB));
+    return strcmp(panos_object_hash($objA), panos_object_hash($objB));
 }
 
 
@@ -666,7 +686,7 @@ function __CmpObjMemID($objA, $objB)
 	
 	foreach( $originalArray as $i:$o )
 	{
-		//$indexes[spl_object_hash($o)] = $i;
+		//$indexes[panos_object_hash($o)] = $i;
 	}
 	
 	

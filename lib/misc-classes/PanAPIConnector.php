@@ -361,7 +361,11 @@ class PanAPIConnector
 
         $file = self::findFileConnectorsUserHome();
 
+        // only its owner can read it: API keys, passwords (LDAP, SSH)
+        $old = umask( 0077 );
         file_put_contents($file, $content);
+        umask( $old );
+        @chmod( $file, 0600 );
     }
 
     static public function findFileConnectorsUserHome( $debug = false)
@@ -402,12 +406,16 @@ class PanAPIConnector
      * @return PanAPIConnector
      */
     /** named entries of the key store: no device behind them (no connectivity check, no key generation) */
-    const NAMED_ENTRIES = array( 'bpa-apikey', 'license-apikey', 'ldap-password', 'maxmind-licensekey', 'gcp-mysql-password' );
+    const NAMED_ENTRIES = array( 'bpa-apikey', 'license-apikey', 'ldap-password', 'maxmind-licensekey', 'gcp-mysql-password', 'threatvault-apikey',
+        // the sign-in at Palo Alto Networks (type=panw-data sso=login): its session, user name + password (base64 - one line)
+        'panw-sso-session', 'panw-sso-login' );
 
     static public function isNamedEntry( $host )
     {
         $host = strtolower( (string)$host );
-        return in_array( $host, self::NAMED_ENTRIES, TRUE ) || ( strpos( $host, 'ldap_user' ) === 0 && strlen( $host ) > 9 );
+        return in_array( $host, self::NAMED_ENTRIES, TRUE ) || ( strpos( $host, 'ldap_user' ) === 0 && strlen( $host ) > 9 )
+            // SSH logins and host keys (SshKeyStore): ssh_<user>@<host>, sshhostkey_<host>
+            || ( strpos( $host, 'ssh_' ) === 0 && strlen( $host ) > 4 ) || ( strpos( $host, 'sshhostkey_' ) === 0 && strlen( $host ) > 11 );
     }
 
     /**
@@ -515,6 +523,9 @@ class PanAPIConnector
                 PH::print_stdout( " ** Please enter API key or username [or ldap password] below and hit enter:  " );
                 $handle = fopen("php://stdin", "r");
                 $line = fgets($handle);
+                // the input ended (not interactive: a run, a pipe) - the device is not reachable or the key is wrong
+                if( $line === FALSE )
+                    derr( "API access to host '" . $host . "' failed" . ( $wrongLogin ? ' (device not reachable or API key not valid)' : ' (no API key)' ) . " and there is no input to ask for one (not interactive)" );
                 $apiKey = trim($line);
             }
             else
@@ -1142,6 +1153,10 @@ class PanAPIConnector
      */
     public function sendRequest(&$parameters, $checkResultTag = FALSE, &$filecontent = null, $filename = '', $moreOptions = array())
     {
+        // api-plan= / api-replay=: the answer comes from the plan / the recorded bundle, not from the device (PanAPIOffline)
+        if( PanAPIOffline::active() )
+            return $this->sendRequestReply( PanAPIOffline::reply( $this, $parameters, $filecontent !== null ), $checkResultTag, $filecontent );
+
         $sendThroughPost = FALSE;
         $apikeyrequest = FALSE;
 
@@ -1321,6 +1336,16 @@ class PanAPIConnector
         }
 
 
+        return $this->sendRequestReply( $httpReplyContent, $checkResultTag, $filecontent );
+    }
+
+    /**
+     * the answer of a request as XML document: status checked, with $checkResultTag only its <result> (or <msg>)
+     * @param string $httpReplyContent  answer of the device (or of PanAPIOffline)
+     * @return DOMDocument|null
+     */
+    private function sendRequestReply( $httpReplyContent, $checkResultTag, $filecontent )
+    {
         $xmlDoc = new DOMDocument();
 
         PH::enableExceptionSupport();
@@ -1377,10 +1402,14 @@ class PanAPIConnector
 
     /**
      * @param $category
+     * @param array $moreParams additional parameters, e.g. certificate-name / format / include-key for category=certificate
      * @return string
      */
-    public function & sendExportRequest($category, $action = null, $jobID = null)
+    public function & sendExportRequest($category, $action = null, $jobID = null, $moreParams = array())
     {
+        if( PanAPIOffline::active() )
+            derr( "api-plan / api-replay: export requests (type=export) are not supported offline", null, FALSE );
+
         $this->_createOrRenewCurl();
 
         curl_setopt($this->_curl_handle, CURLOPT_RETURNTRANSFER, TRUE);
@@ -1413,6 +1442,8 @@ class PanAPIConnector
             //Todo: possible improvements for API security with PAN-OS 9.0 [20181030]
             curl_setopt($this->_curl_handle, CURLOPT_HTTPHEADER, array('X-PAN-KEY: ' . $this->apikey));
         }
+        foreach( $moreParams as $paramName => $paramValue )
+            $parameters[$paramName] = $paramValue;
         $parameters['category'] = $category;
         if( $action !== null )
             $parameters['action'] = $action;
@@ -2087,7 +2118,13 @@ class PanAPIConnector
         $moreOptions = array('timeout' => $timeout, 'lowSpeedTime' => 0);
 
 
-        $element = '<selected-list><source xpath="'.$xpath.'"><member>'.$element->name().'</member></source></selected-list><all-errors>no</all-errors>';
+        $element = '<selected-list><source xpath="' . PH::panosphp_htmlspecialchars( $xpath ) . '"><member>' . PH::panosphp_htmlspecialchars( $element->name() )
+            . '</member></source></selected-list><all-errors>no</all-errors>';
+
+        // the target ( e.g. the rule base of a device group without rules yet ) has to be there for multi-move - set
+        // creates it, an existing one stays as it is
+        if( preg_match( '#^(.+)/([A-Za-z0-9_-]+)$#', $targetXpath, $m ) )
+            $this->sendSetRequest( $m[1], '<' . $m[2] . '/>' );
 
         $params['type'] = 'config';
         $params['action'] = 'multi-move';
@@ -2490,6 +2527,12 @@ class PanAPIConnector
                 {
                     $char = fgetc(STDIN);
 
+                    // the input ended (not interactive: a run, a pipe): no password - never wait forever
+                    if( $char === FALSE )
+                    {
+                        shell_exec('stty ' . $oldStyle);
+                        derr( 'no password for user "' . $user . '": the input ended (not interactive) - store the API key with key-manager first' );
+                    }
                     if( $char === "\n" )
                         break;
                     elseif( ord($char) === 127 )
@@ -2600,6 +2643,22 @@ class PanAPIConnector
         $apiArgs['cmd'] = '<commit></commit>';
 
         $ret= $this->sendRequest($apiArgs );
+
+        $this->checkCommitResponse( $ret );
+    }
+
+    /**
+     * Panorama: push the committed configuration to the firewalls of one device group (commit-all, shared policy) and
+     * wait for the job - as "Push to Devices" of the device group in the GUI
+     */
+    public function commitAllDeviceGroup( $dg )
+    {
+        $apiArgs = Array();
+        $apiArgs['type'] = 'commit';
+        $apiArgs['action'] = 'all';
+        $apiArgs['cmd'] = '<commit-all><shared-policy><device-group><entry name="' . htmlspecialchars( (string)$dg, ENT_XML1 | ENT_QUOTES ) . '"/></device-group></shared-policy></commit-all>';
+
+        $ret = $this->sendRequest( $apiArgs );
 
         $this->checkCommitResponse( $ret );
     }

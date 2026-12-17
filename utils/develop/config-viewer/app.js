@@ -1,5 +1,5 @@
 /*
- * pan-os-php config viewer (prototype) - browser part.
+ * pan-os-php config viewer - browser part.
  * No external scripts. All text goes into the page with textContent (never as HTML).
  * The browser keeps every loaded object list in memory (cache per query) and sorts / pages / quick-filters there;
  * the server keeps the configuration loaded in memory. Nothing is written to a file until "Save".
@@ -71,13 +71,13 @@ function setPlace(place) {
     try { history.replaceState(null, '', location.pathname + (q ? '#' + q : '')); } catch (e) { /* the address stays */ }
 }
 function leave() { setPlace(null); clearTimers(); state.user = null; state.csrf = null; state.cache.clear(); state.project = null; state.config = null; document.getElementById('nav').hidden = true; }
-function main(...nodes) { clearTimers(); const m = document.getElementById('main'); m.replaceChildren(...nodes.flat()); }
+function main(...nodes) { clearTimers(); const m = document.getElementById('main'); m.replaceChildren(...nodes.flat().filter(n => n !== null && n !== undefined && n !== false)); }
 
 // ---------------------------------------------------------------- parts in files of their own (js/, loaded by index.html before this file):
 // js/account.js, js/projects.js, js/plugin-pages.js, js/editors.js, js/ldap.js, js/scm.js, js/merger.js, js/project-tools.js,
 // js/viewer-fields.js (the fields of the object windows of the viewer), js/viewer-object.js (the windows of the viewer),
 // js/run-file.js (a result file of a run shown in a tab), js/stats-compare.js (two stats runs compared, in a tab),
-// js/diff-view.js (the differences of a diff run by object, in a tab)
+// js/diff-view.js (the differences of a diff run by object, in a tab), js/panw-data.js (the tab PANW data), js/ssh.js (the tab SSH)
 
 // ---------------------------------------------------------------- viewer / editor
 // preset (a link "Open" of a reference, in a new window): type, entry (menu entry of the object's class), ruletype, securityprofiletype, location, filter
@@ -286,6 +286,10 @@ async function showViewer(config, preset) {
         // SCM: the locations come with a group ('all', 'prisma-access', …) and in the order of the choice - All (the
         // global folder, as shared of Panorama), the Prisma Access folders, the containers, the firewalls, the snippets
         const kinds = { 'shared': 'shared', 'device-group': 'device groups', 'vsys': 'vsys', 'shared-gateway': 'shared gateways', 'all': 'All (global folder)', 'prisma-access': 'Prisma Access folders', 'container': 'containers (folders) and their firewalls', 'cloud': 'Prisma Access folders', 'on-prem': 'firewalls (on-prem)', 'snippet': 'snippets' };
+        // a firewall has no shared rule base ( single- and multi-vsys: rules are always in a vsys ) - shared is not
+        // offered for rules there; objects keep it ( shared objects of the firewall )
+        const noShared = locationInfo.config === 'firewall' && type.value === 'rule';
+        const locs = r.locations.filter(l => !(noShared && l.kind === 'shared'));
         let groups;
         if (tl) {
             const vs = [...new Set(tl.filter(t => tplSel.value === 'any' || t.name === tplSel.value).flatMap(t => t.vsys || []))];
@@ -295,8 +299,8 @@ async function showViewer(config, preset) {
             // the hierarchy: the locations come in the order of the tree, a child device group / folder / firewall with
             // its depth - indented (a select keeps only non-breaking spaces); the value stays the name, the whole path
             // is the tooltip
-            groups = [...new Set(r.locations.map(l => l.group || l.kind))].map(k => el('optgroup', { label: kinds[k] || k },
-                r.locations.filter(l => (l.group || l.kind) === k).map(l => {
+            groups = [...new Set(locs.map(l => l.group || l.kind))].map(k => el('optgroup', { label: kinds[k] || k },
+                locs.filter(l => (l.group || l.kind) === k).map(l => {
                     const o = el('option', { value: l.name, text: l.depth > 0 ? '\u00a0'.repeat(l.depth * 3 - 2) + '\u2514\u00a0' + l.name : l.name });
                     if (l.parent) o.dataset.parent = l.parent;
                     if (l.parent) {
@@ -423,6 +427,9 @@ async function showViewer(config, preset) {
                 el('button', { type: 'button', class: 'small', text: 'none', onclick: () => { boxes.forEach(b => { b.checked = false; }); apply(); } })),
             el('p', { class: 'muted', text: 'pan-os-php exportToExcel - additional fields, computed for the objects of the list (slower for many objects)' }));
     }
+    // "Export as file": an action of pan-os-php that writes a file (js/exports.js), with the query of this list - a run
+    // on the saved version, its file in the tab "Exports" of the project; not with access limited to locations / types
+    const exportEl = exportBox({ pid, cid: () => state.config.cid, type: () => type.value, query: () => query(), dirty: () => !!(lastStatus && lastStatus.dirty), allowed: !p.scope && !p.types });
     const heading = el('h3', { class: 'vheading' });
     const info = el('span', { class: 'muted' });
     const tableWrap = el('div', { class: 'tablewrap' });
@@ -468,6 +475,7 @@ async function showViewer(config, preset) {
         devField.hidden = type.value !== 'device';
         drawSameName();
         drawExtra();
+        exportEl.draw();
         heading.textContent = cur.section + ' › ' + cur.label;
         action.value = '';
         actionChanged();
@@ -718,7 +726,7 @@ async function showViewer(config, preset) {
                 tplField, field('Location', el('div', { class: 'locpick' }, locFilter, location, locCount)), dgScopeField, sameNameField, spField, devField, el('label', { class: 'grow' }, 'pan-os-php filter (runs on the server)', filterBox),
                 el('button', { class: 'primary', type: 'submit', text: 'Show' }), el('button', { type: 'button', text: 'Reload', onclick: () => run(() => load(true)) })),
             heading,
-            el('div', { class: 'row' }, field('Quick filter (in the browser)', quick), extraBox, info),
+            el('div', { class: 'row' }, field('Quick filter (in the browser)', quick), extraBox, exportEl, info),
             tableWrap, pager, changesCard, changeBox)));
     // a new location / device group scope / same-name choice / profile or device type: the list at once (no "Show")
     for (const sel of [tplSel, location, dgScope, sameName, sptype, devtype]) if (sel) sel.addEventListener('change', () => { view.page = 1; run(() => load(false)); });
@@ -773,18 +781,28 @@ window.addEventListener('beforeunload', (ev) => {
 // ---------------------------------------------------------------- start
 document.getElementById('nav-projects').addEventListener('click', () => run(showProjects));
 document.getElementById('nav-account').addEventListener('click', () => run(showAccount));
+document.getElementById('nav-panw').addEventListener('click', () => run(() => showPanwData()));
+document.getElementById('nav-ssh').addEventListener('click', () => run(() => showSsh()));
 document.getElementById('logout').addEventListener('click', () => run(async () => { await api('POST', 'logout'); leave(); showLogin(); }));
 // a link "Open" of a reference: #p=<project>&c=<version>&type=…&location=…&filter=… opens that version with this list
 async function openFromHash() {
     const h = new URLSearchParams(location.hash.slice(1));
     // a result file of a run in a tab of its own: #p=<project>&run=<run>&file=<name> (js/run-file.js)
     if (h.get('p') && h.get('run') && h.get('file')) { await showRunFile(h.get('p'), h.get('run'), h.get('file'), h.get('q')); return true; }
+    // a configuration version as text / XML tree in a tab of its own: #p=<project>&version=<cid> (js/run-file.js)
+    if (h.get('p') && h.get('version')) { await showVersionFile(h.get('p'), h.get('version'), h.get('q')); return true; }
     // the figures of two stats runs compared: #p=<project>&stats=<run>[&other=<run>] (js/stats-compare.js)
     if (h.get('p') && h.get('stats')) { await showStatsCompare(h.get('p'), h.get('stats'), h.get('other')); return true; }
     // the differences of a diff run by object: #p=<project>&diff=<run> (js/diff-view.js)
     if (h.get('p') && h.get('diff')) { await showDiffView(h.get('p'), h.get('diff')); return true; }
     // where the user was (setPlace): the account page, a project with its tab
     if (h.get('page') === 'account') { await showAccount(); return true; }
+    // the tab PANW data (js/panw-data.js): #page=panw-data&source=<source>
+    // a global page of a plug-in (js/plugin-pages.js): #page=plugin&key=<plugin>-<page>&<params>
+    if (h.get('page') === 'plugin') { await showPluginGlobalPage(h.get('key'), h); return true; }
+    // the tab SSH (js/ssh.js): #page=ssh&sid=<session>
+    if (h.get('page') === 'ssh') { await showSsh(h.get('sid')); return true; }
+    if (h.get('page') === 'panw-data') { await showPanwData(h.get('source'), Object.fromEntries([...h.entries()].filter(([k]) => k !== 'page' && k !== 'source'))); return true; }
     if (h.get('project')) {
         if (h.get('tab')) { state.projectTab = state.projectTab || {}; state.projectTab[h.get('project')] = h.get('tab'); }
         await showProject(h.get('project'));

@@ -86,7 +86,7 @@ class IKEGatewayStore extends ObjStore
             derr('Trying to add a gateway that has a owner already !');
 
 
-        $ser = spl_object_hash($gateway);
+        $ser = panos_object_hash($gateway);
 
         if( !isset($this->fastMemToIndex[$ser]) )
         {

@@ -74,12 +74,15 @@ require_once(dirname(__FILE__)."/CUSTOMREPORT.php");
 require_once(dirname(__FILE__)."/SOFTWARE_DOWNLOAD.php");
 require_once(dirname(__FILE__)."/SOFTWARE_PREPARATION__.php");
 require_once(dirname(__FILE__)."/LICENSE__.php");
+require_once(dirname(__FILE__)."/IDMZ_ONBOARDING__.php");
 require_once(dirname(__FILE__)."/CONFIG_DOWNLOAD_ALL__.php");
 
 require_once(dirname(__FILE__)."/SPIFFY__.php");
 require_once(dirname(__FILE__)."/CONFIG_COMMIT__.php");
+require_once(dirname(__FILE__)."/CHAINGUARD__.php");
 
 require_once dirname(__FILE__)."/MAXMIND__.php";
+require_once dirname(__FILE__)."/PANWDATA__.php";
 require_once dirname(__FILE__)."/LDAPQUERY__.php";
 require_once dirname(__FILE__)."/CONFIGSPLIT__.php";
 require_once dirname(__FILE__)."/PLAYBOOK__.php";
@@ -92,12 +95,12 @@ require_once(dirname(__FILE__)."/HTMLmerger__.php");
 require_once(dirname(__FILE__)."/TSF__.php");
 require_once(dirname(__FILE__)."/XPATH.php");
 require_once(dirname(__FILE__)."/CONFIG_SECTION__.php");
+require_once(dirname(__FILE__)."/URL_CHECK__.php");
+require_once(dirname(__FILE__)."/SCM_TENANTS__.php");
 require_once(dirname(__FILE__)."/MASTER_KEY__.php");
 require_once(dirname(__FILE__)."/CONFIG_ANONYMIZE__.php");
 require_once(dirname(__FILE__)."/SUPPORTFILE__.php");
 
-require_once dirname(__FILE__)."/../../phpseclib/Net/SSH2.php";
-require_once dirname(__FILE__)."/../../phpseclib/Crypt/RSA.php";
 
 require_once(dirname(__FILE__)."/SSH_CONNECTOR__.php");
 
@@ -304,7 +307,13 @@ class UTIL
         $this->supportedArguments['debugloadtime'] = array('niceName' => 'DebugLoadTime', 'shortHelp' => 'print LoadTime of specific config parts');
         $this->supportedArguments['filter'] = array('niceName' => 'Filter', 'shortHelp' => "filters objects based on a query. ie: 'filter=((from has external) or (source has privateNet1) and (to has external))'", 'argDesc' => '(field operator [value])');
         $this->supportedArguments['loadplugin'] = array('niceName' => 'loadPlugin', 'shortHelp' => 'a PHP file which contains a plugin to expand capabilities of this script', 'argDesc' => '[filename]');
+        $this->supportedArguments['api-plan'] = array('niceName' => 'api-plan', 'shortHelp' => 'with an offline configuration (in=<file.xml>): live filters / actions do not call the device, their read-only API requests are written into a PowerShell script - run it where the device is reached, then the same command with api-replay=', 'argDesc' => '[file.ps1]');
+        $this->supportedArguments['api-replay'] = array('niceName' => 'api-replay', 'shortHelp' => 'with an offline configuration (in=<file.xml>): the answers of the live API requests come from the bundle (zip or folder) written by the script of api-plan=', 'argDesc' => '[bundle.zip]');
+        $this->supportedArguments['api-host'] = array('niceName' => 'api-host', 'shortHelp' => 'with api-plan=: the host the script calls (default: the management IP of the configuration; the script can change it: -ApiHost)', 'argDesc' => '[host]');
         $this->supportedArguments['help'] = array('niceName' => 'help', 'shortHelp' => 'this message');
+        // type=certificate: the CA certificates of the browsers for the issuers that are not in the configuration (CertificateChain)
+        if( $this->utilType == 'certificate' )
+            $this->supportedArguments['ca-archive'] = array('niceName' => 'ca-archive', 'shortHelp' => 'issuers not in the configuration from the CA certificates of the browsers (type=chainguard): ccadb (built from CCADB itself - Mozilla / Chrome / Apple / Microsoft, needs internet, kept one day) | [file.tgz] (type=chainguard actions=build-archive) | content (pan-chainguard-content, only when named)', 'argDesc' => 'ccadb|[file.tgz]|content');
 
         $this->supportedArguments['expedition'] = array('niceName' => 'expedition', 'shortHelp' => 'only used if called from Expedition Tool');
         $this->supportedArguments['template'] = array('niceName' => 'template', 'shortHelp' => 'specify if you want to limit your query to a TEMPLATE. By default template=any for Panorama', 'argDesc' => 'template');
@@ -358,6 +367,10 @@ class UTIL
         $this->listfilters();
 
         $this->init_arguments();
+
+        // type=certificate ca-archive=: the CA certificates of the browsers (read when first needed)
+        if( $this->utilType == 'certificate' && isset(PH::$args['ca-archive']) )
+            CertificateChain::useArchive( (string)PH::$args['ca-archive'] );
     }
 
     public function utilActionFilter( $utilType = null)
@@ -569,20 +582,33 @@ class UTIL
 
     public function loadplugin()
     {
+        // loadplugin=<file>, and the files of PANOSPHP_LOADPLUGIN (separated by ","): the environment of a run type of a
+        // config-viewer plug-in names its own files there (%PLUGIN%/…, also ppp://<package>/… of a licensed package)
+        $pluginFiles = array();
         if( isset(PH::$args['loadplugin']) )
+            $pluginFiles[] = PH::$args['loadplugin'];
+        foreach( explode( ',', (string)getenv( 'PANOSPHP_LOADPLUGIN' ) ) as $pluginFile )
+            if( trim( $pluginFile ) !== '' )
+                $pluginFiles[] = trim( $pluginFile );
+
+        foreach( $pluginFiles as $pluginFile )
         {
-            $pluginFile = PH::$args['loadplugin'];
             PH::print_stdout( " * loadPlugin was used. Now loading file: '{$pluginFile}'..." );
 
+            // ppp://<package>/… exists only when the package is mounted - with a licence that holds its feature
+            $isPackage = strpos( $pluginFile, 'ppp://' ) === 0;
+            if( $isPackage ? PluginPackage::content( $pluginFile ) === null : !is_file( $pluginFile ) )
+                derr( "loadplugin: file '{$pluginFile}' not found" . ( $isPackage
+                    ? " - the plug-in package is not mounted (PANOSPHP_PLUGIN_PACKAGES, and PANOSPHP_LICENSE with its feature)" : "" ), null, FALSE );
+
             require_once $pluginFile;
-
-            // every type with actions (before: 20 of the 36 types - a plugin with actions of another type was loaded
-            // but its actions were not prepared)
-            $class = self::callContextClass( $this->utilType );
-            if( $class !== null && method_exists( $class, 'prepareSupportedActions' ) )
-                $class::prepareSupportedActions();
-
         }
+
+        // every type with actions (before: 20 of the 36 types - a plugin with actions of another type was loaded
+        // but its actions were not prepared)
+        $class = self::callContextClass( $this->utilType );
+        if( count( $pluginFiles ) > 0 && $class !== null && method_exists( $class, 'prepareSupportedActions' ) )
+            $class::prepareSupportedActions();
     }
 
     public function help($argv)
@@ -1308,7 +1334,39 @@ class UTIL
 
         if( isset($this->configInput['type']) && ( $this->configInput['type'] == 'api' || $this->configInput['type'] == 'sase-api' || $this->configInput['type'] == 'scm-api' ) )
             $this->pan->connector = $this->configInput['connector'];
+        elseif( isset(PH::$args['api-plan']) || isset(PH::$args['api-replay']) )
+            $this->offlineAPI();
         // </editor-fold>
+    }
+
+    /**
+     * api-plan= / api-replay=: live filters / actions on an offline configuration (PanAPIOffline). The configuration
+     * gets a connector whose requests are planned (written into a PowerShell script) or answered from a bundle.
+     */
+    public function offlineAPI()
+    {
+        if( isset(PH::$args['api-plan']) && isset(PH::$args['api-replay']) )
+            derr( "api-plan= and api-replay= can not be used together", null, FALSE );
+        if( !isset($this->configInput['type']) || $this->configInput['type'] != 'file' )
+            derr( "api-plan= / api-replay= need an offline configuration: in=<file.xml>", null, FALSE );
+        if( !$this->pan->isFirewall() && !$this->pan->isPanorama() )
+            derr( "api-plan= / api-replay= support PAN-OS firewall and Panorama configurations", null, FALSE );
+
+        $host = isset(PH::$args['api-host']) ? (string)PH::$args['api-host'] : '';
+        $this->pan->connector = new PanAPIConnector( $host !== '' ? $host : 'offline', '', $this->pan->isPanorama() ? 'panorama' : 'panos' );
+
+        if( isset(PH::$args['api-plan']) )
+        {
+            PanAPIOffline::$commandLine = 'pan-os-php ' . implode( ' ', array_map( function( $a ) {
+                return preg_match( '/[\s()\'"]/', $a ) ? '"' . str_replace( '"', '\\"', $a ) . '"' : $a;
+            }, array_merge( array( 'type=' . $this->utilType ), array_filter( array_slice( $GLOBALS['argv'] ?? array(), 1 ), function( $a ) {
+                return stripos( $a, 'type=' ) !== 0;
+            } ) ) ) );
+            PanAPIOffline::startPlan( (string)PH::$args['api-plan'], $this->pan, $host );
+            PH::print_stdout( " - api-plan: API requests are planned into '" . PH::$args['api-plan'] . "' - no request is sent" );
+        }
+        else
+            PanAPIOffline::startReplay( (string)PH::$args['api-replay'] );
     }
 
     public function location_provided()
@@ -1675,7 +1733,7 @@ class UTIL
                     if( $DG === null )
                         $this->locationNotFound($rootDG);
 
-                    $childDGs = $DG->childDeviceGroups( TRUE );
+                    $childDGs = $DG->childLocations( TRUE );
                 }
             }
             elseif( $this->configType == 'fawkes' || $this->configType == 'buckbeak' )
@@ -1833,6 +1891,10 @@ class UTIL
             $folderArray = array();
             $folderArray[0] = $this->objectsLocation;
         }
+        // parents and attached snippets before a folder - its rules / groups find their objects while loading;
+        // location=<folder>: with them (PanSCMAPIConnector::loadOrder)
+        if( $this->configInput['type'] == 'scm-api' || $this->configInput['type'] == 'scm-export' )
+            $folderArray = PanSCMAPIConnector::loadOrder( $this->pan, $folderArray, $this->objectsLocation !== "any" );
 
 
         //Todo: swaschkut if location is set reduce/replce $folderArray with this
@@ -2249,7 +2311,7 @@ class UTIL
                     if( PH::$shadow_loaddghierarchy )
                     {
                         $DG_object = $this->pan->findDeviceGroup($location);
-                        $parentDGS = $DG_object->parentDeviceGroups();
+                        $parentDGS = $DG_object->parentLocations();
                     }
 
                     #if( ($location == 'any' || $location == 'all' || $location == $sub->name()) && !isset($ruleStoresToProcess[$sub->name() . '%pre']) )

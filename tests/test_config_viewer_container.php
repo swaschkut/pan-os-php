@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests of the config-viewer prototype (utils/develop/config-viewer): login, separation between users, project
+ * Tests of the config viewer (utils/develop/config-viewer): login, separation between users, project
  * permissions (read / write / owner), CSRF, input checks, load-once worker, change in memory, save, autosave recovery,
  * service stop.
  *

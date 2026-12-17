@@ -104,6 +104,8 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         $folders = array_merge( $folders, $this->getSnippetsavailable($pan) );
         $folders = array_merge( $folders, $this->getFolderavailable($pan) );
         $folders = array_values(array_unique($folders));
+        // parents and attached snippets before a folder (PanSCMAPIConnector::loadOrder)
+        $folders = PanSCMAPIConnector::loadOrder( $pan, $folders );
         $loaded = array();
         foreach( $folders as $folder )
         {

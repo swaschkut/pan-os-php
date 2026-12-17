@@ -7,7 +7,8 @@
 
 // ---------------------------------------------------------------- login / account
 // ---------------------------------------------------------------- help pages (Markdown, shipped in docs/)
-// A small Markdown renderer: headings, paragraphs, lists, code blocks, tables, **bold**, `code`, links.
+// A small Markdown renderer: headings, paragraphs, lists, code blocks, tables, **bold**, `code`, links
+// (download:<name> = a file of the help pages, api.php/docs-files/<name>).
 // Everything becomes DOM nodes with textContent - nothing of a page is taken as HTML.
 function mdInline(text) {
     const out = [];
@@ -22,6 +23,7 @@ function mdInline(text) {
             // other help pages open here, web addresses in a new tab, anything else stays text
             if (/^[a-z0-9-]+\.md$/.test(href)) out.push(el('a', { href: '#', text: m[4], onclick: (ev) => { ev.preventDefault(); run(() => showDoc(href.slice(0, -3))); } }));
             else if (/^https:\/\//.test(href)) out.push(el('a', { href, text: m[4], target: '_blank', rel: 'noopener noreferrer' }));
+            else if (/^download:[a-z0-9-]+$/.test(href)) out.push(el('a', { href: API + '/docs-files/' + href.slice(9), text: m[4], download: true }));
             else out.push(document.createTextNode(m[4]));
         }
         last = re.lastIndex;
@@ -116,12 +118,186 @@ async function entered(r, deep) {
     state.user = r.user; state.admin = r.admin; state.csrf = r.csrf;
     document.getElementById('nav').hidden = false;
     document.getElementById('who').textContent = r.user + (r.admin ? ' (admin)' : '');
+    versionBadge();
     if (!state.meta) state.meta = await api('GET', 'meta');
     // a link into a version (reference "Open"): no project list first
     if (deep) return;
     // a link into a version, opened before the login: there after the login
     if (!(window.location.hash.length > 1 && await openFromHash())) await showProjects();
     if (r.notices && r.notices.length) cliNoticeCard(r.notices);
+}
+// ---- version and update (lib/ViewerAppUpdate.php): the version in the header for everybody, "new version" when the
+// registry has a newer image; Account, Version: details, "Check now" for everybody, "Update now" for an administrator
+// and the users an administrator allows it (Account, Users)
+function versionText(u) {
+    return 'pan-os-php ' + u.version + (u.release ? ' (' + u.release + ')' : '');
+}
+const UPDATE_STATES = { requested: 'requested - the job runner starts it', waiting: 'waiting for the runs that run', pulling: 'downloading the new image',
+    updating: 'the viewer is updated and restarts', done: 'done', failed: 'failed', idle: '' };
+function versionBadge(u) {
+    const span = document.getElementById('version');
+    if (!span) return;
+    const show = (x) => {
+        state.update = x;
+        if (x.offline_set !== undefined) state.offlineSet = x.offline_set;
+        const m = x.maintenance;
+        // (null is no node: replaceChildren would show the text "null")
+        span.replaceChildren(...[el('span', { text: versionText(x) }), m ? el('button', { type: 'button', class: 'small badge dirty', text: 'maintenance',
+            title: 'maintenance mode since ' + fmtTime(m.at) + (m.reason ? ' (' + m.reason + ')' : '') + ': runs you start wait in the queue and start when it ends',
+            onclick: () => run(showAccount) }) : null, offlineButton(x, show), x.check && x.check.state === 'new'
+            ? el('button', { type: 'button', class: 'small badge dirty', text: 'new version', title: 'the registry has a newer image' + (x.check.remote && x.check.remote.created ? ' (built ' + new Date(x.check.remote.created).toLocaleString() + ')' : '') + ' - Account, Version',
+                onclick: () => run(showAccount) }) : null].filter(Boolean));
+    };
+    if (u) { show(u); return; }
+    api('GET', 'update').then(show).catch(() => {});
+}
+// offline mode (no internet): the badge "offline" for everybody; an administrator turns it on / off with this button
+function offlineButton(x, show) {
+    const o = x.offline || {};
+    const may = state.offlineSet && !o.fixed;
+    if (!o.on && !state.offlineSet) return null;
+    const what = 'update check, PANW data, Threat Vault, Palo Alto Networks sign-in, SCM / TSG, MaxMind';
+    return el('button', { type: 'button', class: 'small badge' + (o.on ? ' dirty' : ''), text: o.on ? 'offline' : 'online', disabled: o.on && !may,
+        title: o.on ? 'offline mode' + (o.fixed ? ' (VIEWER_OFFLINE=yes on the computer of the viewer)' : (o.by ? ' since ' + fmtTime(o.at) + ' by ' + o.by : '')) + ': nothing goes to the internet (' + what + '); firewalls / Panoramas are reached as before' + (may ? ' - click: internet again' : '')
+            : 'the viewer uses the internet (' + what + ') - click: offline mode (no internet, no waiting for time-outs; firewalls / Panoramas are reached as before)',
+        onclick: () => run(async () => {
+            if (!confirm(o.on ? 'Use the internet again (update check, PANW data, Threat Vault, SCM)?' : 'Offline mode: nothing goes to the internet any more (update check, PANW data, Threat Vault, SCM / TSG, MaxMind) - for all users. Firewalls / Panoramas are reached as before.')) return;
+            show(await api('PUT', 'offline', { on: !o.on }));
+        }) });
+}
+// diagnostics (administrators, lib/ViewerAppDiagnostics.php): the problems found (job runner, queue, maintenance, update,
+// offline, disk), the details, and the file for the support (encrypted with the support key)
+function diagnosticsCard() {
+    const card = el('div', { class: 'card', id: 'diagnostics-card' });
+    const note = el('input', { type: 'text', maxlength: '500', placeholder: 'what happens (optional)', 'aria-label': 'note for the support' });
+    const ago = s => s === null || s === undefined ? '?' : s < 120 ? s + ' s' : s < 7200 ? Math.round(s / 60) + ' min' : s < 172800 ? (s / 3600).toFixed(1) + ' h' : (s / 86400).toFixed(1) + ' days';
+    const table = rows => el('table', { class: 'plain' }, el('tbody', {}, rows.filter(Boolean).map(([k, v]) => el('tr', {}, el('th', { scope: 'row', text: k }), el('td', { class: 'wrap', text: v })))));
+    const render = (d) => {
+        const r = d.runner || {}, q = d.queue || { counts: {} }, mo = d.modes || {};
+        const probs = d.problems || [];
+        card.replaceChildren(...[el('h2', { text: 'Diagnostics (admin)' }),
+            el('p', { class: 'muted', text: 'Made here, not as a run - it works while runs wait in the queue. The file for the support is encrypted (only the support of pan-os-php can open it); no API keys, passwords or sessions. Without the browser: ./panosphp-viewer diagnostics (with the state and logs of the containers).' }),
+            probs.length ? el('ul', {}, probs.map(p => el('li', { class: p.level === 'error' ? 'error' : (p.level === 'warning' ? 'dirty' : 'muted'), text: p.level + ': ' + p.text })))
+                : el('p', { text: 'No problem found.' }),
+            table([
+                ['Job runner', r.reported ? (r.state || '?') + ', last report ' + ago(r.age) + ' ago' + (r.parallel ? ', ' + r.parallel + ' parallel' : '') + (r.hold ? ', holds for ' + r.hold : '') + (r.started ? ', started ' + fmtTime(r.started) : '') : 'never reported'],
+                ['Queue', (q.counts.queued || 0) + ' queued, ' + (q.counts.running || 0) + ' running, ' + (q.counts.waiting || 0) + ' waiting' + (q.oldest_queued !== null && q.oldest_queued !== undefined ? ' - the oldest queued for ' + ago(q.oldest_queued) : '')],
+                ['Modes', 'maintenance ' + (mo.maintenance ? 'on' : 'off') + ', update ' + ((mo.update || {}).state || '?') + ', offline ' + ((mo.offline || {}).on ? 'on' : 'off') + ', network for runs ' + ((mo.network || {}).enabled ? 'on' : 'off')],
+                d.disk && d.disk.free !== null ? ['Disk (data)', (d.disk.free / 1073741824).toFixed(1) + ' GB free' + (d.disk.database ? ', database ' + fmtSize(d.disk.database) : '')] : null,
+                ['Made', d.created + ' - pan-os-php ' + (d.viewer || {}).version]]),
+            (q.runs || []).length ? el('details', {}, el('summary', { text: 'Runs in the queue / running (' + q.runs.length + ')' }),
+                el('table', { class: 'plain' }, el('tbody', {}, q.runs.map(x => el('tr', {}, el('td', { text: x.jid.slice(0, 8) }), el('td', { text: x.state }), el('td', { text: x.type }),
+                    el('td', { text: 'project ' + x.pid.slice(0, 8) }), el('td', { text: 'waits ' + ago(x.waits) + (x.runs_for !== null ? ', runs ' + ago(x.runs_for) : '') })))))) : null,
+            (d.conntests || []).length ? el('details', {}, el('summary', { text: 'Last connection tests (' + d.conntests.length + ')' }),
+                el('ul', {}, d.conntests.map(t => el('li', { class: t.ok ? '' : 'error', text: fmtTime(t.at) + ' ' + t.target + (t.port ? ':' + t.port : '') + ' (' + t.mode + '): ' + (t.ok ? 'OK' : 'FAILED') + (t.summary.length ? ' - ' + t.summary.join('; ') : '') })))) : null,
+            (d.failed_runs || []).length ? el('details', {}, el('summary', { text: 'Failed runs, 24 hours (' + d.failed_runs.length + ')' }),
+                el('ul', {}, d.failed_runs.map(f => el('li', { text: fmtTime(f.finished) + ' ' + f.type + ' ' + f.jid.slice(0, 8) + ': ' + (f.error || '') })))) : null,
+            (d.jobs_log || []).length ? el('details', {}, el('summary', { text: 'Log of the job runner (last ' + d.jobs_log.length + ' lines)' }), el('pre', { class: 'log', text: d.jobs_log.join('\n') })) : null,
+            el('div', { class: 'row' }, el('button', { type: 'button', text: 'Refresh', onclick: () => run(load) }), note,
+                el('button', { type: 'button', class: 'primary', text: 'File for the support', title: 'download the diagnostics encrypted for the support of pan-os-php',
+                    onclick: () => { window.location.href = API + '/diagnostics/file?note=' + encodeURIComponent(note.value); } }))].filter(Boolean));
+    };
+    const load = async () => render(await api('GET', 'diagnostics'));
+    card.replaceChildren(el('h2', { text: 'Diagnostics (admin)' }), el('p', { class: 'muted', text: 'loading ...' }));
+    load().catch(e => card.replaceChildren(el('h2', { text: 'Diagnostics (admin)' }), el('p', { class: 'error', text: e.message })));
+    return card;
+}
+async function versionCard() {
+    const card = el('div', { class: 'card', id: 'version-card' });
+    let timer = null;
+    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+    const render = (u) => {
+        versionBadge(u);
+        const c = u.check || {};
+        const checkText = {
+            current: 'current - the registry has no newer image',
+            new: 'a new version is available' + (c.remote && c.remote.created ? ' (built ' + new Date(c.remote.created).toLocaleString() + ')' : ''),
+            other: 'the registry has another image of this name, built before this one',
+            off: 'not checked automatically (VIEWER_UPDATE_CHECK=no)',
+            offline: 'not checked - offline mode (no internet)',
+            unknown: 'not known',
+        }[c.state] || c.state;
+        const rows = [['Version', versionText(u)], ['Image', (u.image.name || '?') + (u.image.id ? ' - ' + u.image.id : '')],
+            ['Built', u.image.created ? new Date(u.image.created).toLocaleString() : '?'],
+            ['Newer version', checkText + (c.checked ? ' - checked ' + fmtTime(c.checked) : '')]];
+        if (c.error) rows.push(['Check', c.error + (c.tried ? ' (' + fmtTime(c.tried) + ')' : '')]);
+        const nodes = [el('h2', { text: 'Version' }), el('table', { class: 'plain' }, el('tbody', {}, rows.map(([k, v]) => el('tr', {}, el('th', { text: k, scope: 'row' }), el('td', { class: 'wrap', text: v })))))];
+        const up = u.update;
+        const checkNow = busy => el('button', { type: 'button', text: 'Check now', disabled: busy, title: 'ask the registry now whether there is a newer image',
+            onclick: () => run(async () => { render(await api('POST', 'update/check')); }) });
+        if (!up) nodes.push(el('div', { class: 'row' }, checkNow(false)));
+        if (up) {
+            const st = up.state || { state: 'idle' };
+            const busy = ['requested', 'waiting', 'pulling', 'updating'].includes(st.state);
+            if (st.state && st.state !== 'idle')
+                nodes.push(el('p', { class: st.state === 'failed' ? 'error' : 'muted', text: 'Update' + (st.by ? ' by ' + st.by : '') + (st.at ? ', ' + fmtTime(st.at) : '') + ': ' + UPDATE_STATES[st.state]
+                    + (st.state === 'waiting' && st.runs ? ' (' + st.runs + ')' : '') + (st.message ? ' - ' + st.message : '') }));
+            if (busy) nodes.push(el('p', { class: 'muted', text: 'The viewer restarts during the update: runs started meanwhile wait, and you log in again afterwards.' }));
+            const start = (force) => run(async () => {
+                if (!confirm(force ? 'Update now and stop the runs that run? They have to be started again.' : 'Update the viewer now? It downloads the new image and restarts (about a minute). Runs that run are waited for; you log in again afterwards.')) return;
+                render(await api('POST', 'update', { force }));
+                poll();
+            });
+            nodes.push(el('div', { class: 'row' },
+                checkNow(busy),
+                up.possible ? el('button', { type: 'button', class: 'primary', text: 'Update now', disabled: busy, onclick: () => start(false) }) : null,
+                up.possible && st.state === 'waiting' && !st.force ? el('button', { type: 'button', class: 'danger', text: 'Update now - stop the runs', onclick: () => start(true) }) : null),
+                up.possible ? null : el('p', { class: 'muted', text: 'Update from the browser not possible here: ' + up.why + '. On the computer of the viewer: ./panosphp-viewer update' }),
+                el('p', { class: 'muted', text: 'The same as ./panosphp-viewer update on the computer of the viewer: newer images, the files of the installation from the new image (settings, plug-ins and data stay), restart; the replaced image is removed.' }));
+            nodes.push(...maintenanceNodes(u));
+            if (up.log) nodes.push(el('details', { open: busy || st.state === 'failed' }, el('summary', { text: 'Log of the update' }), el('pre', { class: 'log', text: up.log })));
+            if ((busy || u.maintenance) && !timer) poll();
+            if (!busy && !u.maintenance) stop();
+        }
+        card.replaceChildren(...nodes.filter(Boolean));
+    };
+    // maintenance mode (administrator, user allowed to update): on / off, the runs that still run
+    const maintenanceNodes = (u) => {
+        const m = u.maintenance;
+        const st = (u.update.state || {}).state;
+        const updating = ['requested', 'waiting', 'pulling', 'updating'].includes(st);
+        if (!m) {
+            const reason = el('input', { type: 'text', maxlength: '200', placeholder: 'reason (optional)', 'aria-label': 'reason of the maintenance' });
+            return [el('h3', { text: 'Maintenance mode' }),
+                el('p', { class: 'muted', text: 'Before an update: no new runs start from the queue (runs can still be started, they wait); you see the runs that still run. A successful update ends it.' }),
+                el('div', { class: 'row' }, reason, el('button', { type: 'button', text: 'Maintenance mode on', onclick: () => run(async () => {
+                    render(await api('POST', 'update/maintenance', { on: true, reason: reason.value }));
+                }) }))];
+        }
+        const out = [el('h3', { text: 'Maintenance mode on' }),
+            el('p', { class: 'muted', text: 'Since ' + fmtTime(m.at) + (m.by ? ' by ' + m.by : '') + (m.reason ? ' - ' + m.reason : '') + '. No new runs start; '
+                + m.queued + ' run(s) wait in the queue. ' + (updating ? 'It ends with the update.' : 'It ends with a successful update or here.') })];
+        if (m.idle) out.push(el('p', {}, el('span', { class: 'ok', text: 'All runs are finished - the update can start.' })));
+        else out.push(el('p', { text: (m.running || []).length + ' run(s) still run:' }),
+            table(['Run', 'Type', 'User', 'Project', 'Since'], (m.running || []).map(r => el('tr', {}, el('td', { text: r.jid }), el('td', { text: r.type }),
+                el('td', { text: r.user || '' }), el('td', { text: r.project }), el('td', { text: r.started ? fmtTime(r.started) : '' })))));
+        if (!updating) out.push(el('div', { class: 'row' }, el('button', { type: 'button', text: 'Maintenance mode off - the queue goes on', onclick: () => run(async () => {
+            if (!confirm('End the maintenance mode? The runs of the queue start again.')) return;
+            render(await api('POST', 'update/maintenance', { on: false }));
+        }) })));
+        return out;
+    };
+    // while an update runs (or the maintenance mode is on: the runs that still run): every 3 seconds; the viewer is away for a moment while it restarts
+    const poll = () => {
+        stop();
+        timer = setInterval(async () => {
+            if (!document.body.contains(card)) { stop(); return; }
+            let res;
+            try { res = await fetch(API + '/update', { credentials: 'same-origin' }); } catch (e) { res = null; }
+            if (!res || res.status >= 500) {
+                const p = card.querySelector('p.restarting') || card.appendChild(el('p', { class: 'muted restarting' }));
+                p.textContent = 'the viewer restarts …';
+                return;
+            }
+            // a new start of the viewer ended the session
+            if (res.status === 401) { stop(); leave(); showLogin(); message('the viewer was updated and restarted - please log in again'); return; }
+            if (res.ok) render(await res.json());
+        }, 3000);
+        state.timers.push(timer);
+    };
+    render(await api('GET', 'update'));
+    card.poll = () => { const st = state.update && state.update.update && state.update.update.state; if ((st && ['requested', 'waiting', 'pulling', 'updating'].includes(st.state)) || (state.update && state.update.maintenance)) poll(); };
+    return card;
 }
 // administrators: use of the command line since the last login - a refused try can mean someone tried to get in
 function cliNoticeCard(list) {
@@ -143,13 +319,13 @@ function keyEdit(k, tr) {
     const sec = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'client secret' });
     const form = el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
         const body = { label: label.value.trim() };
-        if (k.kind === 'panos') body.port = port.value;
+        if (k.kind === 'panos' || k.kind === 'ssh') body.port = port.value;
         if (k.kind === 'scm') { if (cid.value.trim() || sec.value) { body.client_id = cid.value.trim(); body.client_secret = sec.value; } }
-        else if (key.value) body.key = k.kind === 'named' || k.kind === 'other' || k.kind === 'ldap' ? key.value : key.value.trim();
+        else if (key.value) body.key = k.kind === 'named' || k.kind === 'other' || k.kind === 'ldap' || k.kind === 'ssh' ? key.value : key.value.trim();
         await api('PUT', 'keys/' + k.kid, body);
         await showAccount(); message('key changed');
-    }); } }, field('Label', label), k.kind === 'panos' ? field('Port', port) : null,
-        k.kind === 'scm' ? [field('New client id', cid), field('New client secret', sec)] : field('New ' + (k.kind === 'ldap' ? 'password' : k.kind === 'named' || k.kind === 'other' ? 'value' : 'API key') + ' (optional)', key),
+    }); } }, field('Label', label), k.kind === 'panos' || k.kind === 'ssh' ? field('Port', port) : null,
+        k.kind === 'scm' ? [field('New client id', cid), field('New client secret', sec)] : field('New ' + (k.kind === 'ldap' || k.kind === 'ssh' ? 'password' : k.kind === 'named' || k.kind === 'other' ? 'value' : 'API key') + ' (optional)', key),
         el('button', { class: 'primary', type: 'submit', text: 'Save' }), el('button', { type: 'button', text: 'Cancel', onclick: () => run(showAccount) }));
     tr.replaceChildren(el('td', { text: k.target }), el('td', { colspan: 7 }, form));
     label.focus();
@@ -219,6 +395,7 @@ function parseServiceAccountCsv(text) {
 
 async function showAccount() {
     setPlace({ page: 'account' });
+    const versionNode = await versionCard().catch(() => null);
     const oldPw = el('input', { type: 'password', autocomplete: 'current-password', required: true });
     const newPw = el('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 10 });
     const nodes = [el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
@@ -227,6 +404,26 @@ async function showAccount() {
         message('password changed');
     }); } }, el('h2', { text: 'Change password' }), el('div', { class: 'row' }, field('Current password', oldPw), field('New password (10+ characters)', newPw),
         el('button', { class: 'primary', type: 'submit', text: 'Change' })))];
+    if (versionNode) nodes.unshift(versionNode);
+    // ---- commits / pushes of my API tokens waiting for my approval (todo/mcp-server.md, step 4a): the diff, approve / refuse
+    {
+        const ap = await api('GET', 'approvals').catch(() => ({ approvals: [] }));
+        if (ap.approvals.length) nodes.unshift(el('div', { class: 'card' }, el('h2', { text: 'Waiting for your approval (' + ap.approvals.length + ')' }),
+            el('p', { class: 'muted', text: 'An API token wants to commit / push to one of your devices. Check what it changes - approved, the run does it now; refused, nothing happens. Without a decision it expires after 24 h.' }),
+            ...ap.approvals.map(a => el('div', { class: 'card' },
+                el('h3', { text: (a.type === 'device-push' ? 'Push to device groups ' + (a.devicegroups || []).join(', ') : 'Commit') + ' on ' + a.target + ' - project ' + a.project }),
+                el('p', { class: 'muted', text: 'since ' + fmtTime(a.since) + ', expires ' + fmtTime(a.expires) + (a.type === 'device-push' ? (a.diff_run ? ' - the changes of the last commit run (' + a.diff_run.slice(0, 8) + ')' : ' - no commit run of this key to show') : ' - running against candidate') }),
+                a.set_commands ? el('details', { open: true }, el('summary', { text: 'Set commands' }), el('pre', { class: 'log', text: a.set_commands })) : el('p', { class: 'muted', text: 'no set commands' }),
+                a.diff ? el('details', {}, el('summary', { text: 'Differences (XPath)' }), el('pre', { class: 'log', text: a.diff })) : null,
+                el('div', { class: 'row' },
+                    el('button', { class: 'primary', type: 'button', text: 'Approve', onclick: () => run(async () => {
+                        if (!confirm((a.type === 'device-push' ? 'Push' : 'Commit') + ' on ' + a.target + ' now?')) return;
+                        await api('POST', 'projects/' + a.pid + '/runs/' + a.jid + '/approval', { decision: 'approve' }); await showAccount(); message('approved - the run does it now');
+                    }) }),
+                    el('button', { class: 'danger', type: 'button', text: 'Refuse', onclick: () => run(async () => {
+                        await api('POST', 'projects/' + a.pid + '/runs/' + a.jid + '/approval', { decision: 'refuse' }); await showAccount(); message('refused');
+                    }) }))))));
+    }
     // ---- my API keys: the entries of my pan-os-php key store (personal: only I use them; the secret is never shown again)
     {
         const ks = await api('GET', 'keys');
@@ -263,10 +460,11 @@ async function showAccount() {
         }));
         const kindChanged = () => {
             const k = kKind.value;
-            fTarget.hidden = k === 'named'; fNamed.hidden = k !== 'named'; fPort.hidden = k !== 'panos';
+            fTarget.hidden = k === 'named'; fNamed.hidden = k !== 'named'; fPort.hidden = k !== 'panos' && k !== 'ssh';
+            kPort.placeholder = k === 'ssh' ? '22' : '443';
             fKey.hidden = k === 'scm'; fId.hidden = fSecret.hidden = fCsv.hidden = k !== 'scm';
-            fTarget.firstChild.textContent = { panos: 'Host name / IP address', scm: 'TSG id', egressip: 'TSG id', ldap: 'Bind user (UPN or DOMAIN\\user)', other: 'Entry name' }[k] || '';
-            fKey.firstChild.textContent = k === 'ldap' ? 'Password' : k === 'named' || k === 'other' ? 'Value (password / key)' : 'API key';
+            fTarget.firstChild.textContent = { panos: 'Host name / IP address', scm: 'TSG id', egressip: 'TSG id', ldap: 'Bind user (UPN or DOMAIN\\user)', ssh: 'user@host (SSH login)', other: 'Entry name' }[k] || '';
+            fKey.firstChild.textContent = k === 'ldap' || k === 'ssh' ? 'Password' : k === 'named' || k === 'other' ? 'Value (password / key)' : 'API key';
         };
         kKind.addEventListener('change', kindChanged); kindChanged();
         // the key from the device: management address + administrator + password (XML API keygen, as key-manager add=<host>)
@@ -298,13 +496,42 @@ async function showAccount() {
             field('Check the TLS certificate', gVerify), el('button', { class: 'primary', type: 'submit', text: 'Get API key' }));
         const ksFile = el('input', { type: 'file', required: true });
         const ksResult = el('div', {});
-        const kindName = { panos: 'PAN-OS', scm: 'SCM', egressip: 'egress IP', ldap: 'LDAP account', named: 'named', other: 'other' };
+        const kindName = { panos: 'PAN-OS', scm: 'SCM', egressip: 'egress IP', ldap: 'LDAP account', ssh: 'SSH login', named: 'named', other: 'other' };
+        // API tokens (MCP, scripts) and these keys: what a token may do with them - in general and per key; a token gets at
+        // most this (and only what it was given when it was made). Now only "read": a config import as a new version.
+        const ta = ks.token_access || { perms: [] };
+        // the chain read -> write -> commit -> push -> push-unapproved: one level = it and all before it
+        const chain = ['read', 'write', 'commit', 'push', 'push-unapproved'];
+        const permText = { '': 'off', read: 'read (config import, dry run / set commands)', write: '+ write (into the candidate)', commit: '+ commit (with your approval)',
+            push: '+ push (with your approval)', 'push-unapproved': '+ commit / push WITHOUT your approval' };
+        const levelOf = (perms) => perms && perms.length ? perms[perms.length - 1] : '';
+        const permsOf = (level) => level ? chain.slice(0, chain.indexOf(level) + 1) : [];
+        const taSel = el('select', { 'aria-label': 'What API tokens may do with my API keys' }, ['', ...chain].map(v => el('option', { value: v, text: permText[v], selected: levelOf(ta.perms) === v })));
+        taSel.addEventListener('change', () => run(async () => {
+            if (taSel.value === 'push-unapproved' && !confirm('API tokens may then commit / push to your firewalls / Panoramas without your approval in the viewer. Sure?')) { await showAccount(); return; }
+            await api('PUT', 'keys/token-access', { perms: permsOf(taSel.value) });
+            await showAccount(); message('API tokens: ' + permText[taSel.value] + ' for your keys of firewalls / Panoramas / SCM tenants');
+        }));
+        const tokenAccessForm = el('div', {}, el('h3', { text: 'API tokens and my keys' }),
+            el('p', { class: 'muted', text: 'An API token (MCP, scripts) of a project may use your keys of firewalls / Panoramas / SCM tenants only as far as you allow it here - in general, and per key in the column API tokens (general = this setting). A token also needs the permission when it is made (project page, API tokens). Taking it back here works at once, also for runs that have not started yet. The secret of a key is never given to a token. Each level includes the ones before it: read -> write -> commit -> push. A commit / push of a token waits for your approval (card "Waiting for your approval") unless you choose "without your approval". Writing: firewall / Panorama only (SCM later).' }),
+            el('div', { class: 'row' }, field('In general', taSel)));
+        const keyTokenSelect = (k) => {
+            const cur = k.token_perms === null ? 'general' : levelOf(k.token_perms);
+            const s = el('select', { 'aria-label': 'API tokens for ' + k.target }, [['general', 'general (' + permText[levelOf(ta.perms)] + ')'], ['', 'off'], ...chain.map(c => [c, permText[c]])]
+                .map(([v, t]) => el('option', { value: v, text: t, selected: cur === v })));
+            s.addEventListener('change', () => run(async () => {
+                if (s.value === 'push-unapproved' && !confirm('API tokens may then commit / push to ' + k.target + ' without your approval in the viewer. Sure?')) { await showAccount(); return; }
+                await api('PUT', 'keys/' + k.kid, { token_perms: s.value === 'general' ? null : permsOf(s.value) });
+                await showAccount(); message('API tokens for ' + k.target + ': ' + s.options[s.selectedIndex].text);
+            }));
+            return el('div', {}, s, el('div', { class: 'muted', text: k.token_unlocked && k.token_unlocked.length ? 'tokens: ' + k.token_unlocked.join(', ') : 'tokens: nothing' }));
+        };
         nodes.push(el('div', { class: 'card' }, el('h2', { text: 'My API keys' }),
             el('p', { class: 'muted', text: 'The entries of your pan-os-php key store (.panconfkeystore): keys of firewalls / Panoramas and SCM tenants for imports into your projects, and the other entries pan-os-php uses (LDAP accounts = bind user + password, BPA / licence / MaxMind key, egress-IP key, …). Only you can use them - nobody else, also no administrator. After saving, a key is never shown again (only its last 4 characters); it stays until you delete it.' + (ks.network ? '' : ' Network for runs is off at the moment (administrator).') }),
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
                 const k = kKind.value, body = { kind: k, label: kLabel.value.trim(), target: k === 'named' ? kNamed.value : kTarget.value.trim() };
-                if (k === 'scm') { body.client_id = kId.value.trim(); body.client_secret = kSecret.value; } else body.key = k === 'named' || k === 'other' || k === 'ldap' ? kKey.value : kKey.value.trim();
-                if (k === 'panos' && kPort.value) body.port = kPort.value;
+                if (k === 'scm') { body.client_id = kId.value.trim(); body.client_secret = kSecret.value; } else body.key = k === 'named' || k === 'other' || k === 'ldap' || k === 'ssh' ? kKey.value : kKey.value.trim();
+                if ((k === 'panos' || k === 'ssh') && kPort.value) body.port = kPort.value;
                 await api('POST', 'keys', body);
                 kKey.value = kSecret.value = kId.value = '';
                 await showAccount(); message('key saved');
@@ -319,12 +546,14 @@ async function showAccount() {
                 message(r.imported.length + ' entr' + (r.imported.length === 1 ? 'y' : 'ies') + ' taken' + (r.skipped.length ? ', ' + r.skipped.length + ' line(s) skipped: ' + r.skipped.map(x => 'line ' + x.line + ' (' + x.reason + ')').join('; ') : ''), r.skipped.length ? 'error' : undefined);
             }); } }, field('Take over an existing .panconfkeystore (an entry of the same kind and target is replaced)', ksFile), el('button', { type: 'submit', text: 'Import key store' })),
             ksResult,
+            tokenAccessForm,
             ks.keys.length === 0 ? el('p', { class: 'muted', text: 'No keys.' }) :
-            table(['Kind', 'Target', 'Label', 'Key', 'Saved', 'Last used', 'Import', ''], ks.keys.map(k => el('tr', {},
+            table(['Kind', 'Target', 'Label', 'Key', 'Saved', 'Last used', 'Import', 'API tokens', ''], ks.keys.map(k => el('tr', {},
                 el('td', { text: kindName[k.kind] || k.kind }),
                 el('td', { text: (k.kind === 'scm' || k.kind === 'egressip' ? 'TSG ' : '') + k.target + (k.port ? ':' + k.port : '') }), el('td', { text: k.label }),
                 el('td', { text: k.hint }), el('td', { text: fmtTime(k.created) }), el('td', { text: fmtTime(k.last_used) }),
                 el('td', { class: 'wrap' }, !k.import ? el('span', { class: 'muted', text: 'stored (not for imports)' }) : k.refused ? el('span', { class: 'muted', text: k.refused }) : el('span', { class: 'badge', text: 'yes' })),
+                el('td', {}, k.import ? keyTokenSelect(k) : el('span', { class: 'muted', text: '-' })),
                 el('td', {}, el('div', { class: 'row' },
                     el('button', { type: 'button', text: 'Edit', onclick: (ev) => keyEdit(k, ev.target.closest('tr')) }),
                     el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
@@ -332,6 +561,41 @@ async function showAccount() {
                         await api('DELETE', 'keys/' + k.kid); await showAccount();
                     }) }))))))));
     }
+    // ---- API tokens without project (todo/mcp-server.md, step 4b): the CSP data (own and shared with me) and the public
+    // PANW data - for MCP / scripts; never a project, never an API key
+    {
+        const ut = await api('GET', 'user-tokens');
+        const uLabel = el('input', { required: true, maxlength: 80, autocomplete: 'off' });
+        const uDays = el('input', { type: 'number', min: 1, max: 365, value: 30, required: true, class: 'narrow' });
+        const uPerm = el('select', {}, el('option', { value: 'read', text: 'read' }), el('option', { value: 'sync', text: 'read + sync' }), el('option', { value: '', text: 'none (public PANW data only)' }));
+        const uIds = el('input', { autocomplete: 'off', placeholder: 'all (or CSP ids, comma separated)', size: 28 });
+        const uOnce = el('div', {});
+        nodes.push(el('div', { class: 'card' }, el('h2', { text: 'API tokens without project' }),
+            el('p', { class: 'muted', text: 'For MCP and scripts ("Authorization: Bearer <token>", api.php/mcp): your copy of the support portal and the CSP accounts other users share with you (read, sync - at most what the share allows), and the public PANW data. Such a token reaches no project and none of your API keys.' }),
+            el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
+                const body = { label: uLabel.value, days: parseInt(uDays.value, 10), csp_perms: uPerm.value === 'sync' ? ['read', 'sync'] : uPerm.value ? ['read'] : [] };
+                const ids = uIds.value.split(',').map(x => x.trim()).filter(x => x);
+                if (ids.length) body.csp_ids = ids;
+                const r = await api('POST', 'user-tokens', body);
+                await showAccount();
+                const once = document.getElementById('user-token-once');
+                if (once) once.replaceChildren(el('p', { text: 'New token "' + r.label + '" - copy it now, it is not shown again:' }),
+                    el('input', { class: 'token', readonly: true, value: r.token, onfocus: (e) => e.target.select() }));
+            }); } }, field('Label', uLabel), field('CSP data', uPerm), field('CSP accounts', uIds), field('Valid for (days)', uDays), el('button', { class: 'primary', type: 'submit', text: 'Create token' })),
+            Object.assign(uOnce, { id: 'user-token-once' }),
+            ut.tokens.length === 0 ? el('p', { class: 'muted', text: 'No tokens.' }) :
+            table(['Label', 'CSP data', 'CSP accounts', 'Created', 'Expires', 'Last used', ''], ut.tokens.map(t => el('tr', {},
+                el('td', { text: t.label }), el('td', { text: t.csp_perms.length ? t.csp_perms.join(', ') : 'none' }), el('td', { class: 'wrap', text: t.csp_ids ? t.csp_ids.join(', ') : 'all' }),
+                el('td', { text: fmtTime(t.created) }), el('td', { text: fmtTime(t.expires) + (t.expires * 1000 < Date.now() ? ' (expired)' : '') }), el('td', { text: fmtTime(t.last_used) }),
+                el('td', {}, el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
+                    if (!confirm('Delete the token "' + t.label + '"?')) return;
+                    await api('DELETE', 'user-tokens/' + t.tid); await showAccount();
+                }) })))))));
+    }
+    // ---- the sign-in at Palo Alto Networks (Threat Vault website, later the support portal)
+    // (an error is shown in the card - never a missing card)
+    nodes.push(await panwSsoCard().catch(e => el('div', { class: 'card', id: 'panw-sso-card' }, el('h2', { text: 'Palo Alto Networks sign-in' }),
+        el('p', { class: 'error', text: 'not available: ' + ((e && e.message) || e) }))));
     // ---- network access and requests (every user): what I may, ask the administrators for more, the connection test
     {
         const ks = await api('GET', 'keys');
@@ -369,12 +633,29 @@ async function showAccount() {
                 await showAccount(); message('user created');
             }); } }, field('User name', name), field('Initial password', pw), field('Admin', adm), el('button', { class: 'primary', type: 'submit', text: 'Create user' })),
             el('table', { class: 'plain' }, el('thead', {}, el('tr', {}, el('th', { text: 'User' }), el('th', { text: 'Admin' }), el('th', { text: 'Created' }),
-                    el('th', { text: 'Network', title: 'may use the allow list (when it is for selected users)' }), el('th', { text: 'Conn. test' }), el('th', { text: 'Own hosts' }), el('th', {}))),
-                el('tbody', {}, users.map(u => el('tr', {}, el('td', { text: u.name }), el('td', { text: u.admin ? 'yes' : '' }), el('td', { text: fmtTime(u.created) }),
+                    el('th', { text: 'Network', title: 'may use the allow list (when it is for selected users)' }), el('th', { text: 'Conn. test' }),
+                    el('th', { text: 'Update', title: 'may start the update of the viewer (Account, Version: Update now)' }),
+                    el('th', { text: 'PANW data', title: 'may update the data of PANW data (Update all, update / upload per source)' }),
+                    el('th', { text: 'SSH', title: 'may use the SSH console (tab SSH) - on for every user, switch it off here' }), el('th', { text: 'Own hosts' }), el('th', {}))),
+                el('tbody', {}, users.map(u => el('tr', {}, el('td', { text: u.name }), el('td', {}, u.name === state.user ? el('span', { text: u.admin ? 'yes' : '' })
+                        : el('input', { type: 'checkbox', checked: !!u.admin, 'aria-label': 'administrator ' + u.name,
+                            onchange: (ev) => run(async () => {
+                                const on = ev.target.checked;
+                                if (!confirm(on ? 'Make "' + u.name + '" an administrator? An administrator manages users, network and the installation.' : 'Take the administrator role from "' + u.name + '"?')) { ev.target.checked = !on; return; }
+                                try { await api('PUT', 'users/' + encodeURIComponent(u.name), { admin: on }); } catch (e) { ev.target.checked = !on; throw e; }
+                                await showAccount(); message(u.name + (on ? ' is administrator now' : ' is no administrator any more'));
+                            }) })),
+                    el('td', { text: fmtTime(u.created) }),
                     el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: u.network, 'aria-label': 'network for ' + u.name,
                         onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { network: ev.target.checked }); message('saved'); }) })),
                     el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: u.conntest, 'aria-label': 'connection test for ' + u.name,
                         onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { conntest: ev.target.checked }); message('saved'); }) })),
+                    el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: u.update, 'aria-label': 'update of the viewer for ' + u.name,
+                        onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { update: ev.target.checked }); message('saved'); }) })),
+                    el('td', {}, u.admin ? el('span', { class: 'muted', text: 'admin' }) : el('input', { type: 'checkbox', checked: !!u.panw, 'aria-label': 'update of PANW data for ' + u.name,
+                        onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { panw: ev.target.checked }); message('saved'); }) })),
+                    el('td', {}, el('input', { type: 'checkbox', checked: u.ssh !== false, 'aria-label': 'SSH console for ' + u.name,
+                        onchange: (ev) => run(async () => { await api('PUT', 'users/' + encodeURIComponent(u.name), { ssh: ev.target.checked }); message('saved'); }) })),
                     el('td', { class: 'wrap' }, el('span', { text: (u.hosts || []).join(', ') || '-' }), ' ', el('button', { type: 'button', class: 'small', text: 'Edit', onclick: (ev) => {
                         const ta = el('textarea', { rows: 3, spellcheck: false, placeholder: 'one per line' }); ta.value = (u.hosts || []).join('\n');
                         ev.target.parentNode.replaceChildren(ta, el('button', { type: 'button', class: 'small primary', text: 'Save', onclick: () => run(async () => {
@@ -450,6 +731,8 @@ async function showAccount() {
             el('p', { class: 'muted', text: 'Per user (Users below, or by approving a request): own hosts - a user reaches them also when the allow list is not for this user; the deny list wins always.' }),
             el('div', { class: 'row' }, el('label', { class: 'grow' }, 'Allow list', nAllow), el('label', { class: 'grow' }, 'Deny list', nDeny)),
             el('button', { class: 'primary', type: 'submit', text: 'Save' })));
+        // diagnostics (made by the web part - also while the queue is stuck)
+        nodes.push(diagnosticsCard());
         // App-ID database and MaxMind data of the installation: download (own key, network rules) or upload (air gap)
         const cen = await api('GET', 'central');
         const myKeys = (await api('GET', 'keys')).keys;
@@ -505,4 +788,60 @@ async function showAccount() {
         nodes.push(auditCard('audit', 'Audit log (admin, all projects)'));
     }
     main(nodes);
+    // an update that runs: on (main() stopped the timers of the page before)
+    if (versionNode) versionNode.poll();
+}
+
+// the sign-in of the user at Palo Alto Networks (customer account): user name + password (kept encrypted if wanted, never
+// shown again), then the second factor - a code by email or of the authenticator app - entered here. The session is
+// kept (encrypted) and used by the Threat Vault website (PANW data); it is never shown
+// onDone: after sign-in / sign-out (default: the Account page again; the Threat Vault website tab: that tab)
+async function panwSsoCard(onDone, appWanted) {
+    const done = onDone || (() => showAccount());
+    const s = await api('GET', 'panw-sso');
+    // the application the sign-in is for (each asks for it on its own): Threat Vault website, support portal
+    const app = el('select', {}, (s.apps || [{ id: 'threat-vault', title: 'Threat Vault website' }]).map(a => el('option', { value: a.id, text: a.title, selected: a.id === (appWanted || 'threat-vault') })));
+    const card = el('div', { class: 'card', id: 'panw-sso-card' });
+    const refused = (s.hosts || []).filter(h => h.refused);
+    const user = el('input', { autocomplete: 'off', value: s.user || '', size: 30 });
+    const pw = el('input', { type: 'password', autocomplete: 'new-password', size: 24, placeholder: s.user ? 'empty: the kept password' : '' });
+    const save = el('input', { type: 'checkbox', checked: true });
+    const stepBox = el('div', {});
+    const after = async (r) => {
+        pw.value = '';
+        if (r.step === 'done') { message('signed in at Palo Alto Networks'); await done(); return; }
+        showStep(r);
+    };
+    function showStep(r) {
+        if (r.step === 'select') {
+            const pick = el('select', {}, r.options.map(o => el('option', { value: o.id, text: o.label })));
+            stepBox.replaceChildren(el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => after(await api('POST', 'panw-sso/select', { id: pick.value }))); } },
+                field('Second factor', pick), el('button', { class: 'primary', type: 'submit', text: 'Send / use' })));
+            return;
+        }
+        if (r.step === 'code') {
+            const code = el('input', { autocomplete: 'one-time-code', inputmode: 'numeric', size: 12, maxlength: 12, required: true });
+            stepBox.replaceChildren(el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => { const c = code.value; code.value = ''; await after(await api('POST', 'panw-sso/code', { code: c })); }); } },
+                field('Code - ' + (r.label || 'second factor'), code), el('button', { class: 'primary', type: 'submit', text: 'Confirm' })));
+            code.focus();
+        }
+    }
+    card.append(...[el('h2', { text: 'Palo Alto Networks sign-in' }),
+        el('p', { class: 'muted', text: 'Your customer account at Palo Alto Networks (sso.paloaltonetworks.com) for the pages that need it - the Threat Vault website and the support portal (assets, members) in PANW data; each asks for the sign-in of its own. '
+            + 'User name and password are kept encrypted for you only (if you want) and never shown again; the second factor (a code by email or of your authenticator app) you enter here each time the sign-in asks for it.' }),
+        el('p', {}, 'State: ', el('strong', { text: s.session ? 'signed in (session kept)' : 'not signed in' }), s.user ? ' - user name kept: ' + s.user : ''),
+        refused.length ? el('p', { class: 'muted', text: 'Not possible now: ' + refused.map(h => h.refused).join('; ') }) : null,
+        el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => after(await api('POST', 'panw-sso', Object.assign({ app: app.value },
+            pw.value === '' && s.user && user.value === s.user ? {} : { user: user.value.trim(), password: pw.value, save: save.checked })))); } },
+            field('Sign in for', app), field('User name (email)', user), field('Password', pw), el('label', {}, save, ' keep user name and password'),
+            el('button', { class: 'primary', type: 'submit', disabled: refused.length > 0, text: 'Sign in' })),
+        stepBox,
+        el('div', { class: 'row' },
+            s.session ? el('button', { type: 'button', text: 'Sign out (forget the session)', onclick: () => run(async () => { await api('DELETE', 'panw-sso'); await done(); }) }) : null,
+            s.user ? el('button', { class: 'danger', type: 'button', text: 'Forget user name and password', onclick: () => run(async () => {
+                if (!confirm('Forget user name, password and session of the Palo Alto Networks sign-in?')) return;
+                await api('DELETE', 'panw-sso?all=1'); await done();
+            }) }) : null)].filter(Boolean));
+    if (s.pending) showStep(s.pending);
+    return card;
 }

@@ -46,6 +46,8 @@ class Certificate
     public $publicKeyLen = null;
     public $publicKeyAlgorithm = null;
     public $publicKeyHash = null;
+    /** the EC curve of the public key as OpenSSL names it (prime256v1 = P-256, secp384r1, secp521r1), null: not EC */
+    public $publicKeyCurve = null;
 
     public $notValidbefore = null;
     public $notValidafter = null;
@@ -286,6 +288,10 @@ class Certificate
                         elseif( isset($cert_details['ec']) )
                             $this->publicKeyAlgorithm = 'ec';
 
+                        //publicKey curve (EC)
+                        if( isset($cert_details['ec']['curve_name']) )
+                            $this->publicKeyCurve = CertificateChain::curveName( (string)$cert_details['ec']['curve_name'] );
+
                         //publicKey Bits
                         if( isset($cert_details['bits']) )
                             $this->publicKeyLen = $cert_details['bits'];
@@ -366,6 +372,28 @@ class Certificate
     public function getPkeyHash()
     {
         return $this->publicKeyHash;
+    }
+
+    /** the EC curve of the public key (prime256v1 = P-256, secp384r1, secp521r1), null: not EC / no public key */
+    public function getPkeyCurve()
+    {
+        return $this->publicKeyCurve;
+    }
+
+    /** a CA: <ca>yes</ca> of the configuration or basicConstraints CA:TRUE */
+    public function isCA()
+    {
+        $ca = DH::findFirstElement('ca', $this->xmlroot);
+        if( $ca !== FALSE && trim($ca->textContent) === 'yes' )
+            return TRUE;
+        return isset($this->publicKeyDetailArray['extensions']['basicConstraints'])
+            && stripos($this->publicKeyDetailArray['extensions']['basicConstraints'], 'CA:TRUE') !== FALSE;
+    }
+
+    /** its chain in the configuration, its use and the result for Chrome's distrust of P-256 CA keys (CertificateChain::of) */
+    public function chainAnalysis()
+    {
+        return CertificateChain::of($this->xmlroot);
     }
 
     public function &getXPath()

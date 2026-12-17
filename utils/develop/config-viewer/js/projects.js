@@ -55,8 +55,8 @@ async function showProject(pid) {
     // access limited to some types / locations: no whole-configuration operations (download, upload, runs)
     const limited = !!(p.types || p.scope);
     const base = 'projects/' + pid;
-    const [members, configs, tokens, files, offered] = await Promise.all([api('GET', base + '/members'), api('GET', base + '/configs'), api('GET', base + '/tokens'), api('GET', base + '/files'),
-        api('GET', 'playbooks').catch(() => ({ playbooks: [] }))]);
+    const [members, configs, tokens, files, offered, myKeys] = await Promise.all([api('GET', base + '/members'), api('GET', base + '/configs'), api('GET', base + '/tokens'), api('GET', base + '/files'),
+        api('GET', 'playbooks').catch(() => ({ playbooks: [] })), api('GET', 'keys').catch(() => ({ keys: [] }))]);
 
     // ---- versions
     const file = el('input', { type: 'file', accept: '.xml,text/xml,application/xml', required: true });
@@ -70,6 +70,8 @@ async function showProject(pid) {
             el('td', {}, el('button', { class: 'link', type: 'button', text: c.name, onclick: () => run(() => showViewer(c)) })),
             el('td', { text: fmtTime(c.created) }), el('td', { text: c.created_by || '' }), el('td', { text: fmtSize(c.size) }), el('td', { class: 'wrap', text: c.note }),
             el('td', {}, limited ? null : el('a', { href: API + '/' + base + '/configs/' + c.cid + '/download', text: 'Download' }), ' ',
+                // the XML of the version in a new tab: text with search, and as a tree
+                limited ? null : el('a', { href: versionFileLink(pid, c.cid), target: '_blank', rel: 'noopener', title: 'the XML in a new tab: text with a search, and as a tree', text: 'XML' }), ' ',
                 // a version saved from changes of the viewer: its changes as a pan-os-php playbook
                 c.playbook && !limited ? el('button', { type: 'button', text: 'Playbook', title: 'the changes this version was saved from, as a pan-os-php playbook',
                     onclick: () => run(() => exportPlaybook(pid, c.cid, 'version', canWrite)) }) : null, ' ',
@@ -79,7 +81,7 @@ async function showProject(pid) {
                 }) }) : null)))));
 
     // ---- import from a firewall / Panorama / SCM tenant (download only, with my own API key) -> a new version
-    let importCard = null;
+    let importCard = null, deviceCard = null;
     if (canWrite && !limited) {
         const my = await api('GET', 'keys').catch(() => ({ keys: [] }));
         // a project bound by its first import: only keys of the same kind (PAN-OS) / of its SCM tenant
@@ -165,10 +167,12 @@ async function showProject(pid) {
             // the scope also without an import now (network off, no key yet): shown, saved by its own button
             !(p.binding && p.binding.kind === 'panos') ? scopeField : null);
         // an import of this project still queued / running (another page, another member): the button stays off
+        const allRuns = why ? [] : ((await api('GET', base + '/runs').catch(() => ({ runs: [] }))).runs || []);
         if (!why) {
-            const active = ((await api('GET', base + '/runs').catch(() => ({ runs: [] }))).runs || []).find(r => r.type === 'import' && (r.state === 'queued' || r.state === 'running'));
+            const active = allRuns.find(r => r.type === 'import' && (r.state === 'queued' || r.state === 'running'));
             if (active) { importStatus.textContent = 'import ' + active.state + ' …'; watchImport(active); }
         }
+        deviceCard = deviceWriteCard({ pid, base, p, owner, why, keys: usable.filter(k => k.kind === 'panos'), configs: configs.configs, runs: allRuns });
     }
 
     // ---- App-ID database of the project (its own, else the one of the installation)
@@ -192,8 +196,12 @@ async function showProject(pid) {
                 ai.from === 'project' ? el('button', { class: 'danger', type: 'button', text: 'Use the one of the installation', onclick: () => run(async () => { await api('DELETE', base + '/appid'); await showProject(pid); }) }) : null) : null);
     }
 
-    // ---- members with their grants (types, locations)
-    const mUser = el('input', { required: true, autocomplete: 'off' });
+    // ---- members with their grants (types, locations); the owner chooses the user from the users of the viewer
+    const cands = owner ? (await api('GET', base + '/members/candidates').catch(() => ({ users: [] }))).users : [];
+    const mUser = el('select', { required: true, 'aria-label': 'user' }, el('option', { value: '', text: cands.length ? '- choose a user -' : '(no other users)' }),
+        cands.map(u => el('option', { value: u.name, text: u.name + (u.role ? ' (member: ' + u.role + ')' : '') })));
+    // a member chosen: its permission in the form (to change it)
+    mUser.addEventListener('change', () => { const m = members.members.find(x => x.user === mUser.value); if (m && m.role !== 'owner') mRole.value = m.role; });
     const mRole = el('select', {}, el('option', { value: 'read', text: 'read' }), el('option', { value: 'write', text: 'write (change and save)' }));
     const mTypes = el('input', { autocomplete: 'off', placeholder: 'all types' });
     const mScope = el('input', { autocomplete: 'off', placeholder: 'whole configuration' });
@@ -221,19 +229,40 @@ async function showProject(pid) {
     const tRole = el('select', {}, el('option', { value: 'read', text: 'read' }), canWrite ? el('option', { value: 'write', text: 'write' }) : null);
     const tDays = el('input', { type: 'number', min: 1, max: 365, value: 30, required: true });
     const tokenOnce = el('div', {});
+    // my API keys for the token (todo/mcp-server.md, step 4): only the keys I unlock for tokens (Account, My API keys)
+    const keysForTokens = (myKeys.keys || []).filter(k => k.import && (k.token_unlocked || []).includes('read'));
+    // the levels of the chain read -> write -> commit -> push -> push-unapproved that any of my keys unlocks
+    const tChain = ['read', 'write', 'commit', 'push', 'push-unapproved'];
+    const tMax = Math.max(-1, ...keysForTokens.map(k => (k.token_unlocked || []).length - 1));
+    const tKeyRead = el('select', { disabled: keysForTokens.length === 0 }, el('option', { value: '', text: 'none' }),
+        tChain.slice(0, tMax + 1).map(c => el('option', { value: c, text: c === 'read' ? 'read (import, dry run)' : '+ ' + c })));
+    const tKeys = el('select', { disabled: keysForTokens.length === 0 }, el('option', { value: '', text: 'all keys I unlock' }),
+        keysForTokens.map(k => el('option', { value: k.kid, text: (k.kind === 'scm' ? 'SCM TSG ' : '') + k.target + (k.label && k.label !== k.target ? ' (' + k.label + ')' : '') })));
+    const mcpOn = el('input', { type: 'checkbox', checked: !!p.mcp, disabled: !owner, onchange: (ev) => run(async () => {
+        await api('PUT', base + '/mcp', { enabled: ev.target.checked }); await showProject(pid);
+    }) });
     const tokenCard = el('div', { class: 'card' }, el('h2', { text: 'API tokens' }),
         el('p', { class: 'muted', text: 'For scripts: "Authorization: Bearer <token>" instead of a login. A token works for this project only, with at most the chosen permission, and follows your own types and locations.' }),
+        el('div', { class: 'row' }, field('MCP for this project' + (owner ? '' : ' (owner)'), mcpOn)),
+        el('p', { class: 'muted', text: 'MCP: an AI assistant (e.g. Claude) uses this project with an API token (api.php/mcp, help page API). Off by default. With it on, the content of the configuration goes to the provider of the assistant.' }),
         el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
-            const r = await api('POST', base + '/tokens', { label: tLabel.value, role: tRole.value, days: parseInt(tDays.value, 10) });
+            const body = { label: tLabel.value, role: tRole.value, days: parseInt(tDays.value, 10) };
+            if (tKeyRead.value) { body.key_perms = tChain.slice(0, tChain.indexOf(tKeyRead.value) + 1); if (tKeys.value) body.key_kids = [tKeys.value]; }
+            const r = await api('POST', base + '/tokens', body);
             await showProject(pid);
             // shown once: the server keeps only a hash
             document.getElementById('token-once').replaceChildren(el('p', { text: 'New token "' + r.label + '" - copy it now, it is not shown again:' }),
                 el('input', { class: 'token', readonly: true, value: r.token, onfocus: (e) => e.target.select() }));
-        }); } }, field('Label', tLabel), field('Permission', tRole), field('Valid for (days)', tDays), el('button', { class: 'primary', type: 'submit', text: 'Create token' })),
+        }); } }, field('Label', tLabel), field('Permission', tRole), field('Valid for (days)', tDays),
+            field('May use my API keys', tKeyRead), field('Keys', tKeys), el('button', { class: 'primary', type: 'submit', text: 'Create token' })),
+        el('p', { class: 'muted', text: keysForTokens.length === 0 ? 'API keys for the token: you have not unlocked any of your keys of firewalls / Panoramas / SCM tenants for API tokens (Account, My API keys).'
+            : 'API keys for the token: an import with a key (run_import, a new version) needs the permission write and network on for the project. The secret of a key is never given to the token; what you take back under Account, My API keys stops at once.' }),
         Object.assign(tokenOnce, { id: 'token-once' }),
         tokens.tokens.length === 0 ? el('p', { class: 'muted', text: 'No tokens.' }) :
-        table(['Label', 'User', 'Permission', 'Created', 'Expires', 'Last used', ''], tokens.tokens.map(t => el('tr', {},
-            el('td', { text: t.label }), el('td', { text: t.user }), el('td', {}, el('span', { class: 'badge', text: t.role })), el('td', { text: fmtTime(t.created) }),
+        table(['Label', 'User', 'Permission', 'My API keys', 'Created', 'Expires', 'Last used', ''], tokens.tokens.map(t => el('tr', {},
+            el('td', { text: t.label }), el('td', { text: t.user }), el('td', {}, el('span', { class: 'badge', text: t.role })),
+            el('td', { class: 'wrap', text: (t.key_perms || []).length === 0 ? '-' : t.key_perms.join(', ') + (t.key_kids ? ' (' + t.key_kids.length + ' key' + (t.key_kids.length === 1 ? '' : 's') + ')' : ' (all unlocked)') }),
+            el('td', { text: fmtTime(t.created) }),
             el('td', { text: fmtTime(t.expires) + (t.expires * 1000 < Date.now() ? ' (expired)' : '') }), el('td', { text: fmtTime(t.last_used) }),
             el('td', {}, el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
                 if (!confirm('Delete the token "' + t.label + '"? Scripts that use it stop working.')) return;
@@ -264,6 +293,7 @@ async function showProject(pid) {
     // ---- project files: playbook JSON, BP JSON
     const plug = state.meta.plugins || { runs: {}, kinds: {}, plugins: [] };
     const fKind = el('select', {}, el('option', { value: 'playbook', text: 'playbook JSON' }), el('option', { value: 'bp', text: 'BP JSON' }),
+        el('option', { value: 'difffilter', text: 'diff filter JSON (type=diff)' }),
         Object.entries(plug.kinds).map(([k, title]) => el('option', { value: k, text: title })));
     const fFile = el('input', { type: 'file', required: true });
     const filesCard = el('div', { class: 'card' }, el('h2', { text: 'Project files' }),
@@ -323,8 +353,25 @@ async function showProject(pid) {
         if (configs.configs.length > 1) rVersion.value = configs.configs[1].cid;
         const dSet = el('input', { type: 'checkbox', checked: true }), dOrder = el('input', { type: 'checkbox' });
         const dXpath = el('input', { maxlength: 2000, placeholder: "optional, e.g. /config/devices/entry[@name='localhost.localdomain']/device-group" });
-        const diffFields = el('span', { class: 'row' }, field('Compare with (file2, the newer one)', dOther), field('Set commands file1 → file2', dSet),
-            field('No rule order check', dOrder), el('label', { class: 'grow' }, 'Only this part (XPath)', dXpath));
+        const dFilter = el('select', {}, el('option', { value: '', text: '(none)' }), files.files.filter(f => f.kind === 'difffilter').map(f => el('option', { value: f.fid, text: f.name })));
+        // … or two parts of this version: device groups / vsys / templates by name ({{name}} in the XPath, name1 = file1, name2 = file2)
+        const D_PARTS = { dg: ['device groups (Panorama)', "/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='{{name}}']"],
+            vsys: ['vsys (firewall)', "/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='{{name}}']"],
+            tpl: ['templates (Panorama)', "/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='{{name}}']"],
+            own: ['own XPath with {{name}}', ''] };
+        const dMode = el('select', {}, el('option', { value: 'versions', text: 'another version' }), el('option', { value: 'names', text: 'two parts of this version (by name)' }));
+        const dPart = el('select', {}, Object.entries(D_PARTS).map(([k, v]) => el('option', { value: k, text: v[0] })));
+        const dName1 = el('input', { maxlength: 63, placeholder: 'e.g. DG-old' }), dName2 = el('input', { maxlength: 63, placeholder: 'e.g. DG-new' });
+        const dTpl = el('input', { maxlength: 2000, value: D_PARTS.dg[1] });
+        dPart.addEventListener('change', () => { if (D_PARTS[dPart.value][1]) dTpl.value = D_PARTS[dPart.value][1]; dTpl.readOnly = dPart.value !== 'own'; });
+        dTpl.readOnly = true;
+        const otherFields = el('span', { class: 'row' }, field('Compare with (file2, the newer one)', dOther), el('label', { class: 'grow' }, 'Only this part (XPath)', dXpath),
+            field('Diff filter (JSON)', dFilter));
+        const nameFields = el('span', { class: 'row', hidden: true }, field('Part', dPart), field('Name 1 (file1)', dName1), field('Name 2 (file2)', dName2),
+            el('label', { class: 'grow' }, 'XPath ({{name}} = the name)', dTpl));
+        dMode.addEventListener('change', () => { otherFields.hidden = dMode.value !== 'versions'; nameFields.hidden = dMode.value !== 'names'; });
+        const diffFields = el('span', { class: 'row' }, field('Compare', dMode), otherFields, nameFields, field('Set commands file1 → file2', dSet),
+            field('No rule order check', dOrder));
         const pbField = field('Playbook', rPlaybook), locField = field('Location', rLocation), bpField = field('BP JSON', rBp), versionField = field('Version', rVersion);
         // another pan-os-php image for a stats / playbook run (e.g. the same playbook with an older release): the names
         // the installation lists - no field when it lists none
@@ -386,7 +433,8 @@ async function showProject(pid) {
         const diffPick = [];
         let refreshRuns = async () => {};
         async function drawRuns() {
-            const runs = (await api('GET', base + '/runs')).runs;
+            // exports have a tab of their own (js/exports.js)
+            const runs = (await api('GET', base + '/runs')).runs.filter(r => r.type !== 'export');
             const details = new Map();
             const sensitive = new Map();
             for (const r of runs) if (openFiles.has(r.jid)) { const x = await api('GET', base + '/runs/' + r.jid); details.set(r.jid, x.files); sensitive.set(r.jid, x.sensitive || []); }
@@ -467,9 +515,9 @@ async function showProject(pid) {
                         // a text file opens in a tab of its own (js/run-file.js), with its download next to it; other files download
                         fl.map(f => { const dl = API + '/' + base + '/runs/' + r.jid + '/files/' + f.name.split('/').map(encodeURIComponent).join('/');
                             return el('span', { class: 'filelink' },
-                                runFileIsText(f.name) ? el('a', { href: runFileLink(pid, r.jid, f.name), target: '_blank', rel: 'noopener', title: 'show the file in a new tab', text: f.name }) : el('a', { href: dl, text: f.name }),
+                                runFileViewable(f.name) ? el('a', { href: runFileLink(pid, r.jid, f.name), target: '_blank', rel: 'noopener', title: 'show the file in a new tab', text: f.name }) : el('a', { href: dl, text: f.name }),
                                 el('span', { class: 'muted', text: ' ' + fmtSize(f.size) }),
-                                runFileIsText(f.name) ? el('a', { class: 'filedl', href: dl, title: 'download ' + f.name, text: 'download' }) : null); }))) ];
+                                runFileViewable(f.name) ? el('a', { class: 'filedl', href: dl, title: 'download ' + f.name, text: 'download' }) : null); }))) ];
                 })));
             return runs.some(r => r.state === 'waiting' || r.state === 'queued' || r.state === 'running');
         }
@@ -491,10 +539,18 @@ async function showProject(pid) {
                 }
                 else if (rType.value === 'diff') {
                     delete body.bp;
-                    if (dOther.value === rVersion.value) throw new Error('choose two different versions');
-                    body.other = dOther.value; body.setcommands = dSet.checked;
+                    body.setcommands = dSet.checked;
                     if (dOrder.checked) body.noruleordercheck = true;
-                    if (dXpath.value.trim()) body.xpath = dXpath.value.trim();
+                    if (dMode.value === 'names') {
+                        if (!dName1.value.trim() || !dName2.value.trim()) throw new Error('two names - e.g. two device groups');
+                        if (!dTpl.value.includes('{{name}}')) throw new Error('the XPath needs {{name}}');
+                        body.name1 = dName1.value.trim(); body.name2 = dName2.value.trim(); body.xpath = dTpl.value.trim();
+                    } else {
+                        if (dOther.value === rVersion.value) throw new Error('choose two different versions');
+                        body.other = dOther.value;
+                        if (dXpath.value.trim()) body.xpath = dXpath.value.trim();
+                        if (dFilter.value) { if (body.xpath) throw new Error('either a diff filter or an XPath'); body.filter = dFilter.value; }
+                    }
                 }
                 else if (rType.value === 'psk-list') {
                     delete body.bp;
@@ -538,11 +594,14 @@ async function showProject(pid) {
     // the SCM tab: not for a project bound to PAN-OS
     const scmCard = !limited && !(p.binding && p.binding.kind === 'panos') ? await scmTab(base, pid, canWrite, p) : null;
     const supportCardEl = canWrite && !limited && configs.configs.length ? await supportCard(base, configs.configs) : null;
+    // exports of the lists of the versions (js/exports.js): need the whole configuration, like every run
+    const exportsCard = !limited && configs.configs.length ? await exportsTab(base, pid, configs.configs) : null;
 
     // pages of plug-ins (interface 2): one card per page, drawn from the description the server gives - a tab per plug-in
     // (its title), with the pages of that plug-in
     const pagesByPlugin = new Map();
     if (!limited) for (const [k, pg] of Object.entries(plug.pages || {})) {
+        if (pg.scope === 'global') continue;
         if (pg.types && pg.types.length && !(p.type && pg.types.includes(p.type.key))) continue;
         if (!pagesByPlugin.has(pg.plugin)) pagesByPlugin.set(pg.plugin, []);
         pagesByPlugin.get(pg.plugin).push(pluginPageCard(base, k, pg));
@@ -559,7 +618,13 @@ async function showProject(pid) {
         fourEyesCard = el('div', { class: 'card' }, el('label', { class: 'chk' }, fe, ' Approvals of plug-in pages: four eyes - an area of a plan is approved by another person than the one who made the plan'));
     }
 
-    main(el('div', { class: 'row' }, el('h2', { text: 'Project: ' + p.name }), el('span', { class: 'badge', text: 'your permission: ' + p.role }),
+    main(el('div', { class: 'row' }, el('h2', { text: 'Project: ' + p.name }),
+        owner ? el('button', { type: 'button', class: 'small', text: 'Rename', title: 'give the project another name', onclick: () => run(async () => {
+            const name = prompt('New name of the project:', p.name);
+            if (name === null || name.trim() === '' || name.trim() === p.name) return;
+            await api('PUT', base, { name: name.trim() }); await showProject(pid); message('project renamed');
+        }) }) : null,
+        el('span', { class: 'badge', text: 'your permission: ' + p.role }),
         limited ? el('span', { class: 'badge', text: 'limited to ' + [p.types ? 'types ' + p.types.join(', ') : null, p.scope ? 'locations ' + p.scope.join(', ') : null].filter(x => x).join('; ') }) : null,
         // bound by the first import / read from an API: PAN-OS or one SCM tenant (an administrator can release it)
         p.binding ? el('span', { class: 'badge', title: 'set by the first import from an API; imports and SCM reads of another kind / tenant are refused', text: p.binding.kind === 'scm' ? 'SCM tenant TSG ' + p.binding.target : 'PAN-OS (firewall / Panorama)' }) : null,
@@ -580,8 +645,9 @@ async function showProject(pid) {
             if (!confirm('Delete project "' + p.name + '" with all configurations?')) return;
             await api('DELETE', base); await showProjects();
         }) }) : null), projectTabs(pid, [
-            ['versions', 'Configuration versions (' + configs.configs.length + ')', [versions, importCard, appidCard]],
+            ['versions', 'Configuration versions (' + configs.configs.length + ')', [versions, importCard, deviceCard, appidCard]],
             ['runs', 'Runs and project files', [runsCard, filesCard, storageCard]],
+            exportsCard ? ['exports', 'Exports', [exportsCard]] : null,
             mergerCard ? ['merger', 'Config merger', [mergerCard]] : null,
             scmCard ? ['scm', 'SCM', [scmCard]] : null,
             ldapCard ? ['ldap', 'LDAP', [ldapCard]] : null,
@@ -590,4 +656,105 @@ async function showProject(pid) {
             ['access', 'Members, API tokens' + (owner ? ', audit log' : ''), [memberCard, fourEyesCard, tokenCard, owner ? auditCard(base + '/audit', 'Audit log of this project') : null]]]));
     // main() clears the timers of the page before - the ones of this page start now
     if (state.pendingTimers) { state.timers.push(...state.pendingTimers); state.pendingTimers = null; }
+}
+
+// ---- write to a firewall / Panorama with my own API key (todo/mcp-server.md, step 4a): the changes of a version saved from
+// changes of the viewer - dry run (set commands, nothing written), into the candidate (after a dry run of the last
+// 30 minutes), commit, push (Panorama: device groups). A person starts them with his own key without an approval; a run of
+// an API token that waits for the approval of its user shows Approve / Refuse here as well (and under Account).
+function deviceWriteCard(o) {
+    const { pid, base, p, why, keys, configs, runs } = o;
+    const DRY_MAX = 30 * 60 * 1000;
+    const xArg = (r, k) => { const a = (r.args || []).find(a => typeof a === 'string' && a.startsWith('x-device-' + k + '=')); return a ? a.slice(('x-device-' + k + '=').length) : null; };
+    const devRuns = runs.filter(r => ['device-write', 'device-commit', 'device-push'].includes(r.type));
+    const withChanges = configs.filter(c => c.playbook);
+    const nameOf = Object.fromEntries(configs.map(c => [c.cid, c.name]));
+    const card = el('div', { class: 'card' }, el('h2', { text: 'Write to a device' }));
+    const intro = el('p', { class: 'muted', text: 'The changes of a version saved from changes of the viewer, to a firewall / Panorama with your own API key (XML API; SCM later). '
+        + 'Dry run: the candidate of the device is downloaded and the changes run on that copy - the result are the set commands (also to enter them by hand); nothing is written. '
+        + 'Write into the candidate: only after a dry run of the same version and device of the last 30 minutes. Commit and push are separate steps. '
+        + 'Runs of your API tokens wait for your approval (below and under Account).' });
+    card.append(intro);
+    if (why || keys.length === 0) {
+        card.append(el('p', { class: 'muted', text: why || 'You have no API key of a firewall / Panorama that may be used now (Account, My API keys).' }));
+        return devRuns.length ? (card.append(deviceRunTable()), card) : card;
+    }
+    const dKey = el('select', {}, keys.map(k => el('option', { value: k.kid, text: k.target + (k.label && k.label !== k.target ? ' (' + k.label + ')' : '') })));
+    const dVer = el('select', {}, withChanges.length ? withChanges.map(c => el('option', { value: c.cid, text: c.name + ' - ' + fmtTime(c.created) })) : el('option', { value: '', text: '(no version saved from changes)' }));
+    const dDgs = el('input', { value: 'all', size: 22, autocomplete: 'off', placeholder: 'all or DG1,DG2' });
+    const status = el('span', { class: 'muted' });
+    const lastDry = () => devRuns.find(r => r.type === 'device-write' && r.state === 'done' && xArg(r, 'mode') === 'dry-run' && xArg(r, 'key') === dKey.value
+        && r.cid === dVer.value && r.user === state.user && r.finished && Date.now() - r.finished * 1000 < DRY_MAX);
+    const bDry = el('button', { class: 'primary', type: 'button', text: 'Dry run (set commands)' });
+    const bApply = el('button', { type: 'button', text: 'Write into the candidate' });
+    const bCommit = el('button', { type: 'button', text: 'Commit' });
+    const bPush = el('button', { type: 'button', text: 'Push (Panorama)' });
+    const all = [bDry, bApply, bCommit, bPush];
+    // one run per device at a time - also while one waits for an approval
+    const openOn = () => devRuns.find(r => ['queued', 'running', 'waiting', 'approval'].includes(r.state) && xArg(r, 'key') === dKey.value);
+    const refresh = () => {
+        const d = lastDry(), open = openOn();
+        bDry.disabled = !dVer.value || !!open;
+        bApply.disabled = !d || !!open;
+        bCommit.disabled = bPush.disabled = !!open;
+        bApply.title = d ? 'after the dry run of ' + fmtTime(d.finished) : 'first a dry run of this version on this device (at most 30 minutes old)';
+        if (open && open.state === 'approval') { status.className = 'muted'; status.textContent = 'a run on this device waits for approval (below) - approve or refuse it first'; }
+        else if (!open && status.textContent.startsWith('a run on this device')) status.textContent = '';
+    };
+    dKey.addEventListener('change', refresh); dVer.addEventListener('change', refresh); refresh();
+    const watch = (job, what) => {
+        all.forEach(b => { b.disabled = true; });
+        status.className = 'muted'; status.textContent = what + ' ' + job.state + ' …';
+        const t = setInterval(async () => {
+            const x = await api('GET', base + '/runs/' + job.jid).catch(() => null);
+            if (!x || x.state === 'queued' || x.state === 'running' || x.state === 'waiting') { if (x) status.textContent = what + ' ' + x.state + ' …'; return; }
+            clearInterval(t);
+            if (x.state === 'done') message(what + ' done'); else if (x.state !== 'approval') message(what + ' ' + x.state + (x.error ? ': ' + x.error : ''), 'error');
+            await showProject(pid);
+        }, 2000);
+        state.timers.push(t);
+    };
+    const start = (what, path, body, ask) => run(async () => {
+        if (ask && !confirm(ask)) return;
+        status.className = 'muted'; status.textContent = 'starting …';
+        let job;
+        try { job = await api('POST', base + path, Object.assign({ kid: dKey.value }, body)); }
+        catch (e) { status.className = 'error'; status.textContent = e.message; throw e; }
+        watch(job, what);
+    });
+    const target = () => (keys.find(k => k.kid === dKey.value) || {}).target || '';
+    bDry.addEventListener('click', () => start('dry run', '/configs/' + dVer.value + '/device-write/runs', { mode: 'dry-run' }));
+    bApply.addEventListener('click', () => { const d = lastDry(); if (d) start('write', '/configs/' + dVer.value + '/device-write/runs', { mode: 'apply', dry_run: d.jid },
+        'Write the changes of version ' + (nameOf[dVer.value] || '') + ' into the CANDIDATE of ' + target() + ' now? (not committed)'); });
+    bCommit.addEventListener('click', () => start('commit', '/device-commit/runs', {}, 'Commit the candidate of ' + target() + ' now?'));
+    bPush.addEventListener('click', () => {
+        const dgs = dDgs.value.split(',').map(x => x.trim()).filter(x => x);
+        start('push', '/device-push/runs', { devicegroups: dgs.length === 1 && dgs[0] === 'all' ? ['all'] : dgs },
+            'Push from ' + target() + ' to ' + (dgs.join(', ') || '?') + ' now?');
+    });
+    card.append(el('div', { class: 'row' }, field('Device (my API key)', dKey), field('Version with changes', dVer), bDry, bApply),
+        el('div', { class: 'row' }, bCommit, field('Device groups', dDgs), bPush, status));
+    const busy = devRuns.find(r => ['queued', 'running', 'waiting'].includes(r.state));
+    if (busy) watch(busy, busy.type === 'device-write' ? (xArg(busy, 'mode') === 'apply' ? 'write' : 'dry run') : busy.type.replace('device-', ''));
+    if (devRuns.length) card.append(deviceRunTable());
+    return card;
+
+    function deviceRunTable() {
+        const what = (r) => r.type === 'device-write' ? (xArg(r, 'mode') === 'apply' ? 'write into candidate' : 'dry run') : r.type === 'device-commit' ? 'commit' : 'push ' + (xArg(r, 'dgs') || '');
+        const fileOf = (jid, f) => el('a', { href: runFileLink(pid, jid, f), target: '_blank', rel: 'noopener', text: f });
+        const file = (r, f) => fileOf(r.jid, f);
+        const decide = (r, decision) => run(async () => {
+            if (decision === 'approve' && !confirm('Approve: ' + what(r) + ' on ' + (xArg(r, 'target') || '').replace(/^panos:/, '') + ' now?')) return;
+            await api('POST', base + '/runs/' + r.jid + '/approval', { decision }); await showProject(pid);
+        });
+        return el('div', {}, el('h3', { text: 'Runs on devices' }), table(['When', 'What', 'Device', 'Version', 'By', 'State', 'Results', ''], devRuns.slice(0, 15).map(r => el('tr', {},
+            el('td', { text: fmtTime(r.created) }), el('td', { text: what(r) + (xArg(r, 'token') ? ' (API token)' : '') }),
+            el('td', { text: (xArg(r, 'target') || '').replace(/^panos:/, '') }), el('td', { text: r.cid ? (nameOf[r.cid] || r.cid.slice(0, 8)) : '' }), el('td', { text: r.user || '' }),
+            el('td', { class: 'wrap' }, el('span', { class: 'badge', text: r.state === 'approval' ? 'waits for approval' : r.state }), r.error ? el('div', { class: 'muted', text: r.error }) : null),
+            el('td', {}, r.type === 'device-push' && r.state === 'approval' ? (xArg(r, 'commitrun') ? ['last commit: ', fileOf(xArg(r, 'commitrun'), 'set-commands.txt')] : el('span', { class: 'muted', text: 'no commit run to show' }))
+                : r.state === 'done' || r.state === 'approval' ? [file(r, 'set-commands.txt'), ' ', file(r, 'run.log')] : r.state === 'failed' ? file(r, 'run.log') : null),
+            el('td', {}, r.state === 'approval' && r.user === state.user ? el('div', { class: 'row' },
+                el('button', { class: 'primary', type: 'button', text: 'Approve', onclick: () => decide(r, 'approve') }),
+                el('button', { class: 'danger', type: 'button', text: 'Refuse', onclick: () => decide(r, 'refuse') })) : null)))));
+    }
 }

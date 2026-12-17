@@ -106,6 +106,28 @@ class ZoneStore extends ObjStore
     }
 
     /**
+     * removeZone() and the same on the device ( actions zone delete / delete-force in API mode - before: "Call to
+     * undefined method ZoneStore::API_removeZone()" )
+     * @param Zone $zone
+     * @return bool
+     */
+    public function API_removeZone(Zone $zone)
+    {
+        $xpath = $zone->isTmp() ? null : $zone->getXPath();
+
+        $ret = $this->removeZone($zone);
+
+        if( $ret && $xpath !== null )
+        {
+            $con = findConnectorOrDie($this);
+            if( $con->isAPI() )
+                $con->sendDeleteRequest($xpath);
+        }
+
+        return $ret;
+    }
+
+    /**
      * @param Zone|string $zoneName can be Zone object or zone name (string). this is case sensitive
      * @return bool
      */

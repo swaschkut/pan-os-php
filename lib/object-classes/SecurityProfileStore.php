@@ -625,7 +625,7 @@ class SecurityProfileStore extends ObjStore
      */
     function inStore($SecurityProfile)
     {
-        $serial = spl_object_hash($SecurityProfile);
+        $serial = panos_object_hash($SecurityProfile);
 
         if( isset($this->fastMemToIndex[$serial]) )
             return TRUE;
@@ -751,7 +751,7 @@ class SecurityProfileStore extends ObjStore
             derr('Trying to add a rule that has a owner already !');
 
 
-        $ser = spl_object_hash($rule);
+        $ser = panos_object_hash($rule);
 
 
         if( !isset($this->fastMemToIndex[$ser]) )
@@ -1229,7 +1229,7 @@ class SecurityProfileStore extends ObjStore
                 unset($this->_SecurityProfiles[$name]);
                 unset($this->fastNameToIndex[$name]);
             }
-            unset($this->fastMemToIndex[spl_object_hash($tag)]);
+            unset($this->fastMemToIndex[panos_object_hash($tag)]);
             $pos = array_search($tag, $this->_all, TRUE);
             if( $pos !== FALSE )
                 unset($this->_all[$pos]);
@@ -1239,6 +1239,25 @@ class SecurityProfileStore extends ObjStore
         if( $ret && $this->xmlroot !== null )
         {
             $this->xmlroot->removeChild($tag->xmlroot);
+        }
+
+        return $ret;
+    }
+
+    /**
+     * addSecurityProfile() and the profile on the device ( move of a security profile in API mode - before: "Call to
+     * undefined method SecurityProfileStore::API_addSecurityProfile()" )
+     * @return bool
+     */
+    public function API_addSecurityProfile( $securityProfile )
+    {
+        $ret = $this->addSecurityProfile( $securityProfile );
+
+        if( $ret && $securityProfile->xmlroot instanceof DOMElement )
+        {
+            $con = findConnectorOrDie($this);
+            if( $con->isAPI() )
+                $con->sendEditRequest( DH::elementToPanXPath( $securityProfile->xmlroot ), $securityProfile->getXmlText_inline() );
         }
 
         return $ret;
@@ -1279,7 +1298,7 @@ class SecurityProfileStore extends ObjStore
             $str = '/config/shared';
         elseif( $this->owner->isFirewall() )
         {
-            $str = '/config';
+            $str = $this->owner->getSharedXPath();
         }
         else
             derr('unsupported');
@@ -1296,7 +1315,7 @@ class SecurityProfileStore extends ObjStore
         {
             $str = "/config/shared";
             if( $this->owner->isFirewall() )
-                $str = "/config";
+                $str = $this->owner->getSharedXPath();
             $str = $str . '/profiles/'.self::$storeNameByType[$this->type]['xpathRoot'];
         }
         else

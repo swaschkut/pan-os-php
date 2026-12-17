@@ -27,6 +27,7 @@ class CONFIG_COMMIT__ extends UTIL
         $this->supportedArguments = Array();
         $this->supportedArguments['in'] = Array('niceName' => 'in', 'shortHelp' => 'input file or api. ie: in=config.xml  or in=api://192.168.1.1 or in=api://0018CAEC3@panorama.company.com', 'argDesc' => '[filename]|[api://IP]|[api://serial@IP]');
         $this->supportedArguments['debugapi'] = Array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls when they happen');
+        $this->supportedArguments['push'] = Array('niceName' => 'push', 'shortHelp' => 'Panorama only: push to the firewalls of these device groups (commit-all) instead of a commit - push=all or push=DG1,DG2', 'argDesc' => 'all|[DG1,DG2,...]');
 #$supportedArguments['help'] = Array('niceName' => 'help', 'shortHelp' => 'this message');
 
         $this->usageMsg = PH::boldText("USAGE: ")."php ".basename(__FILE__)." in=api://192.168.1.1\n" .
@@ -55,6 +56,29 @@ class CONFIG_COMMIT__ extends UTIL
 
 ########################################################################################################################
         $inputConnector->refreshSystemInfos();
+
+        // push (Panorama): the committed configuration to the firewalls of device groups - no commit
+        if( isset( PH::$args['push'] ) )
+        {
+            if( $inputConnector->info_deviceType !== 'panorama' )
+                derr( 'push=: only for a Panorama' );
+            $want = trim( (string)PH::$args['push'] );
+            $all = array();
+            if( $pan instanceof PanoramaConf )
+                foreach( $pan->getDeviceGroups() as $dg )
+                    $all[] = $dg->name();
+            $dgs = $want === 'all' ? $all : array_values( array_filter( array_map( 'trim', explode( ',', $want ) ), 'strlen' ) );
+            if( count( $dgs ) === 0 )
+                derr( 'push=: no device group' );
+            foreach( $dgs as $dg )
+            {
+                if( !in_array( $dg, $all, TRUE ) )
+                    derr( 'push=: device group "' . $dg . '" not found' );
+                PH::print_stdout( " - push to device group " . $dg );
+                $inputConnector->commitAllDeviceGroup( $dg );
+            }
+            return;
+        }
 
         $inputConnector->commitAll();
         //$inputConnector->commitPartial( "user", "admin");

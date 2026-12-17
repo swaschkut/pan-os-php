@@ -74,8 +74,9 @@ class RuleCallContext extends CallContext
         $subSystem = $this->subSystem;
 
 
-        $classToType = array('SecurityRule' => 'security', 'NatRule' => 'nat', 'DefaultSecurityRule' => 'defaultsecurity');
-        $type = $classToType[get_class($rule)];
+        // the element of the rule base of this rule type ( security, nat, decryption, default-security-rules, … ) - before
+        // a fixed list of security / nat / defaultsecurity: "Undefined array key DecryptionRule" for every other type
+        $type = $rule->owner->getStoreXpathName();
 
         if( !$panoramaMode )
         {
@@ -105,8 +106,9 @@ class RuleCallContext extends CallContext
         $subSystem = $this->subSystem;
 
 
-        $classToType = array('SecurityRule' => 'security', 'NatRule' => 'nat', 'DefaultSecurityRule' => 'defaultsecurity');
-        $type = $classToType[get_class($rule)];
+        // the element of the rule base of this rule type ( security, nat, decryption, default-security-rules, … ) - before
+        // a fixed list of security / nat / defaultsecurity: "Undefined array key DecryptionRule" for every other type
+        $type = $rule->owner->getStoreXpathName();
 
         if( !$panoramaMode )
         {
@@ -157,7 +159,7 @@ class RuleCallContext extends CallContext
                 }
 
                 if( !$forSharedRules )
-                    $strPointer .= "<entry name=\"{$subSystemName}\">";
+                    $strPointer .= "<entry name=\"" . PH::panosphp_htmlspecialchars( $subSystemName ) . "\">";
 
                 foreach( $locations as $locationName => &$types )
                 {
@@ -169,7 +171,7 @@ class RuleCallContext extends CallContext
 
                         foreach( $rules as $ruleName => $xmlValue )
                         {
-                            $strPointer .= "<entry name=\"{$ruleName}\">{$xmlValue}</entry>\n";
+                            $strPointer .= "<entry name=\"" . PH::panosphp_htmlspecialchars( $ruleName ) . "\">{$xmlValue}</entry>\n";
                         }
 
                         $strPointer .= "</rules></{$typeName}>\n";
@@ -198,7 +200,7 @@ class RuleCallContext extends CallContext
             $xml = '<vsys>';
             foreach( $mergeArray as $subSystemName => &$types )
             {
-                $xml .= "<entry name=\"{$subSystemName}\"><rulebase>";
+                $xml .= "<entry name=\"" . PH::panosphp_htmlspecialchars( $subSystemName ) . "\"><rulebase>";
 
                 foreach( $types as $typeName => &$rules )
                 {
@@ -206,7 +208,7 @@ class RuleCallContext extends CallContext
 
                     foreach( $rules as $ruleName => $xmlValue )
                     {
-                        $xml .= "<entry name=\"{$ruleName}\">{$xmlValue}</entry>\n";
+                        $xml .= "<entry name=\"" . PH::panosphp_htmlspecialchars( $ruleName ) . "\">{$xmlValue}</entry>\n";
                     }
 
                     $xml .= "</rules></{$typeName}>\n";
@@ -2094,6 +2096,20 @@ class RuleCallContext extends CallContext
         if( $rule->$typeSrcDst->isAny() )
             return array( '0.0.0.0/0', '::0-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff');
 
+        // one value per entry of AddressResolveNameNestedSummary() (same order): the object of the rule's location,
+        // else the member itself; an external dynamic list has no value here ('EDL'), an object without one
+        // 'unresolved' (not in the configuration) / '---'
+        $valueOf = function( $member ) use ( $rule ) {
+            $tmp_member = $rule->owner->owner->addressStore->find( $member->name() );
+            if( $tmp_member === null )
+                $tmp_member = $member;
+            if( method_exists( $tmp_member, 'isEDL' ) && $tmp_member->isEDL() )
+                return 'EDL';
+            // never empty: a list cell drops empty lines, every later value then stood next to the wrong name
+            $text = method_exists( $tmp_member, 'value' ) ? trim( (string)$tmp_member->value() ) : '';
+            return $text !== '' ? $text : self::nestedValueEmpty( $tmp_member );
+        };
+
         $allMembers = $rule->$typeSrcDst->getAll();
         $strMapping = array();
         foreach($allMembers as $member)
@@ -2103,28 +2119,12 @@ class RuleCallContext extends CallContext
                 /** @var AddressGroup $member */
                 $tmp_array = array();
                 $members = $member->expand(FALSE, $tmp_array, $rule->owner->owner);
-                #foreach($tmp_array as $groups)
-                #    $strMapping[] = "";
-                foreach( $members as $member )
-                {
-                    $tmp_member = $rule->owner->owner->addressStore->find($member->name());
-                    $strMapping[] = $tmp_member->value();
-                    #$strMapping[] = "group";
-                }
+                foreach( $members as $groupMember )
+                    $strMapping[] = $valueOf( $groupMember );
             }
-            elseif( $member->isEDL() )
-            {
-
-            }
-
             else
-            {
-                $tmp_member = $rule->owner->owner->addressStore->find($member->name());
-                $strMapping[] = $tmp_member->value();
-            }
-
+                $strMapping[] = $valueOf( $member );
         }
-
 
         if( count( $strMapping) === 1 && empty( $strMapping[0] ) )
             $strMapping = array();
@@ -2154,8 +2154,12 @@ class RuleCallContext extends CallContext
         $allMembers = $rule->$typeSrcDst->getAll();
         foreach($allMembers as $member)
         {
+            // an external dynamic list has no addresses here: listed by name (as the former summary did)
             if( !$member->isGroup() && $member->isEDL() )
+            {
+                $unresolvedArray[] = $member->name();
                 continue;
+            }
 
             $resolved = PH::resolveNameForFirewalls('addressStore', $member->name(), $location);
             if( $resolved === null )
@@ -2164,10 +2168,18 @@ class RuleCallContext extends CallContext
             foreach( PH::expandForFirewalls('addressStore', $resolved, $location) as $leaf )
             {
                 if( !method_exists($leaf, 'getIP4Mapping') )
+                {
+                    $unresolvedArray[] = $leaf->name();
                     continue;
-                $mapObject->addMap($leaf->getIP4Mapping(), TRUE);
+                }
+                $leafMap = $leaf->getIP4Mapping();
+                $mapObject->addMap($leafMap, TRUE);
+                // FQDN, IP wildcard, … (no IPv4 range): listed by name, as the former summary did
+                foreach( array_keys( $leafMap->unresolved ) as $unresolved )
+                    $unresolvedArray[] = $unresolved;
             }
         }
+        $unresolvedArray = array_values( array_unique( $unresolvedArray ) );
 
         $mapObject->sortAndRecalculate();
         $strMapping = explode(',', $mapObject->dumpToString());
@@ -2386,8 +2398,12 @@ class RuleCallContext extends CallContext
                 $localMap = $leaf->dstPortMapping( array(), $location );
                 $mapObject->mergeWithMapping($localMap);
 
-                $localMapSrc = $leaf->srcPortMapping( array(), $location );
-                $mapObjectSrc->mergeWithMapping($localMapSrc);
+                // source ports only of a service that has one (none configured = every source port: not shown)
+                if( method_exists($leaf, 'getSourcePort') && (string)$leaf->getSourcePort() !== '' )
+                {
+                    $localMapSrc = $leaf->srcPortMapping( array(), $location );
+                    $mapObjectSrc->mergeWithMapping($localMapSrc);
+                }
 
                 /* @var Service $leaf */
                 if( $isGroup && method_exists($leaf, 'getTimeout') && $leaf->getTimeout() != '' )
@@ -2395,12 +2411,15 @@ class RuleCallContext extends CallContext
             }
         }
 
-        $strMapping = explode(',', $mapObject->mappingToText());
-        if( !empty($mapObjectSrc->mappingToText()) )
-        {
-            $strMappingSRC = explode(',', "sport:".$mapObjectSrc->mappingToText());
-            $strMapping = array_merge($strMapping, $strMappingSRC);
-        }
+        // one entry per port / range (the text separates tcp and udp by a space: "tcp/443,tcp/8080 udp/53")
+        $strMapping = preg_split('/[\s,]+/', trim((string)$mapObject->mappingToText()), -1, PREG_SPLIT_NO_EMPTY);
+        // every source port entry with its own prefix (before: only the first - "sport:tcp/1024-65535,udp/53" showed
+        // udp/53 as a destination port)
+        foreach( array( 'tcp' => $mapObjectSrc->hasTcpMappings() ? $mapObjectSrc->tcpMappingToText() : '',
+                     'udp' => $mapObjectSrc->hasUdpMappings() ? $mapObjectSrc->udpMappingToText() : '' ) as $proto => $ports )
+            foreach( explode(',', (string)$ports) as $e )
+                if( trim($e) !== '' )
+                    $strMapping[] = "sport:" . $proto . "/" . trim($e);
 
         if( $timeoutSet )
         {
@@ -2414,6 +2433,22 @@ class RuleCallContext extends CallContext
         return $strMapping;
     }
 
+    /**
+     * the service object of a rule member for the port summary: looked up by name in the location of the rule (as
+     * before), else the object the rule itself references - the lookup by name finds nothing when the object is not
+     * reachable from the store of the rule location (before: PHP fatal "dstPortMapping() on null" in exportToExcel /
+     * the security policy export of the config viewer); null when it has no ports (nothing to show)
+     */
+    private function ServiceSummaryObject( $rule, $member )
+    {
+        $store = $rule->owner->owner->serviceStore ?? null;
+        $found = $store !== null ? $store->find( $member->name() ) : null;
+        if( $found === null )
+            $found = $member;
+
+        return method_exists( $found, 'dstPortMapping' ) ? $found : null;
+    }
+
     public function ServiceResolveValueNestedSummary( $rule )
     {
         if( $rule->services !== null && $rule->services->isAny() )
@@ -2424,45 +2459,41 @@ class RuleCallContext extends CallContext
         else
             $allMembers = array();
 
+        // exactly one entry per entry of ServiceResolveNameNestedSummary(), same order: an entry is never left out
+        // and never empty - a list cell drops empty lines (config viewer columns, Excel), every later value then
+        // stood next to the wrong name
+        $valueOf = function( $member ) use ( $rule ) {
+            $tmp_member = $this->ServiceSummaryObject( $rule, $member );
+            $text = $tmp_member !== null ? trim( (string)$tmp_member->dstPortMapping( array(), $rule->owner->owner )->mappingToText() ) : '';
+            return $text !== '' ? $text : self::nestedValueEmpty( $tmp_member ?? $member );
+        };
+
         $strMapping = array();
-        foreach($allMembers as $member)
+        foreach( $allMembers as $member )
         {
             if( $member->isGroup() )
             {
                 $tmp_array = array();
-                $members = $member->expand(FALSE, $tmp_array, $rule->owner->owner);
-                foreach( $members as $member )
-                {
-                    $tmp_member = $rule->owner->owner->serviceStore->find($member->name());
-
-                    $port_mapping = $tmp_member->dstPortMapping( array(), $rule->owner->owner );
-                    $mapping_texts = $port_mapping->mappingToText();
-
-
-                    $strMapping[] = $mapping_texts;
-                    #$strMapping[] = "group";
-                }
+                foreach( $member->expand( FALSE, $tmp_array, $rule->owner->owner ) as $groupMember )
+                    $strMapping[] = $valueOf( $groupMember );
             }
-
             else
-            {
-                $tmp_member = $rule->owner->owner->serviceStore->find($member->name());
-
-                $port_mapping = $tmp_member->dstPortMapping( array(), $rule->owner->owner );
-                $mapping_texts = $port_mapping->mappingToText();
-
-
-                $strMapping[] = $mapping_texts;
-
-            }
-
+                $strMapping[] = $valueOf( $member );
         }
 
-
-        if( count( $strMapping) === 1 && empty( $strMapping[0] ) )
-            $strMapping = array();
-
         return $strMapping;
+    }
+
+    /**
+     * the text of a ..._resolved_nested_value entry without a value: 'unresolved' for an object that is not in the
+     * configuration (tmp object), else '---'
+     */
+    private static function nestedValueEmpty( $object )
+    {
+        foreach( array( 'isTmpSrv', 'isTmpAddr', 'isTmp' ) as $m )
+            if( is_object( $object ) && method_exists( $object, $m ) && $object->$m() )
+                return 'unresolved';
+        return '---';
     }
     public function ServiceResolveNameNestedSummary( $rule )
     {

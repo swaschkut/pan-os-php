@@ -1,9 +1,8 @@
-# config-viewer (prototype)
+# config-viewer
 
 Web UI on top of pan-os-php: upload a PAN-OS / Panorama XML configuration, look at its objects in the browser,
 change them with pan-os-php actions and save the result as a new version – with users, projects and project members.
 
-**Prototype.** It is a separate area next to `utils/api/v1/tool.php` (which is unchanged and has no authentication).
 Open points of the viewer, all in one list: [TODO.md](TODO.md). Background: [todo/ui-config-in-browser.md](../../../todo/ui-config-in-browser.md).
 
 ## How it works
@@ -34,8 +33,14 @@ All members of a project work on the same loaded configuration of a version (one
 
 ## Security
 
-* **Login required** for everything except `login`. Passwords: `password_hash()`; at least 10 characters; 5 failed
-  logins block the user name for 15 minutes; same answer for an unknown user and a wrong password.
+* **Login required** for everything except `login`. Passwords: `password_hash()`; at least 10 characters; failed
+  logins within 15 minutes block: 5 of a user name from one address (that address - the user still logs in from another
+  one), 20 of a user name from any address, 30 from one address with any names; same answer for an unknown user and a
+  wrong password.
+* **The web part serves only the page** (`router.php`: `index.html`, `app.js`, `style.css`, `js/*.js`), the API
+  (`api.php`) and the editors (`editor.php`) - nothing else of the folder (library, command line scripts, plug-ins,
+  start script, compose files). The page has `X-Frame-Options: DENY`, `nosniff`, `no-referrer`; the API never shows a
+  PHP warning (`display_errors` off).
 * **Session:** cookie `HttpOnly`, `SameSite=Strict`, `Secure` with HTTPS, new session id at login, idle timeout
   (default 120 min). **HTTPS is required**; plain HTTP only for a client on the same machine (loopback address) or
   with `PANOSPHP_VIEWER_ALLOW_HTTP=1` (lab).
@@ -72,7 +77,7 @@ All members of a project work on the same loaded configuration of a version (one
 * **Browser:** no external scripts, Content-Security-Policy `default-src 'self'`, all text is inserted as text.
 * Errors do not contain server paths.
 
-Known limits of the prototype: no OS level isolation between projects (all workers run as the web server user); the
+Known limits of the viewer: no OS level isolation between projects (all workers run as the web server user); the
 action deny list is a pattern list, not a reviewed allow list per action; an owner can find out whether a user name
 exists (adding a member); sessions are PHP file sessions.
 
@@ -86,7 +91,7 @@ exists (adding a member); sessions are PHP file sessions.
 curl -fsSL https://raw.githubusercontent.com/swaschkut/pan-os-php/alpha/utils/develop/config-viewer/install-viewer.sh | bash
 ```
 
-`install-viewer.sh` makes the folder `panosphp-viewer`, downloads the start script and the compose files into it and runs `./panosphp-viewer start` (the questions come up in the terminal also through the pipe). Run the same command again to update: files and images are renewed, settings (`.env`), plug-ins and data stay. `PANOSPHP_CHANNEL=beta|dev|main` takes the files of that branch and the matching image (`beta`, `develop`, `latest`); a folder name as argument: `… | bash -s -- /opt/panosphp-viewer`. Without internet: the air-gap bundle.
+`install-viewer.sh` names the system (Linux distribution, WSL, macOS, Windows) and checks Docker part by part (the `docker` command, the engine, the permission of the user, `docker compose`); what is missing it names and offers step by step - each step only after a typed `yes` (anything else: the viewer is not installed, nothing more is changed; without a terminal: not installed; `PANOSPHP_INSTALL_DOCKER=yes`: the yes in advance, `no`: never) - without Docker Desktop: Linux / WSL the Engine, CLI and Compose plugin from the repository of Docker (Debian / Ubuntu family, Fedora, RHEL / CentOS / Rocky / Alma; `PANOSPHP_DOCKER_REPO` for a mirror), started with the system, the user in the group `docker` (until the next login the script uses `sg docker`); macOS the Docker CLI, Compose and Colima with Homebrew (`VIEWER_COLIMA_CPUS` / `VIEWER_COLIMA_MEMORY`); Windows outside of WSL: how to get WSL 2. Help page [docs/0-installation.md](docs/0-installation.md). Then it makes the folder `panosphp-viewer`, downloads the start script and the compose files into it and runs `./panosphp-viewer start` (the questions come up in the terminal also through the pipe). Run the same command again to update: files and images are renewed, settings (`.env`), plug-ins and data stay. `PANOSPHP_CHANNEL=beta|dev|main` takes the files of that branch and the matching image (`beta`, `develop`, `latest`); a folder name as argument: `… | bash -s -- /opt/panosphp-viewer`. Without internet: the air-gap bundle.
 
 The script itself - next to the compose files, for Sven and for customers:
 
@@ -105,7 +110,26 @@ cd utils/develop/config-viewer          # or the unpacked air-gap bundle
 | `user list` / `projects <user>` / `token list <user> <project>` | look only |
 | `license <file>` / `license` | install a licence / show it |
 | `plugin <file.ppp>` / `plugin` | add a licensed plug-in package to `plugins/` / list them |
-| `update` | newer images (`images.tar.gz` next to the script = air gap, else from Docker Hub), restart; an image the update replaced (viewer, proxy, `VIEWER_RUN_IMAGES`) is removed by its old id - no other image of the computer, no `image prune`; one still in use stays (the script names the command for later); `VIEWER_KEEP_OLD_IMAGES=yes` in `.env` keeps them |
+| `update` | newer images (`images.tar.gz` next to the script = air gap, else from Docker Hub), restart; an image the update replaced (viewer, proxy, `VIEWER_RUN_IMAGES`) is removed by its old id - no other image of the computer, no `image prune`; one still in use stays (the script names the command for later); `VIEWER_KEEP_OLD_IMAGES=yes` in `.env` keeps them. The same from the browser: Account, Version, **Update now** (administrators) |
+
+**Version and update in the browser:** every user sees the version in the header and under Account, Version, and a
+**new version** when the registry has a newer image of the same name (read-only check of the digest every 6 hours,
+`VIEWER_UPDATE_CHECK=no`: only "Check now"; without internet: the button **online** / **offline** at the top - offline mode, nothing to the internet, firewalls as before; `VIEWER_OFFLINE=yes`: always). An administrator starts the update there: the job runner waits for the
+runs that run (or stops them), pulls the image of the viewer and starts a helper container from it
+(`panosphp-viewer-update`, `docker/update.sh`) that takes the files of the installation from the image
+(`VIEWER_UPDATE_FILES=no` keeps them) and runs `./panosphp-viewer update` in the folder of the installation
+(`VIEWER_HOST_DIR`, set by `./panosphp-viewer`). Help page [docs/12-update.md](docs/12-update.md). **Checked**
+2026-11-29 on a real installation (macOS, Docker Hub); tests: `tests/test_config_viewer_update.php` (stand-in docker and
+registry).
+
+**PANW data:** the tab PANW data shows public data of Palo Alto Networks kept by the installation (pan-os-php
+`type=panw-data`, `lib/misc-classes/PanwData.php`: PAN-OS release notes - known / addressed issues, security advisories),
+the same for every user; Threat Vault is asked live by the API with the user's own key (named entry `threatvault-apikey`
+of My API keys, the network rules of the user, never with an API token). An administrator updates a source (a run of the installation: network for runs, its host on the
+allow list) or uploads a zip of `type=panw-data pack` (without internet); data in `<data>/central/panw-data/<source>`.
+A new source is a class of pan-os-php (`PanwDataSource`) - the tab shows it with its columns and filters without a
+change of the page. Help page [docs/13-panw-data.md](docs/13-panw-data.md); tests: `tests/test_panw_data.php`,
+`tests/test_config_viewer_panw_data.php`.
 
 **First administrator:** a new installation has no user. `start` (and `status`) show a one-time code; the login page offers "create the administrator" with it. Without a browser: `./panosphp-viewer user add <name> admin`. Installations without questions: `VIEWER_ADMIN_USER` + `VIEWER_ADMIN_PASSWORD` at the first start. After that, **users, passwords, projects and API tokens are changed in the browser only** (admin: Account → Users, with **New password**; tokens: project → API tokens): `bin/user.php` (`add`, `password`, `delete`) and `bin/token.php` (`project-add`, `create`, `delete`) refuse once there is an administrator, so whoever can run commands on the computer can not reset a password or make himself an administrator. Done and refused command line changes go into the audit log (method `CLI`) and are shown once to every administrator after the next login. Whoever can use Docker on the computer can still read the volume - that is the real border. Keep two administrators: when the only one forgets the password, only a new start without the data is left. The login page also shows the help pages of `docs/*.md` (Markdown, no login needed - nothing secret belongs there).
 
@@ -146,6 +170,14 @@ VIEWER_DOMAIN=viewer.example.com docker compose -f docker-compose.yml -f docker-
 | your own certificate | `VIEWER_CERTS=/folder` with `cert.pem` + `key.pem`, `VIEWER_TLS="/certs/cert.pem /certs/key.pem"` | company CA, air gap |
 | Let's Encrypt | `VIEWER_TLS=name@example.com` | public DNS name, internet access |
 
+**Besides the name**, always with Caddy's own CA (Let's Encrypt gives none for them): `VIEWER_LOCAL_SITES` - `./panosphp-viewer
+setup` proposes `localhost, 127.0.0.1` and the IPv4 addresses of the interfaces of the computer (not the bridges of
+Docker / VMs; Linux `ip`, macOS `ipconfig`), the list can be changed there or in `.env`. A client that names no server
+(an IP address in the browser or in Postman - no SNI) gets the certificate of `VIEWER_DEFAULT_SNI` (setup: the first
+interface address of the list, else the name); before, such a client got "SSL alert number 80". `./panosphp-viewer status`
+shows the addresses; `start` / `restart` leave the name itself and doubles out of the list (Caddy would not start). For the administrator: help page [docs/11-https.md](docs/11-https.md). Open `https://localhost/` on the computer itself (`https://127.0.0.1/` gets the certificate of
+`VIEWER_DEFAULT_SNI` - another name).
+
 Ports: 443 and 80 (redirect), change with `VIEWER_HTTPS_PORT` / `VIEWER_HTTP_PORT`. Behind the proxy the audit log and the login lock use the client address the proxy reports (last entry of `X-Forwarded-For`).
 
 **Air gap (no internet at the customer):** `airgap/make-bundle.sh [image] [platform]` on a computer with internet writes one file `panosphp-viewer-<tag>-<platform>-<date>.tar.gz` with the images (pan-os-php, proxy), both compose files, the proxy settings, `install.sh` and `README.txt`. At the customer: unpack, `./install.sh` (or `VIEWER_DOMAIN=… ./install.sh` for HTTPS). The same again with a newer bundle is the update. One bundle per platform: `linux/amd64` (Intel / AMD) and `linux/arm64` (Apple silicon); `install.sh` refuses the wrong one. Docker itself must already be installed there.
@@ -177,7 +209,7 @@ Terminal 2 – web server (lab only):
 ```bash
 cd utils/develop/config-viewer
 export PANOSPHP_VIEWER_DATA=$HOME/pan-os-php-viewer-data
-php -S 127.0.0.1:8080 -t .
+php -S 127.0.0.1:8080 -t . router.php
 ```
 
 Browser: `http://127.0.0.1:8080/` → log in → create a project → upload an XML configuration → click the file name.
@@ -221,7 +253,7 @@ server **and** the service, run the service as the web server user. With TLS at 
 | `HTTPS required` | plain HTTP from another machine; use HTTPS, or `PANOSPHP_VIEWER_ALLOW_HTTP=1` in a lab |
 | `the configuration could not be loaded` | pan-os-php could not load the file; the text after the colon is the end of the worker log (`<data>/projects/<id>/work/*.log`) |
 | `the loaded configuration is not reachable - open the version again` | the worker of the version stopped (idle timeout, restart); the next request starts a new one |
-| `too many failed logins` | 5 failed logins for this user name within 15 minutes |
+| `too many failed logins` | within 15 minutes: 5 failed logins of this user name from this address, 20 of the name from anywhere, or 30 from this address |
 | `not found` on a project you expect to see | you are not a member (any more) – this is the answer for "no access" |
 | upload fails for a large file | `upload_max_filesize` / `post_max_size` of PHP, `PANOSPHP_VIEWER_MAX_UPLOAD_MB` |
 
@@ -261,8 +293,18 @@ Every route except `login` needs the session cookie or `Authorization: Bearer <A
 route that is not `GET` needs the header `X-CSRF-Token` (value from `login` / `me`). Errors: `{"error": "…"}` with HTTP status 400 (input / pan-os-php error), 401 (login
 required), 403 (permission, CSRF, HTTPS), 404 (unknown or no access), 409, 413, 429, 5xx.
 
+Postman (also on the help page "API and Postman", without login): [postman/pan-os-php-config-viewer.postman_collection.json](postman/pan-os-php-config-viewer.postman_collection.json)
+(Collection v2.1) - every route of this table as a request in folders; set `baseUrl` (`https://<host>/api.php`),
+`user` / `password` and start with the folder `00 Quick start` (login → projects → versions → address objects, `pid` /
+`cid` set by its scripts; or set `token` to an API token of a project). Step by step, curl and errors: help page
+[docs/9-api.md](docs/9-api.md). The collection script sends the
+token or the `X-CSRF-Token` and keeps the ids of the answers (`pid`, `cid`, `jid`, `fid`, …) for the next requests.
+A self-signed certificate: switch off "SSL certificate verification" in the Postman settings.
+
 | Route | Method | Permission | Function |
 |---|---|---|---|
+| `docs`, `docs/<name>` | GET | – | help pages (`docs/*.md`): list, Markdown of one page |
+| `docs-files/<name>` | GET | – | file of the help pages to download (fixed list: `postman` = the Postman collection, `baseUrl` = the address of the request) |
 | `login` | POST | – | body `user`, `password` → `user`, `admin`, `csrf`, `notices` (admin: command line use since the last login) |
 | `logout` | POST | login | ends the session |
 | `me` | GET | login | `user`, `admin`, `csrf` |
@@ -271,7 +313,8 @@ required), 403 (permission, CSRF, HTTPS), 404 (unknown or no access), 409, 413, 
 | `meta` | GET | login | offered types with their actions (arguments, help) and filters (field → operator → `arg`, `example`, `help`; from `utils/lib/util_action_filter.json`), rule types, profile types |
 | `users` | GET / POST | admin | list / create (`user`, `password`, `admin`) |
 | `network` | GET / PUT | admin | network for runs (imports): `enabled`, `allow`, `deny` (lists: host, `*.domain`, IP, network, `tsg:<id>`, `*`; deny wins, empty allow list = nothing) |
-| `keys` | GET / POST | login (no token) | own API keys (personal): list (`kid`, `kind`, `target`, `label`, `hint` = last 4 characters, `refused` = why not usable now) / store (`kind` `panos`: `target` host, `key`; `scm`: `target` TSG, `client_id`, `client_secret`) - the secret is never sent back |
+| `keys` | GET / POST | login (no token) | own API keys (personal): list (`kid`, `kind`, `target`, `label`, `hint` = last 4 characters, `refused` = why not usable now) / store (`kind` `panos`: `target` host, `key`; `scm`: `target` TSG, `client_id`, `client_secret`; `ssh`: `target` user@host, `port`, `key` = password) - the secret is never sent back |
+| `ssh`, `ssh/sessions`, `ssh/sessions/<sid>/output` / `input` / `resize`, `ssh/transcripts/<sid>`, `ssh/hostkeys` | GET / POST / DELETE | login (no token) | SSH console (tab SSH, `docs/14-ssh-console.md`): saved SSH logins, running sessions, transcripts, known host keys / open a session (`kid` or `host`, `port`, `user`, `password`; `transcript`, `cols`, `rows`) / output from `since` (long poll `wait` ≤ 20 s), keys (`data`), terminal size, close; administrator: `users/<name>` `ssh` |
 | `central` | GET | admin | App-ID database / MaxMind data of the installation (`appid`, `geoip`: version / countries, source, user, time; `image`: App-ID of the image) and their runs (`pid` = the project of the installation, runs under `projects/<pid>/runs`) |
 | `central/appid/runs`, `central/geoip/runs` | POST | admin | download with an own key (`kid`: firewall key / `maxmind-licensekey` entry); network rules as for imports, no project switch |
 | `central/appid`, `central/geoip` | POST / DELETE | admin | upload (multipart `file`: `predefined.xml` / GeoLite2-Country-CSV zip - converted by a run without network) / back to the image |
@@ -289,10 +332,15 @@ required), 403 (permission, CSRF, HTTPS), 404 (unknown or no access), 409, 413, 
 | `projects/<pid>/import/runs` | POST | write | import from a device with an own key: `kid`, `source` (`candidate` / `running`, PAN-OS) → a new version when done; see `docs/6-import-from-devices.md` |
 | `users/<name>/password` | POST | admin | a new password for the user, made by the viewer → `password` (shown once) |
 | `users/<name>` | DELETE | admin | delete a user and the projects the user owns |
+| `users/<name>` | PUT | admin | what the user may beyond projects: `network`, `conntest`, `update` (start the update of the viewer) - true / false; `hosts` (own allow list) |
 | `audit` | GET | admin | audit log, newest first; query `user`, `before` (id), `limit` (1–1000) |
+| `update` | GET | all | version, release, image (name, id, built), check of the registry (`current` / `new` / `other` / `unknown` / `off`); an admin also `update`: possible / why not, state, log |
+| `update/check` | POST | all | check the registry now (a user who is no administrator: at most every 5 minutes) |
+| `update` | POST | admin / allowed | start the update (`{"force": true}`: stop the runs that run) - `202`, the job runner does it; a user may when an administrator allows it (`PUT users/<name> {"update": true}`) |
 | `projects/<pid>/audit` | GET | owner | audit log of the project |
 | `projects` | GET / POST | login | own and shared projects / create (`name`) |
-| `projects/<pid>` | GET / DELETE | read / owner | project with own permission / delete |
+| `projects/<pid>` | GET / PUT / DELETE | read / owner / owner | project with own permission / rename (`name`) / delete |
+| `projects/<pid>/members/candidates` | GET | owner | the users of the viewer to add (`name`, `role`: the permission of a member, null: none yet) - not the owner |
 | `projects/<pid>/members` | GET / PUT | read / owner | list / add or change (`user`, `role` = `read` or `write`, optional `types`, `scope`) |
 | `projects/<pid>/tokens` | GET / POST | read | own tokens (owner: all) / create (`label`, `role`, `days`) → `token` (shown once) |
 | `projects/<pid>/tokens/<tid>` | DELETE | own token or owner | delete |
@@ -313,8 +361,11 @@ required), 403 (permission, CSRF, HTTPS), 404 (unknown or no access), 409, 413, 
 | `…/<cid>/playbook/runs` | POST | read, whole configuration | queues `type=playbook` on this version: body `playbook` (file id) **or** `predefined` (name of an offered predefined playbook, e.g. `visibility.json`), optional `bp` (file id, becomes `shadow-bpjsonfile=`), optional `subprocess`, `memorythreshold`, `debugmemory`, `removestagefiles` |
 | `playbooks` | GET | login | the predefined playbooks offered for runs (`name`, `steps`) |
 | `playbooks?all=1` / `playbooks` | GET / PUT | admin | all predefined playbooks with `on`, `usable`, `why` / turn them on: body `enabled` (list of names; only usable ones) |
-| `…/<cid>/diff/runs` | POST | read, whole configuration | queues `type=diff`: this version = `file1`, body `other` (cid) = `file2`; optional `setcommands` (→ `set-commands.txt`, file1 → file2), `noruleordercheck`, `xpath` (an XPath of the configuration: `/config…`, `/policy…`, `/template…`, `/cloud_services…`; never a file); no `in=` |
+| `…/<cid>/diff/runs` | POST | read, whole configuration | queues `type=diff`: this version = `file1`, body `other` (cid) = `file2`; optional `setcommands` (→ `set-commands.txt`, file1 → file2), `noruleordercheck`, `xpath` (an XPath of the configuration: `/config…`, `/policy…`, `/template…`, `/cloud_services…`; never a file) **or** `filter` (file id of a diff filter of the project → `filter=<file>.json`, checked again); no `in=`. **Two parts of this version:** `name1`, `name2` (e.g. two device groups) and `xpath` with `{{name}}` once (e.g. `/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='{{name}}']`) → `file1=<this version> filter=<xpath> name1= name2=`; no `other`, runs or diff filter |
+| `…/runs/<jid>/diff-filter` | POST | write | changes of a finished diff run accepted: body `items` (list of `entry` = index of the diff view, `mode` `expected` / `ignore`, `anyname`), optional `base` (a diff filter file to start from - it stays), `name` → `201` with a **new** project file (kind `difffilter`: `fid`, `name`, `filter`, `changed`) |
 | `projects/<pid>/runs/<jid>/save` | POST | write | the result configuration (`out.xml`) of a finished playbook run becomes a new version |
+| `…/<cid>/export/runs` | POST | read, whole configuration | an export of a list (tab **Exports**): body `type`, `action` (one of `exports` of the type in `meta`), the query of the list (`location`, `filter`, `ruletype`, `securityprofiletype`, `devicetype`, `template` - checked as for the list) and `args` (the other arguments of the action by name: a value of its `choices`, several as a list or with `\|`, or plain text) → `type=<type> … actions=<action>:<file>,…`; the file name is set by the viewer (`<type>[-<rule / profile / device type>]-<action>.html` / `.csv`) |
+| `projects/<pid>/exports` | GET | read, whole configuration | the exports (runs of type `export`), newest first, with `export` (type, action, file, format, location, filter, args, …), `version` and the files of a finished one; `?cid=` only of one version. Files, view and delete: as runs |
 | `projects/<pid>/runs` | GET | read, whole configuration | the last 200 runs |
 | `projects/<pid>/runs/<jid>` | GET / DELETE | read / who started it or write | `state` (`queued`, `running`, `done`, `failed`, `cancelled`), `files` / cancel an open run, delete a finished one with its files |
 | `projects/<pid>/runs/<jid>/files/<name>` | GET | read, whole configuration | one result file (e.g. `json/debugAPI_string.json`, `run.log`) |
@@ -354,7 +405,7 @@ securityprofile, securityprofilegroup, service, tag, threat, threat-rule, zone; 
 with an empty result. Types without objects (`playbook`, `stats`, mergers, …) are not offered yet (jobs).
 
 **Runs (jobs).** A run is queued by the API and executed by `bin/jobs.php` (start it like the service; `PANOSPHP_VIEWER_JOBS`
-parallel runs, default 2; `PANOSPHP_VIEWER_JOB_TIMEOUT` seconds, default 3600). The pan-os-php arguments are built on the
+parallel runs, default 2, compose: `VIEWER_RUN_PARALLEL`; the queue is fair to the users - the oldest run of the user with the fewest running runs, then of the project with the fewest, `ViewerApp::runnerNext()`; `PANOSPHP_VIEWER_JOB_TIMEOUT` seconds, default 3600). The pan-os-php arguments are built on the
 server from checked values (`ViewerApp::jobCreate()`); nothing of the request becomes an argument, a file name or a path.
 `in=` is the version file, the working directory is `<data>/projects/<pid>/jobs/<jid>/`, where the result files and
 `run.log` stay; server paths are replaced when a file is downloaded. At most 20 open runs per project. Run types:
@@ -385,7 +436,10 @@ result files. `POST …/runs/<jid>/save` takes `out.xml` as a new version.
 when the container uses more), `debugmemory` (true: memory use per step in `run.log`), `removestagefiles` (true). The
 page offers them under "Options for large configurations". What they do: [utils/api/v1/playbook/README.md](../../api/v1/playbook/README.md).
 The memory one run may use is the limit of its container - compose: `VIEWER_RUN_MEMORY` in `.env` (default `2g`; also
-`VIEWER_RUN_CPUS`, `VIEWER_RUN_TIMEOUT` in seconds; a comment after the value is fine), then `./panosphp-viewer restart`;
+`VIEWER_RUN_CPUS`, `VIEWER_RUN_TIMEOUT` in seconds; a comment after the value is fine), then `./panosphp-viewer restart`.
+How many runs at the same time: `VIEWER_RUN_PARALLEL` (1-16, default 2) - `VIEWER_RUN_CPUS` is the CPUs of **one** run,
+not the number of runs; the host needs memory and CPUs for all of them (sizing for many users: help page
+[docs/10-capacity.md](docs/10-capacity.md); `VIEWER_WEB_WORKERS`, default 8: requests of the browsers at the same time);
 `./panosphp-viewer status` and `restart` show the limits the job runner really has (and name a `docker-compose.yml` that is
 too old for them). Setting them in the browser: idea, [todo/config-viewer-run-limits.md](../../../todo/config-viewer-run-limits.md). With Docker Desktop the VM needs
 more memory than that (Settings → Resources).
@@ -449,12 +503,12 @@ class of every pan-os-php action, from its arguments and its source:
 |---|---|---|---|
 | `read` | shows objects | offered | offered |
 | `change` | changes the configuration in memory | offered | offered |
-| `writes-file` | writes a file (`export…`, `display-shadowrule`, …); `file_arg` = position of the file name | not offered | offered, plain file name, folder of the run |
+| `writes-file` | writes a file (`exportToExcel`, `exportToHtml`, `exportSPtoHTML`, `url-category-table`, …); `file_arg` = position of the file name | not offered - **Export as file** in the list instead (an export run, tab **Exports**) | offered, plain file name, folder of the run |
 | `reads-file` | reads a file of the server (`…-from-file`, …) | never | never |
-| `network` | reaches another system or handles keys (DNS lookup, LDAP, `…-fastapi`, `upload-…`, `authkey-…`, `system-…`) | never | never |
+| `network` | reaches another system or handles keys (DNS lookup, LDAP, `…-fastapi`, `upload-…`, `authkey-…`, `system-…`; `display-shadowrule` and `threat-report-bp-change-plan` read a live device - `"override"`) | never | never |
 
 An action that is not in the file is never offered. A type can be **changed** only when it is in `"reviewed"` – the 8
-types of the prototype today; add a type there after reading its classes (and correct single actions in `"override"`,
+types of the viewer today; add a type there after reading its classes (and correct single actions in `"override"`,
 which survives a rebuild). All other types stay read only. The classes are generated, not proven: an action can do
 more than its name, arguments and the scanned calls show – that is what the review per type is for.
 
@@ -539,7 +593,20 @@ cell with a diff run) opens a tab with the differences by object: grouped by loc
 template / vsys, …) and type (address, pre-rulebase/security/rules, …), per object the lines only file2 has (+) and
 only file1 has (-), a filter that marks what it finds, and what was compared (two versions / the results of two runs
 with their image). The server reads run.log of the run (`DiffLog` of pan-os-php, also the FinalResult of the run);
-at most 5000 objects and 300 lines per object are shown, run.log has all. API: `GET …/runs/<jid>/diff-view`.
+at most 5000 objects and 300 lines per object are shown, run.log has all. API: `GET …/runs/<jid>/diff-view` (also `inputs`:
+what was compared, `filter`: the diff filter file of the run).
+
+**Accept changes of a diff (diff filter).** In the diff view every XPath can be ticked; "Save as diff filter" makes a
+new project file of the kind *diff filter* - the filter JSON of `type=diff` (`include`, `exclude`, `added`, `deleted`,
+`empty`, `move`, `combinedruleordercheck`; `DiffLog::filterRules()` of pan-os-php): **expected** - an added element
+`added`, a removed one `deleted`, a changed value `added` with the new value
+(`…/local-deep-learning[text()[contains(.,'enable')]]` - another new value is still reported), a changed larger element
+`exclude`; **ignore** - `exclude` (left out of both files). "every name (*)": `entry[@name='x']` becomes
+`entry[@name='*']` - the same change in every device group / profile / template. A filter can start from another one
+(that file stays as it is). "Run the diff again with it" starts the same diff with `filter=` - what is left is what was
+not expected. The filter can be downloaded and used on the command line
+(`pan-os-php type=diff file1=… file2=… filter=diff-filter.json`); a diff filter written by hand is uploaded as a project
+file (kind "diff filter JSON") and chosen in the form of a diff run.
 
 **Stats compare.** "Compare stats" at a finished run with a stats result (list of runs, when the project has two of them) opens a
 tab that compares the figures of two stats runs: per statistics block what differs (A, B, B - A), and folded what only
@@ -553,6 +620,16 @@ shows just those lines with their numbers in the file and 0 / 2 / 5 / 20 lines o
 errors & warnings, playbook steps, XPath (diff). The address can hold the search (`#p=…&run=…&file=run.log&q=ERROR`);
 the run.log of a failed cell of a matrix opens with the search for errors. At most 5000 marks and 20000 lines with
 "only matching lines" - the count goes on.
+
+A configuration version opens the same way ("XML" in the list of versions, `#p=<pid>&version=<cid>`: the download of
+the version, as text and tree). An **XML** result file (e.g. `out.xml`) has "Text" / "Tree": the tree opens and closes the first 10 levels (tag with
+its `name`, an element of one value in one line), "open to level 1 - 10"; below level 10 the XML of the element as text;
+an element with many children draws them 500 at a time; "open to level" opens at most 3000 elements at once (the upper
+levels first - the others by a click). An **HTML** result file (`exportToExcel`, `exportSPtoHTML`,
+`exporttoHTML`, …) is shown in the tab in a frame with a sandbox - `GET …/runs/<jid>/view/<file>.html`:
+`Content-Security-Policy: sandbox allow-scripts` (an origin of its own: no cookies, no API, no access to the viewer),
+no network (`connect-src 'none'`, nothing loaded from outside), framed only by the viewer - and answered only for a frame (`Sec-Fetch-Dest: iframe`; alone in a tab the file would be the
+top document and its script could send the tab anywhere: 403). The HTML exports of pan-os-php bring everything in the file (inline scripts and styles).
 
 **A run with another image.** A run can use another pan-os-php image - e.g. the same playbook with an older release,
 to compare the results (playbook run per release, "Result as new version", then a diff run between the two versions).
@@ -614,7 +691,7 @@ What a plug-in run can do is limited by the viewer, not by the plug-in:
 
 A plug-in is PHP code inside the web part and the job runner - install only what you would install as part of the viewer. `'feature' => '<name>'` marks a plug-in as a licensed feature; `ViewerApp::featureOn()` is the one place for that check and says yes to everything until licences are built ([todo/config-viewer-license.md](../../../todo/config-viewer-license.md)).
 
-**Files of a plug-in in its runs:** a run type can set environment variables for pan-os-php (`'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/parser' )`; names `PANOSPHP_…`, not `PANOSPHP_VIEWER_…`; `%PLUGIN%` is the folder of the plug-in). With one container per run that folder is mounted read-only at `/plugin`.
+**Files of a plug-in in its runs:** a run type can set environment variables for pan-os-php (`'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/parser' )`; names `PANOSPHP_…`, not `PANOSPHP_VIEWER_…`; `%PLUGIN%` is the folder of the plug-in). With one container per run that folder is mounted read-only at `/plugin`. Actions of a plug-in: `'env' => array( 'PANOSPHP_LOADPLUGIN' => '%PLUGIN%/actions-<type>.php' )` - pan-os-php loads these files as with `loadplugin=` (a licensed package: `ppp://<name>/…`, only when the licence holds its feature).
 
 **Install a plug-in that is not in the image (Docker):** put its folder (e.g. `migrationcisco/` with `plugin.php`) into a folder on the host and start with that folder:
 
@@ -648,7 +725,7 @@ them from the description - a plug-in brings no script for the page. Plug-ins of
 | `text` (`max` up to 2000), `hostname` (lower case) | string |
 | `int` (`min`, `max`), `asn` (1 - 4294967295) | number |
 | `ipv4`, `ipv4-cidr` (network address), `ipv6-cidr` (network address, short form) | string |
-| `select` (`options` value => label), `bool` | string / true, false |
+| `select` (`options` value => label; in a form also a closure `function( ViewerPluginPage $page ) { return array( value => label ); }` - computed when the page is shown and again on Save, at most 500, e.g. the models of PANW data; not in a table), `bool` | string / true, false |
 | `list` (`item`: text, ipv4, ipv4-cidr, ipv6-cidr, hostname; at most 500) | list of strings |
 | `file` (`kind`: playbook, bp) - a project file of that kind; the form offers the files of the project | file id |
 | `images` - pan-os-php images of the installation (`PANOSPHP_VIEWER_CONTAINER_IMAGES`) and `@viewer` (the image of the viewer), a check box each | list of names |
@@ -686,14 +763,31 @@ is a finished diff run gets the link "diff view".
 
 An action can **delete** runs instead: `array( 'name' => 'cleanup', 'label' => '…', 'delete' => array( '<jid>', … ) )` -
 the viewer deletes each finished one as "Delete" in the list of runs (the rights of the user; an open run is kept, an id
-of no run of the project is ignored) and asks before. cells() can return `note` - a text shown above the matrix. A
+of no run of the project is ignored) and asks before. An action can **save project files**:
+`array( 'name' => 'filters', 'label' => 'Save as diff filters', 'files' => array( array( 'kind' => 'difffilter', 'name' =>
+'validation-alpha.json', 'json' => array( … ) ), … ) )` (at most 20; `json` null removes the file) - the plug-in only
+describes the content, the viewer writes it as an upload is written (write permission, a member without limits, the
+check of the kind: `difffilter` - the filter JSON of type=diff, `playbook`, `bp`, a JSON kind of a plug-in) and
+replaces the project files of the same kind and name (a new file id: a run that used the old one can tell); it asks
+before. Answer: `saved`, `removed`, `files` (fid, kind, name), `errors`. cells() can return `note` - a text shown above the matrix. A
 form field `file` offers the files of its kind with the time of their upload (an upload is always a new file: two
 can have one name).
+
+**A column shown line by line** (`'lines' => TRUE`, a `list` or `text` column that is not editable): one entry (or line
+of the text) per line - in the table the first 8, every line under "details" (e.g. the XML changes of a configuration).
+
+**A table that keeps its rows** (`'keep' => TRUE`): a saved row is stored with its other (not editable) columns as
+well, and `values( '<block>' )` has them - the plug-in can give the row again when its own source does not have it any
+more (e.g. an accepted rule whose change does not come up any more because a diff filter leaves it out). A row the
+plug-in does not give is dropped at the next save, as before.
 
 **What a page reads of the project** (`ViewerPluginPage`, read only): `runs()` - newest first, at most 1000: jid, type,
 cid (the version), image (name; null: the image of the viewer), state, created / started / finished, error, has_stats,
 has_result, saved, and for a playbook run `playbook` (file id or `predefined:<name>`), `then`, `bp` (file ids);
-`versions()` - cid, name, note, created, size, from_run (the run whose result it is; null: uploaded / imported);
+`versions()` - cid, name, note, created, size, from_run (the run whose result it is; null: uploaded / imported),
+platform (`panorama`, `firewall`, `scm`, `unknown` - from the XML as pan-os-php tells it, found once per version);
+a finished playbook run with `"continue-on-error": true` has `failed_steps` in `runs()` (step, command, exit code of each
+failed step - from `playbook-failed-steps.json` of the run; empty: none failed);
 `files()` - fid, kind, name, size, created; `images()` - `@viewer` and the names of the installation.
 A run also has `image_id` (the id of the image it ran with; null: not known), a diff run `run1` / `run2` (the two run
 results it compared) or `other` (the other version), `diff`: `PASS` / `FAIL` (the FinalResult of type=diff) and
@@ -702,8 +796,44 @@ run `panosphp` (the pan-os-php version from its run.log, e.g. `2.1.62`). These a
 `imageIds()` - name => the id of the image now (null: not known); `statsCompare( <jid>, <jid> )` - the figures of two
 runs with a stats result compared (`StatsCompare::compare()`: equal, same, changed, only_a, only_b, blocks, …);
 `notFull( <jid> )` - the visibility not 100 % of a run (block, name, group, value; the exclusions of
-compare-stats-not-100). Both null for a run that is no stats run of the project. Both are kept in the hidden folder
+compare-stats-not-100); `stats( <jid> )` - the figures of a run, every statistics block as one level (header =>
+name => value, nested names with ` / `: `address objects / total`, `security rules`). Null for a run that is no
+stats run of the project. They are kept in the hidden folder
 of the run (`.cache/`, not a result file): the stats result of a finished run does not change, a page computes them once.
+`panwData( <source>, <filter> )` - the rows of a source of PANW data as the tab shows them (columns, rows, total, meta,
+choices of its filters; at most 500 rows; product-comparison: `array( 'products' => 'pa-3440,pa-3050' )`), the data
+of the installation, else of the image; null for a live source (Threat Vault), an unknown one or no data.
+`diffEntries( <jid> )` - the differences of a finished diff run as the diff view has them (`DiffLog`): final, count,
+truncated, entries (xpath, lines `+…` / `-…`, lines_cut); null for a run that is no finished diff run of the project; kept
+in `.cache/diff-entries.json` of the run.
+
+**Reports** (`'kind' => 'report'`, read only): the plug-in builds sections from the data of the viewer, the viewer
+draws them - a plug-in brings no script. `'report' => function( ViewerPluginPage $page, ViewerPluginContext $ctx )`
+returns `summary` (name => value), `notes`, `options` (of the select fields of actions: name => value => label) and
+`sections` - each `title`, `text`, `facts` (label / value), `table` (`columns` key => label, `rows`; a row may have
+`_class` bad / warn / ok / muted), `notes`. A value is a text or `array( 'text', 'href', 'title', 'class', 'download',
+'licences' )`: `href` only `https://…` or `#…` (a page of the viewer; others are dropped), `download` (`kind` software /
+dynamic, `content`, `file`, `version`: the download button of the Updates page of the support portal), `licences`
+(`csp`, `serial`, `at`: Fetch / Zip of the licence files of a device). `'actions' => array( '<name>' => array( 'label',
+'title', 'confirm', 'key' => 'panos', 'fields' => array( '<name>' => '<label>' ), 'call' => function( $page, $ctx,
+array $values ) ) )` - a button; `key` => panos: the user picks one of his API keys and the plug-in may run read-only
+operational commands (`$ctx->panosOp( '<show>…</show>' )`, only to hosts allowed for him) - it never gets the key; the
+answer `message` is shown. `'formats' => array( 'html', 'csv', 'json' )` with `'export' => function( $page, $ctx,
+string $format )` (array name, body; null: nothing yet) - the report as a file (an attachment, sandboxed). Routes:
+`POST …/pages/<plugin>-<page>/blocks/<block>/action {action, kid, values}`, `GET …/blocks/<block>/export?format=`.
+
+**What a report reads** (`ViewerPluginContext`, for the user who looks at the page): `project()` (pid, name, platform;
+null: a global page), `user()`, `supportStore()` (his copy of the support portal: PanwSupportStore), `panwDir( $source )`
+(the folder of cached PANW data), `panwLive( $source, $in )` / `signedIn( $source )` (live queries with his sign-in),
+`projects()` / `projectConfig( $pid )` (the newest version of a project he can read: cid, name, platform, file - to
+read), `keys( $pid )` (his API keys: kid, label, target, port, project - never the key), `key()` (the key picked for
+an action), `state( $name )` / `setState( $name, $data )` (JSON of the plug-in per user). Not with an API token.
+
+**Global pages** (`'scope' => 'global'`, report blocks only): no project - `'params' => array( '<name>' => '<pattern>' )`
+come with the address (`#page=plugin&key=<plugin>-<page>&<params>`; `GET plugin-pages/<plugin>-<page>?<params>`,
+`…/blocks/<block>/action`, `…/blocks/<block>/export`), checked against their pattern. `'anchor'` names where the viewer
+links to the page: `support-device` (params csp, serial: serial number / model in PANW data, Support portal, Devices),
+`support-account` (param csp: a button next to the devices of a CSP account).
 
 **Table blocks** - rows of the plug-in (e.g. every MU IP pool, every tunnel), some columns editable; stored are the
 changes per row, the value of the plug-in stays visible below a changed cell:

@@ -91,7 +91,8 @@ class MAXMIND__
 
 //zip always contains a folder
 #$data = system('unzip -d '.$folder.' '.$file_name);
-        $data = system('unzip -o -d '.$filepath.' '.$file_name);
+        // the folder comes from the installation or PANOSPHP_GEOIP_DIR: quoted (blank or shell character in the path)
+        $data = system('unzip -o -d '.escapeshellarg( $filepath ).' '.escapeshellarg( $file_name ));
 
 
 //delete downloaded file
@@ -158,7 +159,7 @@ class MAXMIND__
 
 //delete previously extracted folder
 // Use unlink() function to delete a file
-        system('rm -fr '.$folder);
+        system('rm -fr '.escapeshellarg( $folder ));
         print ("$folder has been deleted\n");
     }
 

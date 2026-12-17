@@ -334,11 +334,13 @@ class DefaultSecurityRule extends Rule
         if( $this->secproftype == 'group' && $this->secprofgroup !== null )
             return FALSE;
 
+        // also the profiles set by an action ( secprofProfiles_obj ) - see SecurityRule::securityProfileIsBlank()
         if( $this->secproftype == 'profile' )
         {
             if( is_array($this->secprofProfiles) && count($this->secprofProfiles) > 0 )
                 return FALSE;
-
+            if( isset($this->secprofProfiles_obj) && is_array($this->secprofProfiles_obj) && count($this->secprofProfiles_obj) > 0 )
+                return FALSE;
         }
 
         return TRUE;
@@ -467,7 +469,7 @@ class DefaultSecurityRule extends Rule
             $con = findConnectorOrDie($this);
 
             if( $con->isAPI() )
-                $con->sendEditRequest($xpath, '<profile-setting><group><member>' . $newgroup . '</member></group></profile-setting>');
+                $con->sendEditRequest($xpath, '<profile-setting><group><member>' . PH::panosphp_htmlspecialchars( $newgroup ) . '</member></group></profile-setting>');
         }
 
         return $ret;

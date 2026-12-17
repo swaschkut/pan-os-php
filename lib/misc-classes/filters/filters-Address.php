@@ -440,7 +440,7 @@ RQuery::$defaultFilters['address']['tag']['operators']['is.set'] = array(
     },
     'arg' => FALSE,
     'argObjectFinder' => function( $object, $value ) {
-        return $object->tags->parentCentralStore->find( $value );
+        return $object->tags->centralStore()->find( $value );
     },
     'ci' => array(
         'fString' => '(%PROP%)',
