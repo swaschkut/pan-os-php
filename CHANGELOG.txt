@@ -1,5 +1,12 @@
 CHANGELOG
 
+2.1.64
+UTIL:
+
+BUGFIX:
+
+GENERAL:
+
 2.1.63
 UTIL:
 * type=device actions=display-devicegroup-firewalls[:file.html] (new): the firewalls (serials) of a device group and of every device group below it - select it with devicetype=devicegroup 'filter=(name eq <DG>)'; on screen with the hierarchy path (shared > IDMZ > EMEA), as HTML table (optional file name) and in shadow-json; hostname / model / IP / PAN-OS / connected with a connector (in=api:// or api-replay=), else '-'
