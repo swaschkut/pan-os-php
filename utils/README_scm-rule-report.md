@@ -63,9 +63,11 @@ pan-os-php type=scm-export in=scm-api://<TSG> area=config config-internal=no out
 2. **Hierarchy:** the folders (Global, Prisma Access, Mobile Users, Remote Networks, own folders …) and snippets of the
    tenant are read from `api.strata.paloaltonetworks.com` (`/config/setup/v1/folders`, `/snippets`).
 3. **Objects:** for every type one `GET /config/<area>/v1/<type>?folder=<folder>` (or `snippet=`) is sent.
-   * By default only the deepest folders are queried (`config-mode=leaf`): the answer for a folder also contains every
-     object it inherits from its parent folders, each with the folder / snippet it belongs to. The objects are sorted
-     into the folder or snippet they belong to – so every object is stored once, in its own folder.
+   * Every folder and snippet is queried directly (`config-mode=all`, the default): the answer for a folder also
+     contains the objects it inherits from its parent folders, each with the folder / snippet it belongs to. The objects
+     are sorted into the folder or snippet they belong to – so every object is stored once, in its own folder.
+     (`config-mode=leaf` queries only the deepest folders – faster, but not complete: the SCM API may leave out
+     inherited objects of a parent folder in the answer of a child folder.)
    * Security rules are read per folder for `position=pre` and `position=post`.
    * 8 queries run in parallel (`config-parallel=`), 1000 entries per page; HTTP 429 / 5xx are repeated with a pause.
 4. **Errors:** an error of the whole tenant (Trusted IP List, wrong secret, no connection) stops the export with the

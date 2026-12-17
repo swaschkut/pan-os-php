@@ -79,7 +79,7 @@ class SCMPrismaAccessExport
     const EP_FOLDER = 'Mobile Users Explicit Proxy';
 
     /** config area options, set by the CLI: container / type filter, device folders, predefined snippets */
-    public $configOptions = array( 'containers' => null, 'types' => null, 'scope' => null, 'devices' => false, 'predefined_snippets' => false, 'mode' => 'leaf' );
+    public $configOptions = array( 'containers' => null, 'types' => null, 'scope' => null, 'devices' => false, 'predefined_snippets' => false, 'mode' => 'all' );
 
     /** @var array|null config hierarchy (folders, snippets) after exportConfig() */
     public $configHierarchy = null;
@@ -2066,9 +2066,13 @@ class SCMPrismaAccessExport
         foreach( $containers as $c )
             $this->configStats['containers'][$c['kind'] . ":" . $c['name']] = array();
 
-        //query plan: leaf (default) or all; an explicit container filter always queries exactly those containers
-        $mode = ( isset($opt['mode']) && $opt['mode'] === 'all' ) || $opt['containers'] !== null ? 'all' : 'leaf';
+        //query plan: all (default: every container directly) or leaf (on request only); an explicit container filter
+        //always queries exactly those containers. leaf is not complete: on a live tenant the answer of a child folder
+        //left out objects of its parent folder that the direct query of the parent returned
+        $mode = ( isset($opt['mode']) && $opt['mode'] === 'leaf' ) && $opt['containers'] === null ? 'leaf' : 'all';
         $this->configStats['mode'] = $mode;
+        if( $mode == 'leaf' )
+            $this->warnings[] = "config-mode=leaf: only the deepest folders are queried - the SCM API may leave out inherited objects of a parent folder in the answer of a child folder; config-mode=all (default) for the complete configuration";
 
         $folderInfo = array();
         foreach( $hierarchy['folders'] as $f )

@@ -85,7 +85,7 @@ Note: `debugapi` prints the bearer token and full API answers – do not share t
 | all PSKs `-AQ==…` (PAN-OS format v1, 77 chars), none decryptable with the default master key → SCM tenant key | SHA1 of the cleartext used: `psk_sha1` column, `scm_pa_secret_check.php`, compare by SHA1, plan notes; checklist item "PSKs not decryptable" |
 | IAM lists come as `{"items": [...], "count": n}` → were stored as single object, IAM summary empty | list detection for `data` / `items` / top-level arrays (`PanSCMAPIConnector::listOfAnswer()`) |
 | `locations`, `mobile-agent/locations` return a top-level array → counted as 1 entry | same fix |
-| `area=config` too slow on a large tenant | `config-mode=leaf` (default) + skip of unavailable types |
+| `area=config` too slow on a large tenant | `config-mode=leaf` (was the default until 2026-12 - not complete, see §4.8; default now `all`) + skip of unavailable types |
 | `config-scope=objects,policies` leaf: 101 queries for 134 containers per type, `tags` very slow (each answer repeats all inherited / predefined objects, 200 per page, one request after the other) | patch 14: parallel queries and pages (`config-parallel`, default 8), page size 1000 (`config-page-size`), retry on 429 / 5xx, objects / seconds per type on the console, `config.http_requests` / `seconds` in the manifest; pagination continues after the entries really received (server page cap) |
 | full run `config-scope=objects,policies`, patch 16, `config-parallel=16`: 507 s, 4,048 queries / 5,600 HTTP requests, peak 322 MB, 0 errors; 277 folders, 35 snippets, 134 containers, 21,408 owned objects, 142 devices | – |
 | checklist "Endpoints not available" listed `config/auto-tag-actions` 134 times | one line per type with the number of containers |
@@ -201,9 +201,13 @@ was found; wrong items are fixed in the code afterwards.
 
 ### 4.8 config
 
-- [ ] **`config-mode=leaf` vs `all`**: export a part of the tenant twice (e.g. `config-scope=objects,policies`, once
+- [x] **`config-mode=leaf` vs `all`**: export a part of the tenant twice (e.g. `config-scope=objects,policies`, once
       with `config-mode=all`) and compare the two exports → **no differences** expected. A difference means a folder
       answer does not contain all inherited objects (→ use `all` and report).
+      **Result (2026-12):** on another tenant the answer of a child folder left out services / service groups of its
+      parent folder that the direct query of the parent returned (independent of the page size); the viewer showed
+      the rules of the child folder with temporary objects. → `config-mode=all` is the default now, `leaf` only on
+      request with a warning.
 - [ ] `manifest.json` → `config.api_queries` / runtime of `leaf` acceptable; `config.warnings` empty (objects
       without owner field).
 - [ ] Parallel export (patch 14): `config.seconds` / `config.http_requests` compared to the first run; no HTTP 429
