@@ -1223,6 +1223,20 @@ class PANConf
         $this->generate_table( $stdoutarray, $debug, $actions );
     }
 
+    /**
+     * xpath of <shared> ( the shared objects of the firewall; a firewall configuration of a Panorama template: below
+     * the template ) - the stores of shared objects send their API requests there. Before: "/config", the device
+     * refused e.g. a rename / delete of a shared address ( "/config/address/entry[…] doesn't exist" )
+     * @return string
+     */
+    public function getSharedXPath(): string
+    {
+        if( $this->sharedroot instanceof DOMElement )
+            return DH::elementToPanXPath($this->sharedroot);
+
+        return '/config/shared';
+    }
+
     public function isFirewall()
     {
         return TRUE;

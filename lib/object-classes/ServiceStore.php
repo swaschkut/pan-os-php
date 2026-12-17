@@ -757,7 +757,7 @@ class ServiceStore
             $str = "/config/shared";
         }
         elseif( $class == 'PANConf' )
-            $str = "/config";
+            $str = $this->owner->getSharedXPath();
         else
             $str = $this->owner->getXPath();
 

@@ -31,10 +31,10 @@ register_shutdown_function( function() use ( $tmp ) { exec( 'rm -rf ' . escapesh
 $configs = platformTestConfigs( $tmp );
 
 /** one CLI run ( stopped after 60 seconds ): PHP error yes / no, output, written XML */
-$run = function( $platform, $args ) use ( $repo, $configs, $tmp ) {
-    $out = $tmp . '/out-' . md5( $platform . $args ) . '.xml';
+$run = function( $platform, $args, $in = null ) use ( $repo, $configs, $tmp ) {
+    $out = $tmp . '/out-' . md5( $platform . $args . $in ) . '.xml';
     $cli = 'timeout 60 ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' '
-        . escapeshellarg( 'in=' . $configs[$platform]['in'] ) . ' ' . escapeshellarg( 'out=' . $out ) . ' ' . $args . ' 2>&1; echo "EXIT=$?"';
+        . escapeshellarg( 'in=' . ( $in ?? $configs[$platform]['in'] ) ) . ' ' . escapeshellarg( 'out=' . $out ) . ' ' . $args . ' 2>&1; echo "EXIT=$?"';
     $output = (string)shell_exec( $cli );
     preg_match( '/EXIT=(\d+)\s*$/', $output, $m );
     return array( 'exit' => (int)( $m[1] ?? -1 ), 'php' => (bool)preg_match( '/Fatal error|Uncaught|Died on user notice|^(PHP )?(Warning|Deprecated|Notice):/m', $output ),
@@ -63,6 +63,22 @@ eq( array( $r['php'], $m[1] ), array( FALSE, array( 'ngfw-shared', 'OBJ', 'RULES
 
 $r = $run( 'scm', "type=service location=any 'filter=(location regex /predefined/)' actions=display" );
 eq( array( $r['exit'], $r['php'] ), array( 0, FALSE ), 'SCM location filter on the predefined services: no error' );
+
+// service-add / tag-add / … with location=any: a rule that can not see the object ( the object is in a device group
+// below the rule ) is skipped, the other rules get it; a name that exists nowhere ends the run
+$withTopRule = $tmp . '/top-rule.xml';
+file_put_contents( $withTopRule, $run( 'panorama', "type=rule location=DG-OBJ 'filter=(name eq r-obj-1)' 'actions=copy:DG-TOP,pre'" )['xml'] );
+$r = $run( 'panorama', "type=rule ruletype=security location=any 'actions=service-add:svc-tcp'", $withTopRule );
+preg_match_all( '#<entry name="(r-[a-z0-9-]+)">.*?</entry>#s', $r['xml'], $rules );
+$withSvc = array();
+foreach( $rules[0] as $i => $xml )
+    if( strpos( $xml, '<member>svc-tcp</member>' ) !== FALSE )
+        $withSvc[] = $rules[1][$i];
+eq( array( $r['exit'], $r['php'], strpos( $r['output'], "service 'svc-tcp' is not visible from location 'DG-TOP' ( it is in: DG-OBJ )" ) !== FALSE, in_array( 'r-obj-1', $withSvc, TRUE ),
+    in_array( 'r-obj-11', $withSvc, TRUE ) ), array( 0, FALSE, TRUE, TRUE, FALSE ),
+    'rule service-add with location=any: the rule in DG-TOP ( service not visible there ) skipped, the rules below get the service' );
+$r = $run( 'panorama', "type=rule ruletype=security location=any 'actions=tag-add:no-such-tag'" );
+eq( array( $r['exit'] !== 0, strpos( $r['output'], "tag named 'no-such-tag' not found" ) !== FALSE ), array( TRUE, TRUE ), 'rule tag-add of a tag that exists nowhere: the run ends' );
 
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

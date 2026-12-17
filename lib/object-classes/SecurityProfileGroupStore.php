@@ -461,7 +461,7 @@ class SecurityProfileGroupStore extends ObjStore
             $str = '/config/shared';
         elseif( $this->owner->isFirewall() )
         {
-            $str = '/config';
+            $str = $this->owner->getSharedXPath();
         }
         else
             derr('unsupported');
@@ -478,12 +478,13 @@ class SecurityProfileGroupStore extends ObjStore
         {
             $str = "/config/shared";
             if( $this->owner->isFirewall() )
-                $str = "/config";
-            $str = $str . '/profile-group';
+                $str = $this->owner->getSharedXPath();
         }
         else
             $str = $this->owner->getXPath();
-
+        // the profile groups of every location are below profile-group ( before: only shared - a group of a device
+        // group / vsys was renamed / deleted in API mode at ".../entry[@name='DG']/entry[@name='pg-1']" )
+        $str = $str . '/profile-group';
 
         return $str;
     }

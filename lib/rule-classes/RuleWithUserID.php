@@ -196,9 +196,16 @@ class RuleWithUserID extends Rule
             $xpath = $this->getXPath() . '/source-user';
             $con = findConnectorOrDie($this);
 
-            //$con->sendEditRequest($xpath, '<source-user><member>' . $newUser . '</member></source-user>');
+            // the whole list: a set of one member kept "any" next to the new user on the device ( any + a user is not
+            // valid ) - offline "any" is replaced
             if( $con->isAPI() )
-                $con->sendSetRequest($xpath, "<member>".PH::panosphp_htmlspecialchars( $newUser)."</member>");
+            {
+                $root = DH::findFirstElement('source-user', $this->xmlroot);
+                if( $root !== FALSE )
+                    $con->sendEditRequest($xpath, DH::dom_to_xml($root, -1, FALSE));
+                else
+                    $con->sendSetRequest($xpath, "<member>".PH::panosphp_htmlspecialchars( $newUser)."</member>");
+            }
         }
 
         return $ret;

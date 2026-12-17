@@ -74,8 +74,9 @@ class RuleCallContext extends CallContext
         $subSystem = $this->subSystem;
 
 
-        $classToType = array('SecurityRule' => 'security', 'NatRule' => 'nat', 'DefaultSecurityRule' => 'defaultsecurity');
-        $type = $classToType[get_class($rule)];
+        // the element of the rule base of this rule type ( security, nat, decryption, default-security-rules, … ) - before
+        // a fixed list of security / nat / defaultsecurity: "Undefined array key DecryptionRule" for every other type
+        $type = $rule->owner->getStoreXpathName();
 
         if( !$panoramaMode )
         {
@@ -105,8 +106,9 @@ class RuleCallContext extends CallContext
         $subSystem = $this->subSystem;
 
 
-        $classToType = array('SecurityRule' => 'security', 'NatRule' => 'nat', 'DefaultSecurityRule' => 'defaultsecurity');
-        $type = $classToType[get_class($rule)];
+        // the element of the rule base of this rule type ( security, nat, decryption, default-security-rules, … ) - before
+        // a fixed list of security / nat / defaultsecurity: "Undefined array key DecryptionRule" for every other type
+        $type = $rule->owner->getStoreXpathName();
 
         if( !$panoramaMode )
         {
@@ -157,7 +159,7 @@ class RuleCallContext extends CallContext
                 }
 
                 if( !$forSharedRules )
-                    $strPointer .= "<entry name=\"{$subSystemName}\">";
+                    $strPointer .= "<entry name=\"" . PH::panosphp_htmlspecialchars( $subSystemName ) . "\">";
 
                 foreach( $locations as $locationName => &$types )
                 {
@@ -169,7 +171,7 @@ class RuleCallContext extends CallContext
 
                         foreach( $rules as $ruleName => $xmlValue )
                         {
-                            $strPointer .= "<entry name=\"{$ruleName}\">{$xmlValue}</entry>\n";
+                            $strPointer .= "<entry name=\"" . PH::panosphp_htmlspecialchars( $ruleName ) . "\">{$xmlValue}</entry>\n";
                         }
 
                         $strPointer .= "</rules></{$typeName}>\n";
@@ -198,7 +200,7 @@ class RuleCallContext extends CallContext
             $xml = '<vsys>';
             foreach( $mergeArray as $subSystemName => &$types )
             {
-                $xml .= "<entry name=\"{$subSystemName}\"><rulebase>";
+                $xml .= "<entry name=\"" . PH::panosphp_htmlspecialchars( $subSystemName ) . "\"><rulebase>";
 
                 foreach( $types as $typeName => &$rules )
                 {
@@ -206,7 +208,7 @@ class RuleCallContext extends CallContext
 
                     foreach( $rules as $ruleName => $xmlValue )
                     {
-                        $xml .= "<entry name=\"{$ruleName}\">{$xmlValue}</entry>\n";
+                        $xml .= "<entry name=\"" . PH::panosphp_htmlspecialchars( $ruleName ) . "\">{$xmlValue}</entry>\n";
                     }
 
                     $xml .= "</rules></{$typeName}>\n";

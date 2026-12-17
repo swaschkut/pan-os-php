@@ -644,11 +644,23 @@ AddressCallContext::$supportedActions[] = array(
         foreach( $mapping->getMapArray() as $entry )
         {
             //Todo: swaschkut 20210421 - long2ip not working with IPv6 use cidr::inet_itop
-            $objectName = 'R-' . long2ip($entry['start']) . '-' . long2ip($entry['start']);
+            // the range from start to end ( before: start-start, every range became one address )
+            $objectName = 'R-' . long2ip($entry['start']) . '-' . long2ip($entry['end']);
             $newObject = $object->owner->find($objectName, null, false);
             if( $newObject === null )
-                $newObject = $object->owner->newAddress($objectName, 'ip-range', long2ip($entry['start']) . '-' . long2ip($entry['start']));
+            {
+                if( $context->isAPI )
+                    $newObject = $object->owner->API_newAddress($objectName, 'ip-range', long2ip($entry['start']) . '-' . long2ip($entry['end']));
+                else
+                    $newObject = $object->owner->newAddress($objectName, 'ip-range', long2ip($entry['start']) . '-' . long2ip($entry['end']));
+            }
             $object->addMember($newObject);
+        }
+        // API: the group with its new members on the device ( before: only in memory, the device kept the old members )
+        if( $context->isAPI )
+        {
+            $con = findConnectorOrDie($object);
+            $con->sendEditRequest($object->getXPath(), $object->getXmlText_inline());
         }
 
         $string = "group had " . count($members) . " expanded members vs {$mapping->count()} IP4 entries and " . count($listOfNotConvertibleObjects) . " unsupported objects";

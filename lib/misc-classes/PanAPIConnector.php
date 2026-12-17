@@ -2118,7 +2118,13 @@ class PanAPIConnector
         $moreOptions = array('timeout' => $timeout, 'lowSpeedTime' => 0);
 
 
-        $element = '<selected-list><source xpath="'.$xpath.'"><member>'.$element->name().'</member></source></selected-list><all-errors>no</all-errors>';
+        $element = '<selected-list><source xpath="' . PH::panosphp_htmlspecialchars( $xpath ) . '"><member>' . PH::panosphp_htmlspecialchars( $element->name() )
+            . '</member></source></selected-list><all-errors>no</all-errors>';
+
+        // the target ( e.g. the rule base of a device group without rules yet ) has to be there for multi-move - set
+        // creates it, an existing one stays as it is
+        if( preg_match( '#^(.+)/([A-Za-z0-9_-]+)$#', $targetXpath, $m ) )
+            $this->sendSetRequest( $m[1], '<' . $m[2] . '/>' );
 
         $params['type'] = 'config';
         $params['action'] = 'multi-move';

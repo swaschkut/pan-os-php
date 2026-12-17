@@ -248,15 +248,13 @@ class EDLStore extends ObjStore
      */
     public function API_addEDL(EDL $edl)
     {
-        $xpath = null;
-
-        if( !$edl->isTmp() )
-            $xpath = $edl->getXPath();
-
         $ret = $this->addEDL($edl);
 
         if( $ret && !$edl->isTmp() )
         {
+            // the xpath in this store: after addEDL() - before, an EDL taken from another store had no owner yet
+            // ( move in API mode: "Call to a member function getEDLStoreXPath() on null" )
+            $xpath = $edl->getXPath();
             $con = findConnectorOrDie($this);
 
             if( $con->isAPI() )
@@ -414,7 +412,7 @@ class EDLStore extends ObjStore
             $str = '/config/shared';
         elseif( $this->owner->isFirewall() )
         {
-            $str = '/config';
+            $str = $this->owner->getSharedXPath();
         }
         else
             derr('unsupported');
@@ -431,7 +429,7 @@ class EDLStore extends ObjStore
             $str = '/config/shared';
         elseif( $this->owner->isFirewall() )
         {
-            $str = '/config';
+            $str = $this->owner->getSharedXPath();
         }
         else
             $str = $this->owner->getXPath();

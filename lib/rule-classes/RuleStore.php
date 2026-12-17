@@ -661,6 +661,10 @@ class RuleStore
         $xpath = $this->getXPath($rule);
         $element = $nr->getXmlText_inline();
 
+        // where the clone went ( null: the rule base of the rule - before null meant the pre rule base on the device,
+        // a clone of a post rule was sent to the pre rule base while it stayed a post rule in memory )
+        if( $inPostRuleBase === null )
+            $inPostRuleBase = $nr->isPostRule();
         if( $inPostRuleBase )
             $xpath = str_replace( "pre-rulebase", "post-rulebase", $xpath );
         else
@@ -1471,13 +1475,12 @@ class RuleStore
                 unset($this->_postRules[$this->fastMemToIndex_forPost[$serial]]);
                 unset($this->fastMemToIndex_forPost[$serial]);
 
+                // the last post rule: the post rule base is emptied - before the pre rule base ( xmlroot ) was: every pre
+                // rule was gone from the XML and the post rule stayed
                 if( count($this->_postRules ) > 0 )
                     $this->postRulesRoot->removeChild($rule->xmlroot);
-                else
-                {
-                    if( $this->xmlroot !== null )
-                        DH::clearDomNodeChilds($this->xmlroot);
-                }
+                elseif( $this->postRulesRoot !== null )
+                    DH::clearDomNodeChilds($this->postRulesRoot);
 
 
                 $rule->owner = null;

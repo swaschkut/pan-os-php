@@ -202,6 +202,40 @@ class CallContext
             || (bool)preg_match( '/-(set|add|remove|rename|append|prepend|delete|replace)$/', $a );
     }
 
+    /**
+     * An object named in an argument of the action ( service-add:<name>, tag-add:<name>, … ) that the object of this
+     * call can not see from its location: with location=any the other objects go on - SKIPPED when an object of that
+     * name exists in another location of the configuration ( it is not visible from here ); when it exists nowhere
+     * the run ends ( a wrong name ). Before: the run ended for every location.
+     *
+     * @param string $what what is named, for the messages ( "service", "tag", … )
+     * @param string $storeVar the store of that kind in a location ( serviceStore, tagStore, … )
+     * @param string $name
+     */
+    public function skipNotVisibleOrDie( string $what, string $storeVar, string $name ): void
+    {
+        $root = PH::findRootObjectOrDie( $this->object );
+        $locations = array( $root );
+        foreach( array( 'getDeviceGroups', 'getVirtualSystems', 'getSharedGateways', 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems', 'getSnippets' ) as $getter )
+            if( method_exists( $root, $getter ) )
+                foreach( $root->$getter() as $location )
+                    $locations[] = $location;
+
+        $where = array();
+        foreach( $locations as $location )
+        {
+            if( !isset( $location->$storeVar ) || !is_object( $location->$storeVar ) || !method_exists( $location->$storeVar, 'find' ) )
+                continue;
+            if( $location->$storeVar->find( $name, null, FALSE ) !== null )
+                $where[] = $location === $root ? 'shared' : $location->name();
+        }
+        if( count( $where ) == 0 )
+            derr( "{$what} named '{$name}' not found", null, FALSE );
+
+        $here = PH::getLocationString( $this->object );
+        PH::ACTIONstatus( $this, "SKIPPED", "{$what} '{$name}' is not visible from location '{$here}' ( it is in: " . implode( ', ', array_unique( $where ) ) . " )" );
+    }
+
     public function hasGlobalInitAction()
     {
         return isset($this->actionRef['GlobalInitFunction']);

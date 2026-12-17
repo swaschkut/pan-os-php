@@ -313,7 +313,7 @@ class LogProfileStore extends ObjStore
             $str = '/config/shared';
         elseif( $this->owner->isFirewall() )
         {
-            $str = '/config';
+            $str = $this->owner->getSharedXPath();
         }
         else
             derr('unsupported');
@@ -330,7 +330,7 @@ class LogProfileStore extends ObjStore
         {
             $str = "/config/shared";
             if( $this->owner->isFirewall() )
-                $str = "/config";
+                $str = $this->owner->getSharedXPath();
         }
         else
             $str = $this->owner->getXPath();

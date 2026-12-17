@@ -52,7 +52,7 @@ foreach( array_slice($argv, 1) as $arg )
 }
 
 // every filter / every action through the CLI
-$long = array('test_filters.php', 'test_actions.php', 'test_actions_platforms.php', 'test_filters_platforms.php', 'test_config_viewer_platforms.php');
+$long = array('test_filters.php', 'test_actions.php', 'test_actions_platforms.php', 'test_filters_platforms.php', 'test_config_viewer_platforms.php', 'test_actions_api.php');
 
 // tests that work on files of their own and need arguments: not run here
 $needsArguments = array(

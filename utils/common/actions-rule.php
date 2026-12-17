@@ -509,7 +509,10 @@ RuleCallContext::$commonActionFunctions['zone-add'] = array(
 
         $objectFind = $zoneContainer->centralStore()->findOrCreate($context->arguments['zoneName']);
         if( $objectFind === null )
-            derr("zone named '{$context->arguments['zoneName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'zone', 'zoneStore', $context->arguments['zoneName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $zoneContainer->API_addZone($objectFind);
@@ -716,7 +719,10 @@ RuleCallContext::$supportedActions[] = array(
 
         $objectFind = $rule->from->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null )
-            derr("zone named '{$context->arguments['zoneName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'zone', 'zoneStore', $context->arguments['zoneName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->from->API_removeZone($objectFind);
@@ -828,7 +834,10 @@ RuleCallContext::$supportedActions[] = array(
 
         $objectFind = $rule->from->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null )
-            derr("zone named '{$context->arguments['zoneName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'zone', 'zoneStore', $context->arguments['zoneName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->from->API_removeZone($objectFind, TRUE, TRUE);
@@ -975,7 +984,10 @@ RuleCallContext::$supportedActions[] = array(
 
         $objectFind = $rule->from->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null )
-            derr("zone named '{$context->arguments['zoneName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'zone', 'zoneStore', $context->arguments['zoneName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->to->API_removeZone($objectFind);
@@ -1091,7 +1103,10 @@ RuleCallContext::$supportedActions[] = array(
 
         $objectFind = $rule->from->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null )
-            derr("zone named '{$context->arguments['zoneName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'zone', 'zoneStore', $context->arguments['zoneName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->to->API_removeZone($objectFind, TRUE, TRUE);
@@ -1848,7 +1863,10 @@ RuleCallContext::$supportedActions[] = array(
         }
         $objectFind = $rule->source->parentCentralStore->find($context->arguments['objName']);
         if( $objectFind === null )
-            derr("address-type object named '{$context->arguments['objName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'address-type object', 'addressStore', $context->arguments['objName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->destination->API_remove($objectFind, TRUE);
@@ -1954,7 +1972,10 @@ RuleCallContext::$supportedActions[] = array(
         $rule = $context->object;
         $objectFind = $rule->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
-            derr("tag named '{$context->arguments['tagName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'tag', 'tagStore', $context->arguments['tagName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->tags->API_addTag($objectFind);
@@ -1999,7 +2020,10 @@ RuleCallContext::$supportedActions[] = array(
         $rule = $context->object;
         $objectFind = $rule->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
-            derr("tag named '{$context->arguments['tagName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'tag', 'tagStore', $context->arguments['tagName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->tags->API_removeTag($objectFind);
@@ -2140,7 +2164,10 @@ RuleCallContext::$supportedActions[] = array(
         }
         $objectFind = $rule->services->parentCentralStore->find($context->arguments['svcName']);
         if( $objectFind === null )
-            derr("service named '{$context->arguments['svcName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'service', 'serviceStore', $context->arguments['svcName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->services->API_add($objectFind);
@@ -2167,7 +2194,10 @@ RuleCallContext::$supportedActions[] = array(
         }
         $objectFind = $rule->services->parentCentralStore->find($context->arguments['svcName']);
         if( $objectFind === null )
-            derr("service named '{$context->arguments['svcName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'service', 'serviceStore', $context->arguments['svcName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->services->API_remove($objectFind);
@@ -2194,7 +2224,10 @@ RuleCallContext::$supportedActions[] = array(
         }
         $objectFind = $rule->services->parentCentralStore->find($context->arguments['svcName']);
         if( $objectFind === null )
-            derr("service named '{$context->arguments['svcName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'service', 'serviceStore', $context->arguments['svcName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->services->API_remove($objectFind, TRUE, TRUE);
@@ -2253,7 +2286,10 @@ RuleCallContext::$supportedActions[] = array(
 
         $objectFind = $rule->apps->parentCentralStore->find($appName);
         if( $objectFind === null )
-            derr("application named '{$appName}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'application', 'appStore', $appName );
+            return;
+        }
 
         $string = "adding application '{$appName}'... ";
         PH::ACTIONlog( $context, $string );
@@ -2283,7 +2319,10 @@ RuleCallContext::$supportedActions[] = array(
         }
         $objectFind = $rule->apps->parentCentralStore->findorCreate($context->arguments['appName']);
         if( $objectFind === null )
-            derr("application named '{$context->arguments['appName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'application', 'appStore', $context->arguments['appName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->apps->API_addApp($objectFind);
@@ -2310,7 +2349,10 @@ RuleCallContext::$supportedActions[] = array(
         }
         $objectFind = $rule->apps->parentCentralStore->find($context->arguments['appName']);
         if( $objectFind === null )
-            derr("application named '{$context->arguments['appName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'application', 'appStore', $context->arguments['appName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->apps->API_removeApp($objectFind);
@@ -2337,7 +2379,10 @@ RuleCallContext::$supportedActions[] = array(
         }
         $objectFind = $rule->apps->parentCentralStore->find($context->arguments['appName']);
         if( $objectFind === null )
-            derr("application named '{$context->arguments['appName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'application', 'appStore', $context->arguments['appName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->apps->API_removeApp($objectFind, TRUE, TRUE);
@@ -2915,11 +2960,18 @@ RuleCallContext::$supportedActions[] = array(
             return;
         }
 
+        // the same check as logSetting-set ( before: any name was written, also one that is no log forwarding profile )
+        if( $rule->owner->owner->LogProfileStore->find( $context->arguments['profName'] ) === null )
+        {
+            mwarning( "LogProfile: '" . $context->arguments['profName'] . "' not available in this configuration", null, False );
+            return;
+        }
+
         if( $rule->setLogSetting($context->arguments['profName']) )
         {
             $string = "QUEUED for bundled API call";
             PH::ACTIONlog( $context, $string );
-            $context->addRuleToMergedApiChange('<log-setting>' . $context->arguments['profName'] . '</log-setting>');
+            $context->addRuleToMergedApiChange('<log-setting>' . PH::panosphp_htmlspecialchars( $context->arguments['profName'] ) . '</log-setting>');
         }
     },
     'GlobalFinishFunction' => function (RuleCallContext $context) {
@@ -2985,10 +3037,9 @@ RuleCallContext::$supportedActions[] = array(
         }
 
         if( $context->isAPI )
-            if( $rule->isDefaultSecurityRule() )
-                $rule->API_sync();
-            else
-                $rule->API_setSecurityProfileGroup($secprofgroupName);
+            // a default security rule as well ( before: API_sync() of the rule without the group - the group was not
+            // set, the device lost it )
+            $rule->API_setSecurityProfileGroup($secprofgroupName);
         else
             $rule->setSecurityProfileGroup($secprofgroupName);
     },
@@ -3017,10 +3068,9 @@ RuleCallContext::$supportedActions[] = array(
 
 
         if( $context->isAPI )
-            if( $rule->isDefaultSecurityRule() )
-                $rule->API_sync();
-            else
-                $rule->API_setSecurityProfileGroup($context->arguments['profName']);
+            // a default security rule as well ( before: API_sync() of the rule without the group - the group was not
+            // set, the device lost it )
+            $rule->API_setSecurityProfileGroup($context->arguments['profName']);
         else
             $rule->setSecurityProfileGroup($context->arguments['profName']);
     },
@@ -3221,11 +3271,18 @@ RuleCallContext::$supportedActions[] = array(
             return;
         }
 
+        // the same check as securityProfile-Group-Set ( before: also a group that the location of the rule can not see )
+        if( $rule->owner->owner->securityProfileGroupStore->find( $context->arguments['profName'] ) === null )
+        {
+            mwarning( "SecurityProfileGroup: '" . $context->arguments['profName'] . "' not available in this configuration", null, False );
+            return;
+        }
+
         if( $rule->setSecurityProfileGroup($context->arguments['profName']) )
         {
             $string = "QUEUED for bundled API call";
             PH::ACTIONlog( $context, $string );
-            $context->addRuleToMergedApiChange('<profile-setting><group><member>' . $context->arguments['profName'] . '</member></group></profile-setting>');
+            $context->addRuleToMergedApiChange('<profile-setting><group><member>' . PH::panosphp_htmlspecialchars( $context->arguments['profName'] ) . '</member></group></profile-setting>');
         }
     },
     'GlobalFinishFunction' => function (RuleCallContext $context) {
@@ -3682,7 +3739,10 @@ RuleCallContext::$supportedActions[] = array(
 
         $objectFind = $rule->source->parentCentralStore->find($context->arguments['objName']);
         if( $objectFind === null )
-            derr("address-type object named '{$context->arguments['objName']}' not found", null, FALSE);
+        {
+            $context->skipNotVisibleOrDie( 'address-type object', 'addressStore', $context->arguments['objName'] );
+            return;
+        }
 
         if( $context->isAPI )
             $rule->API_setDNAT( $objectFind, $port, $dnattype  );
@@ -7491,6 +7551,13 @@ RuleCallContext::$supportedActions[] = Array(
     'MainFunction' => function(RuleCallContext $context)
     {
         $rule = $context->object;
+        // the traffic logs of a rule: only a security rule ( not a default security / NAT / decryption rule ) - before:
+        // "Call to undefined method DefaultSecurityRule::API_getAddressStats()"
+        if( !( $rule instanceof SecurityRule ) || $rule->isDefaultSecurityRule() )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "only a security rule has traffic statistics" );
+            return;
+        }
         $customLogHistory = $context->arguments['logHistory'];
         if( $customLogHistory == "last-15-minutes" )
         {
@@ -7546,6 +7613,13 @@ RuleCallContext::$supportedActions[] = Array(
     'MainFunction' => function(RuleCallContext $context)
     {
         $rule = $context->object;
+        // the traffic logs of a rule: only a security rule ( not a default security / NAT / decryption rule ) - before:
+        // "Call to undefined method DefaultSecurityRule::API_getAddressStats()"
+        if( !( $rule instanceof SecurityRule ) || $rule->isDefaultSecurityRule() )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "only a security rule has traffic statistics" );
+            return;
+        }
         $customLogHistory = $context->arguments['logHistory'];
         if( $customLogHistory == "last-15-minutes" )
             $logHistory = 15 * 60;
@@ -7588,6 +7662,13 @@ RuleCallContext::$supportedActions[] = Array(
     'MainFunction' => function(RuleCallContext $context)
     {
         $rule = $context->object;
+        // the traffic logs of a rule: only a security rule ( not a default security / NAT / decryption rule ) - before:
+        // "Call to undefined method DefaultSecurityRule::API_getAddressStats()"
+        if( !( $rule instanceof SecurityRule ) || $rule->isDefaultSecurityRule() )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "only a security rule has traffic statistics" );
+            return;
+        }
         $customLogHistory = $context->arguments['logHistory'];
         if( $customLogHistory == "last-15-minutes" )
             $logHistory = 15 * 60;
@@ -7626,6 +7707,13 @@ RuleCallContext::$supportedActions[] = Array(
     'MainFunction' => function(RuleCallContext $context)
     {
         $rule = $context->object;
+        // the traffic logs of a rule: only a security rule ( not a default security / NAT / decryption rule ) - before:
+        // "Call to undefined method DefaultSecurityRule::API_getAddressStats()"
+        if( !( $rule instanceof SecurityRule ) || $rule->isDefaultSecurityRule() )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "only a security rule has traffic statistics" );
+            return;
+        }
         $customLogHistory = $context->arguments['logHistory'];
         if( $customLogHistory == "last-15-minutes" )
             $logHistory = 15 * 60;
@@ -7664,6 +7752,13 @@ RuleCallContext::$supportedActions[] = Array(
     'MainFunction' => function(RuleCallContext $context)
     {
         $rule = $context->object;
+        // the traffic logs of a rule: only a security rule ( not a default security / NAT / decryption rule ) - before:
+        // "Call to undefined method DefaultSecurityRule::API_getAddressStats()"
+        if( !( $rule instanceof SecurityRule ) || $rule->isDefaultSecurityRule() )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "only a security rule has traffic statistics" );
+            return;
+        }
         $customLogHistory = $context->arguments['logHistory'];
         if( $customLogHistory == "last-15-minutes" )
             $logHistory = 15 * 60;
@@ -7741,6 +7836,13 @@ RuleCallContext::$supportedActions[] = Array(
     'MainFunction' => function(RuleCallContext $context)
     {
         $rule = $context->object;
+        // the traffic logs of a rule: only a security rule ( not a default security / NAT / decryption rule ) - before:
+        // "Call to undefined method DefaultSecurityRule::API_getAddressStats()"
+        if( !( $rule instanceof SecurityRule ) || $rule->isDefaultSecurityRule() )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "only a security rule has traffic statistics" );
+            return;
+        }
         $customLogHistory = $context->arguments['logHistory'];
         if( $customLogHistory == "last-15-minutes" )
             $logHistory = 15 * 60;

@@ -1245,6 +1245,25 @@ class SecurityProfileStore extends ObjStore
     }
 
     /**
+     * addSecurityProfile() and the profile on the device ( move of a security profile in API mode - before: "Call to
+     * undefined method SecurityProfileStore::API_addSecurityProfile()" )
+     * @return bool
+     */
+    public function API_addSecurityProfile( $securityProfile )
+    {
+        $ret = $this->addSecurityProfile( $securityProfile );
+
+        if( $ret && $securityProfile->xmlroot instanceof DOMElement )
+        {
+            $con = findConnectorOrDie($this);
+            if( $con->isAPI() )
+                $con->sendEditRequest( DH::elementToPanXPath( $securityProfile->xmlroot ), $securityProfile->getXmlText_inline() );
+        }
+
+        return $ret;
+    }
+
+    /**
      * @param SecurityProfile| URLProfile | AntiSpywareProfile | AntiVirusProfile | VulnerabilityProfile | FileBlockingProfile | WildfireProfile | customURLProfile $securityProfile
      * @return bool
      */
@@ -1279,7 +1298,7 @@ class SecurityProfileStore extends ObjStore
             $str = '/config/shared';
         elseif( $this->owner->isFirewall() )
         {
-            $str = '/config';
+            $str = $this->owner->getSharedXPath();
         }
         else
             derr('unsupported');
@@ -1296,7 +1315,7 @@ class SecurityProfileStore extends ObjStore
         {
             $str = "/config/shared";
             if( $this->owner->isFirewall() )
-                $str = "/config";
+                $str = $this->owner->getSharedXPath();
             $str = $str . '/profiles/'.self::$storeNameByType[$this->type]['xpathRoot'];
         }
         else

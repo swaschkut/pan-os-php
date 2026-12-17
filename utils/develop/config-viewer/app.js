@@ -286,6 +286,10 @@ async function showViewer(config, preset) {
         // SCM: the locations come with a group ('all', 'prisma-access', …) and in the order of the choice - All (the
         // global folder, as shared of Panorama), the Prisma Access folders, the containers, the firewalls, the snippets
         const kinds = { 'shared': 'shared', 'device-group': 'device groups', 'vsys': 'vsys', 'shared-gateway': 'shared gateways', 'all': 'All (global folder)', 'prisma-access': 'Prisma Access folders', 'container': 'containers (folders) and their firewalls', 'cloud': 'Prisma Access folders', 'on-prem': 'firewalls (on-prem)', 'snippet': 'snippets' };
+        // a firewall has no shared rule base ( single- and multi-vsys: rules are always in a vsys ) - shared is not
+        // offered for rules there; objects keep it ( shared objects of the firewall )
+        const noShared = locationInfo.config === 'firewall' && type.value === 'rule';
+        const locs = r.locations.filter(l => !(noShared && l.kind === 'shared'));
         let groups;
         if (tl) {
             const vs = [...new Set(tl.filter(t => tplSel.value === 'any' || t.name === tplSel.value).flatMap(t => t.vsys || []))];
@@ -295,8 +299,8 @@ async function showViewer(config, preset) {
             // the hierarchy: the locations come in the order of the tree, a child device group / folder / firewall with
             // its depth - indented (a select keeps only non-breaking spaces); the value stays the name, the whole path
             // is the tooltip
-            groups = [...new Set(r.locations.map(l => l.group || l.kind))].map(k => el('optgroup', { label: kinds[k] || k },
-                r.locations.filter(l => (l.group || l.kind) === k).map(l => {
+            groups = [...new Set(locs.map(l => l.group || l.kind))].map(k => el('optgroup', { label: kinds[k] || k },
+                locs.filter(l => (l.group || l.kind) === k).map(l => {
                     const o = el('option', { value: l.name, text: l.depth > 0 ? '\u00a0'.repeat(l.depth * 3 - 2) + '\u2514\u00a0' + l.name : l.name });
                     if (l.parent) o.dataset.parent = l.parent;
                     if (l.parent) {

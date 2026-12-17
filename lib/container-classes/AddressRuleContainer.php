@@ -169,9 +169,13 @@ class AddressRuleContainer extends ObjRuleContainer
      */
     public function API_remove(Address|AddressGroup|EDL|Region $Obj, bool $forceAny = FALSE, $context = null): bool
     {
+        $disabledBefore = method_exists( $this->owner, 'isDisabled' ) && $this->owner->isDisabled();
         if( $this->remove($Obj, TRUE, $forceAny, $context) )
         {
             $con = findConnectorOrDie($this);
+            // the last one removed: remove() disables the rule ( else it would match any ) - on the device as well
+            if( !$disabledBefore && method_exists( $this->owner, 'isDisabled' ) && $this->owner->isDisabled() && $con->isAPI() )
+                $con->sendEditRequest($this->owner->getXPath() . '/disabled', '<disabled>yes</disabled>');
 
             if( $this->name == 'snathosts' )
             {
