@@ -519,6 +519,11 @@ EDLCallContext::$supportedActions[] = array_merge(EDLCallContext::$supportedActi
 EDLCallContext::$supportedActions[] = array(
     'name' => 'move',
     'MainFunction' => function (EDLCallContext $context) {
+        if( ( $snippetReason = PH::moveSnippetSkipReason( $context->object, $context->arguments['location'] ) ) !== null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", $snippetReason );
+            return;
+        }
         $object = $context->object;
 
         $localLocation = 'shared';
@@ -565,7 +570,7 @@ EDLCallContext::$supportedActions[] = array(
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
-                        $locations = $findSubSystem->childDeviceGroups(TRUE);
+                        $locations = $findSubSystem->childLocations(TRUE);
                     elseif( $findSubSystem->owner->isFirewall() )
                     {
                         $locations = array();
@@ -603,7 +608,7 @@ EDLCallContext::$supportedActions[] = array(
                 {
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
-                    $locations = $findSubSystem->childDeviceGroups(TRUE);
+                    $locations = $findSubSystem->childLocations(TRUE);
                     foreach( $locations as $childloc )
                     {
                         if( PH::getLocationString($ref) == $childloc->name() )

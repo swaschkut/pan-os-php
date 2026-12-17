@@ -156,11 +156,11 @@ class RULEUTIL extends UTIL
                         if( $DG_object !== null )
                         {
                             if( get_class($DG_object) !== 'PanoramaConf' )
-                                $parentDGS = $DG_object->parentDeviceGroups();
+                                $parentDGS = $DG_object->parentLocations();
                         }
                         //Todo: how to find out which DG is of interest
                         #elseif( $location == "any" )
-                        #    $parentDGS = $sub->parentDeviceGroups();
+                        #    $parentDGS = $sub->parentLocations();
                         else
                             derr( "shadow-loaddghierarchy - is right now only supported with specific DG 'location=DG-NAME' - this DG is not found: 'location=".$location."'", null, FALSE );
                     }
@@ -187,11 +187,11 @@ class RULEUTIL extends UTIL
                         if( $DG_object !== null )
                         {
                             if( get_class($DG_object) !== 'PanoramaConf' )
-                                $parentDGS = $DG_object->parentDeviceGroups();
+                                $parentDGS = $DG_object->parentLocations();
                         }
                         //Todo: how to find out which DG is of interest
                         #elseif( $location == "any" )
-                        #    $parentDGS = $sub->parentDeviceGroups();
+                        #    $parentDGS = $sub->parentLocations();
                         else
                             derr( "shadow-loaddghierarchy - is right now only supported with specific DG 'location=DG-NAME' - this DG is not found: 'location=".$location."'", null, FALSE );
 

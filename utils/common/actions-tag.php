@@ -504,6 +504,11 @@ TagCallContext::$supportedActions['comments-delete'] = array(
 TagCallContext::$supportedActions[] = array(
     'name' => 'move',
     'MainFunction' => function (TagCallContext $context) {
+        if( ( $snippetReason = PH::moveSnippetSkipReason( $context->object, $context->arguments['location'] ) ) !== null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", $snippetReason );
+            return;
+        }
         $object = $context->object;
 
         $localLocation = 'shared';
@@ -548,7 +553,7 @@ TagCallContext::$supportedActions[] = array(
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
-                        $locations = $findSubSystem->childDeviceGroups(TRUE);
+                        $locations = $findSubSystem->childLocations(TRUE);
                     elseif( $findSubSystem->owner->isFirewall() )
                     {
                         $locations = array();
@@ -586,7 +591,7 @@ TagCallContext::$supportedActions[] = array(
                 {
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
-                    $locations = $findSubSystem->childDeviceGroups(TRUE);
+                    $locations = $findSubSystem->childLocations(TRUE);
                     foreach( $locations as $childloc )
                     {
                         if( PH::getLocationString($ref) == $childloc->name() )

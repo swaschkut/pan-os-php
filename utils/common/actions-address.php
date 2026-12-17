@@ -298,20 +298,20 @@ AddressCallContext::$supportedActions[] = array(
         {
             if( get_class($object->owner->owner) == "DeviceGroup" )
             {
-                if( isset($object->owner->owner->childDeviceGroups(TRUE)[$objectlocation]) )
+                if( isset($object->owner->owner->childLocations(TRUE)[$objectlocation]) )
                 {
                     $string = "because address object is configured in Child DeviceGroup";
                     PH::ACTIONstatus( $context, "SKIPPED", $string );
                     return;
                 }
-                if( !isset($object->owner->owner->parentDeviceGroups()[$deviceGroupName]) )
+                if( !isset($object->owner->owner->parentLocations()[$deviceGroupName]) )
                 {
                     $string = "because address object is configured at another child DeviceGroup at same level";
                     PH::ACTIONstatus( $context, "SKIPPED", $string );
                     return;
                 }
 
-                $deviceGroupToAdd = $object->owner->owner->childDeviceGroups(TRUE)[$deviceGroupName];
+                $deviceGroupToAdd = $object->owner->owner->childLocations(TRUE)[$deviceGroupName];
             }
             elseif( get_class($object->owner->owner) == "PanoramaConf" )
                 $deviceGroupToAdd = $object->owner->owner->findDeviceGroup($deviceGroupName);
@@ -565,7 +565,7 @@ AddressCallContext::$supportedActions[] = array(
             $locations = $location->deviceGroups;
         else
         {
-            $locations = $location->childDeviceGroups(TRUE);
+            $locations = $location->childLocations(TRUE);
         }
 
         $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
@@ -1632,6 +1632,11 @@ AddressCallContext::$supportedActions['name-toucwords'] = array(
 AddressCallContext::$supportedActions[] = array(
     'name' => 'move',
     'MainFunction' => function (AddressCallContext $context) {
+        if( ( $snippetReason = PH::moveSnippetSkipReason( $context->object, $context->arguments['location'] ) ) !== null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", $snippetReason );
+            return;
+        }
         $object = $context->object;
 
         if( $object->isGroup() && $context->arguments['recursive'] )
@@ -1858,7 +1863,7 @@ AddressCallContext::$supportedActions[] = array(
             $locations = $location->deviceGroups;
         else
         {
-            $locations = $location->childDeviceGroups(TRUE);
+            $locations = $location->childLocations(TRUE);
         }
 
         foreach( $locations as $deviceGroup )

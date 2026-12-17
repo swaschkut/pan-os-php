@@ -793,7 +793,7 @@ trait ReferenceableObject
             }
         if( $storeProperty !== null )
         {
-            $descendants = ($locationClass == 'PanoramaConf') ? $location->getDeviceGroups() : $location->childDeviceGroups(TRUE);
+            $descendants = ($locationClass == 'PanoramaConf') ? $location->getDeviceGroups() : $location->childLocations(TRUE);
             foreach( $descendants as $dg )
             {
                 if( !isset($dg->$storeProperty) || $dg->$storeProperty === null )
@@ -933,7 +933,7 @@ trait ReferenceableObject
         for( $dg = $location->parentDeviceGroup; $dg !== null; $dg = $dg->parentDeviceGroup )
             $scope[spl_object_id($dg)] = TRUE;
         $scope[spl_object_id($location->owner)] = TRUE;
-        foreach( $location->childDeviceGroups(TRUE) as $dg )
+        foreach( $location->childLocations(TRUE) as $dg )
             $scope[spl_object_id($dg)] = TRUE;
 
         foreach( $info['usedVia'] as $entry )

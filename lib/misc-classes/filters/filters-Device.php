@@ -54,7 +54,7 @@ RQuery::$defaultFilters['device']['name']['operators']['is.child.of'] = array(
             exit(1);
         }
 
-        $childDeviceGroups = $DG->childDeviceGroups(TRUE);
+        $childDeviceGroups = $DG->childLocations(TRUE);
 
         if( strtolower($context->value) == strtolower($object->name()) )
             return TRUE;

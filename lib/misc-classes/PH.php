@@ -2107,6 +2107,31 @@ class PH
     }
 
     /**
+     * action "move" on SCM / Prisma Access: a snippet is attached to folders and its objects are seen in every one of
+     * them - moving an object out of a snippet or into one changes what other folders see, which the checks of move
+     * (references of the target location and below) do not cover. Until move knows snippets, it skips them.
+     * @param object $object the object / rule to move
+     * @param string $targetLocation the argument location
+     * @return string|null the reason to skip, null: move may go on
+     */
+    public static function moveSnippetSkipReason( $object, $targetLocation )
+    {
+        $source = $object;
+        while( is_object( $source ) && !( $source instanceof Snippet ) && !( $source instanceof Container ) && !( $source instanceof DeviceCloud )
+            && !( $source instanceof DeviceOnPrem ) && isset( $source->owner ) && is_object( $source->owner ) )
+            $source = $source->owner;
+        if( $source instanceof Snippet )
+            return "the object is in snippet '" . $source->name() . "' - moving out of a snippet is not supported (a snippet is attached to folders, its objects are seen in all of them)";
+
+        $root = is_object( $source ) && isset( $source->owner ) ? $source->owner : null;
+        if( is_object( $root ) && method_exists( $root, 'findSnippet' ) && $root->findSnippet( (string)$targetLocation ) !== null
+            && ( !method_exists( $root, 'findContainer' ) || $root->findContainer( (string)$targetLocation ) === null ) )
+            return "target '" . $targetLocation . "' is a snippet - moving into a snippet is not supported (a snippet is attached to folders, its objects are seen in all of them)";
+
+        return null;
+    }
+
+    /**
      * @param $panConfObject
      * @return PANConf|PanoramaConf|DeviceGroup|VirtualSystem|FawkesConf|BuckbeakConf|Container
      * @throws Exception

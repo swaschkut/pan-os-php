@@ -4842,6 +4842,11 @@ RuleCallContext::$supportedActions[] = array(
 RuleCallContext::$supportedActions[] = array(
     'name' => 'move',
     'MainFunction' => function (RuleCallContext $context) {
+        if( ( $snippetReason = PH::moveSnippetSkipReason( $context->object, $context->arguments['location'] ) ) !== null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", $snippetReason );
+            return;
+        }
         $rule = $context->object;
         if( $rule->isDefaultSecurityRule() )
         {
@@ -4883,7 +4888,7 @@ RuleCallContext::$supportedActions[] = array(
         if( $pan->isPanorama() )
         {
             /** @var DeviceGroup $owner */
-            $childDGs = $owner->childDeviceGroups(TRUE);
+            $childDGs = $owner->childLocations(TRUE);
             foreach( $childDGs as $DG )
             {
                 if( $DG->name() == $location )

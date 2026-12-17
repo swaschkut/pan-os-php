@@ -156,7 +156,7 @@ class NatSecurityMatch
         }
 
         $pano = $sub instanceof PanoramaConf ? $sub : $sub->owner;
-        $groups = $sub instanceof PanoramaConf ? $pano->getDeviceGroups() : array_merge( array( $sub ), $sub->childDeviceGroups( TRUE ) );
+        $groups = $sub instanceof PanoramaConf ? $pano->getDeviceGroups() : array_merge( array( $sub ), $sub->childLocations( TRUE ) );
 
         $contexts = array();
         foreach( $groups as $dg )

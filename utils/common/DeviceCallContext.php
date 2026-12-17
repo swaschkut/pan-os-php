@@ -21,6 +21,9 @@
 
 class DeviceCallContext extends CallContext
 {
+    /** @var array rows of action display-devicegroup-firewalls (collected for the HTML table) */
+    public $dgFirewallRows = array();
+
     // set by actions while they run ( declared: PHP 8.2 deprecates properties created on the fly )
     public $device_array;
     public $rule;

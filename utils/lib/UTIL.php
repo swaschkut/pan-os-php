@@ -1733,7 +1733,7 @@ class UTIL
                     if( $DG === null )
                         $this->locationNotFound($rootDG);
 
-                    $childDGs = $DG->childDeviceGroups( TRUE );
+                    $childDGs = $DG->childLocations( TRUE );
                 }
             }
             elseif( $this->configType == 'fawkes' || $this->configType == 'buckbeak' )
@@ -2311,7 +2311,7 @@ class UTIL
                     if( PH::$shadow_loaddghierarchy )
                     {
                         $DG_object = $this->pan->findDeviceGroup($location);
-                        $parentDGS = $DG_object->parentDeviceGroups();
+                        $parentDGS = $DG_object->parentLocations();
                     }
 
                     #if( ($location == 'any' || $location == 'all' || $location == $sub->name()) && !isset($ruleStoresToProcess[$sub->name() . '%pre']) )

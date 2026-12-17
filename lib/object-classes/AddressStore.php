@@ -1568,7 +1568,7 @@ class AddressStore
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
-                        $locations = $findSubSystem->childDeviceGroups(TRUE);
+                        $locations = $findSubSystem->childLocations(TRUE);
                     elseif( $findSubSystem->owner->isFirewall() )
                     {
                         $locations = array();
@@ -1608,7 +1608,7 @@ class AddressStore
                 {
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
-                    $locations = $findSubSystem->childDeviceGroups(TRUE);
+                    $locations = $findSubSystem->childLocations(TRUE);
                     foreach( $locations as $childloc )
                     {
                         if( PH::getLocationString($ref) == $childloc->name() )
@@ -1664,7 +1664,7 @@ class AddressStore
                     $tmpChildSubs = $tmplocalSub->deviceGroups;
                 }
                 else
-                    $tmpChildSubs = $tmplocalSub->childDeviceGroups();
+                    $tmpChildSubs = $tmplocalSub->childLocations();
 
                 $lowerLevelMove = FALSE;
                 foreach( $tmpChildSubs as $childDG )

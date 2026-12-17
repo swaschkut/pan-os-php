@@ -622,6 +622,11 @@ ServiceCallContext::$supportedActions[] = array_merge(ServiceCallContext::$suppo
 ServiceCallContext::$supportedActions[] = array(
     'name' => 'move',
     'MainFunction' => function (ServiceCallContext $context) {
+        if( ( $snippetReason = PH::moveSnippetSkipReason( $context->object, $context->arguments['location'] ) ) !== null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", $snippetReason );
+            return;
+        }
         $object = $context->object;
 
         if( $object->isGroup() && $context->arguments['recursive'] )

@@ -1386,4 +1386,26 @@ class Snippet
 
     static public $templateXml = '<entry name="temporarynamechangemeplease"></entry>';
 
+    /**
+     * the locations below this one, the same for every kind of location ( DeviceGroup of Panorama, Container /
+     * DeviceCloud / DeviceOnPrem of SCM / Prisma Access, VirtualSystem, Snippet ): code that walks a hierarchy calls
+     * this one and not childDeviceGroups() / childContainers(), which only one kind of location knows
+     * @param bool $nested TRUE: also the locations below the children
+     * @return array name => location
+     */
+    public function childLocations( $nested = FALSE )
+    {
+        // a snippet is attached to folders, it has no location below it
+        return array();
+    }
+
+    /**
+     * this location and the locations above it, nearest first ( the same for every kind of location, see
+     * childLocations() )
+     * @return array name => location
+     */
+    public function parentLocations()
+    {
+        return array( $this->name() => $this );
+    }
 }

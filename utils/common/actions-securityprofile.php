@@ -5510,6 +5510,11 @@ SecurityProfileCallContext::$supportedActions['url.credential-enforcement.log-se
 SecurityProfileCallContext::$supportedActions[] = array(
     'name' => 'move',
     'MainFunction' => function (SecurityProfileCallContext $context) {
+        if( ( $snippetReason = PH::moveSnippetSkipReason( $context->object, $context->arguments['location'] ) ) !== null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", $snippetReason );
+            return;
+        }
         $object = $context->object;
 
         $localLocation = 'shared';
@@ -5556,7 +5561,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
-                        $locations = $findSubSystem->childDeviceGroups(TRUE);
+                        $locations = $findSubSystem->childLocations(TRUE);
                     elseif( $findSubSystem->owner->isFirewall() )
                     {
                         $locations = array();
@@ -5594,7 +5599,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 {
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
-                    $locations = $findSubSystem->childDeviceGroups(TRUE);
+                    $locations = $findSubSystem->childLocations(TRUE);
                     foreach( $locations as $childloc )
                     {
                         if( PH::getLocationString($ref) == $childloc->name() )
@@ -5742,7 +5747,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
 
                 if( get_class($findSubSystem) == "DeviceGroup" )
                 {
-                    $parentDGS = $findSubSystem->parentDeviceGroups();
+                    $parentDGS = $findSubSystem->parentLocations();
                     $parentDGS['shared'] = $findSubSystem->owner;
 
 
@@ -5822,7 +5827,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     $skipped = TRUE;
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
-                        $locations = $findSubSystem->childDeviceGroups(TRUE);
+                        $locations = $findSubSystem->childLocations(TRUE);
                     elseif( $findSubSystem->owner->isFirewall() )
                     {
                         $locations = array();

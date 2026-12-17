@@ -722,7 +722,7 @@ trait AddressCommon
         if( $owner->isPanorama() )
             $deviceGroups = $owner->deviceGroups;
         else
-            $deviceGroups = $owner->childDeviceGroups(TRUE);
+            $deviceGroups = $owner->childLocations(TRUE);
 
         foreach( $deviceGroups as $dg )
         {

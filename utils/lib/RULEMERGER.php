@@ -221,7 +221,7 @@ class RULEMERGER extends UTIL
                     foreach( $subGroups as $sub2 )
                     {
                         $DG_object = $this->pan->findDeviceGroup($sub->name());
-                        $parentDGS = $DG_object->parentDeviceGroups();
+                        $parentDGS = $DG_object->parentLocations();
 
                         if( $sub->name() == 'any' || $sub->name() == $sub2->name() || isset( $parentDGS[$sub2->name()] ) )
                         {
@@ -235,7 +235,7 @@ class RULEMERGER extends UTIL
                     foreach( $subGroups as $sub2 )
                     {
                         $DG_object = $this->pan->findDeviceGroup($sub->name());
-                        $parentDGS = $DG_object->parentDeviceGroups();
+                        $parentDGS = $DG_object->parentLocations();
 
                         if ($sub->name() == 'any' || $sub->name() == $sub2->name() || isset($parentDGS[$sub2->name()]))
                         {
@@ -1086,7 +1086,7 @@ class RULEMERGER extends UTIL
                 $location_array[$key]['parentStore'] = $parentStore;
                 if( $pan->isPanorama() )
                 {
-                    $childDeviceGroups = $findLocation->childDeviceGroups(TRUE);
+                    $childDeviceGroups = $findLocation->childLocations(TRUE);
                     $location_array[$key]['childDeviceGroups'] = $childDeviceGroups;
                 }
                 elseif( $pan->isFawkes() || $pan->isBuckbeak() )
@@ -1161,7 +1161,7 @@ class RULEMERGER extends UTIL
                 if( $objectsLocation == 'shared' )
                     $childDeviceGroups = $pan->deviceGroups;
                 else
-                    $childDeviceGroups = $findLocation->childDeviceGroups(TRUE);
+                    $childDeviceGroups = $findLocation->childLocations(TRUE);
                 $location_array[0]['childDeviceGroups'] = $childDeviceGroups;
             }
             elseif( $pan->isFawkes() || $pan->isBuckbeak() )
