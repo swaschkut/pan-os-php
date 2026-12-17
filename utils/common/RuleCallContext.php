@@ -2428,6 +2428,22 @@ class RuleCallContext extends CallContext
         return $strMapping;
     }
 
+    /**
+     * the service object of a rule member for the port summary: looked up by name in the location of the rule (as
+     * before), else the object the rule itself references - the lookup by name finds nothing when the object is not
+     * reachable from the store of the rule location (before: PHP fatal "dstPortMapping() on null" in exportToExcel /
+     * the security policy export of the config viewer); null when it has no ports (nothing to show)
+     */
+    private function ServiceSummaryObject( $rule, $member )
+    {
+        $store = $rule->owner->owner->serviceStore ?? null;
+        $found = $store !== null ? $store->find( $member->name() ) : null;
+        if( $found === null )
+            $found = $member;
+
+        return method_exists( $found, 'dstPortMapping' ) ? $found : null;
+    }
+
     public function ServiceResolveValueNestedSummary( $rule )
     {
         if( $rule->services !== null && $rule->services->isAny() )
@@ -2447,7 +2463,9 @@ class RuleCallContext extends CallContext
                 $members = $member->expand(FALSE, $tmp_array, $rule->owner->owner);
                 foreach( $members as $member )
                 {
-                    $tmp_member = $rule->owner->owner->serviceStore->find($member->name());
+                    $tmp_member = $this->ServiceSummaryObject( $rule, $member );
+                    if( $tmp_member === null )
+                        continue;
 
                     $port_mapping = $tmp_member->dstPortMapping( array(), $rule->owner->owner );
                     $mapping_texts = $port_mapping->mappingToText();
@@ -2460,7 +2478,9 @@ class RuleCallContext extends CallContext
 
             else
             {
-                $tmp_member = $rule->owner->owner->serviceStore->find($member->name());
+                $tmp_member = $this->ServiceSummaryObject( $rule, $member );
+                if( $tmp_member === null )
+                    continue;
 
                 $port_mapping = $tmp_member->dstPortMapping( array(), $rule->owner->owner );
                 $mapping_texts = $port_mapping->mappingToText();
