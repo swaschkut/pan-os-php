@@ -1469,12 +1469,12 @@ class AddressGroup
 
                         if( $context->isAPI )
                         {
-                            $objectFind = $objectMember->tags->parentCentralStore->find($this->name());
+                            $objectFind = $objectMember->tags->centralStore()->find($this->name());
                             if( $objectFind === null )
-                                $objectFind = $objectMember->tags->parentCentralStore->API_createTag($this->name());
+                                $objectFind = $objectMember->tags->centralStore()->API_createTag($this->name());
                         }
                         else
-                            $objectFind = $objectMember->tags->parentCentralStore->findOrCreate($this->name());
+                            $objectFind = $objectMember->tags->centralStore()->findOrCreate($this->name());
 
                         if( $context->isAPI )
                             $objectMember->tags->API_addTag($objectFind);
@@ -1629,12 +1629,12 @@ class AddressGroup
 
                         if( $context->isAPI )
                         {
-                            $objectFind = $objectMember->tags->parentCentralStore->find($this->name());
+                            $objectFind = $objectMember->tags->centralStore()->find($this->name());
                             if( $objectFind === null )
-                                $objectFind = $objectMember->tags->parentCentralStore->API_createTag($this->name());
+                                $objectFind = $objectMember->tags->centralStore()->API_createTag($this->name());
                         }
                         else
-                            $objectFind = $objectMember->tags->parentCentralStore->findOrCreate($this->name());
+                            $objectFind = $objectMember->tags->centralStore()->findOrCreate($this->name());
 
                         if( $context->isAPI )
                             $objectMember->tags->API_addTag($objectFind);

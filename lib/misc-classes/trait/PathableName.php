@@ -94,8 +94,12 @@ trait PathableName
 
     public function getLocationString()
     {
-        $obj = PH::findLocationObjectOrDie($this);
-        return PH::getLocationString($obj);
+        // every kind of location ( Panorama / firewall and SCM / Prisma Access folders, devices, snippets ) - before
+        // only Panorama / firewall: "cannot find PanoramaConf or PANConf object" for an object of an SCM configuration
+        $location = PH::getLocationString($this);
+        if( $location === FALSE )
+            derr("cannot find the location of '" . ( method_exists($this, 'name') ? $this->name() : get_class($this) ) . "'");
+        return $location;
     }
 
     public function setSaseID( $saseID )

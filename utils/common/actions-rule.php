@@ -307,7 +307,7 @@ RuleCallContext::$commonActionFunctions['calculate-zones'] = array(
                             $newRuleName = $rule->owner->findAvailableName($rule->name());
                             $newRule = $rule->owner->cloneRule($rule, $newRuleName);
                             $newRule->to->setAny();
-                            $newRule->to->addZone($zoneContainer->parentCentralStore->findOrCreate($zoneToAdd));
+                            $newRule->to->addZone($zoneContainer->centralStore()->findOrCreate($zoneToAdd));
                             $string = "cloned NAT rule with name '{$newRuleName}' and TO zone='{$zoneToAdd}'";
                             PH::ACTIONlog( $context, $string );
 
@@ -328,7 +328,7 @@ RuleCallContext::$commonActionFunctions['calculate-zones'] = array(
                         if( $first )
                         {
                             $rule->to->setAny();
-                            $rule->to->addZone($zoneContainer->parentCentralStore->findOrCreate($zoneToAdd));
+                            $rule->to->addZone($zoneContainer->centralStore()->findOrCreate($zoneToAdd));
                             $string = "changed original NAT 'TO' zone='{$zoneToAdd}'";
                             PH::ACTIONlog( $context, $string );
 
@@ -340,7 +340,7 @@ RuleCallContext::$commonActionFunctions['calculate-zones'] = array(
                         $newRuleName = $rule->owner->findAvailableName($rule->name());
                         $newRule = $rule->owner->cloneRule($rule, $newRuleName);
                         $newRule->to->setAny();
-                        $newRule->to->addZone($zoneContainer->parentCentralStore->findOrCreate($zoneToAdd));
+                        $newRule->to->addZone($zoneContainer->centralStore()->findOrCreate($zoneToAdd));
                         $string = "cloned NAT rule with name '{$newRuleName}' and TO zone='{$zoneToAdd}'";
                         PH::ACTIONlog( $context, $string );
 
@@ -358,7 +358,7 @@ RuleCallContext::$commonActionFunctions['calculate-zones'] = array(
 
                 $zoneContainer->setAny();
                 foreach( $resolvedZones as $zone )
-                    $zoneContainer->addZone($zoneContainer->parentCentralStore->findOrCreate($zone));
+                    $zoneContainer->addZone($zoneContainer->centralStore()->findOrCreate($zone));
                 if( $context->isAPI )
                     $zoneContainer->API_sync();
             }
@@ -388,7 +388,7 @@ RuleCallContext::$commonActionFunctions['calculate-zones'] = array(
                         $newRuleName = $rule->owner->findAvailableName($rule->name());
                         $newRule = $rule->owner->cloneRule($rule, $newRuleName);
                         $newRule->to->setAny();
-                        $newRule->to->addZone($zoneContainer->parentCentralStore->findOrCreate($zoneToAdd));
+                        $newRule->to->addZone($zoneContainer->centralStore()->findOrCreate($zoneToAdd));
                         $string = "cloned NAT rule with name '{$newRuleName}' and TO zone='{$zoneToAdd}'";
                         PH::ACTIONlog( $context, $string );
 
@@ -404,7 +404,7 @@ RuleCallContext::$commonActionFunctions['calculate-zones'] = array(
                 }
 
                 foreach( $minus as $zone )
-                    $zoneContainer->addZone($zoneContainer->parentCentralStore->findOrCreate($zone));
+                    $zoneContainer->addZone($zoneContainer->centralStore()->findOrCreate($zone));
 
                 if( $context->isAPI )
                     $zoneContainer->API_sync();
@@ -438,12 +438,12 @@ RuleCallContext::$commonActionFunctions['calculate-zones'] = array(
                 elseif( $fromOrTo == 'to' )
                     $tag_add = 'unneeded-to-zone';
 
-                $objectFind = $rule->tags->parentCentralStore->findOrCreate($tag_add);
+                $objectFind = $rule->tags->centralStore()->findOrCreate($tag_add);
                 $rule->tags->addTag($objectFind);
 
                 if( $context->isAPI )
                 {
-                    $rule->tags->parentCentralStore->API_sync();
+                    $rule->tags->centralStore()->API_sync();
                     $rule->API_sync();
                 }
 
@@ -503,11 +503,11 @@ RuleCallContext::$commonActionFunctions['zone-add'] = array(
         else
             derr('unsupported');
 
-        $objectFind = $zoneContainer->parentCentralStore->find($context->arguments['zoneName']);
+        $objectFind = $zoneContainer->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null && $force == FALSE )
             derr("zone named '{$context->arguments['zoneName']}' not found, you can try to use xxx-add-force action instead", null, False);
 
-        $objectFind = $zoneContainer->parentCentralStore->findOrCreate($context->arguments['zoneName']);
+        $objectFind = $zoneContainer->centralStore()->findOrCreate($context->arguments['zoneName']);
         if( $objectFind === null )
             derr("zone named '{$context->arguments['zoneName']}' not found", null, FALSE);
 
@@ -562,12 +562,12 @@ RuleCallContext::$commonActionFunctions['zone-replace'] = array(
             derr('unsupported');
 
 
-        $zoneToReplace = $zoneContainer->parentCentralStore->find($zoneNameToReplace);
+        $zoneToReplace = $zoneContainer->centralStore()->find($zoneNameToReplace);
         if( $zoneToReplace === null )
         {
             if( !$force )
                 derr("zone '{$zoneNameToReplace}' does not exist. If it's intended then please use a REGEXP instead\n", null, False);
-            $zoneToReplace = $zoneContainer->parentCentralStore->createTmp($zoneNameToReplace);
+            $zoneToReplace = $zoneContainer->centralStore()->createTmp($zoneNameToReplace);
         }
 
 
@@ -578,12 +578,12 @@ RuleCallContext::$commonActionFunctions['zone-replace'] = array(
             return;
         }
 
-        $zoneForReplacement = $zoneContainer->parentCentralStore->find($zoneNameForReplacement);
+        $zoneForReplacement = $zoneContainer->centralStore()->find($zoneNameForReplacement);
         if( $zoneForReplacement === null )
         {
             if( !$force )
                 derr("zone '{$zoneNameForReplacement}' does not exist. If it's intended then please use option force=TRUE to bypass this safeguard", null, false);
-            $zoneForReplacement = $zoneContainer->parentCentralStore->createTmp($zoneNameForReplacement);
+            $zoneForReplacement = $zoneContainer->centralStore()->createTmp($zoneNameForReplacement);
         }
 
         if( $context->isAPI )
@@ -714,7 +714,7 @@ RuleCallContext::$supportedActions[] = array(
             return;
         }
 
-        $objectFind = $rule->from->parentCentralStore->find($context->arguments['zoneName']);
+        $objectFind = $rule->from->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null )
             derr("zone named '{$context->arguments['zoneName']}' not found", null, FALSE);
 
@@ -783,7 +783,7 @@ RuleCallContext::$supportedActions[] = array(
             }
             */
 
-            $objectFind = $rule->from->parentCentralStore->find($zone);
+            $objectFind = $rule->from->centralStore()->find($zone);
             if( $objectFind === null )
             {
                 mwarning("zone named '{$zone}' not found");
@@ -826,7 +826,7 @@ RuleCallContext::$supportedActions[] = array(
             return;
         }
 
-        $objectFind = $rule->from->parentCentralStore->find($context->arguments['zoneName']);
+        $objectFind = $rule->from->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null )
             derr("zone named '{$context->arguments['zoneName']}' not found", null, FALSE);
 
@@ -973,7 +973,7 @@ RuleCallContext::$supportedActions[] = array(
             return;
         }
 
-        $objectFind = $rule->from->parentCentralStore->find($context->arguments['zoneName']);
+        $objectFind = $rule->from->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null )
             derr("zone named '{$context->arguments['zoneName']}' not found", null, FALSE);
 
@@ -1042,7 +1042,7 @@ RuleCallContext::$supportedActions[] = array(
             }
             */
 
-            $objectFind = $rule->to->parentCentralStore->find($zone);
+            $objectFind = $rule->to->centralStore()->find($zone);
             if( $objectFind === null )
             {
                 mwarning("zone named '{$zone}' not found");
@@ -1089,7 +1089,7 @@ RuleCallContext::$supportedActions[] = array(
             return;
         }
 
-        $objectFind = $rule->from->parentCentralStore->find($context->arguments['zoneName']);
+        $objectFind = $rule->from->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null )
             derr("zone named '{$context->arguments['zoneName']}' not found", null, FALSE);
 
@@ -1904,6 +1904,11 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( !method_exists( $rule, 'setSourceIsNegated' ) )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "source negation is not supported for a rule of type '" . get_class( $rule ) . "'" );
+            return;
+        }
         if( $context->isAPI )
             $rule->API_setSourceIsNegated($context->arguments['YESorNO']);
         else
@@ -1924,6 +1929,11 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( !method_exists( $rule, 'setDestinationIsNegated' ) )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "destination negation is not supported for a rule of type '" . get_class( $rule ) . "'" );
+            return;
+        }
         if( $context->isAPI )
             $rule->API_setDestinationIsNegated($context->arguments['YESorNO']);
         else
@@ -1942,7 +1952,7 @@ RuleCallContext::$supportedActions[] = array(
     'section' => 'tag',
     'MainFunction' => function (RuleCallContext $context) {
         $rule = $context->object;
-        $objectFind = $rule->tags->parentCentralStore->find($context->arguments['tagName']);
+        $objectFind = $rule->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found", null, FALSE);
 
@@ -1960,12 +1970,12 @@ RuleCallContext::$supportedActions[] = array(
         $rule = $context->object;
         if( $context->isAPI )
         {
-            $objectFind = $rule->tags->parentCentralStore->find($context->arguments['tagName']);
+            $objectFind = $rule->tags->centralStore()->find($context->arguments['tagName']);
             if( $objectFind === null )
-                $objectFind = $rule->tags->parentCentralStore->API_createTag($context->arguments['tagName']);
+                $objectFind = $rule->tags->centralStore()->API_createTag($context->arguments['tagName']);
         }
         else
-            $objectFind = $rule->tags->parentCentralStore->findOrCreate($context->arguments['tagName']);
+            $objectFind = $rule->tags->centralStore()->findOrCreate($context->arguments['tagName']);
 
         if( $context->arguments['tagColor'] != 'none' )
         {
@@ -1987,7 +1997,7 @@ RuleCallContext::$supportedActions[] = array(
     'section' => 'tag',
     'MainFunction' => function (RuleCallContext $context) {
         $rule = $context->object;
-        $objectFind = $rule->tags->parentCentralStore->find($context->arguments['tagName']);
+        $objectFind = $rule->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found", null, FALSE);
 
@@ -2209,6 +2219,11 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( !isset( $rule->apps ) || $rule->apps === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "applications are not supported for a rule of type '" . get_class( $rule ) . "'" );
+            return;
+        }
         $appName = $context->arguments['appName'];
 
         $objectFind = $rule->apps->parentCentralStore->find($appName);
@@ -2236,6 +2251,11 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( !isset( $rule->apps ) || $rule->apps === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "applications are not supported for a rule of type '" . get_class( $rule ) . "'" );
+            return;
+        }
         $objectFind = $rule->apps->parentCentralStore->findorCreate($context->arguments['appName']);
         if( $objectFind === null )
             derr("application named '{$context->arguments['appName']}' not found", null, FALSE);
@@ -2258,6 +2278,11 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( !isset( $rule->apps ) || $rule->apps === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "applications are not supported for a rule of type '" . get_class( $rule ) . "'" );
+            return;
+        }
         $objectFind = $rule->apps->parentCentralStore->find($context->arguments['appName']);
         if( $objectFind === null )
             derr("application named '{$context->arguments['appName']}' not found", null, FALSE);
@@ -2278,6 +2303,11 @@ RuleCallContext::$supportedActions[] = array(
         {
             $string = "DefaultSecurityRule - action not supported";
             PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
+        if( !isset( $rule->apps ) || $rule->apps === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "applications are not supported for a rule of type '" . get_class( $rule ) . "'" );
             return;
         }
         $objectFind = $rule->apps->parentCentralStore->find($context->arguments['appName']);

@@ -1241,10 +1241,13 @@ class Rule
 
         //Workaround
         $zoneContainer->findParentCentralStore('zoneStore');
-        $zoneStore = $zoneContainer->parentCentralStore;
+        $zoneStore = $zoneContainer->centralStore();
 
 
         $system = $this->owner->owner;
+        // SCM / Prisma Access: no virtual routers / interfaces of a firewall in the configuration
+        if( $system instanceof Container || $system instanceof DeviceCloud || $system instanceof DeviceOnPrem || $system instanceof Snippet )
+            derr( "zone calculation needs the routing (virtual routers / interfaces) of a firewall - not available in an SCM / Prisma Access configuration", null, FALSE );
 
         $RouterStore = "virtualRouterStore";
         if( get_class($system) == "VirtualSystem" && isset($system->owner) && get_class($system->owner) == "PANConf" )
@@ -1632,12 +1635,12 @@ class Rule
                 elseif( $fromOrTo == 'to' )
                     $tag_add = 'unneeded-to-zone';
 
-                $objectFind = $this->tags->parentCentralStore->findOrCreate($tag_add);
+                $objectFind = $this->tags->centralStore()->findOrCreate($tag_add);
                 $this->tags->addTag($objectFind);
 
                 if( $isAPI )
                 {
-                    $this->tags->parentCentralStore->API_sync();
+                    $this->tags->centralStore()->API_sync();
                     $this->API_sync();
                 }
             }
@@ -1684,10 +1687,13 @@ class Rule
 
         //Workaround
         $zoneContainer->findParentCentralStore('zoneStore');
-        $zoneStore = $zoneContainer->parentCentralStore;
+        $zoneStore = $zoneContainer->centralStore();
 
 
         $system = $this->owner->owner;
+        // SCM / Prisma Access: no virtual routers / interfaces of a firewall in the configuration
+        if( $system instanceof Container || $system instanceof DeviceCloud || $system instanceof DeviceOnPrem || $system instanceof Snippet )
+            derr( "zone calculation needs the routing (virtual routers / interfaces) of a firewall - not available in an SCM / Prisma Access configuration", null, FALSE );
 
         $RouterStore = "virtualRouterStore";
         if( get_class($system) == "VirtualSystem" && isset($system->owner) && get_class($system->owner) == "PANConf" )
@@ -2189,12 +2195,12 @@ class Rule
                 elseif( $fromOrTo == 'to' )
                     $tag_add = 'unneeded-to-zone';
 
-                $objectFind = $this->tags->parentCentralStore->findOrCreate($tag_add);
+                $objectFind = $this->tags->centralStore()->findOrCreate($tag_add);
                 $this->tags->addTag($objectFind);
 
                 if( $isAPI )
                 {
-                    $this->tags->parentCentralStore->API_sync();
+                    $this->tags->centralStore()->API_sync();
                     $this->API_sync();
                 }
 

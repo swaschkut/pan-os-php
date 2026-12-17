@@ -889,9 +889,11 @@ class NatRule extends Rule
             $this->snatinterface = $newSNATInterface;
 
 
-        if( get_class( $this->owner->owner->owner ) != "PanoramaConf" )
+        // the interfaces of a firewall: not in a Panorama / SCM / Prisma Access configuration ( no network there )
+        $root = $this->owner->owner->owner;
+        if( get_class( $root ) != "PanoramaConf" && isset( $root->network ) && $root->network !== null )
         {
-            $tmp_interface = $this->owner->owner->owner->network->findInterface($this->snatinterface);
+            $tmp_interface = $root->network->findInterface($this->snatinterface);
             if( $tmp_interface != null )
                 $tmp_interface->addReference($this);
             else

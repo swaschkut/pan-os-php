@@ -296,22 +296,20 @@ AddressCallContext::$supportedActions[] = array(
             $addressGroupToAdd = $object->owner->find($addressGroupName);
         else
         {
-            if( get_class($object->owner->owner) == "DeviceGroup" )
+            if( in_array( get_class($object->owner->owner), array( "DeviceGroup", "Container", "DeviceCloud", "DeviceOnPrem" ), TRUE ) )
             {
-                if( isset($object->owner->owner->childLocations(TRUE)[$objectlocation]) )
+                // the group must be in a location below the one of the object: a group sees the objects of its own
+                // location and of the locations above, not the ones below ( before: checked against the locations
+                // above and then looked up below - "Undefined array key", Panorama as well )
+                $below = $object->owner->owner->childLocations(TRUE);
+                if( !isset($below[$deviceGroupName]) )
                 {
-                    $string = "because address object is configured in Child DeviceGroup";
-                    PH::ACTIONstatus( $context, "SKIPPED", $string );
-                    return;
-                }
-                if( !isset($object->owner->owner->parentLocations()[$deviceGroupName]) )
-                {
-                    $string = "because address object is configured at another child DeviceGroup at same level";
+                    $string = "because '" . $deviceGroupName . "' is not a location below '" . $objectlocation . "' - a group there cannot reference this object";
                     PH::ACTIONstatus( $context, "SKIPPED", $string );
                     return;
                 }
 
-                $deviceGroupToAdd = $object->owner->owner->childLocations(TRUE)[$deviceGroupName];
+                $deviceGroupToAdd = $below[$deviceGroupName];
             }
             elseif( get_class($object->owner->owner) == "PanoramaConf" )
                 $deviceGroupToAdd = $object->owner->owner->findDeviceGroup($deviceGroupName);
@@ -407,7 +405,7 @@ AddressCallContext::$supportedActions[] = array(
             return;
         }
 
-        $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
+        $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found");
 
@@ -439,12 +437,12 @@ AddressCallContext::$supportedActions[] = array(
 
         if( $context->isAPI )
         {
-            $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
+            $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
             if( $objectFind === null )
-                $objectFind = $object->tags->parentCentralStore->API_createTag($context->arguments['tagName']);
+                $objectFind = $object->tags->centralStore()->API_createTag($context->arguments['tagName']);
         }
         else
-            $objectFind = $object->tags->parentCentralStore->findOrCreate($context->arguments['tagName']);
+            $objectFind = $object->tags->centralStore()->findOrCreate($context->arguments['tagName']);
 
         if( $context->isAPI )
             $object->tags->API_addTag($objectFind);
@@ -471,7 +469,7 @@ AddressCallContext::$supportedActions[] = array(
             return;
         }
 
-        $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
+        $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found");
 
@@ -557,18 +555,19 @@ AddressCallContext::$supportedActions[] = array(
     {
         $object = $context->object;
 
-        $location = PH::findLocationObjectOrDie($object);
-        if( $location->isFirewall() || $location->isVirtualSystem() )
+        // the location of the object: Panorama shared -> every device group; a device group / SCM folder -> the
+        // locations below it; firewall, vsys, snippet: nothing below
+        $location = $object->owner->owner;
+        if( $location instanceof PanoramaConf )
+            $locations = $location->deviceGroups;
+        elseif( method_exists( $location, 'childLocations' ) )
+            $locations = $location->childLocations(TRUE);
+        else
+            return FALSE;
+        if( count( $locations ) == 0 )
             return FALSE;
 
-        if( $location->isPanorama() )
-            $locations = $location->deviceGroups;
-        else
-        {
-            $locations = $location->childLocations(TRUE);
-        }
-
-        $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
+        $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found");
         foreach( $locations as $deviceGroup )
@@ -1829,8 +1828,10 @@ AddressCallContext::$supportedActions[] = array(
 AddressCallContext::$supportedActions[] = array(
     'name' => 'display_upper_level_object',
     'MainFunction' => function (AddressCallContext $context) {
-        $location = PH::findLocationObjectOrDie($context->object);
-        if( $location->isFirewall() || $location->isPanorama() || $location->isVirtualSystem() )
+        // the location of the object: DeviceGroup / SCM folder ( Container, DeviceCloud, DeviceOnPrem ) - Panorama
+        // shared, firewall, vsys and snippets have nothing above
+        $location = $context->object->owner->owner;
+        if( !( $location instanceof DeviceGroup ) && !( $location instanceof Container ) && !( $location instanceof DeviceCloud ) && !( $location instanceof DeviceOnPrem ) )
             return FALSE;
 
         $store = $context->object->owner;
@@ -1855,16 +1856,17 @@ AddressCallContext::$supportedActions[] = array(
     'MainFunction' => function (AddressCallContext $context) {
         $object = $context->object;
 
-        $location = PH::findLocationObjectOrDie($object);
-        if( $location->isFirewall() || $location->isVirtualSystem() )
-            return FALSE;
-
-        if( $location->isPanorama() )
+        // the location of the object: Panorama shared -> every device group; a device group / SCM folder -> the
+        // locations below it; firewall, vsys, snippet: nothing below
+        $location = $object->owner->owner;
+        if( $location instanceof PanoramaConf )
             $locations = $location->deviceGroups;
-        else
-        {
+        elseif( method_exists( $location, 'childLocations' ) )
             $locations = $location->childLocations(TRUE);
-        }
+        else
+            return FALSE;
+        if( count( $locations ) == 0 )
+            return FALSE;
 
         foreach( $locations as $deviceGroup )
         {
@@ -2813,6 +2815,19 @@ AddressCallContext::$supportedActions[] = array(
         {
             if( get_class($object->owner->owner->owner) == "PanoramaConf" )
                 $xmlDoc = $object->owner->owner->owner->xmldoc;
+        }
+
+        // other locations (SCM / Prisma Access folders, snippets, a template of Panorama): the document of the
+        // configuration - before "Undefined variable $xmlDoc"
+        if( !isset( $xmlDoc ) )
+        {
+            $root = PH::findRootObjectOrDie( $object->owner );
+            $xmlDoc = $root->xmldoc ?? null;
+        }
+        if( $xmlDoc === null )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "no XML document of the configuration found for this location" );
+            return;
         }
 
         $string1 = "";

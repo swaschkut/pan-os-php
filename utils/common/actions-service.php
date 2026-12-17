@@ -1419,7 +1419,7 @@ ServiceCallContext::$supportedActions[] = array(
     'section' => 'tag',
     'MainFunction' => function (ServiceCallContext $context) {
         $object = $context->object;
-        $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
+        $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found");
 
@@ -1437,12 +1437,12 @@ ServiceCallContext::$supportedActions[] = array(
         $object = $context->object;
         if( $context->isAPI )
         {
-            $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
+            $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
             if( $objectFind === null )
-                $objectFind = $object->tags->parentCentralStore->API_createTag($context->arguments['tagName']);
+                $objectFind = $object->tags->centralStore()->API_createTag($context->arguments['tagName']);
         }
         else
-            $objectFind = $object->tags->parentCentralStore->findOrCreate($context->arguments['tagName']);
+            $objectFind = $object->tags->centralStore()->findOrCreate($context->arguments['tagName']);
 
         if( $context->isAPI )
             $object->tags->API_addTag($objectFind);
@@ -1456,7 +1456,7 @@ ServiceCallContext::$supportedActions[] = array(
     'section' => 'tag',
     'MainFunction' => function (ServiceCallContext $context) {
         $object = $context->object;
-        $objectFind = $object->tags->parentCentralStore->find($context->arguments['tagName']);
+        $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found");
 

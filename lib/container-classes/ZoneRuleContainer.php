@@ -51,6 +51,19 @@ class ZoneRuleContainer extends ObjRuleContainer
         #$this->findParentCentralStore( 'zoneStore' );
     }
 
+    /**
+     * the zone store the zones of this rule come from. Looked up when it is not set: a rule made from the XML
+     * template (rules of an SCM / Prisma Access configuration) has no owner when its zone containers are created -
+     * the zone actions / filters then failed with "Call to a member function find() on null"
+     * @return ZoneStore|null
+     */
+    public function centralStore()
+    {
+        if( $this->parentCentralStore === null )
+            $this->findParentCentralStore( 'zoneStore' );
+        return $this->parentCentralStore;
+    }
+
 
     /**
      * add a Zone to this store
@@ -62,7 +75,7 @@ class ZoneRuleContainer extends ObjRuleContainer
         /*
         if( is_string($Obj) )
         {
-            $f = $this->parentCentralStore->findOrCreate($Obj);
+            $f = $this->centralStore()->findOrCreate($Obj);
             if( $f === null )
             {
                 derr(": Error : cannot find tag named '".$Obj."'\n");
@@ -234,7 +247,7 @@ class ZoneRuleContainer extends ObjRuleContainer
                 else
                 {
                     // 2.1.60 reading for shared rules: placeholder zone (unchanged)
-                    $f = $this->parentCentralStore->findOrCreate($zoneName, $this);
+                    $f = $this->centralStore()->findOrCreate($zoneName, $this);
                     if( !$this->has($f) )
                     {
                         $this->o[] = $f;
@@ -300,7 +313,7 @@ class ZoneRuleContainer extends ObjRuleContainer
                             #print "Zone: ".$node->textContent." NOT found \n";
 
                         //this is needed to get type=rule 'filter=(from has XZY) - back into working mode
-                        $f = $this->parentCentralStore->findOrCreate($node->textContent, $this);
+                        $f = $this->centralStore()->findOrCreate($node->textContent, $this);
                         if (!$this->has($f))
                         {
                             $this->o[] = $f;
@@ -322,7 +335,7 @@ class ZoneRuleContainer extends ObjRuleContainer
                 else
                 {
                     //if zone is not found in Template / Template-Stack
-                    $f = $this->parentCentralStore->findOrCreate($node->textContent, $this);
+                    $f = $this->centralStore()->findOrCreate($node->textContent, $this);
                     if( !$this->has($f) )
                     {
                         $this->o[] = $f;
@@ -334,7 +347,7 @@ class ZoneRuleContainer extends ObjRuleContainer
             else
             {
                 //if NOT Panorama / Device-Group
-                $f = $this->parentCentralStore->findOrCreate($node->textContent, $this);
+                $f = $this->centralStore()->findOrCreate($node->textContent, $this);
                 if( !$this->has($f) )
                 {
                     $this->o[] = $f;
@@ -543,7 +556,7 @@ class ZoneRuleContainer extends ObjRuleContainer
                 }
 
                 //this is needed to get type=rule 'filter=(from has XZY) - back into working mode
-                $f = $this->parentCentralStore->findOrCreate($zoneName, $this);
+                $f = $this->centralStore()->findOrCreate($zoneName, $this);
                 if (!$this->has($f))
                 {
                     $this->o[] = $f;
@@ -557,7 +570,7 @@ class ZoneRuleContainer extends ObjRuleContainer
         else
         {
             //if zone is not found in Template / Template-Stack
-            $f = $this->parentCentralStore->findOrCreate($zoneName, $this);
+            $f = $this->centralStore()->findOrCreate($zoneName, $this);
             if( !$this->has($f) )
             {
                 $this->o[] = $f;
@@ -700,14 +713,14 @@ class ZoneRuleContainer extends ObjRuleContainer
 
             $z = $res['zone'];
             if( $z === null )
-                $z = $this->parentCentralStore->findOrCreate($zoneName);   // tmp-Zone
+                $z = $this->centralStore()->findOrCreate($zoneName);   // tmp-Zone
 
             $ret[$target] = array('zone' => $z, 'status' => $status, 'candidates' => $candidates);
         }
 
         // DG has firewalls, but the Target excludes all of them: rule is pushed nowhere -> not protected
         if( count($ret) == 0 )
-            $ret['---'] = array('zone' => $this->parentCentralStore->findOrCreate($zoneName), 'status' => 'no-target', 'candidates' => array());
+            $ret['---'] = array('zone' => $this->centralStore()->findOrCreate($zoneName), 'status' => 'no-target', 'candidates' => array());
 
         return $ret;
     }
