@@ -480,6 +480,30 @@ class RuleStore
                 $dgToInspect = $nextDgToInspect;
             }
         }
+        else if( in_array($ownerC, array('Container', 'DeviceCloud', 'DeviceOnPrem', 'Snippet'), TRUE) )
+        {
+            // SCM / Prisma Access: the rule name must be free in the folders above ( a firewall gets their rules ) and
+            // below ( folders and device folders that get the rules of this one ) - before: derr('unsupported'), rule
+            // copy / clone / rename on SCM stopped
+            $varName = $this->getStoreVarName();
+            $location = $this->owner;
+            $toInspect = array_merge(array_values($location->parentLocations()), array_values($location->childLocations(TRUE)));
+            $root = $location->owner;
+            if( $ownerC == 'Container' && is_object($root) )
+                foreach( array('getDeviceClouds', 'getDeviceOnPrems') as $getter )
+                    if( method_exists($root, $getter) )
+                        foreach( $root->$getter() as $device )
+                            if( in_array($location, $device->parentLocations(), TRUE) )
+                                $toInspect[] = $device;
+
+            foreach( $toInspect as $sub )
+            {
+                if( $sub === $location || !isset($sub->$varName) || !is_object($sub->$varName) )
+                    continue;
+                if( !$sub->$varName->isRuleNameAvailable($name, FALSE) )
+                    return FALSE;
+            }
+        }
         else
             derr('unsupported');
 

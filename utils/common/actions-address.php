@@ -2872,6 +2872,10 @@ AddressCallContext::$supportedActions[] = array(
     {
         $remove_known_references = false;
 
+        // no object with an XPath found ( e.g. every object predefined / read only ): an empty list, not null
+        if( !is_array( $context->objectList ) )
+            $context->objectList = array();
+
         //optimise array
         foreach( $context->objectList as $key => &$object )
         {
