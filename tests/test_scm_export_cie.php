@@ -46,6 +46,9 @@ class StandInCIEConnector
     public $noCie = FALSE;
     public $groupRequests = array();
     public $oddGroups = FALSE;
+    /** authentication profiles: name => names of its authentication types ( the first one is its default ) */
+    public $profiles = array( 'corp-sso' => array( 'entra-saml' ), 'guest' => array( 'entra-saml', 'client-cert' ) );
+    public $typeChange = array();
 
     public function __construct( $t ) { $this->t = $t; }
 
@@ -61,6 +64,21 @@ class StandInCIEConnector
             return $no( 403 );
         switch( $path )
         {
+            // the Cloud Authentication Service: ids, dates and the tenant differ per tenant; names do not
+            case '/cie/cas/v1/auth-profiles':
+                return $ok( array( array( 'cas_tenant_id' => $t . '-cas', 'display_name' => 'tenant ' . $t, 'profiles' => array_map( function( $n ) use ( $t ) {
+                    return array( 'profile_id' => $t . '-p-' . $n, 'display_name' => $n, 'mode' => count( $this->profiles[$n] ) > 1 ? 'multi' : 'single', 'mfa_enforceable' => TRUE, 'client_cert_exists' => in_array( 'client-cert', $this->profiles[$n], TRUE ), 'auth_types' => array( 'saml' ) ); },
+                    array_keys( $this->profiles ) ) ) ) );
+            case '/cie/cas/v1/detailed-auth-profiles':
+                $type = function( $n ) use ( $t ) { return ( $this->typeChange[$n] ?? array() ) + array( '_id' => $t . '-t-' . $n, 'authTypeName' => $n, 'type' => $n === 'client-cert' ? 'cert' : 'saml', 'entityId' => 'https://idp.example/' . $n,
+                    'sso' => 'https://idp.example/sso', 'signCert' => array( array( 'cert' => "-----BEGIN CERTIFICATE-----\nMIIB" . $n . "\n-----END CERTIFICATE-----", 'cn' => 'idp.example', 'expiration' => '2030-01-01', 'crl' => array(), 'sn' => '01' ) ),
+                    'casTId' => $t . '-cas', 'cspId' => $t . '-csp', 'clientSecret' => 'secret-of-' . $t, 'maxClockSkew' => 60, 'mfaEnabled' => FALSE, 'dateCreated' => 1700000000 + strlen( $t ), 'dateModified' => 1700000000 + strlen( $t ) ); };
+                $out = array();
+                foreach( $this->profiles as $n => $types )
+                    $out[] = array( '_id' => $t . '-p-' . $n, 'casTId' => $t . '-cas', 'cspId' => $t . '-csp', 'profileName' => $n, 'auth_types' => array_map( $type, $types ),
+                        'groupMap' => count( $types ) > 1 ? array( array( 'group' => 'cn=guests', 'authType' => $t . '-t-' . $types[1] ) ) : array(), 'defaultAuthType' => $t . '-t-' . $types[0],
+                        'dssUsrAttr' => 'userPrincipalName', 'dssGroupAttr' => 'memberOf', 'dateCreated' => 1700000000 + strlen( $t ), 'dateModified' => 1700000000 + strlen( $t ) );
+                return $ok( $out );
             case '/cie/directory-sync/v1/domains':
                 return $ok( array( 'success' => TRUE, 'result' => array_map( function( $d ) use ( $t ) { return array( 'domain' => $d, 'type' => 'azure', 'id' => $t . '-' . $d, 'lastSync' => time() ); }, $this->domains ) ) );
             case '/cie/directory-sync/v1/cache-groups':
@@ -129,7 +147,7 @@ $inst = $read( 'tenant/01_instances.json' )['data'];
 eq( array( array_column( $inst, 'app_id' ), array_unique( array_column( $inst, 'auth_code' ) ), strpos( (string)file_get_contents( $dirA . '/tenant/01_instances.json' ), 'CODE-aaaa' ), $m['tenant'], $m['cie'] ),
     array( array( 'directory_sync', 'dlp', 'prisma_access', 'strata_cloud_manager' ), array( '***REDACTED***' ), FALSE,
         array( 'products' => array( 'directory_sync', 'dlp', 'prisma_access', 'strata_cloud_manager' ), 'cie' => array( 'region' => 'de', 'status' => 'running' ) ),
-        array( 'domains' => 2, 'groups' => 2002, 'dug_groups' => 2, 'groups_by_domain' => array( 'corp.example' => 2001, 'lab.example' => 1 ), 'group_counts' => array( 'corp.example' => 2001, 'lab.example' => 1 ) ) ),
+        array( 'domains' => 2, 'groups' => 2002, 'dug_groups' => 2, 'groups_by_domain' => array( 'corp.example' => 2001, 'lab.example' => 1 ), 'group_counts' => array( 'corp.example' => 2001, 'lab.example' => 1 ), 'auth_profiles' => 2, 'auth_types' => 2 ) ),
     'tenant: the product instances of the TSG - the activation code is not stored; manifest: the products, the Cloud Identity Engine of the TSG ( directory_sync ), the counts of cie' );
 
 // ---- the default: the groups are not read ( slow for a large directory ) - only how many a directory has
@@ -156,7 +174,7 @@ $cmp = function( StandInCIEConnector $l, StandInCIEConnector $r, $label ) use ( 
 $l = new StandInCIEConnector( 'aaaa' ); $l->groups = array( 'corp.example' => 3, 'lab.example' => 1 );
 $r = new StandInCIEConnector( 'bbbbbb' ); $r->groups = array( 'corp.example' => 3, 'lab.example' => 1 );
 list( $diff, $c ) = $cmp( $l, $r, 'eq' );
-eq( array( $diff, array_keys( $c->notChecked() ), (bool)preg_grep( '/authentication types/', $c->notChecked()['cie'] ) ), array( array(), array( 'cie' ), TRUE ),
+eq( array( $diff, array_keys( $c->notChecked() ), (bool)preg_grep( '/CA chains/', $c->notChecked()['cie'] ) ), array( array(), array( 'cie' ), TRUE ),
     'compare of two tenants with the same directories, groups, cloud dynamic user groups and products ( other ids, dates ): no difference - and the parts no API returns are named as NOT CHECKED' );
 $r = new StandInCIEConnector( 'bbbbbb' );
 $r->domains = array( 'corp.example', 'new.example' ); $r->groups = array( 'corp.example' => 4, 'new.example' => 0 ); $r->dugs = array( 'corp.example' => array( 'sales_cdug' ) );
@@ -168,6 +186,30 @@ eq( array( $has( '#^cie/domains only_left lab\.example$#' ), $has( '#^cie/domain
     array( 1, 1, 1, 1, 1, 1, 1, 2 ),
     'compare: a directory only one tenant has ( both ways ), a group, a cloud dynamic user group, a product - each named; the categories of a directory only one tenant has' );
 
+// ---- authentication profiles / types ( /cie/cas/v1 ): by name, no id / secret / certificate text of the tenant
+$a5 = new StandInCIEConnector( 'aaaa' );
+list( $m, $read, $dirA5 ) = $run( $a5, 'auth' );
+$prof = $read( 'cie/06_auth-profiles.json' )['data']; $types = $read( 'cie/07_auth-types.json' )['data'];
+$text = (string)file_get_contents( $dirA5 . '/cie/06_auth-profiles.json' ) . (string)file_get_contents( $dirA5 . '/cie/07_auth-types.json' );
+eq( array( array_column( $prof, '_name' ), $prof[1]['auth_types'], $prof[1]['defaultAuthType'], $prof[1]['groupMap'][0]['authType'], $prof[1]['mode'], $prof[1]['client_cert_exists'],
+        array_column( $types, '_name' ), $types[1]['_profiles'], $types[1]['clientSecret'], isset( $types[1]['signCert'][0]['cert'] ), strlen( $types[1]['signCert'][0]['cert_sha256'] ), $types[1]['signCert'][0]['sn'],
+        strpos( $text, 'aaaa' ), strpos( $text, 'BEGIN CERTIFICATE' ) ),
+    array( array( 'corp-sso', 'guest' ), array( 'client-cert', 'entra-saml' ), '@entra-saml', '@client-cert', 'multi', TRUE,
+        array( 'client-cert', 'entra-saml' ), array( 'corp-sso', 'guest' ), '***REDACTED***', FALSE, 64, '01', FALSE, FALSE ),
+    'cie: the authentication profiles ( their authentication types, the default one, the group map by NAME; mode ) and the authentication types the profiles use ( with their profiles ) - no id of the tenant, no secret, a certificate as its serial number and SHA-256' );
+// two tenants: the same profiles ( other ids / dates / secret ) are equal; a profile only one has, another IdP address: named
+$r5 = new StandInCIEConnector( 'bbbbbb' );
+list( $diff ) = $cmp( $a5, $r5, 'auth-eq' );
+$r6 = new StandInCIEConnector( 'bbbbbb' ); $r6->profiles = array( 'corp-sso' => array( 'entra-saml' ) ); $r6->typeChange = array( 'entra-saml' => array( 'sso' => 'https://other.example/sso' ) );
+list( $diff6 ) = $cmp( $a5, $r6, 'auth-ne' );
+eq( array( count( preg_grep( '#^cie/auth-#', $diff ) ), array_values( preg_grep( '#^cie/auth-#', $diff6 ) ) ),
+    array( 0, array( 'cie/auth-profiles only_left guest', 'cie/auth-types changed entra-saml _profiles,sso', 'cie/auth-types only_left client-cert' ) ),
+    'compare: the same authentication profiles in two tenants are equal ( ids, dates, the secret do not count ); a profile / type only one tenant has and a changed address of the IdP are named' );
+// a tenant without authentication profiles: empty lists, no error
+$e5 = new StandInCIEConnector( 'ee' ); $e5->profiles = array();
+list( $m, $read ) = $run( $e5, 'auth-none' );
+eq( array( $read( 'cie/06_auth-profiles.json' )['data'], $read( 'cie/07_auth-types.json' )['data'], $m['cie']['auth_profiles'], $m['errors'] ), array( array(), array(), 0, 0 ), 'a tenant without authentication profiles: empty lists, no error' );
+
 // ---- an answer of the groups query the export does not understand is an error, not "no groups"
 $u = new StandInCIEConnector( 'uu' ); $u->oddGroups = TRUE;
 list( $m, $read ) = $run( $u, 'u' );
@@ -177,7 +219,7 @@ eq( array( $m['errors'], $m['cie']['groups'], strpos( (string)$read( 'cie/05_gro
 // ---- no Cloud Identity Engine / no role: unavailable, no error; the instances still read
 $n = new StandInCIEConnector( 'cc' ); $n->noCie = TRUE;
 list( $m ) = $run( $n, 'n' );
-eq( array( $m['cie'], $m['errors'], count( preg_grep( '#^cie/#', $m['unavailable'] ) ), count( $m['tenant']['products'] ) ), array( null, 0, 5, 4 ), 'the Directory Sync API refuses ( HTTP 403 ): the area is unavailable, no error; the instances are read' );
+eq( array( $m['cie'], $m['errors'], count( preg_grep( '#^cie/#', $m['unavailable'] ) ), count( $m['tenant']['products'] ) ), array( null, 0, 7, 4 ), 'the Directory Sync API refuses ( HTTP 403 ): the area is unavailable, no error; the instances are read' );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $x )

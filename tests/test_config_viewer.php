@@ -1218,7 +1218,7 @@ $pdlp = $alice->call( 'GET', $EG . '/scm/pa/dlp' );
 eq( array( status( $pdlp ), $pdlp[1]['page'] ?? null, array_key_exists( 'endpoints', (array)$pdlp[1] ) ? $pdlp[1]['endpoints'] : 'x', in_array( 'dlp', $alice->call( 'GET', $EG )[1]['scm_areas'] ?? array(), TRUE ) ), array( 200, 'dlp', null, TRUE ),
     'SCM tab Enterprise DLP: the page of the area dlp of scm_pa_export.php ( all its endpoints ); the SCM import reads the area as well' );
 $pcie = $alice->call( 'GET', $EG . '/scm/pa/cie' ); $plic = $alice->call( 'GET', $EG . '/scm/pa/licences' );
-eq( array( status( $pcie ), status( $plic ), count( $pcie[1]['not_checked'] ?? array() ) > 0 && (bool)preg_grep( '/authentication types/', $pcie[1]['not_checked'] ), $plic[1]['not_checked'] ?? null,
+eq( array( status( $pcie ), status( $plic ), count( $pcie[1]['not_checked'] ?? array() ) > 0 && (bool)preg_grep( '/CA chains/', $pcie[1]['not_checked'] ), $plic[1]['not_checked'] ?? null,
         count( array_intersect( array( 'cie', 'tenant' ), $alice->call( 'GET', $EG )[1]['scm_areas'] ?? array() ) ) ), array( 200, 200, TRUE, array(), 2 ),
     'SCM tab Cloud Identity Engine / Licences and instances: the pages of the areas cie and tenant; the page of CIE names what no API returns ( not checked ); the SCM import reads both areas' );
 $pdel = $alice->call( 'DELETE', $EG . '/scm/pa/infra/aaaa1111' );

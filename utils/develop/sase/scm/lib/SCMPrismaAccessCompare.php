@@ -65,7 +65,7 @@ class SCMPrismaAccessCompare
         'cie' => array(
             'how the directories are connected: Cloud Identity agents, sync interval of the cloud directories, group filters',
             'attributes: the mapping of the directory attributes, custom attributes',
-            'authentication: authentication types (SAML, OIDC, client certificate), authentication profiles, CA chains',
+            'authentication: an authentication type no authentication profile uses, CA chains',
             'user context, risk sources, secrets vault',
             'the users of the directories (not exported: personal data - the groups are)',
         ),

@@ -363,8 +363,8 @@ class SCMPrismaAccessExport
             $d( 92, 'role', $dlp1 . "role", array( 'internal' => true, 'keep' => array( 'role', 'roles', 'privileges', 'managementPlatform', 'service' ) ) ),
 
             //Cloud Identity Engine - the public Directory Sync API mounted on SCM ( /cie/directory-sync/v1 ); documentation /
-            //compare only. The API of the CIE pages ( agents, attributes, authentication types / profiles ) does not accept
-            //the service account token: SCMPrismaAccessCompare::NOT_CHECKED. 2-4 are read per domain of 1.
+            //compare only. The API of the CIE pages ( agents, attributes, CA chains ) does not accept the service account
+            //token: SCMPrismaAccessCompare::NOT_CHECKED. 2-5 are read per domain of 1.
             array( 'area' => self::AREA_CIE, 'order' => 1, 'name' => 'domains', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => "/cie/directory-sync/v1/domains", 'depends_on' => array() ),
             // 2: how many groups a directory has ( one small request per directory ); the groups themselves ( 5 ): only when
             // asked for ( cieGroups / cie-groups ) - a large directory takes minutes
@@ -375,6 +375,11 @@ class SCMPrismaAccessExport
         ), $this->cieGroups ? array(
             array( 'area' => self::AREA_CIE, 'order' => 5, 'name' => 'groups', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'post', 'url' => "/cie/directory-sync/v1/cache-groups", 'depends_on' => array( 'cie/domains' ) ),
         ) : array(), array(
+            // 6-7: authentication ( measured 2026-12-18 ): the proxy of the Cloud Authentication Service on the API host,
+            // /cie/cas/v1 - named by the Prisma Browser guide of pan.dev, takes the token of the service account. One
+            // answer holds the profiles with their authentication types: both files come from it.
+            array( 'area' => self::AREA_CIE, 'order' => 6, 'name' => 'auth-profiles', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'cas' => 'profiles', 'url' => "/cie/cas/v1/detailed-auth-profiles", 'depends_on' => array() ),
+            array( 'area' => self::AREA_CIE, 'order' => 7, 'name' => 'auth-types', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'cas' => 'types', 'url' => "/cie/cas/v1/detailed-auth-profiles", 'depends_on' => array( 'cie/auth-profiles' ) ),
             //the product instances of the TSG ( Subscription Service ): which products, licence, status, region - and which
             //Cloud Identity Engine tenant belongs to the TSG ( app_id directory_sync ). The activation code is not stored.
             array( 'area' => self::AREA_TENANT, 'order' => 1, 'name' => 'instances', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => $this->saseApiUrl() . "/subscription/v1/instances", 'depends_on' => array() ),
@@ -647,6 +652,23 @@ class SCMPrismaAccessExport
             return $r['json'];
         };
 
+        if( !empty($endpoint['cas']) )
+        {
+            if( $this->cieCas === null )
+            {
+                $json = $call( "GET", $base . $endpoint['url'] );
+                if( $json === null )
+                    return $out;
+                // mode / MFA / client certificate of a profile: the short list knows them ( not needed: left out when refused )
+                $short = $this->connector->sendSCMAPIRequest( "GET", $base . dirname($endpoint['url']) . "/auth-profiles", false, FALSE );
+                $this->cieCas = self::cieCasEntries( $json, $short['errors'] === null && is_array($short['json']) ? $short['json'] : array() );
+            }
+            $out['http_code'] = 200;
+            $out['data'] = $this->cieCas[$endpoint['cas']];
+            $out['total'] = count($out['data']);
+            return $out;
+        }
+
         if( empty($endpoint['per_domain']) )
         {
             $json = $call( "GET", $base . $endpoint['url'] );
@@ -749,15 +771,110 @@ class SCMPrismaAccessExport
         return $out;
     }
 
+    /** the answer of /cie/cas/v1/detailed-auth-profiles, once per export */
+    private $cieCas = null;
+    /** fields of the Cloud Authentication Service that belong to the tenant / the moment: not stored */
+    const CIE_CAS_VOLATILE = array( '_id', 'casTId', 'cspId', 'cas_tenant_id', 'dateCreated', 'dateModified' );
+
+    /**
+     * the authentication profiles and types of the Cloud Identity Engine, as they are stored and compared:
+     *   profiles: by name ( '_name' = profileName ); their authentication types, the default one and the ones of the group
+     *             map by NAME ( the ids differ per tenant ); mode / MFA / client certificate from the short list
+     *   types:    one entry per authentication type the profiles use ( '_name' = authTypeName ), with '_profiles'. A
+     *             certificate is stored as its subject, serial number, expiry and SHA-256 - not its text. A field that
+     *             holds a secret is not stored.
+     * No id of the tenant is kept. An authentication type no profile uses is not in the answer of the API.
+     * @param array $detailed the answer of detailed-auth-profiles
+     * @param array $short the answer of auth-profiles ( [ {cas_tenant_id, profiles: [ {profile_id, mode, ...} ]} ] )
+     * @return array( 'profiles' => [...], 'types' => [...] )
+     */
+    public static function cieCasEntries( $detailed, $short = array() )
+    {
+        $isList = function( $v ) { return is_array($v) && ( $v === array() || array_keys($v) === range(0, count($v) - 1) ); };
+        $extra = array();
+        foreach( $isList($short) ? $short : array() as $t )
+            foreach( is_array($t) && isset($t['profiles']) && $isList($t['profiles']) ? $t['profiles'] : array() as $p )
+                if( is_array($p) && isset($p['profile_id']) && is_scalar($p['profile_id']) )
+                    $extra[(string)$p['profile_id']] = array_intersect_key( $p, array( 'mode' => 1, 'mfa_enforceable' => 1, 'client_cert_exists' => 1 ) );
+
+        // the names of the authentication types by their id
+        $typeNames = array();
+        foreach( $isList($detailed) ? $detailed : array() as $p )
+            foreach( is_array($p) && isset($p['auth_types']) && $isList($p['auth_types']) ? $p['auth_types'] : array() as $t )
+                if( is_array($t) && isset($t['_id'], $t['authTypeName']) && is_scalar($t['_id']) && is_scalar($t['authTypeName']) )
+                    $typeNames[(string)$t['_id']] = (string)$t['authTypeName'];
+
+        $clean = function( $v, $key = '' ) use ( &$clean, $typeNames, $isList ) {
+            if( !is_array($v) )
+            {
+                if( is_string($v) && $v !== '' && preg_match('/secret|passw|private|token|credential/i', (string)$key) )
+                    return self::REDACTED;
+                // a reference to an authentication type by id: its name
+                return is_scalar($v) && isset($typeNames[(string)$v]) ? '@' . $typeNames[(string)$v] : $v;
+            }
+            if( $isList($v) )
+            {
+                foreach( $v as $i => $x )
+                    $v[$i] = $clean( $x, $key );
+                return $v;
+            }
+            $out = array();
+            foreach( array_diff_key( $v, array_flip(self::CIE_CAS_VOLATILE) ) as $k => $x )
+            {
+                // a certificate: not its text
+                if( $k === 'cert' && is_string($x) && $x !== '' )
+                {
+                    $out['cert_sha256'] = hash( 'sha256', preg_replace('/\s+/', '', $x) );
+                    continue;
+                }
+                $out[ isset($typeNames[(string)$k]) ? '@' . $typeNames[(string)$k] : $k ] = $clean( $x, $k );
+            }
+            return $out;
+        };
+
+        $profiles = array(); $types = array();
+        foreach( $isList($detailed) ? $detailed : array() as $p )
+        {
+            if( !is_array($p) )
+                continue;
+            $name = isset($p['profileName']) && is_scalar($p['profileName']) ? (string)$p['profileName'] : ( isset($p['_id']) && is_scalar($p['_id']) ? '#' . count($profiles) : '' );
+            $used = array();
+            foreach( isset($p['auth_types']) && $isList($p['auth_types']) ? $p['auth_types'] : array() as $t )
+            {
+                if( !is_array($t) )
+                    continue;
+                $tn = isset($t['authTypeName']) && is_scalar($t['authTypeName']) ? (string)$t['authTypeName'] : '#' . count($types);
+                $used[] = $tn;
+                if( !isset($types[$tn]) )
+                    $types[$tn] = $clean( $t ) + array( '_name' => $tn, '_profiles' => array() );
+                $types[$tn]['_profiles'][] = $name;
+            }
+            sort($used);
+            $entry = $clean( array_diff_key( $p, array( 'auth_types' => 1 ) ) );
+            $entry['auth_types'] = $used;
+            if( isset($p['_id']) && is_scalar($p['_id']) && isset($extra[(string)$p['_id']]) )
+                $entry += $extra[(string)$p['_id']];
+            $profiles[] = $entry + array( '_name' => $name );
+        }
+        foreach( $types as $tn => $t )
+        {
+            $t['_profiles'] = array_values( array_unique($t['_profiles']) );
+            sort($t['_profiles']);
+            $types[$tn] = $t;
+        }
+        ksort($types);
+        return array( 'profiles' => $profiles, 'types' => array_values($types) );
+    }
+
     /** manifest: the Cloud Identity Engine of the TSG ( domains, groups, cloud dynamic user groups ) */
     public function buildCIESummary()
     {
         if( !$this->hasArea(self::AREA_CIE) || !isset($this->results[self::key(self::AREA_CIE, 'domains')]) || $this->results[self::key(self::AREA_CIE, 'domains')]['meta']['status'] !== 'ok' )
             return null;
-        $out = array( 'domains' => count( $this->listData('domains', self::AREA_CIE) ), 'groups' => null, 'dug_groups' => null, 'groups_by_domain' => array(), 'group_counts' => array() );
+        $out = array( 'domains' => count( $this->listData('domains', self::AREA_CIE) ), 'groups' => null, 'dug_groups' => null, 'groups_by_domain' => array(), 'group_counts' => array(), 'auth_profiles' => null, 'auth_types' => null );
         foreach( $this->listData('group-counts', self::AREA_CIE) as $g )
             $out['group_counts'][$g['_domain']] = $g['groups'];
-        foreach( array( 'groups' => 'groups', 'dug-groups' => 'dug_groups' ) as $ep => $k )
+        foreach( array( 'groups' => 'groups', 'dug-groups' => 'dug_groups', 'auth-profiles' => 'auth_profiles', 'auth-types' => 'auth_types' ) as $ep => $k )
             if( isset($this->results[self::key(self::AREA_CIE, $ep)]) && $this->results[self::key(self::AREA_CIE, $ep)]['meta']['status'] === 'ok' )
                 $out[$k] = count( $this->listData($ep, self::AREA_CIE) );
         foreach( $this->listData('groups', self::AREA_CIE) as $g )
@@ -2639,6 +2756,8 @@ class SCMPrismaAccessExport
         'cie/groups' => array( 'key' => array( '_domain', '_name' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
         'cie/group-counts' => array( 'key' => array( '_domain' ), 'write' => 'none' ),
         'cie/dug-categories' => array( 'key' => array( '_domain' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
+        'cie/auth-profiles' => array( 'key' => array( '_name' ), 'write' => 'none' ),
+        'cie/auth-types' => array( 'key' => array( '_name' ), 'write' => 'none' ),
         'cie/dug-groups' => array( 'key' => array( '_domain', '_name' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
         //the product instances of the TSG: compared by product - the ids, names and dates of the tenant are not
         'tenant/instances' => array( 'key' => array( 'app_id' ), 'write' => 'none', 'ignore' => array( 'tenant_id', 'csp_tenant_id', 'tsg_id', 'serial_number', 'csp_serial_number',

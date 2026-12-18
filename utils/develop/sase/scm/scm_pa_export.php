@@ -259,7 +259,8 @@ if( $manifest['dlp'] !== null )
 }
 if( $manifest['cie'] !== null )
     PH::print_stdout( " * cie: domains " . $manifest['cie']['domains'] . " | groups " . ( $manifest['cie']['groups'] !== null ? $manifest['cie']['groups'] : ( count($manifest['cie']['group_counts']) > 0 ? array_sum($manifest['cie']['group_counts']) . " (their number only - the groups themselves: cie-groups)" : "not read" ) ) . " | cloud dynamic user groups " . ( $manifest['cie']['dug_groups'] === null ? "not read" : $manifest['cie']['dug_groups'] )
-        . " - agents, attributes, authentication types / profiles: no API for a service account (not exported)" );
+        . " | authentication profiles " . ( ( $manifest['cie']['auth_profiles'] ?? null ) === null ? "not read" : $manifest['cie']['auth_profiles'] . " (authentication types in use: " . (int)( $manifest['cie']['auth_types'] ?? 0 ) . ")" )
+        . " - agents, attributes, CA chains: no API for a service account (not exported)" );
 if( $manifest['tenant'] !== null )
     PH::print_stdout( " * tenant: " . count($manifest['tenant']['products']) . " product instance(s): " . implode(", ", $manifest['tenant']['products'])
         . ( $manifest['tenant']['cie'] !== null ? " | Cloud Identity Engine: region " . $manifest['tenant']['cie']['region'] : " | Cloud Identity Engine: none" ) );

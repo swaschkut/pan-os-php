@@ -532,6 +532,8 @@ accepted on the SCM API host):
 | `03_dug-categories` | `GET cloud-dug-definition/category?domain=` | categories / attributes of the cloud dynamic user groups, one entry per domain |
 | `04_dug-groups` | `GET cloud-dug-definition/group?domain=` | the cloud dynamic user groups, one entry per group with its definition (`_definition`) |
 | `05_groups` - **only with `cie-groups`** | `POST cache-groups` per domain, 1000 per page | the groups: common name, distinguished name. A directory with thousands of groups takes minutes |
+| `06_auth-profiles` | `GET /cie/cas/v1/detailed-auth-profiles` (+ `auth-profiles` for mode / MFA) | the authentication profiles: name, their authentication types, the default one and the group map **by name**, the directory attributes |
+| `07_auth-types` | the same answer | the authentication types the profiles use (SAML, OIDC, client certificate): IdP addresses and settings, `_profiles`. No id of the tenant, no secret; a certificate as subject, serial number, expiry and SHA-256. A type no profile uses is not returned by the API |
 
 The entries of 2-5 get `_domain` and `_name` (added by the export: the key of the compare). Users are not exported
 (personal data). **Not exported, because no API returns it to a service account** (the API of the CIE pages works with

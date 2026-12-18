@@ -167,8 +167,10 @@ DLP rules / profiles come from this API, not from the configuration API.
   authentication factor") names a proxy of the Cloud Authentication Service on the API host that takes the token of a
   service account: `GET /cie/cas/v1/auth-profiles` (per CAS tenant: profiles with id, display name, mode, auth types)
   and `GET /cie/cas/v1/detailed-auth-profiles` (the IdP configuration per profile). Not listed as an API of its own.
-  **Not measured yet**: `scm_cloud_api_probe.php area=cie-auth` (2026-12-18). If it answers: export area `cie`
-  (auth profiles, auth types by name, secrets left out), compare, viewer page - and "not checked" loses these parts.
+  **Measured 2026-12-18** (`scm_cloud_api_probe.php area=cie-auth`): both answer with HTTP 200 on both API hosts, a
+  tenant without profiles with an empty list. **Built 2026-12-18**: `cie/06_auth-profiles`, `cie/07_auth-types`
+  (`SCMPrismaAccessExport::cieCasEntries`), compared by name; "not checked" keeps: a type no profile uses, CA chains.
+  Not run against a tenant yet (form of `groupMap` / `defaultAuthType` only known by their names).
 
 * **CIE groups are slow** (a directory with about 11000 groups: minutes, also in the config viewer): since 2026-12-18
   the export reads only their number per directory (`group-counts`, one request) - the groups themselves with
