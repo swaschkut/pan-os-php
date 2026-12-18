@@ -65,6 +65,16 @@ class RuleStore
 
     protected $isPreOrPost = FALSE;
 
+    /**
+     * SCM ( Strata Cloud Manager / Prisma Access ): the entries of a rule base of a folder / cloud device / on-prem
+     * device that carry the name of a snippet attached there - they are no rules: each one is the place of the rules of
+     * that snippet in the rule order ( pre rule base: its pre rules, post rule base: its post rules ). They stay in the
+     * XML as they are ( saving / upload keep the order ) and are not rules of this store; resultingRuleSet() puts the
+     * rules of the snippet there.
+     * @var DOMElement[]
+     */
+    protected $snippetPlaceNodes = array();
+
 
     static private $storeNameByType = array(
 
@@ -155,6 +165,12 @@ class RuleStore
                     continue;
                 }
 
+                if( $this->isSnippetPlaceEntry($node) )
+                {
+                    $this->snippetPlaceNodes[] = $node;
+                    continue;
+                }
+
                 /** @var SecurityRule|NatRule|DecryptionRule|DefaultSecurityRule|Rule $nr */
                 $nr = new $this->type($this);
                 $nr->load_from_domxml($node);
@@ -187,6 +203,11 @@ class RuleStore
                     mwarning("A rule entry with tag '{$node->tagName}' was found and ignored");
                     continue;
                 }
+                if( $this->isSnippetPlaceEntry($node) )
+                {
+                    $this->snippetPlaceNodes[] = $node;
+                    continue;
+                }
                 $nr = new $this->type($this);
                 $nr->load_from_domxml($node);
                 if( PH::$enableXmlDuplicatesDeletion )
@@ -212,6 +233,196 @@ class RuleStore
         $this->regen_Indexes();
     }
 
+
+    /**
+     * the location of this store can have snippets attached: an SCM / Prisma Access folder, cloud device or on-prem
+     * device ( not a firewall vsys, a Panorama device group / shared, a snippet itself )
+     */
+    public function hasSnippetPlaces(): bool
+    {
+        return is_object($this->owner) && in_array(get_class($this->owner), array('Container', 'DeviceCloud', 'DeviceOnPrem'), TRUE);
+    }
+
+    /**
+     * an <entry> of a rule base that is the place of an attached snippet ( SCM: its name is the name of a snippet
+     * attached to the location of this store ) - no rule
+     */
+    protected function isSnippetPlaceEntry(DOMElement $node): bool
+    {
+        if( !$this->hasSnippetPlaces() || !isset($this->owner->attachedSnippets) || !is_array($this->owner->attachedSnippets) )
+            return FALSE;
+        $name = $node->getAttribute('name');
+
+        return $name !== '' && isset($this->owner->attachedSnippets[$name]);
+    }
+
+    /**
+     * adds the place of an attached snippet at the end of a rule base of this store ( SCM import: the API lists the
+     * snippets attached to a folder / device in its rule list, in the rule order - an element with id, name and no
+     * rule content ). Written as <entry name="<snippet>" uuid="<id>"/> - no rule.
+     * @param string $snippetName
+     * @param bool $post the post rule base
+     * @param string|null $uuid
+     * @return bool FALSE: the location has no such snippet attached / the place is there already
+     */
+    public function addSnippetPlace(string $snippetName, bool $post = FALSE, ?string $uuid = null): bool
+    {
+        if( !$this->hasSnippetPlaces() || !isset($this->owner->attachedSnippets[$snippetName]) )
+            return FALSE;
+        if( !$this->isPreOrPost )
+            $post = FALSE;
+        if( in_array($snippetName, $this->snippetPlaces($post), TRUE) )
+            return FALSE;
+
+        if( $post )
+        {
+            $this->createPostXmlRoot();
+            $root = $this->postRulesRoot;
+        }
+        else
+        {
+            $this->createXmlRoot();
+            $root = $this->xmlroot;
+        }
+        $node = $root->ownerDocument->createElement('entry');
+        $node->setAttribute('name', $snippetName);
+        if( $uuid !== null && $uuid !== '' )
+            $node->setAttribute('uuid', $uuid);
+        $root->appendChild($node);
+        $this->snippetPlaceNodes[] = $node;
+
+        return TRUE;
+    }
+
+    /**
+     * the names of the snippets that have their place in a rule base of this store, in the rule order
+     * @param bool $post the post rule base
+     * @return string[]
+     */
+    public function snippetPlaces(bool $post = FALSE): array
+    {
+        $root = $post ? $this->postRulesRoot : $this->xmlroot;
+        $names = array();
+        if( !($root instanceof DOMElement) )
+            return $names;
+        foreach( $root->childNodes as $node )
+            if( $node instanceof DOMElement && in_array($node, $this->snippetPlaceNodes, TRUE) )
+                $names[] = $node->getAttribute('name');
+
+        return $names;
+    }
+
+    /**
+     * the rules of one rule base of this store in their order with the rules of the snippets at their places ( SCM ):
+     * pre rule base - the pre rules of the snippet, post rule base - its post rules; the single rule base of a cloud /
+     * on-prem device - all rules of the snippet. Without snippet places: the rules of the store.
+     * @param bool $post the post rule base
+     * @return Rule[]
+     */
+    public function rulesWithSnippetRules(bool $post = FALSE): array
+    {
+        $rules = $post ? $this->_postRules : $this->_rules;
+        $root = $post ? $this->postRulesRoot : $this->xmlroot;
+        if( count($this->snippetPlaceNodes) == 0 || !($root instanceof DOMElement) )
+            return array_values($rules);
+
+        $byNode = array();
+        foreach( $rules as $rule )
+            if( $rule->xmlroot instanceof DOMElement )
+                $byNode[spl_object_id($rule->xmlroot)] = $rule;
+
+        $varName = $this->getStoreVarName();
+        $res = array();
+        foreach( $root->childNodes as $node )
+        {
+            if( !($node instanceof DOMElement) )
+                continue;
+            if( in_array($node, $this->snippetPlaceNodes, TRUE) )
+            {
+                $snippet = $this->owner->attachedSnippets[$node->getAttribute('name')] ?? null;
+                if( $snippet === null || !isset($snippet->$varName) || !is_object($snippet->$varName) )
+                    continue;
+                /** @var RuleStore $store */
+                $store = $snippet->$varName;
+                if( $this->isPreOrPost )
+                    $res = array_merge($res, array_values($post ? $store->_postRules : $store->_rules));
+                else
+                    $res = array_merge($res, array_values($store->_rules), array_values($store->_postRules));
+                continue;
+            }
+            $id = spl_object_id($node);
+            if( isset($byNode[$id]) )
+            {
+                $res[] = $byNode[$id];
+                unset($byNode[$id]);
+            }
+        }
+        // a rule without its node in this rule base ( not expected ): at the end, as in the store
+        foreach( $byNode as $rule )
+            $res[] = $rule;
+
+        return $res;
+    }
+
+    /**
+     * empties a rule base node - the places of snippets ( SCM ) stay
+     */
+    protected function clearRuleNodesKeepSnippetPlaces(DOMElement $root): void
+    {
+        if( count($this->snippetPlaceNodes) == 0 )
+        {
+            DH::clearDomNodeChilds($root);
+            return;
+        }
+        foreach( iterator_to_array($root->childNodes) as $node )
+            if( !in_array($node, $this->snippetPlaceNodes, TRUE) )
+                $root->removeChild($node);
+    }
+
+    /**
+     * writes the rules into a rule base node in their order, the places of snippets ( SCM ) before the rule they were
+     * before ( the place at the end stays at the end )
+     * @param Rule[] $rules
+     */
+    protected function writeRuleNodesKeepSnippetPlaces(DOMElement $root, array $rules): void
+    {
+        if( count($this->snippetPlaceNodes) == 0 )
+        {
+            DH::clearDomNodeChilds($root);
+            foreach( $rules as $rule )
+                $root->appendChild($rule->xmlroot);
+            return;
+        }
+        // which places are before which rule node now
+        $before = array();
+        $pending = array();
+        foreach( $root->childNodes as $node )
+        {
+            if( !($node instanceof DOMElement) )
+                continue;
+            if( in_array($node, $this->snippetPlaceNodes, TRUE) )
+                $pending[] = $node;
+            elseif( count($pending) > 0 )
+            {
+                $before[spl_object_id($node)] = $pending;
+                $pending = array();
+            }
+        }
+        DH::clearDomNodeChilds($root);
+        foreach( $rules as $rule )
+        {
+            foreach( $before[spl_object_id($rule->xmlroot)] ?? array() as $place )
+                $root->appendChild($place);
+            unset($before[spl_object_id($rule->xmlroot)]);
+            $root->appendChild($rule->xmlroot);
+        }
+        // the places before a rule that is not here any more, and the ones at the end
+        foreach( $before as $places )
+            foreach( $places as $place )
+                $root->appendChild($place);
+        foreach( $pending as $place )
+            $root->appendChild($place);
+    }
 
     /**
      * @param NatRule|DecryptionRule|DoSRule|CaptivePortalRule|SecurityRule|QoSRule|PbfRule|AuthenticationRule|AppOverrideRule $rule
@@ -826,7 +1037,11 @@ class RuleStore
 
         $this->regen_Indexes();
 
-        if( $rewriteXml )
+        // SCM with places of snippets: the node of the rule moved in the XML, directly after the other one ( the places
+        // stay where they are in the rule order )
+        if( $rewriteXml && count($this->snippetPlaceNodes) > 0 && $ruleRef->xmlroot instanceof DOMElement && $ruleRef->xmlroot->parentNode !== null )
+            $ruleRef->xmlroot->parentNode->insertBefore($ruleToBeMoved->xmlroot, $ruleRef->xmlroot->nextSibling);
+        elseif( $rewriteXml )
             $this->rewriteXML();
     }
 
@@ -868,9 +1083,9 @@ class RuleStore
         }
 
         if( $this->xmlroot !== null )
-            DH::clearDomNodeChilds($this->xmlroot);
-        if( $this->postRulesRoot !== null )
-            DH::clearDomNodeChilds($this->postRulesRoot);
+            $this->clearRuleNodesKeepSnippetPlaces($this->xmlroot);
+        if( $this->postRulesRoot instanceof DOMElement )
+            $this->clearRuleNodesKeepSnippetPlaces($this->postRulesRoot);
 
         $this->_rules = array();
         $this->fastMemToIndex = array();
@@ -1004,7 +1219,10 @@ class RuleStore
 
         $this->regen_Indexes();
 
-        if( $rewriteXml )
+        // SCM with places of snippets: the node of the rule moved in the XML, directly before the other one
+        if( $rewriteXml && count($this->snippetPlaceNodes) > 0 && $ruleRef->xmlroot instanceof DOMElement && $ruleRef->xmlroot->parentNode !== null )
+            $ruleRef->xmlroot->parentNode->insertBefore($ruleToBeMoved->xmlroot, $ruleRef->xmlroot);
+        elseif( $rewriteXml )
             $this->rewriteXML();
     }
 
@@ -1101,6 +1319,25 @@ class RuleStore
     {
 
         $res = array();
+
+        // SCM / Prisma Access: the folders from All down to this location ( pre rules ), its own rules, then the post
+        // rules from this location up to All - in every rule base the rules of the attached snippets at their places
+        if( $this->hasSnippetPlaces() && method_exists($this->owner, 'parentLocations') )
+        {
+            $varName = $this->getStoreVarName();
+            $chain = array();
+            foreach( array_values($this->owner->parentLocations()) as $location )
+                if( isset($location->$varName) && $location->$varName instanceof RuleStore )
+                    $chain[] = $location->$varName;
+
+            foreach( array_reverse($chain) as $store )
+                $res = array_merge($res, $store->rulesWithSnippetRules(FALSE));
+            foreach( $chain as $store )
+                if( $store->isPreOrPost )
+                    $res = array_merge($res, $store->rulesWithSnippetRules(TRUE));
+
+            return $res;
+        }
 
         if( isset($this->owner->parentDeviceGroup) )
         {
@@ -1459,7 +1696,7 @@ class RuleStore
             if( count($this->_rules) > 0 )
                 $this->xmlroot->removeChild($rule->xmlroot);
             else
-                DH::clearDomNodeChilds($this->xmlroot);
+                $this->clearRuleNodesKeepSnippetPlaces($this->xmlroot);
 
             $rule->owner = null;
 
@@ -1479,8 +1716,8 @@ class RuleStore
                 // rule was gone from the XML and the post rule stayed
                 if( count($this->_postRules ) > 0 )
                     $this->postRulesRoot->removeChild($rule->xmlroot);
-                elseif( $this->postRulesRoot !== null )
-                    DH::clearDomNodeChilds($this->postRulesRoot);
+                elseif( $this->postRulesRoot instanceof DOMElement )
+                    $this->clearRuleNodesKeepSnippetPlaces($this->postRulesRoot);
 
 
                 $rule->owner = null;
@@ -1523,27 +1760,16 @@ class RuleStore
      */
     public function rewriteXML()
     {
-        if( $this->xmlroot !== null )
-            DH::clearDomNodeChilds($this->xmlroot);
-        else
+        // the places of snippets ( SCM ) stay before the rule they are before
+        if( $this->xmlroot === null )
             $this->createXmlRoot();
-
-        foreach( $this->_rules as $rule )
-        {
-            $this->xmlroot->appendChild($rule->xmlroot);
-        }
+        $this->writeRuleNodesKeepSnippetPlaces($this->xmlroot, $this->_rules);
 
         if( $this->isPreOrPost )
         {
-            if( $this->postRulesRoot !== null )
-                DH::clearDomNodeChilds($this->postRulesRoot);
-            else
+            if( $this->postRulesRoot === null )
                 $this->createPostXmlRoot();
-
-            foreach( $this->_postRules as $rule )
-            {
-                $this->postRulesRoot->appendChild($rule->xmlroot);
-            }
+            $this->writeRuleNodesKeepSnippetPlaces($this->postRulesRoot, $this->_postRules);
         }
     }
 

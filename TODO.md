@@ -86,6 +86,14 @@ under development.
   - display threat-log
   - `type=rule threat-log-hit.count == 0`
 
+### SCM: snippets in the rule order
+
+- the place of a snippet in a rule base of a folder / cloud device / on-prem device ( an entry with the name of the
+  snippet ) is read since 2.1.63 ( `RuleStore::snippetPlaces()`, `resultingRuleSet()` ). Open: a snippet attached
+  without a place in a rule base - e.g. `dlp-predefined-snippet`: in SCM the DLP rules come from another part of the
+  configuration; where its rules are in the rule order is not decided ( today: in no place, the config viewer lists
+  them as "not in the rule order" ).
+
 ### IPv6
 
 - zone calculation of rules (`Rule.php`, from / to) uses only the `ipv4` part of `getIPtoZoneRouteMapping()`; the

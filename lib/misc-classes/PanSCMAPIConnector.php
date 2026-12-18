@@ -1509,6 +1509,15 @@ class PanSCMAPIConnector
                 $this->loadedSnippets[$foldertype][$sub->name()][$type."#post"] = $sub->name();
                 $resource = $this->getResource( $type, $foldertype, $folder, $this->global_limit, 'post');
 
+                // the answer of "position=post" does not say that its rules are post rules ( no 'position' in an
+                // element ) - before every post rule of a folder / snippet was loaded as a pre rule. A cloud / on-prem
+                // device has one rule base: its post rules follow its pre rules there, as before
+                if( in_array( get_class( $sub ), array( 'Container', 'Snippet' ), TRUE )
+                    && $resource !== null && isset( $resource['data'] ) && is_array( $resource['data'] ) )
+                    foreach( $resource['data'] as $i => $element )
+                        if( is_array( $element ) )
+                            $resource['data'][$i]['position'] = 'post';
+
                 if( $resource !== null )
                 {
                     if( $this->showApiCalls )
@@ -1763,6 +1772,22 @@ class PanSCMAPIConnector
             if( $this->showApiCalls )
             {
                 #print_r($object);
+            }
+
+            // a rule list of a folder / device: SCM lists the snippets attached there in it, in the rule order - an
+            // element with id, name ( the snippet ), folder and policy_type only. It is the place of the rules of that
+            // snippet, no rule ( before: loaded as a rule - a security rule "allow any to any" that does not exist )
+            if( strpos( (string)$type, '-rules' ) !== FALSE && isset( $object['name'] )
+                && array_diff( array_keys( $object ), array( 'id', 'name', 'folder', 'snippet', 'device', 'position', 'policy_type' ) ) === array() )
+            {
+                $storeVar = array( 'security-rules' => 'securityRules', 'nat-rules' => 'natRules', 'decryption-rules' => 'decryptionRules' )[$type] ?? null;
+                $post = isset( $object['position'] ) && $object['position'] === 'post';
+                if( $storeVar === null || !isset( $sub->$storeVar ) || !method_exists( $sub->$storeVar, 'addSnippetPlace' )
+                    || !$sub->$storeVar->hasSnippetPlaces() || !isset( $sub->attachedSnippets[$object['name']] ) )
+                    mwarning( "SCM: " . $type . " of '" . $folder . "': entry '" . $object['name'] . "' has no rule content and is no snippet attached there - not loaded", null, FALSE );
+                else
+                    $sub->$storeVar->addSnippetPlace( $object['name'], $post, isset( $object['id'] ) ? (string)$object['id'] : null );
+                continue;
             }
 
             if( $type === "addresses" )

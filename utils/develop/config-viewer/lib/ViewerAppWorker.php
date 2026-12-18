@@ -449,6 +449,7 @@ trait ViewerAppWorker
                 $win[$n] = $l;
         }
         $out = array();
+        $order = array();
         foreach( $rows as $row )
         {
             $n = (string)( $row['name'] ?? '' );
@@ -463,7 +464,16 @@ trait ViewerAppWorker
                     // the lookup of pan-os-php (worker: EDL before address / group / region, parents, snippets,
                     // ancestor precedence) - else (types without such a lookup) the nearest level / the highest one
                     $mark = $marks[( $row['location'] ?? '' ) . '|' . ( $row['template'] ?? '' ) . '|' . $n] ?? null;
-                    if( $mark === 'used' )
+                    // a rule: its place in the rule order of the location ( the rules of a snippet at the place of the
+                    // snippet ), or not in that order ( e.g. a snippet attached without a place in this rule base )
+                    if( is_array( $mark ) && isset( $mark['order'] ) )
+                    {
+                        $new['effective'] = 'used';
+                        $order[count( $out )] = (int)$mark['order'];
+                    }
+                    elseif( $mark === 'unplaced' )
+                        $new['effective'] = 'not in the rule order';
+                    elseif( $mark === 'used' )
                         $new['effective'] = 'used';
                     elseif( is_array( $mark ) )
                         $new['effective'] = 'overridden by ' . ( $mark['by'] ?? '?' ) . ( in_array( $mark['class'] ?? '', array( 'EDL', 'Region', 'AddressGroup', 'ServiceGroup' ), TRUE ) && $mark['class'] !== ( $row['type'] ?? '' )
@@ -473,6 +483,13 @@ trait ViewerAppWorker
                 }
             }
             $out[] = $new;
+        }
+        // rules: in the rule order of the location ( the ones not in it at the end )
+        if( count( $order ) > 0 )
+        {
+            $keys = array_keys( $out );
+            usort( $keys, function( $a, $b ) use ( $order ) { return ( $order[$a] ?? PHP_INT_MAX ) <=> ( $order[$b] ?? PHP_INT_MAX ) ?: $a <=> $b; } );
+            return array_map( function( $i ) use ( $out ) { return $out[$i]; }, $keys );
         }
         // from the top (shared / All) down to the location; within a level the order of pan-os-php
         $order = array_keys( $out );

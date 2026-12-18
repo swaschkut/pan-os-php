@@ -761,6 +761,9 @@ trait StatCollectorTrait
         $isPanoramaConf = ($class === "PanoramaConf");
         $isBuckbeakConf = ($class === "BuckbeakConf");
         $isContainerOrDG = ($class === "Container" || $class === "DeviceGroup");
+        // a location with its own BP / visibility entry: device group, SCM / Prisma Access folder - and ( SCM ) cloud /
+        // on-prem device and snippet ( before only folders: the rules of a snippet or a device were in no entry )
+        $hasOwnBpEntry = $isContainerOrDG || in_array($class, array("DeviceCloud", "DeviceOnPrem", "Snippet"), TRUE);
 
         // Conditional Profile Logic
         $isCloudOrSnippet = in_array($class, ["Container", "DeviceCloud", "DeviceOnPrem", "Snippet"]);
@@ -929,7 +932,7 @@ trait StatCollectorTrait
         if( $actions == "display" || $actions == "display-available" )
             PH::$JSON_TMP[] = $stdoutarray;
 
-        if( $isContainerOrDG )
+        if( $hasOwnBpEntry )
         {
             //in general print full Panorama / shared and here all specific DG
             if( !PH::$shadow_loaddghierarchy )
@@ -1371,6 +1374,17 @@ trait StatCollectorTrait
 
         $stdoutarray['percentage'] = $percentageArray;
 
+        // a snippet: where it is attached ( folders / devices, by name; empty: attached nowhere - then its rules are not
+        // in "Buckbeak full" )
+        if( get_class($this) == "Snippet" )
+        {
+            $attached = array();
+            foreach( $this->getReferences() as $ref )
+                if( is_object($ref) && method_exists($ref, 'name') )
+                    $attached[$ref->name()] = $ref->name();
+            ksort($attached);
+            $stdoutarray['attached to'] = implode(',', $attached);
+        }
 
         return $stdoutarray;
     }
