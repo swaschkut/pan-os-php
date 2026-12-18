@@ -27,6 +27,8 @@
  *   - bin/channel.php ( show, json, schema ), GET update: the channel for an administrator only
  *   - ./panosphp-viewer channel <name> ( step 2, with a stand-in docker ): what is refused before any change, the change,
  *     the way back when the viewer does not come up on the new channel
+ *   - the change in the browser ( step 4 ): POST update/channel for an administrator only, the job runner starts the
+ *     helper with the channel, docker/update.sh runs the same command; done / refused / failed, audit log
  *
  *   php tests/test_config_viewer_channel.php
  */
@@ -131,13 +133,24 @@ $get = function( string $user, string $password ) use ( $port ) {
             if( preg_match( '#^Set-Cookie: (PANOSPHPVIEWER=[^;]*)#i', $l, $m ) ) $cookie = $m[1];
         return json_decode( (string)$raw, TRUE );
     };
-    $call( 'POST', 'login', array( 'user' => $user, 'password' => $password ) );
-    return $call( 'GET', 'update' );
+    $csrf = $call( 'POST', 'login', array( 'user' => $user, 'password' => $password ) )['csrf'] ?? '';
+    $r = $call( 'GET', 'update' );
+    // POST update/channel: the answer ( an error: its text ) per channel asked for
+    foreach( array( 'dev', 'alpha' ) as $name )
+    {
+        $raw = @file_get_contents( 'http://127.0.0.1:' . $port . '/api.php/update/channel', FALSE, stream_context_create( array( 'http' => array( 'method' => 'POST',
+            'header' => "Content-Type: application/json\r\nCookie: " . $cookie . "\r\nX-CSRF-Token: " . $csrf, 'content' => json_encode( array( 'channel' => $name ) ), 'ignore_errors' => TRUE ) ) ) );
+        $r['post ' . $name] = substr( $http_response_header[0] ?? '', 9, 3 ) . ' ' . ( json_decode( (string)$raw, TRUE )['error'] ?? '' );
+    }
+    return $r;
 };
 $a = $get( 'admin1', 'admin-secret-1' );
 $b = $get( 'bob', 'bob-secret-12' );
 eq( array( $a['channel']['current'] ?? null, count( $a['channel']['channels'] ?? array() ), is_string( $b['version'] ?? null ), array_key_exists( 'channel', (array)$b ) ),
     array( 'beta', 4, TRUE, FALSE ), 'GET update: an administrator gets the channel, another user the version only' );
+eq( array( substr( $a['post dev'], 0, 39 ), substr( $a['post alpha'], 0, 67 ), substr( $b['post alpha'], 0, 3 ), is_file( $api . '/update/request.json' ) ),
+    array( '409 the channel dev can not be chosen: ', '409 the change of the channel from the browser is not possible here', '404', FALSE ),
+    'POST update/channel: dev refused ( not available yet ); without a job runner that can update: refused; another user: not found; no request written' );
 
 
 // ---- ./panosphp-viewer channel <name> ( step 2 ): with a stand-in docker
@@ -160,6 +173,7 @@ $a = array_slice( $argv, 1 );
 file_put_contents( getenv( 'FAKE_LOG' ), implode( ' ', $a ) . "\n", FILE_APPEND );
 if( $a[0] === 'version' ) exit( 0 );
 if( $a[0] === 'pull' ) exit( getenv( 'FAKE_NOPULL' ) ? 1 : 0 );
+if( $a[0] === 'rm' || ( $a[0] === 'run' && in_array( '--detach', $a, TRUE ) ) ) exit( 0 );     // the helper container of the job runner
 if( $a[0] === 'run' )
 {
     $i = array_search( '--entrypoint', $a );
@@ -221,24 +235,24 @@ FAKE
     foreach( array( 'dev' => 'not available yet', 'beta' => 'on the channel beta already', 'gamma' => 'unknown channel: gamma (alpha, beta, dev, main)' ) as $name => $why )
     {
         list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', $name ) );
-        eq( array( $code, strpos( $out, $why ) !== FALSE, $changed( $calls ), $envNow === $envText ), array( 1, TRUE, array(), TRUE ), 'channel ' . $name . ': refused ( ' . $why . ' ), nothing pulled, .env as before' );
+        eq( array( $code, strpos( $out, $why ) !== FALSE, $changed( $calls ), $envNow === $envText ), array( 3, TRUE, array(), TRUE ), 'channel ' . $name . ': refused ( ' . $why . ' ), nothing pulled, .env as before' );
     }
     $app->offlineSet( $app->userByName( 'admin1' ), TRUE );
     list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ) );
-    eq( array( $code, strpos( $out, 'offline mode' ) !== FALSE, $changed( $calls ), $envNow === $envText ), array( 1, TRUE, array(), TRUE ), 'channel alpha in the offline mode: refused, nothing pulled' );
+    eq( array( $code, strpos( $out, 'offline mode' ) !== FALSE, $changed( $calls ), $envNow === $envText ), array( 3, TRUE, array(), TRUE ), 'channel alpha in the offline mode: refused ( exit code 3 ), nothing pulled' );
     $app->offlineSet( $app->userByName( 'admin1' ), FALSE );
     file_put_contents( $inst . '/images.tar.gz', 'x' );
     list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ) );
     unlink( $inst . '/images.tar.gz' );
-    eq( array( $code, strpos( $out, 'air-gap installation' ) !== FALSE, $changed( $calls ), $envNow === $envText ), array( 1, TRUE, array(), TRUE ), 'channel alpha with images.tar.gz ( air gap ): refused' );
+    eq( array( $code, strpos( $out, 'air-gap installation' ) !== FALSE, $changed( $calls ), $envNow === $envText ), array( 3, TRUE, array(), TRUE ), 'channel alpha with images.tar.gz ( air gap ): refused' );
     list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ), array( 'FAKE_NOPULL' => '1' ) );
-    eq( array( $code, strpos( $out, 'could not be pulled - nothing was changed' ) !== FALSE, $envNow === $envText, preg_grep( '/up -d/', $calls ) ), array( 1, TRUE, TRUE, array() ), 'channel alpha, the image can not be pulled: nothing changed' );
+    eq( array( $code, strpos( $out, 'could not be pulled - nothing was changed' ) !== FALSE, $envNow === $envText, preg_grep( '/up -d/', $calls ) ), array( 3, TRUE, TRUE, array() ), 'channel alpha, the image can not be pulled: nothing changed' );
 
     // the image of the channel can not read the data ( here: an image from before the number ): refused before any change
     list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ), array( 'FAKE_SCHEMA' => '{}' ) );
     eq( array( $code, strpos( $out, 'REFUSED - nothing was changed' ) !== FALSE, strpos( $out, 'have the data schema ' . ViewerApp::DATA_SCHEMA ) !== FALSE, $envNow === $envText, preg_grep( '/up -d|maintenance/', $calls ),
             $lastAudit()[1]['result'] ?? null ),
-        array( 1, TRUE, TRUE, TRUE, array(), 'refused: data schema ' . ViewerApp::DATA_SCHEMA . ', the image ' . $alpha . ' reads 0' ),
+        array( 3, TRUE, TRUE, TRUE, array(), 'refused: data schema ' . ViewerApp::DATA_SCHEMA . ', the image ' . $alpha . ' reads 0' ),
         'channel alpha, its image reads a smaller data schema: refused before maintenance mode / .env / restart; audit log' );
 
     // the change: the repository of the installation with the tag of the channel; .env, the files, the update; audit log
@@ -259,6 +273,71 @@ FAKE
             count( preg_grep( '/up -d$/', $calls ) ), substr( (string)( $lastAudit()[1]['result'] ?? '' ), 0, 7 ), $app->maintenanceInfo( TRUE ) === null, glob( $inst . '/*.tmp' ) ),
         array( 1, TRUE, TRUE, TRUE, 2, 'failed:', TRUE, array() ),
         'channel alpha, the viewer does not answer on it: .env and the files as before, started again with the image before, maintenance mode off, audit log' );
+
+    // ---- the change in the browser ( step 4 ): the request of an administrator -> the job runner -> its helper container
+    // runs docker/update.sh, which runs ./panosphp-viewer channel <name> ( here: started by the test, as the helper would )
+    require_once $viewer . '/lib/ViewerContainer.php';
+    foreach( array( 'PATH' => $bin . ':' . getenv( 'PATH' ), 'FAKE_LOG' => $log, 'PANOSPHP_VIEWER_DATA' => $cliData, 'PANOSPHP_VIEWER_CONTAINER' => 'docker', 'PANOSPHP_VIEWER_CONTAINER_IMAGE' => $beta,
+        'PANOSPHP_VIEWER_CONTAINER_DATA' => $cliData, 'PANOSPHP_VIEWER_IMAGE' => $beta, 'PANOSPHP_VIEWER_HOST_DIR' => $inst ) as $k => $v )
+        putenv( $k . '=' . $v );
+    $rapp = new ViewerApp( $cliData );
+    $container = ViewerContainer::fromEnv( $cliData );
+    $rapp->runnerUpdateLocal( $container );
+    $boss = $rapp->userByName( 'admin1' );
+    $rapp->userCreate( 'carl', 'carl-secret-12', FALSE );
+    ( new PDO( 'sqlite:' . $cliData . '/viewer.sqlite' ) )->exec( "UPDATE users SET can_update = 1 WHERE name = 'carl'" );
+    $codeOf = function( callable $f ) { try { $f(); } catch( ViewerException $e ) { return $e->getCode(); } return 0; };
+    eq( array( $codeOf( function() use ( $rapp ) { $rapp->channelRequest( $rapp->userByName( 'carl' ), 'alpha' ); } ), $codeOf( function() use ( $rapp, $boss ) { $rapp->channelRequest( $boss, 'main' ); } ),
+            $codeOf( function() use ( $rapp, $boss ) { $rapp->channelRequest( $boss, 'beta' ); } ), is_file( $cliData . '/update/request.json' ), $rapp->maintenanceOn() ),
+        array( 403, 409, 409, FALSE, FALSE ), 'the change in the browser: a user who may update is no administrator - refused; main ( not available yet ) and the channel that runs: refused; no request, no maintenance mode' );
+    // the helper as the job runner starts it: docker/update.sh with VIEWER_UPDATE_CHANNEL, in the folder of the installation
+    $helper = function( array $more = array() ) use ( $inst, $bin, $log, $viewer, $new, $cliData, $envText, $alpha ) {
+        file_put_contents( $inst . '/.env', $envText );
+        copy( $viewer . '/docker-compose.yml', $inst . '/docker-compose.yml' );
+        $calls = file( $log, FILE_IGNORE_NEW_LINES );
+        $run = (string)( array_values( preg_grep( '/^run --detach/', $calls ) )[0] ?? '' );
+        cli_raw( array( '/bin/bash', $viewer . '/docker/update.sh' ), $more + array( 'PATH' => $bin . ':' . getenv( 'PATH' ), 'FAKE_LOG' => $log, 'FAKE_VIEWER' => $viewer, 'FAKE_DATA' => $cliData,
+            'FAKE_NEWFILES' => $new, 'FAKE_SCHEMA' => json_encode( array( $alpha => ViewerApp::DATA_SCHEMA ) ), 'PANOSPHP_TEST_SLEEP' => '0', 'HOME' => $inst,
+            'VIEWER_UPDATE_OUT' => $cliData . '/update', 'VIEWER_UPDATE_SRC' => $viewer, 'VIEWER_HOST_DIR' => $inst, 'VIEWER_UPDATE_OLD' => '',
+            'VIEWER_UPDATE_CHANNEL' => preg_match( '/VIEWER_UPDATE_CHANNEL=([a-z0-9-]+)/', $run, $m ) ? $m[1] : '' ) );
+        return $run;
+    };
+    $state = function() use ( $rapp ) { $s = $rapp->updateInfo( TRUE )['update']['state']; return array( $s['state'] ?? null, $s['channel'] ?? null, $s['message'] ?? null ); };
+    $audit = function() use ( $cliData ) {
+        $db = new PDO( 'sqlite:' . $cliData . '/viewer.sqlite' );
+        $r = $db->query( "SELECT user, route, status, detail FROM audit WHERE route LIKE '%channel' ORDER BY id DESC LIMIT 1" )->fetch( PDO::FETCH_ASSOC );
+        return array( $r['user'], $r['route'], (int)$r['status'], json_decode( (string)$r['detail'], TRUE )['target'] ?? null );
+    };
+    $proc = null;
+    @unlink( $log );
+    $rapp->channelRequest( $boss, 'alpha' );
+    eq( array( $state(), $rapp->maintenanceOn(), $codeOf( function() use ( $rapp, $boss ) { $rapp->updateRequest( $boss, FALSE ); } ) ), array( array( 'requested', 'alpha', null ), TRUE, 409 ),
+        'the change in the browser: requested ( state names the channel ), maintenance mode on, no update at the same time' );
+    eq( array( $rapp->runnerUpdate( $container, 1, $proc ), $state()[0], $rapp->runnerUpdate( $container, 0, $proc ), $state()[0] ), array( 'hold', 'waiting', 'hold', 'updating' ),
+        'job runner: waits for the runs that run, then starts the helper container ( no pull of its own: the command pulls and checks )' );
+    $run = $helper();
+    eq( array( strpos( $run, '--env VIEWER_UPDATE_CHANNEL=alpha' ) !== FALSE, (bool)preg_match( '# ' . preg_quote( $beta, '#' ) . ' \S+/docker/update\.sh$#', $run ), $rapp->runnerUpdate( $container, 0, $proc ), $state(),
+            (string)file_get_contents( $inst . '/.env' ), $rapp->maintenanceOn(), $audit(), strpos( (string)file_get_contents( $cliData . '/update/update.log' ), './panosphp-viewer channel alpha' ) !== FALSE ),
+        array( TRUE, TRUE, '', array( 'done', 'alpha', 'changed to the channel alpha' ), "VIEWER_PORT=8080\nVIEWER_DOMAIN=viewer.example.com\nVIEWER_IMAGE=" . $alpha . "\n", FALSE,
+            array( 'admin1', 'update/channel', 200, 'alpha' ), TRUE ),
+        'the helper ( image that runs, VIEWER_UPDATE_CHANNEL ) runs ./panosphp-viewer channel alpha: .env changed, state done, maintenance mode off, audit log with the administrator ( not "command line" )' );
+    // refused by the command ( the image of the channel reads a smaller data schema ): nothing changed, maintenance mode off again
+    @unlink( $log );
+    $rapp->channelRequest( $boss, 'alpha' );
+    $rapp->runnerUpdate( $container, 0, $proc );
+    $helper( array( 'FAKE_SCHEMA' => '{}' ) );
+    eq( array( $rapp->runnerUpdate( $container, 0, $proc ), $state()[0], strpos( (string)$state()[2], 'was refused, nothing was changed' ) !== FALSE, file_get_contents( $inst . '/.env' ) === $envText, $rapp->maintenanceOn(),
+            $audit(), strpos( (string)$rapp->updateInfo( TRUE )['update']['log'], 'REFUSED - nothing was changed' ) !== FALSE ),
+        array( '', 'failed', TRUE, TRUE, FALSE, array( 'admin1', 'update/channel', 409, 'alpha' ), TRUE ),
+        'the change in the browser, refused by the check of the data schema: failed with the reason in the log, .env as before, the maintenance mode of the request ended' );
+    // the viewer does not come up on the new channel: put back by the command
+    @unlink( $log );
+    $rapp->channelRequest( $boss, 'alpha' );
+    $rapp->runnerUpdate( $container, 0, $proc );
+    $helper( array( 'FAKE_STUCK' => $beta ) );
+    $rapp->runnerUpdate( $container, 0, $proc );
+    eq( array( $state()[0], strpos( (string)$state()[2], 'exit code 1' ) !== FALSE, file_get_contents( $inst . '/.env' ) === $envText, $audit()[2], $rapp->maintenanceOn() ), array( 'failed', TRUE, TRUE, 500, FALSE ),
+        'the change in the browser, the viewer does not answer on the new channel: failed ( exit code 1 ), .env as before and the viewer of the channel before runs ( maintenance mode off ), audit log' );
 }
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";

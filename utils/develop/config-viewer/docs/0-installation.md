@@ -208,6 +208,9 @@ the image the viewer runs with.
 | `dev` | dev | `swaschkut/pan-os-php:develop` |
 | `main` | main | `swaschkut/pan-os-php:latest` |
 
+**In the browser** (an administrator): Account, Version, "Channel", "Change to beta" - the job runner runs the command
+below (help page "Version and update", "Channel").
+
 **With one command** (in the folder of the installation, while the viewer runs) - here to beta:
 
 ```

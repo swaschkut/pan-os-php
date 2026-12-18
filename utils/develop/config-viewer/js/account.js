@@ -230,7 +230,7 @@ async function versionCard() {
             const st = up.state || { state: 'idle' };
             const busy = ['requested', 'waiting', 'pulling', 'updating'].includes(st.state);
             if (st.state && st.state !== 'idle')
-                nodes.push(el('p', { class: st.state === 'failed' ? 'error' : 'muted', text: 'Update' + (st.by ? ' by ' + st.by : '') + (st.at ? ', ' + fmtTime(st.at) : '') + ': ' + UPDATE_STATES[st.state]
+                nodes.push(el('p', { class: st.state === 'failed' ? 'error' : 'muted', text: (st.channel ? 'Change to the channel ' + st.channel : 'Update') + (st.by ? ' by ' + st.by : '') + (st.at ? ', ' + fmtTime(st.at) : '') + ': ' + UPDATE_STATES[st.state]
                     + (st.state === 'waiting' && st.runs ? ' (' + st.runs + ')' : '') + (st.message ? ' - ' + st.message : '') }));
             if (busy) nodes.push(el('p', { class: 'muted', text: 'The viewer restarts during the update: runs started meanwhile wait, and you log in again afterwards.' }));
             const start = (force) => run(async () => {
@@ -245,7 +245,7 @@ async function versionCard() {
                 up.possible ? null : el('p', { class: 'muted', text: 'Update from the browser not possible here: ' + up.why + '. On the computer of the viewer: ./panosphp-viewer update' }),
                 el('p', { class: 'muted', text: 'The same as ./panosphp-viewer update on the computer of the viewer: newer images, the files of the installation from the new image (settings, plug-ins and data stay), restart; the replaced image is removed.' }));
             nodes.push(...maintenanceNodes(u));
-            nodes.push(...channelNodes(u));
+            nodes.push(...channelNodes(u, busy));
             if (up.log) nodes.push(el('details', { open: busy || st.state === 'failed' }, el('summary', { text: 'Log of the update' }), el('pre', { class: 'log', text: up.log })));
             if ((busy || u.maintenance) && !timer) poll();
             if (!busy && !u.maintenance) stop();
@@ -253,17 +253,29 @@ async function versionCard() {
         card.replaceChildren(...nodes.filter(Boolean));
     };
     // the channel of the installation (administrator): alpha, beta, ... - which one runs, which ones it could change to
-    const channelNodes = (u) => {
+    // The change (an administrator): the job runner runs ./panosphp-viewer channel <name> - checks first, then the update.
+    const channelNodes = (u, busy) => {
         const c = u.channel;
         if (!c) return [];
+        const up = u.update || {};
+        const change = (ch) => run(async () => {
+            if (!confirm('Change this installation to the channel ' + ch.name + ' (image tag ' + ch.tag + ')?\n\n'
+                + 'The image of the channel is downloaded and checked first: if its viewer can not read the data of this installation, nothing is changed. '
+                + 'Then the viewer restarts with the other version of pan-os-php (runs that run are waited for; you log in again afterwards). '
+                + 'Settings, plug-ins and data stay. If the viewer does not come up on the new channel, the channel before is started again.')) return;
+            render(await api('POST', 'update/channel', { channel: ch.name }));
+            poll();
+        });
         return [el('h3', { text: 'Channel' }),
             el('p', { class: 'muted', text: 'A channel is a branch of pan-os-php with its image. This installation: ' + (c.current || 'an image of its own (' + (c.image || 'not set') + ')')
                 + '. Data schema: this viewer ' + c.schema.viewer + ', the data ' + c.schema.data + ' - a channel whose viewer has a smaller number than the data can not open them.' }),
             el('table', { class: 'plain' }, el('tbody', {}, c.channels.map(ch => el('tr', {},
                 el('th', { scope: 'row', text: ch.name }),
                 el('td', { text: 'image tag ' + ch.tag }),
-                el('td', { class: 'wrap', text: ch.current ? 'this installation' : (ch.viewer ? 'available' + (ch.note ? ' - ' + ch.note : '') : ch.note) }))))),
-            el('p', { class: 'muted', text: 'Change the channel: on the computer of the viewer, ./panosphp-viewer channel <name> (help page "Installation", "Change the channel of an installation").' })];
+                el('td', { class: 'wrap', text: ch.current ? 'this installation' : (ch.viewer ? 'available' + (ch.note ? ' - ' + ch.note : '') : ch.note) }),
+                el('td', {}, ch.selectable && up.possible ? el('button', { type: 'button', class: 'small', text: 'Change to ' + ch.name, disabled: busy, onclick: () => change(ch) }) : null))))),
+            up.possible ? null : el('p', { class: 'muted', text: 'Change from the browser not possible here: ' + (up.why || 'see above') + '.' }),
+            el('p', { class: 'muted', text: 'The same on the computer of the viewer: ./panosphp-viewer channel <name> (help page "Installation", "Change the channel of an installation"). The change is written into the audit log.' })];
     };
     // maintenance mode (administrator, user allowed to update): on / off, the runs that still run
     const maintenanceNodes = (u) => {

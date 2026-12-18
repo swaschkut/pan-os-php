@@ -1,7 +1,9 @@
 # Config viewer: change the channel of an installation (alpha / beta / dev / main)
 
-Status: **steps 1 and 2 built 2026-12-18** (channels as data, data schema number, display for the administrator; the
-change on the command line). Steps 3-5 planned. Decisions taken 2026-12-18 (see below).
+Status: **steps 1, 2 and 4 built 2026-12-18** (channels as data, data schema number, display for the administrator; the
+change on the command line; the change in the browser - moved before the backup, decision 2026-12-18: every channel
+has the data schema number 1 today, a change in both directions does not touch the data). Steps 3 and 5 planned.
+**Step 3 (backup) must be built before `DATA_SCHEMA` is raised for the first time.**
 
 ## Goal
 
@@ -102,7 +104,7 @@ into the audit log and shown to the administrators after their next login.
 | 1 | `channels.json`, `ViewerApp::channels()` / `channelInfo()`; `DATA_SCHEMA` with the check when the data are opened; `bin/channel.php` (show, json, schema), `./panosphp-viewer channel`; Account, Version: section "Channel" for the administrator (display); `GET update` with `channel` for the administrator; test `tests/test_config_viewer_channel.php` | built 2026-12-18 |
 | 2 | `./panosphp-viewer channel <name> [--now]`: refused before any change (unknown / not available / the same channel, offline mode, air gap, the image can not be pulled, its data schema number smaller than the one of the data - an image without the number counts as 0); maintenance mode, `VIEWER_IMAGE` in `.env` (repository of the installation + tag of the channel), files of the installation from the new image (`VIEWER_UPDATE_FILES=no`: kept), `update`; the viewer does not answer on the new channel: `.env` and the files back, the image before started; audit log (`cli/channel`: changed / refused / failed). `ViewerApp::channelTarget()`, `bin/channel.php target / done`. Without the backup: only to a channel with the same or a higher number. Not covered: the new viewer raised the number of the data and then failed - the image before does not open them (the message says so; step 3) | built 2026-12-18 (tested with a stand-in docker, not on a real installation yet) |
 | 3 | backup of the data before the change, restore; going back to a smaller number with the restore | planned |
-| 4 | the change in the browser (administrator): request to the job runner, states and log as the update, audit log, message to the administrators | planned |
+| 4 | the change in the browser (administrator, not with an API token): `POST update/channel {"channel"}` -> `ViewerApp::channelRequest()` (refused at once: no administrator, unknown / not available / the same channel, offline mode, no update from the browser possible) -> request to the job runner as an update -> the helper container (image that runs, `VIEWER_UPDATE_CHANNEL`) -> `docker/update.sh` runs `./panosphp-viewer channel <name> --now` (one implementation). Exit code 0: done; 3: refused before any change (the maintenance mode of the request ends); else failed. State with `channel`, log, audit log `update/channel` with the administrator. Account, Version: "Change to <name>" per channel that can be chosen. Not built: "stop the runs" for the change (it waits for them), the message to the other administrators at their next login | built 2026-12-18 (tested with a stand-in docker, not on a real installation yet) |
 | 5 | offline / air-gap, plug-ins that do not fit, `docs/` (help pages), dev / main when their image holds the viewer | planned |
 
 ## Open

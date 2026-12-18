@@ -7,6 +7,7 @@
 #      docker/Caddyfile) - settings (.env), plug-ins (plugins/) and the data stay. VIEWER_UPDATE_FILES=no in .env: kept.
 #   2. ./panosphp-viewer update - the same as on the command line (pulls the images, restarts the viewer, removes the
 #      image it replaced; VIEWER_UPDATE_OLD names the image of the viewer before the pull)
+# A change of the channel (VIEWER_UPDATE_CHANNEL=<name>): ./panosphp-viewer channel <name> instead of 1. and 2.
 # Its output goes to /update/update.log, its exit code to /update/exit (read by the job runner that starts again).
 set -u
 OUT="${VIEWER_UPDATE_OUT:-/update}"
@@ -19,6 +20,14 @@ main() {
     local dir="${VIEWER_HOST_DIR:-}" f keep
     [ -n "$dir" ] && cd "$dir" 2>/dev/null || { log "the folder of the installation is not there: $dir"; return 2; }
     [ -f panosphp-viewer ] && [ -f docker-compose.yml ] || { log "$dir is not the folder of an installation (no panosphp-viewer / docker-compose.yml)"; return 2; }
+    # the change of the channel (Account, Version; VIEWER_UPDATE_CHANNEL from the job runner): the script of the
+    # installation does it - the same as on the command line (checks first; .env, the files, the update, the way back).
+    # The job runner waited for the runs (--now) and writes the audit log (VIEWER_CHANNEL_RUNNER).
+    if [ -n "${VIEWER_UPDATE_CHANNEL:-}" ]; then
+        log "./panosphp-viewer channel $VIEWER_UPDATE_CHANNEL"
+        VIEWER_CHANNEL_RUNNER=1 ./panosphp-viewer channel "$VIEWER_UPDATE_CHANNEL" --now < /dev/null
+        return $?
+    fi
     keep="$(sed -n 's/^VIEWER_UPDATE_FILES=//p' .env 2>/dev/null | tail -1 | tr -d '"' | tr 'A-Z' 'a-z')"
     if [ "$keep" = no ]; then
         log "VIEWER_UPDATE_FILES=no: the files of the installation are kept"

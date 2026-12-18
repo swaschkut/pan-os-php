@@ -29,6 +29,7 @@
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, ssh, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET plugin-pages/<plugin>-<page>?<params> (a global page of a plug-in: its reports), POST plugin-pages/<plugin>-<page>/blocks/<block>/action?<params> {action, kid, values}, GET plugin-pages/<plugin>-<page>/blocks/<block>/export?<params>&format=; a project page: …/projects/<pid>/pages/<plugin>-<page>/blocks/<block>/action | export
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
+ *   POST update/channel {"channel": name}    change to another channel (admin, in the browser only)
  *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
  *   POST conntest (connection test), GET|POST requests, DELETE requests/<rid> (own requests: network to hosts, connection test),
  *   GET requests?all=1, PUT requests/<rid> (admin: approve / reject)
@@ -350,6 +351,16 @@ try
             $b = viewerBody();
             $viewerAudit['body'] = array( 'maintenance' => !empty( $b['on'] ) ? 'on' : 'off', 'reason' => is_string( $b['reason'] ?? null ) ? substr( $b['reason'], 0, 200 ) : '' );
             viewerOut( $app->maintenanceRequest( $user, !empty( $b['on'] ), is_string( $b['reason'] ?? null ) ? $b['reason'] : '' ) );
+        }
+        // the change of the channel: an administrator in the browser only (not with an API token)
+        if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'channel' )
+        {
+            if( !$admin || $byToken )
+                throw new ViewerException( 'only an administrator changes the channel, in the browser (not with an API token)', 403 );
+            $b = viewerBody();
+            $name = is_string( $b['channel'] ?? null ) ? substr( $b['channel'], 0, 31 ) : '';
+            $viewerAudit['body'] = array( 'target' => $name );
+            viewerOut( $app->channelRequest( $user, $name ) + array( 'offline_set' => TRUE, 'channel' => $app->channelInfo() ), 202 );
         }
         if( $method === 'POST' && count( $route ) === 1 )
         {

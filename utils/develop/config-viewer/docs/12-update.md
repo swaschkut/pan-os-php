@@ -101,6 +101,30 @@ bundle on the command line (`./install.sh` of the bundle, or `images.tar.gz` nex
 On the computer: `./panosphp-viewer update` shows everything in the terminal; `docker logs panosphp-viewer-update`
 works only while the helper runs (it removes itself).
 
+## Channel (administrators)
+
+A channel is a branch of pan-os-php with its image (alpha, beta; dev and main are listed, their image does not hold
+the config viewer yet). Account, Version, "Channel" shows the channel of this installation and the other ones;
+**"Change to …"** moves the installation to another channel:
+
+1. The job runner waits for the runs that run (maintenance mode, as with an update) and starts the helper container.
+2. The helper runs `./panosphp-viewer channel <name>` in the folder of the installation - the same command as on the
+   computer of the viewer: it downloads the image of the channel and asks it whether it can read the data of this
+   installation (the data schema number). **If not, nothing is changed** - the state says "refused", the reason is in
+   the log, the maintenance mode ends.
+3. Else: `VIEWER_IMAGE` in `.env` gets the tag of the channel, the files of the installation come from the new image,
+   the viewer restarts (you log in again). If it does not answer on the new channel, `.env` and the files are put back
+   and the channel before is started again (state "failed", see the log).
+
+Only an administrator, only in the browser (not with an API token); a user who may update may not change the channel.
+Not in the offline mode and not for an air-gap installation. The audit log names who changed (or tried to change) to
+which channel (`update/channel`). More, and the change by hand: help page "Installation", "Change the channel of an
+installation".
+
+Going back to an older channel works as long as the data schema number of its viewer is not smaller than the one of
+the data. A backup of the data before the change (the way back after that) is not built yet - make one yourself before
+you change to a channel whose viewer has a higher number (the page shows the numbers).
+
 ## Offline mode (no internet)
 
 Without internet (only the internal network, e.g. to reach one firewall) the viewer would wait for time-outs where it
@@ -129,5 +153,8 @@ again when they start. Click **offline** again: the internet is used again.
   request. The job runner - the only part with the docker socket - does the work.
 - The helper runs as root with the docker socket, as `./panosphp-viewer` on the computer does (it reads `.env`, mode
   600). It is started only from the image of the viewer, by its name in the settings, and runs only the script of the
-  image (`docker/update.sh`) - nothing of the request reaches the command.
+  image (`docker/update.sh`) - nothing of the request reaches the command. The one exception: the change of the
+  channel gives the helper the name of the channel - only a name of `channels.json` of the image (lower-case letters,
+  digits, `-`), checked by the web part and again by the job runner; the image of the channel is derived from it, never
+  taken from the request.
 - The check of the registry is read only and anonymous; no password of a registry is stored.
