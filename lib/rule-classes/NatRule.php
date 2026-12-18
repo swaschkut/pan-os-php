@@ -681,7 +681,7 @@ class NatRule extends Rule
         if( is_object($ports) )
             derr("ports must be NOT a service object");
 
-        if( $host === $this->dnathost && $ports === $this->dnatports && $type == $this->dnattype )
+        if( $host === $this->dnathost && $ports === $this->dnatports && $type == $this->dnattype && ( $type != 'dynamic' || $distribution === $this->dnatdistribution ) )
             return FALSE;
 
         if( $this->dnathost !== null )
@@ -788,6 +788,12 @@ class NatRule extends Rule
         {
             DH::setDomNodeText($this->subdnatTProot, $ports);
         }
+
+        // dynamic IP: the distribution of the sessions over the addresses of the translated address
+        if( $this->dnattype == "dynamic" && $distribution !== null && $distribution !== '' )
+            $this->subdnatDistroot = DH::createOrResetElement($this->dnatroot, 'distribution', $distribution);
+        else
+            $this->subdnatDistroot = null;
     }
 
     /**
