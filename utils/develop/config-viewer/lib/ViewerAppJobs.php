@@ -38,13 +38,13 @@ trait ViewerAppJobs
         // a run works on the whole configuration
         self::needUnlimited( $p, 'a ' . $type . ' run' );
         // a run type of a plug-in with 'input' => 'none' has no version (its input is a project file); an import neither
-        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE )
+        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE )
             // the PSK list: of a version and / or (with an SCM key) of the firewalls managed by SCM
             || ( $type === 'psk-list' && $cid === null );
         // the project of the installation-wide runs has only App-ID / MaxMind / PANW data runs; MaxMind and PANW data are
         // installation-wide only
-        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip', 'panw-data', 'panw-support' ), TRUE ) )
-            || ( in_array( $type, array( 'geoip', 'panw-data', 'panw-support' ), TRUE ) && $p['pid'] !== self::SYSTEM_PID ) )
+        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip', 'dlpref', 'panw-data', 'panw-support' ), TRUE ) )
+            || ( in_array( $type, array( 'geoip', 'dlpref', 'panw-data', 'panw-support' ), TRUE ) && $p['pid'] !== self::SYSTEM_PID ) )
             throw new ViewerException( 'not found', 404 );
         if( $noVersion !== ( $cid === null ) )
             throw new ViewerException( 'not found', 404 );
@@ -336,6 +336,19 @@ trait ViewerAppJobs
             if( ( $why = $this->networkRefusal( 'panos', $host, $user ) ) !== null )
                 throw new ViewerException( $why, 403 );
             $args = array( 'x-' . $type . '-key=' . $k['kid'], 'x-' . $type . '-target=' . $host );
+        }
+        if( $type === 'dlpref' )
+        {
+            // the reference of the predefined DLP entries of the installation from a tenant (scm_pa_export.php area=dlp
+            // dlp-predefined-update, read only): an administrator, with his own SCM key
+            if( isset( $user['token'] ) || empty( $user['is_admin'] ) )
+                throw new ViewerException( 'not found', 404 );
+            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            if( !$k || $k['kind'] !== 'scm' )
+                throw new ViewerException( 'kid: one of your SCM keys (Account, My API keys)', 400 );
+            if( ( $why = $this->networkRefusal( 'scm', $k['target'], $user ) ) !== null )
+                throw new ViewerException( $why, 403 );
+            $args = array( 'x-dlpref-key=' . $k['kid'], 'x-dlpref-target=' . $k['target'] );
         }
         if( in_array( $type, array( 'object-merger', 'rule-merger', 'merger-possible-report' ), TRUE ) )
             $args = $this->mergerArgs( $user, $pid, $type, $in );

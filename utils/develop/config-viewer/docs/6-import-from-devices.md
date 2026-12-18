@@ -105,6 +105,14 @@ the **MaxMind GeoLite2** data (countries of IP addresses). By default the ones s
     `predefined.xml` (air gap); **Back to the image**.
   - MaxMind: **Download** with the own `maxmind-licensekey` entry (needs `download.maxmind.com` on the allow list), or
     **Upload** the `GeoLite2-Country-CSV` zip of MaxMind (air gap - converted without network).
+  - Enterprise DLP - predefined entries (`dlp_predefined.json`): the predefined data patterns, dictionaries, document
+    types, data profiles and DLP rules of Palo Alto Networks are the same in every tenant. The installation holds them
+    once; an export of a tenant (SCM tab, Enterprise DLP) then stores only what is not as this reference. **Update**
+    from a tenant with an own SCM key (a run: `type=scm-export area=dlp dlp-predefined-update`, read only - the export
+    of the tenant it makes is removed when the run ends, only the reference stays; no id and nothing of the tenant is
+    in it, the update stops when it finds one), or **Upload** a `dlp_predefined.json`; **Back to the image**. Only
+    for the installation (one reference for all projects, so that two tenants are compared against the same one). An
+    image without a reference: every export stores all predefined entries.
 - **Project** (write permission, tab **Configuration versions → App-ID database**): an own App-ID database, e.g. the
   one of the firewall the project is about - download (network of the project, own key) or upload. It wins over the
   one of the installation.

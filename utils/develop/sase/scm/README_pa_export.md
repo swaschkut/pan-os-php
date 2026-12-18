@@ -54,6 +54,7 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
 | `dlp-api-host=` | dlp area: host of the Enterprise DLP API (default `api.dlp.paloaltonetworks.com`) |
 | `dlp-predefined-full` | dlp area: store the predefined entries completely (default: compact against the reference, see [dlp](#dlp)) |
 | `dlp-predefined-update` | dlp area: write the reference `dlp_predefined.json` of pan-os-php from this tenant (maintainer, on demand) |
+| `dlp-predefined-out=` | with `dlp-predefined-update`: write the reference into this file instead |
 | `container=` | config: comma separated folder / snippet names (default: all containers; the hierarchy is always exported) |
 | `config-scope=` | config: groups `identity`, `objects`, `network`, `policies`, `device` (default: all) |
 | `config-mode=all\|leaf` | config: `all` (default) queries every container directly - the complete configuration; `leaf` only the deepest folders (faster, **not complete**: the SCM API may leave out inherited objects of a parent folder in the answer of a child folder) |
@@ -495,6 +496,13 @@ references as `@<endpoint>:<name>`).
 * `93_predefined-ids.json`: the names behind the ids of predefined entries the stored entries reference (a custom data
   profile with a predefined data pattern) - ids differ per tenant, the compare needs the names.
 * Without the reference, or with `dlp-predefined-full`: all predefined entries, complete.
+* The key of an entry is its name (`_key`). Palo Alto Networks uses some names of predefined data patterns more than
+  once: there the key is the name with the fields that tell the entries apart (`<name> {detection_technique=…}`); the
+  reference names these fields (`key_fields`), so that every tenant builds the same keys. `format` 2 - a file of the
+  first format (by name only) is not used, the export says so.
+* Which file: `PANOSPHP_DLP_PREDEFINED` of the environment (the config viewer: the reference of the installation,
+  Account → App-ID and MaxMind), else the one shipped with pan-os-php. `dlp-predefined-out=<file>` writes the update
+  into another file.
 * The reference is updated only on demand, by the maintainer: `area=dlp dlp-predefined-update` against a tenant
   writes the file (then commit it). A tenant on a newer content state shows up as `differs` / `unknown` - that is the
   signal to update.

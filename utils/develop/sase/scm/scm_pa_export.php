@@ -54,6 +54,7 @@ $supportedArguments['config-predefined-snippets'] = Array('niceName' => 'config-
 $supportedArguments['dlp-api-host'] = Array('niceName' => 'dlp-api-host', 'shortHelp' => 'dlp area: host of the Enterprise DLP API (default ' . SCMPrismaAccessExport::DLP_API_HOST_DEFAULT . ')', 'argDesc' => '[host]');
 $supportedArguments['dlp-predefined-full'] = Array('niceName' => 'dlp-predefined-full', 'shortHelp' => 'dlp area: store the predefined entries completely (default: compact against the reference dlp_predefined.json of pan-os-php, complete when there is none)');
 $supportedArguments['dlp-predefined-update'] = Array('niceName' => 'dlp-predefined-update', 'shortHelp' => 'dlp area: write the reference dlp_predefined.json of pan-os-php from the predefined entries of this tenant (for the maintainer, on demand)');
+$supportedArguments['dlp-predefined-out'] = Array('niceName' => 'dlp-predefined-out', 'shortHelp' => 'dlp area, with dlp-predefined-update: write the reference into this file instead (the config viewer: the reference of the installation)', 'argDesc' => '[file]');
 $supportedArguments['ui-api-host'] = Array('niceName' => 'ui-api-host', 'shortHelp' => 'explicit-proxy area and config-internal: internal UI API host of the tenant region (default ' . SCMPrismaAccessExport::UI_API_HOST_DEFAULT . ', see browser developer tools: requests to /api/config/v9.2/...)', 'argDesc' => '[host]');
 $supportedArguments['egressip'] = Array('niceName' => 'egressip', 'shortHelp' => 'also download the egress IPs via the Prisma Access egress-IP API (API key from .panconfkeystore egressip_tsg_id<TSG_ID>, else api_key of shared-infrastructure-settings, else asked for)');
 $supportedArguments['egressip-env'] = Array('niceName' => 'egressip-env', 'shortHelp' => 'egress-IP API host api.<env>.datapath.prismaaccess.com: prod8 (default) | prod6 | prod (older tenants) | another prod<N> | auto (prod8, on HTTP 401 / 403 prod6, then prod)', 'argDesc' => 'prod8|prod6|prod|prod<N>|auto');
@@ -140,6 +141,8 @@ if( isset(PH::$args['dlp-api-host']) && PH::$args['dlp-api-host'] !== "" )
 }
 // the reference of the predefined DLP entries is written from the complete entries
 $export->dlpPredefinedFull = isset(PH::$args['dlp-predefined-full']) || isset(PH::$args['dlp-predefined-update']);
+if( isset(PH::$args['dlp-predefined-out']) && PH::$args['dlp-predefined-out'] !== '' )
+    $export->dlpPredefinedOut = (string)PH::$args['dlp-predefined-out'];
 $dir = $export->prepareDirectory();
 
 PH::print_stdout();
@@ -258,6 +261,8 @@ if( $manifest['cie'] !== null )
 if( $manifest['tenant'] !== null )
     PH::print_stdout( " * tenant: " . count($manifest['tenant']['products']) . " product instance(s): " . implode(", ", $manifest['tenant']['products'])
         . ( $manifest['tenant']['cie'] !== null ? " | Cloud Identity Engine: region " . $manifest['tenant']['cie']['region'] : " | Cloud Identity Engine: none" ) );
+if( $export->dlpReferenceOld && !isset(PH::$args['dlp-predefined-update']) )
+    PH::print_stdout( " ! dlp: utils/develop/sase/scm/dlp_predefined.json is of an older format (entries by name - the names of predefined data patterns are not unique) and was NOT used: write it again with dlp-predefined-update" );
 if( isset(PH::$args['dlp-predefined-update']) )
 {
     $counts = $export->dlpPredefinedUpdate( PH::frameworkVersion() );
@@ -266,7 +271,7 @@ if( isset(PH::$args['dlp-predefined-update']) )
     if( $counts === null )
         PH::print_stdout( " ! dlp-predefined-update: no predefined entries read (area dlp not exported / not available) - the reference was not written" );
     else
-        PH::print_stdout( " * dlp-predefined-update: utils/develop/sase/scm/dlp_predefined.json written - " . implode( ", ", array_map( function($k, $v){ return $k . " " . $v; }, array_keys($counts), $counts ) ) );
+        PH::print_stdout( " * dlp-predefined-update: " . ( $export->dlpPredefinedOut !== null ? $export->dlpPredefinedOut : "utils/develop/sase/scm/dlp_predefined.json" ) . " written - " . implode( ", ", array_map( function($k, $v){ return $k . " " . $v; }, array_keys($counts), $counts ) ) );
 }
 if( count($manifest['unavailable']) > 0 )
     PH::print_stdout( " - not available (licence / permission): " . implode(", ", $manifest['unavailable']) );

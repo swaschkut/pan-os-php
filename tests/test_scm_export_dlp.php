@@ -45,6 +45,7 @@ class StandInDLPConnector
     public $dropPredefined = FALSE;  // the predefined pattern "Pattern B" is not in this tenant
     public $shortBy = 0;             // the data patterns: the API names this many more than it returns
     public $forbidden = FALSE;
+    public $twins = FALSE;           // predefined data patterns with the same name ( as the vendor has them ): told apart by a field
 
     public function __construct( $t ) { $this->t = $t; }
 
@@ -58,6 +59,9 @@ class StandInDLPConnector
             $p[] = ( $this->change['Pattern ' . $x] ?? array() ) + array( 'id' => $this->t . 'pat' . $i . 'xx', 'name' => 'Pattern ' . $x, 'type' => 'predefined', 'status' => 'active', 'version' => 1,
                 'detection_technique' => 'regex', 'tenant' => $this->t . '-tenant', 'updated_at' => 1700000000 + strlen( $this->t ), 's3Path' => '/' . $this->t . '/x' );
         }
+        if( $this->twins )
+            foreach( array( 'regex' => 'active', 'ml' => 'disabled' ) as $tech => $st )
+                $p[] = array( 'id' => $this->t . 'twin' . $tech, 'name' => 'Pattern Twin', 'type' => 'predefined', 'status' => $this->change['twin-' . $tech] ?? $st, 'version' => 1, 'detection_technique' => $tech, 'license_type' => 'enterprise' );
         if( $this->extraPredefined )
             $p[] = array( 'id' => $this->t . 'patNEW', 'name' => 'Pattern New', 'type' => 'predefined', 'status' => 'active', 'version' => 1 );
         $p[] = array( 'id' => $this->t . 'cust1x', 'name' => 'my-pattern', 'type' => 'custom', 'status' => 'active', 'regexes' => array( 'ACME-[0-9]{6}' ) );
@@ -250,6 +254,29 @@ foreach( array( 'with the reference ( compact )' => TRUE, 'without a reference (
     eq( array( count( $diff ), (bool)preg_grep( $withRef ? '/^data-patterns-predefined only_right Pattern C/' : '/^data-patterns-predefined changed Pattern C /', $diff ), (bool)preg_grep( '/^data-patterns-predefined only_right Pattern New/', $diff ) ), array( 2, TRUE, TRUE ),
         'compare, ' . $what . ': a predefined pattern with another status and one only the right tenant has - these two and nothing else ( with the reference: both are entries only the right tenant stores = it is not as the reference )' );
 }
+
+// ---- predefined entries with the same name ( the vendor has data patterns in pairs ): told apart by a field, none is lost
+$refTwin = $tmp . '/dlp_predefined_twin.json';
+$runTwin = function( StandInDLPConnector $con, $label, $update = FALSE ) use ( $tmp, $refTwin ) {
+    $con->twins = TRUE;
+    $e = new SCMPrismaAccessExport( $con, '1234567890', $tmp . '/' . $label, null, array( SCMPrismaAccessExport::AREA_DLP ) );
+    $e->dlpPredefinedFile = $refTwin; $e->dlpPredefinedFull = $update;
+    $dir = $e->prepareDirectory( '20260101-000000' );
+    ob_start(); $e->exportEndpoints(); $e->writeManifest( 'test' ); $counts = $update ? $e->dlpPredefinedUpdate( 'test' ) : null; ob_end_clean();
+    return array( json_decode( (string)file_get_contents( $dir . '/dlp/01_data-patterns-predefined.json' ), TRUE ), $counts, $e );
+};
+list( $pre, $counts ) = $runTwin( new StandInDLPConnector( 'aaaa' ), 'twin-update', TRUE );
+$ref = json_decode( (string)file_get_contents( $refTwin ), TRUE );
+eq( array( $counts['data-patterns'], $ref['format'], $ref['key_fields']['data-patterns'], array_values( preg_grep( '/^Pattern Twin/', array_keys( $ref['endpoints']['data-patterns'] ) ) ), isset( $ref['endpoints']['data-patterns']['Pattern A'] ) ),
+    array( 7, 2, array( 'detection_technique' ), array( 'Pattern Twin {detection_technique=ml}', 'Pattern Twin {detection_technique=regex}' ), TRUE ),
+    'two predefined data patterns with the same name: both are in the reference, the key names the field that tells them apart ( key_fields ); a unique name is its own key' );
+$t = new StandInDLPConnector( 'bbbbbb' ); $t->change = array( 'twin-ml' => 'active' );
+list( $pre ) = $runTwin( $t, 'twin-b' );
+eq( array( $pre['predefined']['equal'], array_column( $pre['data'], '_key' ), $pre['data'][0]['differs'] ?? null ), array( 6, array( 'Pattern Twin {detection_technique=ml}' ), array( 'status' => 'active' ) ),
+    'another tenant: the one of the two with another status is named, the other one is as the reference' );
+file_put_contents( $refTwin, json_encode( array( 'format' => 1, 'endpoints' => array( 'data-patterns' => array( 'Pattern A' => array( 'name' => 'Pattern A' ) ) ) ) ) );
+list( $pre, , $e ) = $runTwin( new StandInDLPConnector( 'aaaa' ), 'twin-old' );
+eq( array( $pre['predefined']['stored'], $pre['predefined']['reference'], $e->dlpReferenceOld ), array( 'complete', null, TRUE ), 'a reference of the first format ( by name ): not used - said by the export, the predefined entries are stored completely' );
 
 // ---- the API names more entries than it returns; not licensed
 $d = new StandInDLPConnector( 'dd' ); $d->shortBy = 1;

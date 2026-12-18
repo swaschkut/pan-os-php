@@ -163,6 +163,15 @@ DLP rules / profiles come from this API, not from the configuration API.
 
 ## Open
 
+* **DLP reference `dlp_predefined.json`: first file of 2026-12-18 held 558 of 1128 data patterns** - it was keyed by
+  name and the vendor uses names more than once. Since format 2 the key is the name plus the fields that tell such
+  entries apart (`key_fields`); the update refuses to write when a key is used twice. The file in the repository has
+  to be written again (`dlp-predefined-update`); which field tells the entries apart is not known before that run.
+* **CIE groups**: answer of `cache-groups` seen 2026-12-18 (probe): `{success, result: {count, data: {domains: [...]},
+  pageNum, pageSz, remains}}`; bodies with `domain` (+ `attrs`, `useNormalizedAttrs` "True", `pageNum`, `pageSz`)
+  answer 200, `useNormalizedAttrs` without `attrs`: 421, as a boolean: 500. The export reads the lists of the domain
+  elements and pages while `remains` > 0 - the fields of a group are not seen yet (the probe prints them now).
+
 * **CIE: authentication types / profiles, agents, attributes of two tenants** - no API for a service account (probe
   2026-12-18: HTTP 406 "Invalid Instance" with every id of the instances, a redirect to the login without). They stay
   "not checked" and are compared by hand. An import from a HAR of the CIE pages was proposed and **rejected

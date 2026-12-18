@@ -37,6 +37,9 @@ trait ViewerAppContentData
             $env['PANOSPHP_PREDEFINED_XML'] = '%PROJECT%/predefined.xml';
         elseif( is_file( $this->dataDir . '/central/predefined.xml' ) )
             $env['PANOSPHP_PREDEFINED_XML'] = '%CENTRAL%/predefined.xml';
+        // the reference of the predefined Enterprise DLP entries of the installation (scm-export area=dlp)
+        if( is_file( $this->dataDir . '/central/dlp_predefined.json' ) )
+            $env['PANOSPHP_DLP_PREDEFINED'] = '%CENTRAL%/dlp_predefined.json';
         if( is_file( $this->dataDir . '/central/geoip/data/RegionCCipv4.json' ) )
             $env['PANOSPHP_GEOIP_DIR'] = '%CENTRAL%/geoip';
         return $env;
@@ -126,6 +129,62 @@ trait ViewerAppContentData
         return $meta;
     }
 
+    /** what a reference of the predefined DLP entries holds: date and entries per endpoint; null: no reference (format 2) */
+    private static function dlprefOf( string $file ): ?array
+    {
+        if( !is_file( $file ) || filesize( $file ) > 64 * 1024 * 1024 )
+            return null;
+        $j = json_decode( (string)file_get_contents( $file ), TRUE );
+        if( !is_array( $j ) || (int)( $j['format'] ?? 0 ) < 2 || !is_array( $j['endpoints'] ?? null ) || !is_array( $j['key_fields'] ?? null ) )
+            return null;
+        $counts = array();
+        foreach( $j['endpoints'] as $name => $entries )
+        {
+            if( !is_string( $name ) || !preg_match( '/^[a-z][a-z-]{1,40}$/', $name ) || !is_array( $entries ) )
+                return null;
+            $counts[$name] = count( $entries );
+        }
+        return array( 'updated' => is_string( $j['updated'] ?? null ) ? substr( $j['updated'], 0, 10 ) : null, 'entries' => $counts );
+    }
+
+    /** puts a reference of the predefined DLP entries in place for the installation (central/) with its description */
+    private function dlprefInstall( string $from, string $source, string $user ): array
+    {
+        $info = self::dlprefOf( $from );
+        if( $info === null )
+            throw new ViewerException( 'no reference of the predefined DLP entries: a dlp_predefined.json written by scm_pa_export.php dlp-predefined-update (format 2) is needed', 400 );
+        $c = $this->dataDir . '/central';
+        if( !is_dir( $c ) )
+            @mkdir( $c, 0700, TRUE );
+        $tmp = $c . '/dlp_predefined.json.' . getmypid() . '.tmp';
+        if( !copy( $from, $tmp ) )
+            throw new ViewerException( 'the reference can not be stored', 500 );
+        @chmod( $tmp, 0600 );
+        rename( $tmp, $c . '/dlp_predefined.json' );
+        $meta = array( 'updated' => $info['updated'], 'entries' => $info['entries'], 'source' => $source, 'user' => $user, 'time' => time(), 'size' => filesize( $c . '/dlp_predefined.json' ) );
+        file_put_contents( $c . '/dlp_predefined.meta.json', json_encode( $meta ) );
+        return $meta;
+    }
+
+    /** an uploaded reference of the predefined DLP entries (administrator, installation) */
+    public function dlprefUpload( array $user, ?array $upload ): array
+    {
+        if( empty( $user['is_admin'] ) || isset( $user['token'] ) )
+            throw new ViewerException( 'not found', 404 );
+        if( $upload === null || ( $upload['error'] ?? 1 ) !== UPLOAD_ERR_OK || !is_uploaded_file( $upload['tmp_name'] ) )
+            throw new ViewerException( 'file: a dlp_predefined.json', 400 );
+        return $this->dlprefInstall( $upload['tmp_name'], 'upload ' . substr( basename( (string)( $upload['name'] ?? '' ) ), 0, 80 ), $user['name'] );
+    }
+
+    /** back to the reference of the image (none there: the predefined DLP entries are stored completely per export) */
+    public function dlprefReset( array $user ): void
+    {
+        if( empty( $user['is_admin'] ) || isset( $user['token'] ) )
+            throw new ViewerException( 'not found', 404 );
+        foreach( array( 'dlp_predefined.json', 'dlp_predefined.meta.json' ) as $f )
+            @unlink( $this->dataDir . '/central/' . $f );
+    }
+
     /** App-ID of the image (lib/object-classes/predefined.xml) */
     private function imageAppidVersion(): ?string
     {
@@ -145,6 +204,9 @@ trait ViewerAppContentData
         return array( 'pid' => self::SYSTEM_PID, 'image' => array( 'version' => $this->imageAppidVersion() ),
             'appid' => is_file( $c . '/predefined.xml' ) ? $this->dataMeta( $c . '/predefined.json' ) : null,
             'geoip' => is_file( $c . '/geoip/data/RegionCCipv4.json' ) ? $this->dataMeta( $c . '/geoip/geoip.json' ) : null,
+            // the reference of the predefined Enterprise DLP entries: of the installation, and the one shipped in the image (null: none)
+            'dlp' => is_file( $c . '/dlp_predefined.json' ) ? $this->dataMeta( $c . '/dlp_predefined.meta.json' ) : null,
+            'dlp_image' => self::dlprefOf( $this->repoDir . '/utils/develop/sase/scm/dlp_predefined.json' ),
             'runs' => $runs );
     }
 

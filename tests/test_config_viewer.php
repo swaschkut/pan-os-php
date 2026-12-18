@@ -2416,6 +2416,36 @@ $APC = $AP . '/configs/' . ( $alice->call( 'POST', $AP . '/configs', null, array
 $r = $alice->call( 'GET', $APC . '/objects?type=application&location=predefined&filter=' . rawurlencode( '(name eq zz-viewer-test-app)' ) );
 eq( array( status( $r ), $r[1]['total'] ?? null, $alice->call( 'GET', $AP . '/appid' )[1]['from'] ?? null ), array( 200, 1, 'installation' ), 'installation App-ID: the viewer uses it (an application only it has)' );
 $alice->call( 'DELETE', 'central/appid' );
+// the reference of the predefined Enterprise DLP entries of the installation: upload ( format 2 ), used by the runs, back
+$dlpRef = json_encode( array( 'format' => 2, 'updated' => '2026-01-02', 'key_fields' => array( 'data-patterns' => array() ),
+    'endpoints' => array( 'data-patterns' => array( 'Pattern A' => array( 'name' => 'Pattern A', 'type' => 'predefined' ), 'Pattern B' => array( 'name' => 'Pattern B', 'type' => 'predefined' ) ) ) ) );
+$dr0 = $alice->call( 'GET', 'central' )[1];
+$dr1 = $bob->call( 'POST', 'central/dlp', null, array( 'dlp_predefined.json', $dlpRef, 'file' ) );
+$dr2 = $alice->call( 'POST', 'central/dlp', null, array( 'dlp_predefined.json', json_encode( array( 'format' => 1, 'endpoints' => array() ) ), 'file' ) );
+$dr3 = $alice->call( 'POST', 'central/dlp', null, array( 'dlp_predefined.json', $dlpRef, 'file' ) );
+$dr4 = $alice->call( 'GET', 'central' )[1];
+$dataEnvM = new ReflectionMethod( 'ViewerApp', 'dataEnv' ); $dataEnvM->setAccessible( TRUE );
+$dEnv = $dataEnvM->invoke( new ViewerApp( $data ), $pid )['PANOSPHP_DLP_PREDEFINED'] ?? null;
+$dr6 = $bob->call( 'POST', 'central/dlp/runs', array( 'kid' => 'nokey' ) );
+// the run that reads it from a tenant, when it is done: the reference is put in place, the export of the tenant is not kept
+$alice->call( 'DELETE', 'central/dlp' );
+$dj = array( 'id' => 0, 'pid' => ViewerApp::SYSTEM_PID, 'jid' => str_repeat( 'd', 32 ), 'type' => 'dlpref', 'state' => 'done', 'user_id' => 1, 'args' => '["x-dlpref-target=1234567890"]' );
+$djDir = $data . '/projects/' . ViewerApp::SYSTEM_PID . '/jobs/' . $dj['jid'];
+mkdir( $djDir . '/scm-export/1234567890/20260101-000000/dlp', 0700, TRUE );
+file_put_contents( $djDir . '/scm-export/1234567890/20260101-000000/dlp/01_data-patterns.json', '{}' );
+file_put_contents( $djDir . '/dlp_predefined.json', $dlpRef );
+$fin = new ReflectionMethod( 'ViewerApp', 'importFinish' ); $fin->setAccessible( TRUE );
+$fin->invoke( new ViewerApp( $data ), $dj );
+clearstatcache();
+$dr7 = $alice->call( 'GET', 'central' )[1]['dlp'] ?? null;
+eq( array( $dr7['entries'] ?? null, strpos( (string)( $dr7['source'] ?? '' ), 'run dddddddd' ) === 0, is_dir( $djDir . '/scm-export' ), is_file( $djDir . '/dlp_predefined.json' ) ), array( array( 'data-patterns' => 2 ), TRUE, FALSE, FALSE ),
+    'installation, DLP reference from a tenant ( run dlpref done ): the reference is in place; the export of the tenant the run made is removed' );
+$alice->call( 'DELETE', 'central/dlp' );
+clearstatcache();
+eq( array( array_key_exists( 'dlp', $dr0 ) ? $dr0['dlp'] : 'x', status( $dr1 ), status( $dr2 ), status( $dr3 ), $dr4['dlp']['updated'] ?? null, $dr4['dlp']['entries'] ?? null, $dr4['dlp']['user'] ?? null, $dEnv,
+        status( $dr6 ), $alice->call( 'GET', 'central' )[1]['dlp'], is_file( $data . '/central/dlp_predefined.json' ) ),
+    array( null, 404, 400, 200, '2026-01-02', array( 'data-patterns' => 2 ), 'alice', '%CENTRAL%/dlp_predefined.json', 404, null, FALSE ),
+    'installation, reference of the predefined DLP entries: upload by an administrator only ( a file of the first format is refused ), its date / entries / who; the runs get it ( PANOSPHP_DLP_PREDEFINED ); the update from a tenant: not for a user who is no administrator; back to the image' );
 $alice->call( 'DELETE', $AP );
 @unlink( $preFile );
 

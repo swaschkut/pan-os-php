@@ -1396,7 +1396,7 @@ class ViewerApp
      * Job types: the pan-os-php arguments are built here from checked values only - never an argument, file name or
      * path of the request. 'in=' is the version file, the working directory is the folder of the job.
      */
-    const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover',
+    const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-users', 'ldap-discover',
         'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support',
         'device-write', 'device-commit', 'device-push', 'export' );
     /** the mergers of the Merger tab: their arguments (checked here, the merger checks their combination again) */
@@ -2253,12 +2253,12 @@ class ViewerApp
         $config = $j['file'] !== null && preg_match( '/^[0-9a-f]{32}\.xml$/', $j['file'] ) ? $dir . '/' . $j['file'] : null;
         $args = json_decode( $j['args'], TRUE );
         // a run type of a plug-in without a version: no in=
-        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE ) ) && (int)$j['config_id'] === 0;
+        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE ) ) && (int)$j['config_id'] === 0;
         // type=diff: its versions are file1= / file2= (%PROJECT%), never in=; device-write: the version gives only its changes
         $noIn = $noVersion || $j['type'] === 'diff' || $j['type'] === 'device-write';
         // App-ID database / MaxMind data of the installation or of the project: for every run (not for the runs that
         // fetch them) - %CENTRAL% / %PROJECT% / %JOB% become the folders of the run (ViewerContainer: /central, …)
-        $dataEnv = in_array( $j['type'], array( 'appid', 'geoip', 'panw-data', 'panw-support' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
+        $dataEnv = in_array( $j['type'], array( 'appid', 'geoip', 'dlpref', 'panw-data', 'panw-support' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
         if( ( !$noVersion && ( $config === null || !is_file( $config ) ) ) || !in_array( $j['type'], $this->jobTypes(), TRUE ) || !is_array( $args ) || !preg_match( '/^[0-9a-f]{32}$/', $j['jid'] ) )
         {
             $this->runnerFinish( (int)$j['id'], 'failed', 'the configuration version does not exist any more' );
@@ -2294,7 +2294,7 @@ class ViewerApp
         // an import: checked again now (the administrator / owner may have turned network off, the lists may have changed),
         // the key store of the run (only this one entry; removed when the run ends: runnerFinish), and its steps
         $steps = null;
-        if( in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
+        if( in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
         {
             try
             {
@@ -2435,7 +2435,7 @@ class ViewerApp
             return array( $step( 'panw-data', array_merge( array( 'source=' . $src->id(), 'update', 'dir=%JOB%/panw-data' ),
                 ( $x['full'] ?? '' ) === 'yes' ? array( 'full' ) : array() ), TRUE ) );
         }
-        $kinds = array( 'import' => array( 'panos', 'scm' ), 'appid' => array( 'panos' ), 'geoip' => array( 'named' ), 'ldap' => array( 'ldap' ), 'ldap-users' => array( 'ldap' ),
+        $kinds = array( 'import' => array( 'panos', 'scm' ), 'appid' => array( 'panos' ), 'geoip' => array( 'named' ), 'dlpref' => array( 'scm' ), 'ldap' => array( 'ldap' ), 'ldap-users' => array( 'ldap' ),
             'egress-ip' => array( 'egressip' ), 'scm-pa' => array( 'scm' ), 'psk-list' => array( 'scm' ),
             'device-write' => array( 'panos', 'scm' ), 'device-commit' => array( 'panos', 'scm' ), 'device-push' => array( 'panos', 'scm' ) )[$type];
         $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $x['key'] ?? '' ), (int)$j['user_id'] ) )->fetch();
@@ -2519,6 +2519,10 @@ class ViewerApp
         // writing to a device (step 4a): the token again, dry run / apply / commit / push
         if( in_array( $type, self::DEVICE_TYPES, TRUE ) )
             return $this->deviceSteps( $j, $args, $k, $step );
+        // the reference of the predefined DLP entries of the installation: scm_pa_export.php area=dlp of a tenant (read
+        // only) writes it into the folder of the run; put in place when the run is done (importFinish)
+        if( $type === 'dlpref' )
+            return array( $step( 'scm-export', array( 'in=scm-api://' . $k['target'], 'area=dlp', 'outdir=%JOB%/scm-export', 'dlp-predefined-update', 'dlp-predefined-out=%JOB%/dlp_predefined.json' ), TRUE ) );
         if( $type === 'appid' )
             return array( $step( 'download-predefined', array( 'in=api://' . $k['target'], 'predefined-out=%JOB%/predefined.xml' ), TRUE ) );
         if( $type === 'geoip' )
@@ -2557,7 +2561,7 @@ class ViewerApp
         // sensitive inputs of the run (fields 'secret' of a plug-in): gone when the run ends
         if( $j )
             self::rmTree( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret' );
-        if( $j && in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
+        if( $j && in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
             $this->importFinish( $j );
     }
 
@@ -2659,6 +2663,28 @@ class ViewerApp
             return;
         }
         // App-ID database / MaxMind data: in place for the installation (project of the installation) or the project
+        // the reference of the predefined DLP entries: in place for the installation. The export of the tenant the run
+        // made is removed - only the reference (vendor content, nothing of the tenant) stays
+        if( $j['type'] === 'dlpref' )
+        {
+            self::rmTree( $dir . '/scm-export' );
+            if( $j['state'] !== 'done' )
+                return;
+            $u = $this->userById( (int)$j['user_id'] );
+            try
+            {
+                $f = $dir . '/dlp_predefined.json';
+                if( !is_file( $f ) || is_link( $f ) )
+                    throw new ViewerException( 'no reference was written (see run.log: Enterprise DLP not licensed / no DLP role of the service account, or an identifier of the tenant was found in an entry)' );
+                $this->dlprefInstall( $f, 'run ' . substr( $j['jid'], 0, 8 ), $u['name'] ?? '?' );
+                @unlink( $f );
+            }
+            catch( ViewerException $e )
+            {
+                $this->q( "UPDATE jobs SET state = 'failed', error = ?, reason = 'error' WHERE id = ?", array( $e->getMessage(), $j['id'] ) );
+            }
+            return;
+        }
         if( $j['type'] === 'appid' || $j['type'] === 'geoip' )
         {
             if( $j['state'] !== 'done' )

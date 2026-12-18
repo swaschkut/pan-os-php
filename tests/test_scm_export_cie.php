@@ -71,7 +71,9 @@ class StandInCIEConnector
                 $out = array();
                 for( $i = $from; $i < min( $n, $from + $b['pageSz'] ); $i++ )
                     $out[] = array( 'Common-Name' => 'group-' . $i, 'Distinguished Name' => 'CN=group-' . $i . ',DC=' . $b['domain'], 'Unique Identifier' => $t . '-' . $i );
-                return $ok( array( 'success' => TRUE, 'result' => array( 'groups' => $out ) ) );
+                // the form of the API: result.data.domains[] with the list of the entries, 'remains' after this page
+                return $ok( array( 'success' => TRUE, 'result' => array( 'count' => count( $out ), 'data' => array( 'domains' => array( array( 'domain' => $b['domain'], 'objects' => $out ) ) ),
+                    'pageNum' => $b['pageNum'], 'pageSz' => $b['pageSz'], 'remains' => max( 0, $n - $from - count( $out ) ) ) ) );
             case '/cie/directory-sync/v1/cloud-dug-definition/category':
                 return isset( $q['domain'] ) ? $ok( array( 'values' => array( array( 'category' => 'Attribute Based', 'attributes' => array( 'Department' ) ) ) ) ) : $no( 400 );
             case '/cie/directory-sync/v1/cloud-dug-definition/group':
@@ -113,7 +115,7 @@ $groups = $read( 'cie/02_groups.json' )['data'];
 eq( array( array_column( $read( 'cie/01_domains.json' )['data'], 'domain' ), count( $groups ), $groups[0]['_domain'] . ' / ' . $groups[0]['_name'], $groups[2001]['_domain'] . ' / ' . $groups[2001]['_name'],
         count( preg_grep( '#^POST /cie/directory-sync/v1/cache-groups$#', $a->calls ) ) ),
     array( array( 'corp.example', 'lab.example' ), 2002, 'corp.example / group-0', 'lab.example / group-0', 4 ),
-    'cie: the domains; the groups of every domain by a query ( POST, 1000 per page: three pages + one ), every group with its domain and name' );
+    'cie: the domains; the groups of every domain by a query ( POST; answer result.data.domains[].<list>, pages while "remains" > 0: three pages + one ), every group with its domain and name' );
 $dug = $read( 'cie/04_dug-groups.json' )['data']; $cat = $read( 'cie/03_dug-categories.json' )['data'];
 eq( array( array_map( function( $x ) { return $x['_domain'] . ' / ' . $x['_name'] . ' (' . $x['_definition']['category'] . ')'; }, $dug ), array_column( $cat, '_domain' ), $cat[0]['values'][0]['category'],
         (bool)preg_grep( '#category\?useNormalizedAttrs=true&domain=corp\.example$#', $a->calls ) ),
@@ -158,7 +160,7 @@ eq( array( $has( '#^cie/domains only_left lab\.example$#' ), $has( '#^cie/domain
 // ---- an answer of the groups query the export does not understand is an error, not "no groups"
 $u = new StandInCIEConnector( 'uu' ); $u->oddGroups = TRUE;
 list( $m, $read ) = $run( $u, 'u' );
-eq( array( $m['errors'], $m['cie']['groups'], strpos( (string)$read( 'cie/02_groups.json' )['error'][0]['message'], 'holds no list (fields: success, count)' ) !== FALSE ), array( 1, null, TRUE ),
+eq( array( $m['errors'], $m['cie']['groups'], strpos( (string)$read( 'cie/02_groups.json' )['error'][0]['message'], 'holds no list (fields: success, count' ) !== FALSE ), array( 1, null, TRUE ),
     'the answer of cache-groups holds no list: an error that names its fields, the groups are "not read" - not 0 groups' );
 
 // ---- no Cloud Identity Engine / no role: unavailable, no error; the instances still read

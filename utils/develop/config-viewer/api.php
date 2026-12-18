@@ -21,7 +21,7 @@
  * config-viewer API. JSON only. Routes (api.php/<route>):
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), PUT keys/token-access (what API tokens may do with them), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT offline (admin: offline mode, no internet), GET diagnostics, GET diagnostics/file?note= (admin: encrypted for the support), PUT projects/<pid>/network (owner), PUT projects/<pid>/mcp (owner), POST projects/<pid>/import/runs
- *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
+ *   GET central, POST central/appid|geoip|dlp[/runs], DELETE central/appid|geoip|dlp (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
  *   POST projects/<pid>/configs/<cid>/device-write/runs {kid, mode dry-run|apply, dry_run}, POST projects/<pid>/device-commit/runs {kid}, POST projects/<pid>/device-push/runs {kid, devicegroups}, GET approvals, POST projects/<pid>/runs/<jid>/approval {decision approve|refuse}
  *   GET|POST csp/shares, DELETE csp/shares/<id> (the owner shares a CSP account: user, perms read|sync, parts), GET csp/accounts (own + shared), GET csp/<csp>/<part>?serial=&q=&offset=&limit=&owner=, POST csp/<csp>/sync {full, owner}; GET|POST user-tokens, DELETE user-tokens/<tid> (API tokens without project: csp_perms, csp_ids)
  *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), POST panw-data/<source>/calc {input} (the calculator of a source, e.g. the credits estimators), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}, POST / GET panw-data/support/licences (the licence files of a device), POST panw-data/support/download {csp, kind, content, file}, GET panw-data/support/files[/<folder>/<file>], DELETE panw-data/support/files/<folder>/<file>
@@ -488,6 +488,23 @@ try
         $what = $route[1] ?? '';
         if( $method === 'GET' && $n === 1 )
             viewerOut( $app->centralInfo( $user ) );
+        // the reference of the predefined Enterprise DLP entries of the installation: from a tenant (a run with the own SCM
+        // key), an uploaded file, back to the one of the image
+        if( $what === 'dlp' )
+        {
+            if( $n === 3 && $route[2] === 'runs' && $method === 'POST' )
+            {
+                $app->systemProject( $user );
+                viewerOut( $app->jobCreate( $user, ViewerApp::SYSTEM_PID, null, 'dlpref', viewerBody() ), 202 );
+            }
+            if( $n === 2 && $method === 'POST' )
+                viewerOut( $app->dlprefUpload( $user, $_FILES['file'] ?? null ) );
+            if( $n === 2 && $method === 'DELETE' )
+            {
+                $app->dlprefReset( $user );
+                viewerOut( array( 'ok' => TRUE ) );
+            }
+        }
         if( in_array( $what, array( 'appid', 'geoip' ), TRUE ) )
         {
             if( $n === 3 && $route[2] === 'runs' && $method === 'POST' )

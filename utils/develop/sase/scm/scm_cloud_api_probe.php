@@ -300,9 +300,9 @@ if( in_array('cie', $areas, TRUE) )
                 if( $v === array() )
                     return '[]';
                 if( array_keys($v) === range(0, count($v) - 1) )
-                    return '[' . count($v) . ' x ' . ( $depth >= 3 ? '…' : $shape($v[0], $depth + 1) ) . ']';
+                    return '[' . count($v) . ' x ' . ( $depth >= 7 ? '…' : $shape($v[0], $depth + 1) ) . ']';
                 $fieldNames = count($v) <= 25 && count(preg_grep('/^[A-Za-z_][A-Za-z0-9_ -]{0,39}$/', array_map('strval', array_keys($v)))) == count($v);
-                if( !$fieldNames || $depth >= 3 )
+                if( !$fieldNames || $depth >= 7 )
                     return '{' . count($v) . ' keys}';
                 $parts = array();
                 foreach( $v as $k => $x )
@@ -343,7 +343,7 @@ if( in_array('cie', $areas, TRUE) )
                     else
                         $info = is_array($j) ? $shape($j) : ( $raw === FALSE ? "curl: " . curl_error($ch) : "non-JSON answer (" . strlen((string)$raw) . " bytes)" );
                     PH::print_stdout(sprintf(" - %-6s POST %s {%s}", 'cie', $what, $label));
-                    PH::print_stdout(sprintf("          HTTP %3d  %s", $code, substr($info, 0, 900)));
+                    PH::print_stdout(sprintf("          HTTP %3d  %s", $code, substr($info, 0, 1500)));
                 }
         }
     }

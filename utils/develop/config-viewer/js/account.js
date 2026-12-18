@@ -765,6 +765,11 @@ async function showAccount() {
         const fwKeys = myKeys.filter(k => k.kind === 'panos'), mmKey = myKeys.find(k => k.kind === 'named' && k.target === 'maxmind-licensekey');
         const aKey = el('select', {}, fwKeys.map(k => el('option', { value: k.kid, text: k.target })));
         const aFile = el('input', { type: 'file', accept: '.xml', required: true }), gFile = el('input', { type: 'file', accept: '.zip', required: true });
+        // the reference of the predefined Enterprise DLP entries
+        const scmKeys = myKeys.filter(k => k.kind === 'scm');
+        const dKey = el('select', {}, scmKeys.map(k => el('option', { value: k.kid, text: (k.label ? k.label + ' - ' : '') + 'TSG ' + k.target })));
+        const dFile = el('input', { type: 'file', accept: '.json', required: true });
+        const dlpMeta = (m) => 'of ' + (m.updated || '?') + ', ' + Object.entries(m.entries || {}).map(([k, n]) => n + ' ' + k).join(', ');
         const runsOf = (type) => cen.runs.filter(r => r.type === type).slice(0, 3);
         const runLine = (r) => el('div', { class: 'muted' }, 'last run ' + fmtTime(r.created) + ': ', el('span', { class: 'badge' + (r.state === 'failed' ? ' oom' : ''), text: r.state }),
             r.error ? ' ' + r.error : '', ' ', r.state === 'done' || r.state === 'failed' ? el('a', { href: API + '/projects/' + cen.pid + '/runs/' + r.jid + '/files/run.log', text: 'run.log' }) : null);
@@ -782,6 +787,18 @@ async function showAccount() {
                 }); } }, field('Upload predefined.xml', aFile), el('button', { type: 'submit', text: 'Upload' })),
                 cen.appid ? el('button', { class: 'danger', type: 'button', text: 'Back to the image', onclick: () => run(async () => { await api('DELETE', 'central/appid'); await reload(); }) }) : null),
             runsOf('appid').length ? runLine(runsOf('appid')[0]) : null,
+            el('h3', { text: 'Enterprise DLP - predefined entries (dlp_predefined.json)' }),
+            el('p', { class: 'muted', text: 'The predefined data patterns, dictionaries, document types, data profiles and DLP rules of Palo Alto Networks are the same in every tenant: the installation holds them once as a reference, an export of a tenant (SCM tab, Enterprise DLP) then stores only what is not as the reference. Updated only here, on demand - e.g. when exports list many predefined entries as "differs" / "unknown". Nothing of the tenant it is read from is kept: no ids, no tenant id; the update stops when it finds one.' }),
+            el('p', { text: cen.dlp ? 'installation: ' + dlpMeta(cen.dlp) + ' - ' + cen.dlp.source + ', ' + cen.dlp.user + ', ' + fmtTime(cen.dlp.time)
+                : (cen.dlp_image ? 'the one of the image: ' + dlpMeta(cen.dlp_image) : 'none - the image has no reference: an export stores all predefined entries') }),
+            el('div', { class: 'row' },
+                scmKeys.length ? el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => { await api('POST', 'central/dlp/runs', { kid: dKey.value }); await reload('update of the DLP reference queued'); }); } },
+                    field('From a tenant (my SCM key)', dKey), el('button', { type: 'submit', text: 'Update' })) : el('span', { class: 'muted', text: 'Update from a tenant: add an SCM key under My API keys.' }),
+                el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
+                    const fd = new FormData(); fd.append('file', dFile.files[0]); message('uploading ...'); await api('POST', 'central/dlp', fd); await reload('DLP reference installed');
+                }); } }, field('Upload dlp_predefined.json', dFile), el('button', { type: 'submit', text: 'Upload' })),
+                cen.dlp ? el('button', { class: 'danger', type: 'button', text: 'Back to the image', onclick: () => run(async () => { await api('DELETE', 'central/dlp'); await reload(); }) }) : null),
+            runsOf('dlpref').length ? runLine(runsOf('dlpref')[0]) : null,
             el('h3', { text: 'MaxMind GeoLite2 (countries of IP addresses)' }),
             el('p', { text: cen.geoip ? 'installation: ' + meta(cen.geoip) : 'the data of the image' }),
             el('div', { class: 'row' },
