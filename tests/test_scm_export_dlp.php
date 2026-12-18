@@ -39,6 +39,11 @@ class StandInDLPConnector
 {
     public $url_api = 'https://api.example.test';
     public $calls = array();
+    /** the objects created by POST: array( path, body ) */
+    public $posts = array();
+    public $createdPatterns = array();
+    public $noIdInAnswer = FALSE;
+    public $postRefused = null;
     public $t;
     public $change = array();      // name of a predefined pattern => fields this tenant has otherwise
     public $extraPredefined = FALSE; // a predefined pattern the reference does not know
@@ -71,7 +76,7 @@ class StandInDLPConnector
             $p[] = array( 'id' => $this->t . 'patNEW', 'name' => 'Pattern New', 'type' => 'predefined', 'status' => 'active', 'version' => 1 );
         if( !$this->noCustom )
             $p[] = $this->customChange + array( 'id' => $this->t . 'cust1x', 'name' => 'my-pattern', 'type' => 'custom', 'status' => 'active', 'regexes' => array( 'ACME-[0-9]{6}' ) );
-        return $p;
+        return array_merge( $p, $this->createdPatterns );
     }
 
     public function sendSCMAPIRequest( $method, $url, $body = false, $exit = TRUE, array $headers = array() )
@@ -98,6 +103,17 @@ class StandInDLPConnector
                 'total_elements' => count( $all ) + $shortBy ) );
         };
         $t = $this->t;
+        if( $method === 'POST' )
+        {
+            if( $path === $this->postRefused )
+                return array( 'http_code' => 400, 'response' => '', 'json' => array( 'message' => 'field version is not allowed' ), 'errors' => array( array( 'code' => 'HTTP 400', 'message' => 'bad request' ) ) );
+            $b = json_decode( (string)$body, TRUE );
+            $this->posts[] = array( $path, $b );
+            $id = $t . 'new' . count( $this->posts );
+            if( $path === '/v2/api/data-patterns' )
+                $this->createdPatterns[] = array( 'id' => $id ) + $b;
+            return $ok( $this->noIdInAnswer ? array( 'name' => $b['name'] ) : array( 'id' => $id, 'name' => $b['name'] ) );
+        }
         switch( $path )
         {
             case '/v2/api/data-patterns': return $paged( $this->patterns(), $this->shortBy );
@@ -319,7 +335,7 @@ foreach( array( 'the API ignores sort=' => 'sortWorks', 'the API refuses sort= (
 // ---- the plan for another tenant ( SCMPrismaAccessSync; two tenants: the plug-in scm-migration sets cross_tenant ): the
 // custom DLP objects the target tenant lacks, in the order of their references - nothing of it is sent yet
 require_once dirname( __FILE__ ) . "/../utils/develop/sase/scm/lib/SCMPrismaAccessSync.php";
-$plan = function( StandInDLPConnector $l, StandInDLPConnector $r, $label, $mode = 'additive' ) use ( $tmp, $refFile ) {
+$plan = function( StandInDLPConnector $l, StandInDLPConnector $r, $label, $mode = 'additive', $allowDlp = FALSE, $whole = FALSE ) use ( $tmp, $refFile ) {
     $dirs = array();
     putenv( 'PANOSPHP_DLP_PREDEFINED=' . $refFile );
     foreach( array( 'l' => $l, 'r' => $r ) as $side => $con )
@@ -331,10 +347,10 @@ $plan = function( StandInDLPConnector $l, StandInDLPConnector $r, $label, $mode 
     $c = new SCMPrismaAccessCompare( $dirs['l'], $dirs['r'] );
     $c->run();
     $c->write( $tmp . '/' . $label . '/cmp' );
-    $s = new SCMPrismaAccessSync( $tmp . '/' . $label . '/cmp/diff.json', array( 'source' => 'left', 'mode' => $mode, 'cross_tenant' => TRUE, 'allow_delete' => TRUE ) );
+    $s = new SCMPrismaAccessSync( $tmp . '/' . $label . '/cmp/diff.json', array( 'source' => 'left', 'mode' => $mode, 'cross_tenant' => TRUE, 'allow_delete' => TRUE, 'allow_dlp' => $allowDlp ) );
     $p = $s->buildPlans()[0];
     putenv( 'PANOSPHP_DLP_PREDEFINED' );
-    return $p['operations'];
+    return $whole ? $p : $p['operations'];
 };
 // the reference again from tenant A ( the tests above changed nothing in it )
 $b = new StandInDLPConnector( 'bbbbbb' ); $b->noCustom = TRUE;
@@ -345,9 +361,9 @@ foreach( $ops as $o )
 $deps = function( $o ) use ( $ops ) { $n = array(); foreach( $ops as $x ) if( in_array( $x['id'], $o['depends_on'], TRUE ) ) $n[] = $x['endpoint']; return $n; };
 eq( array( array_map( function( $o ) { return $o['action'] . ' ' . $o['endpoint'] . ' ' . $o['name']; }, $ops ), array_unique( array_column( $ops, 'blocked' ) ), $deps( $by['data-profiles'] ), $deps( $by['data-filtering-profiles'] ),
         $by['data-patterns']['url'] ),
-    array( array( 'create data-patterns my-pattern', 'create data-profiles my-profile', 'create data-filtering-profiles my-rule' ), array( SCMPrismaAccessSync::DLP_PLAN_ONLY ), array( 'data-patterns' ), array( 'data-profiles' ),
+    array( array( 'create data-patterns my-pattern', 'create data-profiles my-profile', 'create data-filtering-profiles my-rule' ), array( SCMPrismaAccessSync::DLP_NOT_ALLOWED ), array( 'data-patterns' ), array( 'data-profiles' ),
         'https://api.dlp.paloaltonetworks.com/v2/api/data-patterns' ),
-    'plan A -> B: the custom data pattern, data profile and DLP rule B lacks - created in the order of their references ( profile after pattern, rule after profile ); every operation is blocked: plan only' );
+    'plan A -> B: the custom data pattern, data profile and DLP rule B lacks - created in the order of their references ( profile after pattern, rule after profile ); without allow-dlp every operation is blocked' );
 $body = $by['data-profiles']['body']; $rule = $by['data-filtering-profiles']['body'];
 eq( array( $body['detection_rules'][0]['data_pattern_id'], $body['detection_rules'][1]['data_pattern_id'], $body['detection_rules'][2]['dictionary_ids'][0], $rule['profile_id'],
         $body['detection_rules'][3]['expression_tree']['sub_expressions'][0]['rule_item']['id'], isset( $body['audit_metadata'] ),
@@ -365,6 +381,42 @@ $ops3 = $plan( $a3, new StandInDLPConnector( 'bbbbbb' ), 'plan-del', 'mirror' );
 eq( array( array_map( function( $o ) { return $o['action'] . ' ' . $o['endpoint'] . ': ' . substr( (string)$o['blocked'], 0, 66 ); }, $ops ), array_unique( array_map( function( $o ) { return $o['action'] . ': ' . substr( (string)$o['blocked'], 0, 49 ); }, $ops3 ) ), count( $ops3 ) ),
     array( array( 'update data-patterns: Enterprise DLP: an object the target tenant has is not overwritten' ), array( 'delete: Enterprise DLP: nothing is deleted or moved (only' ), 3 ),
     'a custom object the target tenant has otherwise: listed, not overwritten; objects only the target tenant has: never deleted ( mode mirror with allow-delete )' );
+
+// ---- the upload ( apply ): only with a plan made with allow-dlp; dry-run sends nothing; execute creates the three
+// objects in the order of their references, each reference with the id of the target tenant
+$mk = function( $label, $prep = null ) use ( $plan ) {
+    $b = new StandInDLPConnector( 'bbbbbb' ); $b->noCustom = TRUE;
+    $p = $plan( new StandInDLPConnector( 'aaaa' ), $b, $label, 'additive', TRUE, TRUE );
+    if( $prep !== null )
+        $prep( $b );
+    return array( $p, $b );
+};
+$posted = function( StandInDLPConnector $c ) { return count( array_filter( $c->calls, function( $x ) { return $x[0] !== 'GET'; } ) ); };
+list( $p, $b ) = $mk( 'apply-dry' );
+ob_start(); $log = SCMPrismaAccessSync::apply( $b, $p, array( 'execute' => FALSE, 'cross_tenant' => TRUE ) ); ob_end_clean();
+eq( array( array_unique( array_column( $p['operations'], 'blocked' ) ), array_column( $log['results'], 'status' ), $posted( $b ) ), array( array( null ), array( 'dry-run', 'dry-run', 'dry-run' ), 0 ),
+    'plan with allow-dlp: the three creates are not blocked; apply without execute: dry-run, no request that writes' );
+ob_start(); $log = SCMPrismaAccessSync::apply( $b, $p, array( 'execute' => TRUE, 'cross_tenant' => TRUE ) ); ob_end_clean();
+$sent = $b->posts;
+eq( array( array_column( $log['results'], 'status' ), array_column( $sent, 0 ),
+        $sent[1][1]['detection_rules'][0]['data_pattern_id'], $sent[1][1]['detection_rules'][3]['expression_tree']['sub_expressions'][0]['rule_item']['id'],
+        $sent[1][1]['detection_rules'][1]['data_pattern_id'], $sent[1][1]['detection_rules'][2]['dictionary_ids'][0], $sent[2][1]['profile_id'],
+        strpos( json_encode( $sent ), '__dlp_ref__' ), strpos( json_encode( $sent ), 'aaaa' ) ),
+    array( array( 'done', 'done', 'done' ), array( '/v2/api/data-patterns', '/v2/api/data-profiles', '/v2/api/data-filtering-profiles' ),
+        'bbbbbbnew1', 'bbbbbbnew1', 'bbbbbbpat0xx', 'bbbbbbdict1x', 'bbbbbbnew2', FALSE, FALSE ),
+    'apply execute: data pattern, data profile, DLP rule - the profile names the new id of its pattern ( also in rule_item.id ), a predefined pattern / dictionary by the id of the target tenant, the rule the new id of its profile; no id of the source tenant' );
+// the answer of a create names no id: read from the tenant
+list( $p, $b ) = $mk( 'apply-noid', function( $b ) { $b->noIdInAnswer = TRUE; } );
+ob_start(); $log = SCMPrismaAccessSync::apply( $b, $p, array( 'execute' => TRUE, 'cross_tenant' => TRUE ) ); ob_end_clean();
+eq( array( array_slice( array_column( $log['results'], 'status' ), 0, 2 ), $b->posts[1][1]['detection_rules'][0]['data_pattern_id'], substr( (string)( $log['results'][1]['message'] ?? '' ), 0, 22 ) ),
+    array( array( 'done', 'failed' ), 'bbbbbbnew1', 'the object was created' ),
+    'the answer of a create names no id: read from the tenant ( data pattern: found, used by the profile ); not found: said - the objects after it are not sent' );
+// the API refuses an object: the answer is in the log, what depends on it is not sent
+list( $p, $b ) = $mk( 'apply-refused', function( $b ) { $b->postRefused = '/v2/api/data-profiles'; } );
+ob_start(); $log = SCMPrismaAccessSync::apply( $b, $p, array( 'execute' => TRUE, 'cross_tenant' => TRUE ) ); ob_end_clean();
+eq( array( array_column( $log['results'], 'status' ), $log['results'][1]['requests'][0]['answer'], count( $b->posts ) ),
+    array( array( 'done', 'failed', 'skipped' ), '{"message":"field version is not allowed"}', 1 ),
+    'the API refuses the data profile: failed with the answer of the API, the DLP rule is not sent' );
 
 // ---- the API names more entries than it returns; not licensed
 $d = new StandInDLPConnector( 'dd' ); $d->shortBy = 1;

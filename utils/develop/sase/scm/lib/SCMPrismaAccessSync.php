@@ -46,7 +46,7 @@ class SCMPrismaAccessSync
     const PHASE_DELETE = 4;
 
     public $diff;
-    public $options = array( 'source' => 'left', 'mode' => 'additive', 'allow_delete' => false, 'allow_infra' => false, 'allow_network' => false,
+    public $options = array( 'source' => 'left', 'mode' => 'additive', 'allow_delete' => false, 'allow_infra' => false, 'allow_network' => false, 'allow_dlp' => false,
         'areas' => null, 'containers' => null, 'types' => null, 'cross_tenant' => false );
 
     /** side data: ['dir', 'manifest', 'index' => [area|container|endpoint => meta], 'files' => cache] */
@@ -387,6 +387,48 @@ class SCMPrismaAccessSync
     }
 
     /**
+     * a planned DLP body with every placeholder replaced by the id of that entry in the target tenant.
+     * $idOf( "<endpoint>:<key>" ): the id, or null - then the reference is named in $unresolved
+     */
+    public static function dlpFillRefs( $value, $idOf, &$unresolved )
+    {
+        if( !is_array($value) )
+            return $value;
+        if( isset($value[self::DLP_REF_PLACEHOLDER]) && is_string($value[self::DLP_REF_PLACEHOLDER]) )
+        {
+            $id = call_user_func( $idOf, $value[self::DLP_REF_PLACEHOLDER] );
+            if( $id === null )
+                $unresolved[$value[self::DLP_REF_PLACEHOLDER]] = $value[self::DLP_REF_PLACEHOLDER];
+            return $id === null ? $value : $id;
+        }
+        foreach( $value as $k => $x )
+            $value[$k] = self::dlpFillRefs( $x, $idOf, $unresolved );
+        return $value;
+    }
+
+    /**
+     * "<endpoint>:<key>" => id of the entries of one DLP endpoint, read from the target tenant now ( read only ): for a
+     * predefined entry the export of the target does not hold, and for an object just created whose answer names no id
+     */
+    public static function dlpLiveIds( $connector, $tsg, $endpointName )
+    {
+        $e = new SCMPrismaAccessExport( $connector, (string)$tsg, sys_get_temp_dir(), null, array( SCMPrismaAccessExport::AREA_DLP ) );
+        $ids = array();
+        foreach( $e->getAllEndpoints() as $ep )
+        {
+            if( $ep['area'] !== SCMPrismaAccessExport::AREA_DLP || $ep['name'] !== $endpointName )
+                continue;
+            $r = $e->fetchDLP( $ep );
+            if( $r['errors'] !== null || !is_array($r['data']) )
+                return null;
+            foreach( $e->dlpKeys( $endpointName, $r['data'] ) as $i => $key )
+                if( is_array($r['data'][$i]) && isset($r['data'][$i]['id']) && is_scalar($r['data'][$i]['id']) )
+                    $ids[$endpointName . ':' . $key] = $r['data'][$i]['id'];
+        }
+        return $ids;
+    }
+
+    /**
      * Enterprise DLP: what a planned operation waits for. A reference of its body to an entry that
      *   - the target tenant has ( custom, or a predefined one ): nothing to do, noted
      *   - the plan creates: the operation depends on it
@@ -692,8 +734,8 @@ class SCMPrismaAccessSync
     /**
      * reason why an endpoint is not written, or null
      */
-    /** Enterprise DLP: the upload is not built yet - the plan shows what would be sent, nothing of it is executed */
-    const DLP_PLAN_ONLY = "Enterprise DLP: plan only - the upload into the target tenant is not built yet (review the request below)";
+    /** Enterprise DLP: a missing custom object is created only when the plan was made with allow-dlp */
+    const DLP_NOT_ALLOWED = "Enterprise DLP: creates a custom object in the target tenant - a data profile can not be deleted any more once it exists (option allow-dlp)";
 
     private function writeBlock( $meta, $area, $action = 'create' )
     {
@@ -705,7 +747,7 @@ class SCMPrismaAccessSync
                 return "Enterprise DLP: an object the target tenant has is not overwritten (only missing objects are created) - compare and change it there";
             if( $action != 'create' )
                 return "Enterprise DLP: nothing is deleted or moved (only missing objects are created)";
-            return self::DLP_PLAN_ONLY;
+            return empty($this->options['allow_dlp']) ? self::DLP_NOT_ALLOWED : null;
         }
         if( $meta['endpoint'] == 'config/devices' )
             return "device onboarding / folder assignment is done in Strata Cloud Manager device management (not by the config API)";
@@ -1076,7 +1118,7 @@ class SCMPrismaAccessSync
         $md .= "| mode | **" . $plan['mode'] . "** |\n";
         $md .= "| source | TSG " . $plan['source']['tsg_id'] . ", export " . $plan['source']['created_at'] . " |\n";
         $md .= "| target | TSG " . $plan['target']['tsg_id'] . ", export " . $plan['target']['created_at'] . " |\n";
-        $md .= "| options | allow-delete " . ( $plan['options']['allow_delete'] ? "yes" : "no" ) . ", allow-infra " . ( $plan['options']['allow_infra'] ? "yes" : "no" ) . ", allow-network " . ( !empty($plan['options']['allow_network']) ? "yes" : "no" ) . " |\n";
+        $md .= "| options | allow-delete " . ( $plan['options']['allow_delete'] ? "yes" : "no" ) . ", allow-infra " . ( $plan['options']['allow_infra'] ? "yes" : "no" ) . ", allow-network " . ( !empty($plan['options']['allow_network']) ? "yes" : "no" ) . ", allow-dlp " . ( !empty($plan['options']['allow_dlp']) ? "yes" : "no" ) . " |\n";
         $md .= "| created | " . $plan['created_at'] . " |\n\n";
         $s = $plan['summary'];
         $md .= "**" . $s['operations'] . " operations**: " . $s['enabled'] . " to execute, " . $s['blocked'] . " blocked";
@@ -1158,6 +1200,23 @@ class SCMPrismaAccessSync
             if( !isset($ids[$k]) )
                 $ids[$k] = $id;
 
+        // Enterprise DLP: "<endpoint>:<key>" => id in the target tenant - of its export, of the objects created in this
+        // run, and ( only when neither knows it ) of the tenant itself
+        $dlpIds = null;
+        $dlpLive = array();
+        $dlpIdOf = function( $ref, $live ) use ( &$dlpIds, &$dlpLive, $connector, $plan ) {
+            if( $dlpIds === null )
+                $dlpIds = array_flip( array_map( 'strval', SCMPrismaAccessExport::dlpNamesOfExport( $plan['target']['dir'] ) ) );
+            if( isset($dlpIds[$ref]) )
+                return $dlpIds[$ref];
+            if( !$live )
+                return null;
+            list($ep) = explode( ':', $ref, 2 );
+            if( !array_key_exists($ep, $dlpLive) )
+                $dlpLive[$ep] = self::dlpLiveIds( $connector, $plan['target']['tsg_id'], $ep );
+            return is_array($dlpLive[$ep]) && isset($dlpLive[$ep][$ref]) ? $dlpLive[$ep][$ref] : null;
+        };
+
         $done = array();
         $failed = false;
         $folders = array();
@@ -1210,8 +1269,34 @@ class SCMPrismaAccessSync
                 }
             }
 
+            // Enterprise DLP: the references of the body get the ids of the target tenant
+            $isDlp = $op['area'] == SCMPrismaAccessExport::AREA_DLP;
+            if( $isDlp && $body !== null )
+            {
+                if( $op['action'] != 'create' )
+                {
+                    $res['status'] = 'failed';
+                    $res['message'] = 'Enterprise DLP: only missing objects are created';
+                }
+                else
+                {
+                    $unresolved = array();
+                    $body = self::dlpFillRefs( $body, function( $ref ) use ( $dlpIdOf, $opts ) { return $dlpIdOf( $ref, $opts['execute'] ); }, $unresolved );
+                    // dry-run: a reference the export of the target does not hold is looked up by the execute run
+                    if( count($unresolved) > 0 && $opts['execute'] )
+                    {
+                        $res['status'] = 'failed';
+                        $res['message'] = 'no id in the target tenant for: ' . implode( ', ', $unresolved ) . ' - nothing was sent for this object';
+                    }
+                    elseif( count($unresolved) > 0 )
+                        $res['message'] = 'id looked up in the target tenant by the execute run: ' . implode( ', ', $unresolved );
+                }
+            }
+
             $requests = array();
-            if( $op['action'] == 'create' )
+            if( isset($res['status']) )
+                $requests = array();
+            elseif( $op['action'] == 'create' )
                 $requests[] = array( 'POST', $base . $qs( $op['position'] !== null ? array( 'position' => $op['position'] ) : array() ), $body );
             elseif( $op['action'] == 'update' )
             {
@@ -1277,7 +1362,11 @@ class SCMPrismaAccessSync
                         $line['dry_run'] = true;
                         $res['requests'][] = $line;
                         if( $op['action'] == 'create' )
+                        {
                             $ids[$idKey] = "<new " . $op['id'] . ">";
+                            if( $isDlp && $dlpIdOf( '', FALSE ) === null )
+                                $dlpIds[$op['endpoint'] . ':' . $op['name']] = "<new " . $op['id'] . ">";
+                        }
                         continue;
                     }
                     $sendBody = $r[2] === null ? false : json_encode( self::restoreEmptyObjects( $op['endpoint'], $r[2] ) );
@@ -1286,6 +1375,9 @@ class SCMPrismaAccessSync
                     if( $answer['errors'] !== null )
                     {
                         $line['error'] = SCMPrismaAccessExport::errorMessage( $answer['errors'] );
+                        // Enterprise DLP: the answer as it came ( it names the field the API refuses )
+                        if( $isDlp )
+                            $line['answer'] = substr( (string)json_encode( isset($answer['json']) && $answer['json'] !== null ? $answer['json'] : $answer['errors'], JSON_UNESCAPED_SLASHES ), 0, 2000 );
                         $res['requests'][] = $line;
                         $res['status'] = 'failed';
                         break;
@@ -1294,6 +1386,30 @@ class SCMPrismaAccessSync
                     {
                         $ids[$idKey] = $answer['json']['id'];
                         $line['id'] = $answer['json']['id'];
+                    }
+                    if( $isDlp && $op['action'] == 'create' )
+                    {
+                        $ref = $op['endpoint'] . ':' . $op['name'];
+                        $line['answer_fields'] = is_array($answer['json']) ? array_keys($answer['json']) : array();
+                        // the answer names no id: read from the tenant ( the next object needs it )
+                        if( !isset($line['id']) )
+                        {
+                            $live = self::dlpLiveIds( $connector, $plan['target']['tsg_id'], $op['endpoint'] );
+                            if( is_array($live) && isset($live[$ref]) )
+                                $line['id'] = $ids[$idKey] = $live[$ref];
+                        }
+                        if( isset($line['id']) )
+                        {
+                            $dlpIdOf( $ref, FALSE );
+                            $dlpIds[$ref] = $line['id'];
+                        }
+                        else
+                        {
+                            $res['requests'][] = $line;
+                            $res['status'] = 'failed';
+                            $res['message'] = 'the object was created ( HTTP ' . $answer['http_code'] . ' ), but its id is not known: export the target tenant again and plan again - the objects after it are then created';
+                            break;
+                        }
                     }
                     $res['requests'][] = $line;
                 }
