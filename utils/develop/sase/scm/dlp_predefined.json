@@ -283,7 +283,7 @@
             "Default PAB Data Profile": {
                 "audit_metadata": [],
                 "criteria_details": [],
-                "data_profile_id": 11995022,
+                "data_profile_id": 11995023,
                 "description": null,
                 "direction": "c2s",
                 "euc_template_id": null,
@@ -3628,6 +3628,34 @@
                 "type": "predefined",
                 "version": 1
             },
+            "Archive Scan Threshold Exceeded": {
+                "audit_metadata": [],
+                "description": "This data pattern is triggered specifically for archive file types (e.g., .zip, .tar, .rar) when any of the following internal scan thresholds are surpassed during content analysis:|Combined Extracted Text: The total volume of extracted text from within the archive exceeds 25 MB (for channels supporting up to 20 MB files) or 125 MB (for channels supporting up to 100 MB files).|Total Extracted Files: The total number of individual files extracted from the archive exceeds 1024.|Nested Archive Depth: The depth of nested archives within the main archive exceeds 8 levels.",
+                "detection_config": {
+                    "supported_confidence_levels": [
+                        "high"
+                    ],
+                    "technique": "file_property"
+                },
+                "is_parent_managed": false,
+                "license_type": "standard",
+                "matching_rules": {
+                    "delimiter": null,
+                    "metadata_criteria": null,
+                    "proximity_distance": 200,
+                    "proximity_keywords": null,
+                    "regexes": null
+                },
+                "name": "Archive Scan Threshold Exceeded",
+                "status": "disabled",
+                "tags": {
+                    "geography": [
+                        "Global"
+                    ]
+                },
+                "type": "predefined",
+                "version": 1
+            },
             "Bank - American Bankers Association Routing Number - ABA": {
                 "audit_metadata": [],
                 "description": "An American Bankers Association Routing Number, also known as a bank routing number, is a nine-digit code that identifies banks in the United States. The ABA routing numbers are always nine digits long. The first four specify the routing symbol, the next four identify the institution. Every ABA routing number must start with the following two digits: 00-15,21-32,61-72,80. The ninth number checksum validation is performed using a position-weighted sum of the first eight digits. If you specify the proximity keywords below, then the Data Pattern will look for at least one of the keywords in proximity to the number.",
@@ -3647,19 +3675,26 @@
                     "proximity_keywords": [
                         "aba",
                         "aba routing number",
+                        "routing number",
                         "aba #",
                         "abaroutingnumber",
                         "american bank association routing number",
+                        "routing#",
+                        "routing_number",
                         "american bank association routing #",
                         "rtn",
                         "bank routing #",
+                        "bank routing",
                         "aba#",
                         "bank routing number",
+                        "routing transit number",
+                        "aba number",
                         "bankroutingnumber",
                         "aba routing #",
                         "americanbankassociationrouting#",
                         "abarouting#",
                         "americanbankassociationroutingnumber",
+                        "routing no",
                         "bankrouting#"
                     ],
                     "regexes": null
@@ -3697,12 +3732,12 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "transit",
                         "routing",
                         "bank",
                         "banks",
-                        "account",
-                        "accounts"
+                        "transit",
+                        "accounts",
+                        "account"
                     ],
                     "regexes": null
                 },
@@ -3719,7 +3754,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Bank - Bankruptcy Filings": {
                 "audit_metadata": [],
@@ -3855,12 +3890,12 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "transit",
                         "routing",
                         "bank",
                         "banks",
-                        "account",
-                        "accounts"
+                        "transit",
+                        "accounts",
+                        "account"
                     ],
                     "regexes": null
                 },
@@ -3877,7 +3912,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Bank - Germany": {
                 "audit_metadata": [],
@@ -3896,12 +3931,12 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "transit",
                         "routing",
                         "bank",
                         "banks",
-                        "account",
-                        "accounts"
+                        "transit",
+                        "accounts",
+                        "account"
                     ],
                     "regexes": null
                 },
@@ -3918,7 +3953,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Bank - IBAN - Albania": {
                 "audit_metadata": [],
@@ -6915,12 +6950,12 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "transit",
                         "routing",
                         "bank",
                         "banks",
-                        "account",
-                        "accounts"
+                        "transit",
+                        "accounts",
+                        "account"
                     ],
                     "regexes": null
                 },
@@ -6937,7 +6972,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Bank - Statements": {
                 "audit_metadata": [],
@@ -6985,12 +7020,12 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "transit",
                         "routing",
                         "bank",
                         "banks",
-                        "account",
-                        "accounts"
+                        "transit",
+                        "accounts",
+                        "account"
                     ],
                     "regexes": null
                 },
@@ -7008,7 +7043,7 @@
                     "ml_augmented": true
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Bank - USA": {
                 "audit_metadata": [],
@@ -7428,14 +7463,40 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "bank",
+                        "checking acct no.",
+                        "debit acct no.",
                         "bank account",
+                        "savings acct no.",
+                        "bankaccount",
+                        "bank account #",
+                        "checking account #",
+                        "debit acct #",
+                        "checking account no.",
+                        "bank",
+                        "savings account number",
+                        "debit account",
+                        "debit account #",
+                        "checking acct number",
+                        "debit account no.",
+                        "debit acct number",
+                        "bank acct no.",
+                        "checking acct #",
+                        "savings account",
                         "banks",
                         "Bank account number",
-                        "bankaccount",
-                        "accounts",
+                        "checking account number",
                         "account number",
-                        "account"
+                        "bank acct #",
+                        "savings account #",
+                        "checking account",
+                        "savings acct #",
+                        "accounts",
+                        "savings acct number",
+                        "debit account number",
+                        "savings account no.",
+                        "account",
+                        "bank account no.",
+                        "bank acct number"
                     ],
                     "regexes": null
                 },
@@ -7472,13 +7533,13 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "australia business no",
                         "business number",
+                        "australia business no",
+                        "businessno#",
                         "abn#",
-                        "businessid#",
-                        "business ID",
                         "abn",
-                        "businessno#"
+                        "business ID",
+                        "businessid#"
                     ],
                     "regexes": null
                 },
@@ -8279,13 +8340,13 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "acn",
+                        "australian company no#",
+                        "australia company number",
                         "australia company no",
                         "australia company no#",
-                        "australia company number",
                         "australian company no",
-                        "australian company no#",
-                        "australian company number"
+                        "australian company number",
+                        "acn"
                     ],
                     "regexes": null
                 },
@@ -8536,13 +8597,13 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "jdbc:postgresql",
                         "jdbc:mysql",
                         "postgresql",
-                        "postgres",
-                        "mysql",
                         "mongodb+srv",
+                        "jdbc:postgresql",
+                        "mysql",
                         "mongodb",
+                        "postgres",
                         "rediss",
                         "redis"
                     ],
@@ -8560,7 +8621,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Date of Birth": {
                 "audit_metadata": [],
@@ -8583,6 +8644,7 @@
                         "birthdate",
                         "birth year",
                         "DOB",
+                        "date_of_birth",
                         "birth",
                         "D.O.B",
                         "date of birth",
@@ -11357,16 +11419,16 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "körkort",
-                        "förare lic",
-                        "körkort nummer",
-                        "körkortsutbildning",
-                        "שאָפער דערלויבעניש נומער",
-                        "körkorts-behörigheter",
                         "b-körkort",
                         "דריווערס דערלויבעניש",
+                        "שאָפער דערלויבעניש נומער",
+                        "körkort",
                         "körkortsnummer",
-                        "internationellt körkort"
+                        "förare lic",
+                        "körkortsutbildning",
+                        "internationellt körkort",
+                        "körkorts-behörigheter",
+                        "körkort nummer"
                     ],
                     "regexes": null
                 },
@@ -11384,7 +11446,7 @@
                     "ml_augmented": true
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Driver License - Switzerland": {
                 "audit_metadata": [],
@@ -14770,12 +14832,12 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "EHIC",
+                        "Insurance Card",
                         "Insurance",
-                        "Health Insurance",
                         "Medical Insurance",
                         "European Health Insurance Card",
-                        "Insurance Card"
+                        "EHIC",
+                        "Health Insurance"
                     ],
                     "regexes": null
                 },
@@ -14792,7 +14854,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "EHIC - Netherlands": {
                 "audit_metadata": [],
@@ -17121,7 +17183,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Healthcare ID - Brazil": {
                 "audit_metadata": [],
@@ -17205,7 +17267,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Healthcare Provider - AK": {
                 "audit_metadata": [],
@@ -21863,7 +21925,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 3
+                "version": 1
             },
             "ID Card - India - PAN Card": {
                 "audit_metadata": [],
@@ -23196,7 +23258,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 3
+                "version": 1
             },
             "ID Card - USA - Driving License": {
                 "audit_metadata": [],
@@ -23227,7 +23289,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "ID Card - USA - Social Security Number": {
                 "audit_metadata": [],
@@ -28089,43 +28151,42 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
+                        "hospitals",
+                        "medical",
+                        "medicines",
+                        "clinics",
+                        "pharmacist",
+                        "lab",
                         "drug",
+                        "healthcare",
+                        "infirmary",
+                        "physicians",
+                        "provider",
+                        "patient",
+                        "medications",
+                        "physician",
+                        "hospital",
+                        "urgent",
+                        "pharmacies",
+                        "therapist",
+                        "out-patient",
                         "drugs",
                         "Rx",
-                        "medicine",
-                        "medicines",
-                        "medication",
-                        "medications",
-                        "hospital",
-                        "hospitals",
-                        "clinic",
-                        "clinics",
-                        "physician",
-                        "physicians",
-                        "healthcare",
-                        "health",
-                        "care",
-                        "provider",
-                        "providers",
-                        "center",
-                        "centre",
-                        "medical",
-                        "medicine",
-                        "infirmary",
-                        "therapist",
                         "therapy",
-                        "pharmacy",
-                        "pharmacies",
-                        "pharmacist",
-                        "facility",
-                        "facilities",
-                        "laboratory",
-                        "lab",
-                        "laboratories",
-                        "urgent",
-                        "patient",
+                        "center",
+                        "health",
+                        "centre",
+                        "medicine",
+                        "medication",
                         "in-patient",
-                        "out-patient"
+                        "laboratory",
+                        "pharmacy",
+                        "laboratories",
+                        "clinic",
+                        "facilities",
+                        "facility",
+                        "providers",
+                        "care"
                     ],
                     "regexes": null
                 },
@@ -28141,7 +28202,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Medical - Terms": {
                 "audit_metadata": [],
@@ -34184,7 +34245,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 3
+                "version": 1
             },
             "Names - United Kingdom First Name": {
                 "audit_metadata": [],
@@ -34903,12 +34964,10 @@
                     "proximity_distance": 200,
                     "proximity_keywords": [
                         "uid",
-                        "permanent account number",
                         "uidai",
                         "aadhar",
                         "aadhaar",
                         "aadhar#",
-                        "pan",
                         "आधार"
                     ],
                     "regexes": null
@@ -35065,7 +35124,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "National ID - Kazakhstan": {
                 "audit_metadata": [],
@@ -36332,12 +36391,26 @@
                     "proximity_keywords": [
                         "nas",
                         "social insurance number",
-                        "insurance card",
-                        "sin",
+                        "canadian social insurance number",
+                        "canadian sin",
+                        "numéro d'assurance social",
+                        "numero d'assurance sociale",
+                        "social insurance",
+                        "assurance social",
                         "numéro d'assurance sociale",
                         "carte d'assuré social",
+                        "soc ins",
+                        "sins",
+                        "social ins",
+                        "carte d'assurance sociale",
+                        "numero d'assurance social",
+                        "national identification number",
+                        "insurance card",
+                        "canada sin",
+                        "sin",
                         "carte vitale",
-                        "social insurance no"
+                        "social insurance no",
+                        "sin#"
                     ],
                     "regexes": null
                 },
@@ -36422,13 +36495,13 @@
                     "proximity_distance": 200,
                     "proximity_keywords": [
                         "cedula de ciudadania",
-                        "cédula de ciudadanía",
                         "cc",
-                        "identificación personal",
+                        "documento de identificación",
                         "cedula",
-                        "cédula",
+                        "identificación personal",
+                        "cédula de ciudadanía",
                         "nuip",
-                        "documento de identificación"
+                        "cédula"
                     ],
                     "regexes": null
                 },
@@ -36446,7 +36519,7 @@
                     "ml_augmented": true
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "National Id - Croatia - Personal Identification Number": {
                 "audit_metadata": [],
@@ -37662,13 +37735,13 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "residence card number",
-                        "residence card no",
-                        "residence card #",
                         "residence card#",
-                        "在留カード番号",
                         "在留カード",
-                        "在留番号"
+                        "residence card no",
+                        "residence card number",
+                        "在留番号",
+                        "在留カード番号",
+                        "residence card #"
                     ],
                     "regexes": null
                 },
@@ -37685,7 +37758,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "National Id - Latvia - Personal Public Service Number - PPSN": {
                 "audit_metadata": [],
@@ -38554,30 +38627,30 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
+                        "personal id",
                         "samordningsnummer",
                         "identification no",
-                        "personbeteckning",
-                        "identifikationsnumret",
-                        "personligt id-nummer",
-                        "id number",
-                        "henkilötunnus",
-                        "identity number",
-                        "personal id",
-                        "identification number",
-                        "id no",
-                        "personnummer i sverige",
-                        "identifikationsnumret#",
-                        "identity document",
-                        "identitetshandling",
-                        "personnummer",
-                        "personnr",
-                        "id-nummer",
-                        "personnummer id",
                         "unikt id-nummer",
-                        "legitimationshandling",
-                        "identity no",
+                        "personligt id-nummer",
+                        "personnummer",
+                        "id number",
                         "id#",
-                        "personnummer#"
+                        "personnummer#",
+                        "personbeteckning",
+                        "personnummer i sverige",
+                        "personnummer id",
+                        "identification number",
+                        "identitetshandling",
+                        "identity number",
+                        "henkilötunnus",
+                        "id no",
+                        "personnr",
+                        "legitimationshandling",
+                        "identifikationsnumret#",
+                        "identifikationsnumret",
+                        "identity no",
+                        "id-nummer",
+                        "identity document"
                     ],
                     "regexes": null
                 },
@@ -38595,7 +38668,7 @@
                     "ml_augmented": true
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "National Id - Taiwan ID": {
                 "audit_metadata": [],
@@ -38815,9 +38888,11 @@
                         "piece of identification",
                         "social security number",
                         "NI#",
+                        "ni#",
                         "medical application",
                         "identification document",
                         "national insurance no",
+                        "ni #",
                         "national id",
                         "insurancenumber",
                         "nino",
@@ -38829,6 +38904,8 @@
                         "identification card",
                         "nationalinsurance",
                         "nationalinsurance#",
+                        "ni no.",
+                        "NINumber",
                         "social insurance",
                         "great britain",
                         "government id",
@@ -42846,7 +42923,7 @@
                     "ml_augmented": true
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Passport - Sweden": {
                 "audit_metadata": [],
@@ -43119,25 +43196,30 @@
                     "proximity_distance": 200,
                     "proximity_keywords": [
                         "no. passport",
+                        "passport #",
+                        "pasaporte №",
+                        "número de pasaporte",
+                        "passport numbers",
+                        "nº passport",
+                        "passport",
+                        "nº. passport",
+                        "pasaporte nº",
+                        "passport №",
+                        "passport#",
                         "pasaporte no",
                         "no passport",
                         "pasaporte número",
                         "№. passport",
                         "№ passport",
-                        "passport #",
                         "passport no",
                         "numero de pasaporte",
-                        "pasaporte №",
-                        "número de pasaporte",
+                        "passports",
+                        "passportnumber",
                         "passport number",
-                        "nº passport",
-                        "passport",
-                        "nº. passport",
                         "pasaporte",
-                        "pasaporte nº",
-                        "passport №",
                         "passport nº",
-                        "pasaporte numero"
+                        "pasaporte numero",
+                        "passportid"
                     ],
                     "regexes": null
                 },
@@ -43229,20 +43311,20 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "passport",
-                        "passport number",
-                        "passport no.",
-                        "passport #",
-                        "パスポート",
-                        "パスポート番号",
-                        "パスポートナンバー",
-                        "パスポート＃",
-                        "パスポート#",
+                        "旅券ナンバー",
                         "パスポートno.",
-                        "旅券番号",
                         "旅券番号＃",
+                        "passport #",
+                        "旅券番号",
+                        "パスポート＃",
+                        "パスポート",
+                        "passport number",
+                        "パスポート#",
                         "旅券番号♯",
-                        "旅券ナンバー"
+                        "passport no.",
+                        "パスポート番号",
+                        "passport",
+                        "パスポートナンバー"
                     ],
                     "regexes": null
                 },
@@ -43259,7 +43341,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Passport Number - Malaysia": {
                 "audit_metadata": [],
@@ -43278,25 +43360,25 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "passport#",
-                        "passport #",
                         "passportno",
+                        "pasportnumbers",
+                        "passportnumbers",
+                        "pasport number",
+                        "passport #",
+                        "nomborpasport",
+                        "no. pasport",
+                        "pasport no",
                         "passport no",
+                        "pasport numbers",
                         "passportnumber",
                         "passport number",
-                        "passportnumbers",
                         "passport numbers",
-                        "pasport#",
-                        "pasport #",
-                        "pasportno",
-                        "pasport no",
-                        "pasportnumber",
-                        "pasport number",
-                        "pasportnumbers",
-                        "pasport numbers",
-                        "no. pasport",
                         "nombor pasport",
-                        "nomborpasport"
+                        "pasportnumber",
+                        "pasport #",
+                        "passport#",
+                        "pasport#",
+                        "pasportno"
                     ],
                     "regexes": null
                 },
@@ -43312,7 +43394,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Passport Number - Singapore": {
                 "audit_metadata": [],
@@ -43423,7 +43505,7 @@
                     "ml_augmented": true
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Passport number - South Korea": {
                 "audit_metadata": [],
@@ -43557,6 +43639,57 @@
                 "tags": {
                     "geography": [
                         "Global"
+                    ]
+                },
+                "type": "predefined",
+                "version": 1
+            },
+            "Person Name - English": {
+                "audit_metadata": [],
+                "description": "Identifies a person's first, last, or full name in English (United States, United Kingdom, Canada, Australia, New Zealand, Ireland). Consolidates the per-country Names patterns for these countries into a single pattern.",
+                "detection_config": {
+                    "supported_confidence_levels": [
+                        "high",
+                        "low"
+                    ],
+                    "technique": "entity_detection"
+                },
+                "is_parent_managed": false,
+                "license_type": "enterprise",
+                "matching_rules": {
+                    "delimiter": null,
+                    "metadata_criteria": null,
+                    "proximity_distance": 200,
+                    "proximity_keywords": [
+                        "forename",
+                        "Given Name",
+                        "Forename",
+                        "surname",
+                        "First Name",
+                        "Family Name",
+                        "Last Name",
+                        "Surname",
+                        "Name",
+                        "Sir Name"
+                    ],
+                    "regexes": null
+                },
+                "name": "Person Name - English",
+                "status": "active",
+                "tags": {
+                    "classification": [
+                        "pab"
+                    ],
+                    "geography": [
+                        "UK",
+                        "EMEA",
+                        "Canada",
+                        "North America",
+                        "Australia",
+                        "APAC",
+                        "New Zealand",
+                        "Ireland",
+                        "USA"
                     ]
                 },
                 "type": "predefined",
@@ -44554,12 +44687,12 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "India Phone Number",
+                        "Contact Number",
                         "Mobile Number",
-                        "Phone Number",
-                        "Tel",
                         "Telephone",
-                        "Contact Number"
+                        "India Phone Number",
+                        "Tel",
+                        "Phone Number"
                     ],
                     "regexes": null
                 },
@@ -44576,7 +44709,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Phone Number - Ireland": {
                 "audit_metadata": [],
@@ -48505,7 +48638,7 @@
                     "ml_augmented": true
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Secret Key - Linkedin": {
                 "audit_metadata": [],
@@ -48632,10 +48765,10 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "-----BEGIN RSA PRIVATE KEY-----",
                         "-----BEGIN PRIVATE KEY-----",
-                        "-----BEGIN ENCRYPTED PRIVATE KEY-----",
-                        "-----BEGIN OPENSSH PRIVATE KEY-----"
+                        "-----BEGIN RSA PRIVATE KEY-----",
+                        "-----BEGIN OPENSSH PRIVATE KEY-----",
+                        "-----BEGIN ENCRYPTED PRIVATE KEY-----"
                     ],
                     "regexes": null
                 },
@@ -48652,7 +48785,7 @@
                     "ml_augmented": true
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Secret Key - Twitter": {
                 "audit_metadata": [],
@@ -49233,14 +49366,14 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
-                        "marginal tax rate",
-                        "medicare levy",
-                        "portfolio number",
-                        "service veterans",
-                        "withholding tax",
-                        "individual tax return",
                         "tax file number",
-                        "tfn"
+                        "service veterans",
+                        "portfolio number",
+                        "marginal tax rate",
+                        "withholding tax",
+                        "medicare levy",
+                        "tfn",
+                        "individual tax return"
                     ],
                     "regexes": null
                 },
@@ -49745,7 +49878,7 @@
                     "ml_augmented": true
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Tax Id - Austria": {
                 "audit_metadata": [],
@@ -49768,7 +49901,6 @@
                         "tax identification number",
                         "tin no",
                         "tax no#",
-                        "uid",
                         "tax no",
                         "zinn",
                         "österreich",
@@ -51714,7 +51846,7 @@
                     "ml_augmented": true
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Universal Account Number - India": {
                 "audit_metadata": [],
@@ -51733,13 +51865,13 @@
                     "metadata_criteria": null,
                     "proximity_distance": 200,
                     "proximity_keywords": [
+                        "Provident Fund",
+                        "Member ID",
                         "UAN",
                         "Universal Account Number",
-                        "EPF",
                         "EPFO",
                         "PF Account",
-                        "Provident Fund",
-                        "Member ID"
+                        "EPF"
                     ],
                     "regexes": null
                 },
@@ -51756,7 +51888,7 @@
                     ]
                 },
                 "type": "predefined",
-                "version": 2
+                "version": 1
             },
             "Visa credit card number": {
                 "audit_metadata": [],
@@ -51998,7 +52130,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "high",
                                         "detection_technique": "regex",
-                                        "id": "689e674f33fc343dad7bf9f9",
+                                        "id": "@data-patterns:Bank - American Bankers Association Routing Number - ABA",
                                         "match_type": "include",
                                         "name": "Bank - American Bankers Association Routing Number - ABA",
                                         "occurrence_count": 1,
@@ -52016,7 +52148,7 @@
                                     "rule_item": {
                                         "confidence_level": "high",
                                         "detection_technique": "ml_document",
-                                        "id": "689e674f33fc343dad7bfe56",
+                                        "id": "@document-types:Bank - Bankruptcy Filings",
                                         "match_type": "include",
                                         "name": "Bank - Bankruptcy Filings",
                                         "occurrence_operator_type": "any",
@@ -52033,7 +52165,7 @@
                                     "rule_item": {
                                         "confidence_level": "high",
                                         "detection_technique": "ml_document",
-                                        "id": "689e674f33fc343dad7bfe57",
+                                        "id": "@document-types:Bank - Statements",
                                         "match_type": "include",
                                         "name": "Bank - Statements",
                                         "occurrence_operator_type": "any",
@@ -52051,7 +52183,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "high",
                                         "detection_technique": "regex",
-                                        "id": "689e674f33fc343dad7bfa02",
+                                        "id": "@data-patterns:Bank - Committee on Uniform Securities Identification Procedures number",
                                         "match_type": "include",
                                         "name": "Bank - Committee on Uniform Securities Identification Procedures number",
                                         "occurrence_count": 1,
@@ -52070,7 +52202,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "medium",
                                         "detection_technique": "regex",
-                                        "id": "689e674f33fc343dad7bfa04",
+                                        "id": "@data-patterns:Credit Card Number",
                                         "match_type": "include",
                                         "name": "Credit Card Number",
                                         "occurrence_count": 1,
@@ -52090,7 +52222,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "medium",
                                         "detection_technique": "regex",
-                                        "id": "689e674f33fc343dad7bfa05",
+                                        "id": "@data-patterns:Voyager Credit Card",
                                         "match_type": "include",
                                         "name": "Voyager Credit Card",
                                         "occurrence_count": 1,
@@ -52110,7 +52242,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "high",
                                         "detection_technique": "ml",
-                                        "id": "689e674f33fc343dad7bfa2c",
+                                        "id": "@data-patterns:Financial - Financial Accounting",
                                         "match_type": "include",
                                         "name": "Financial - Financial Accounting",
                                         "occurrence_operator_type": "any",
@@ -52128,7 +52260,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "high",
                                         "detection_technique": "ml",
-                                        "id": "689e674f33fc343dad7bfa2d",
+                                        "id": "@data-patterns:Financial - Personal Finance",
                                         "match_type": "include",
                                         "name": "Financial - Personal Finance",
                                         "occurrence_operator_type": "any",
@@ -52145,7 +52277,7 @@
                                     "rule_item": {
                                         "confidence_level": "high",
                                         "detection_technique": "ml_document",
-                                        "id": "689e674f33fc343dad7bfe58",
+                                        "id": "@document-types:Financial - Invoice",
                                         "match_type": "include",
                                         "name": "Financial - Invoice",
                                         "occurrence_operator_type": "any",
@@ -52163,7 +52295,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "high",
                                         "detection_technique": "ml",
-                                        "id": "689e674f33fc343dad7bfa2f",
+                                        "id": "@data-patterns:Financial - Generic",
                                         "match_type": "include",
                                         "name": "Financial - Generic",
                                         "occurrence_operator_type": "any",
@@ -52181,7 +52313,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "high",
                                         "detection_technique": "regex",
-                                        "id": "689e674f33fc343dad7bfa33",
+                                        "id": "@data-patterns:Magnetic Stripe Information",
                                         "match_type": "include",
                                         "name": "Magnetic Stripe Information",
                                         "occurrence_count": 1,
@@ -52199,7 +52331,7 @@
                                     "rule_item": {
                                         "confidence_level": "high",
                                         "detection_technique": "ml_document",
-                                        "id": "689e674f33fc343dad7bfe5c",
+                                        "id": "@document-types:Financial - Paystubs",
                                         "match_type": "include",
                                         "name": "Financial - Paystubs",
                                         "occurrence_operator_type": "any",
@@ -52345,7 +52477,7 @@
                                     "rule_item": {
                                         "confidence_level": "high",
                                         "detection_technique": "ml_document",
-                                        "id": "689e674f33fc343dad7bfe59",
+                                        "id": "@document-types:Legal - Lawsuits",
                                         "match_type": "include",
                                         "name": "Legal - Lawsuits",
                                         "occurrence_operator_type": "any",
@@ -52363,7 +52495,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "high",
                                         "detection_technique": "ml",
-                                        "id": "689e674f33fc343dad7bfa31",
+                                        "id": "@data-patterns:Legal - Generic",
                                         "match_type": "include",
                                         "name": "Legal - Generic",
                                         "occurrence_operator_type": "any",
@@ -52380,7 +52512,7 @@
                                     "rule_item": {
                                         "confidence_level": "high",
                                         "detection_technique": "ml_document",
-                                        "id": "689e674f33fc343dad7bfe5a",
+                                        "id": "@document-types:Legal - Merger and acquisition",
                                         "match_type": "include",
                                         "name": "Legal - Merger and acquisition",
                                         "occurrence_operator_type": "any",
@@ -52397,7 +52529,7 @@
                                     "rule_item": {
                                         "confidence_level": "high",
                                         "detection_technique": "ml_document",
-                                        "id": "689e674f33fc343dad7bfe5d",
+                                        "id": "@document-types:Legal - Business Agreements",
                                         "match_type": "include",
                                         "name": "Legal - Business Agreements",
                                         "occurrence_operator_type": "any",
@@ -52414,7 +52546,7 @@
                                     "rule_item": {
                                         "confidence_level": "high",
                                         "detection_technique": "ml_document",
-                                        "id": "689e674f33fc343dad7bfe5b",
+                                        "id": "@document-types:Legal - Patent Filings",
                                         "match_type": "include",
                                         "name": "Legal - Patent Filings",
                                         "occurrence_operator_type": "any",
@@ -52540,7 +52672,8 @@
                 "profile_type": "basic",
                 "tags": {
                     "classification": [
-                        "pab"
+                        "pab",
+                        "endpoint"
                     ]
                 },
                 "type": "predefined",
@@ -52622,7 +52755,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "high",
                                         "detection_technique": "ml",
-                                        "id": "689e674f33fc343dad7bfa2c",
+                                        "id": "@data-patterns:Financial - Financial Accounting",
                                         "match_type": "include",
                                         "name": "Financial - Financial Accounting",
                                         "occurrence_operator_type": "any",
@@ -52640,7 +52773,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "high",
                                         "detection_technique": "ml",
-                                        "id": "689e674f33fc343dad7bfa2d",
+                                        "id": "@data-patterns:Financial - Personal Finance",
                                         "match_type": "include",
                                         "name": "Financial - Personal Finance",
                                         "occurrence_operator_type": "any",
@@ -52657,7 +52790,7 @@
                                     "rule_item": {
                                         "confidence_level": "high",
                                         "detection_technique": "ml_document",
-                                        "id": "689e674f33fc343dad7bfe58",
+                                        "id": "@document-types:Financial - Invoice",
                                         "match_type": "include",
                                         "name": "Financial - Invoice",
                                         "occurrence_operator_type": "any",
@@ -52675,7 +52808,7 @@
                                         "by_unique_count": false,
                                         "confidence_level": "high",
                                         "detection_technique": "ml",
-                                        "id": "689e674f33fc343dad7bfa2f",
+                                        "id": "@data-patterns:Financial - Generic",
                                         "match_type": "include",
                                         "name": "Financial - Generic",
                                         "occurrence_operator_type": "any",
