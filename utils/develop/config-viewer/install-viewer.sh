@@ -131,7 +131,7 @@ as_root() {
 
 # every step of Docker needs a "yes" (default: no). PANOSPHP_INSTALL_DOCKER=yes: the yes in advance; no: never;
 # without a terminal: no. ask_step "<what will be done>" "<the commands / the details>"
-DONE=()        # the steps done so far (said when a later step is refused)
+DONE=""        # the steps done so far, one per line (said when a later step is refused; no array: bash 3.2 of macOS)
 ask_step() {
     local a=""
     echo
@@ -153,8 +153,10 @@ ask_step() {
 no_docker() {
     echo
     say "NOT INSTALLED: the config viewer needs Docker - $(state_text "$STATE")."
-    if [ "${#DONE[@]}" -gt 0 ]; then
-        say "done before (after your yes):"; local d; for d in "${DONE[@]}"; do say "  - $d"; done
+    if [ -n "$DONE" ]; then
+        say "done before (after your yes):"; local d; while IFS= read -r d; do say "  - $d"; done <<EOT
+$DONE
+EOT
     else
         say "nothing was installed or changed on this computer."
     fi
@@ -322,7 +324,8 @@ ensure_docker() {
         ask_step "$STEP" "$STEP_CMD" || no_docker
         was="$STATE"
         do_step
-        DONE+=("$STEP")
+        DONE="${DONE:+$DONE
+}$STEP"
         # a start: the engine may need a moment (Docker Desktop, Colima, the service)
         for i in $(seq 1 60); do
             docker_state
