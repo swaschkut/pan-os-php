@@ -1,8 +1,15 @@
 {
-    "format": 1,
+    "format": 2,
     "what": "predefined Enterprise DLP entries (vendor content, the same in every tenant) - reference of scm-export area dlp; written by dlp-predefined-update",
     "updated": "2026-12-18",
     "pan_os_php_version": "2.1.63.beta",
+    "key_fields": {
+        "data-filtering-profiles": [],
+        "data-patterns": [],
+        "data-profiles": [],
+        "dictionaries": [],
+        "document-types": []
+    },
     "endpoints": {
         "data-filtering-profiles": {
             "Bulk CCN": {
