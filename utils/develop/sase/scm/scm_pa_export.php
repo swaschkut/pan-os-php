@@ -21,7 +21,7 @@
 // Mobile Users (GlobalProtect), Prisma Browser, IAM (documentation), config (folders / snippets, objects, security) + migration checklist
 // see utils/develop/sase/scm/README_pa_export.md
 //
-// php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam,dlp] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...] [debugapi]
+// php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam,dlp,cie,tenant] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...] [debugapi]
 
 require_once("lib/pan_php_framework.php");
 require_once("utils/lib/UTIL.php");
@@ -63,7 +63,7 @@ $supportedArguments['master-key'] = Array('niceName' => 'master-key', 'shortHelp
 $supportedArguments['debugapi'] = Array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls when they happen');
 $supportedArguments['help'] = Array('niceName' => 'help', 'shortHelp' => 'this message');
 
-$usageMsg = PH::boldText("USAGE: ")."php ".basename(__FILE__)." in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam,dlp] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...]\n".
+$usageMsg = PH::boldText("USAGE: ")."php ".basename(__FILE__)." in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam,dlp,cie,tenant] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...]\n".
     "php ".basename(__FILE__)." help          : more help messages\n";
 ##############
 
@@ -251,6 +251,12 @@ if( $manifest['dlp'] !== null )
     PH::print_stdout( " * dlp: custom entries " . $c . " | predefined " . $pre . ( $manifest['dlp']['predefined_reference'] === null ? " (no reference dlp_predefined.json - stored completely)"
         : " (reference of " . $manifest['dlp']['predefined_reference'] . ": " . $diff . " not as the reference)" ) . ( count($manifest['dlp']['incomplete']) > 0 ? " | INCOMPLETE: " . implode(", ", array_keys($manifest['dlp']['incomplete'])) : "" ) );
 }
+if( $manifest['cie'] !== null )
+    PH::print_stdout( " * cie: domains " . $manifest['cie']['domains'] . " | groups " . ( $manifest['cie']['groups'] === null ? "not read" : $manifest['cie']['groups'] ) . " | cloud dynamic user groups " . ( $manifest['cie']['dug_groups'] === null ? "not read" : $manifest['cie']['dug_groups'] )
+        . " - agents, attributes, authentication types / profiles: no API for a service account (not exported)" );
+if( $manifest['tenant'] !== null )
+    PH::print_stdout( " * tenant: " . count($manifest['tenant']['products']) . " product instance(s): " . implode(", ", $manifest['tenant']['products'])
+        . ( $manifest['tenant']['cie'] !== null ? " | Cloud Identity Engine: region " . $manifest['tenant']['cie']['region'] : " | Cloud Identity Engine: none" ) );
 if( isset(PH::$args['dlp-predefined-update']) )
 {
     $counts = $export->dlpPredefinedUpdate( PH::frameworkVersion() );

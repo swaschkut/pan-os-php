@@ -157,11 +157,18 @@ DLP rules / profiles come from this API, not from the configuration API.
 | 1 | this list from the public documentation | done 2026-12-18 |
 | 2 | probe with the service account: which of the public endpoints answer (HTTP code, number of entries - no values): `scm_cloud_api_probe.php`; `area=dlp-ui`: the paths of the DLP pages | script built 2026-12-18; **run against a tenant open** |
 | 3 | the column "internal": HAR of the pages CIE, Enterprise DLP, Identity & Access of a test tenant - **DLP: first HAR read 2026-12-18**, **CIE: HAR read 2026-12-18** (tables above; CIE probe for the token: `area=cie-ui`; DLP missing pages: EDM data sets, endpoint policies, peripherals, alerts, data transfer, API tokens, Email DLP) (diagnosis only - nothing of it goes into the repository); which host, does it accept the service account token (`scm_internal_api_get.php host=…`) | open |
-| 4 | `scm-export`: area `dlp` - **built 2026-12-18** (`SCMPrismaAccessExport`: public API v2 for the objects, the API of the DLP pages for the gaps; custom / predefined apart; reference `dlp_predefined.json` with `dlp-predefined-update`; `_refs`; `tests/test_scm_export_dlp.php` with synthetic answers). **Not run against a tenant yet** - the field names of the v2 answers are not known (the predefined entries are found by a field "…type" = `predefined`, the references by keys `id` / `…_id` / `…Id` / `…ids`). Area `cie`, the gaps of IAM: planned |
-| 5 | `scm-compare`: area `dlp` - **built 2026-12-18** (by name, references by id resolved to names, tenant fields ignored). Open: "not checked" for what no API returns; references rule of SCM -> DLP rule / CIE group |
+| 4 | `scm-export`: area `dlp` - **built 2026-12-18** (`SCMPrismaAccessExport`: public API v2 for the objects, the API of the DLP pages for the gaps; custom / predefined apart; reference `dlp_predefined.json` with `dlp-predefined-update`; `_refs`; `tests/test_scm_export_dlp.php` with synthetic answers). **Not run against a tenant yet** - the field names of the v2 answers are not known (the predefined entries are found by a field "…type" = `predefined`, the references by keys `id` / `…_id` / `…Id` / `…ids`). Areas `cie` (domains, groups, cloud dynamic user groups - public API) and `tenant` (product instances) - **built 2026-12-18**, `tests/test_scm_export_cie.php`; the body of `cache-groups` and the field names of its answer are taken from the examples of the documentation, not confirmed by a run. The gaps of IAM: planned |
+| 5 | `scm-compare`: area `dlp` - **built 2026-12-18** (by name, references by id resolved to names, tenant fields ignored). "Not checked" for what no API returns: `SCMPrismaAccessCompare::NOT_CHECKED` (report, `diff.json`, the pages of the viewer) - built 2026-12-18. Open: references rule of SCM -> DLP rule / CIE group |
 | 6 | the sync of DLP / cloud dynamic user groups between two tenants: plug-in `scm-migration` (private) | later |
 
 ## Open
+
+* **CIE: authentication types / profiles, agents, attributes of two tenants** - no API for a service account (probe
+  2026-12-18: HTTP 406 "Invalid Instance" with every id of the instances, a redirect to the login without). Proposal:
+  read them **from a HAR of the CIE pages** the administrator saves in his browser (his own session, by hand) - a
+  command adds the answers of the page API (`authTypes`, `profiles`, `agent`, `config`, `domain/status`, ...) to an
+  export as endpoints of `cie` with the source `har`; the compare then covers them and drops them from "not checked".
+  Not built.
 
 * DLP, to check with the first export of a tenant: the field names of the public API v2 (is every predefined entry found?
   `NN_<name>.json` must hold custom entries only); do the ids of predefined entries differ per tenant; is `status` of a

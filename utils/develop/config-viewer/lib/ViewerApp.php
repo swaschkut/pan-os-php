@@ -3586,6 +3586,10 @@ class ViewerApp
         'sa' => array( 'area' => 'iam', 'endpoints' => null ),
         // Enterprise DLP (api.dlp.paloaltonetworks.com): the custom entries, what is not as the reference of the predefined ones, the settings
         'dlp' => array( 'area' => 'dlp', 'endpoints' => null ),
+        // Cloud Identity Engine (public Directory Sync API): domains, groups, cloud dynamic user groups
+        'cie' => array( 'area' => 'cie', 'endpoints' => null ),
+        // the product instances of the TSG (Subscription Service): products, licence, status, region, the CIE that belongs to it
+        'licences' => array( 'area' => 'tenant', 'endpoints' => null ),
     );
 
     /** at most so many keys / changes per list of a compare (the counts are always complete) */

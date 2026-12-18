@@ -58,6 +58,10 @@ if( !class_exists( 'IKEPSKList', FALSE ) )
  *                                                                      reference dlp_predefined.json; no reference: all)
  *           20_data-filtering-settings.json ... 25_euc-templates.json (API of the DLP pages, /v1/api/…)
  *           90_channels.json ... 92_role.json                         (context)
+ *       cie/                                        (Cloud Identity Engine, public Directory Sync API; documentation / compare only)
+ *           01_domains.json, 02_groups.json, 03_dug-categories.json, 04_dug-groups.json   (2-4: per domain, '_domain')
+ *       tenant/                                     (Subscription Service; documentation / compare only)
+ *           01_instances.json                       (the product instances of the TSG: licence, status, region, associations)
  *       MIGRATION_CHECKLIST.md
  *
  * Areas are exported/imported in the order of self::AREAS; inside an area the numbered "dependency" endpoints are in
@@ -77,8 +81,10 @@ class SCMPrismaAccessExport
     const AREA_CONFIG = 'config';
     const AREA_EP = 'explicit-proxy';
     const AREA_DLP = 'dlp';
+    const AREA_CIE = 'cie';
+    const AREA_TENANT = 'tenant';
     /** area order == import order (iam, explicit-proxy: documentation / compare only) */
-    const AREAS = array( self::AREA_INFRA, self::AREA_CONFIG, self::AREA_RN, self::AREA_SC, self::AREA_MU, self::AREA_EP, self::AREA_PB, self::AREA_IAM, self::AREA_DLP );
+    const AREAS = array( self::AREA_INFRA, self::AREA_CONFIG, self::AREA_RN, self::AREA_SC, self::AREA_MU, self::AREA_EP, self::AREA_PB, self::AREA_IAM, self::AREA_DLP, self::AREA_CIE, self::AREA_TENANT );
 
     /** internal UI API host (region specific, see browser developer tools: requests to /api/config/v9.2/...) */
     const UI_API_HOST_DEFAULT = 'paas-3.prod.eu.panorama.paloaltonetworks.com';
@@ -351,6 +357,18 @@ class SCMPrismaAccessExport
             // the DLP role of the service account: what it may read (not its e-mail / ids)
             $d( 92, 'role', $dlp1 . "role", array( 'internal' => true, 'keep' => array( 'role', 'roles', 'privileges', 'managementPlatform', 'service' ) ) ),
 
+            //Cloud Identity Engine - the public Directory Sync API mounted on SCM ( /cie/directory-sync/v1 ); documentation /
+            //compare only. The API of the CIE pages ( agents, attributes, authentication types / profiles ) does not accept
+            //the service account token: SCMPrismaAccessCompare::NOT_CHECKED. 2-4 are read per domain of 1.
+            array( 'area' => self::AREA_CIE, 'order' => 1, 'name' => 'domains', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => "/cie/directory-sync/v1/domains", 'depends_on' => array() ),
+            array( 'area' => self::AREA_CIE, 'order' => 2, 'name' => 'groups', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'post', 'url' => "/cie/directory-sync/v1/cache-groups", 'depends_on' => array( 'cie/domains' ) ),
+            array( 'area' => self::AREA_CIE, 'order' => 3, 'name' => 'dug-categories', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'object', 'url' => "/cie/directory-sync/v1/cloud-dug-definition/category?useNormalizedAttrs=true", 'depends_on' => array( 'cie/domains' ) ),
+            array( 'area' => self::AREA_CIE, 'order' => 4, 'name' => 'dug-groups', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'get', 'url' => "/cie/directory-sync/v1/cloud-dug-definition/group?useNormalizedAttrs=true", 'depends_on' => array( 'cie/domains', 'cie/dug-categories' ) ),
+
+            //the product instances of the TSG ( Subscription Service ): which products, licence, status, region - and which
+            //Cloud Identity Engine tenant belongs to the TSG ( app_id directory_sync ). The activation code is not stored.
+            array( 'area' => self::AREA_TENANT, 'order' => 1, 'name' => 'instances', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => $this->saseApiUrl() . "/subscription/v1/instances", 'depends_on' => array() ),
+
             //Mobile Users Explicit Proxy - no public API: internal UI API (accepts the service account token,
             //may change without notice); documentation / compare only
             array( 'area' => $ep, 'order' => 1, 'name' => 'ep-settings', 'category' => 'dependency', 'scope' => 'folder', 'optional' => true, 'internal' => true, 'pagination' => 'none', 'url' => $ui . "/api/config/v9.2/Plugins/CloudServices/MobileUsersExplicitProxy?type=cloud&folder=" . $epF, 'depends_on' => array('mobile-users/mobile-agent-infrastructure-settings') ),
@@ -442,6 +460,8 @@ class SCMPrismaAccessExport
 
             if( isset($endpoint['pagination']) && $endpoint['pagination'] == 'dlp' )
                 $result = $this->fetchDLP( $endpoint );
+            elseif( isset($endpoint['pagination']) && $endpoint['pagination'] == 'cie' )
+                $result = $this->fetchCIE( $endpoint );
             elseif( isset($endpoint['pagination']) && $endpoint['pagination'] == 'cursor' )
                 $result = $this->connector->getCursorResourceAll( $endpoint['url'] );
             elseif( isset($endpoint['pagination']) && $endpoint['pagination'] == 'none' )
@@ -513,6 +533,170 @@ class SCMPrismaAccessExport
         }
         if( $this->hasArea(self::AREA_DLP) )
             $this->dlpWritePredefinedIds();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    // Cloud Identity Engine, product instances (todo/scm-cie-dlp-iam-coverage.md)
+
+    /** the list in an answer of the Directory Sync API / Subscription Service: {"result": [...]}, {"value(s)": [...]}, {"result": {"<x>": [...]}}, [...] */
+    public static function cieListOf( $json )
+    {
+        $isList = function( $v ) { return is_array($v) && ( $v === array() || array_keys($v) === range(0, count($v) - 1) ); };
+        if( !is_array($json) )
+            return null;
+        if( $isList($json) )
+            return $json;
+        foreach( array('result', 'value', 'values', 'data', 'items', 'groups', 'content') as $k )
+        {
+            if( !isset($json[$k]) || !is_array($json[$k]) )
+                continue;
+            if( $isList($json[$k]) )
+                return $json[$k];
+            // one level below: the only list of the object
+            $lists = array_filter( $json[$k], $isList );
+            if( count($lists) == 1 )
+                return reset($lists);
+        }
+        return null;
+    }
+
+    /** the name of a CIE entry for '_name': the first of the usual name attributes; none: a hash of the entry */
+    public static function cieNameOf( $entry )
+    {
+        if( is_array($entry) )
+            foreach( array('name', 'Name', 'Common-Name', 'groupName', 'displayName', 'Distinguished Name', 'Unique Identifier') as $k )
+                foreach( array( $entry, isset($entry['attrs']) && is_array($entry['attrs']) ? $entry['attrs'] : array() ) as $src )
+                    if( isset($src[$k]) && is_scalar($src[$k]) && (string)$src[$k] !== '' )
+                        return (string)$src[$k];
+        return 'entry-' . substr( sha1( json_encode($entry) ), 0, 12 );
+    }
+
+    /**
+     * one endpoint of the Cloud Identity Engine ( public Directory Sync API ) or the instances of the Subscription Service.
+     * 'per_domain': read once per domain of cie/domains, every entry gets '_domain' and '_name':
+     *   'get'    GET <url>&domain=<domain>: a list
+     *   'object' GET <url>&domain=<domain>: one object per domain
+     *   'post'   POST <url> {"domain", "attrs", "useNormalizedAttrs", "pageNum", "pageSz"} - a query ( it reads ), page by page
+     * @return array as PanSCMAPIConnector::getSCMResourceAll()
+     */
+    public function fetchCIE( $endpoint )
+    {
+        $out = array( 'http_code' => 0, 'data' => null, 'total' => null, 'is_list' => true, 'raw' => null, 'errors' => null );
+        $base = strpos($endpoint['url'], 'https://') === 0 ? '' : rtrim( (string)$this->connector->url_api, '/' );
+        $call = function( $method, $url, $body = false ) use ( &$out ) {
+            $r = $this->connector->sendSCMAPIRequest( $method, $url, $body, FALSE );
+            $out['http_code'] = $r['http_code'];
+            if( $r['errors'] !== null || $r['http_code'] >= 400 || !is_array($r['json']) )
+            {
+                $out['errors'] = $r['errors'] !== null ? $r['errors'] : array( array( 'message' => 'HTTP ' . $r['http_code'] . ( is_array($r['json']) ? '' : ' (no JSON answer)' ) ) );
+                return null;
+            }
+            return $r['json'];
+        };
+
+        if( empty($endpoint['per_domain']) )
+        {
+            $json = $call( "GET", $base . $endpoint['url'] );
+            if( $json === null )
+                return $out;
+            $list = self::cieListOf($json);
+            if( $list === null )
+            {
+                $out['data'] = $json;
+                $out['is_list'] = false;
+                return $out;
+            }
+            // the instances: the activation code of a licence is a secret - not stored
+            if( $endpoint['area'] == self::AREA_TENANT )
+                foreach( $list as $i => $e )
+                    if( is_array($e) && isset($e['auth_code']) && $e['auth_code'] !== '' && $e['auth_code'] !== null )
+                        $list[$i]['auth_code'] = self::REDACTED;
+            $out['data'] = $list;
+            $out['total'] = count($list);
+            return $out;
+        }
+
+        // per domain: the names of the domains of cie/domains
+        $dk = self::key(self::AREA_CIE, 'domains');
+        if( isset($this->results[$dk]) && $this->results[$dk]['meta']['status'] !== 'ok' )
+        {
+            // the domains could not be read: the same answer for what is read per domain
+            $out['http_code'] = (int)$this->results[$dk]['meta']['http_code'];
+            $out['errors'] = array( array( 'message' => 'the domains could not be read (HTTP ' . $out['http_code'] . ')' ) );
+            return $out;
+        }
+        $domains = array();
+        foreach( $this->listData('domains', self::AREA_CIE) as $d )
+            if( is_array($d) && isset($d['domain']) && is_scalar($d['domain']) && (string)$d['domain'] !== '' )
+                $domains[] = (string)$d['domain'];
+        $all = array();
+        foreach( array_unique($domains) as $domain )
+        {
+            if( $endpoint['per_domain'] === 'post' )
+            {
+                for( $page = 1; $page <= 500; $page++ )
+                {
+                    $json = $call( "POST", $base . $endpoint['url'], json_encode( array( 'domain' => $domain, 'attrs' => array( 'Common-Name', 'Distinguished Name', 'Unique Identifier' ),
+                        'useNormalizedAttrs' => 'True', 'pageNum' => $page, 'pageSz' => 1000 ) ) );
+                    if( $json === null )
+                        return $out;
+                    $list = self::cieListOf($json);
+                    if( $list === null )
+                        break;
+                    foreach( $list as $e )
+                        $all[] = ( is_array($e) ? $e : array( 'value' => $e ) ) + array( '_domain' => $domain, '_name' => self::cieNameOf($e) );
+                    if( count($list) < 1000 )
+                        break;
+                }
+                continue;
+            }
+            $json = $call( "GET", $base . $endpoint['url'] . ( strpos($endpoint['url'], '?') === FALSE ? '?' : '&' ) . 'domain=' . rawurlencode($domain) );
+            if( $json === null )
+                return $out;
+            if( $endpoint['per_domain'] === 'object' )
+            {
+                $all[] = array( '_domain' => $domain, '_name' => $domain ) + $json;
+                continue;
+            }
+            foreach( (array)self::cieListOf($json) as $e )
+                $all[] = ( is_array($e) ? $e : array( 'value' => $e ) ) + array( '_domain' => $domain, '_name' => self::cieNameOf($e) );
+        }
+        $out['data'] = $all;
+        $out['total'] = count($all);
+        return $out;
+    }
+
+    /** manifest: the Cloud Identity Engine of the TSG ( domains, groups, cloud dynamic user groups ) */
+    public function buildCIESummary()
+    {
+        if( !$this->hasArea(self::AREA_CIE) || !isset($this->results[self::key(self::AREA_CIE, 'domains')]) || $this->results[self::key(self::AREA_CIE, 'domains')]['meta']['status'] !== 'ok' )
+            return null;
+        $out = array( 'domains' => count( $this->listData('domains', self::AREA_CIE) ), 'groups' => null, 'dug_groups' => null, 'groups_by_domain' => array() );
+        foreach( array( 'groups' => 'groups', 'dug-groups' => 'dug_groups' ) as $ep => $k )
+            if( isset($this->results[self::key(self::AREA_CIE, $ep)]) && $this->results[self::key(self::AREA_CIE, $ep)]['meta']['status'] === 'ok' )
+                $out[$k] = count( $this->listData($ep, self::AREA_CIE) );
+        foreach( $this->listData('groups', self::AREA_CIE) as $g )
+            $out['groups_by_domain'][$g['_domain']] = ( $out['groups_by_domain'][$g['_domain']] ?? 0 ) + 1;
+        return $out;
+    }
+
+    /** manifest: the product instances of the TSG - products, and the Cloud Identity Engine that belongs to it ( region; its id is in tenant/01_instances.json ) */
+    public function buildTenantSummary()
+    {
+        $list = $this->listData('instances', self::AREA_TENANT);
+        if( !$this->hasArea(self::AREA_TENANT) || count($list) == 0 )
+            return null;
+        $out = array( 'products' => array(), 'cie' => null );
+        foreach( $list as $i )
+        {
+            if( !is_array($i) || !isset($i['app_id']) || !is_scalar($i['app_id']) )
+                continue;
+            $out['products'][] = (string)$i['app_id'];
+            if( $i['app_id'] === 'directory_sync' )
+                $out['cie'] = array( 'region' => isset($i['region']) && is_scalar($i['region']) ? (string)$i['region'] : null, 'status' => isset($i['status']) && is_scalar($i['status']) ? (string)$i['status'] : null );
+        }
+        sort($out['products']);
+        return $out;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1537,6 +1721,8 @@ class SCMPrismaAccessExport
             'prisma_browser' => $this->buildPrismaBrowserSummary(),
             'iam' => $this->buildIAMSummary(),
             'dlp' => $this->buildDLPSummary(),
+            'cie' => $this->buildCIESummary(),
+            'tenant' => $this->buildTenantSummary(),
             'config' => $this->buildConfigSummary(),
             'ip_mapping' => count($mappingSummary) > 0 ? $mappingSummary : null,
             'secret_lists' => count($secretStats) > 0 ? $secretStats : null,
@@ -2099,6 +2285,9 @@ class SCMPrismaAccessExport
     const DLP_COMPARE_IGNORE = array( 'tenant', 'tenant_id', 'tenantId', 'dss_tenant_id', 'dssTenantId', 'created_at', 'createdAt', 'created_by', 'createdBy',
         'updated_at', 'updatedAt', 'updated_by', 'updatedBy', 's3Path', 'checksumFilePath' );
 
+    /** Cloud Identity Engine: not compared - ids and counters / time stamps of the directory sync */
+    const CIE_COMPARE_IGNORE = array( 'objectGUID', 'defID', 'id', 'Unique Identifier', 'lastSync', 'last_sync', 'lastSyncTime', 'syncTime', 'updatedAt', 'createdAt', 'timestamp' );
+
     const ENDPOINT_META = array(
         'infra/shared-infrastructure-settings' => array( 'singleton' => true, 'write' => 'singleton',
             'ignore' => array( 'loopback_ips', 'tunnel_monitor_ip_address', 'captive_portal_redirect_ip_address', 'egress_ip_notification_url', 'api_key' ) ),
@@ -2182,6 +2371,15 @@ class SCMPrismaAccessExport
         'explicit-proxy/forwarding-profiles' => array( 'write' => 'none' ),
         'explicit-proxy/mu-plugin-settings' => array( 'key' => array( '@name' ), 'ignore' => array( '@uuid' ), 'write' => 'none', 'compare' => false ),
         'iam/permissions' => array( 'write' => 'none', 'compare' => false ),
+        //Cloud Identity Engine: never written. '_domain' / '_name' are added by the export ( the entries of a domain by name )
+        'cie/domains' => array( 'key' => array( 'domain' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
+        'cie/groups' => array( 'key' => array( '_domain', '_name' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
+        'cie/dug-categories' => array( 'key' => array( '_domain' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
+        'cie/dug-groups' => array( 'key' => array( '_domain', '_name' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
+        //the product instances of the TSG: compared by product - the ids, names and dates of the tenant are not
+        'tenant/instances' => array( 'key' => array( 'app_id' ), 'write' => 'none', 'ignore' => array( 'tenant_id', 'csp_tenant_id', 'tsg_id', 'serial_number', 'csp_serial_number',
+            'support_account_id', 'support_account_name', 'auth_code', 'created_by', '_internal', 'runtime_attributes', 'attached_tsg_ids', 'url', 'license_expiration',
+            'provisioning_message', 'description', 'tenant_instance_name', 'extra', 'associations.tenant_id', 'associations.csp_tenant_id', 'associations.tsg_id', 'associations.serial_number' ) ),
         //Enterprise DLP: never written; ids / tenant / time stamps are not compared ('_refs' holds the references by name)
         'dlp/data-patterns' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/dictionaries' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),

@@ -18,6 +18,8 @@ The export is the input for the later steps:
 | `prisma-browser` | Prisma Browser (`/seb-api/v1`): user / device groups, applications, application groups / plugins, sign-in / access-and-data / security / customization policy, pending draft changes |
 | `iam` | IAM (`/iam/v1`): roles, custom roles, permission sets, service accounts, access policies, permissions – **documentation / compare only, not imported** |
 | `dlp` | Enterprise DLP (`api.dlp.paloaltonetworks.com`): data patterns, dictionaries, document types, EDM data sets, data profiles, DLP rules (data filtering profiles), endpoint policies, peripherals, OCR; settings of data filtering, exclusion lists, tenant settings, ICAP, end user coaching – **documentation / compare only, not imported**; see [dlp](#dlp) |
+| `cie` | Cloud Identity Engine, public Directory Sync API (`/cie/directory-sync/v1`): domains (directories), groups per domain, cloud dynamic user groups and their categories – **documentation / compare only**; see [cie and tenant](#cie-and-tenant) |
+| `tenant` | Subscription Service (`/subscription/v1/instances`): the product instances of the TSG - products, licence, status, region, associations; which Cloud Identity Engine belongs to the TSG – **documentation / compare only** |
 
 Every export also writes `MIGRATION_CHECKLIST.md` (see below).
 
@@ -48,7 +50,7 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
 | argument | description |
 |---|---|
 | `in=scm-api://<TSG_ID>` | tenant; service account `client_id` / `client_secret` are taken from `~/.panconfkeystore` (`tsg_id<TSG_ID>`) or asked for and stored |
-| `area=` | comma separated: `infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`, `dlp`; default: all |
+| `area=` | comma separated: `infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`, `dlp`, `cie`, `tenant`; default: all |
 | `dlp-api-host=` | dlp area: host of the Enterprise DLP API (default `api.dlp.paloaltonetworks.com`) |
 | `dlp-predefined-full` | dlp area: store the predefined entries completely (default: compact against the reference, see [dlp](#dlp)) |
 | `dlp-predefined-update` | dlp area: write the reference `dlp_predefined.json` of pan-os-php from this tenant (maintainer, on demand) |
@@ -508,6 +510,31 @@ differs, unknown, missing_in_tenant), `predefined_reference` (date of the refere
 
 Not exported yet (no path known: pages not read yet): alert settings, syslog / data transfer, API tokens, Email DLP
 policies - `todo/scm-cie-dlp-iam-coverage.md`.
+
+### cie and tenant
+
+`area=cie` reads the Cloud Identity Engine of the TSG with the public Directory Sync API (the service account token is
+accepted on the SCM API host):
+
+| File | Request | Content |
+|---|---|---|
+| `01_domains` | `GET domains` | the directories of the tenant |
+| `02_groups` | `POST cache-groups` per domain (a query: it reads; 1000 per page) | the groups: common name, distinguished name |
+| `03_dug-categories` | `GET cloud-dug-definition/category?domain=` | categories / attributes of the cloud dynamic user groups, one entry per domain |
+| `04_dug-groups` | `GET cloud-dug-definition/group?domain=` | the cloud dynamic user groups (definition, constraints) |
+
+The entries of 2-4 get `_domain` and `_name` (added by the export: the key of the compare). Users are not exported
+(personal data). **Not exported, because no API returns it to a service account** (the API of the CIE pages works with
+the session of the browser only): agents, sync intervals, group filters, the attribute mapping, authentication types /
+profiles, CA chains. `scm_pa_compare.php` names these parts as **not checked**.
+
+`area=tenant`: `01_instances` - the product instances of the TSG (`app_id`, licence / `sku`, `status`, `region`,
+`associations`, the ids of the tenant). The instance with `app_id` = `directory_sync` is the Cloud Identity Engine of the
+TSG (its `tenant_id` is the CIE tenant id). The activation code (`auth_code`) is not stored. `manifest.json` →
+`tenant`: the products, region / status of CIE; → `cie`: domains, groups (per domain), cloud dynamic user groups.
+
+The field names of the answers of `cache-groups` and of the cloud dynamic user groups are not confirmed against a
+tenant yet (`todo/scm-cie-dlp-iam-coverage.md`).
 
 ### MIGRATION_CHECKLIST.md
 

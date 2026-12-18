@@ -250,6 +250,8 @@ const SCM_PA_VIEWS = {
     muep: { title: 'Mobile User Explicit Proxy', area: 'explicit-proxy', text: 'Explicit proxy of the mobile users: settings, authentication, IP access, block settings, users, proxy server profiles, upstream proxy rules and the forwarding profiles (internal UI API).' },
     pb: { title: 'Prisma Browser', area: 'prisma-browser', text: 'Prisma Browser (Strata Enterprise Browser): user / device groups, applications, plugins, the policies (sign-in, access and data, security, customization) and pending changes.' },
     dlp: { title: 'DLP configuration', area: 'dlp', text: 'Enterprise DLP of the tenant (api.dlp.paloaltonetworks.com, the same SCM key): the custom data patterns, dictionaries, document types, EDM data sets, data profiles and DLP rules, endpoint policies, peripherals, OCR; the settings of data filtering, exclusion lists, tenant settings, ICAP. Predefined entries (vendor content) are listed only where this tenant is not as the reference of pan-os-php (…-predefined).' },
+    cie: { title: 'CIE', area: 'cie', text: 'Cloud Identity Engine of the tenant (public Directory Sync API, the same SCM key): the domains (directories), their groups and the cloud dynamic user groups - per domain.' },
+    licences: { title: 'Licences and instances', area: 'tenant', text: 'The product instances of the TSG (Subscription Service): which products, licence, status, region and their associations - also which Cloud Identity Engine belongs to the tenant (app_id directory_sync). The activation code of a licence is not stored.' },
     sa: { title: 'Service accounts', area: 'iam', text: 'Identity & Access of the tenant: roles, custom roles, permission sets, service accounts, access policies, permissions.' },
 };
 const SCM_ACRONYMS = { ike: 'IKE', ipsec: 'IPSec', qos: 'QoS', bgp: 'BGP', dns: 'DNS', gp: 'GP', mfa: 'MFA', tls: 'TLS', saml: 'SAML', ldap: 'LDAP', tacacs: 'TACACS+', ep: 'EP', mu: 'MU', ip: 'IP' };
@@ -378,8 +380,8 @@ async function scmPaPage(base, page, canWrite, redraw) {
         return el('div', {}, el('p', { class: 'muted', text: '+ only in the newer state, - only in the older state, ~ changed (the same as scm_pa_compare.php) - open an endpoint to compare it' }), ...cards);
     }
     if (r.states.length) vc = viewCompare(r.states, 'state', view, compare);
-    box.append(el('h3', { text: (def.area === 'iam' ? 'Identity & Access - ' : def.area === 'dlp' ? 'Enterprise DLP - ' : 'Prisma Access - ') + def.title }), el('p', { class: 'muted', text: def.text + ' As the SCM API gives them: from the SCM import of the project (it reads these areas as well) or read live with your SCM key (scm_pa_export.php area=' + def.area + '); View one state or Compare two (scm_pa_compare.php). Read only.' }),
-        ...[live, list, vc].filter(x => x));
+    box.append(el('h3', { text: ({ iam: 'Identity & Access - ', dlp: 'Enterprise DLP - ', cie: 'Cloud Identity Engine - ', tenant: 'Tenant - ' }[def.area] || 'Prisma Access - ') + def.title }), el('p', { class: 'muted', text: def.text + ' As the SCM API gives them: from the SCM import of the project (it reads these areas as well) or read live with your SCM key (scm_pa_export.php area=' + def.area + '); View one state or Compare two (scm_pa_compare.php). Read only.' }),
+        ...[(r.not_checked || []).length ? el('div', { class: 'dirty' }, el('p', { text: 'Not checked - no API returns these parts to a service account: they are not in the states below and not in their compare. Check them in the web UI of the tenant:' }), el('ul', {}, r.not_checked.map(t => el('li', { text: t })))) : null, live, list, vc].filter(x => x));
     if (vc) await vc.ready;
     return box;
 }

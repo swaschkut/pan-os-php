@@ -56,6 +56,40 @@ class SCMPrismaAccessCompare
 
     public $entries = array();
     public $notComparable = array();
+
+    /**
+     * what belongs to an area but no API returns to a service account: it can not be exported, so it is NOT CHECKED by
+     * this compare - named in the result instead of being counted as equal ( todo/scm-cie-dlp-iam-coverage.md ).
+     */
+    const NOT_CHECKED = array(
+        'cie' => array(
+            'how the directories are connected: Cloud Identity agents, sync interval of the cloud directories, group filters',
+            'attributes: the mapping of the directory attributes, custom attributes',
+            'authentication: authentication types (SAML, OIDC, client certificate), authentication profiles, CA chains',
+            'user context, risk sources, secrets vault',
+            'the users of the directories (not exported: personal data - the groups are)',
+        ),
+        'dlp' => array(
+            'alert settings, syslog / data transfer, API tokens',
+            'Email DLP policies',
+            'the content of EDM data sets',
+        ),
+        'iam' => array(
+            'the list of user accounts (the users appear as principals of the access policies)',
+            'how administrators log in (single sign-on of the tenant)',
+        ),
+    );
+
+    /** the NOT_CHECKED lists of the areas of this compare: area => string[] */
+    public function notChecked()
+    {
+        $areas = array_intersect( (array)( $this->leftManifest['areas'] ?? array() ), (array)( $this->rightManifest['areas'] ?? array() ) );
+        $out = array();
+        foreach( self::NOT_CHECKED as $area => $list )
+            if( in_array($area, $areas, TRUE) && ( $this->filter['areas'] === null || in_array($area, $this->filter['areas'], TRUE) ) )
+                $out[$area] = $list;
+        return $out;
+    }
     public $warnings = array();
     public $hierarchy = null;
 
@@ -834,6 +868,7 @@ class SCMPrismaAccessCompare
             'equal_endpoints' => array_values( array_map( function($e){ return $e['area'] . "/" . ( $e['container'] ? $e['container'] . "/" : "" ) . $e['endpoint']; },
                 array_filter( $this->entries, function($e){ return !self::hasDifferences($e); } ) ) ),
             'not_comparable' => $this->notComparable,
+            'not_checked' => $this->notChecked(),
             'warnings' => array_values( array_unique($this->warnings) ),
         );
         file_put_contents( $outDir . "/diff.json", json_encode( $diff, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n" );
@@ -949,6 +984,14 @@ class SCMPrismaAccessCompare
             $md .= "## Not comparable\n\n| area | container | endpoint | reason |\n|---|---|---|---|\n";
             foreach( $diff['not_comparable'] as $n )
                 $md .= "| " . $n['area'] . " | " . ( $n['container'] ?: "" ) . " | " . $n['endpoint'] . " | " . $n['reason'] . " |\n";
+            $md .= "\n";
+        }
+        if( isset($diff['not_checked']) && count($diff['not_checked']) > 0 )
+        {
+            $md .= "## Not checked\n\nNo API returns these parts to a service account: they are not in the exports and **not part of this compare** - check them in the web UI of both tenants.\n\n";
+            foreach( $diff['not_checked'] as $area => $list )
+                foreach( $list as $item )
+                    $md .= "- **" . $area . "**: " . $item . "\n";
             $md .= "\n";
         }
         if( count($diff['warnings']) > 0 )
