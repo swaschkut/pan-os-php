@@ -481,18 +481,26 @@ Every file keeps the data of the API, plus `_refs` per entry: the names of the D
 (DLP rule → data profile → data patterns / dictionaries). Ids differ per tenant; `scm_pa_compare.php` compares these
 references by name.
 
-**Predefined entries.** They are the same in every tenant (vendor content, more than a thousand data patterns), so
-pan-os-php can hold them once: `utils/develop/sase/scm/dlp_predefined.json` (by name, without ids / tenant / time
-stamps; references as `@<endpoint>:<name>`).
+**Predefined entries.** They are vendor content, the same in every tenant (more than a thousand data patterns) - so
+they are held once in pan-os-php and **not stored per tenant**: `utils/develop/sase/scm/dlp_predefined.json` (by name;
+references as `@<endpoint>:<name>`).
 
-* With the reference: `NN_<name>-predefined.json` holds one compact entry per predefined entry - `name`, `id` (of this
-  tenant), `hash` of its definition, `reference`: `equal` | `differs` (then `differs`: the fields with the values of
-  this tenant, e.g. another `status`) | `unknown` (not in the reference: the complete `entry`) - and
-  `predefined.missing_in_tenant`: entries of the reference this tenant does not have.
-* Without the reference, or with `dlp-predefined-full`: the complete entries.
+* With the reference, `NN_<name>-predefined.json` of a tenant holds only what is **not as the reference**: `name`,
+  `id`, `hash`, `reference`: `differs` (then `differs`: the fields with the values of this tenant, e.g. another
+  `status`) | `unknown` (not in the reference: the complete `entry`); `predefined.missing_in_tenant`: entries of the
+  reference this tenant does not have; `predefined.equal`: how many are as the reference. A tenant that is as the
+  reference has an empty list.
+* `93_predefined-ids.json`: the names behind the ids of predefined entries the stored entries reference (a custom data
+  profile with a predefined data pattern) - ids differ per tenant, the compare needs the names.
+* Without the reference, or with `dlp-predefined-full`: all predefined entries, complete.
 * The reference is updated only on demand, by the maintainer: `area=dlp dlp-predefined-update` against a tenant
   writes the file (then commit it). A tenant on a newer content state shows up as `differs` / `unknown` - that is the
   signal to update.
+
+**Nothing of a tenant is in the reference** (it is part of pan-os-php): ids, `tenant` / `tenant_id`, authors and time
+stamps are left out at every depth, and before the file is written it is searched for the identifiers of the tenant
+(TSG id, DLP tenant id, the account, the values of the `tenant` fields) - one found inside a value: the update stops,
+the file is not written.
 
 A list that holds fewer entries than the API names (seen with the data patterns) is said in the output and kept in
 `manifest.json` → `dlp.incomplete`. `manifest.json` → `dlp`: per endpoint `custom` and `predefined` (stored, equal,

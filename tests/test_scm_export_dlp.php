@@ -181,15 +181,25 @@ eq( array( $counts, array_keys( $ref['endpoints']['data-patterns'] ), $ref['endp
         array( 'detection_technique' => 'regex', 'name' => 'Pattern A', 'status' => 'active', 'type' => 'predefined', 'version' => 1 ), FALSE, '@data-patterns:Pattern A' ),
     'dlp-predefined-update: the reference holds the predefined entries by name, without ids / tenant / time stamps; a reference by id is stored as @<endpoint>:<name>' );
 
+// ---- nothing of a tenant in the reference: a field of the tenant below the entry is left out; an identifier of the tenant
+// inside a value stops the update ( the reference is not written )
+$n = SCMPrismaAccessExport::dlpNormalise( array( 'id' => 'x1', 'name' => 'n', 'tenant_id' => 'T', 'meta' => array( 'tenant' => 'T', 'updated_by' => 'u', 'keep' => 1, 'id' => 'ref-1' ), 'list' => array( array( 'created_at' => 1, 'v' => 2 ) ) ) );
+eq( $n, array( 'list' => array( array( 'v' => 2 ) ), 'meta' => array( 'id' => 'ref-1', 'keep' => 1 ), 'name' => 'n' ), 'the form of the reference: tenant / time stamp / author fields are left out at every depth ( a nested id is a reference and stays )' );
+$before = (string)file_get_contents( $refFile );
+$leak = new StandInDLPConnector( 'aaaa' );
+$leak->change = array( 'Pattern D' => array( 'description' => 'owned by 1234567890' ) );     // the TSG id of the export inside a value
+list( , , $res ) = $run( $leak, 'leak', TRUE );
+eq( array( strpos( (string)( $res['error'] ?? '' ), 'the reference was NOT written' ) !== FALSE, (string)file_get_contents( $refFile ) === $before ), array( TRUE, TRUE ),
+    'dlp-predefined-update: an identifier of the tenant ( here its TSG id ) inside a predefined entry - stopped, the reference is not written' );
+
 // ---- tenant B ( other ids ) against the reference: equal, compact
 $b = new StandInDLPConnector( 'bbbbbb' );
 list( $m, $read ) = $run( $b, 'b' );
 $pre = $read( '01_data-patterns-predefined.json' ); $preProf = $read( '05_data-profiles-predefined.json' );
-eq( array( $pre['predefined']['stored'], $pre['predefined']['equal'], $pre['predefined']['differs'], array_keys( $pre['data'][0] ), $preProf['data'][0]['reference'], $m['dlp']['predefined_reference'] === date( 'Y-m-d' ) ),
-    array( 'compact', 5, 0, array( 'name', 'id', 'hash', 'reference' ), 'equal', TRUE ),
-    'another tenant ( other ids, tenant, time stamps ): its predefined entries are equal to the reference, also the profile that references patterns by id; stored compact ( name, id of this tenant, hash )' );
-$hashA = $run( new StandInDLPConnector( 'aaaa' ), 'a2' )[1]( '01_data-patterns-predefined.json' )['data'][0]['hash'];
-eq( $pre['data'][0]['hash'], $hashA, 'the hash of a predefined entry is the same in both tenants ( compare by name + hash )' );
+eq( array( $pre['predefined']['stored'], $pre['predefined']['equal'], $pre['predefined']['differs'], $pre['data'], $preProf['data'], $preProf['predefined']['equal'], $m['dlp']['predefined_reference'] === date( 'Y-m-d' ),
+        $read( '93_predefined-ids.json' )['data'] ),
+    array( 'compact', 5, 0, array(), array(), 1, TRUE, array( 'bbbbbbdict1x' => 'dictionaries:Dictionary 1', 'bbbbbbpat0xx' => 'data-patterns:Pattern A' ) ),
+    'another tenant ( other ids, tenant, time stamps ): its predefined entries are as the reference ( also the profile that references patterns by id ) - none of them is stored for the tenant, only the count; 93_predefined-ids: the names behind the ids of predefined entries its custom entries reference' );
 
 // ---- a tenant that is not as the reference: changed, unknown, missing
 $c = new StandInDLPConnector( 'cc' );
@@ -200,10 +210,10 @@ $pre = $read( '01_data-patterns-predefined.json' );
 $by = array();
 foreach( $pre['data'] as $row )
     $by[$row['name']] = $row;
-eq( array( $by['Pattern C']['reference'], $by['Pattern C']['differs'], $by['Pattern New']['reference'], $by['Pattern New']['entry']['name'], $pre['predefined']['missing_in_tenant'], $by['Pattern A']['reference'],
+eq( array( $by['Pattern C']['reference'], $by['Pattern C']['differs'], $by['Pattern New']['reference'], $by['Pattern New']['entry']['name'], $pre['predefined']['missing_in_tenant'], isset( $by['Pattern A'] ),
         $m['dlp']['endpoints']['data-patterns']['predefined']['missing_in_tenant'] ),
-    array( 'differs', array( 'status' => 'disabled', 'version' => 2 ), 'unknown', 'Pattern New', array( 'Pattern B' ), 'equal', 1 ),
-    'a predefined entry that differs: the fields with the values of this tenant; one the reference does not know: complete; one of the reference this tenant lacks: named' );
+    array( 'differs', array( 'status' => 'disabled', 'version' => 2 ), 'unknown', 'Pattern New', array( 'Pattern B' ), FALSE, 1 ),
+    'a predefined entry that differs: the fields with the values of this tenant; one the reference does not know: complete; one of the reference this tenant lacks: named; the ones as the reference are not stored' );
 list( , $read ) = $run( $c, 'c-full', FALSE, TRUE );
 eq( array( $read( '01_data-patterns-predefined.json' )['predefined']['stored'], isset( $read( '01_data-patterns-predefined.json' )['data'][0]['tenant'] ) ), array( 'complete', TRUE ),
     'dlp-predefined-full: the complete predefined entries although there is a reference' );
@@ -237,8 +247,8 @@ foreach( array( 'with the reference ( compact )' => TRUE, 'without a reference (
     $r->change = array( 'Pattern C' => array( 'status' => 'disabled' ) );
     $r->extraPredefined = TRUE;
     $diff = $compare( new StandInDLPConnector( 'aaaa' ), $r, 'cmp-ne-' . (int)$withRef, $withRef );
-    eq( array( count( $diff ), (bool)preg_grep( '/^data-patterns-predefined changed Pattern C /', $diff ), (bool)preg_grep( '/^data-patterns-predefined only_right Pattern New/', $diff ) ), array( 2, TRUE, TRUE ),
-        'compare, ' . $what . ': a predefined pattern with another status and one only the right tenant has - these two and nothing else' );
+    eq( array( count( $diff ), (bool)preg_grep( $withRef ? '/^data-patterns-predefined only_right Pattern C/' : '/^data-patterns-predefined changed Pattern C /', $diff ), (bool)preg_grep( '/^data-patterns-predefined only_right Pattern New/', $diff ) ), array( 2, TRUE, TRUE ),
+        'compare, ' . $what . ': a predefined pattern with another status and one only the right tenant has - these two and nothing else ( with the reference: both are entries only the right tenant stores = it is not as the reference )' );
 }
 
 // ---- the API names more entries than it returns; not licensed

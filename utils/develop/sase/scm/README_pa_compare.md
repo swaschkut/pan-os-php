@@ -37,9 +37,10 @@ possible and a hint is printed.
 ## What is compared
 
 Enterprise DLP (`dlp`): entries are matched by name; a reference by id (ids differ per tenant) is compared by the name
-of the entry it means; ids, tenant and time stamps are ignored. The predefined entries are compared by their hash
-(compact files) or field by field (complete files) - compare two exports made with the same reference
-`dlp_predefined.json` (the same pan-os-php), else `reference` / `differs` of the compact entries differ.
+of the entry it means; ids, tenant and time stamps are ignored. Predefined entries: an export made with the reference
+`dlp_predefined.json` stores only the ones that are not as the reference - "only left" / "only right" of a
+`…-predefined` endpoint then means: this tenant is not as the reference there, the other one is; "changed": both are
+not, in different ways. Compare two exports made with the same reference (the same pan-os-php).
 
 Every endpoint file listed in both `manifest.json` files (key: area + container + endpoint). Per endpoint:
 

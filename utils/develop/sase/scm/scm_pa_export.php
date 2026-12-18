@@ -254,6 +254,8 @@ if( $manifest['dlp'] !== null )
 if( isset(PH::$args['dlp-predefined-update']) )
 {
     $counts = $export->dlpPredefinedUpdate( PH::frameworkVersion() );
+    if( isset($counts['error']) )
+        derr( "dlp-predefined-update: " . $counts['error'], null, FALSE );
     if( $counts === null )
         PH::print_stdout( " ! dlp-predefined-update: no predefined entries read (area dlp not exported / not available) - the reference was not written" );
     else

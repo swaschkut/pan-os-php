@@ -54,8 +54,8 @@ if( !class_exists( 'IKEPSKList', FALSE ) )
  *           01_roles.json ... 06_access-policies.json, access-policies.csv
  *       dlp/                                        (Enterprise DLP, api.dlp.paloaltonetworks.com; documentation / compare only)
  *           01_data-patterns.json ... 09_ocr-settings.json            (public API v2; the custom entries)
- *           NN_<name>-predefined.json                                 (the predefined entries: compact against the
- *                                                                      reference dlp_predefined.json, else complete)
+ *           NN_<name>-predefined.json                                 (the predefined entries that are not as the
+ *                                                                      reference dlp_predefined.json; no reference: all)
  *           20_data-filtering-settings.json ... 25_euc-templates.json (API of the DLP pages, /v1/api/…)
  *           90_channels.json ... 92_role.json                         (context)
  *       MIGRATION_CHECKLIST.md
@@ -147,6 +147,10 @@ class SCMPrismaAccessExport
     /** TRUE: the predefined entries are stored completely also when the reference is there */
     public $dlpPredefinedFull = FALSE;
     private $dlpReference = FALSE;
+    /** @var array identifiers of this tenant (TSG id, DLP tenant id, account) as keys: must never be in the reference */
+    private $dlpTenantIdentifiers = array();
+    /** @var array "<id>" => true: the ids of the predefined DLP entries of this tenant */
+    private $dlpPredefinedIds = array();
     /** @var array endpoint name => the predefined entries of this run (normalised), for dlpPredefinedUpdate() */
     private $dlpPredefinedSeen = array();
 
@@ -507,6 +511,8 @@ class SCMPrismaAccessExport
             if( $predefined !== null )
                 $this->dlpWritePredefined( $endpoint, $meta, $predefined );
         }
+        if( $this->hasArea(self::AREA_DLP) )
+            $this->dlpWritePredefinedIds();
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -562,6 +568,10 @@ class SCMPrismaAccessExport
             if( $entries === null )
             {
                 // one object (settings)
+                // the identifiers of this tenant ( the role answer names them ): kept in memory only - the guard of dlpPredefinedUpdate()
+                foreach( array('tsgId', 'dlpTenantId', 'tenantId', 'userEmail') as $k )
+                    if( isset($json[$k]) && is_scalar($json[$k]) && strlen((string)$json[$k]) >= 6 )
+                        $this->dlpTenantIdentifiers[(string)$json[$k]] = true;
                 if( isset($endpoint['keep']) )
                     $json = array_intersect_key( $json, array_flip($endpoint['keep']) );
                 $out['data'] = $json;
@@ -612,11 +622,16 @@ class SCMPrismaAccessExport
         if( !is_array($entry) )
             return $entry;
         $entry = array_diff_key( $entry, array_flip(self::DLP_VOLATILE) );
-        $sort = function( $v ) use ( &$sort ) {
+        // below the entry as well ( there an "id" is a reference to another entry and stays )
+        $nested = array_flip( array_diff( self::DLP_VOLATILE, array( 'id' ) ) );
+        $sort = function( $v ) use ( &$sort, $nested ) {
             if( !is_array($v) )
                 return $v;
             if( array_keys($v) !== range(0, count($v) - 1) )
+            {
+                $v = array_diff_key( $v, $nested );
                 ksort($v);
+            }
             foreach( $v as $k => $x )
                 $v[$k] = $sort($x);
             return $v;
@@ -632,8 +647,15 @@ class SCMPrismaAccessExport
     /** @var array "<id>" => "<endpoint>:<name>" of every DLP entry read so far (ids differ per tenant, names do not) */
     private $dlpNames = array();
 
+    /** @var array the values of the fields 'tenant' / 'tenant_id' / ... of the DLP entries of this tenant, as keys */
+    private $dlpTenantValues = array();
+
     private function dlpRemember( $endpointName, $entries )
     {
+        foreach( $entries as $e )
+            foreach( array('tenant', 'tenant_id', 'tenantId', 'dss_tenant_id', 'dssTenantId') as $k )
+                if( is_array($e) && isset($e[$k]) && is_scalar($e[$k]) && strlen((string)$e[$k]) >= 6 )
+                    $this->dlpTenantValues[(string)$e[$k]] = true;
         foreach( $entries as $e )
             if( is_array($e) && isset($e['name'], $e['id']) && is_scalar($e['name']) && is_scalar($e['id']) && strlen((string)$e['id']) >= 5 )
                 $this->dlpNames[(string)$e['id']] = $endpointName . ':' . $e['name'];
@@ -676,6 +698,11 @@ class SCMPrismaAccessExport
             foreach( $j['data'] as $e )
                 if( is_array($e) && isset($e['name'], $e['id']) && is_scalar($e['name']) && is_scalar($e['id']) && strlen((string)$e['id']) >= 5 )
                     $names[(string)$e['id']] = $endpoint . ':' . $e['name'];
+            // the predefined entries the stored ones reference ( 93_predefined-ids.json: id => "<endpoint>:<name>" )
+            if( $j['endpoint'] === 'predefined-ids' )
+                foreach( $j['data'] as $id => $n )
+                    if( is_string($n) )
+                        $names[(string)$id] = $n;
         }
         return $names;
     }
@@ -742,10 +769,12 @@ class SCMPrismaAccessExport
     }
 
     /**
-     * the file <name>-predefined of an endpoint. With the reference of pan-os-php (dlp_predefined.json): one compact
-     * entry per predefined entry - name, hash of its definition, 'reference' equal | differs | unknown, and for
-     * "differs" the fields that differ with their values of this tenant ('differs'); the entries of the reference this
-     * tenant does not have: 'missing_in_tenant'. Without the reference (or dlpPredefinedFull): the complete entries.
+     * the file <name>-predefined of an endpoint. The predefined entries are vendor content, the same in every tenant:
+     * with the reference of pan-os-php (dlp_predefined.json) only what is NOT as the reference is stored per tenant -
+     * one compact entry: name, id, hash, 'reference' differs (then 'differs': the fields with the values of this
+     * tenant) | unknown (not in the reference: the complete 'entry'); the entries of the reference this tenant does not
+     * have: 'missing_in_tenant'; how many are equal: the count. Without the reference (or dlpPredefinedFull): all,
+     * complete.
      */
     private function dlpWritePredefined( $endpoint, $meta, $predefined )
     {
@@ -755,6 +784,9 @@ class SCMPrismaAccessExport
             if( isset($e['name']) && is_scalar($e['name']) )
                 $normal[(string)$e['name']] = $this->dlpDefinition($e);
         $this->dlpPredefinedSeen[$name] = $normal;
+        foreach( $predefined as $e )
+            if( isset($e['id']) && is_scalar($e['id']) )
+                $this->dlpPredefinedIds[(string)$e['id']] = true;
 
         $ref = $this->dlpReference();
         $refEntries = $ref !== null && isset($ref['endpoints'][$name]) && is_array($ref['endpoints'][$name]) ? $ref['endpoints'][$name] : null;
@@ -788,7 +820,11 @@ class SCMPrismaAccessExport
                         $row['differs'] = $diff;
                     $stats[$row['reference']]++;
                 }
-                $data[] = $compact ? $row : $e;
+                // compact: only what is not as the reference is stored per tenant
+                if( !$compact )
+                    $data[] = $e;
+                elseif( $row['reference'] !== 'equal' )
+                    $data[] = $row;
             }
             $stats['missing_in_tenant'] = array_values( array_diff( array_keys($refEntries), array_keys($normal) ) );
         }
@@ -813,10 +849,43 @@ class SCMPrismaAccessExport
     }
 
     /**
+     * dlp/93_predefined-ids.json: "<id of this tenant>" => "<endpoint>:<name>" of the predefined entries the stored
+     * entries reference ( a custom data profile with a predefined data pattern, ... ). The predefined entries themselves
+     * are not stored per tenant when they are as the reference; the compare needs the names behind these ids.
+     */
+    private function dlpWritePredefinedIds()
+    {
+        if( count($this->dlpPredefinedIds) == 0 )
+            return;
+        $used = array();
+        $walk = function( $v, $key ) use ( &$walk, &$used ) {
+            if( is_array($v) )
+            {
+                $list = array_keys($v) === range(0, count($v) - 1);
+                foreach( $v as $k => $x )
+                    $walk( $x, $list ? $key : $k );
+            }
+            elseif( is_scalar($v) && $key !== 'id' && self::dlpIdKey($key) && isset($this->dlpPredefinedIds[(string)$v], $this->dlpNames[(string)$v]) )
+                $used[(string)$v] = $this->dlpNames[(string)$v];
+        };
+        foreach( $this->results as $r )
+            if( $r['meta']['area'] === self::AREA_DLP && is_array($r['data']) )
+                foreach( $r['data'] as $k => $e )
+                    $walk( $e, is_int($k) ? '' : $k );
+        ksort($used);
+        $ep = array( 'area' => self::AREA_DLP, 'order' => 93, 'name' => 'predefined-ids', 'category' => 'context', 'scope' => 'tenant', 'optional' => true, 'url' => null, 'depends_on' => array() );
+        $m = $ep + array( 'file' => self::fileName($ep), 'http_code' => 200, 'fetched_at' => date('c'), 'status' => 'ok', 'count' => count($used), 'is_list' => false, 'fetched_as' => 'selected' );
+        $this->writeJson( $m['file'], array( 'endpoint' => $ep['name'], 'area' => $ep['area'], 'url' => null, 'tsg_id' => $this->tsg, 'fetched_at' => $m['fetched_at'],
+            'http_code' => 200, 'status' => 'ok', 'error' => null, 'data' => $used ) );
+        $this->results[self::key($ep['area'], $ep['name'])] = array( 'meta' => $m, 'data' => $used );
+    }
+
+    /**
      * writes the reference of the predefined DLP entries (dlp_predefined.json of pan-os-php) from this export: the
      * predefined entries of the endpoints read without an error, without the fields of the tenant (DLP_VOLATILE).
      * For the maintainer of pan-os-php (argument dlp-predefined-update), on demand - e.g. after a content update.
-     * @return array|null endpoint => number of entries; null: nothing read
+     * @return array|null endpoint => number of entries; null: nothing read; array( 'error' => text ): not written, an
+     *                    identifier of the tenant was found inside an entry
      */
     public function dlpPredefinedUpdate( $frameworkVersion )
     {
@@ -833,6 +902,14 @@ class SCMPrismaAccessExport
             $counts[$name] = count($entries);
         }
         ksort($endpoints);
+        // nothing of the tenant may be in the reference ( it is part of pan-os-php ): the values of 'tenant' / 'tenant_id' of
+        // the entries, the TSG id, the DLP tenant id, the account - not as a field ( DLP_VOLATILE ) and not inside a value
+        $identifiers = $this->dlpTenantIdentifiers + array( (string)$this->tsg => true ) + $this->dlpTenantValues;
+        $text = json_encode( $endpoints, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+        foreach( array_keys($identifiers) as $idf )
+            if( strlen((string)$idf) >= 6 && strpos( $text, (string)$idf ) !== FALSE )
+                return array( 'error' => "an identifier of this tenant (TSG id / DLP tenant id / account) is inside a predefined entry - the reference was NOT written. "
+                    . "Please report it (the name of the field): the field has to be added to the fields left out" );
         $json = json_encode( array( 'format' => 1, 'what' => 'predefined Enterprise DLP entries (vendor content, the same in every tenant) - reference of scm-export area dlp; written by dlp-predefined-update',
             'updated' => date('Y-m-d'), 'pan_os_php_version' => $frameworkVersion, 'endpoints' => $endpoints ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
         if( $json === false || file_put_contents( $file, $json . "\n" ) === FALSE )
@@ -2129,6 +2206,7 @@ class SCMPrismaAccessExport
         'dlp/channels' => array( 'singleton' => true, 'write' => 'none' ),
         'dlp/supported-regions' => array( 'write' => 'none', 'compare' => false ),
         'dlp/role' => array( 'singleton' => true, 'write' => 'none', 'compare' => false ),
+        'dlp/predefined-ids' => array( 'singleton' => true, 'write' => 'none', 'compare' => false ),
 
         'config/folders' => array( 'write' => 'collection' ),
         'config/devices' => array( 'key' => array('serial_number'), 'write' => 'none', 'secret' => array(), 'keep_owner' => true,
