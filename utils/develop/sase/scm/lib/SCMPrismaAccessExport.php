@@ -491,6 +491,8 @@ class SCMPrismaAccessExport
             $meta['file'] = self::fileName($endpoint);
             $meta['http_code'] = $result['http_code'];
             $meta['fetched_at'] = date('c');
+            if( isset($result['repeated']) )
+                PH::print_stdout( "     (" . $result['repeated'] . " entries came more than once - the pages of the API overlap: each taken once)" );
             if( isset($result['incomplete']) )
             {
                 $meta['incomplete'] = $result['incomplete'];
@@ -774,7 +776,7 @@ class SCMPrismaAccessExport
         $out = array( 'http_code' => 0, 'data' => null, 'total' => null, 'is_list' => false, 'raw' => null, 'errors' => null );
         $headers = !empty($endpoint['internal']) ? self::DLP_UI_HEADERS : array();
         $paging = isset($endpoint['paging']) ? $endpoint['paging'] : null;
-        $all = array();
+        $all = array(); $seen = array(); $repeated = 0; $nothingNew = 0;
         for( $page = 0; $page < 1000; $page++ )
         {
             $url = $endpoint['url'];
@@ -820,15 +822,38 @@ class SCMPrismaAccessExport
                 $out['data'] = $json;
                 return $out;
             }
+            // The pages of the public API overlap ( seen 2026-12-18: the same entry on two pages, the sum of the pages
+            // equal to the total, only about three quarters of the entries distinct ): an entry is taken once, by its
+            // id, and the pages are read on - past the page the API calls the last one - until every entry the API
+            // names is there or pages bring nothing new.
+            $new = 0;
             foreach( $entries as $e )
+            {
+                $id = is_array($e) && isset($e['id']) && is_scalar($e['id']) ? (string)$e['id'] : null;
+                if( $id !== null && isset($seen[$id]) )
+                {
+                    $repeated++;
+                    continue;
+                }
+                if( $id !== null )
+                    $seen[$id] = true;
                 $all[] = $e;
-            if( $paging === null || $last || count($entries) == 0 )
+                $new++;
+            }
+            $nothingNew = $new == 0 ? $nothingNew + 1 : 0;
+            if( $paging === null || count($entries) == 0 )
+                break;
+            $complete = $out['total'] !== null ? count($all) >= $out['total'] : $last;
+            if( $complete || $nothingNew >= 2 || ( $last && $repeated == 0 ) )
                 break;
         }
         $out['data'] = $all;
         $out['is_list'] = true;
+        if( $repeated > 0 )
+            $out['repeated'] = $repeated;
         if( $out['total'] !== null && $out['total'] != count($all) )
-            $out['incomplete'] = count($all) . " entries received, the API names " . $out['total'] . " - the missing ones are not in its answer";
+            $out['incomplete'] = count($all) . " entries received, the API names " . $out['total'] . " - the missing ones are not in its answer"
+                . ( $repeated > 0 ? " (" . $repeated . " entries came more than once: the pages of the API overlap)" : "" );
         if( $out['total'] === null )
             $out['total'] = count($all);
         return $out;
@@ -959,9 +984,13 @@ class SCMPrismaAccessExport
                 $k = $n;
             else
                 $k = $n . ' {' . implode( '; ', array_map( function( $f ) use ( $e ) { return $f . '=' . ( isset($e[$f]) && is_scalar($e[$f]) ? ( is_bool($e[$f]) ? ( $e[$f] ? 'true' : 'false' ) : $e[$f] ) : '' ); }, $fields ) ) . '}';
-            // still the same key: the hash of the definition tells them apart
+            // still the same key: the hash of the definition tells them apart ( the same definition twice: numbered )
             if( isset($used[$k]) )
+            {
                 $k .= ' #' . substr( self::dlpHash($e), 0, 8 );
+                for( $n = 2; isset($used[$k . ( $n > 2 ? ' (' . ( $n - 1 ) . ')' : '' )]); $n++ );
+                $k .= $n > 2 ? ' (' . ( $n - 1 ) . ')' : '';
+            }
             $used[$k] = true;
             $keys[$i] = $k;
         }
@@ -1284,7 +1313,7 @@ class SCMPrismaAccessExport
                 $base = preg_replace('/-predefined$/', '', $m['name']);
                 $out['endpoints'][$base]['predefined'] = array_diff_key( $m['predefined'], array( 'missing_in_tenant' => 1 ) ) + array( 'missing_in_tenant' => count($m['predefined']['missing_in_tenant']) );
             }
-            elseif( (int)$m['order'] < 20 )
+            elseif( (int)$m['order'] < 9 )
                 $out['endpoints'][$m['name']]['custom'] = $m['count'];
             elseif( (int)$m['order'] < 90 )
                 $out['settings'][$m['name']] = $m['count'];

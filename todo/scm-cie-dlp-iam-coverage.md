@@ -163,6 +163,13 @@ DLP rules / profiles come from this API, not from the configuration API.
 
 ## Open
 
+* **DLP public API v2, pages**: first `dlp-predefined-update` against a tenant (2026-12-18) stopped - 1128 predefined
+  data patterns read, 816 distinct keys, although the number of entries was the total the API names. Assumed: the
+  pages overlap (`size=200` asked for, the next page starts earlier than 200 entries on). Since then an entry is
+  taken once by its id and the pages are read until the total is there. Not confirmed yet: the next run says
+  "entries came more than once" (the assumption holds) or not (then the vendor has entries with the same definition:
+  their keys are numbered).
+
 * **DLP reference `dlp_predefined.json`: first file of 2026-12-18 held 558 of 1128 data patterns** - it was keyed by
   name and the vendor uses names more than once. Since format 2 the key is the name plus the fields that tell such
   entries apart (`key_fields`); the update refuses to write when a key is used twice. The file in the repository has

@@ -45,6 +45,7 @@ class StandInDLPConnector
     public $dropPredefined = FALSE;  // the predefined pattern "Pattern B" is not in this tenant
     public $shortBy = 0;             // the data patterns: the API names this many more than it returns
     public $forbidden = FALSE;
+    public $overlap = FALSE;         // the pages of the API overlap ( each page starts one entry after the one before, two entries per page )
     public $twins = FALSE;           // predefined data patterns with the same name ( as the vendor has them ): told apart by a field
 
     public function __construct( $t ) { $this->t = $t; }
@@ -77,9 +78,13 @@ class StandInDLPConnector
         if( $this->forbidden )
             return array( 'http_code' => 403, 'response' => '', 'json' => array( 'error' => 'no licence' ), 'errors' => array( array( 'code' => 'HTTP 403', 'message' => 'forbidden' ) ) );
         // public API v2: 2 entries per page here, whatever "size" says
-        $paged = function( array $all, $shortBy = 0 ) use ( $q, $ok ) {
+        $overlap = $this->overlap;
+        $paged = function( array $all, $shortBy = 0 ) use ( $q, $ok, $overlap ) {
             $page = (int)( $q['page'] ?? 0 );
             $pages = max( 1, (int)ceil( count( $all ) / 2 ) );
+            // as the API did: the page n starts at the entry n ( not 2 n ), "last" / "total_pages" as if the pages did not overlap
+            if( $overlap )
+                return $ok( array( 'content' => array_slice( $all, $page, 2 ), 'number' => $page, 'size' => 2, 'last' => $page + 1 >= $pages, 'total_pages' => $pages, 'total_elements' => count( $all ) ) );
             return $ok( array( 'content' => array_slice( $all, $page * 2, 2 ), 'number' => $page, 'size' => 2, 'last' => $page + 1 >= $pages, 'total_pages' => $pages,
                 'total_elements' => count( $all ) + $shortBy ) );
         };
@@ -277,6 +282,14 @@ eq( array( $pre['predefined']['equal'], array_column( $pre['data'], '_key' ), $p
 file_put_contents( $refTwin, json_encode( array( 'format' => 1, 'endpoints' => array( 'data-patterns' => array( 'Pattern A' => array( 'name' => 'Pattern A' ) ) ) ) ) );
 list( $pre, , $e ) = $runTwin( new StandInDLPConnector( 'aaaa' ), 'twin-old' );
 eq( array( $pre['predefined']['stored'], $pre['predefined']['reference'], $e->dlpReferenceOld ), array( 'complete', null, TRUE ), 'a reference of the first format ( by name ): not used - said by the export, the predefined entries are stored completely' );
+
+// ---- the pages of the API overlap: every entry once, read on past the page the API calls the last one
+$o = new StandInDLPConnector( 'oo' ); $o->overlap = TRUE;
+list( $m, $read ) = $run( $o, 'overlap', FALSE, TRUE );
+$pre = $read( '01_data-patterns-predefined.json' );
+eq( array( $names( $pre['data'] ), $names( $read( '01_data-patterns.json' )['data'] ), $m['dlp']['incomplete'], count( preg_grep( '#/v2/api/data-patterns\\?#', array_column( $o->calls, 1 ) ) ) ),
+    array( array( 'Pattern A', 'Pattern B', 'Pattern C', 'Pattern D', 'Pattern E' ), array( 'my-pattern' ), array(), 5 ),
+    'overlapping pages of the API ( an entry on two pages, "last" too early ): each entry is taken once, the pages are read until all the API names are there' );
 
 // ---- the API names more entries than it returns; not licensed
 $d = new StandInDLPConnector( 'dd' ); $d->shortBy = 1;
