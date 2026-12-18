@@ -164,11 +164,15 @@ DLP rules / profiles come from this API, not from the configuration API.
 ## Open
 
 * **CIE: authentication types / profiles, agents, attributes of two tenants** - no API for a service account (probe
-  2026-12-18: HTTP 406 "Invalid Instance" with every id of the instances, a redirect to the login without). Proposal:
-  read them **from a HAR of the CIE pages** the administrator saves in his browser (his own session, by hand) - a
-  command adds the answers of the page API (`authTypes`, `profiles`, `agent`, `config`, `domain/status`, ...) to an
-  export as endpoints of `cie` with the source `har`; the compare then covers them and drops them from "not checked".
-  Not built.
+  2026-12-18: HTTP 406 "Invalid Instance" with every id of the instances, a redirect to the login without). They stay
+  "not checked" and are compared by hand. An import from a HAR of the CIE pages was proposed and **rejected
+  2026-12-18** (too much work by hand per tenant - then the pages can be compared directly). What is checked
+  indirectly: the authentication profiles of the SCM configuration that use CIE name the CIE profile (area
+  `mobile-users`). The real fix: these settings in the public API of the vendor.
+* **CIE groups: first export of a tenant 2026-12-18** - `domains` 1, `dug-categories`, `dug-groups` read (answer of
+  the cloud dynamic user groups: a list of definitions `{category, defID, domain, groups[]}` - one entry per group
+  since then); **`cache-groups` answered without a group although the directory has many**: the body / the form of the
+  answer are not known. `scm_cloud_api_probe.php area=cie` sends several bodies and prints the form of the answers.
 
 * DLP, to check with the first export of a tenant: the field names of the public API v2 (is every predefined entry found?
   `NN_<name>.json` must hold custom entries only); do the ids of predefined entries differ per tenant; is `status` of a

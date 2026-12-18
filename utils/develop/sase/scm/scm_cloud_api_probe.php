@@ -289,6 +289,63 @@ if( in_array('cie', $areas, TRUE) )
             $line('cie', 'cloud-dug-definition/group (first domain)', $get($cieBase . "/cloud-dug-definition/group?useNormalizedAttrs=true&domain=" . rawurlencode($domain)));
         else
             PH::print_stdout(" - cie  cloud-dug-definition/group: no domain name found in the answer of domains - not asked");
+        // the groups of a domain: POST cache-groups is a query (it reads). Which body the API wants and the form of its
+        // answer are not in the documentation: several bodies, 5 entries each - printed: the form of the answer
+        // (field names, types, sizes - no values; an object with many keys or keys that are no field names: its size only)
+        if( isset($domain) && $domain !== null )
+        {
+            $shape = function( $v, $depth = 0 ) use ( &$shape ) {
+                if( !is_array($v) )
+                    return gettype($v);
+                if( $v === array() )
+                    return '[]';
+                if( array_keys($v) === range(0, count($v) - 1) )
+                    return '[' . count($v) . ' x ' . ( $depth >= 3 ? '…' : $shape($v[0], $depth + 1) ) . ']';
+                $fieldNames = count($v) <= 25 && count(preg_grep('/^[A-Za-z_][A-Za-z0-9_ -]{0,39}$/', array_map('strval', array_keys($v)))) == count($v);
+                if( !$fieldNames || $depth >= 3 )
+                    return '{' . count($v) . ' keys}';
+                $parts = array();
+                foreach( $v as $k => $x )
+                    $parts[] = $k . ':' . $shape($x, $depth + 1);
+                return '{' . implode(', ', $parts) . '}';
+            };
+            $attrs = array('Common-Name', 'Distinguished Name', 'Unique Identifier');
+            $bodies = array(
+                'domain, attrs, useNormalizedAttrs, pageNum, pageSz' => array( 'domain' => $domain, 'attrs' => $attrs, 'useNormalizedAttrs' => 'True', 'pageNum' => 1, 'pageSz' => 5 ),
+                'domain, useNormalizedAttrs, pageNum, pageSz' => array( 'domain' => $domain, 'useNormalizedAttrs' => 'True', 'pageNum' => 1, 'pageSz' => 5 ),
+                'domain, pageNum, pageSz' => array( 'domain' => $domain, 'pageNum' => 1, 'pageSz' => 5 ),
+                'domain' => array( 'domain' => $domain ),
+                'domain, attrs, useNormalizedAttrs (bool), pageNum, pageSz' => array( 'domain' => $domain, 'attrs' => $attrs, 'useNormalizedAttrs' => TRUE, 'pageNum' => 1, 'pageSz' => 5 ),
+            );
+            foreach( array( 'cache-groups', 'cache-users' ) as $what )
+                foreach( $bodies as $label => $body )
+                {
+                    if( $what === 'cache-users' && $label !== 'domain, pageNum, pageSz' )
+                        continue;       // the users: one body, to know the form - never exported by default
+                    $ch = curl_init();
+                    curl_setopt($ch, CURLOPT_URL, $cieBase . "/" . $what);
+                    curl_setopt($ch, CURLOPT_HTTPHEADER, array("Authorization: Bearer " . $token, "Accept: application/json", "Content-Type: application/json"));
+                    curl_setopt($ch, CURLOPT_POST, 1);
+                    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
+                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, TRUE);
+                    curl_setopt($ch, CURLOPT_TIMEOUT, 120);
+                    $raw = curl_exec($ch);
+                    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    $j = is_string($raw) ? json_decode($raw, TRUE) : null;
+                    if( $code >= 400 && is_array($j) )
+                    {
+                        $why = array();
+                        foreach( array('error', 'message', 'validation') as $k )
+                            if( isset($j[$k]) )
+                                $why[] = $k . ": " . ( is_scalar($j[$k]) ? (string)$j[$k] : json_encode($j[$k]) );
+                        $info = substr( preg_replace('/[0-9]{8,}/', '<id>', str_replace($domain, '<domain>', implode(" | ", $why))), 0, 260 );
+                    }
+                    else
+                        $info = is_array($j) ? $shape($j) : ( $raw === FALSE ? "curl: " . curl_error($ch) : "non-JSON answer (" . strlen((string)$raw) . " bytes)" );
+                    PH::print_stdout(sprintf(" - %-6s POST %s {%s}", 'cie', $what, $label));
+                    PH::print_stdout(sprintf("          HTTP %3d  %s", $code, substr($info, 0, 900)));
+                }
+        }
     }
     PH::print_stdout();
 }

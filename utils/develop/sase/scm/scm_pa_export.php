@@ -248,11 +248,12 @@ if( $manifest['dlp'] !== null )
         $pre += isset($e['predefined']) ? (int)$e['predefined']['predefined'] : 0;
         $diff += isset($e['predefined']) ? (int)$e['predefined']['differs'] + (int)$e['predefined']['unknown'] + (int)$e['predefined']['missing_in_tenant'] : 0;
     }
-    PH::print_stdout( " * dlp: custom entries " . $c . " | predefined " . $pre . ( $manifest['dlp']['predefined_reference'] === null ? " (no reference dlp_predefined.json - stored completely)"
-        : " (reference of " . $manifest['dlp']['predefined_reference'] . ": " . $diff . " not as the reference)" ) . ( count($manifest['dlp']['incomplete']) > 0 ? " | INCOMPLETE: " . implode(", ", array_keys($manifest['dlp']['incomplete'])) : "" ) );
+    PH::print_stdout( " * dlp: custom objects " . $c . " (data patterns, profiles, DLP rules, ...) | predefined " . $pre . ( $manifest['dlp']['predefined_reference'] === null ? " (no reference dlp_predefined.json - stored completely)"
+        : " (reference of " . $manifest['dlp']['predefined_reference'] . ": " . $diff . " not as the reference)" ) . ( count($manifest['dlp']['incomplete']) > 0 ? " | INCOMPLETE: " . implode(", ", array_keys($manifest['dlp']['incomplete'])) : "" )
+        . " | settings / lists: " . count( isset($manifest['dlp']['settings']) ? $manifest['dlp']['settings'] : array() ) . " endpoint(s)" );
 }
 if( $manifest['cie'] !== null )
-    PH::print_stdout( " * cie: domains " . $manifest['cie']['domains'] . " | groups " . ( $manifest['cie']['groups'] === null ? "not read" : $manifest['cie']['groups'] ) . " | cloud dynamic user groups " . ( $manifest['cie']['dug_groups'] === null ? "not read" : $manifest['cie']['dug_groups'] )
+    PH::print_stdout( " * cie: domains " . $manifest['cie']['domains'] . " | groups " . ( $manifest['cie']['groups'] === null ? "NOT READ (see above)" : $manifest['cie']['groups'] ) . " | cloud dynamic user groups " . ( $manifest['cie']['dug_groups'] === null ? "not read" : $manifest['cie']['dug_groups'] )
         . " - agents, attributes, authentication types / profiles: no API for a service account (not exported)" );
 if( $manifest['tenant'] !== null )
     PH::print_stdout( " * tenant: " . count($manifest['tenant']['products']) . " product instance(s): " . implode(", ", $manifest['tenant']['products'])

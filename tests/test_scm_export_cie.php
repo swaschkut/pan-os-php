@@ -44,6 +44,7 @@ class StandInCIEConnector
     public $dugs = array( 'corp.example' => array( 'contractors_cdug', 'sales_cdug' ) );
     public $products = array( 'directory_sync', 'dlp', 'prisma_access', 'strata_cloud_manager' );
     public $noCie = FALSE;
+    public $oddGroups = FALSE;
 
     public function __construct( $t ) { $this->t = $t; }
 
@@ -62,6 +63,8 @@ class StandInCIEConnector
             case '/cie/directory-sync/v1/domains':
                 return $ok( array( 'success' => TRUE, 'result' => array_map( function( $d ) use ( $t ) { return array( 'domain' => $d, 'type' => 'azure', 'id' => $t . '-' . $d, 'lastSync' => time() ); }, $this->domains ) ) );
             case '/cie/directory-sync/v1/cache-groups':
+                if( $this->oddGroups )
+                    return $ok( array( 'success' => TRUE, 'count' => 7 ) );
                 $b = json_decode( (string)$body, TRUE );
                 $n = $this->groups[$b['domain']] ?? 0;
                 $from = ( $b['pageNum'] - 1 ) * $b['pageSz'];
@@ -72,8 +75,10 @@ class StandInCIEConnector
             case '/cie/directory-sync/v1/cloud-dug-definition/category':
                 return isset( $q['domain'] ) ? $ok( array( 'values' => array( array( 'category' => 'Attribute Based', 'attributes' => array( 'Department' ) ) ) ) ) : $no( 400 );
             case '/cie/directory-sync/v1/cloud-dug-definition/group':
-                return $ok( array( 'value' => array_map( function( $n ) use ( $t ) { return array( 'name' => $n, 'objectGUID' => $t . '-' . $n, 'defID' => $t, 'constraints' => array( '$and' => array( array( 'Department' => 'Sales' ) ) ) ); },
-                    $this->dugs[$q['domain'] ?? ''] ?? array() ) ) );
+                // as the API answers: a definition per category with its groups
+                $groups = array_map( function( $n ) use ( $t ) { return array( 'name' => $n, 'objectGUID' => $t . '-' . $n, 'constraints' => array( '$and' => array( array( 'Department' => 'Sales' ) ) ) ); },
+                    $this->dugs[$q['domain'] ?? ''] ?? array() );
+                return $ok( array( 'value' => count( $groups ) ? array( array( 'category' => 'Attribute Based', 'defID' => $t . '-def', 'domain' => $q['domain'], 'groups' => $groups ) ) : array() ) );
             case '/subscription/v1/instances':
                 return $ok( array_map( function( $p ) use ( $t ) { return array( 'app_id' => $p, 'tenant_id' => $t . '-tenant-' . $p, 'tsg_id' => $t, 'region' => 'de', 'status' => 'running', 'sku' => 'SKU-' . strtoupper( $p ),
                     'auth_code' => 'CODE-' . $t, 'license_expiration' => '2027-01-0' . strlen( $t ), 'associations' => array( array( 'app_id' => 'directory_sync', 'tenant_id' => $t . '-cie', 'region' => 'de' ) ) ); }, $this->products ) );
@@ -110,10 +115,10 @@ eq( array( array_column( $read( 'cie/01_domains.json' )['data'], 'domain' ), cou
     array( array( 'corp.example', 'lab.example' ), 2002, 'corp.example / group-0', 'lab.example / group-0', 4 ),
     'cie: the domains; the groups of every domain by a query ( POST, 1000 per page: three pages + one ), every group with its domain and name' );
 $dug = $read( 'cie/04_dug-groups.json' )['data']; $cat = $read( 'cie/03_dug-categories.json' )['data'];
-eq( array( array_map( function( $x ) { return $x['_domain'] . ' / ' . $x['_name']; }, $dug ), array_column( $cat, '_domain' ), $cat[0]['values'][0]['category'],
+eq( array( array_map( function( $x ) { return $x['_domain'] . ' / ' . $x['_name'] . ' (' . $x['_definition']['category'] . ')'; }, $dug ), array_column( $cat, '_domain' ), $cat[0]['values'][0]['category'],
         (bool)preg_grep( '#category\?useNormalizedAttrs=true&domain=corp\.example$#', $a->calls ) ),
-    array( array( 'corp.example / contractors_cdug', 'corp.example / sales_cdug' ), array( 'corp.example', 'lab.example' ), 'Attribute Based', TRUE ),
-    'cie: cloud dynamic user groups and their categories per domain ( the API wants domain= )' );
+    array( array( 'corp.example / contractors_cdug (Attribute Based)', 'corp.example / sales_cdug (Attribute Based)' ), array( 'corp.example', 'lab.example' ), 'Attribute Based', TRUE ),
+    'cie: cloud dynamic user groups - the API answers a definition per category with its groups: one entry per group, with its definition; the categories per domain ( the API wants domain= )' );
 $inst = $read( 'tenant/01_instances.json' )['data'];
 eq( array( array_column( $inst, 'app_id' ), array_unique( array_column( $inst, 'auth_code' ) ), strpos( (string)file_get_contents( $dirA . '/tenant/01_instances.json' ), 'CODE-aaaa' ), $m['tenant'], $m['cie'] ),
     array( array( 'directory_sync', 'dlp', 'prisma_access', 'strata_cloud_manager' ), array( '***REDACTED***' ), FALSE,
@@ -149,6 +154,12 @@ eq( array( $has( '#^cie/domains only_left lab\.example$#' ), $has( '#^cie/domain
         $has( '#^cie/dug-groups only_left corp\.example.*contractors_cdug$#' ), $has( '#^tenant/instances only_left prisma_access$#' ), $has( '#^tenant/instances only_right seb$#' ), $has( '#^cie/dug-categories #' ) ),
     array( 1, 1, 1, 1, 1, 1, 1, 2 ),
     'compare: a directory only one tenant has ( both ways ), a group, a cloud dynamic user group, a product - each named; the categories of a directory only one tenant has' );
+
+// ---- an answer of the groups query the export does not understand is an error, not "no groups"
+$u = new StandInCIEConnector( 'uu' ); $u->oddGroups = TRUE;
+list( $m, $read ) = $run( $u, 'u' );
+eq( array( $m['errors'], $m['cie']['groups'], strpos( (string)$read( 'cie/02_groups.json' )['error'][0]['message'], 'holds no list (fields: success, count)' ) !== FALSE ), array( 1, null, TRUE ),
+    'the answer of cache-groups holds no list: an error that names its fields, the groups are "not read" - not 0 groups' );
 
 // ---- no Cloud Identity Engine / no role: unavailable, no error; the instances still read
 $n = new StandInCIEConnector( 'cc' ); $n->noCie = TRUE;

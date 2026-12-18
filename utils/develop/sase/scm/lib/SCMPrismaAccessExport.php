@@ -642,7 +642,12 @@ class SCMPrismaAccessExport
                         return $out;
                     $list = self::cieListOf($json);
                     if( $list === null )
-                        break;
+                    {
+                        // an answer without a list is not "no groups": the export does not know its form
+                        $out['http_code'] = 0;
+                        $out['errors'] = array( array( 'message' => 'the answer of ' . basename($endpoint['url']) . ' holds no list (fields: ' . implode(', ', array_slice(array_keys($json), 0, 8)) . ') - its form is not known to the export' ) );
+                        return $out;
+                    }
                     foreach( $list as $e )
                         $all[] = ( is_array($e) ? $e : array( 'value' => $e ) ) + array( '_domain' => $domain, '_name' => self::cieNameOf($e) );
                     if( count($list) < 1000 )
@@ -659,7 +664,18 @@ class SCMPrismaAccessExport
                 continue;
             }
             foreach( (array)self::cieListOf($json) as $e )
+            {
+                // cloud dynamic user groups: a definition per category with its groups ( {"category", "defID", "domain",
+                // "groups": [...]} ) - one entry per group, the fields of its definition with it
+                if( is_array($e) && isset($e['groups']) && is_array($e['groups']) && ( $e['groups'] === array() || array_keys($e['groups']) === range(0, count($e['groups']) - 1) ) )
+                {
+                    $def = array_diff_key( $e, array( 'groups' => 1 ) );
+                    foreach( $e['groups'] as $g )
+                        $all[] = ( is_array($g) ? $g : array( 'value' => $g ) ) + array( '_definition' => $def, '_domain' => $domain, '_name' => is_scalar($g) ? (string)$g : self::cieNameOf($g) );
+                    continue;
+                }
                 $all[] = ( is_array($e) ? $e : array( 'value' => $e ) ) + array( '_domain' => $domain, '_name' => self::cieNameOf($e) );
+            }
         }
         $out['data'] = $all;
         $out['total'] = count($all);
@@ -1107,7 +1123,7 @@ class SCMPrismaAccessExport
     {
         if( !$this->hasArea(self::AREA_DLP) )
             return null;
-        $out = array( 'api_host' => $this->dlpApiHost, 'endpoints' => array(), 'incomplete' => array(), 'predefined_reference' => null );
+        $out = array( 'api_host' => $this->dlpApiHost, 'endpoints' => array(), 'settings' => array(), 'incomplete' => array(), 'predefined_reference' => null );
         $ref = $this->dlpReference();
         if( $ref !== null )
             $out['predefined_reference'] = isset($ref['updated']) ? (string)$ref['updated'] : 'yes';
@@ -1125,8 +1141,10 @@ class SCMPrismaAccessExport
                 $base = preg_replace('/-predefined$/', '', $m['name']);
                 $out['endpoints'][$base]['predefined'] = array_diff_key( $m['predefined'], array( 'missing_in_tenant' => 1 ) ) + array( 'missing_in_tenant' => count($m['predefined']['missing_in_tenant']) );
             }
-            elseif( (int)$m['order'] < 90 )
+            elseif( (int)$m['order'] < 20 )
                 $out['endpoints'][$m['name']]['custom'] = $m['count'];
+            elseif( (int)$m['order'] < 90 )
+                $out['settings'][$m['name']] = $m['count'];
         }
         return $any ? $out : null;
     }
@@ -2286,7 +2304,7 @@ class SCMPrismaAccessExport
         'updated_at', 'updatedAt', 'updated_by', 'updatedBy', 's3Path', 'checksumFilePath' );
 
     /** Cloud Identity Engine: not compared - ids and counters / time stamps of the directory sync */
-    const CIE_COMPARE_IGNORE = array( 'objectGUID', 'defID', 'id', 'Unique Identifier', 'lastSync', 'last_sync', 'lastSyncTime', 'syncTime', 'updatedAt', 'createdAt', 'timestamp' );
+    const CIE_COMPARE_IGNORE = array( 'objectGUID', 'defID', '_definition.defID', '_definition.domain', 'id', 'Unique Identifier', 'lastSync', 'last_sync', 'lastSyncTime', 'syncTime', 'updatedAt', 'createdAt', 'timestamp' );
 
     const ENDPOINT_META = array(
         'infra/shared-infrastructure-settings' => array( 'singleton' => true, 'write' => 'singleton',
