@@ -459,7 +459,11 @@ class DeviceCloud
 
                 $snippetObj = $this->owner->findSnippet( $snippetName );
                 if( $snippetObj !== null && !isset($this->attachedSnippets[$snippetObj->name()]) )
+                {
                     $this->attachedSnippets[$snippetObj->name()] = $snippetObj;
+                    // as Container::addSnippet(): the snippet knows where it is attached ( "attached to", "Buckbeak full" )
+                    $snippetObj->addReference($this);
+                }
             }
         }
 
