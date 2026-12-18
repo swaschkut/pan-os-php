@@ -1,0 +1,7 @@
+<config version="10.2.0" urldb="paloaltonetworks"><mgt-config/><shared/><devices><entry name="localhost.localdomain"><vsys><entry name="vsys1">
+<profiles>
+ <decryption><entry name="dec-strict"><ssl-forward-proxy><block-expired-certificate>yes</block-expired-certificate></ssl-forward-proxy></entry></decryption>
+ <hip-objects><entry name="hip-obj-av"><description>synthetic</description></entry></hip-objects>
+ <hip-profiles><entry name="hip-prof-av"><match>"hip-obj-av" is "x"</match></entry></hip-profiles>
+</profiles>
+<rulebase/></entry></vsys></entry></devices></config>

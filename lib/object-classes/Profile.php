@@ -61,6 +61,21 @@ class Profile
     }
 
     /**
+     * the kind of the profile - the profile type of type=profile / type=securityprofile (e.g. decryption, hip-objects,
+     * hip-profiles, gtp, sdwan-path-quality): the type the class sets, else the name of the XML element the profile is
+     * in, else the class name. Used by the actions of actions-profile.php (exportToHtml, display).
+     * @return string
+     */
+    public function type()
+    {
+        if( is_string( $this->secprof_type ) && $this->secprof_type !== '' )
+            return $this->secprof_type;
+        if( isset( $this->xmlroot ) && $this->xmlroot !== null && $this->xmlroot->parentNode !== null && $this->xmlroot->parentNode->nodeType == XML_ELEMENT_NODE )
+            return $this->xmlroot->parentNode->nodeName;
+        return strtolower( preg_replace( '/Profile$/', '', get_class( $this ) ) );
+    }
+
+    /**
      * @param string $newName
      * @return bool
      */
