@@ -229,7 +229,32 @@ class ViewerApp
         $this->db->exec( 'PRAGMA foreign_keys = ON' );
         $this->db->exec( 'PRAGMA busy_timeout = 5000' );
         @chmod( $this->dataDir . '/viewer.sqlite', 0600 );
+        $this->dataSchemaCheck();
         $this->schema();
+    }
+
+    /**
+     * The number of the data layout of this viewer ( database, files of the data directory ). It goes up by one with a
+     * change an older viewer can not read. The database keeps the highest number that ever opened it ( SQLite
+     * user_version ): a viewer with a smaller number does not open it - the change to an older channel ( alpha ->
+     * beta ) on data a newer viewer wrote is refused instead of breaking them. 0: data of a viewer before this number.
+     */
+    const DATA_SCHEMA = 1;
+
+    /** the data schema number in the database ( 0: written before the number existed ) */
+    public function dataSchema(): int
+    {
+        return (int)$this->db->query( 'PRAGMA user_version' )->fetchColumn();
+    }
+
+    private function dataSchemaCheck(): void
+    {
+        $have = $this->dataSchema();
+        if( $have > self::DATA_SCHEMA )
+            throw new ViewerException( 'the data of this installation were written by a newer config viewer (data schema ' . $have . ', this viewer: ' . self::DATA_SCHEMA
+                . ') - go back to the channel / image that wrote them, or restore the backup made before the change of the channel', 500 );
+        if( $have < self::DATA_SCHEMA )
+            $this->db->exec( 'PRAGMA user_version = ' . (int)self::DATA_SCHEMA );
     }
 
     private function schema(): void

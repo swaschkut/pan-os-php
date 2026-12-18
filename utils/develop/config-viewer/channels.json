@@ -1,0 +1,9 @@
+{
+    "_comment": "The channels of the config viewer: a channel is a branch of pan-os-php with its image. 'viewer': the image of this channel holds the config viewer (false: listed, not selectable yet). Read by lib/ViewerAppUpdate.php (channels()), bin/channel.php and the version page.",
+    "channels": [
+        { "name": "alpha", "branch": "alpha", "tag": "alpha", "viewer": true, "note": "newest changes, changes daily" },
+        { "name": "beta", "branch": "beta", "tag": "beta", "viewer": true, "note": "next release, tested" },
+        { "name": "dev", "branch": "dev", "tag": "develop", "viewer": false, "note": "not available yet - the config viewer is not in this channel" },
+        { "name": "main", "branch": "main", "tag": "latest", "viewer": false, "note": "not available yet - the config viewer is not in this channel" }
+    ]
+}

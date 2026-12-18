@@ -104,6 +104,49 @@ trait ViewerAppUpdate
      * GET update: what every user sees; an administrator (or a user allowed to update) also whether / how an update can
      * be started, its state and log (the automatic check runs here when the last one is older than 6 hours)
      */
+    /**
+     * The channels of the config viewer ( channels.json: a channel = a branch of pan-os-php and its image tag; 'viewer'
+     * FALSE: the image of that channel does not hold the viewer yet - listed, not selectable ).
+     * @return array[] name, branch, tag, viewer, note
+     */
+    public static function channels(): array
+    {
+        $j = json_decode( (string)@file_get_contents( dirname( __FILE__, 2 ) . '/channels.json' ), TRUE );
+        $out = array();
+        foreach( is_array( $j['channels'] ?? null ) ? $j['channels'] : array() as $c )
+            if( is_array( $c ) && is_string( $c['name'] ?? null ) && preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $c['name'] )
+                && is_string( $c['tag'] ?? null ) && preg_match( '/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/', $c['tag'] ) )
+                $out[] = array( 'name' => $c['name'], 'branch' => is_string( $c['branch'] ?? null ) ? $c['branch'] : $c['name'], 'tag' => $c['tag'],
+                    'viewer' => !empty( $c['viewer'] ), 'note' => is_string( $c['note'] ?? null ) ? $c['note'] : '' );
+        return $out;
+    }
+
+    /**
+     * The channel of this installation and the ones it could change to ( administrator: Account, Version ).
+     *   current   the channel whose tag the image of the installation has ( VIEWER_IMAGE ), null: an image of its own
+     *   channels  every channel with 'current' and 'selectable' ( holds the viewer, is not the current one )
+     *   schema    the data schema number of this viewer and of the data
+     */
+    public function channelInfo(): array
+    {
+        $image = self::updateImageName();
+        $tag = null;
+        // repository[:tag] - a digest ( @sha256:… ) or no tag is no channel
+        if( $image !== '' && strpos( $image, '@' ) === FALSE && preg_match( '#^(.*?)(?::([^:/]+))?$#', $image, $m ) )
+            $tag = $m[2] ?? 'latest';
+        $current = null;
+        $list = array();
+        foreach( self::channels() as $c )
+        {
+            $is = $tag !== null && $c['tag'] === $tag;
+            if( $is )
+                $current = $c['name'];
+            $list[] = $c + array( 'current' => $is, 'selectable' => $c['viewer'] && !$is );
+        }
+        return array( 'current' => $current, 'image' => $image !== '' ? $image : null, 'channels' => $list,
+            'schema' => array( 'viewer' => self::DATA_SCHEMA, 'data' => $this->dataSchema() ) );
+    }
+
     public function updateInfo( bool $admin ): array
     {
         $local = $this->updateRead( 'local.json' );

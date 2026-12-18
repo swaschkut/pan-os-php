@@ -16,6 +16,7 @@
 #                                        ends it when the update worked
 #   ./panosphp-viewer maintenance [on [reason] | off | status | wait]   no new runs from the queue (they wait), the runs
 #                                        that still run; off: the queue goes on (Account, Version in the browser)
+#   ./panosphp-viewer channel            the channel of this installation (alpha, beta, ...) and the ones it could change to
 #   ./panosphp-viewer diagnostics [note]  why runs wait, is the job runner alive, ... - and a file for the support
 #                                        (encrypted, with the state and logs of the containers); also when they do not run
 #
@@ -434,6 +435,15 @@ maintenance)
     case "${1:-status}" in
         on|off|status|wait) in_web php bin/maintenance.php "$@" || fail "the viewer does not run (./panosphp-viewer start)" ;;
         *) fail "maintenance [on [reason] | off | status | wait [seconds]]" ;;
+    esac
+    ;;
+channel)
+    # the channel of this installation and the ones it could change to (the change itself: docs "Change the channel of
+    # an installation" - .env and the installer of the new channel)
+    need_docker
+    case "${1:-show}" in
+        show|json) in_web php bin/channel.php "$@" || fail "the viewer does not run (./panosphp-viewer start)" ;;
+        *) fail "channel [show | json]" ;;
     esac
     ;;
 diagnostics)

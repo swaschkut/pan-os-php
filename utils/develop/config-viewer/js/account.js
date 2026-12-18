@@ -245,11 +245,25 @@ async function versionCard() {
                 up.possible ? null : el('p', { class: 'muted', text: 'Update from the browser not possible here: ' + up.why + '. On the computer of the viewer: ./panosphp-viewer update' }),
                 el('p', { class: 'muted', text: 'The same as ./panosphp-viewer update on the computer of the viewer: newer images, the files of the installation from the new image (settings, plug-ins and data stay), restart; the replaced image is removed.' }));
             nodes.push(...maintenanceNodes(u));
+            nodes.push(...channelNodes(u));
             if (up.log) nodes.push(el('details', { open: busy || st.state === 'failed' }, el('summary', { text: 'Log of the update' }), el('pre', { class: 'log', text: up.log })));
             if ((busy || u.maintenance) && !timer) poll();
             if (!busy && !u.maintenance) stop();
         }
         card.replaceChildren(...nodes.filter(Boolean));
+    };
+    // the channel of the installation (administrator): alpha, beta, ... - which one runs, which ones it could change to
+    const channelNodes = (u) => {
+        const c = u.channel;
+        if (!c) return [];
+        return [el('h3', { text: 'Channel' }),
+            el('p', { class: 'muted', text: 'A channel is a branch of pan-os-php with its image. This installation: ' + (c.current || 'an image of its own (' + (c.image || 'not set') + ')')
+                + '. Data schema: this viewer ' + c.schema.viewer + ', the data ' + c.schema.data + ' - a channel whose viewer has a smaller number than the data can not open them.' }),
+            el('table', { class: 'plain' }, el('tbody', {}, c.channels.map(ch => el('tr', {},
+                el('th', { scope: 'row', text: ch.name }),
+                el('td', { text: 'image tag ' + ch.tag }),
+                el('td', { class: 'wrap', text: ch.current ? 'this installation' : (ch.viewer ? 'available' + (ch.note ? ' - ' + ch.note : '') : ch.note) }))))),
+            el('p', { class: 'muted', text: 'Change the channel: on the computer of the viewer, see the help page "Installation", "Change the channel of an installation".' })];
     };
     // maintenance mode (administrator, user allowed to update): on / off, the runs that still run
     const maintenanceNodes = (u) => {

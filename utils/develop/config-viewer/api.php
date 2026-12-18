@@ -337,11 +337,11 @@ try
     {
         $mayUpdate = $app->updateAllowed( $user );
         if( $method === 'GET' && count( $route ) === 1 )
-            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) );
+            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) + ( $admin ? array( 'channel' => $app->channelInfo() ) : array() ) );
         if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'check' )
         {
             $app->updateCheck( TRUE, $admin ? 0 : ViewerApp::$updateCheckUser );
-            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) );
+            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) + ( $admin ? array( 'channel' => $app->channelInfo() ) : array() ) );
         }
         if( !$mayUpdate )
             throw new ViewerException( 'not found', 404 );
@@ -458,7 +458,7 @@ try
         $b = viewerBody();
         $viewerAudit['body'] = array( 'offline' => !empty( $b['on'] ) && $b['on'] !== 'false' ? 'on' : 'off' );
         $app->offlineSet( $user, $b['on'] ?? FALSE );
-        viewerOut( $app->updateInfo( $app->updateAllowed( $user ) ) + array( 'offline_set' => TRUE ) );
+        viewerOut( $app->updateInfo( $app->updateAllowed( $user ) ) + array( 'offline_set' => TRUE, 'channel' => $app->channelInfo() ) );
     }
     // network for runs (administrator): on / off, allow list, deny list
     if( $r0 === 'network' && count( $route ) === 1 )

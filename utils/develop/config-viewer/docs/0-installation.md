@@ -229,6 +229,13 @@ there. So an installation is moved to another channel in two steps - here from a
    It downloads the files of that channel, pulls the image named in `.env` and starts the viewer again
    (`./panosphp-viewer update`, then `start`).
 
+Which channel runs and which ones are available: `./panosphp-viewer channel`, or Account, Version, "Channel" in the
+page (administrator).
+
+**Going back to an older channel** (e.g. alpha -> beta): the data keep a schema number of the viewer that wrote them.
+A viewer with a smaller number does not open them and says so - then go back to the channel before (step 1 with its
+image, step 2 with its channel). The data are not changed by the refusal.
+
 Settings, plug-ins and all data (users, projects, versions, licence - the volume `panosphp-viewer-data`) stay. Only
 step 2 without step 1 gives the files of the new channel with the image of the old one. Check afterwards:
 `./panosphp-viewer status` names the image, the page shows the version (e.g. `2.1.63.beta`).
