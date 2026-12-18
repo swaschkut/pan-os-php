@@ -1,5 +1,12 @@
 CHANGELOG
 
+2.1.64
+UTIL:
+
+BUGFIX:
+
+GENERAL:
+
 2.1.63
 UTIL:
 * SCM / Prisma Access | the place of a snippet in the rule order: an entry of a rule base of a folder / cloud device / on-prem device that carries the name of a snippet attached there is no rule any more - it marks where the rules of the snippet come (pre rule base: its pre rules, post rule base: its post rules, a device: all of them). The XML stays as it is (saving / upload keep the place; a rule move / delete keeps it); not counted, exported or changed as a rule. RuleStore::snippetPlaces(), RuleStore::resultingRuleSet() for SCM: the pre rules from All down to the location, its own rules, the post rules up to All - each rule base with the rules of its snippets at their places (before: Panorama device groups only). CLI type=rule lists the snippet places of a location; the config viewer shows the rules of <location>:effective in this rule order. Firewall / Panorama unchanged. Test: tests/test_scm_snippet_rule_places.php
