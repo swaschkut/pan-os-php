@@ -191,9 +191,50 @@ HTTPS: the name, the further addresses (localhost, 127.0.0.1, the IP of the comp
 - **Windows:** run it in the Ubuntu window in the Linux home folder (`cd ~` first), not under `/mnt/c/…`.
 - Next time: `cd panosphp-viewer && ./panosphp-viewer start | stop | status | help`.
 - Update: the same `curl … | bash` again - settings, plug-ins and data stay.
-- Another channel: `curl … | PANOSPHP_CHANNEL=beta bash`.
+- Another channel: `curl … | PANOSPHP_CHANNEL=beta bash` - for an installation that exists already see
+  [Change the channel of an installation](#change-the-channel-of-an-installation).
 - No internet at the computer: the air-gap bundle (one file with the images) - Docker must be installed there as
   above.
+
+### Change the channel of an installation
+
+A channel is a branch of pan-os-php. It decides two things: the files of the viewer (start script, Compose files) and
+the image the viewer runs with.
+
+| Channel (`PANOSPHP_CHANNEL`) | Branch | Image |
+|---|---|---|
+| `alpha` (default) | alpha | `swaschkut/pan-os-php:alpha` |
+| `beta` | beta | `swaschkut/pan-os-php:beta` |
+| `dev` | dev | `swaschkut/pan-os-php:develop` |
+| `main` | main | `swaschkut/pan-os-php:latest` |
+
+The installer writes the image into `.env` only when it makes a new installation; it never changes a `.env` that is
+there. So an installation is moved to another channel in two steps - here from alpha to beta:
+
+1. In the folder of the installation (`panosphp-viewer`), set the image in `.env`:
+
+   ```
+   VIEWER_IMAGE=swaschkut/pan-os-php:beta
+   ```
+
+   A `.env` without this line runs the image of alpha: add the line.
+
+2. In the folder above it, run the installer of the new channel (the address and `PANOSPHP_CHANNEL` name the same
+   channel):
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/swaschkut/pan-os-php/beta/utils/develop/config-viewer/install-viewer.sh | PANOSPHP_CHANNEL=beta bash
+   ```
+
+   It downloads the files of that channel, pulls the image named in `.env` and starts the viewer again
+   (`./panosphp-viewer update`, then `start`).
+
+Settings, plug-ins and all data (users, projects, versions, licence - the volume `panosphp-viewer-data`) stay. Only
+step 2 without step 1 gives the files of the new channel with the image of the old one. Check afterwards:
+`./panosphp-viewer status` names the image, the page shows the version (e.g. `2.1.63.beta`).
+
+A viewer started from a git checkout with `docker compose` (see the README of the viewer): check out the branch and
+set `VIEWER_IMAGE` the same way.
 
 ---
 
