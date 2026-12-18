@@ -78,20 +78,38 @@ Public API: `https://api.dlp.paloaltonetworks.com`, DLP API v2 (https://pan.dev/
 pan.dev 2026). The documentation and the DLP tools of Palo Alto Networks use the SASE service account (client id,
 client secret, TSG) - to be confirmed by the probe. Lists: `?page=0&size=…`, entries in `content[]`.
 
-| Item | public | internal | export |
+The DLP pages of Strata Cloud Manager use **the same host** with other paths: `https://api.dlp.paloaltonetworks.com/v1/api/…`
+and the request headers `client-name: dlp-micro-app`, `service-name: <prisma-access | prisma-saas | email-dlp |
+endpoint-dlp | prisma-access-browser | airs>` (from a HAR of the pages, 2026-12-18; lists answer as
+`{page:{size, number, total_elements, total_pages}, resources:[…]}` or as a plain array). Column "internal" = these paths
+below `/v1/api/`. Whether they accept the service account token: `scm_cloud_api_probe.php area=dlp-ui` - open.
+
+| Item | public (`/v2/api/`) | internal (`/v1/api/`) | export |
 |---|---|---|---|
-| data patterns | `GET /v2/api/data-patterns` | - | no |
-| data profiles | `GET /v2/api/data-profiles` | - | no |
-| data filtering profiles (what the rules / profile groups of SCM reference) | `GET /v2/api/data-filtering-profiles` | - | no |
-| dictionaries | `GET /v2/api/dictionaries` | - | no |
-| document types | `GET /v2/api/document-types` | - | no |
-| EDM data sets (the definition, not the data) | `GET /v2/api/edm-datasets` | - | no |
-| endpoint policies | `GET /v2/api/endpoint-policies` | - | no |
-| peripherals | `GET /v2/api/peripherals` | - | no |
-| OCR on / off | `GET /v2/api/ocr` | - | no |
-| settings of the service (evidence storage, syslog / ICAP forwarding, ...) | not found | ? (HAR) | no |
-| Email DLP (policies) | only incidents (https://pan.dev/email-dlp/api/) | ? (HAR) | no |
-| incidents, reports | `GET /v2/api/incidents`, ... | - | no - not configuration, not part of the compare |
+| data patterns (predefined and custom, with status and detection technique) | `data-patterns` | `data-pattern` (all in one answer), `data-pattern/deprecated` | no |
+| data profiles | `data-profiles` | `data-profile?profileStatus=all` (the default answer leaves out the ones only displayed) | no |
+| DLP rules = data filtering profiles (what the rules / profile groups of SCM reference; action, direction, file types, exception rules, exclusion lists) | `data-filtering-profiles` | `data-filtering-profile?page=&limit=&sort=` | no |
+| DLP rules: exclusion lists (applications, URLs) | not found | `data-filtering-profile/exclusion-apps`, `…/exclusion-urls` | no |
+| settings of data filtering (max latency / size and the action, non-file inspection, …) | not found | `data-filtering-profile/setting` | no |
+| dictionaries | `dictionaries` | `dictionary` | no |
+| document types | `document-types` | `document-types` | no |
+| EDM data sets (the definition, not the data) | `edm-datasets` | `edm-dataset/status` (on / off); the list: page not in the HAR yet | no |
+| tenant settings (EDM on / off, AI conversation log, allowed AI apps) | not found | `tenant-common-config/properties`, `conversation-log/apps` | no |
+| OCR, snippets, masking, incident notification - **per service** | `ocr` | `ocr?service-name=<service>` | no |
+| ICAP forwarding | not found | `icap/configs` | no |
+| end user coaching templates | not found | `euc-templates` | no |
+| evidence storage | not found | `/v2/api/evidence` (404 = not set up), `/v2/api/evidence/regions` | no |
+| endpoint policies | `endpoint-policies` | `endpoint-policy/types`; the list: page not in the HAR yet | no |
+| peripherals | `peripherals` | page not in the HAR yet | no |
+| alerts, syslog / data transfer, API tokens, sensitive data, topic / intent patterns, detectors (the privileges of the DLP role name them) | not found | pages not in the HAR yet | no |
+| Email DLP (policies) | only incidents (https://pan.dev/email-dlp/api/) | page not in the HAR yet | no |
+| which channels the tenant has (NGFW, Prisma Access, SaaS, e-mail, endpoint, browser, AIRS), regions | not found | `channels`, `supported-regions` | no - context for the compare |
+| the DLP role of the caller (`role`, privileges per part) | not found | `role` | no - printed by the export as a hint (what the account may read) |
+| incidents, reports, audit log, telemetry | `incidents`, … | `/v4/api/incidents…`, `audit` | no - not configuration, not part of the compare |
+
+Not for the export: `POST /v1/api/data-profile/export?ids=…` (the "export" button of the page). It is refused (HTTP 403,
+empty answer) for a user with the DLP role `READ_ONLY` although the privilege `CONFIGURATION_EXPORT_IMPORT` is listed as
+`READ_ONLY` for him - the export of pan-os-php reads the lists above instead, which a read-only role may read.
 
 Compare: by name (ids differ per tenant); predefined patterns / profiles are the same everywhere - compared to find a
 tenant on another content state, reported apart from the custom ones. References are resolved first: rule ->
@@ -105,8 +123,8 @@ DLP rules / profiles come from this API, not from the configuration API.
 | Step | What | Status |
 |---|---|---|
 | 1 | this list from the public documentation | done 2026-12-18 |
-| 2 | probe with the service account: which of the public endpoints answer (HTTP code, number of entries - no values): `scm_cloud_api_probe.php` | script built 2026-12-18; **run against a tenant open** |
-| 3 | the column "internal": HAR of the pages CIE, Enterprise DLP, Identity & Access of a test tenant (diagnosis only - nothing of it goes into the repository); which host, does it accept the service account token (`scm_internal_api_get.php host=…`) | open |
+| 2 | probe with the service account: which of the public endpoints answer (HTTP code, number of entries - no values): `scm_cloud_api_probe.php`; `area=dlp-ui`: the paths of the DLP pages | script built 2026-12-18; **run against a tenant open** |
+| 3 | the column "internal": HAR of the pages CIE, Enterprise DLP, Identity & Access of a test tenant - **DLP: first HAR read 2026-12-18** (table above; missing pages: EDM data sets, endpoint policies, peripherals, alerts, data transfer, API tokens, Email DLP) (diagnosis only - nothing of it goes into the repository); which host, does it accept the service account token (`scm_internal_api_get.php host=…`) | open |
 | 4 | `scm-export`: areas `dlp` and `cie` (endpoint table of `SCMPrismaAccessExport`, internal ones with `'internal' => true`, each file names its source), IAM: the gaps | planned |
 | 5 | `scm-compare`: the new areas (keys by name, tenant specific fields ignored, "not checked" for what no API returns), references rule -> DLP / CIE group | planned |
 | 6 | the sync of DLP / cloud dynamic user groups between two tenants: plug-in `scm-migration` (private) | later |
