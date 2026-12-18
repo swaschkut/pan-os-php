@@ -30,6 +30,10 @@
  * php scm_cloud_api_probe.php in=scm-api://<TSG> [area=instances,dlp,dlp-ui,cie,cie-ui,iam] [dlp-host=api.dlp.paloaltonetworks.com]
  *     [cie-host=directory-sync.<region>.apps.paloaltonetworks.com] [cie-instance=<id>] [debugapi]
  *
+ * area=dlp-pages (only when named): the list of the data patterns of the public DLP API page by page (which page size
+ * it uses, what every page brings, rows with the same id / name and the fields they differ in) against the one
+ * answer of the API of the DLP pages - numbers and field names only. About 30 requests.
+ *
  * area=instances: the Subscription Service (GET /subscription/v1/instances) - the product instances of the TSG of the
  * service account. Answers the question "which Cloud Identity Engine tenant belongs to this TSG": the instance of CIE
  * (or the association of another instance to it) names its tenant id, region and URL. Printed: the products (app_id),
@@ -60,7 +64,7 @@ PH::print_stdout();
 
 $supportedArguments = array();
 $supportedArguments['in'] = array('niceName' => 'in', 'shortHelp' => 'in=scm-api://<TSG>', 'argDesc' => 'scm-api://[TSG]');
-$supportedArguments['area'] = array('niceName' => 'area', 'shortHelp' => 'only these areas: instances,dlp,dlp-ui,cie,cie-ui,iam (default: all; cie-ui only with cie-host= or a CIE instance found by instances)', 'argDesc' => '[area,area]');
+$supportedArguments['area'] = array('niceName' => 'area', 'shortHelp' => 'only these areas: instances,dlp,dlp-ui,cie,cie-ui,iam (default: all; cie-ui only with cie-host= or a CIE instance found by instances); dlp-pages (only when named): how the pages of the data patterns of the public DLP API behave', 'argDesc' => '[area,area]');
 $supportedArguments['dlp-host'] = array('niceName' => 'dlp-host', 'shortHelp' => 'host of the Enterprise DLP API (default api.dlp.paloaltonetworks.com)', 'argDesc' => '[host]');
 $supportedArguments['cie-host'] = array('niceName' => 'cie-host', 'shortHelp' => 'area cie-ui: host of the Cloud Identity Engine pages of the region, e.g. directory-sync.de.apps.paloaltonetworks.com', 'argDesc' => '[host]');
 $supportedArguments['cie-instance'] = array('niceName' => 'cie-instance', 'shortHelp' => 'area cie-ui: the value of instance= in the requests of the CIE page (optional)', 'argDesc' => '[id]');
@@ -78,8 +82,8 @@ if( !is_object($connector) || get_class($connector) !== "PanSCMAPIConnector" )
 
 $areas = isset(PH::$args['area']) ? array_filter(array_map('trim', explode(',', strtolower((string)PH::$args['area'])))) : array('instances', 'dlp', 'dlp-ui', 'cie', 'cie-ui', 'iam');
 foreach( $areas as $a )
-    if( !in_array($a, array('instances', 'dlp', 'dlp-ui', 'cie', 'cie-ui', 'iam'), TRUE) )
-        derr("area=" . $a . ": instances, dlp, dlp-ui, cie, cie-ui or iam", null, FALSE);
+    if( !in_array($a, array('instances', 'dlp', 'dlp-ui', 'dlp-pages', 'cie', 'cie-ui', 'iam'), TRUE) )
+        derr("area=" . $a . ": instances, dlp, dlp-ui, dlp-pages, cie, cie-ui or iam", null, FALSE);
 $cieHost = isset(PH::$args['cie-host']) ? preg_replace('#^https?://#', '', rtrim((string)PH::$args['cie-host'], '/')) : '';
 if( $cieHost !== '' && !preg_match('/^[A-Za-z0-9.-]{1,200}$/', $cieHost) )
     derr("cie-host: a host name", null, FALSE);
@@ -88,6 +92,10 @@ $cieInstance = isset(PH::$args['cie-instance']) ? (string)PH::$args['cie-instanc
 $cieCandidates = array();
 if( $cieInstance !== '' && !preg_match('/^[A-Za-z0-9_-]{1,64}$/', $cieInstance) )
     derr("cie-instance: the id as the CIE page sends it (letters, digits)", null, FALSE);
+
+$dlpHost = isset(PH::$args['dlp-host']) ? (string)PH::$args['dlp-host'] : "api.dlp.paloaltonetworks.com";
+if( !preg_match('/^[A-Za-z0-9.-]{1,200}$/', $dlpHost) )
+    derr("dlp-host: a host name", null, FALSE);
 
 $connector->getAccessToken();
 $token = $connector->access_token;
@@ -233,6 +241,124 @@ if( in_array('dlp', $areas, TRUE) )
     foreach( array('data-patterns', 'data-profiles', 'data-filtering-profiles', 'dictionaries', 'document-types', 'edm-datasets', 'endpoint-policies', 'peripherals') as $ep )
         $line('dlp', $ep, $get("https://" . $dlpHost . "/v2/api/" . $ep . "?page=0&size=1"));
     $line('dlp', 'ocr', $get("https://" . $dlpHost . "/v2/api/ocr"));
+    PH::print_stdout();
+}
+
+// area=dlp-pages: how the list of the data patterns of the public API behaves page by page - against the list of the
+// API of the DLP pages (one answer). Numbers and field names only.
+if( in_array('dlp-pages', $areas, TRUE) )
+{
+    PH::print_stdout("Enterprise DLP - the pages of GET /v2/api/data-patterns (numbers and field names only)");
+    $idOf = function( $e ) { return is_array($e) && isset($e['id']) && is_scalar($e['id']) ? (string)$e['id'] : null; };
+    $nameOf = function( $e ) { return is_array($e) && isset($e['name']) && is_scalar($e['name']) ? (string)$e['name'] : null; };
+    $measure = function( array $rows ) use ( $idOf, $nameOf ) {
+        $ids = array(); $byName = array(); $byId = array();
+        foreach( $rows as $e )
+        {
+            $ids[(string)$idOf($e)] = 1;
+            $byName[(string)$nameOf($e)][] = $e;
+            $byId[(string)$idOf($e)][] = $e;
+        }
+        $diff = array(); $sameId = 0; $groups = 0;
+        foreach( $byName as $g )
+        {
+            if( count($g) < 2 )
+                continue;
+            $groups++;
+            if( $idOf($g[0]) === $idOf($g[1]) )
+                $sameId++;
+            foreach( array_unique(array_merge(array_keys($g[0]), array_keys($g[1]))) as $k )
+                if( json_encode($g[0][$k] ?? null) !== json_encode($g[1][$k] ?? null) )
+                    $diff[$k] = ( $diff[$k] ?? 0 ) + 1;
+        }
+        // rows with the same id: are they the same entry (identical) or different ones
+        $idGroups = 0; $idIdentical = 0; $idDiff = array();
+        foreach( $byId as $g )
+        {
+            if( count($g) < 2 )
+                continue;
+            $idGroups++;
+            if( json_encode($g[0]) === json_encode($g[1]) )
+                $idIdentical++;
+            else
+                foreach( array_unique(array_merge(array_keys($g[0]), array_keys($g[1]))) as $k )
+                    if( json_encode($g[0][$k] ?? null) !== json_encode($g[1][$k] ?? null) )
+                        $idDiff[$k] = ( $idDiff[$k] ?? 0 ) + 1;
+        }
+        arsort($diff); arsort($idDiff);
+        return "rows " . count($rows) . " | distinct ids " . count($ids) . " | distinct names " . count($byName)
+            . "\n      names with 2+ rows: " . $groups . " (of them the first two with the same id: " . $sameId . ") | fields that differ: " . json_encode(array_slice($diff, 0, 12, TRUE))
+            . "\n      ids with 2+ rows: " . $idGroups . " (identical rows: " . $idIdentical . ") | fields that differ: " . json_encode(array_slice($idDiff, 0, 12, TRUE));
+    };
+    $base = "https://" . $dlpHost . "/v2/api/data-patterns";
+    // 1. the size the API really uses
+    foreach( array(1, 50, 100, 200, 500, 1000, 5000) as $size )
+    {
+        $r = $get($base . "?page=0&size=" . $size);
+        $j = is_array($r[1]) ? $r[1] : array();
+        PH::print_stdout(sprintf("   size=%-5d HTTP %3d  content %s | size %s | total_pages %s | total_elements %s | last %s", $size, $r[0], isset($j['content']) ? count($j['content']) : '-',
+            isset($j['size']) ? $j['size'] : '-', isset($j['total_pages']) ? $j['total_pages'] : '-', isset($j['total_elements']) ? $j['total_elements'] : ( isset($j['totalElements']) ? $j['totalElements'] : '-' ),
+            isset($j['last']) ? json_encode($j['last']) : '-'));
+        if( $size == 1 && is_array($j) )
+            PH::print_stdout("   fields of the answer: " . implode(", ", array_keys($j)) . ( isset($j['pageable']) && is_array($j['pageable']) ? " | pageable: " . json_encode($j['pageable']) : "" ));
+    }
+    // 2. page by page with size=200, as the export reads: what every page brings
+    foreach( array(200, 100) as $size )
+    {
+        $all = array(); $seen = array();
+        PH::print_stdout("   pages with size=" . $size . ":");
+        for( $page = 0; $page < 40; $page++ )
+        {
+            $r = $get($base . "?page=" . $page . "&size=" . $size);
+            $c = is_array($r[1]) && isset($r[1]['content']) && is_array($r[1]['content']) ? $r[1]['content'] : null;
+            if( $c === null )
+            {
+                PH::print_stdout("     page " . $page . ": HTTP " . $r[0] . " " . $r[2]);
+                break;
+            }
+            $new = 0;
+            foreach( $c as $e )
+            {
+                $all[] = $e;
+                if( !isset($seen[(string)$idOf($e)]) )
+                    $new++;
+                $seen[(string)$idOf($e)] = 1;
+            }
+            PH::print_stdout(sprintf("     page %2d: %3d rows, %3d with a new id | last %s | number %s", $page, count($c), $new, isset($r[1]['last']) ? json_encode($r[1]['last']) : '-', isset($r[1]['number']) ? $r[1]['number'] : '-'));
+            if( count($c) == 0 )
+                break;
+        }
+        PH::print_stdout("     all pages: " . $measure($all));
+        if( $size == 200 )
+            $v2ids = $seen;
+        if( $size == 200 )
+            $v2names = array_flip(array_filter(array_map($nameOf, $all), 'is_string'));
+    }
+    // 3. the list of the API of the DLP pages (one answer) against it
+    $r = $get("https://" . $dlpHost . "/v1/api/data-pattern", array("client-name: dlp-micro-app", "service-name: prisma-access"));
+    $v1 = is_array($r[1]) && isset($r[1]['resources']) && is_array($r[1]['resources']) ? $r[1]['resources'] : null;
+    if( $v1 === null )
+        PH::print_stdout("   /v1/api/data-pattern: HTTP " . $r[0] . " " . $r[2]);
+    else
+    {
+        $inV2 = 0; $nameInV2 = 0;
+        foreach( $v1 as $e )
+        {
+            $inV2 += isset($v2ids[(string)$idOf($e)]) ? 1 : 0;
+            $nameInV2 += isset($v2names[(string)$nameOf($e)]) ? 1 : 0;
+        }
+        PH::print_stdout("   /v1/api/data-pattern (one answer): " . $measure($v1));
+        PH::print_stdout("      of its " . count($v1) . " entries: " . $inV2 . " with an id the public pages (size=200) returned, " . $nameInV2 . " with a name they returned"
+            . ( isset($r[1]['page']['total_elements']) ? " | it names a total of " . (int)$r[1]['page']['total_elements'] : "" ));
+        $f1 = array(); $f2 = array();
+        foreach( array_slice($v1, 0, 50) as $e )
+            $f1 += array_flip(array_keys($e));
+        foreach( array_slice($all, 0, 50) as $e )
+            $f2 += is_array($e) ? array_flip(array_keys($e)) : array();
+        PH::print_stdout("      fields of an entry, /v1: " . implode(", ", array_keys($f1)));
+        PH::print_stdout("      fields of an entry, /v2: " . implode(", ", array_keys($f2)));
+    }
+    $ok['dlp-pages'] = 1;
     PH::print_stdout();
 }
 
