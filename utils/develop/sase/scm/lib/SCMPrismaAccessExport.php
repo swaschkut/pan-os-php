@@ -1083,16 +1083,18 @@ class SCMPrismaAccessExport
      * $value with every reference by id ( a scalar under a key id, …_id, …Id, …ids that $names knows ) replaced by
      * "@<endpoint>:<name>" - ids differ per tenant, names do not. $names: "<id>" => "<endpoint>:<name>"
      */
-    public static function dlpResolveIds( $value, array $names, $key = '' )
+    public static function dlpResolveIds( $value, array $names, $key = '', $top = TRUE )
     {
         if( is_array($value) )
         {
             $list = array_keys($value) === range(0, count($value) - 1);
             foreach( $value as $k => $x )
-                $value[$k] = self::dlpResolveIds( $x, $names, $list ? $key : $k );
+                $value[$k] = self::dlpResolveIds( $x, $names, $list ? $key : $k, $list ? $top : FALSE );
             return $value;
         }
-        if( is_scalar($value) && $key !== 'id' && self::dlpIdKey($key) && isset($names[(string)$value]) )
+        // "id" of the entry itself is no reference; an "id" below it is one ( a data profile names its data patterns as
+        // detection_rules ... rule_item.id - measured 2026-12-18: these ids differ per tenant, also for predefined patterns )
+        if( is_scalar($value) && !( $top && $key === 'id' ) && self::dlpIdKey($key) && isset($names[(string)$value]) )
             return '@' . $names[(string)$value];
         return $value;
     }
@@ -2543,6 +2545,9 @@ class SCMPrismaAccessExport
     const DLP_COMPARE_IGNORE = array( 'tenant', 'tenant_id', 'tenantId', 'dss_tenant_id', 'dssTenantId', 'created_at', 'createdAt', 'created_by', 'createdBy',
         'updated_at', 'updatedAt', 'updated_by', 'updatedBy', 'audit_metadata', 's3Path', 'checksumFilePath' );
 
+    /** the custom DLP objects: "version" counts the edits of the object in its tenant ( set by the API, a create starts at 1 ) */
+    const DLP_CUSTOM_IGNORE = self::DLP_COMPARE_IGNORE + array( 100 => 'version' );
+
     /** Cloud Identity Engine: not compared - ids and counters / time stamps of the directory sync */
     const CIE_COMPARE_IGNORE = array( 'objectGUID', 'defID', '_definition.defID', '_definition.domain', 'id', 'Unique Identifier', 'lastSync', 'last_sync', 'lastSyncTime', 'syncTime', 'updatedAt', 'createdAt', 'timestamp' );
 
@@ -2641,12 +2646,12 @@ class SCMPrismaAccessExport
             'provisioning_message', 'description', 'tenant_instance_name', 'extra', 'associations.tenant_id', 'associations.csp_tenant_id', 'associations.tsg_id', 'associations.serial_number' ) ),
         //Enterprise DLP: 'write' => 'dlp' - the custom data patterns, data profiles and DLP rules can be planned for another
         //tenant ( SCMPrismaAccessSync: only a missing object is created; never an update or a delete ); the rest is never written; ids / tenant / time stamps are not compared ('_refs' holds the references by name)
-        'dlp/data-patterns' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-patterns' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_CUSTOM_IGNORE ),
         'dlp/dictionaries' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/document-types' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/edm-datasets' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
-        'dlp/data-profiles' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_COMPARE_IGNORE ),
-        'dlp/data-filtering-profiles' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-profiles' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_CUSTOM_IGNORE ),
+        'dlp/data-filtering-profiles' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_CUSTOM_IGNORE ),
         'dlp/endpoint-policies' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/peripherals' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/ocr-settings' => array( 'key' => array( 'service_name' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),

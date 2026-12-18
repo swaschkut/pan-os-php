@@ -1293,6 +1293,24 @@ class SCMPrismaAccessSync
                 }
             }
 
+            // Enterprise DLP: an object the target tenant has by now is not sent again. The tenant creates the DLP rule of a
+            // data profile itself, with the name of the profile ( measured 2026-12-18: the POST of that rule is refused,
+            // HTTP 400 ) - and a second run of a plan finds what the first one created
+            if( $isDlp && !isset($res['status']) && $op['action'] == 'create' && $opts['execute'] )
+            {
+                $ref = $op['endpoint'] . ':' . $op['name'];
+                if( !array_key_exists($op['endpoint'], $dlpLive) )
+                    $dlpLive[$op['endpoint']] = self::dlpLiveIds( $connector, $plan['target']['tsg_id'], $op['endpoint'] );
+                if( is_array($dlpLive[$op['endpoint']]) && isset($dlpLive[$op['endpoint']][$ref]) )
+                {
+                    $dlpIdOf( $ref, FALSE );
+                    $dlpIds[$ref] = $ids[$idKey] = $dlpLive[$op['endpoint']][$ref];
+                    $res['status'] = 'done';
+                    $res['message'] = 'exists in the target tenant by now (created by the tenant with its data profile, or by an earlier run) - nothing sent; the next compare shows whether it is as in the source';
+                    $res['requests'] = array();
+                }
+            }
+
             $requests = array();
             if( isset($res['status']) )
                 $requests = array();
@@ -1398,6 +1416,8 @@ class SCMPrismaAccessSync
                             if( is_array($live) && isset($live[$ref]) )
                                 $line['id'] = $ids[$idKey] = $live[$ref];
                         }
+                        // what the tenant creates along with it is read again when it is needed
+                        $dlpLive = array();
                         if( isset($line['id']) )
                         {
                             $dlpIdOf( $ref, FALSE );

@@ -44,6 +44,10 @@ class StandInDLPConnector
     public $createdPatterns = array();
     public $noIdInAnswer = FALSE;
     public $postRefused = null;
+    /** as the tenant does: with a data profile it creates the DLP rule of that name itself, and refuses a POST of it */
+    public $autoRule = FALSE;
+    public $createdRules = array();
+    public $createdProfiles = array();
     public $t;
     public $change = array();      // name of a predefined pattern => fields this tenant has otherwise
     public $extraPredefined = FALSE; // a predefined pattern the reference does not know
@@ -105,13 +109,17 @@ class StandInDLPConnector
         $t = $this->t;
         if( $method === 'POST' )
         {
-            if( $path === $this->postRefused )
+            if( $path === $this->postRefused || ( $this->autoRule && $path === '/v2/api/data-filtering-profiles' ) )
                 return array( 'http_code' => 400, 'response' => '', 'json' => array( 'message' => 'field version is not allowed' ), 'errors' => array( array( 'code' => 'HTTP 400', 'message' => 'bad request' ) ) );
             $b = json_decode( (string)$body, TRUE );
             $this->posts[] = array( $path, $b );
             $id = $t . 'new' . count( $this->posts );
             if( $path === '/v2/api/data-patterns' )
                 $this->createdPatterns[] = array( 'id' => $id ) + $b;
+            if( $path === '/v2/api/data-profiles' )
+                $this->createdProfiles[] = array( 'id' => $id ) + $b;
+            if( $path === '/v2/api/data-profiles' && $this->autoRule )
+                $this->createdRules[] = array( 'id' => $t . 'auto1', 'name' => 'my-rule', 'profile_type' => 'custom', 'profile_id' => $id, 'direction' => 'c2s', 'log_severity' => 'low' );
             return $ok( $this->noIdInAnswer ? array( 'name' => $b['name'] ) : array( 'id' => $id, 'name' => $b['name'] ) );
         }
         switch( $path )
@@ -120,16 +128,17 @@ class StandInDLPConnector
             case '/v2/api/dictionaries': return $paged( array( array( 'id' => $t . 'dict1x', 'name' => 'Dictionary 1', 'type' => 'predefined', 'category' => 'Medical' ) ) );
             case '/v2/api/document-types': return $paged( array() );
             case '/v2/api/edm-datasets': return $paged( array() );
-            case '/v2/api/data-profiles': return $paged( array_slice( array(
+            case '/v2/api/data-profiles': return $paged( array_merge( array_slice( array(
                 array( 'id' => 70000 + strlen( $t ), 'name' => 'Profile Predefined', 'profile_type' => 'predefined', 'type' => 'basic', 'tenant_id' => $t,
-                    'detection_rules' => array( array( 'data_pattern_id' => $t . 'pat0xx', 'occurrence' => 1 ), array( 'data_pattern_id' => $t . 'pat2xx', 'occurrence' => 3 ) ) ),
+                    'detection_rules' => array( array( 'data_pattern_id' => $t . 'pat0xx', 'occurrence' => 1 ), array( 'data_pattern_id' => $t . 'pat2xx', 'occurrence' => 3 ),
+                        array( 'rule_type' => 'expression_tree', 'expression_tree' => array( 'sub_expressions' => array( array( 'rule_item' => array( 'id' => $t . 'pat1xx', 'name' => 'Pattern B' ) ) ) ) ) ) ),
                 array( 'id' => 80000 + strlen( $t ), 'name' => 'my-profile', 'profile_type' => 'custom', 'type' => 'advanced',
                     'detection_rules' => array( array( 'data_pattern_id' => $t . 'cust1x' ), array( 'data_pattern_id' => $t . 'pat0xx' ), array( 'dictionary_ids' => array( $t . 'dict1x' ) ),
                         // the form of the API: the data pattern of a rule is rule_item.id, deep in an expression tree
                         array( 'rule_type' => 'expression_tree', 'expression_tree' => array( 'operator_type' => 'and', 'sub_expressions' => array(
                             array( 'rule_item' => array( 'id' => $t . 'cust1x', 'name' => 'my-pattern', 'confidence_level' => 'high' ), 'sub_expressions' => array() ) ) ) ) ),
-                    'audit_metadata' => array( 'created_at' => 1700000000000 + strlen( $t ), 'updated_at' => 1700000000000 + strlen( $t ), 'created_by' => 'user of ' . strlen( $t ) ) ) ), 0, $this->noCustom ? 1 : 2 ) );
-            case '/v2/api/data-filtering-profiles': return $paged( $this->noCustom ? array() : array(
+                    'audit_metadata' => array( 'created_at' => 1700000000000 + strlen( $t ), 'updated_at' => 1700000000000 + strlen( $t ), 'created_by' => 'user of ' . strlen( $t ) ) ) ), 0, $this->noCustom ? 1 : 2 ), $this->createdProfiles ) );
+            case '/v2/api/data-filtering-profiles': return $paged( $this->noCustom ? $this->createdRules : array(
                 array( 'id' => $t . 'rule1x', 'name' => 'my-rule', 'profile_type' => 'custom', 'profile_id' => 80000 + strlen( $t ), 'direction' => 'c2s', 'log_severity' => 'low' ) ) );
             case '/v2/api/endpoint-policies': case '/v2/api/peripherals': return $paged( array() );
             case '/v2/api/ocr': return $ok( array( array( 'service_name' => 'prisma-access', 'ocr_enablement' => 'enabled', 'audit_metadata' => array( 'created_at' => 1700000000000 + strlen( $t ), 'updated_by' => null ) ), array( 'service_name' => 'ngfw', 'ocr_enablement' => 'disabled' ) ) );
@@ -408,15 +417,29 @@ eq( array( array_column( $log['results'], 'status' ), array_column( $sent, 0 ),
 // the answer of a create names no id: read from the tenant
 list( $p, $b ) = $mk( 'apply-noid', function( $b ) { $b->noIdInAnswer = TRUE; } );
 ob_start(); $log = SCMPrismaAccessSync::apply( $b, $p, array( 'execute' => TRUE, 'cross_tenant' => TRUE ) ); ob_end_clean();
-eq( array( array_slice( array_column( $log['results'], 'status' ), 0, 2 ), $b->posts[1][1]['detection_rules'][0]['data_pattern_id'], substr( (string)( $log['results'][1]['message'] ?? '' ), 0, 22 ) ),
-    array( array( 'done', 'failed' ), 'bbbbbbnew1', 'the object was created' ),
-    'the answer of a create names no id: read from the tenant ( data pattern: found, used by the profile ); not found: said - the objects after it are not sent' );
+eq( array( array_column( $log['results'], 'status' ), $b->posts[1][1]['detection_rules'][0]['data_pattern_id'], $b->posts[2][1]['profile_id'], substr( (string)( $log['results'][2]['message'] ?? '' ), 0, 22 ) ),
+    array( array( 'done', 'done', 'failed' ), 'bbbbbbnew1', 'bbbbbbnew2', 'the object was created' ),
+    'the answer of a create names no id: read from the tenant ( data pattern and data profile: found, used by what references them ); not found ( the DLP rule here ): said' );
 // the API refuses an object: the answer is in the log, what depends on it is not sent
 list( $p, $b ) = $mk( 'apply-refused', function( $b ) { $b->postRefused = '/v2/api/data-profiles'; } );
 ob_start(); $log = SCMPrismaAccessSync::apply( $b, $p, array( 'execute' => TRUE, 'cross_tenant' => TRUE ) ); ob_end_clean();
 eq( array( array_column( $log['results'], 'status' ), $log['results'][1]['requests'][0]['answer'], count( $b->posts ) ),
     array( array( 'done', 'failed', 'skipped' ), '{"message":"field version is not allowed"}', 1 ),
     'the API refuses the data profile: failed with the answer of the API, the DLP rule is not sent' );
+
+// the tenant creates the DLP rule itself with its data profile ( and refuses a POST of it ): found, not sent
+list( $p, $b ) = $mk( 'apply-auto', function( $b ) { $b->autoRule = TRUE; } );
+ob_start(); $log = SCMPrismaAccessSync::apply( $b, $p, array( 'execute' => TRUE, 'cross_tenant' => TRUE ) ); ob_end_clean();
+eq( array( array_column( $log['results'], 'status' ), array_column( $b->posts, 0 ), substr( (string)( $log['results'][2]['message'] ?? '' ), 0, 34 ) ),
+    array( array( 'done', 'done', 'done' ), array( '/v2/api/data-patterns', '/v2/api/data-profiles' ), 'exists in the target tenant by now' ),
+    'the tenant creates the DLP rule of a data profile itself: the rule is found in the tenant and not sent ( no refused request ); said in the log' );
+// a second run of the same plan: nothing is sent again
+ob_start(); $log = SCMPrismaAccessSync::apply( $b, $p, array( 'execute' => TRUE, 'cross_tenant' => TRUE ) ); ob_end_clean();
+eq( array( array_column( $log['results'], 'status' ), count( $b->posts ) ), array( array( 'done', 'done', 'done' ), 2 ),
+    'the same plan a second time: every object is found in the tenant - nothing is sent again' );
+// "version" of a custom object ( the count of its edits in its tenant ) is no difference
+$a4 = new StandInDLPConnector( 'aaaa' ); $a4->customChange = array( 'version' => 7 );
+eq( $plan( $a4, new StandInDLPConnector( 'bbbbbb' ), 'plan-version' ), array(), 'a custom object with another "version" ( the count of its edits ): no difference, nothing planned' );
 
 // ---- the API names more entries than it returns; not licensed
 $d = new StandInDLPConnector( 'dd' ); $d->shortBy = 1;
