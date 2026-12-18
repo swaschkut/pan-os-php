@@ -57,6 +57,8 @@ not a run against a tenant (live verification of the export: [scm-pa-export-next
 
 * `scm_mu_export.php`, `scm_rn_export.php`, `scm_sc_export.php`, `scm_pb_export.php`, `scm_iam_export.php`,
   `scm_config_export.php`: shortcuts for `scm_pa_export.php area=…`
+* `scm_cloud_api_probe.php`: read-only check whether the public APIs of Enterprise DLP, Cloud Identity Engine and
+  Identity & Access answer the service account token ([scm-cie-dlp-iam-coverage.md](scm-cie-dlp-iam-coverage.md))
 * `scm_internal_api_probe.php`, `scm_internal_api_get.php`: read-only checks of the internal SCM UI API (used by the
   export for areas without public API)
 * `scm_pa_secret_check.php`: offline check of the secret lists of an export
