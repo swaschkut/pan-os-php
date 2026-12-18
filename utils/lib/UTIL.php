@@ -172,11 +172,6 @@ class UTIL
     public $loadUsedMem = 0;
     public $loadArrayMem = array( "0", "b");
 
-    public $expedition = null;
-    public $expedition_db_ip = null;
-    public $expedition_db_user = null;
-    public $expedition_db_pw = null;
-    protected $taskId = 0;
     public $log = null;
 
     public $utilType = "";
@@ -315,7 +310,6 @@ class UTIL
         if( $this->utilType == 'certificate' )
             $this->supportedArguments['ca-archive'] = array('niceName' => 'ca-archive', 'shortHelp' => 'issuers not in the configuration from the CA certificates of the browsers (type=chainguard): ccadb (built from CCADB itself - Mozilla / Chrome / Apple / Microsoft, needs internet, kept one day) | [file.tgz] (type=chainguard actions=build-archive) | content (pan-chainguard-content, only when named)', 'argDesc' => 'ccadb|[file.tgz]|content');
 
-        $this->supportedArguments['expedition'] = array('niceName' => 'expedition', 'shortHelp' => 'only used if called from Expedition Tool');
         $this->supportedArguments['template'] = array('niceName' => 'template', 'shortHelp' => 'specify if you want to limit your query to a TEMPLATE. By default template=any for Panorama', 'argDesc' => 'template');
 
         $this->supportedArguments['loadpanoramapushedconfig'] = array('niceName' => 'loadPanoramaPushedConfig', 'shortHelp' => 'load Panorama pushed config from the firewall to take in account panorama objects and rules');
@@ -955,26 +949,6 @@ class UTIL
 
         if( isset(PH::$args['apiTimeout']) )
             $this->apiTimeoutValue = PH::$args['apiTimeout'];
-
-
-        if( isset(PH::$args['expedition']) )
-        {
-            $this->expedition = PH::$args['expedition'];
-            $tmp_expedition = explode(",", $this->expedition);
-
-            if( isset($tmp_expedition[0]) && isset($tmp_expedition[1]) && isset($tmp_expedition[2]) && isset($tmp_expedition[3]) )
-            {
-                $this->expedition_db_ip = $tmp_expedition[0];
-                $this->expedition_db_user = $tmp_expedition[1];
-                $this->expedition_db_pw = $tmp_expedition[2];
-                $this->taskId = $tmp_expedition[3];
-            }
-            else
-            {
-                $this->display_error_usage_exit('"expedition" argument has an invalid value. This argument can be only used directly from Expedition Tool');
-            }
-            unset($tmp_expedition);
-        }
 
         if( isset(PH::$args['auditcomment']) )
         {

@@ -154,9 +154,6 @@ if( is_file( $basedir . '/../vendor/autoload.php' ) )
     require_once $basedir . '/../vendor/autoload.php';
 
 require_once $basedir . '/ErrorReporter.php';
-require_once $basedir . '/classes/taskManagement/TaskReporter.php';
-require_once $basedir . '/classes/taskManagement/ExpeditionTaskReporter.php';
-require_once $basedir . '/classes/taskManagement/FileTaskReporter.php';
 
 require_once $basedir . '/../git-php/src/IRunner.php';
 require_once $basedir . '/../git-php/src/Runners/CliRunner.php';
