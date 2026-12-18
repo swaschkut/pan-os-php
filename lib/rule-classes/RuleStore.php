@@ -257,6 +257,44 @@ class RuleStore
     }
 
     /**
+     * adds the place of an attached snippet at the end of a rule base of this store ( SCM import: the API lists the
+     * snippets attached to a folder / device in its rule list, in the rule order - an element with id, name and no
+     * rule content ). Written as <entry name="<snippet>" uuid="<id>"/> - no rule.
+     * @param string $snippetName
+     * @param bool $post the post rule base
+     * @param string|null $uuid
+     * @return bool FALSE: the location has no such snippet attached / the place is there already
+     */
+    public function addSnippetPlace(string $snippetName, bool $post = FALSE, ?string $uuid = null): bool
+    {
+        if( !$this->hasSnippetPlaces() || !isset($this->owner->attachedSnippets[$snippetName]) )
+            return FALSE;
+        if( !$this->isPreOrPost )
+            $post = FALSE;
+        if( in_array($snippetName, $this->snippetPlaces($post), TRUE) )
+            return FALSE;
+
+        if( $post )
+        {
+            $this->createPostXmlRoot();
+            $root = $this->postRulesRoot;
+        }
+        else
+        {
+            $this->createXmlRoot();
+            $root = $this->xmlroot;
+        }
+        $node = $root->ownerDocument->createElement('entry');
+        $node->setAttribute('name', $snippetName);
+        if( $uuid !== null && $uuid !== '' )
+            $node->setAttribute('uuid', $uuid);
+        $root->appendChild($node);
+        $this->snippetPlaceNodes[] = $node;
+
+        return TRUE;
+    }
+
+    /**
      * the names of the snippets that have their place in a rule base of this store, in the rule order
      * @param bool $post the post rule base
      * @return string[]
