@@ -355,16 +355,18 @@ class SCMPrismaAccessSync
     private $dlpSrcNames = null;
 
     /** $value with every reference by id that $names knows replaced by {"__dlp_ref__": "<endpoint>:<key>"} */
-    public static function dlpRefPlaceholders( $value, array $names, $key = '' )
+    public static function dlpRefPlaceholders( $value, array $names, $key = '', $top = TRUE )
     {
         if( is_array($value) )
         {
             $list = array_keys($value) === range(0, count($value) - 1);
             foreach( $value as $k => $x )
-                $value[$k] = self::dlpRefPlaceholders( $x, $names, $list ? $key : $k );
+                $value[$k] = self::dlpRefPlaceholders( $x, $names, $list ? $key : $k, $list ? $top : FALSE );
             return $value;
         }
-        if( is_scalar($value) && $key !== 'id' && preg_match('/(^|_)ids?$|Ids?$/', (string)$key) && isset($names[(string)$value]) )
+        // "id" of the entry itself ( top level ) is no reference; "id" inside the body is one: a data profile names its
+        // data patterns as detection_rules[].expression_tree...rule_item.id
+        if( is_scalar($value) && !( $top && $key === 'id' ) && preg_match('/(^|_)ids?$|Ids?$/', (string)$key) && isset($names[(string)$value]) )
             return array( self::DLP_REF_PLACEHOLDER => $names[(string)$value] );
         return $value;
     }

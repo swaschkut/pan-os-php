@@ -108,11 +108,15 @@ class StandInDLPConnector
                 array( 'id' => 70000 + strlen( $t ), 'name' => 'Profile Predefined', 'profile_type' => 'predefined', 'type' => 'basic', 'tenant_id' => $t,
                     'detection_rules' => array( array( 'data_pattern_id' => $t . 'pat0xx', 'occurrence' => 1 ), array( 'data_pattern_id' => $t . 'pat2xx', 'occurrence' => 3 ) ) ),
                 array( 'id' => 80000 + strlen( $t ), 'name' => 'my-profile', 'profile_type' => 'custom', 'type' => 'advanced',
-                    'detection_rules' => array( array( 'data_pattern_id' => $t . 'cust1x' ), array( 'data_pattern_id' => $t . 'pat0xx' ), array( 'dictionary_ids' => array( $t . 'dict1x' ) ) ) ) ), 0, $this->noCustom ? 1 : 2 ) );
+                    'detection_rules' => array( array( 'data_pattern_id' => $t . 'cust1x' ), array( 'data_pattern_id' => $t . 'pat0xx' ), array( 'dictionary_ids' => array( $t . 'dict1x' ) ),
+                        // the form of the API: the data pattern of a rule is rule_item.id, deep in an expression tree
+                        array( 'rule_type' => 'expression_tree', 'expression_tree' => array( 'operator_type' => 'and', 'sub_expressions' => array(
+                            array( 'rule_item' => array( 'id' => $t . 'cust1x', 'name' => 'my-pattern', 'confidence_level' => 'high' ), 'sub_expressions' => array() ) ) ) ) ),
+                    'audit_metadata' => array( 'created_at' => 1700000000000 + strlen( $t ), 'updated_at' => 1700000000000 + strlen( $t ), 'created_by' => 'user of ' . strlen( $t ) ) ) ), 0, $this->noCustom ? 1 : 2 ) );
             case '/v2/api/data-filtering-profiles': return $paged( $this->noCustom ? array() : array(
                 array( 'id' => $t . 'rule1x', 'name' => 'my-rule', 'profile_type' => 'custom', 'profile_id' => 80000 + strlen( $t ), 'direction' => 'c2s', 'log_severity' => 'low' ) ) );
             case '/v2/api/endpoint-policies': case '/v2/api/peripherals': return $paged( array() );
-            case '/v2/api/ocr': return $ok( array( array( 'service_name' => 'prisma-access', 'ocr_enablement' => 'enabled' ), array( 'service_name' => 'ngfw', 'ocr_enablement' => 'disabled' ) ) );
+            case '/v2/api/ocr': return $ok( array( array( 'service_name' => 'prisma-access', 'ocr_enablement' => 'enabled', 'audit_metadata' => array( 'created_at' => 1700000000000 + strlen( $t ), 'updated_by' => null ) ), array( 'service_name' => 'ngfw', 'ocr_enablement' => 'disabled' ) ) );
             case '/v1/api/data-pattern': return $ok( array( 'page' => array( 'total_elements' => count( $this->patterns() ) ), 'resources' => $this->patterns() ) );
             case '/v1/api/data-filtering-profile/setting': return $ok( array( 'file_max_latency' => 20, 'file_action_on_max_latency' => 'allow' ) );
             case '/v1/api/data-filtering-profile/exclusion-apps': return $ok( array( array( 'app_id' => $t . '1', 'app_name' => 'app-one', 'type' => 'predefined' ) ) );
@@ -346,11 +350,13 @@ eq( array( array_map( function( $o ) { return $o['action'] . ' ' . $o['endpoint'
     'plan A -> B: the custom data pattern, data profile and DLP rule B lacks - created in the order of their references ( profile after pattern, rule after profile ); every operation is blocked: plan only' );
 $body = $by['data-profiles']['body']; $rule = $by['data-filtering-profiles']['body'];
 eq( array( $body['detection_rules'][0]['data_pattern_id'], $body['detection_rules'][1]['data_pattern_id'], $body['detection_rules'][2]['dictionary_ids'][0], $rule['profile_id'],
+        $body['detection_rules'][3]['expression_tree']['sub_expressions'][0]['rule_item']['id'], isset( $body['audit_metadata'] ),
         isset( $body['id'] ) || isset( $body['_refs'] ) || isset( $body['_key'] ) || isset( $body['tenant_id'] ), strpos( json_encode( $ops ), 'aaaa' ),
         (bool)preg_grep( '/^references data-patterns:Pattern A: exists in the target tenant/', $by['data-profiles']['notes'] ) ),
     array( array( '__dlp_ref__' => 'data-patterns:my-pattern' ), array( '__dlp_ref__' => 'data-patterns:Pattern A' ), array( '__dlp_ref__' => 'dictionaries:Dictionary 1' ), array( '__dlp_ref__' => 'data-profiles:my-profile' ),
+        array( '__dlp_ref__' => 'data-patterns:my-pattern' ), FALSE,
         FALSE, FALSE, TRUE ),
-    'the request bodies: no id / tenant field of the source tenant; a reference by id is a placeholder with the name of the entry ( custom: created before; predefined: the target tenant has it - noted )' );
+    'the request bodies: no id / tenant field of the source tenant; a reference by id is a placeholder with the name of the entry ( custom: created before; predefined: the target tenant has it - noted ), also the data pattern of a rule deep in its expression tree ( rule_item.id ); no audit_metadata' );
 // an object B has otherwise: not overwritten; an object only B has: not deleted ( also with mode mirror )
 $a2 = new StandInDLPConnector( 'aaaa' ); $a2->customChange = array( 'regexes' => array( 'OTHER-[0-9]{4}' ) );
 $ops = $plan( $a2, new StandInDLPConnector( 'bbbbbb' ), 'plan-upd' );

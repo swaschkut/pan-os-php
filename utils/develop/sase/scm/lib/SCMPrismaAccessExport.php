@@ -2541,7 +2541,7 @@ class SCMPrismaAccessExport
 
     /** Enterprise DLP: not compared - the fields of the tenant / the moment ( the ids of references are compared by name: dlpResolveIds ) */
     const DLP_COMPARE_IGNORE = array( 'tenant', 'tenant_id', 'tenantId', 'dss_tenant_id', 'dssTenantId', 'created_at', 'createdAt', 'created_by', 'createdBy',
-        'updated_at', 'updatedAt', 'updated_by', 'updatedBy', 's3Path', 'checksumFilePath' );
+        'updated_at', 'updatedAt', 'updated_by', 'updatedBy', 'audit_metadata', 's3Path', 'checksumFilePath' );
 
     /** Cloud Identity Engine: not compared - ids and counters / time stamps of the directory sync */
     const CIE_COMPARE_IGNORE = array( 'objectGUID', 'defID', '_definition.defID', '_definition.domain', 'id', 'Unique Identifier', 'lastSync', 'last_sync', 'lastSyncTime', 'syncTime', 'updatedAt', 'createdAt', 'timestamp' );
