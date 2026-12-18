@@ -4,6 +4,7 @@ CHANGELOG
 UTIL:
 
 BUGFIX:
+* type=stats actions=display-bpa on SCM (BuckbeakConf): "Buckbeak full" counted container All twice - BuckbeakConf::display_bp_statistics() starts from the figures of All and added All again with the other containers; now skipped as in display_statistics(). Test: tests/test_stats_scm.php
 * rule exportToExcel: a decryption rule without <type> (e.g. an SCM rulebase entry without type) - "get_class(): Argument #1 ($object) must be of type object, null given" in RuleCallContext::enclose(), no file written; an unset field is now an empty cell (a boolean yes / no, an object its name). Test: tests/test_rule_export_decryption.php
 
 GENERAL:

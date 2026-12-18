@@ -804,6 +804,11 @@ class BuckbeakConf
 
         foreach( $folderArray as $deviceGroup )
         {
+            // container All: its figures are the start ( get_bp_statistics() of BuckbeakConf ) - before it was added a
+            // second time, every figure of "Buckbeak full" held All twice ( as display_statistics() does: skip it )
+            if( $deviceGroup->name() == "All" )
+                continue;
+
             $stdoutarray2 = $deviceGroup->get_bp_statistics( $is_SCM );
             foreach ($stdoutarray2 as $key2 => $stdoutarray_value)
             {
