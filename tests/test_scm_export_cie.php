@@ -44,6 +44,7 @@ class StandInCIEConnector
     public $dugs = array( 'corp.example' => array( 'contractors_cdug', 'sales_cdug' ) );
     public $products = array( 'directory_sync', 'dlp', 'prisma_access', 'strata_cloud_manager' );
     public $noCie = FALSE;
+    public $groupRequests = array();
     public $oddGroups = FALSE;
 
     public function __construct( $t ) { $this->t = $t; }
@@ -68,6 +69,7 @@ class StandInCIEConnector
                 $b = json_decode( (string)$body, TRUE );
                 $n = $this->groups[$b['domain']] ?? 0;
                 $from = ( $b['pageNum'] - 1 ) * $b['pageSz'];
+                $this->groupRequests[] = $b['pageSz'];
                 $out = array();
                 for( $i = $from; $i < min( $n, $from + $b['pageSz'] ); $i++ )
                     $out[] = array( 'Common-Name' => 'group-' . $i, 'Distinguished Name' => 'CN=group-' . $i . ',DC=' . $b['domain'], 'Unique Identifier' => $t . '-' . $i );
@@ -101,8 +103,9 @@ function eq( $got, $want, $what )
 $tmp = sys_get_temp_dir() . '/scm-export-cie-' . getmypid();
 mkdir( $tmp, 0700 );
 register_shutdown_function( function() use ( $tmp ) { exec( 'rm -rf ' . escapeshellarg( $tmp ) ); } );
-$run = function( StandInCIEConnector $con, $label, $tsg = '1234567890' ) use ( $tmp ) {
+$run = function( StandInCIEConnector $con, $label, $tsg = '1234567890', $groups = TRUE ) use ( $tmp ) {
     $e = new SCMPrismaAccessExport( $con, $tsg, $tmp . '/' . $label, null, array( SCMPrismaAccessExport::AREA_CIE, SCMPrismaAccessExport::AREA_TENANT ) );
+    $e->cieGroups = $groups;
     $dir = $e->prepareDirectory( '20260101-000000' );
     ob_start(); $e->exportEndpoints(); $manifest = $e->writeManifest( 'test' ); ob_end_clean();
     return array( $manifest, function( $file ) use ( $dir ) { return json_decode( (string)file_get_contents( $dir . '/' . $file ), TRUE ); }, $dir );
@@ -111,11 +114,12 @@ $run = function( StandInCIEConnector $con, $label, $tsg = '1234567890' ) use ( $
 // ---- one tenant
 $a = new StandInCIEConnector( 'aaaa' );
 list( $m, $read, $dirA ) = $run( $a, 'a' );
-$groups = $read( 'cie/02_groups.json' )['data'];
+$groups = $read( 'cie/05_groups.json' )['data'];
 eq( array( array_column( $read( 'cie/01_domains.json' )['data'], 'domain' ), count( $groups ), $groups[0]['_domain'] . ' / ' . $groups[0]['_name'], $groups[2001]['_domain'] . ' / ' . $groups[2001]['_name'],
-        count( preg_grep( '#^POST /cie/directory-sync/v1/cache-groups$#', $a->calls ) ) ),
-    array( array( 'corp.example', 'lab.example' ), 2002, 'corp.example / group-0', 'lab.example / group-0', 4 ),
-    'cie: the domains; the groups of every domain by a query ( POST; answer result.data.domains[].<list>, pages while "remains" > 0: three pages + one ), every group with its domain and name' );
+        array_count_values( $a->groupRequests ), $read( 'cie/02_group-counts.json' )['data'] ),
+    array( array( 'corp.example', 'lab.example' ), 2002, 'corp.example / group-0', 'lab.example / group-0', array( 1 => 2, 1000 => 4 ),
+        array( array( '_domain' => 'corp.example', '_name' => 'corp.example', 'groups' => 2001 ), array( '_domain' => 'lab.example', '_name' => 'lab.example', 'groups' => 1 ) ) ),
+    'cie: the domains; the groups of every domain by a query ( POST; answer result.data.domains[].<list>, pages while "remains" > 0: three pages + one ), every group with its domain and name; how many groups a directory has: one request with one entry' );
 $dug = $read( 'cie/04_dug-groups.json' )['data']; $cat = $read( 'cie/03_dug-categories.json' )['data'];
 eq( array( array_map( function( $x ) { return $x['_domain'] . ' / ' . $x['_name'] . ' (' . $x['_definition']['category'] . ')'; }, $dug ), array_column( $cat, '_domain' ), $cat[0]['values'][0]['category'],
         (bool)preg_grep( '#category\?useNormalizedAttrs=true&domain=corp\.example$#', $a->calls ) ),
@@ -125,8 +129,15 @@ $inst = $read( 'tenant/01_instances.json' )['data'];
 eq( array( array_column( $inst, 'app_id' ), array_unique( array_column( $inst, 'auth_code' ) ), strpos( (string)file_get_contents( $dirA . '/tenant/01_instances.json' ), 'CODE-aaaa' ), $m['tenant'], $m['cie'] ),
     array( array( 'directory_sync', 'dlp', 'prisma_access', 'strata_cloud_manager' ), array( '***REDACTED***' ), FALSE,
         array( 'products' => array( 'directory_sync', 'dlp', 'prisma_access', 'strata_cloud_manager' ), 'cie' => array( 'region' => 'de', 'status' => 'running' ) ),
-        array( 'domains' => 2, 'groups' => 2002, 'dug_groups' => 2, 'groups_by_domain' => array( 'corp.example' => 2001, 'lab.example' => 1 ) ) ),
+        array( 'domains' => 2, 'groups' => 2002, 'dug_groups' => 2, 'groups_by_domain' => array( 'corp.example' => 2001, 'lab.example' => 1 ), 'group_counts' => array( 'corp.example' => 2001, 'lab.example' => 1 ) ) ),
     'tenant: the product instances of the TSG - the activation code is not stored; manifest: the products, the Cloud Identity Engine of the TSG ( directory_sync ), the counts of cie' );
+
+// ---- the default: the groups are not read ( slow for a large directory ) - only how many a directory has
+$q = new StandInCIEConnector( 'qq' );
+list( $m, $read, $dirQ ) = $run( $q, 'q', '1234567890', FALSE );
+eq( array( is_file( $dirQ . '/cie/05_groups.json' ), array_count_values( $q->groupRequests ), $m['cie']['groups'], $m['cie']['group_counts'], $m['errors'] ),
+    array( FALSE, array( 1 => 2 ), null, array( 'corp.example' => 2001, 'lab.example' => 1 ), 0 ),
+    'cie without cie-groups ( the default ): no list of the groups - one small request per directory for their number' );
 
 // ---- two tenants: equal ( other ids, dates ); then real differences
 $cmp = function( StandInCIEConnector $l, StandInCIEConnector $r, $label ) use ( $run ) {
@@ -160,13 +171,13 @@ eq( array( $has( '#^cie/domains only_left lab\.example$#' ), $has( '#^cie/domain
 // ---- an answer of the groups query the export does not understand is an error, not "no groups"
 $u = new StandInCIEConnector( 'uu' ); $u->oddGroups = TRUE;
 list( $m, $read ) = $run( $u, 'u' );
-eq( array( $m['errors'], $m['cie']['groups'], strpos( (string)$read( 'cie/02_groups.json' )['error'][0]['message'], 'holds no list (fields: success, count' ) !== FALSE ), array( 1, null, TRUE ),
+eq( array( $m['errors'], $m['cie']['groups'], strpos( (string)$read( 'cie/05_groups.json' )['error'][0]['message'], 'holds no list (fields: success, count' ) !== FALSE ), array( 1, null, TRUE ),
     'the answer of cache-groups holds no list: an error that names its fields, the groups are "not read" - not 0 groups' );
 
 // ---- no Cloud Identity Engine / no role: unavailable, no error; the instances still read
 $n = new StandInCIEConnector( 'cc' ); $n->noCie = TRUE;
 list( $m ) = $run( $n, 'n' );
-eq( array( $m['cie'], $m['errors'], count( preg_grep( '#^cie/#', $m['unavailable'] ) ), count( $m['tenant']['products'] ) ), array( null, 0, 4, 4 ), 'the Directory Sync API refuses ( HTTP 403 ): the area is unavailable, no error; the instances are read' );
+eq( array( $m['cie'], $m['errors'], count( preg_grep( '#^cie/#', $m['unavailable'] ) ), count( $m['tenant']['products'] ) ), array( null, 0, 5, 4 ), 'the Directory Sync API refuses ( HTTP 403 ): the area is unavailable, no error; the instances are read' );
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $x )

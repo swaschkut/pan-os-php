@@ -59,7 +59,8 @@ if( !class_exists( 'IKEPSKList', FALSE ) )
  *           20_data-filtering-settings.json ... 25_euc-templates.json (API of the DLP pages, /v1/api/…)
  *           90_channels.json ... 92_role.json                         (context)
  *       cie/                                        (Cloud Identity Engine, public Directory Sync API; documentation / compare only)
- *           01_domains.json, 02_groups.json, 03_dug-categories.json, 04_dug-groups.json   (2-4: per domain, '_domain')
+ *           01_domains.json, 02_group-counts.json, 03_dug-categories.json, 04_dug-groups.json   (2-4: per domain, '_domain')
+ *           05_groups.json                          (the groups of the directories - only with cie-groups: slow)
  *       tenant/                                     (Subscription Service; documentation / compare only)
  *           01_instances.json                       (the product instances of the TSG: licence, status, region, associations)
  *       MIGRATION_CHECKLIST.md
@@ -249,7 +250,7 @@ class SCMPrismaAccessExport
                 'optional' => true, 'pagination' => 'dlp', 'url' => $url, 'depends_on' => array() );
         };
 
-        return array(
+        return array_merge( array(
             //Prisma Access infrastructure - tenant wide, mostly single objects
             array( 'area' => $infra, 'order' => 1, 'name' => 'shared-infrastructure-settings', 'category' => 'dependency', 'scope' => 'tenant', 'url' => "/config/deployment/v1/shared-infrastructure-settings", 'depends_on' => array() ),
             array( 'area' => $infra, 'order' => 2, 'name' => 'bgp-routing', 'category' => 'dependency', 'scope' => 'tenant', 'url' => "/config/deployment/v1/bgp-routing", 'depends_on' => array('infra/shared-infrastructure-settings') ),
@@ -365,10 +366,15 @@ class SCMPrismaAccessExport
             //compare only. The API of the CIE pages ( agents, attributes, authentication types / profiles ) does not accept
             //the service account token: SCMPrismaAccessCompare::NOT_CHECKED. 2-4 are read per domain of 1.
             array( 'area' => self::AREA_CIE, 'order' => 1, 'name' => 'domains', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => "/cie/directory-sync/v1/domains", 'depends_on' => array() ),
-            array( 'area' => self::AREA_CIE, 'order' => 2, 'name' => 'groups', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'post', 'url' => "/cie/directory-sync/v1/cache-groups", 'depends_on' => array( 'cie/domains' ) ),
+            // 2: how many groups a directory has ( one small request per directory ); the groups themselves ( 5 ): only when
+            // asked for ( cieGroups / cie-groups ) - a large directory takes minutes
+            array( 'area' => self::AREA_CIE, 'order' => 2, 'name' => 'group-counts', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'count', 'url' => "/cie/directory-sync/v1/cache-groups", 'depends_on' => array( 'cie/domains' ) ),
             array( 'area' => self::AREA_CIE, 'order' => 3, 'name' => 'dug-categories', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'object', 'url' => "/cie/directory-sync/v1/cloud-dug-definition/category?useNormalizedAttrs=true", 'depends_on' => array( 'cie/domains' ) ),
             array( 'area' => self::AREA_CIE, 'order' => 4, 'name' => 'dug-groups', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'get', 'url' => "/cie/directory-sync/v1/cloud-dug-definition/group?useNormalizedAttrs=true", 'depends_on' => array( 'cie/domains', 'cie/dug-categories' ) ),
 
+        ), $this->cieGroups ? array(
+            array( 'area' => self::AREA_CIE, 'order' => 5, 'name' => 'groups', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'post', 'url' => "/cie/directory-sync/v1/cache-groups", 'depends_on' => array( 'cie/domains' ) ),
+        ) : array(), array(
             //the product instances of the TSG ( Subscription Service ): which products, licence, status, region - and which
             //Cloud Identity Engine tenant belongs to the TSG ( app_id directory_sync ). The activation code is not stored.
             array( 'area' => self::AREA_TENANT, 'order' => 1, 'name' => 'instances', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => $this->saseApiUrl() . "/subscription/v1/instances", 'depends_on' => array() ),
@@ -390,7 +396,7 @@ class SCMPrismaAccessExport
             array( 'area' => $ep, 'order' => 24, 'name' => 'forwarding-profiles', 'category' => 'dependency', 'scope' => 'folder', 'optional' => true, 'internal' => true, 'pagination' => 'none', 'url' => $ui . "/api/sase/config/v1/device-config/sase-forwarding-profiles/forwarding-profile?pagination=false&folder=" . $muF, 'depends_on' => array('explicit-proxy/forwarding-destinations', 'explicit-proxy/forwarding-proxies', 'explicit-proxy/forwarding-user-locations', 'explicit-proxy/forwarding-source-applications') ),
             //Mobile Users plugin settings: context (overlaps the public mobile-agent infrastructure settings)
             array( 'area' => $ep, 'order' => 90, 'name' => 'mu-plugin-settings', 'category' => 'context', 'scope' => 'folder', 'optional' => true, 'internal' => true, 'pagination' => 'none', 'url' => $ui . "/api/config/v9.2/Plugins/CloudServices/MobileUsers?type=cloud&folder=" . $muF, 'depends_on' => array() ),
-        );
+        ) );
     }
 
     /**
@@ -679,6 +685,16 @@ class SCMPrismaAccessExport
         $all = array();
         foreach( array_unique($domains) as $domain )
         {
+            if( $endpoint['per_domain'] === 'count' )
+            {
+                // how many groups the directory has: the query with one entry per page, its "count"
+                $json = $call( "POST", $base . $endpoint['url'], json_encode( array( 'domain' => $domain, 'attrs' => array( 'Common-Name' ), 'useNormalizedAttrs' => 'True', 'pageNum' => 1, 'pageSz' => 1 ) ) );
+                if( $json === null )
+                    return $out;
+                $all[] = array( '_domain' => $domain, '_name' => $domain, 'groups' => isset($json['result']['count']) && is_numeric($json['result']['count'])
+                    ? (int)$json['result']['count'] + ( isset($json['result']['remains']) && is_numeric($json['result']['remains']) && (int)$json['result']['count'] <= 1 ? (int)$json['result']['remains'] : 0 ) : null );
+                continue;
+            }
             if( $endpoint['per_domain'] === 'post' )
             {
                 // the answer ( seen 2026-12-18 ): {"success", "result": {"count", "data": {"domains": [ {<domain>, <list of
@@ -738,7 +754,9 @@ class SCMPrismaAccessExport
     {
         if( !$this->hasArea(self::AREA_CIE) || !isset($this->results[self::key(self::AREA_CIE, 'domains')]) || $this->results[self::key(self::AREA_CIE, 'domains')]['meta']['status'] !== 'ok' )
             return null;
-        $out = array( 'domains' => count( $this->listData('domains', self::AREA_CIE) ), 'groups' => null, 'dug_groups' => null, 'groups_by_domain' => array() );
+        $out = array( 'domains' => count( $this->listData('domains', self::AREA_CIE) ), 'groups' => null, 'dug_groups' => null, 'groups_by_domain' => array(), 'group_counts' => array() );
+        foreach( $this->listData('group-counts', self::AREA_CIE) as $g )
+            $out['group_counts'][$g['_domain']] = $g['groups'];
         foreach( array( 'groups' => 'groups', 'dug-groups' => 'dug_groups' ) as $ep => $k )
             if( isset($this->results[self::key(self::AREA_CIE, $ep)]) && $this->results[self::key(self::AREA_CIE, $ep)]['meta']['status'] === 'ok' )
                 $out[$k] = count( $this->listData($ep, self::AREA_CIE) );
@@ -1149,6 +1167,9 @@ class SCMPrismaAccessExport
         }
         return $entries;
     }
+
+    /** TRUE: area cie also reads the groups of the directories ( cie/05_groups - a large directory takes minutes ); else only their number */
+    public $cieGroups = FALSE;
 
     /** where dlpPredefinedUpdate() writes; null: over the reference that is read */
     public $dlpPredefinedOut = null;
@@ -2611,6 +2632,7 @@ class SCMPrismaAccessExport
         //Cloud Identity Engine: never written. '_domain' / '_name' are added by the export ( the entries of a domain by name )
         'cie/domains' => array( 'key' => array( 'domain' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
         'cie/groups' => array( 'key' => array( '_domain', '_name' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
+        'cie/group-counts' => array( 'key' => array( '_domain' ), 'write' => 'none' ),
         'cie/dug-categories' => array( 'key' => array( '_domain' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
         'cie/dug-groups' => array( 'key' => array( '_domain', '_name' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
         //the product instances of the TSG: compared by product - the ids, names and dates of the tenant are not

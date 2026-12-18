@@ -2514,7 +2514,8 @@ class ViewerApp
                     'egressip-key-out=%JOB%/.egress-key', 'egressip', 'egressip-env=auto' ), TRUE ) );
             $area = self::SCM_PA_PAGES[$page]['area'];
             return array( $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . $area, 'outdir=%JOB%/scm-export' ),
-                $area === 'infra' ? array( 'egressip-key-out=%JOB%/.egress-key' ) : array() ), TRUE ) );
+                $area === 'infra' ? array( 'egressip-key-out=%JOB%/.egress-key' ) : array(),
+                $area === 'cie' && in_array( 'x-scmpa-ciegroups=1', $args, TRUE ) ? array( 'cie-groups' ) : array() ), TRUE ) );
         }
         // writing to a device (step 4a): the token again, dry run / apply / commit / push
         if( in_array( $type, self::DEVICE_TYPES, TRUE ) )

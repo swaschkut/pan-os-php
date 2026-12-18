@@ -55,6 +55,7 @@ $supportedArguments['dlp-api-host'] = Array('niceName' => 'dlp-api-host', 'short
 $supportedArguments['dlp-predefined-full'] = Array('niceName' => 'dlp-predefined-full', 'shortHelp' => 'dlp area: store the predefined entries completely (default: compact against the reference dlp_predefined.json of pan-os-php, complete when there is none)');
 $supportedArguments['dlp-predefined-update'] = Array('niceName' => 'dlp-predefined-update', 'shortHelp' => 'dlp area: write the reference dlp_predefined.json of pan-os-php from the predefined entries of this tenant (for the maintainer, on demand)');
 $supportedArguments['dlp-predefined-out'] = Array('niceName' => 'dlp-predefined-out', 'shortHelp' => 'dlp area, with dlp-predefined-update: write the reference into this file instead (the config viewer: the reference of the installation)', 'argDesc' => '[file]');
+$supportedArguments['cie-groups'] = Array('niceName' => 'cie-groups', 'shortHelp' => 'cie area: also read the groups of the directories (cie/05_groups.json) - a large directory takes minutes; default: only how many groups a directory has');
 $supportedArguments['ui-api-host'] = Array('niceName' => 'ui-api-host', 'shortHelp' => 'explicit-proxy area and config-internal: internal UI API host of the tenant region (default ' . SCMPrismaAccessExport::UI_API_HOST_DEFAULT . ', see browser developer tools: requests to /api/config/v9.2/...)', 'argDesc' => '[host]');
 $supportedArguments['egressip'] = Array('niceName' => 'egressip', 'shortHelp' => 'also download the egress IPs via the Prisma Access egress-IP API (API key from .panconfkeystore egressip_tsg_id<TSG_ID>, else api_key of shared-infrastructure-settings, else asked for)');
 $supportedArguments['egressip-env'] = Array('niceName' => 'egressip-env', 'shortHelp' => 'egress-IP API host api.<env>.datapath.prismaaccess.com: prod8 (default) | prod6 | prod (older tenants) | another prod<N> | auto (prod8, on HTTP 401 / 403 prod6, then prod)', 'argDesc' => 'prod8|prod6|prod|prod<N>|auto');
@@ -143,6 +144,7 @@ if( isset(PH::$args['dlp-api-host']) && PH::$args['dlp-api-host'] !== "" )
 $export->dlpPredefinedFull = isset(PH::$args['dlp-predefined-full']) || isset(PH::$args['dlp-predefined-update']);
 if( isset(PH::$args['dlp-predefined-out']) && PH::$args['dlp-predefined-out'] !== '' )
     $export->dlpPredefinedOut = (string)PH::$args['dlp-predefined-out'];
+$export->cieGroups = isset(PH::$args['cie-groups']);
 $dir = $export->prepareDirectory();
 
 PH::print_stdout();
@@ -256,7 +258,7 @@ if( $manifest['dlp'] !== null )
         . " | settings / lists: " . count( isset($manifest['dlp']['settings']) ? $manifest['dlp']['settings'] : array() ) . " endpoint(s)" );
 }
 if( $manifest['cie'] !== null )
-    PH::print_stdout( " * cie: domains " . $manifest['cie']['domains'] . " | groups " . ( $manifest['cie']['groups'] === null ? "NOT READ (see above)" : $manifest['cie']['groups'] ) . " | cloud dynamic user groups " . ( $manifest['cie']['dug_groups'] === null ? "not read" : $manifest['cie']['dug_groups'] )
+    PH::print_stdout( " * cie: domains " . $manifest['cie']['domains'] . " | groups " . ( $manifest['cie']['groups'] !== null ? $manifest['cie']['groups'] : ( count($manifest['cie']['group_counts']) > 0 ? array_sum($manifest['cie']['group_counts']) . " (their number only - the groups themselves: cie-groups)" : "not read" ) ) . " | cloud dynamic user groups " . ( $manifest['cie']['dug_groups'] === null ? "not read" : $manifest['cie']['dug_groups'] )
         . " - agents, attributes, authentication types / profiles: no API for a service account (not exported)" );
 if( $manifest['tenant'] !== null )
     PH::print_stdout( " * tenant: " . count($manifest['tenant']['products']) . " product instance(s): " . implode(", ", $manifest['tenant']['products'])

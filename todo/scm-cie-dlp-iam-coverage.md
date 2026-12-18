@@ -163,13 +163,18 @@ DLP rules / profiles come from this API, not from the configuration API.
 
 ## Open
 
+* **CIE groups are slow** (a directory with about 11000 groups: minutes, also in the config viewer): since 2026-12-18
+  the export reads only their number per directory (`group-counts`, one request) - the groups themselves with
+  `cie-groups` / the tick on the CIE page of the viewer (Read live); the SCM import of a project never reads them.
+
 * **DLP public API v2, pages - measured 2026-12-18** (`scm_cloud_api_probe.php area=dlp-pages`): 50 entries per page
   whatever `size` asks for (23 pages for 1129 data patterns), `pageable.sort`: unsorted. All pages together: 1129 rows,
   559 distinct ids - 258 ids on two or more pages (identical rows), the other 570 entries on none. The API of the DLP
   pages returns 1128 distinct entries in one answer (same ids). So the entries were rightly taken once by id; what was
   missing is an order. The export asks for `sort=id,asc`, then `sort=name,asc`; if neither returns every entry, the
-  data patterns come from the API of the DLP pages (`read_as` in the manifest). **Open: which of them the API accepts**
-  (the next export says it), and the reference in the repository (558 data patterns) has to be written again.
+  data patterns come from the API of the DLP pages (`read_as` in the manifest). **Confirmed 2026-12-18: `sort=id,asc` is
+  accepted** - the export of the tenant returned all 1129 data patterns, the reference was written again with 1128
+  predefined ones.
 * **DLP public API v2, pages**: first `dlp-predefined-update` against a tenant (2026-12-18) stopped - 1128 predefined
   data patterns read, 816 distinct keys, although the number of entries was the total the API names. Assumed: the
   pages overlap (`size=200` asked for, the next page starts earlier than 200 entries on). Since then an entry is

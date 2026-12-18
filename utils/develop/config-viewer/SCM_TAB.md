@@ -134,7 +134,7 @@ A page shows endpoints of one area of `scm_pa_export.php` (`ViewerApp::SCM_PA_PA
 | Prisma Browser | prisma-browser | all of the area |
 | Service accounts (Identity & Access) | iam | all of the area |
 | DLP configuration (Enterprise DLP) | dlp | all of the area |
-| CIE (Cloud Identity Engine) | cie | all of the area; the page lists what no API returns (not checked) |
+| CIE (Cloud Identity Engine) | cie | all of the area; the groups of the directories only with the tick "also the groups" of Read live (slow), else their number; the page lists what no API returns (not checked) |
 | Licences and instances (Tenant) | tenant | all of the area |
 
 - **States**: from the SCM import of the project (`scm-export area=config,infra`) and from "Read live" (run `scm-pa`:

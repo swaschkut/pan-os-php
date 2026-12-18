@@ -171,6 +171,9 @@ trait ViewerAppJobs
             if( ( $why = $this->networkRefusal( 'scm', $k['target'], $user ) ) !== null )
                 throw new ViewerException( $why, 403 );
             $args = array( 'x-scmpa-key=' . $k['kid'], 'x-scmpa-target=scm:' . $k['target'], 'x-scmpa-page=' . $page );
+            // Cloud Identity Engine: the groups of the directories only when asked for (a large directory takes minutes)
+            if( $page === 'cie' && !empty( $in['cie_groups'] ) )
+                $args[] = 'x-scmpa-ciegroups=1';
             if( $role !== null )
                 $args[] = 'x-role=' . $role;
         }

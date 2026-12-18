@@ -1,0 +1,496 @@
+{
+    "format_version": 1,
+    "tool": "pan-os-php scm_pa_sync.php plan",
+    "created_at": "2026-12-18T20:31:38+01:00",
+    "diff": {
+        "created_at": "2026-12-18T19:21:26+00:00",
+        "left": {
+            "dir": "export/1060338418/20261218-201440",
+            "tsg_id": "1060338418",
+            "created_at": "2026-12-18T20:15:14+01:00",
+            "areas": [
+                "dlp"
+            ],
+            "format_version": 8
+        },
+        "right": {
+            "dir": "export/1200668663/20261218-201926",
+            "tsg_id": "1200668663",
+            "created_at": "2026-12-18T20:20:01+01:00",
+            "areas": [
+                "dlp"
+            ],
+            "format_version": 8
+        }
+    },
+    "source": {
+        "side": "left",
+        "dir": "export/1060338418/20261218-201440",
+        "tsg_id": "1060338418",
+        "created_at": "2026-12-18T20:15:14+01:00",
+        "areas": [
+            "dlp"
+        ],
+        "format_version": 8
+    },
+    "target": {
+        "side": "right",
+        "dir": "export/1200668663/20261218-201926",
+        "tsg_id": "1200668663",
+        "created_at": "2026-12-18T20:20:01+01:00",
+        "areas": [
+            "dlp"
+        ],
+        "format_version": 8
+    },
+    "mode": "additive",
+    "options": {
+        "source": "left",
+        "mode": "additive",
+        "allow_delete": false,
+        "allow_infra": false,
+        "allow_network": false,
+        "areas": null,
+        "containers": null,
+        "types": null,
+        "cross_tenant": true
+    },
+    "summary": {
+        "operations": 8,
+        "enabled": 0,
+        "blocked": 8,
+        "by_action": {
+            "create": 3,
+            "update": 5
+        },
+        "by_area": {
+            "dlp": 8
+        },
+        "conflicts": 0
+    },
+    "operations": [
+        {
+            "notes": [],
+            "action": "create",
+            "phase": 1,
+            "area": "dlp",
+            "endpoint": "data-patterns",
+            "endpoint_key": "dlp/data-patterns",
+            "write": "dlp",
+            "container": null,
+            "name": "GCX_PAB",
+            "source_name": "GCX_PAB",
+            "url": "https://api.dlp.paloaltonetworks.com/v2/api/data-patterns",
+            "query": [],
+            "position": null,
+            "target_id": null,
+            "target_hash": null,
+            "body": {
+                "name": "GCX_PAB",
+                "description": "Test keywords for type guard",
+                "status": "active",
+                "type": "custom",
+                "version": 2,
+                "license_type": "standard",
+                "tags": {
+                    "classification": [
+                        "pab"
+                    ]
+                },
+                "detection_config": {
+                    "technique": "regex",
+                    "supported_confidence_levels": [
+                        "high",
+                        "low"
+                    ]
+                },
+                "matching_rules": {
+                    "delimiter": ";",
+                    "proximity_distance": 200,
+                    "proximity_keywords": null,
+                    "regexes": [
+                        {
+                            "regex": "PlayStation",
+                            "weight": 1
+                        },
+                        {
+                            "regex": "playstation",
+                            "weight": 1
+                        },
+                        {
+                            "regex": "Playstation",
+                            "weight": 1
+                        }
+                    ],
+                    "metadata_criteria": null
+                },
+                "is_parent_managed": false,
+                "audit_metadata": {
+                    "created_at": 1771494107648,
+                    "updated_at": 1771495015528,
+                    "created_by": "Strata Cloud Manager",
+                    "updated_by": "Strata Cloud Manager"
+                }
+            },
+            "secrets": [],
+            "reason": "only in left",
+            "blocked": "Enterprise DLP: plan only - the upload into the target tenant is not built yet (review the request below)",
+            "id": "op-0001",
+            "enabled": true,
+            "depends_on": [],
+            "seq": 1
+        },
+        {
+            "notes": [],
+            "action": "create",
+            "phase": 1,
+            "area": "dlp",
+            "endpoint": "data-profiles",
+            "endpoint_key": "dlp/data-profiles",
+            "write": "dlp",
+            "container": null,
+            "name": "GCX_PAB",
+            "source_name": "GCX_PAB",
+            "url": "https://api.dlp.paloaltonetworks.com/v2/api/data-profiles",
+            "query": [],
+            "position": null,
+            "target_id": null,
+            "target_hash": null,
+            "body": {
+                "name": "GCX_PAB",
+                "description": null,
+                "version": 1,
+                "profile_type": "advanced",
+                "profile_status": "active",
+                "type": "custom",
+                "advance_data_patterns_rule_request": [
+                    "(GCX_PAB high any)"
+                ],
+                "detection_rules": [
+                    {
+                        "rule_type": "expression_tree",
+                        "expression_tree": {
+                            "operator_type": "and",
+                            "rule_item": null,
+                            "sub_expressions": [
+                                {
+                                    "operator_type": null,
+                                    "rule_item": {
+                                        "id": "6996dadb59d94019fe3e8228",
+                                        "name": "GCX_PAB",
+                                        "version": 1,
+                                        "detection_technique": "regex",
+                                        "occurrence_operator_type": "any",
+                                        "confidence_level": "high",
+                                        "supported_confidence_levels": [
+                                            "high",
+                                            "low"
+                                        ],
+                                        "by_unique_count": false
+                                    },
+                                    "sub_expressions": []
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "is_parent_managed": false,
+                "is_granular_data_profile": false,
+                "ai_onboarding": false,
+                "tags": {
+                    "classification": [
+                        "pab"
+                    ]
+                },
+                "audit_metadata": {
+                    "created_at": 1771494155935,
+                    "updated_at": 1771494155935,
+                    "created_by": "Strata Cloud Manager",
+                    "updated_by": "Strata Cloud Manager"
+                }
+            },
+            "secrets": [],
+            "reason": "only in left",
+            "blocked": "Enterprise DLP: plan only - the upload into the target tenant is not built yet (review the request below)",
+            "id": "op-0002",
+            "enabled": true,
+            "depends_on": [],
+            "seq": 2
+        },
+        {
+            "notes": [],
+            "action": "create",
+            "phase": 1,
+            "area": "dlp",
+            "endpoint": "data-filtering-profiles",
+            "endpoint_key": "dlp/data-filtering-profiles",
+            "write": "dlp",
+            "container": null,
+            "name": "GCX_PAB",
+            "source_name": "GCX_PAB",
+            "url": "https://api.dlp.paloaltonetworks.com/v2/api/data-filtering-profiles",
+            "query": [],
+            "position": null,
+            "target_id": null,
+            "target_hash": null,
+            "body": {
+                "data_profile_id": {
+                    "__dlp_ref__": "data-profiles:GCX_PAB"
+                },
+                "name": "GCX_PAB",
+                "description": null,
+                "direction": "c2s",
+                "log_severity": "low",
+                "scan_type": "include",
+                "file_based": true,
+                "non_file_based": false,
+                "file_type": [
+                    "asm",
+                    "c_cpp-hdr",
+                    "c_cpp-src",
+                    "cpp-hdr",
+                    "cpp-src",
+                    "csharp",
+                    "csv",
+                    "doc",
+                    "docx",
+                    "gzip",
+                    "java-src",
+                    "jpeg-upload",
+                    "js",
+                    "matlab/obj-c",
+                    "pdf",
+                    "pl",
+                    "powershell",
+                    "png-upload",
+                    "ppt",
+                    "pptx",
+                    "py",
+                    "r",
+                    "rtf",
+                    "ruby",
+                    "tif",
+                    "txt-upload",
+                    "vbs",
+                    "verilog",
+                    "vhdl",
+                    "vsd",
+                    "vsdx",
+                    "vsdm",
+                    "xls",
+                    "xlsx",
+                    "7z"
+                ],
+                "exclusions": {
+                    "exclusion_list": [],
+                    "app_exclusion_list": [],
+                    "url_exclusion_list": []
+                },
+                "rule1": {
+                    "action": "alert",
+                    "response_page": "This file has dlp issues",
+                    "show_rsp_page": "no"
+                },
+                "rule2": null,
+                "criteria_details": [],
+                "exception_rules": [],
+                "is_granular_profile": false,
+                "is_parent_managed": false,
+                "is_end_user_coaching_enabled": null,
+                "euc_template_id": null,
+                "version": 1,
+                "type": "custom",
+                "audit_metadata": {
+                    "created_at": 1771494155935,
+                    "updated_at": 1771494155935,
+                    "created_by": null,
+                    "updated_by": "Strata Cloud Manager"
+                }
+            },
+            "secrets": [],
+            "reason": "only in left",
+            "blocked": "Enterprise DLP: plan only - the upload into the target tenant is not built yet (review the request below)",
+            "id": "op-0003",
+            "enabled": true,
+            "depends_on": [
+                "op-0002"
+            ],
+            "seq": 3
+        },
+        {
+            "notes": [],
+            "action": "update",
+            "phase": 1,
+            "area": "dlp",
+            "endpoint": "ocr-settings",
+            "endpoint_key": "dlp/ocr-settings",
+            "write": "none",
+            "container": null,
+            "name": "endpoint-dlp",
+            "source_name": "endpoint-dlp",
+            "url": "https://api.dlp.paloaltonetworks.com/v2/api/ocr",
+            "query": [],
+            "position": null,
+            "target_id": null,
+            "target_hash": "96e854bdb7d4b27e3ebadb05e9b4e0ecfd7e2626",
+            "body": {
+                "ocr_enablement": "DISABLED",
+                "ocr_enablement_banner": true,
+                "service_name": "endpoint-dlp",
+                "audit_metadata": {
+                    "created_at": 1781027301662,
+                    "updated_at": 1781027301662,
+                    "created_by": null,
+                    "updated_by": null
+                }
+            },
+            "secrets": [],
+            "reason": "changed: audit_metadata.created_at, audit_metadata.created_by, audit_metadata.updated_at, audit_metadata.updated_by, ocr_enablement, ocr_enablement_banner",
+            "blocked": "read-only / documentation endpoint",
+            "id": "op-0004",
+            "enabled": true,
+            "depends_on": [],
+            "seq": 4
+        },
+        {
+            "notes": [],
+            "action": "update",
+            "phase": 1,
+            "area": "dlp",
+            "endpoint": "ocr-settings",
+            "endpoint_key": "dlp/ocr-settings",
+            "write": "none",
+            "container": null,
+            "name": "ngfw",
+            "source_name": "ngfw",
+            "url": "https://api.dlp.paloaltonetworks.com/v2/api/ocr",
+            "query": [],
+            "position": null,
+            "target_id": null,
+            "target_hash": "630341c85c07dec4748f19e7af373df51db7ee7e",
+            "body": {
+                "ocr_enablement": "DISABLED",
+                "ocr_enablement_banner": true,
+                "service_name": "ngfw",
+                "audit_metadata": {
+                    "created_at": 1781027301634,
+                    "updated_at": 1781027301634,
+                    "created_by": null,
+                    "updated_by": null
+                }
+            },
+            "secrets": [],
+            "reason": "changed: audit_metadata.created_at, audit_metadata.created_by, audit_metadata.updated_at, audit_metadata.updated_by, ocr_enablement, ocr_enablement_banner",
+            "blocked": "read-only / documentation endpoint",
+            "id": "op-0005",
+            "enabled": true,
+            "depends_on": [],
+            "seq": 5
+        },
+        {
+            "notes": [],
+            "action": "update",
+            "phase": 1,
+            "area": "dlp",
+            "endpoint": "ocr-settings",
+            "endpoint_key": "dlp/ocr-settings",
+            "write": "none",
+            "container": null,
+            "name": "prisma-access",
+            "source_name": "prisma-access",
+            "url": "https://api.dlp.paloaltonetworks.com/v2/api/ocr",
+            "query": [],
+            "position": null,
+            "target_id": null,
+            "target_hash": "c6e0f4469c83fb642fb9b038396357158ae7a03f",
+            "body": {
+                "ocr_enablement": "DISABLED",
+                "ocr_enablement_banner": true,
+                "service_name": "prisma-access",
+                "audit_metadata": {
+                    "created_at": 1781027301563,
+                    "updated_at": 1781027301564,
+                    "created_by": null,
+                    "updated_by": null
+                }
+            },
+            "secrets": [],
+            "reason": "changed: audit_metadata.created_at, audit_metadata.created_by, audit_metadata.updated_at, audit_metadata.updated_by, ocr_enablement, ocr_enablement_banner",
+            "blocked": "read-only / documentation endpoint",
+            "id": "op-0006",
+            "enabled": true,
+            "depends_on": [],
+            "seq": 6
+        },
+        {
+            "notes": [],
+            "action": "update",
+            "phase": 1,
+            "area": "dlp",
+            "endpoint": "ocr-settings",
+            "endpoint_key": "dlp/ocr-settings",
+            "write": "none",
+            "container": null,
+            "name": "prisma-access-browser",
+            "source_name": "prisma-access-browser",
+            "url": "https://api.dlp.paloaltonetworks.com/v2/api/ocr",
+            "query": [],
+            "position": null,
+            "target_id": null,
+            "target_hash": "26f5ac186387a85926b732a301820e943aab624a",
+            "body": {
+                "ocr_enablement": "ENABLED",
+                "ocr_enablement_banner": true,
+                "service_name": "prisma-access-browser",
+                "audit_metadata": {
+                    "created_at": 1770901659317,
+                    "updated_at": 1770901659319,
+                    "created_by": null,
+                    "updated_by": null
+                }
+            },
+            "secrets": [],
+            "reason": "changed: audit_metadata.created_at, audit_metadata.updated_at",
+            "blocked": "read-only / documentation endpoint",
+            "id": "op-0007",
+            "enabled": true,
+            "depends_on": [],
+            "seq": 7
+        },
+        {
+            "notes": [],
+            "action": "update",
+            "phase": 1,
+            "area": "dlp",
+            "endpoint": "channels",
+            "endpoint_key": "dlp/channels",
+            "write": "none",
+            "container": null,
+            "name": "_",
+            "source_name": "_",
+            "url": "https://api.dlp.paloaltonetworks.com/v1/api/channels",
+            "query": [],
+            "position": null,
+            "target_id": null,
+            "target_hash": "d30a3fc9a97144c57fea5870b8d8cbd6bfb37d53",
+            "body": {
+                "seb": true,
+                "email_dlp": false,
+                "access": true,
+                "airs": false,
+                "saas": false,
+                "ngfw": true,
+                "endpoint_dlp": false
+            },
+            "secrets": [],
+            "reason": "changed: ngfw, saas",
+            "blocked": "read-only / documentation endpoint",
+            "id": "op-0008",
+            "enabled": true,
+            "depends_on": [],
+            "seq": 8
+        }
+    ],
+    "conflicts": [],
+    "warnings": []
+}

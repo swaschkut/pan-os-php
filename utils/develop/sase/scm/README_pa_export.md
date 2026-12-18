@@ -51,6 +51,7 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
 |---|---|
 | `in=scm-api://<TSG_ID>` | tenant; service account `client_id` / `client_secret` are taken from `~/.panconfkeystore` (`tsg_id<TSG_ID>`) or asked for and stored |
 | `area=` | comma separated: `infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`, `dlp`, `cie`, `tenant`; default: all |
+| `cie-groups` | cie area: also read the groups of the directories (`cie/05_groups.json`, slow); default: only their number |
 | `dlp-api-host=` | dlp area: host of the Enterprise DLP API (default `api.dlp.paloaltonetworks.com`) |
 | `dlp-predefined-full` | dlp area: store the predefined entries completely (default: compact against the reference, see [dlp](#dlp)) |
 | `dlp-predefined-update` | dlp area: write the reference `dlp_predefined.json` of pan-os-php from this tenant (maintainer, on demand) |
@@ -527,11 +528,12 @@ accepted on the SCM API host):
 | File | Request | Content |
 |---|---|---|
 | `01_domains` | `GET domains` | the directories of the tenant |
-| `02_groups` | `POST cache-groups` per domain (a query: it reads; 1000 per page) | the groups: common name, distinguished name |
+| `02_group-counts` | `POST cache-groups` per domain, one entry asked for (a query: it reads) | how many groups a directory has |
 | `03_dug-categories` | `GET cloud-dug-definition/category?domain=` | categories / attributes of the cloud dynamic user groups, one entry per domain |
-| `04_dug-groups` | `GET cloud-dug-definition/group?domain=` | the cloud dynamic user groups (definition, constraints) |
+| `04_dug-groups` | `GET cloud-dug-definition/group?domain=` | the cloud dynamic user groups, one entry per group with its definition (`_definition`) |
+| `05_groups` - **only with `cie-groups`** | `POST cache-groups` per domain, 1000 per page | the groups: common name, distinguished name. A directory with thousands of groups takes minutes |
 
-The entries of 2-4 get `_domain` and `_name` (added by the export: the key of the compare). Users are not exported
+The entries of 2-5 get `_domain` and `_name` (added by the export: the key of the compare). Users are not exported
 (personal data). **Not exported, because no API returns it to a service account** (the API of the CIE pages works with
 the session of the browser only): agents, sync intervals, group filters, the attribute mapping, authentication types /
 profiles, CA chains. `scm_pa_compare.php` names these parts as **not checked**.
@@ -541,8 +543,8 @@ profiles, CA chains. `scm_pa_compare.php` names these parts as **not checked**.
 TSG (its `tenant_id` is the CIE tenant id). The activation code (`auth_code`) is not stored. `manifest.json` →
 `tenant`: the products, region / status of CIE; → `cie`: domains, groups (per domain), cloud dynamic user groups.
 
-The field names of the answers of `cache-groups` and of the cloud dynamic user groups are not confirmed against a
-tenant yet (`todo/scm-cie-dlp-iam-coverage.md`).
+Enterprise DLP reads the lists of the public API in a fixed order (`sort=id,asc`): without one the API pages without
+an order and returns about half of a long list (`todo/scm-cie-dlp-iam-coverage.md`).
 
 ### MIGRATION_CHECKLIST.md
 

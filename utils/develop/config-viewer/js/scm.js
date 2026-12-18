@@ -250,7 +250,7 @@ const SCM_PA_VIEWS = {
     muep: { title: 'Mobile User Explicit Proxy', area: 'explicit-proxy', text: 'Explicit proxy of the mobile users: settings, authentication, IP access, block settings, users, proxy server profiles, upstream proxy rules and the forwarding profiles (internal UI API).' },
     pb: { title: 'Prisma Browser', area: 'prisma-browser', text: 'Prisma Browser (Strata Enterprise Browser): user / device groups, applications, plugins, the policies (sign-in, access and data, security, customization) and pending changes.' },
     dlp: { title: 'DLP configuration', area: 'dlp', text: 'Enterprise DLP of the tenant (api.dlp.paloaltonetworks.com, the same SCM key): the custom data patterns, dictionaries, document types, EDM data sets, data profiles and DLP rules, endpoint policies, peripherals, OCR; the settings of data filtering, exclusion lists, tenant settings, ICAP. Predefined entries (vendor content) are listed only where this tenant is not as the reference of pan-os-php (…-predefined).' },
-    cie: { title: 'CIE', area: 'cie', text: 'Cloud Identity Engine of the tenant (public Directory Sync API, the same SCM key): the domains (directories), their groups and the cloud dynamic user groups - per domain.' },
+    cie: { title: 'CIE', area: 'cie', text: 'Cloud Identity Engine of the tenant (public Directory Sync API, the same SCM key): the domains (directories), how many groups each has, the cloud dynamic user groups - per domain. The groups themselves only on demand.' },
     licences: { title: 'Licences and instances', area: 'tenant', text: 'The product instances of the TSG (Subscription Service): which products, licence, status, region and their associations - also which Cloud Identity Engine belongs to the tenant (app_id directory_sync). The activation code of a licence is not stored.' },
     sa: { title: 'Service accounts', area: 'iam', text: 'Identity & Access of the tenant: roles, custom roles, permission sets, service accounts, access policies, permissions.' },
 };
@@ -276,8 +276,10 @@ async function scmPaPage(base, page, canWrite, redraw) {
     const def = SCM_PA_VIEWS[page];
     const r = await api('GET', base + '/scm/pa/' + page);
     const box = el('div', {});
+    // Cloud Identity Engine: the groups of the directories only on demand (a large directory takes minutes)
+    const cieGroups = el('input', { type: 'checkbox' });
     const live = canWrite ? liveForm(r, { keyLabel: 'SCM key', path: base + '/scm-pa/runs', runs: base + '/runs', redraw, done: def.title + ' read live',
-        body: () => ({ page }), noKey: 'Live: you have no SCM key yet (Account, My API keys, kind "SCM": the service account - client id / secret - and the TSG id).' }) : null;
+        body: () => (page === 'cie' ? { page, cie_groups: cieGroups.checked } : { page }), noKey: 'Live: you have no SCM key yet (Account, My API keys, kind "SCM": the service account - client id / secret - and the TSG id).' }) : null;
     const epStatus = (s) => { const all = Object.values(s.endpoints), ok = all.filter(e => e.status === 'ok').length, na = all.filter(e => e.status === 'unavailable').length;
         return ok + ' of ' + all.length + ' read' + (na ? ', ' + na + ' not available' : '') + (all.length - ok - na ? ', ' + (all.length - ok - na) + ' error' : ''); };
     let vc = null;
@@ -381,7 +383,8 @@ async function scmPaPage(base, page, canWrite, redraw) {
     }
     if (r.states.length) vc = viewCompare(r.states, 'state', view, compare);
     box.append(el('h3', { text: ({ iam: 'Identity & Access - ', dlp: 'Enterprise DLP - ', cie: 'Cloud Identity Engine - ', tenant: 'Tenant - ' }[def.area] || 'Prisma Access - ') + def.title }), el('p', { class: 'muted', text: def.text + ' As the SCM API gives them: from the SCM import of the project (it reads these areas as well) or read live with your SCM key (scm_pa_export.php area=' + def.area + '); View one state or Compare two (scm_pa_compare.php). Read only.' }),
-        ...[(r.not_checked || []).length ? el('div', { class: 'dirty' }, el('p', { text: 'Not checked - no API returns these parts to a service account: they are not in the states below and not in their compare. Check them in the web UI of the tenant:' }), el('ul', {}, r.not_checked.map(t => el('li', { text: t })))) : null, live, list, vc].filter(x => x));
+        ...[page === 'cie' && canWrite ? el('label', { class: 'row' }, cieGroups, el('span', { text: ' Read live also reads the groups of the directories (takes minutes for a large directory). Without it: only how many groups a directory has; the SCM import of the project never reads them.' })) : null,
+            (r.not_checked || []).length ? el('div', { class: 'dirty' }, el('p', { text: 'Not checked - no API returns these parts to a service account: they are not in the states below and not in their compare. Check them in the web UI of the tenant:' }), el('ul', {}, r.not_checked.map(t => el('li', { text: t })))) : null, live, list, vc].filter(x => x));
     if (vc) await vc.ready;
     return box;
 }
