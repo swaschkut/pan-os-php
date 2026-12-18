@@ -18,9 +18,13 @@
  */
 
 /**
- * type=stats actions=display-bpa on an SCM configuration ( BuckbeakConf ): "Buckbeak full" counts container All once -
- * before BuckbeakConf::display_bp_statistics() started from the figures of All and added All a second time with the
- * other containers. Synthetic configuration tests/input/SCM-import.xml with two rules added to container All.
+ * type=stats actions=display-bpa on an SCM configuration ( BuckbeakConf ), synthetic configuration
+ * tests/input/SCM-import.xml with two rules added to container All and one to a snippet attached nowhere:
+ *   - "Buckbeak full" counts container All once ( before: BuckbeakConf::display_bp_statistics() started from the
+ *     figures of All and added All a second time with the other containers )
+ *   - the rules of a snippet that is attached at least once are counted once in "Buckbeak full", every snippet and every
+ *     cloud / on-prem device has its own entry ( a snippet with "attached to": the folders / devices, empty: attached
+ *     nowhere - then not in "Buckbeak full" )
  *
  *   php tests/test_stats_scm.php
  */
@@ -55,6 +59,14 @@ $rules->appendXML( '<pre-rulebase><security><rules>'
     . '<application><member>any</member></application><service><member>application-default</member></service><action>deny</action><disabled>yes</disabled></entry>'
     . '</rules></security></pre-rulebase>' );
 $all->appendChild( $rules );
+// a snippet attached nowhere with one rule: its own entry, not in "Buckbeak full"
+$paris = $xp->query( "/config/devices/entry/snippet/entry[@name='Paris Datacenter']" )->item( 0 );
+$rules = $doc->createDocumentFragment();
+$rules->appendXML( '<pre-rulebase><security><rules><entry name="paris-allow"><from><member>any</member></from><to><member>any</member></to>'
+    . '<source><member>any</member></source><destination><member>any</member></destination><source-user><member>any</member></source-user>'
+    . '<category><member>any</member></category><application><member>any</member></application><service><member>application-default</member></service>'
+    . '<action>allow</action></entry></rules></security></pre-rulebase>' );
+$paris->appendChild( $rules );
 $doc->save( $dir . '/scm.xml' );
 
 // "Buckbeak full" and the entries of the containers of one configuration
@@ -71,8 +83,8 @@ $stats = function( string $file ) use ( $repo ) {
             $h = preg_replace( '/\033\[[0-9;]*m/', '', (string)$o['header'] );
             if( strpos( $h, "'Buckbeak full'" ) !== FALSE )
                 $full = $o;
-            elseif( preg_match( "/^BP\/Visibility Statistics for Container '([^']+)'/", $h, $m ) )
-                $containers[$m[1]] = $o;
+            elseif( preg_match( "/^BP\/Visibility Statistics for (Container|DeviceCloud|DeviceOnPrem|Snippet) '([^']+)'/", $h, $m ) )
+                $containers[$m[1] . ':' . $m[2]] = $o;
         }
         foreach( $o as $v )
             $walk( $v );
@@ -84,7 +96,7 @@ copy( $repo . '/tests/input/SCM-import.xml', $dir . '/scm-before.xml' );
 list( $before ) = $stats( $dir . '/scm-before.xml' );
 list( $full, $containers ) = $stats( $dir . '/scm.xml' );
 
-eq( array( is_array( $before ), is_array( $full ), (int)( $containers['All']['security rules'] ?? -1 ) ), array( TRUE, TRUE, 2 ),
+eq( array( is_array( $before ), is_array( $full ), (int)( $containers['Container:All']['security rules'] ?? -1 ) ), array( TRUE, TRUE, 2 ),
     'setup: "Buckbeak full" before / after, the entry of container All ( 2 security rules )' );
 // the two rules of All change "Buckbeak full" by exactly their own figures ( before: twice )
 $delta = array();
@@ -93,8 +105,21 @@ foreach( array( 'security rules', 'security rules allow', 'security rules enable
 eq( $delta, array( 'security rules' => 2, 'security rules allow' => 1, 'security rules enabled' => 1, 'security rules disabled' => 1 ),
     '"Buckbeak full": the rules of container All counted once ( 2 rules, 1 allow, 1 enabled, 1 disabled )' );
 // and they are the figures of the entry of All
-eq( array( (int)$containers['All']['security rules allow'], (int)$containers['All']['security rules enabled'], (int)$containers['All']['security rules disabled'] ),
+eq( array( (int)$containers['Container:All']['security rules allow'], (int)$containers['Container:All']['security rules enabled'], (int)$containers['Container:All']['security rules disabled'] ),
     array( 1, 1, 1 ), 'the entry of container All: 1 allow, 1 enabled, 1 disabled' );
+
+// way A: a snippet that is attached at least once - counted once in "Buckbeak full", and its own entry ( with where it is
+// attached ); a snippet attached nowhere - its own entry, not in "Buckbeak full"; a cloud / on-prem device - its own entry
+eq( array( (int)( $containers['Snippet:Panorama-Shared']['security rules'] ?? -1 ), $containers['Snippet:Panorama-Shared']['attached to'] ?? null,
+    (int)( $containers['Snippet:Paris Datacenter']['security rules'] ?? -1 ), $containers['Snippet:Paris Datacenter']['attached to'] ?? null,
+    (int)( $containers['DeviceCloud:Mobile Users Explicit Proxy']['security rules'] ?? -1 ) ),
+    array( 2, 'All', 1, '', 1 ), 'own entries: attached snippet ( attached to All ), snippet attached nowhere ( attached to "" ), cloud device' );
+$expected = 0;
+foreach( $containers as $key => $c )
+    if( strpos( $key, 'Snippet:' ) !== 0 || ( $c['attached to'] ?? '' ) !== '' )
+        $expected += (int)$c['security rules'];
+eq( (int)( $full['security rules'] ?? -1 ), $expected,
+    '"Buckbeak full" = the sum of the entries of folders, devices and attached snippets ( each once; the snippet attached nowhere not )' );
 
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

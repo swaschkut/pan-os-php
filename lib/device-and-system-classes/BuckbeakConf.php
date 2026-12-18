@@ -799,20 +799,27 @@ class BuckbeakConf
         $tmpArray = $this->getDeviceOnPrems();
         $folderArray = array_merge( $tmpArray, $folderArray );
 
-        //Todo: swaschkut 20260106
-        // how to include snippets??? attach to folder/container??
+        // the snippets: each one that is attached ( to a folder or a device, at least once ) counted once - a snippet
+        // attached nowhere stays out, as in display_statistics(); each snippet has its own entry as well ( location
+        // = the snippet, as in the rule export )
+        foreach( $this->getSnippets() as $snippet )
+        {
+            /** @var Snippet $snippet */
+            if( count($snippet->getReferences()) > 0 )
+                $folderArray[] = $snippet;
+        }
 
         foreach( $folderArray as $deviceGroup )
         {
             // container All: its figures are the start ( get_bp_statistics() of BuckbeakConf ) - before it was added a
             // second time, every figure of "Buckbeak full" held All twice ( as display_statistics() does: skip it )
-            if( $deviceGroup->name() == "All" )
+            if( $deviceGroup->name() == "All" && get_class($deviceGroup) == "Container" )
                 continue;
 
             $stdoutarray2 = $deviceGroup->get_bp_statistics( $is_SCM );
             foreach ($stdoutarray2 as $key2 => $stdoutarray_value)
             {
-                if( $key2 == "header" || $key2 == "type" || $key2 == "statstype" )
+                if( $key2 == "header" || $key2 == "type" || $key2 == "statstype" || $key2 == "attached to" )
                     continue;
 
                 if( strpos( $key2, "calc" ) !== FALSE || strpos( $key2, "percentage" ) !== FALSE || strpos( $key2, "type" ) !== FALSE )
