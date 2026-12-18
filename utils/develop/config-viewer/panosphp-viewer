@@ -17,6 +17,7 @@
 #   ./panosphp-viewer maintenance [on [reason] | off | status | wait]   no new runs from the queue (they wait), the runs
 #                                        that still run; off: the queue goes on (Account, Version in the browser)
 #   ./panosphp-viewer channel            the channel of this installation (alpha, beta, ...) and the ones it could change to
+#   ./panosphp-viewer channel <name>     change to this channel (checked first: the viewer of the channel can read the data)
 #   ./panosphp-viewer diagnostics [note]  why runs wait, is the job runner alive, ... - and a file for the support
 #                                        (encrypted, with the state and logs of the containers); also when they do not run
 #
@@ -438,12 +439,107 @@ maintenance)
     esac
     ;;
 channel)
-    # the channel of this installation and the ones it could change to (the change itself: docs "Change the channel of
-    # an installation" - .env and the installer of the new channel)
+    # ./panosphp-viewer channel            the channel of this installation and the ones it could change to
+    # ./panosphp-viewer channel <name>     change to this channel (todo/config-viewer-channel-switch.md):
+    #   the image of the channel is pulled and asked for its data schema number first - an image that can not read the
+    #   data of this installation (smaller number) is refused before anything is changed. Then: maintenance mode,
+    #   VIEWER_IMAGE in .env, the files of the installation from the new image, the normal update. The viewer does not
+    #   answer on the new channel afterwards: .env and the files back, the image before is started again.
     need_docker
     case "${1:-show}" in
         show|json) in_web php bin/channel.php "$@" || fail "the viewer does not run (./panosphp-viewer start)" ;;
-        *) fail "channel [show | json]" ;;
+        -*) fail "channel [show | json | <name> [--now]]" ;;
+        *)
+            name="$1"; now=""
+            case "${2:-}" in "") ;; --now) now="--now" ;; *) fail "channel [show | json | <name> [--now]]" ;; esac
+            [ ! -f "$HERE/images.tar.gz" ] || fail "an air-gap installation (images.tar.gz): unpack the bundle of the channel $name over this folder and run ./panosphp-viewer update"
+            target="$(in_web php bin/channel.php target "$name")" || fail "channel $name: not changed (no reason above: the viewer does not run - ./panosphp-viewer start; its data are asked for their schema number)"
+            read -r new_image data_schema from <<< "$(printf '%s' "$target" | tr -d '\r' | tail -1)"
+            [ -n "$new_image" ] && [ -n "$data_schema" ] || fail "channel $name: no answer of the viewer - not changed"
+            old_image="$(setting VIEWER_IMAGE)"
+            say "channel: ${from} -> $name   (image $new_image)"
+            say "pulling $new_image ..."
+            "$DOCKER" pull "$new_image" || fail "the image $new_image could not be pulled - nothing was changed"
+            # the data schema number of the new image (an image from before the number: no answer = 0)
+            new_schema="$("$DOCKER" run --rm --entrypoint php "$new_image" "$VIEWER_IN_IMAGE/bin/channel.php" schema 2>/dev/null | tr -d '\r' | tail -1)" || new_schema=""
+            case "$new_schema" in ""|*[!0-9]*) new_schema=0 ;; esac
+            if [ "$new_schema" -lt "$data_schema" ]; then
+                in_web php bin/channel.php done "${from}" "$name" "refused: data schema $data_schema, the image $new_image reads $new_schema" >/dev/null 2>&1 || true
+                say "REFUSED - nothing was changed."
+                say "  the data of this installation have the data schema $data_schema; the viewer of the channel $name ($new_image) reads"
+                say "  $new_schema$([ "$new_schema" = 0 ] && printf ' (it does not know the number: an image from before it)') - it could not open the data."
+                say "  Going back to an older channel needs the backup of the data from before the change to the newer one"
+                say "  (docs: \"Change the channel of an installation\")."
+                exit 1
+            fi
+            say "data schema: the data $data_schema, the viewer of $name $new_schema - fits"
+            # maintenance mode; the runs that run are waited for (--now: not)
+            in_web php bin/maintenance.php on --update >/dev/null 2>&1 || true
+            if [ -z "$now" ]; then
+                in_web php bin/maintenance.php wait || fail "stopped - nothing was changed; the maintenance mode stays on (./panosphp-viewer maintenance off, or channel $name again)"
+            fi
+            # .env and the files of the installation as they are now: the way back
+            back="$(mktemp -d "${TMPDIR:-/tmp}/panosphp-channel.XXXXXX")" || fail "no temporary folder - nothing was changed"
+            files="panosphp-viewer docker-compose.yml docker-compose.https.yml docker/Caddyfile"
+            cp "$ENV_FILE" "$back/.env"
+            for f in $files; do [ ! -f "$f" ] || { mkdir -p "$back/$(dirname "$f")"; cp -p "$f" "$back/$f"; }; done
+            restore() {
+                local f
+                cat "$back/.env" > "$ENV_FILE"
+                for f in $files; do
+                    [ -f "$back/$f" ] || continue
+                    cmp -s "$back/$f" "$f" && continue
+                    # this script runs: it is replaced as a new file, never written into
+                    if [ "$f" = panosphp-viewer ]; then cp -p "$back/$f" "$f.tmp" && mv -f "$f.tmp" "$f"; else cat "$back/$f" > "$f"; fi
+                done
+            }
+            # VIEWER_IMAGE in .env (written into the file: it keeps its owner and mode)
+            { grep -v '^VIEWER_IMAGE=' "$back/.env" || true; printf 'VIEWER_IMAGE=%s\n' "$new_image"; } > "$back/.env.new"
+            cat "$back/.env.new" > "$ENV_FILE"
+            # the files of the installation of the new channel, as the update from the browser does (docker/update.sh)
+            if [ "$(setting VIEWER_UPDATE_FILES | tr 'A-Z' 'a-z')" = no ]; then
+                say "VIEWER_UPDATE_FILES=no: the files of the installation are kept"
+            else
+                for f in $files; do
+                    "$DOCKER" run --rm --entrypoint cat "$new_image" "$VIEWER_IN_IMAGE/$f" > "$back/new" 2>/dev/null && [ -s "$back/new" ] || continue
+                    [ -f "$f" ] && cmp -s "$back/new" "$f" && continue
+                    mkdir -p "$(dirname "$f")"
+                    if [ "$f" = panosphp-viewer ]; then
+                        cp -p "$f" "$f.tmp" && cat "$back/new" > "$f.tmp" && mv -f "$f.tmp" "$f"
+                    elif [ -f "$f" ]; then cat "$back/new" > "$f"
+                    else cp "$back/new" "$f"; fi
+                    say "new: $f"
+                done
+                chmod +x panosphp-viewer
+            fi
+            # the normal update, with the script of the new channel (VIEWER_IMAGE of the environment must not win over .env)
+            ok=yes
+            ( unset VIEWER_IMAGE; "$HERE/panosphp-viewer" update --now < /dev/null ) || ok=no
+            if [ "$ok" = yes ]; then
+                ok=no
+                unset VIEWER_IMAGE
+                for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+                    if in_web php bin/channel.php json 2>/dev/null | grep -q "\"current\": *\"$name\""; then ok=yes; break; fi
+                    sleep "${PANOSPHP_TEST_SLEEP:-3}"
+                done
+            fi
+            if [ "$ok" = no ]; then
+                say "the viewer does not answer on the channel $name - back to ${old_image:-the image before} ..."
+                restore
+                ( export VIEWER_IMAGE="$old_image"; [ -n "$old_image" ] || unset VIEWER_IMAGE; compose up -d ) || true
+                wait_web || true
+                in_web php bin/maintenance.php off --update >/dev/null 2>&1 || true
+                in_web php bin/channel.php done "${from}" "$name" "failed: the viewer did not answer on the new channel - back to the image before" >/dev/null 2>&1 || true
+                rm -rf "$back"
+                say "  if the viewer says now that its data were written by a newer config viewer: the viewer of $name opened"
+                say "  them before it failed - restore the backup of the data, or change to $name again."
+                fail "channel $name: NOT changed - .env and the files of the installation are as before (./panosphp-viewer status, logs)"
+            fi
+            in_web php bin/channel.php done "${from}" "$name" "changed: $new_image" >/dev/null 2>&1 || true
+            rm -rf "$back"
+            say "channel: $name   (image $new_image)"
+            [ -z "$old_image" ] || say "the image before stays on this computer (the way back while the data schema fits): $DOCKER image rm $old_image"
+            ;;
     esac
     ;;
 diagnostics)
@@ -510,7 +606,7 @@ update)
     say "config viewer: $(url)"
     ;;
 help|-h|--help)
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
 *)
     fail "unknown command: $cmd (./panosphp-viewer help)" ;;
 esac

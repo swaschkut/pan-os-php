@@ -25,6 +25,8 @@
  *   - the data schema number: written into new data and into data from before the number; data of a newer viewer are
  *     not opened ( the change to an older channel is refused instead of breaking the data )
  *   - bin/channel.php ( show, json, schema ), GET update: the channel for an administrator only
+ *   - ./panosphp-viewer channel <name> ( step 2, with a stand-in docker ): what is refused before any change, the change,
+ *     the way back when the viewer does not come up on the new channel
  *
  *   php tests/test_config_viewer_channel.php
  */
@@ -136,6 +138,128 @@ $a = $get( 'admin1', 'admin-secret-1' );
 $b = $get( 'bob', 'bob-secret-12' );
 eq( array( $a['channel']['current'] ?? null, count( $a['channel']['channels'] ?? array() ), is_string( $b['version'] ?? null ), array_key_exists( 'channel', (array)$b ) ),
     array( 'beta', 4, TRUE, FALSE ), 'GET update: an administrator gets the channel, another user the version only' );
+
+
+// ---- ./panosphp-viewer channel <name> ( step 2 ): with a stand-in docker
+//   exec … web <cmd>                    runs here, on the data of this test; the image of "the container" is the one of
+//                                        .env ( FAKE_STUCK: always this one - a viewer that does not come up on the new image )
+//   run --entrypoint php <image> … schema   FAKE_SCHEMA ( JSON image => number ), an image not in it: no answer
+//   run --entrypoint cat <image> <file>     the file of FAKE_NEWFILES ( the files of the installation in the new image )
+if( stripos( PHP_OS, 'WIN' ) === 0 || !is_executable( '/bin/bash' ) )
+    print "(./panosphp-viewer channel <name>: not tested here - no bash)\n";
+else
+{
+    $inst = $dataDir( 'inst' ); $bin = $dataDir( 'bin' ); $new = $dataDir( 'newfiles' ); $cliData = $dataDir( 'clidata' );
+    foreach( array( 'panosphp-viewer', 'docker-compose.yml', 'docker-compose.https.yml' ) as $f )
+        copy( $viewer . '/' . $f, $inst . '/' . $f );
+    chmod( $inst . '/panosphp-viewer', 0755 );
+    file_put_contents( $new . '/docker-compose.yml', file_get_contents( $viewer . '/docker-compose.yml' ) . "# of the new channel\n" );
+    file_put_contents( $bin . '/docker', '#!' . PHP_BINARY . "\n" . <<<'FAKE'
+<?php
+$a = array_slice( $argv, 1 );
+file_put_contents( getenv( 'FAKE_LOG' ), implode( ' ', $a ) . "\n", FILE_APPEND );
+if( $a[0] === 'version' ) exit( 0 );
+if( $a[0] === 'pull' ) exit( getenv( 'FAKE_NOPULL' ) ? 1 : 0 );
+if( $a[0] === 'run' )
+{
+    $i = array_search( '--entrypoint', $a );
+    $what = $a[$i + 1]; $image = $a[$i + 2]; $arg = $a[$i + 3];
+    if( $what === 'php' )
+    {
+        $n = json_decode( (string)getenv( 'FAKE_SCHEMA' ), TRUE )[$image] ?? null;
+        if( $n === null ) { fwrite( STDERR, "Could not open input file\n" ); exit( 1 ); }
+        echo $n, "\n"; exit( 0 );
+    }
+    $f = getenv( 'FAKE_NEWFILES' ) . '/' . substr( $arg, strlen( '/tools/pan-os-php/utils/develop/config-viewer/' ) );
+    if( !is_file( $f ) ) exit( 1 );
+    readfile( $f ); exit( 0 );
+}
+if( $a[0] !== 'compose' ) exit( 1 );
+if( ( $a[1] ?? '' ) === 'version' ) exit( 0 );
+$i = 1;
+while( isset( $a[$i] ) && $a[$i] === '-f' ) $i += 2;
+if( ( $a[$i] ?? '' ) !== 'exec' ) exit( 0 );
+$j = array_search( 'web', $a );
+$cmd = array_slice( $a, $j + 1 );
+if( $cmd[0] === 'php' ) $cmd[0] = PHP_BINARY;
+$image = getenv( 'FAKE_STUCK' ) ?: ( preg_match( '/^VIEWER_IMAGE=(.*)$/m', (string)file_get_contents( '.env' ), $m ) ? trim( $m[1] ) : '' );
+$p = proc_open( $cmd, array( 0 => STDIN, 1 => STDOUT, 2 => STDERR ), $pipes, getenv( 'FAKE_VIEWER' ),
+    array( 'PATH' => getenv( 'PATH' ), 'PANOSPHP_VIEWER_DATA' => getenv( 'FAKE_DATA' ), 'PANOSPHP_VIEWER_IMAGE' => $image ) );
+exit( proc_close( $p ) );
+FAKE
+    );
+    chmod( $bin . '/docker', 0755 );
+    $app = new ViewerApp( $cliData );
+    $app->userCreate( 'admin1', 'admin-secret-1', TRUE );
+    $beta = 'registry.example.com:5000/mirror/pan-os-php:beta';
+    $alpha = 'registry.example.com:5000/mirror/pan-os-php:alpha';
+    $envText = "VIEWER_PORT=8080\nVIEWER_IMAGE=" . $beta . "\nVIEWER_DOMAIN=viewer.example.com\n";
+    $log = $base . '/docker.log';
+    $pv = function( array $args, array $more = array() ) use ( $inst, $bin, $log, $viewer, $new, $cliData, $envText, $alpha ) {
+        file_put_contents( $inst . '/.env', $envText );
+        copy( $viewer . '/docker-compose.yml', $inst . '/docker-compose.yml' );
+        @unlink( $log );
+        $r = cli_raw( array_merge( array( '/bin/bash', $inst . '/panosphp-viewer' ), $args ), $more + array( 'PATH' => $bin . ':' . getenv( 'PATH' ), 'FAKE_LOG' => $log, 'FAKE_VIEWER' => $viewer,
+            'FAKE_DATA' => $cliData, 'FAKE_NEWFILES' => $new, 'FAKE_SCHEMA' => json_encode( array( $alpha => ViewerApp::DATA_SCHEMA ) ), 'PANOSPHP_TEST_SLEEP' => '0', 'HOME' => $inst ) );
+        $calls = is_file( $log ) ? file( $log, FILE_IGNORE_NEW_LINES ) : array();
+        return array( $r[0], $r[1] . "\n" . $r[2], $calls, (string)file_get_contents( $inst . '/.env' ) );
+    };
+    function cli_raw( array $cmd, array $env ): array
+    {
+        $p = proc_open( $cmd, array( 0 => array( 'file', '/dev/null', 'r' ), 1 => array( 'pipe', 'w' ), 2 => array( 'pipe', 'w' ) ), $pipes, null, $env );
+        $out = stream_get_contents( $pipes[1] ); $err = stream_get_contents( $pipes[2] );
+        return array( proc_close( $p ), $out, $err );
+    }
+    $lastAudit = function() use ( $cliData ) {
+        $db = new PDO( 'sqlite:' . $cliData . '/viewer.sqlite' );
+        $r = $db->query( "SELECT user, route, detail FROM audit WHERE route = 'cli/channel' ORDER BY id DESC LIMIT 1" )->fetch( PDO::FETCH_ASSOC );
+        return $r ? array( $r['user'], json_decode( (string)$r['detail'], TRUE ) ) : null;
+    };
+    $changed = function( array $calls ) { return array_values( preg_grep( '/^(pull|compose .* up -d|run )/', $calls ) ); };
+
+    // not possible: nothing is pulled, nothing is changed
+    foreach( array( 'dev' => 'not available yet', 'beta' => 'on the channel beta already', 'gamma' => 'unknown channel: gamma (alpha, beta, dev, main)' ) as $name => $why )
+    {
+        list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', $name ) );
+        eq( array( $code, strpos( $out, $why ) !== FALSE, $changed( $calls ), $envNow === $envText ), array( 1, TRUE, array(), TRUE ), 'channel ' . $name . ': refused ( ' . $why . ' ), nothing pulled, .env as before' );
+    }
+    $app->offlineSet( $app->userByName( 'admin1' ), TRUE );
+    list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ) );
+    eq( array( $code, strpos( $out, 'offline mode' ) !== FALSE, $changed( $calls ), $envNow === $envText ), array( 1, TRUE, array(), TRUE ), 'channel alpha in the offline mode: refused, nothing pulled' );
+    $app->offlineSet( $app->userByName( 'admin1' ), FALSE );
+    file_put_contents( $inst . '/images.tar.gz', 'x' );
+    list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ) );
+    unlink( $inst . '/images.tar.gz' );
+    eq( array( $code, strpos( $out, 'air-gap installation' ) !== FALSE, $changed( $calls ), $envNow === $envText ), array( 1, TRUE, array(), TRUE ), 'channel alpha with images.tar.gz ( air gap ): refused' );
+    list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ), array( 'FAKE_NOPULL' => '1' ) );
+    eq( array( $code, strpos( $out, 'could not be pulled - nothing was changed' ) !== FALSE, $envNow === $envText, preg_grep( '/up -d/', $calls ) ), array( 1, TRUE, TRUE, array() ), 'channel alpha, the image can not be pulled: nothing changed' );
+
+    // the image of the channel can not read the data ( here: an image from before the number ): refused before any change
+    list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ), array( 'FAKE_SCHEMA' => '{}' ) );
+    eq( array( $code, strpos( $out, 'REFUSED - nothing was changed' ) !== FALSE, strpos( $out, 'have the data schema ' . ViewerApp::DATA_SCHEMA ) !== FALSE, $envNow === $envText, preg_grep( '/up -d|maintenance/', $calls ),
+            $lastAudit()[1]['result'] ?? null ),
+        array( 1, TRUE, TRUE, TRUE, array(), 'refused: data schema ' . ViewerApp::DATA_SCHEMA . ', the image ' . $alpha . ' reads 0' ),
+        'channel alpha, its image reads a smaller data schema: refused before maintenance mode / .env / restart; audit log' );
+
+    // the change: the repository of the installation with the tag of the channel; .env, the files, the update; audit log
+    list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ), array( 'VIEWER_IMAGE' => $beta ) );
+    $order = array_values( preg_grep( '/^(pull |run .*schema$|compose .* (pull|up -d)$)/', $calls ) );
+    eq( array( $code, $envNow, $order[0] ?? null, (bool)preg_match( '/schema$/', $order[1] ?? '' ), array_slice( $order, 2 ), strpos( $out, 'new: docker-compose.yml' ) !== FALSE,
+            substr( (string)file_get_contents( $inst . '/docker-compose.yml' ), -21 ), $lastAudit(), $app->maintenanceInfo( TRUE ) === null ),
+        array( 0, "VIEWER_PORT=8080\nVIEWER_DOMAIN=viewer.example.com\nVIEWER_IMAGE=" . $alpha . "\n", 'pull ' . $alpha, TRUE, array( 'compose -f docker-compose.yml pull', 'compose -f docker-compose.yml up -d' ), TRUE,
+            "# of the new channel\n", array( '(command line)', array( 'source' => 'beta', 'target' => 'alpha', 'result' => 'changed: ' . $alpha ) ), TRUE ),
+        'channel alpha: image pulled and asked first, then VIEWER_IMAGE in .env ( the other settings stay ), the files of the new image, the update; audit log; maintenance mode off' );
+    list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ), array( 'VIEWER_UPDATE_FILES' => 'no' ) );
+    eq( array( $code, strpos( $out, 'VIEWER_UPDATE_FILES=no' ) !== FALSE, file_get_contents( $inst . '/docker-compose.yml' ) === file_get_contents( $viewer . '/docker-compose.yml' ) ),
+        array( 0, TRUE, TRUE ), 'channel alpha with VIEWER_UPDATE_FILES=no: the files of the installation are kept' );
+
+    // the viewer does not come up on the new channel: .env and the files back, the image before is started again
+    list( $code, $out, $calls, $envNow ) = $pv( array( 'channel', 'alpha' ), array( 'FAKE_STUCK' => $beta ) );
+    eq( array( $code, strpos( $out, 'NOT changed' ) !== FALSE, $envNow === $envText, file_get_contents( $inst . '/docker-compose.yml' ) === file_get_contents( $viewer . '/docker-compose.yml' ),
+            count( preg_grep( '/up -d$/', $calls ) ), substr( (string)( $lastAudit()[1]['result'] ?? '' ), 0, 7 ), $app->maintenanceInfo( TRUE ) === null, glob( $inst . '/*.tmp' ) ),
+        array( 1, TRUE, TRUE, TRUE, 2, 'failed:', TRUE, array() ),
+        'channel alpha, the viewer does not answer on it: .env and the files as before, started again with the image before, maintenance mode off, audit log' );
+}
 
 print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

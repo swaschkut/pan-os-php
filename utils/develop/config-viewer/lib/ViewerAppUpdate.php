@@ -147,6 +147,36 @@ trait ViewerAppUpdate
             'schema' => array( 'viewer' => self::DATA_SCHEMA, 'data' => $this->dataSchema() ) );
     }
 
+    /**
+     * The change to a channel ( ./panosphp-viewer channel <name>; todo/config-viewer-channel-switch.md ): its image -
+     * the repository of the image of this installation with the tag of the channel - or the reason why not.
+     * @return array name, image, from ( channel now, null: an image of its own ), from_image, schema ( of the data )
+     */
+    public function channelTarget( string $name ): array
+    {
+        $info = $this->channelInfo();
+        $names = array();
+        foreach( $info['channels'] as $c )
+        {
+            $names[] = $c['name'];
+            if( $c['name'] !== $name )
+                continue;
+            if( $c['current'] )
+                throw new ViewerException( 'this installation is on the channel ' . $name . ' already (for a newer version of it: ./panosphp-viewer update)', 409 );
+            if( !$c['viewer'] )
+                throw new ViewerException( 'the channel ' . $name . ' can not be chosen: ' . ( $c['note'] !== '' ? $c['note'] : 'not available yet' ), 409 );
+            if( $this->offlineOn() )
+                throw new ViewerException( 'offline mode: the image of another channel comes from the registry in the internet - turn the offline mode off (Account, Version), or install an air-gap bundle of the channel ' . $name, 409 );
+            $image = (string)$info['image'];
+            // the repository: without the digest, without the tag ( a ":" after the last "/" )
+            $repo = preg_replace( '#:[^:/]+$#', '', preg_replace( '/@.*$/', '', $image ) );
+            if( $repo === '' )
+                $repo = 'swaschkut/pan-os-php';
+            return array( 'name' => $name, 'image' => $repo . ':' . $c['tag'], 'from' => $info['current'], 'from_image' => $image !== '' ? $image : null, 'schema' => $info['schema']['data'] );
+        }
+        throw new ViewerException( 'unknown channel: ' . $name . ' (' . implode( ', ', $names ) . ')', 404 );
+    }
+
     public function updateInfo( bool $admin ): array
     {
         $local = $this->updateRead( 'local.json' );

@@ -25,6 +25,29 @@ if( $cmd === 'schema' )
     print ViewerApp::DATA_SCHEMA . "\n";
     exit( 0 );
 }
+// for ./panosphp-viewer channel <name>:
+//   target <name>             "<image> <data schema number> <channel now | ->", or the reason why not ( exit code 1 )
+//   done <from> <to> <result> the change into the audit log ( shown to the administrators after their next login )
+if( $cmd === 'target' || $cmd === 'done' )
+{
+    try
+    {
+        $app = new ViewerApp();
+        if( $cmd === 'target' )
+        {
+            $t = $app->channelTarget( (string)( $argv[2] ?? '' ) );
+            print $t['image'] . ' ' . $t['schema'] . ' ' . ( $t['from'] ?? '-' ) . "\n";
+        }
+        else
+            $app->cliDone( 'channel', array( 'source' => (string)( $argv[2] ?? '' ), 'target' => (string)( $argv[3] ?? '' ), 'result' => (string)( $argv[4] ?? '' ) ) );
+    }
+    catch( Throwable $e )
+    {
+        fwrite( STDERR, $e->getMessage() . "\n" );
+        exit( 1 );
+    }
+    exit( 0 );
+}
 if( !in_array( $cmd, array( 'show', 'json' ), TRUE ) )
 {
     fwrite( STDERR, "channel [show | json | schema]\n" );

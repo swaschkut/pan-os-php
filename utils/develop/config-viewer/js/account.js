@@ -263,7 +263,7 @@ async function versionCard() {
                 el('th', { scope: 'row', text: ch.name }),
                 el('td', { text: 'image tag ' + ch.tag }),
                 el('td', { class: 'wrap', text: ch.current ? 'this installation' : (ch.viewer ? 'available' + (ch.note ? ' - ' + ch.note : '') : ch.note) }))))),
-            el('p', { class: 'muted', text: 'Change the channel: on the computer of the viewer, see the help page "Installation", "Change the channel of an installation".' })];
+            el('p', { class: 'muted', text: 'Change the channel: on the computer of the viewer, ./panosphp-viewer channel <name> (help page "Installation", "Change the channel of an installation").' })];
     };
     // maintenance mode (administrator, user allowed to update): on / off, the runs that still run
     const maintenanceNodes = (u) => {
