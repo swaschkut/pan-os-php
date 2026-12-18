@@ -45,6 +45,8 @@ class StandInDLPConnector
     public $dropPredefined = FALSE;  // the predefined pattern "Pattern B" is not in this tenant
     public $shortBy = 0;             // the data patterns: the API names this many more than it returns
     public $forbidden = FALSE;
+    public $sortWorks = TRUE;        // the pages follow the order asked for ( sort= ); FALSE: the API ignores it
+    public $sortRefused = FALSE;     // the API answers HTTP 400 to sort=
     public $overlap = FALSE;         // the pages of the API overlap ( each page starts one entry after the one before, two entries per page )
     public $noCustom = FALSE;        // a tenant without the custom data pattern / profile / DLP rule
     public $customChange = array();  // fields of the custom data pattern this tenant has otherwise
@@ -83,11 +85,15 @@ class StandInDLPConnector
         // public API v2: 2 entries per page here, whatever "size" says
         $overlap = $this->overlap;
         $paged = function( array $all, $shortBy = 0 ) use ( $q, $ok, $overlap ) {
+            if( isset( $q['sort'] ) && $this->sortWorks )
+                usort( $all, function( $x, $y ) { return strcmp( (string)$x['id'], (string)$y['id'] ); } );
             $page = (int)( $q['page'] ?? 0 );
             $pages = max( 1, (int)ceil( count( $all ) / 2 ) );
-            // as the API did: the page n starts at the entry n ( not 2 n ), "last" / "total_pages" as if the pages did not overlap
-            if( $overlap )
-                return $ok( array( 'content' => array_slice( $all, $page, 2 ), 'number' => $page, 'size' => 2, 'last' => $page + 1 >= $pages, 'total_pages' => $pages, 'total_elements' => count( $all ) ) );
+            // as the API did without an order: the pages repeat some entries and never return the others; "last" / "total_pages" as usual
+            if( $this->sortRefused && isset( $q['sort'] ) )
+                return array( 'http_code' => 400, 'response' => '', 'json' => array( 'error' => 'sort' ), 'errors' => array( array( 'code' => 'HTTP 400', 'message' => 'sort' ) ) );
+            if( $overlap && !( isset( $q['sort'] ) && $this->sortWorks ) )
+                return $ok( array( 'content' => array_slice( $all, $page % 2, 2 ), 'number' => $page, 'size' => 2, 'last' => $page + 1 >= $pages, 'total_pages' => $pages, 'total_elements' => count( $all ) ) );
             return $ok( array( 'content' => array_slice( $all, $page * 2, 2 ), 'number' => $page, 'size' => 2, 'last' => $page + 1 >= $pages, 'total_pages' => $pages,
                 'total_elements' => count( $all ) + $shortBy ) );
         };
@@ -107,6 +113,7 @@ class StandInDLPConnector
                 array( 'id' => $t . 'rule1x', 'name' => 'my-rule', 'profile_type' => 'custom', 'profile_id' => 80000 + strlen( $t ), 'direction' => 'c2s', 'log_severity' => 'low' ) ) );
             case '/v2/api/endpoint-policies': case '/v2/api/peripherals': return $paged( array() );
             case '/v2/api/ocr': return $ok( array( array( 'service_name' => 'prisma-access', 'ocr_enablement' => 'enabled' ), array( 'service_name' => 'ngfw', 'ocr_enablement' => 'disabled' ) ) );
+            case '/v1/api/data-pattern': return $ok( array( 'page' => array( 'total_elements' => count( $this->patterns() ) ), 'resources' => $this->patterns() ) );
             case '/v1/api/data-filtering-profile/setting': return $ok( array( 'file_max_latency' => 20, 'file_action_on_max_latency' => 'allow' ) );
             case '/v1/api/data-filtering-profile/exclusion-apps': return $ok( array( array( 'app_id' => $t . '1', 'app_name' => 'app-one', 'type' => 'predefined' ) ) );
             case '/v1/api/data-filtering-profile/exclusion-urls': return $ok( array( array( 'url_id' => $t . '9', 'url_name' => 'www.example.com', 'type' => 'custom' ) ) );
@@ -162,9 +169,9 @@ $hdr = array();
 foreach( $a->calls as $c )
     $hdr[strpos( $c[1], '/v1/api/' ) !== FALSE ? 'v1' : 'v2'][json_encode( $c[2] )] = 1;
 eq( array( array_slice( $urls, 0, 3 ), array_keys( $hdr['v2'] ), array_keys( $hdr['v1'] ), in_array( '/v2/api/ocr', $urls, TRUE ) ),
-    array( array( '/v2/api/data-patterns?page=0&size=200', '/v2/api/data-patterns?page=1&size=200', '/v2/api/data-patterns?page=2&size=200' ), array( '[]' ),
+    array( array( '/v2/api/data-patterns?page=0&size=50&sort=id%2Casc', '/v2/api/data-patterns?page=1&size=50&sort=id%2Casc', '/v2/api/data-patterns?page=2&size=50&sort=id%2Casc' ), array( '[]' ),
         array( '["client-name: dlp-micro-app","service-name: prisma-access"]' ), TRUE ),
-    'requests: the public API v2 page by page until "last"; the API of the DLP pages with the headers client-name / service-name; a single answer without page' );
+    'requests: the public API v2 page by page, in a fixed order ( sort=id ), until "last"; the API of the DLP pages with the headers client-name / service-name; a single answer without page' );
 $prof = $read( '05_data-profiles.json' ); $rule = $read( '06_data-filtering-profiles.json' );
 eq( array( $prof['data'][0]['_refs'], $rule['data'][0]['_refs'], $rule['data'][0]['profile_id'] ),
     array( array( 'data-patterns:Pattern A', 'data-patterns:my-pattern', 'dictionaries:Dictionary 1' ), array( 'data-profiles:my-profile' ), 80004 ),
@@ -286,13 +293,24 @@ file_put_contents( $refTwin, json_encode( array( 'format' => 1, 'endpoints' => a
 list( $pre, , $e ) = $runTwin( new StandInDLPConnector( 'aaaa' ), 'twin-old' );
 eq( array( $pre['predefined']['stored'], $pre['predefined']['reference'], $e->dlpReferenceOld ), array( 'complete', null, TRUE ), 'a reference of the first format ( by name ): not used - said by the export, the predefined entries are stored completely' );
 
-// ---- the pages of the API overlap: every entry once, read on past the page the API calls the last one
+// ---- the pages of the public API have no order ( an entry on two pages, others on none ): an order is asked for; an API
+// that ignores / refuses it: the list of the API of the DLP pages
+$sorted = function( array $x ) { sort( $x ); return $x; };
 $o = new StandInDLPConnector( 'oo' ); $o->overlap = TRUE;
 list( $m, $read ) = $run( $o, 'overlap', FALSE, TRUE );
-$pre = $read( '01_data-patterns-predefined.json' );
-eq( array( $names( $pre['data'] ), $names( $read( '01_data-patterns.json' )['data'] ), $m['dlp']['incomplete'], count( preg_grep( '#/v2/api/data-patterns\\?#', array_column( $o->calls, 1 ) ) ) ),
-    array( array( 'Pattern A', 'Pattern B', 'Pattern C', 'Pattern D', 'Pattern E' ), array( 'my-pattern' ), array(), 5 ),
-    'overlapping pages of the API ( an entry on two pages, "last" too early ): each entry is taken once, the pages are read until all the API names are there' );
+$preNames = $sorted( $names( $read( '01_data-patterns-predefined.json' )['data'] ) );
+$metaOf = function( $m, $name ) { foreach( $m['endpoints'] as $e ) if( $e['name'] === $name ) return $e; return null; };
+eq( array( $preNames, $names( $read( '01_data-patterns.json' )['data'] ), $m['dlp']['incomplete'], $metaOf( $m, 'data-patterns' )['read_as'] ),
+    array( array( 'Pattern A', 'Pattern B', 'Pattern C', 'Pattern D', 'Pattern E' ), array( 'my-pattern' ), array(), 'public API, sort=id,asc' ),
+    'pages without an order: read with sort=id - every entry once, complete' );
+foreach( array( 'the API ignores sort=' => 'sortWorks', 'the API refuses sort= ( HTTP 400 )' => 'sortRefused' ) as $what => $prop )
+{
+    $o = new StandInDLPConnector( 'oo' ); $o->overlap = TRUE; $o->$prop = $prop === 'sortRefused';
+    list( $m, $read ) = $run( $o, 'overlap-' . $prop, FALSE, TRUE );
+    eq( array( $sorted( $names( $read( '01_data-patterns-predefined.json' )['data'] ) ), $m['dlp']['incomplete'], strpos( (string)$metaOf( $m, 'data-patterns' )['read_as'], 'the API of the DLP pages (the public API returned' ) === 0, $m['errors'] ),
+        array( array( 'Pattern A', 'Pattern B', 'Pattern C', 'Pattern D', 'Pattern E' ), array(), TRUE, 0 ),
+        'pages without an order, ' . $what . ': the data patterns come from the API of the DLP pages ( one answer ), complete - said in the manifest ( read_as )' );
+}
 
 // ---- the plan for another tenant ( SCMPrismaAccessSync; two tenants: the plug-in scm-migration sets cross_tenant ): the
 // custom DLP objects the target tenant lacks, in the order of their references - nothing of it is sent yet

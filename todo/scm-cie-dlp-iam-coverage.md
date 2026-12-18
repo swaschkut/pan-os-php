@@ -163,13 +163,13 @@ DLP rules / profiles come from this API, not from the configuration API.
 
 ## Open
 
-* **DLP public API v2: are the lists complete?** The reference written 2026-12-18 holds 558 predefined data patterns;
-  the API of the DLP pages returned 1128 for the same tenant (and the public one names a total of 1129). Since the
-  entries are taken once by their `id`, about half are dropped - either the pages repeat entries and never return the
-  others, or two different entries share an `id` and the export drops real ones. Not known which: needs the numbers of
-  one export (distinct ids / names, which fields differ between entries of the same name). Until then the reference is
-  not complete and the data patterns of an export are not either.
-
+* **DLP public API v2, pages - measured 2026-12-18** (`scm_cloud_api_probe.php area=dlp-pages`): 50 entries per page
+  whatever `size` asks for (23 pages for 1129 data patterns), `pageable.sort`: unsorted. All pages together: 1129 rows,
+  559 distinct ids - 258 ids on two or more pages (identical rows), the other 570 entries on none. The API of the DLP
+  pages returns 1128 distinct entries in one answer (same ids). So the entries were rightly taken once by id; what was
+  missing is an order. The export asks for `sort=id,asc`, then `sort=name,asc`; if neither returns every entry, the
+  data patterns come from the API of the DLP pages (`read_as` in the manifest). **Open: which of them the API accepts**
+  (the next export says it), and the reference in the repository (558 data patterns) has to be written again.
 * **DLP public API v2, pages**: first `dlp-predefined-update` against a tenant (2026-12-18) stopped - 1128 predefined
   data patterns read, 816 distinct keys, although the number of entries was the total the API names. Assumed: the
   pages overlap (`size=200` asked for, the next page starts earlier than 200 entries on). Since then an entry is

@@ -340,7 +340,7 @@ class SCMPrismaAccessExport
             //Enterprise DLP - documentation / compare only. Public API v2 for the objects; what it lacks comes from the API
             //the DLP pages of Strata Cloud Manager use (same host, /v1/api/…, accepts the service account token, not
             //documented: may change without notice). 'predefined': the predefined entries go to <name>-predefined
-            $d( 1, 'data-patterns', $dlp2 . "data-patterns", array( 'paging' => 'size', 'predefined' => true ) ),
+            $d( 1, 'data-patterns', $dlp2 . "data-patterns", array( 'paging' => 'size', 'predefined' => true, 'fallback' => $dlp1 . "data-pattern" ) ),
             $d( 2, 'dictionaries', $dlp2 . "dictionaries", array( 'paging' => 'size', 'predefined' => true ) ),
             $d( 3, 'document-types', $dlp2 . "document-types", array( 'paging' => 'size', 'predefined' => true ) ),
             $d( 4, 'edm-datasets', $dlp2 . "edm-datasets", array( 'paging' => 'size' ) ),
@@ -491,6 +491,12 @@ class SCMPrismaAccessExport
             $meta['file'] = self::fileName($endpoint);
             $meta['http_code'] = $result['http_code'];
             $meta['fetched_at'] = date('c');
+            if( isset($result['read_as']) )
+            {
+                $meta['read_as'] = $result['read_as'];
+                if( strpos($result['read_as'], 'public API, sort=id,asc') !== 0 )
+                    PH::print_stdout( "     read from: " . $result['read_as'] );
+            }
             if( isset($result['repeated']) )
                 PH::print_stdout( "     (" . $result['repeated'] . " entries came more than once - the pages of the API overlap: each taken once)" );
             if( isset($result['incomplete']) )
@@ -773,15 +779,56 @@ class SCMPrismaAccessExport
      */
     public function fetchDLP( $endpoint )
     {
+        if( !isset($endpoint['paging']) )
+            return $this->fetchDLPOnce( $endpoint, null );
+        // The public API pages its lists without an order ( measured 2026-12-18: 50 entries per page whatever "size"
+        // asks for, "sort": unsorted - of 1129 data patterns the pages returned 559, the others never, the rest twice ).
+        // So: ask for an order; the first one that returns every entry the API names is used.
+        $best = null; $lastError = null;
+        foreach( array( 'id,asc', 'name,asc', null ) as $sort )
+        {
+            $r = $this->fetchDLPOnce( $endpoint, $sort );
+            if( $r['errors'] !== null )
+            {
+                // not licensed / no role: the same answer whatever the order - no further try
+                if( in_array( (int)$r['http_code'], array(401, 403, 404), TRUE ) )
+                    return $r;
+                $lastError = $r;
+                continue;
+            }
+            $r['read_as'] = 'public API' . ( $sort !== null ? ', sort=' . $sort : ', no order' );
+            if( $best === null || count($r['data']) > count($best['data']) )
+                $best = $r;
+            if( !isset($r['incomplete']) )
+                break;
+        }
+        if( $best === null )
+            return $lastError;
+        // still not every entry: the list of the API of the DLP pages ( one answer ), when it holds more
+        if( isset($best['incomplete']) && isset($endpoint['fallback']) )
+        {
+            $f = $this->fetchDLPOnce( array( 'url' => $endpoint['fallback'], 'internal' => true ) + $endpoint, null, FALSE );
+            if( $f['errors'] === null && $f['is_list'] && count($f['data']) > count($best['data']) )
+            {
+                $f['read_as'] = 'the API of the DLP pages (the public API returned ' . count($best['data']) . ' of ' . $best['total'] . ' entries with every order tried)';
+                $best = $f;
+            }
+        }
+        return $best;
+    }
+
+    /** one pass over a DLP endpoint; $sort: "field,direction" for the pages of the public API, null: none */
+    private function fetchDLPOnce( $endpoint, $sort, $paged = TRUE )
+    {
         $out = array( 'http_code' => 0, 'data' => null, 'total' => null, 'is_list' => false, 'raw' => null, 'errors' => null );
         $headers = !empty($endpoint['internal']) ? self::DLP_UI_HEADERS : array();
-        $paging = isset($endpoint['paging']) ? $endpoint['paging'] : null;
+        $paging = $paged && isset($endpoint['paging']) ? $endpoint['paging'] : null;
         $all = array(); $seen = array(); $repeated = 0; $nothingNew = 0;
         for( $page = 0; $page < 1000; $page++ )
         {
             $url = $endpoint['url'];
             if( $paging !== null )
-                $url .= ( strpos($url, '?') === FALSE ? '?' : '&' ) . 'page=' . $page . '&' . $paging . '=200';
+                $url .= ( strpos($url, '?') === FALSE ? '?' : '&' ) . 'page=' . $page . '&' . $paging . '=50' . ( $sort !== null ? '&sort=' . rawurlencode($sort) : '' );
             $r = $this->connector->sendSCMAPIRequest( "GET", $url, false, FALSE, $headers );
             $out['http_code'] = $r['http_code'];
             $json = $r['json'];
