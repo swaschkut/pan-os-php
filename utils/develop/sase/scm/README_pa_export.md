@@ -17,6 +17,7 @@ The export is the input for the later steps:
 
 | `prisma-browser` | Prisma Browser (`/seb-api/v1`): user / device groups, applications, application groups / plugins, sign-in / access-and-data / security / customization policy, pending draft changes |
 | `iam` | IAM (`/iam/v1`): roles, custom roles, permission sets, service accounts, access policies, permissions – **documentation / compare only, not imported** |
+| `dlp` | Enterprise DLP (`api.dlp.paloaltonetworks.com`): data patterns, dictionaries, document types, EDM data sets, data profiles, DLP rules (data filtering profiles), endpoint policies, peripherals, OCR; settings of data filtering, exclusion lists, tenant settings, ICAP, end user coaching – **documentation / compare only, not imported**; see [dlp](#dlp) |
 
 Every export also writes `MIGRATION_CHECKLIST.md` (see below).
 
@@ -47,7 +48,10 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
 | argument | description |
 |---|---|
 | `in=scm-api://<TSG_ID>` | tenant; service account `client_id` / `client_secret` are taken from `~/.panconfkeystore` (`tsg_id<TSG_ID>`) or asked for and stored |
-| `area=` | comma separated: `infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`; default: all |
+| `area=` | comma separated: `infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`, `dlp`; default: all |
+| `dlp-api-host=` | dlp area: host of the Enterprise DLP API (default `api.dlp.paloaltonetworks.com`) |
+| `dlp-predefined-full` | dlp area: store the predefined entries completely (default: compact against the reference, see [dlp](#dlp)) |
+| `dlp-predefined-update` | dlp area: write the reference `dlp_predefined.json` of pan-os-php from this tenant (maintainer, on demand) |
 | `container=` | config: comma separated folder / snippet names (default: all containers; the hierarchy is always exported) |
 | `config-scope=` | config: groups `identity`, `objects`, `network`, `policies`, `device` (default: all) |
 | `config-mode=all\|leaf` | config: `all` (default) queries every container directly - the complete configuration; `leaf` only the deepest folders (faster, **not complete**: the SCM API may leave out inherited objects of a parent folder in the answer of a child folder) |
@@ -459,6 +463,43 @@ cannot be read – create new service accounts on the target tenant and update `
 `manifest.json` → `iam`: `access_policies`, `access_policies_by_role`, `access_policies_by_principal_type`, counts of
 `roles`, `permission_sets`, `permissions` (names in the `iam/*.json` files), names of `custom_roles` and
 `service_accounts`.
+
+### dlp
+
+Enterprise DLP is a service of its own: its configuration is not in the SCM configuration API, the security rules /
+profile groups of SCM only reference it. `area=dlp` reads it with the same service account (an account without a DLP
+role / a tenant without the licence: the endpoints are `unavailable`, no error).
+
+| File | Source | Content |
+|---|---|---|
+| `01_data-patterns` … `08_peripherals`, `09_ocr-settings` | public API v2 (`/v2/api/…`, pan.dev) | the **custom** entries; OCR per service |
+| `NN_<name>-predefined` | the same answer | the **predefined** entries of the vendor (data patterns, dictionaries, document types, data profiles, DLP rules) |
+| `20_data-filtering-settings`, `21_exclusion-apps`, `22_exclusion-urls`, `23_tenant-settings`, `24_icap-configs`, `25_euc-templates` | the API the DLP pages of Strata Cloud Manager use (`/v1/api/…`, not documented - may change without notice) | what the public API lacks |
+| `90_channels`, `91_supported-regions`, `92_role` | the same | context: the channels of the tenant, the DLP role of the service account (what it may read) |
+
+Every file keeps the data of the API, plus `_refs` per entry: the names of the DLP entries it references by id
+(DLP rule → data profile → data patterns / dictionaries). Ids differ per tenant; `scm_pa_compare.php` compares these
+references by name.
+
+**Predefined entries.** They are the same in every tenant (vendor content, more than a thousand data patterns), so
+pan-os-php can hold them once: `utils/develop/sase/scm/dlp_predefined.json` (by name, without ids / tenant / time
+stamps; references as `@<endpoint>:<name>`).
+
+* With the reference: `NN_<name>-predefined.json` holds one compact entry per predefined entry - `name`, `id` (of this
+  tenant), `hash` of its definition, `reference`: `equal` | `differs` (then `differs`: the fields with the values of
+  this tenant, e.g. another `status`) | `unknown` (not in the reference: the complete `entry`) - and
+  `predefined.missing_in_tenant`: entries of the reference this tenant does not have.
+* Without the reference, or with `dlp-predefined-full`: the complete entries.
+* The reference is updated only on demand, by the maintainer: `area=dlp dlp-predefined-update` against a tenant
+  writes the file (then commit it). A tenant on a newer content state shows up as `differs` / `unknown` - that is the
+  signal to update.
+
+A list that holds fewer entries than the API names (seen with the data patterns) is said in the output and kept in
+`manifest.json` → `dlp.incomplete`. `manifest.json` → `dlp`: per endpoint `custom` and `predefined` (stored, equal,
+differs, unknown, missing_in_tenant), `predefined_reference` (date of the reference).
+
+Not exported yet (no path known: pages not read yet): alert settings, syslog / data transfer, API tokens, Email DLP
+policies - `todo/scm-cie-dlp-iam-coverage.md`.
 
 ### MIGRATION_CHECKLIST.md
 

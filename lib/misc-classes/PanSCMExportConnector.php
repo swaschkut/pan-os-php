@@ -256,7 +256,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         derr( "scm-export:// works offline - no SCM API request (" . $url . ")", null, FALSE );
     }
 
-    public function sendSCMAPIRequest( $requestMethod, $url, $body = false, $exitOnError = TRUE )
+    public function sendSCMAPIRequest( $requestMethod, $url, $body = false, $exitOnError = TRUE, array $extraHeaders = array() )
     {
         derr( "scm-export:// works offline - nothing is sent (" . $requestMethod . " " . $url . "); write the result with out= and use scm_pa_xml_to_change.php", null, FALSE );
     }

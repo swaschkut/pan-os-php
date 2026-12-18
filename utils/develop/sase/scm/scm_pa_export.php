@@ -21,7 +21,7 @@
 // Mobile Users (GlobalProtect), Prisma Browser, IAM (documentation), config (folders / snippets, objects, security) + migration checklist
 // see utils/develop/sase/scm/README_pa_export.md
 //
-// php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...] [debugapi]
+// php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam,dlp] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...] [debugapi]
 
 require_once("lib/pan_php_framework.php");
 require_once("utils/lib/UTIL.php");
@@ -51,6 +51,9 @@ $supportedArguments['config-page-size'] = Array('niceName' => 'config-page-size'
 $supportedArguments['config-internal'] = Array('niceName' => 'config-internal', 'shortHelp' => 'config area: security profile sections only the internal UI API returns (decoder, inline ML, inline cloud analysis, rule action default, advanced DNS) -> config/internal/<type>.json (default yes; host: ui-api-host=)', 'argDesc' => 'yes|no');
 $supportedArguments['config-heavy-types'] = Array('niceName' => 'config-heavy-types', 'shortHelp' => 'config area: also export types whose answers contain the whole predefined catalog per folder (applications) - very slow');
 $supportedArguments['config-predefined-snippets'] = Array('niceName' => 'config-predefined-snippets', 'shortHelp' => 'config area: also export predefined snippets (large)');
+$supportedArguments['dlp-api-host'] = Array('niceName' => 'dlp-api-host', 'shortHelp' => 'dlp area: host of the Enterprise DLP API (default ' . SCMPrismaAccessExport::DLP_API_HOST_DEFAULT . ')', 'argDesc' => '[host]');
+$supportedArguments['dlp-predefined-full'] = Array('niceName' => 'dlp-predefined-full', 'shortHelp' => 'dlp area: store the predefined entries completely (default: compact against the reference dlp_predefined.json of pan-os-php, complete when there is none)');
+$supportedArguments['dlp-predefined-update'] = Array('niceName' => 'dlp-predefined-update', 'shortHelp' => 'dlp area: write the reference dlp_predefined.json of pan-os-php from the predefined entries of this tenant (for the maintainer, on demand)');
 $supportedArguments['ui-api-host'] = Array('niceName' => 'ui-api-host', 'shortHelp' => 'explicit-proxy area and config-internal: internal UI API host of the tenant region (default ' . SCMPrismaAccessExport::UI_API_HOST_DEFAULT . ', see browser developer tools: requests to /api/config/v9.2/...)', 'argDesc' => '[host]');
 $supportedArguments['egressip'] = Array('niceName' => 'egressip', 'shortHelp' => 'also download the egress IPs via the Prisma Access egress-IP API (API key from .panconfkeystore egressip_tsg_id<TSG_ID>, else api_key of shared-infrastructure-settings, else asked for)');
 $supportedArguments['egressip-env'] = Array('niceName' => 'egressip-env', 'shortHelp' => 'egress-IP API host api.<env>.datapath.prismaaccess.com: prod8 (default) | prod6 | prod (older tenants) | another prod<N> | auto (prod8, on HTTP 401 / 403 prod6, then prod)', 'argDesc' => 'prod8|prod6|prod|prod<N>|auto');
@@ -60,7 +63,7 @@ $supportedArguments['master-key'] = Array('niceName' => 'master-key', 'shortHelp
 $supportedArguments['debugapi'] = Array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls when they happen');
 $supportedArguments['help'] = Array('niceName' => 'help', 'shortHelp' => 'this message');
 
-$usageMsg = PH::boldText("USAGE: ")."php ".basename(__FILE__)." in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...]\n".
+$usageMsg = PH::boldText("USAGE: ")."php ".basename(__FILE__)." in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam,dlp] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...]\n".
     "php ".basename(__FILE__)." help          : more help messages\n";
 ##############
 
@@ -129,6 +132,14 @@ if( $export->configOptions['types'] !== null )
 }
 if( isset(PH::$args['ui-api-host']) && PH::$args['ui-api-host'] !== "" )
     $export->uiApiHost = preg_replace( '#^https?://#', '', rtrim(PH::$args['ui-api-host'], "/") );
+if( isset(PH::$args['dlp-api-host']) && PH::$args['dlp-api-host'] !== "" )
+{
+    $export->dlpApiHost = preg_replace( '#^https?://#', '', rtrim(PH::$args['dlp-api-host'], "/") );
+    if( !preg_match( '/^[A-Za-z0-9.-]{1,200}$/', $export->dlpApiHost ) )
+        derr( "dlp-api-host: a host name", null, FALSE );
+}
+// the reference of the predefined DLP entries is written from the complete entries
+$export->dlpPredefinedFull = isset(PH::$args['dlp-predefined-full']) || isset(PH::$args['dlp-predefined-update']);
 $dir = $export->prepareDirectory();
 
 PH::print_stdout();
@@ -228,6 +239,26 @@ if( $manifest['prisma_browser'] !== null )
     PH::print_stdout( " * prisma browser: user groups " . $manifest['prisma_browser']['user_groups'] . " | applications " . $manifest['prisma_browser']['applications'] . " | pending changes " . $manifest['prisma_browser']['pending_changes'] );
 if( $manifest['iam'] !== null )
     PH::print_stdout( " * iam: access policies " . $manifest['iam']['access_policies'] . " | custom roles " . count($manifest['iam']['custom_roles']) . " | service accounts " . count($manifest['iam']['service_accounts']) );
+if( $manifest['dlp'] !== null )
+{
+    $c = 0; $pre = 0; $diff = 0;
+    foreach( $manifest['dlp']['endpoints'] as $e )
+    {
+        $c += isset($e['custom']) ? (int)$e['custom'] : 0;
+        $pre += isset($e['predefined']) ? (int)$e['predefined']['predefined'] : 0;
+        $diff += isset($e['predefined']) ? (int)$e['predefined']['differs'] + (int)$e['predefined']['unknown'] + (int)$e['predefined']['missing_in_tenant'] : 0;
+    }
+    PH::print_stdout( " * dlp: custom entries " . $c . " | predefined " . $pre . ( $manifest['dlp']['predefined_reference'] === null ? " (no reference dlp_predefined.json - stored completely)"
+        : " (reference of " . $manifest['dlp']['predefined_reference'] . ": " . $diff . " not as the reference)" ) . ( count($manifest['dlp']['incomplete']) > 0 ? " | INCOMPLETE: " . implode(", ", array_keys($manifest['dlp']['incomplete'])) : "" ) );
+}
+if( isset(PH::$args['dlp-predefined-update']) )
+{
+    $counts = $export->dlpPredefinedUpdate( PH::frameworkVersion() );
+    if( $counts === null )
+        PH::print_stdout( " ! dlp-predefined-update: no predefined entries read (area dlp not exported / not available) - the reference was not written" );
+    else
+        PH::print_stdout( " * dlp-predefined-update: utils/develop/sase/scm/dlp_predefined.json written - " . implode( ", ", array_map( function($k, $v){ return $k . " " . $v; }, array_keys($counts), $counts ) ) );
+}
 if( count($manifest['unavailable']) > 0 )
     PH::print_stdout( " - not available (licence / permission): " . implode(", ", $manifest['unavailable']) );
 $actions = array_filter( $manifest['migration_checklist'], function($i){ return $i['status'] == 'action_required'; } );

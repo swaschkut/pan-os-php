@@ -1,7 +1,8 @@
 # SCM: Cloud Identity Engine, Enterprise DLP, Identity & Access - coverage for the tenant compare
 
-**Status:** inventory from the public documentation (2026-12-18) - **not verified against a tenant yet**; step 2 (probe
-with the service account) prepared: `utils/develop/sase/scm/scm_cloud_api_probe.php`.
+**Status:** DLP: probe run against a tenant 2026-12-18 (the service account token is accepted by the public API v2 and
+by the API of the DLP pages), export and compare built (steps 4, 5) - first export of a tenant open. CIE, IAM gaps:
+inventory from the public documentation only.
 
 ## Why
 
@@ -125,11 +126,18 @@ DLP rules / profiles come from this API, not from the configuration API.
 | 1 | this list from the public documentation | done 2026-12-18 |
 | 2 | probe with the service account: which of the public endpoints answer (HTTP code, number of entries - no values): `scm_cloud_api_probe.php`; `area=dlp-ui`: the paths of the DLP pages | script built 2026-12-18; **run against a tenant open** |
 | 3 | the column "internal": HAR of the pages CIE, Enterprise DLP, Identity & Access of a test tenant - **DLP: first HAR read 2026-12-18** (table above; missing pages: EDM data sets, endpoint policies, peripherals, alerts, data transfer, API tokens, Email DLP) (diagnosis only - nothing of it goes into the repository); which host, does it accept the service account token (`scm_internal_api_get.php host=…`) | open |
-| 4 | `scm-export`: areas `dlp` and `cie` (endpoint table of `SCMPrismaAccessExport`, internal ones with `'internal' => true`, each file names its source), IAM: the gaps | planned |
-| 5 | `scm-compare`: the new areas (keys by name, tenant specific fields ignored, "not checked" for what no API returns), references rule -> DLP / CIE group | planned |
+| 4 | `scm-export`: area `dlp` - **built 2026-12-18** (`SCMPrismaAccessExport`: public API v2 for the objects, the API of the DLP pages for the gaps; custom / predefined apart; reference `dlp_predefined.json` with `dlp-predefined-update`; `_refs`; `tests/test_scm_export_dlp.php` with synthetic answers). **Not run against a tenant yet** - the field names of the v2 answers are not known (the predefined entries are found by a field "…type" = `predefined`, the references by keys `id` / `…_id` / `…Id` / `…ids`). Area `cie`, the gaps of IAM: planned |
+| 5 | `scm-compare`: area `dlp` - **built 2026-12-18** (by name, references by id resolved to names, tenant fields ignored). Open: "not checked" for what no API returns; references rule of SCM -> DLP rule / CIE group |
 | 6 | the sync of DLP / cloud dynamic user groups between two tenants: plug-in `scm-migration` (private) | later |
 
 ## Open
+
+* DLP, to check with the first export of a tenant: the field names of the public API v2 (is every predefined entry found?
+  `NN_<name>.json` must hold custom entries only); do the ids of predefined entries differ per tenant; is `status` of a
+  predefined data pattern a setting of the tenant or of the content; the data pattern the list leaves out (the API named
+  one more than it returned).
+* DLP reference `dlp_predefined.json`: it holds vendor content (names, descriptions, the definitions of the patterns) -
+  the maintainer decides whether it is committed to the public repository as it is or without the definitions.
 
 * CIE / DLP: does the service account need a role of its own (the CIE use cases name `deployment_admin`,
   `msp_superuser`, `view_only_admin`, `superadmin`)? A 403 of the probe answers it.

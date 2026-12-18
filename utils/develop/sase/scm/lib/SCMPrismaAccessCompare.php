@@ -302,8 +302,18 @@ class SCMPrismaAccessCompare
                     if( is_array($o) && isset($o['id']) && isset($index[$o['id']]) )
                         $data[$i]['_internal'] = $index[$o['id']];
         }
+        // Enterprise DLP: a reference by id ( ids differ per tenant ) is compared by the name of the entry it means
+        if( is_array($data) && strpos($file, SCMPrismaAccessExport::AREA_DLP . '/') === 0 )
+        {
+            if( !isset($this->dlpNames[$dir]) )
+                $this->dlpNames[$dir] = SCMPrismaAccessExport::dlpNamesOfExport( $dir );
+            $data = SCMPrismaAccessExport::dlpResolveIds( $data, $this->dlpNames[$dir] );
+        }
         return $data;
     }
+
+    /** @var array dir => "<id>" => "<endpoint>:<name>" of its DLP entries */
+    private $dlpNames = array();
 
     /** @var array dir|type => uuid => internal entry without meta data, null = no internal file */
     private $internalCache = array();

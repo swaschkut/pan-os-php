@@ -1,0 +1,256 @@
+<?php
+/**
+ * ISC License
+ *
+ * Copyright (c) 2024, Sven Waschkut - pan-os-php@waschkut.net
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/**
+ * type=scm-export area=dlp ( SCMPrismaAccessExport, todo/scm-cie-dlp-iam-coverage.md ) with a stand-in connector and
+ * synthetic answers in the forms of the Enterprise DLP API:
+ *   - public API v2: pages ( page / size, "content", "last" ); the API of the DLP pages: "resources" + "page", plain
+ *     lists, single objects - with the request headers of the page
+ *   - the custom entries in <name>.json, the predefined ones in <name>-predefined.json
+ *   - '_refs': a reference by id gets the name ( DLP rule -> data profile -> data pattern )
+ *   - the reference of the predefined entries ( dlp_predefined.json ): written from one tenant; another tenant with other
+ *     ids is "equal", a changed / unknown / missing entry is named; stored compact
+ *   - a list with fewer entries than the API names: incomplete; an area that is not licensed: unavailable
+ *
+ *   php tests/test_scm_export_dlp.php
+ */
+set_include_path( dirname( __FILE__ ) . '/../' . PATH_SEPARATOR . get_include_path() );
+require_once dirname( __FILE__ ) . "/../lib/pan_php_framework.php";
+require_once dirname( __FILE__ ) . "/../utils/develop/sase/scm/lib/SCMPrismaAccessExport.php";
+
+/** the Enterprise DLP API of one synthetic tenant; $t: prefix of its ids ( ids differ per tenant ) */
+class StandInDLPConnector
+{
+    public $url_api = 'https://api.example.test';
+    public $calls = array();
+    public $t;
+    public $change = array();      // name of a predefined pattern => fields this tenant has otherwise
+    public $extraPredefined = FALSE; // a predefined pattern the reference does not know
+    public $dropPredefined = FALSE;  // the predefined pattern "Pattern B" is not in this tenant
+    public $shortBy = 0;             // the data patterns: the API names this many more than it returns
+    public $forbidden = FALSE;
+
+    public function __construct( $t ) { $this->t = $t; }
+
+    private function patterns()
+    {
+        $p = array();
+        foreach( array( 'A', 'B', 'C', 'D', 'E' ) as $i => $x )
+        {
+            if( $x === 'B' && $this->dropPredefined )
+                continue;
+            $p[] = ( $this->change['Pattern ' . $x] ?? array() ) + array( 'id' => $this->t . 'pat' . $i . 'xx', 'name' => 'Pattern ' . $x, 'type' => 'predefined', 'status' => 'active', 'version' => 1,
+                'detection_technique' => 'regex', 'tenant' => $this->t . '-tenant', 'updated_at' => 1700000000 + strlen( $this->t ), 's3Path' => '/' . $this->t . '/x' );
+        }
+        if( $this->extraPredefined )
+            $p[] = array( 'id' => $this->t . 'patNEW', 'name' => 'Pattern New', 'type' => 'predefined', 'status' => 'active', 'version' => 1 );
+        $p[] = array( 'id' => $this->t . 'cust1x', 'name' => 'my-pattern', 'type' => 'custom', 'status' => 'active', 'regexes' => array( 'ACME-[0-9]{6}' ) );
+        return $p;
+    }
+
+    public function sendSCMAPIRequest( $method, $url, $body = false, $exit = TRUE, array $headers = array() )
+    {
+        $this->calls[] = array( $method, $url, $headers );
+        $path = (string)parse_url( $url, PHP_URL_PATH );
+        parse_str( (string)parse_url( $url, PHP_URL_QUERY ), $q );
+        $ok = function( $json ) { return array( 'http_code' => 200, 'response' => '', 'json' => $json, 'errors' => null ); };
+        if( $this->forbidden )
+            return array( 'http_code' => 403, 'response' => '', 'json' => array( 'error' => 'no licence' ), 'errors' => array( array( 'code' => 'HTTP 403', 'message' => 'forbidden' ) ) );
+        // public API v2: 2 entries per page here, whatever "size" says
+        $paged = function( array $all, $shortBy = 0 ) use ( $q, $ok ) {
+            $page = (int)( $q['page'] ?? 0 );
+            $pages = max( 1, (int)ceil( count( $all ) / 2 ) );
+            return $ok( array( 'content' => array_slice( $all, $page * 2, 2 ), 'number' => $page, 'size' => 2, 'last' => $page + 1 >= $pages, 'total_pages' => $pages,
+                'total_elements' => count( $all ) + $shortBy ) );
+        };
+        $t = $this->t;
+        switch( $path )
+        {
+            case '/v2/api/data-patterns': return $paged( $this->patterns(), $this->shortBy );
+            case '/v2/api/dictionaries': return $paged( array( array( 'id' => $t . 'dict1x', 'name' => 'Dictionary 1', 'type' => 'predefined', 'category' => 'Medical' ) ) );
+            case '/v2/api/document-types': return $paged( array() );
+            case '/v2/api/edm-datasets': return $paged( array() );
+            case '/v2/api/data-profiles': return $paged( array(
+                array( 'id' => 70000 + strlen( $t ), 'name' => 'Profile Predefined', 'profile_type' => 'predefined', 'type' => 'basic', 'tenant_id' => $t,
+                    'detection_rules' => array( array( 'data_pattern_id' => $t . 'pat0xx', 'occurrence' => 1 ), array( 'data_pattern_id' => $t . 'pat2xx', 'occurrence' => 3 ) ) ),
+                array( 'id' => 80000 + strlen( $t ), 'name' => 'my-profile', 'profile_type' => 'custom', 'type' => 'advanced',
+                    'detection_rules' => array( array( 'data_pattern_id' => $t . 'cust1x' ), array( 'data_pattern_id' => $t . 'pat0xx' ), array( 'dictionary_ids' => array( $t . 'dict1x' ) ) ) ) ) );
+            case '/v2/api/data-filtering-profiles': return $paged( array(
+                array( 'id' => $t . 'rule1x', 'name' => 'my-rule', 'profile_type' => 'custom', 'profile_id' => 80000 + strlen( $t ), 'direction' => 'c2s', 'log_severity' => 'low' ) ) );
+            case '/v2/api/endpoint-policies': case '/v2/api/peripherals': return $paged( array() );
+            case '/v2/api/ocr': return $ok( array( array( 'service_name' => 'prisma-access', 'ocr_enablement' => 'enabled' ), array( 'service_name' => 'ngfw', 'ocr_enablement' => 'disabled' ) ) );
+            case '/v1/api/data-filtering-profile/setting': return $ok( array( 'file_max_latency' => 20, 'file_action_on_max_latency' => 'allow' ) );
+            case '/v1/api/data-filtering-profile/exclusion-apps': return $ok( array( array( 'app_id' => $t . '1', 'app_name' => 'app-one', 'type' => 'predefined' ) ) );
+            case '/v1/api/data-filtering-profile/exclusion-urls': return $ok( array( array( 'url_id' => $t . '9', 'url_name' => 'www.example.com', 'type' => 'custom' ) ) );
+            case '/v1/api/tenant-common-config/properties': return $ok( array( 'edm_enablement' => 'disabled', 'updated_by' => 'someone@example.com' ) );
+            case '/v1/api/icap/configs': case '/v1/api/euc-templates': return $ok( array() );
+            case '/v1/api/channels': return $ok( array( 'ngfw' => TRUE, 'access' => TRUE, 'saas' => FALSE ) );
+            case '/v1/api/supported-regions': return $ok( array( array( 'region_name' => 'Europe', 'region_code' => 'eu' ) ) );
+            case '/v1/api/role': return $ok( array( 'userEmail' => 'svc@1234567890.iam.panserviceaccount.com', 'tsgId' => '1234567890', 'dlpTenantId' => 'x', 'role' => 'READ_ONLY',
+                'roles' => array( 'READ_ONLY' ), 'privileges' => array( 'DATA_PATTERN' => 'READ_ONLY' ) ) );
+        }
+        return array( 'http_code' => 404, 'response' => '', 'json' => null, 'errors' => array( array( 'code' => 'HTTP 404', 'message' => 'not found' ) ) );
+    }
+}
+
+$checks = 0; $failed = array();
+function eq( $got, $want, $what )
+{
+    global $checks, $failed;
+    $checks++;
+    print ( $got === $want ? "ok   " : "FAIL " ) . $what . "\n";
+    if( $got !== $want )
+        $failed[] = $what . "\n      expected " . json_encode( $want ) . "\n      got      " . json_encode( $got );
+}
+$tmp = sys_get_temp_dir() . '/scm-export-dlp-' . getmypid();
+mkdir( $tmp, 0700 );
+register_shutdown_function( function() use ( $tmp ) { exec( 'rm -rf ' . escapeshellarg( $tmp ) ); } );
+$refFile = $tmp . '/dlp_predefined.json';
+
+$run = function( StandInDLPConnector $con, $label, $update = FALSE, $full = FALSE ) use ( $tmp, $refFile ) {
+    $e = new SCMPrismaAccessExport( $con, '1234567890', $tmp . '/' . $label, null, array( SCMPrismaAccessExport::AREA_DLP ) );
+    $e->dlpPredefinedFile = $refFile;
+    $e->dlpPredefinedFull = $update || $full;
+    $dir = $e->prepareDirectory( '20260101-000000' );
+    ob_start();
+    $e->exportEndpoints();
+    $manifest = $e->writeManifest( 'test' );
+    $counts = $update ? $e->dlpPredefinedUpdate( 'test' ) : null;
+    ob_end_clean();
+    $read = function( $file ) use ( $dir ) { return json_decode( (string)file_get_contents( $dir . '/dlp/' . $file ), TRUE ); };
+    return array( $manifest, $read, $counts, $dir );
+};
+$names = function( $list ) { return array_map( function( $x ) { return $x['name']; }, $list ); };
+
+// ---- tenant A, no reference yet: custom and predefined apart, complete; pages; headers; references by name
+$a = new StandInDLPConnector( 'aaaa' );
+list( $m, $read ) = $run( $a, 'a' );
+$pat = $read( '01_data-patterns.json' ); $pre = $read( '01_data-patterns-predefined.json' );
+eq( array( $names( $pat['data'] ), $names( $pre['data'] ), $pre['predefined']['stored'], $pre['predefined']['reference'], isset( $pre['data'][0]['tenant'] ) ),
+    array( array( 'my-pattern' ), array( 'Pattern A', 'Pattern B', 'Pattern C', 'Pattern D', 'Pattern E' ), 'complete', null, TRUE ),
+    'data patterns: the custom one in 01_data-patterns.json, the 5 predefined ones ( 3 pages of the API ) in 01_data-patterns-predefined.json - complete, there is no reference' );
+$urls = array_map( function( $c ) { return preg_replace( '#^https://api\.dlp\.paloaltonetworks\.com#', '', $c[1] ); }, $a->calls );
+$hdr = array();
+foreach( $a->calls as $c )
+    $hdr[strpos( $c[1], '/v1/api/' ) !== FALSE ? 'v1' : 'v2'][json_encode( $c[2] )] = 1;
+eq( array( array_slice( $urls, 0, 3 ), array_keys( $hdr['v2'] ), array_keys( $hdr['v1'] ), in_array( '/v2/api/ocr', $urls, TRUE ) ),
+    array( array( '/v2/api/data-patterns?page=0&size=200', '/v2/api/data-patterns?page=1&size=200', '/v2/api/data-patterns?page=2&size=200' ), array( '[]' ),
+        array( '["client-name: dlp-micro-app","service-name: prisma-access"]' ), TRUE ),
+    'requests: the public API v2 page by page until "last"; the API of the DLP pages with the headers client-name / service-name; a single answer without page' );
+$prof = $read( '05_data-profiles.json' ); $rule = $read( '06_data-filtering-profiles.json' );
+eq( array( $prof['data'][0]['_refs'], $rule['data'][0]['_refs'], $rule['data'][0]['profile_id'] ),
+    array( array( 'data-patterns:Pattern A', 'data-patterns:my-pattern', 'dictionaries:Dictionary 1' ), array( 'data-profiles:my-profile' ), 80004 ),
+    'references by id get their names in _refs ( profile -> patterns / dictionary, DLP rule -> profile ); the data of the API stay as they are' );
+eq( array( $read( '20_data-filtering-settings.json' )['data'], $names( array() ), $read( '09_ocr-settings.json' )['data'][1]['service_name'], $read( '92_role.json' )['data'],
+        $read( '21_exclusion-apps.json' )['data'][0]['app_name'] ),
+    array( array( 'file_max_latency' => 20, 'file_action_on_max_latency' => 'allow' ), array(), 'ngfw', array( 'role' => 'READ_ONLY', 'roles' => array( 'READ_ONLY' ), 'privileges' => array( 'DATA_PATTERN' => 'READ_ONLY' ) ), 'app-one' ),
+    'settings ( one object ), lists of the DLP pages; the role of the service account without its e-mail and ids' );
+eq( array( $m['dlp']['endpoints']['data-patterns'], $m['dlp']['predefined_reference'], $m['dlp']['incomplete'], $m['errors'], in_array( 'dlp', $m['areas'], TRUE ) ),
+    array( array( 'custom' => 1, 'predefined' => array( 'stored' => 'complete', 'predefined' => 5, 'reference' => null, 'equal' => 0, 'differs' => 0, 'unknown' => 0, 'missing_in_tenant' => 0 ) ), null, array(), 0, TRUE ),
+    'manifest: dlp - custom and predefined per endpoint, no reference' );
+$meta = array();
+foreach( $m['endpoints'] as $e )
+    $meta[$e['name']] = $e;
+eq( array( isset( $meta['data-patterns-predefined'] ), $meta['data-patterns-predefined']['file'], SCMPrismaAccessExport::endpointMeta( 'dlp', 'data-patterns' )['write'],
+        SCMPrismaAccessExport::endpointMeta( 'dlp', 'data-filtering-settings' )['singleton'], SCMPrismaAccessExport::endpointMeta( 'dlp', 'role' )['compare'] ),
+    array( TRUE, 'dlp/01_data-patterns-predefined.json', 'none', TRUE, FALSE ),
+    'the predefined file is an endpoint of the manifest ( compare ); DLP is never written by a sync; settings: one object; the role is not compared' );
+
+// ---- the reference: written from tenant A ( the maintainer, on demand ) - no id, tenant or time stamp in it
+list( , , $counts ) = $run( new StandInDLPConnector( 'aaaa' ), 'a-update', TRUE );
+$ref = json_decode( (string)file_get_contents( $refFile ), TRUE );
+$text = (string)file_get_contents( $refFile );
+eq( array( $counts, array_keys( $ref['endpoints']['data-patterns'] ), $ref['endpoints']['data-patterns']['Pattern A'], strpos( $text, 'aaaa' ), $ref['endpoints']['data-profiles']['Profile Predefined']['detection_rules'][0]['data_pattern_id'] ),
+    array( array( 'data-patterns' => 5, 'dictionaries' => 1, 'document-types' => 0, 'data-profiles' => 1, 'data-filtering-profiles' => 0 ), array( 'Pattern A', 'Pattern B', 'Pattern C', 'Pattern D', 'Pattern E' ),
+        array( 'detection_technique' => 'regex', 'name' => 'Pattern A', 'status' => 'active', 'type' => 'predefined', 'version' => 1 ), FALSE, '@data-patterns:Pattern A' ),
+    'dlp-predefined-update: the reference holds the predefined entries by name, without ids / tenant / time stamps; a reference by id is stored as @<endpoint>:<name>' );
+
+// ---- tenant B ( other ids ) against the reference: equal, compact
+$b = new StandInDLPConnector( 'bbbbbb' );
+list( $m, $read ) = $run( $b, 'b' );
+$pre = $read( '01_data-patterns-predefined.json' ); $preProf = $read( '05_data-profiles-predefined.json' );
+eq( array( $pre['predefined']['stored'], $pre['predefined']['equal'], $pre['predefined']['differs'], array_keys( $pre['data'][0] ), $preProf['data'][0]['reference'], $m['dlp']['predefined_reference'] === date( 'Y-m-d' ) ),
+    array( 'compact', 5, 0, array( 'name', 'id', 'hash', 'reference' ), 'equal', TRUE ),
+    'another tenant ( other ids, tenant, time stamps ): its predefined entries are equal to the reference, also the profile that references patterns by id; stored compact ( name, id of this tenant, hash )' );
+$hashA = $run( new StandInDLPConnector( 'aaaa' ), 'a2' )[1]( '01_data-patterns-predefined.json' )['data'][0]['hash'];
+eq( $pre['data'][0]['hash'], $hashA, 'the hash of a predefined entry is the same in both tenants ( compare by name + hash )' );
+
+// ---- a tenant that is not as the reference: changed, unknown, missing
+$c = new StandInDLPConnector( 'cc' );
+$c->change = array( 'Pattern C' => array( 'status' => 'disabled', 'version' => 2 ) );
+$c->extraPredefined = TRUE; $c->dropPredefined = TRUE;
+list( $m, $read ) = $run( $c, 'c' );
+$pre = $read( '01_data-patterns-predefined.json' );
+$by = array();
+foreach( $pre['data'] as $row )
+    $by[$row['name']] = $row;
+eq( array( $by['Pattern C']['reference'], $by['Pattern C']['differs'], $by['Pattern New']['reference'], $by['Pattern New']['entry']['name'], $pre['predefined']['missing_in_tenant'], $by['Pattern A']['reference'],
+        $m['dlp']['endpoints']['data-patterns']['predefined']['missing_in_tenant'] ),
+    array( 'differs', array( 'status' => 'disabled', 'version' => 2 ), 'unknown', 'Pattern New', array( 'Pattern B' ), 'equal', 1 ),
+    'a predefined entry that differs: the fields with the values of this tenant; one the reference does not know: complete; one of the reference this tenant lacks: named' );
+list( , $read ) = $run( $c, 'c-full', FALSE, TRUE );
+eq( array( $read( '01_data-patterns-predefined.json' )['predefined']['stored'], isset( $read( '01_data-patterns-predefined.json' )['data'][0]['tenant'] ) ), array( 'complete', TRUE ),
+    'dlp-predefined-full: the complete predefined entries although there is a reference' );
+
+// ---- the compare of two tenants: references by id are compared by name; only real differences are left
+require_once dirname( __FILE__ ) . "/../utils/develop/sase/scm/lib/SCMPrismaAccessCompare.php";
+$compare = function( StandInDLPConnector $l, StandInDLPConnector $r, $label, $withReference ) use ( $tmp, $refFile ) {
+    $dirs = array();
+    foreach( array( 'l' => $l, 'r' => $r ) as $side => $con )
+    {
+        $e = new SCMPrismaAccessExport( $con, $side === 'l' ? '1111111111' : '2222222222', $tmp . '/' . $label, null, array( SCMPrismaAccessExport::AREA_DLP ) );
+        $e->dlpPredefinedFile = $withReference ? $refFile : $tmp . '/no-reference.json';
+        $dirs[$side] = $e->prepareDirectory( '20260101-000000' );
+        ob_start(); $e->exportEndpoints(); $e->writeManifest( 'test' ); ob_end_clean();
+    }
+    $c = new SCMPrismaAccessCompare( $dirs['l'], $dirs['r'] );
+    $c->run();
+    $out = array();
+    foreach( $c->entries as $en )
+        foreach( array( 'changed', 'only_left', 'only_right' ) as $kind )
+            foreach( $en[$kind] ?? array() as $x )
+                $out[] = $en['endpoint'] . ' ' . $kind . ' ' . ( is_array( $x ) ? ( $x['key'] ?? $x['name'] ?? '?' ) . ( isset( $x['changes'] ) ? ' ' . implode( ',', array_map( function( $ch ) { return $ch['path']; }, $x['changes'] ) ) : '' ) : $x );
+    sort( $out );
+    return $out;
+};
+foreach( array( 'with the reference ( compact )' => TRUE, 'without a reference ( complete )' => FALSE ) as $what => $withRef )
+{
+    eq( $compare( new StandInDLPConnector( 'aaaa' ), new StandInDLPConnector( 'bbbbbb' ), 'cmp-eq-' . (int)$withRef, $withRef ), array(),
+        'compare of two tenants with the same DLP configuration and other ids, ' . $what . ': no difference' );
+    $r = new StandInDLPConnector( 'bbbbbb' );
+    $r->change = array( 'Pattern C' => array( 'status' => 'disabled' ) );
+    $r->extraPredefined = TRUE;
+    $diff = $compare( new StandInDLPConnector( 'aaaa' ), $r, 'cmp-ne-' . (int)$withRef, $withRef );
+    eq( array( count( $diff ), (bool)preg_grep( '/^data-patterns-predefined changed Pattern C /', $diff ), (bool)preg_grep( '/^data-patterns-predefined only_right Pattern New/', $diff ) ), array( 2, TRUE, TRUE ),
+        'compare, ' . $what . ': a predefined pattern with another status and one only the right tenant has - these two and nothing else' );
+}
+
+// ---- the API names more entries than it returns; not licensed
+$d = new StandInDLPConnector( 'dd' ); $d->shortBy = 1;
+list( $m ) = $run( $d, 'd' );
+eq( array( array_keys( $m['dlp']['incomplete'] ), strpos( $m['dlp']['incomplete']['data-patterns'], '6 entries received, the API names 7' ) === 0 ), array( array( 'data-patterns' ), TRUE ),
+    'a list with fewer entries than the API names: incomplete, in the manifest' );
+$f = new StandInDLPConnector( 'ff' ); $f->forbidden = TRUE;
+list( $m ) = $run( $f, 'f' );
+eq( array( $m['dlp'], $m['errors'], count( preg_grep( '#^dlp/#', $m['unavailable'] ) ) > 0 ), array( null, 0, TRUE ), 'Enterprise DLP not licensed / no role ( HTTP 403 ): unavailable, no error' );
+
+print "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
+foreach( $failed as $x )
+    print "FAIL " . $x . "\n";
+exit( count( $failed ) > 0 ? 1 : 0 );

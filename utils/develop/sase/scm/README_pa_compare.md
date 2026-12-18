@@ -20,7 +20,7 @@ php utils/develop/sase/scm/scm_pa_compare.php left=export/1111/20261113-090000 r
 |---|---|
 | `left=` / `right=` | export directories `<outdir>/<TSG>/<timestamp>` (the folder that contains `manifest.json`) |
 | `out=` | result directory; default `<outdir>/compare-<leftTSG>-vs-<rightTSG>-<timestamp>` next to the TSG folders |
-| `area=` | only these areas (`infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`) |
+| `area=` | only these areas (`infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`, `dlp`) |
 | `container=` | config area: only these folders / snippets |
 | `config-types=` | config area: only these types, e.g. `addresses,security-rules` (`security-rules` covers the folder `-pre` / `-post` and the snippet rule base) |
 | `ignore-fields=` | additional dotted paths ignored for every endpoint, e.g. `description` |
@@ -35,6 +35,11 @@ Both exports should have `format_version` ≥ 6 (current `scm_pa_export.php`); o
 possible and a hint is printed.
 
 ## What is compared
+
+Enterprise DLP (`dlp`): entries are matched by name; a reference by id (ids differ per tenant) is compared by the name
+of the entry it means; ids, tenant and time stamps are ignored. The predefined entries are compared by their hash
+(compact files) or field by field (complete files) - compare two exports made with the same reference
+`dlp_predefined.json` (the same pan-os-php), else `reference` / `differs` of the compact entries differ.
 
 Every endpoint file listed in both `manifest.json` files (key: area + container + endpoint). Per endpoint:
 

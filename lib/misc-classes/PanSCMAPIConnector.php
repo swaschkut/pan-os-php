@@ -2767,7 +2767,7 @@ class PanSCMAPIConnector
      * @param bool $exitOnError TRUE: derr() on SCM '_errors' (old behaviour) | FALSE: return error to caller
      * @return array ['http_code' => int, 'response' => string|false, 'json' => array|null, 'errors' => array|null]
      */
-    public function sendSCMAPIRequest($requestMethod, $url, $body = false, $exitOnError = TRUE )
+    public function sendSCMAPIRequest($requestMethod, $url, $body = false, $exitOnError = TRUE, array $extraHeaders = array() )
     {
         $url = str_replace(' ', '%20', $url);
 
@@ -2784,6 +2784,9 @@ class PanSCMAPIConnector
         $header = array( "Authorization: Bearer {$this->access_token}");
         if( $body !== false )
             $header[] = "Content-Type: application/json";
+        // further headers an API wants (e.g. Enterprise DLP: client-name / service-name)
+        foreach( $extraHeaders as $h )
+            $header[] = $h;
 
         $this->curlRequest( $url, $header );
 

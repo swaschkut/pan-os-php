@@ -52,6 +52,12 @@ if( !class_exists( 'IKEPSKList', FALSE ) )
  *           folders/<container>/NN_<type>.json, snippets/<snippet>/NN_<type>.json   (objects owned by that container)
  *       iam/                                        (documentation / compare only, not imported)
  *           01_roles.json ... 06_access-policies.json, access-policies.csv
+ *       dlp/                                        (Enterprise DLP, api.dlp.paloaltonetworks.com; documentation / compare only)
+ *           01_data-patterns.json ... 09_ocr-settings.json            (public API v2; the custom entries)
+ *           NN_<name>-predefined.json                                 (the predefined entries: compact against the
+ *                                                                      reference dlp_predefined.json, else complete)
+ *           20_data-filtering-settings.json ... 25_euc-templates.json (API of the DLP pages, /v1/api/…)
+ *           90_channels.json ... 92_role.json                         (context)
  *       MIGRATION_CHECKLIST.md
  *
  * Areas are exported/imported in the order of self::AREAS; inside an area the numbered "dependency" endpoints are in
@@ -70,8 +76,9 @@ class SCMPrismaAccessExport
     const AREA_IAM = 'iam';
     const AREA_CONFIG = 'config';
     const AREA_EP = 'explicit-proxy';
+    const AREA_DLP = 'dlp';
     /** area order == import order (iam, explicit-proxy: documentation / compare only) */
-    const AREAS = array( self::AREA_INFRA, self::AREA_CONFIG, self::AREA_RN, self::AREA_SC, self::AREA_MU, self::AREA_EP, self::AREA_PB, self::AREA_IAM );
+    const AREAS = array( self::AREA_INFRA, self::AREA_CONFIG, self::AREA_RN, self::AREA_SC, self::AREA_MU, self::AREA_EP, self::AREA_PB, self::AREA_IAM, self::AREA_DLP );
 
     /** internal UI API host (region specific, see browser developer tools: requests to /api/config/v9.2/...) */
     const UI_API_HOST_DEFAULT = 'paas-3.prod.eu.panorama.paloaltonetworks.com';
@@ -123,6 +130,25 @@ class SCMPrismaAccessExport
     /** @var array endpoint result per "area/endpoint": ['meta' => ..., 'data' => ...] */
     public $results = array();
     public $manifest = array();
+
+    /** host of the Enterprise DLP API (public API /v2/api/…, the API of the DLP pages /v1/api/…) */
+    const DLP_API_HOST_DEFAULT = 'api.dlp.paloaltonetworks.com';
+    public $dlpApiHost = self::DLP_API_HOST_DEFAULT;
+    /** the request headers the DLP pages of Strata Cloud Manager send to /v1/api/… */
+    const DLP_UI_HEADERS = array( 'client-name: dlp-micro-app', 'service-name: prisma-access' );
+    /**
+     * fields of a DLP entry that belong to the tenant / the moment, not to the definition: not in the reference of the
+     * predefined entries, not in their hash, ignored by the compare
+     */
+    const DLP_VOLATILE = array( 'id', 'tenant', 'tenant_id', 'tenantId', 'dss_tenant_id', 'dssTenantId', 'created_at', 'createdAt', 'created_by', 'createdBy',
+        'updated_at', 'updatedAt', 'updated_by', 'updatedBy', 's3Path', 'checksumFilePath', '_refs' );
+    /** the reference of the predefined DLP entries shipped with pan-os-php (written by dlp-predefined-update) */
+    public $dlpPredefinedFile = null;
+    /** TRUE: the predefined entries are stored completely also when the reference is there */
+    public $dlpPredefinedFull = FALSE;
+    private $dlpReference = FALSE;
+    /** @var array endpoint name => the predefined entries of this run (normalised), for dlpPredefinedUpdate() */
+    private $dlpPredefinedSeen = array();
 
     /** @var array secret values kept in memory only, e.g. ['shared-infrastructure-settings.api_key' => '...'] */
     private $secrets = array();
@@ -200,6 +226,14 @@ class SCMPrismaAccessExport
         $ep = self::AREA_EP;
         $epF = rawurlencode( self::EP_FOLDER );
         $ui = "https://" . $this->uiApiHost;
+        $dlp = self::AREA_DLP;
+        $dlp2 = "https://" . $this->dlpApiHost . "/v2/api/";
+        $dlp1 = "https://" . $this->dlpApiHost . "/v1/api/";
+        // one DLP endpoint: public API v2 (pages: page / size) or the API of the DLP pages ('internal', with its headers)
+        $d = function( $order, $name, $url, array $more = array() ) use ( $dlp ) {
+            return $more + array( 'area' => $dlp, 'order' => $order, 'name' => $name, 'category' => $order >= 90 ? 'context' : 'documentation', 'scope' => 'tenant',
+                'optional' => true, 'pagination' => 'dlp', 'url' => $url, 'depends_on' => array() );
+        };
 
         return array(
             //Prisma Access infrastructure - tenant wide, mostly single objects
@@ -288,6 +322,30 @@ class SCMPrismaAccessExport
             array( 'area' => $iam, 'order' => 4, 'name' => 'service-accounts', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'url' => $iamUrl . "service_accounts", 'depends_on' => array() ),
             array( 'area' => $iam, 'order' => 5, 'name' => 'access-policies', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'url' => $iamUrl . "access_policies", 'depends_on' => array('iam/roles', 'iam/custom-roles', 'iam/service-accounts') ),
             array( 'area' => $iam, 'order' => 90, 'name' => 'permissions', 'category' => 'context', 'scope' => 'tenant', 'optional' => true, 'url' => $iamUrl . "permissions", 'depends_on' => array() ),
+
+            //Enterprise DLP - documentation / compare only. Public API v2 for the objects; what it lacks comes from the API
+            //the DLP pages of Strata Cloud Manager use (same host, /v1/api/…, accepts the service account token, not
+            //documented: may change without notice). 'predefined': the predefined entries go to <name>-predefined
+            $d( 1, 'data-patterns', $dlp2 . "data-patterns", array( 'paging' => 'size', 'predefined' => true ) ),
+            $d( 2, 'dictionaries', $dlp2 . "dictionaries", array( 'paging' => 'size', 'predefined' => true ) ),
+            $d( 3, 'document-types', $dlp2 . "document-types", array( 'paging' => 'size', 'predefined' => true ) ),
+            $d( 4, 'edm-datasets', $dlp2 . "edm-datasets", array( 'paging' => 'size' ) ),
+            $d( 5, 'data-profiles', $dlp2 . "data-profiles", array( 'paging' => 'size', 'predefined' => true,
+                'depends_on' => array( 'dlp/data-patterns', 'dlp/dictionaries', 'dlp/document-types', 'dlp/edm-datasets' ) ) ),
+            $d( 6, 'data-filtering-profiles', $dlp2 . "data-filtering-profiles", array( 'paging' => 'size', 'predefined' => true, 'depends_on' => array( 'dlp/data-profiles' ) ) ),
+            $d( 7, 'endpoint-policies', $dlp2 . "endpoint-policies", array( 'paging' => 'size' ) ),
+            $d( 8, 'peripherals', $dlp2 . "peripherals", array( 'paging' => 'size' ) ),
+            $d( 9, 'ocr-settings', $dlp2 . "ocr" ),
+            $d( 20, 'data-filtering-settings', $dlp1 . "data-filtering-profile/setting", array( 'internal' => true ) ),
+            $d( 21, 'exclusion-apps', $dlp1 . "data-filtering-profile/exclusion-apps", array( 'internal' => true ) ),
+            $d( 22, 'exclusion-urls', $dlp1 . "data-filtering-profile/exclusion-urls", array( 'internal' => true ) ),
+            $d( 23, 'tenant-settings', $dlp1 . "tenant-common-config/properties", array( 'internal' => true ) ),
+            $d( 24, 'icap-configs', $dlp1 . "icap/configs", array( 'internal' => true ) ),
+            $d( 25, 'euc-templates', $dlp1 . "euc-templates", array( 'internal' => true ) ),
+            $d( 90, 'channels', $dlp1 . "channels", array( 'internal' => true ) ),
+            $d( 91, 'supported-regions', $dlp1 . "supported-regions", array( 'internal' => true ) ),
+            // the DLP role of the service account: what it may read (not its e-mail / ids)
+            $d( 92, 'role', $dlp1 . "role", array( 'internal' => true, 'keep' => array( 'role', 'roles', 'privileges', 'managementPlatform', 'service' ) ) ),
 
             //Mobile Users Explicit Proxy - no public API: internal UI API (accepts the service account token,
             //may change without notice); documentation / compare only
@@ -378,17 +436,34 @@ class SCMPrismaAccessExport
         {
             PH::print_stdout( " - [" . $endpoint['area'] . " " . sprintf("%02d", $endpoint['order']) . "] " . $endpoint['name'] . ( $endpoint['fetched_as'] == 'context' ? " (context)" : "" ) . " ... " );
 
-            if( isset($endpoint['pagination']) && $endpoint['pagination'] == 'cursor' )
+            if( isset($endpoint['pagination']) && $endpoint['pagination'] == 'dlp' )
+                $result = $this->fetchDLP( $endpoint );
+            elseif( isset($endpoint['pagination']) && $endpoint['pagination'] == 'cursor' )
                 $result = $this->connector->getCursorResourceAll( $endpoint['url'] );
             elseif( isset($endpoint['pagination']) && $endpoint['pagination'] == 'none' )
                 $result = $this->fetchInternal( $endpoint['url'] );
             else
                 $result = $this->connector->getSCMResourceAll( $endpoint['url'] );
 
+            // Enterprise DLP: the references by id get their names ('_refs'); the predefined entries go to a file of their own
+            $predefined = null;
+            if( $endpoint['area'] == self::AREA_DLP && $result['errors'] === null && $result['is_list'] )
+            {
+                $this->dlpRemember( $endpoint['name'], $result['data'] );
+                $result['data'] = $this->dlpAddRefs( $result['data'] );
+                if( !empty($endpoint['predefined']) )
+                    list( $result['data'], $predefined ) = self::dlpSplit( $result['data'] );
+            }
+
             $meta = $endpoint;
             $meta['file'] = self::fileName($endpoint);
             $meta['http_code'] = $result['http_code'];
             $meta['fetched_at'] = date('c');
+            if( isset($result['incomplete']) )
+            {
+                $meta['incomplete'] = $result['incomplete'];
+                PH::print_stdout( "     ! " . $result['incomplete'] );
+            }
 
             if( $result['errors'] !== null && !empty($endpoint['optional']) && in_array($result['http_code'], array(401, 403, 404), TRUE) )
             {
@@ -429,7 +504,370 @@ class SCMPrismaAccessExport
             $this->writeJson( $meta['file'], $fileContent );
 
             $this->results[self::key($endpoint['area'], $endpoint['name'])] = array( 'meta' => $meta, 'data' => $this->redactSecrets( $endpoint['name'], $result['data'], TRUE ) );
+            if( $predefined !== null )
+                $this->dlpWritePredefined( $endpoint, $meta, $predefined );
         }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    // Enterprise DLP (todo/scm-cie-dlp-iam-coverage.md)
+
+    /**
+     * all entries of one Enterprise DLP endpoint. Answers of the API:
+     *   {"content": [...], "number", "size", "last", "total_pages"}                       public API v2 (pages: page, size)
+     *   {"page": {"size", "number", "total_elements", "total_pages"}, "resources": [...]} API of the DLP pages
+     *   [...] or one object
+     * A list that holds fewer entries than the API says it has: 'incomplete' (said, kept in the manifest).
+     * @return array as PanSCMAPIConnector::getSCMResourceAll()
+     */
+    public function fetchDLP( $endpoint )
+    {
+        $out = array( 'http_code' => 0, 'data' => null, 'total' => null, 'is_list' => false, 'raw' => null, 'errors' => null );
+        $headers = !empty($endpoint['internal']) ? self::DLP_UI_HEADERS : array();
+        $paging = isset($endpoint['paging']) ? $endpoint['paging'] : null;
+        $all = array();
+        for( $page = 0; $page < 1000; $page++ )
+        {
+            $url = $endpoint['url'];
+            if( $paging !== null )
+                $url .= ( strpos($url, '?') === FALSE ? '?' : '&' ) . 'page=' . $page . '&' . $paging . '=200';
+            $r = $this->connector->sendSCMAPIRequest( "GET", $url, false, FALSE, $headers );
+            $out['http_code'] = $r['http_code'];
+            $json = $r['json'];
+            if( $r['errors'] !== null || $r['http_code'] >= 400 || !is_array($json) )
+            {
+                $out['errors'] = $r['errors'] !== null ? $r['errors'] : array( array( 'message' => 'HTTP ' . $r['http_code'] . ( is_array($json) ? '' : ' (no JSON answer)' ) ) );
+                return $out;
+            }
+            $isList = function( $v ) { return is_array($v) && ( $v === array() || array_keys($v) === range(0, count($v) - 1) ); };
+            $entries = null; $last = true;
+            if( isset($json['content']) && $isList($json['content']) )
+            {
+                $entries = $json['content'];
+                foreach( array('total_elements', 'totalElements') as $k )
+                    if( isset($json[$k]) && is_numeric($json[$k]) )
+                        $out['total'] = (int)$json[$k];
+                $pages = isset($json['total_pages']) ? (int)$json['total_pages'] : ( isset($json['totalPages']) ? (int)$json['totalPages'] : null );
+                $last = isset($json['last']) ? (bool)$json['last'] : ( $pages === null || $page + 1 >= $pages );
+            }
+            elseif( isset($json['resources']) && $isList($json['resources']) )
+            {
+                $entries = $json['resources'];
+                if( isset($json['page']['total_elements']) && is_numeric($json['page']['total_elements']) )
+                    $out['total'] = (int)$json['page']['total_elements'];
+                $last = !isset($json['page']['total_pages']) || $page + 1 >= (int)$json['page']['total_pages'];
+            }
+            elseif( $isList($json) )
+                $entries = $json;
+            if( $entries === null )
+            {
+                // one object (settings)
+                if( isset($endpoint['keep']) )
+                    $json = array_intersect_key( $json, array_flip($endpoint['keep']) );
+                $out['data'] = $json;
+                return $out;
+            }
+            foreach( $entries as $e )
+                $all[] = $e;
+            if( $paging === null || $last || count($entries) == 0 )
+                break;
+        }
+        $out['data'] = $all;
+        $out['is_list'] = true;
+        if( $out['total'] !== null && $out['total'] != count($all) )
+            $out['incomplete'] = count($all) . " entries received, the API names " . $out['total'] . " - the missing ones are not in its answer";
+        if( $out['total'] === null )
+            $out['total'] = count($all);
+        return $out;
+    }
+
+    /** is this DLP entry a predefined one of the vendor (a field "…type" with the value predefined) */
+    public static function dlpIsPredefined( $entry )
+    {
+        if( !is_array($entry) )
+            return false;
+        foreach( $entry as $k => $v )
+            if( is_string($v) && strtolower($v) === 'predefined' && preg_match('/type$/i', (string)$k) )
+                return true;
+        return false;
+    }
+
+    /** @return array( custom entries, predefined entries ) */
+    public static function dlpSplit( $entries )
+    {
+        $custom = array(); $predefined = array();
+        foreach( $entries as $e )
+        {
+            if( self::dlpIsPredefined($e) )
+                $predefined[] = $e;
+            else
+                $custom[] = $e;
+        }
+        return array( $custom, $predefined );
+    }
+
+    /** a DLP entry without the fields of the tenant / the moment, keys sorted: what is compared and hashed */
+    public static function dlpNormalise( $entry )
+    {
+        if( !is_array($entry) )
+            return $entry;
+        $entry = array_diff_key( $entry, array_flip(self::DLP_VOLATILE) );
+        $sort = function( $v ) use ( &$sort ) {
+            if( !is_array($v) )
+                return $v;
+            if( array_keys($v) !== range(0, count($v) - 1) )
+                ksort($v);
+            foreach( $v as $k => $x )
+                $v[$k] = $sort($x);
+            return $v;
+        };
+        return $sort($entry);
+    }
+
+    public static function dlpHash( $entry )
+    {
+        return sha1( json_encode( self::dlpNormalise($entry), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+    }
+
+    /** @var array "<id>" => "<endpoint>:<name>" of every DLP entry read so far (ids differ per tenant, names do not) */
+    private $dlpNames = array();
+
+    private function dlpRemember( $endpointName, $entries )
+    {
+        foreach( $entries as $e )
+            if( is_array($e) && isset($e['name'], $e['id']) && is_scalar($e['name']) && is_scalar($e['id']) && strlen((string)$e['id']) >= 5 )
+                $this->dlpNames[(string)$e['id']] = $endpointName . ':' . $e['name'];
+    }
+
+    /** is this the key of a reference by id: id, …_id, …Id, ids, …_ids, …Ids */
+    private static function dlpIdKey( $key )
+    {
+        return (bool)preg_match( '/(^|_)ids?$|Ids?$/', (string)$key );
+    }
+
+    /**
+     * $value with every reference by id ( a scalar under a key id, …_id, …Id, …ids that $names knows ) replaced by
+     * "@<endpoint>:<name>" - ids differ per tenant, names do not. $names: "<id>" => "<endpoint>:<name>"
+     */
+    public static function dlpResolveIds( $value, array $names, $key = '' )
+    {
+        if( is_array($value) )
+        {
+            $list = array_keys($value) === range(0, count($value) - 1);
+            foreach( $value as $k => $x )
+                $value[$k] = self::dlpResolveIds( $x, $names, $list ? $key : $k );
+            return $value;
+        }
+        if( is_scalar($value) && $key !== 'id' && self::dlpIdKey($key) && isset($names[(string)$value]) )
+            return '@' . $names[(string)$value];
+        return $value;
+    }
+
+    /** "<id>" => "<endpoint>:<name>" of the DLP entries of an export directory ( for the compare ) */
+    public static function dlpNamesOfExport( $dir )
+    {
+        $names = array();
+        foreach( (array)glob( $dir . '/' . self::AREA_DLP . '/*.json' ) as $file )
+        {
+            $j = json_decode( (string)file_get_contents($file), TRUE );
+            if( !is_array($j) || !isset($j['data'], $j['endpoint']) || !is_array($j['data']) )
+                continue;
+            $endpoint = preg_replace( '/-predefined$/', '', (string)$j['endpoint'] );
+            foreach( $j['data'] as $e )
+                if( is_array($e) && isset($e['name'], $e['id']) && is_scalar($e['name']) && is_scalar($e['id']) && strlen((string)$e['id']) >= 5 )
+                    $names[(string)$e['id']] = $endpoint . ':' . $e['name'];
+        }
+        return $names;
+    }
+
+    /**
+     * a DLP entry with every reference by id replaced by its name and without the fields of the tenant: the form of
+     * the reference of the predefined entries and of their hash
+     */
+    private function dlpDefinition( $entry )
+    {
+        return self::dlpResolveIds( self::dlpNormalise($entry), $this->dlpNames );
+    }
+
+    /**
+     * the DLP entries with '_refs': the names of the other DLP entries they reference by id (a field "id", "…_id",
+     * "…Id", "…ids" somewhere in the entry) - e.g. a DLP rule -> its data profile -> its data patterns. Only entries
+     * read before are known: the endpoints are read in the order of their dependencies.
+     */
+    private function dlpAddRefs( $entries )
+    {
+        foreach( $entries as $i => $e )
+        {
+            if( !is_array($e) )
+                continue;
+            $own = isset($e['id']) && is_scalar($e['id']) ? (string)$e['id'] : null;
+            $refs = array();
+            $walk = function( $v, $key ) use ( &$walk, &$refs, $own ) {
+                if( is_array($v) )
+                {
+                    $list = array_keys($v) === range(0, count($v) - 1);
+                    foreach( $v as $k => $x )
+                        $walk( $x, $list ? $key : $k );
+                    return;
+                }
+                if( !is_scalar($v) || !self::dlpIdKey($key) )
+                    return;
+                $id = (string)$v;
+                if( $id !== $own && isset($this->dlpNames[$id]) )
+                    $refs[$this->dlpNames[$id]] = true;
+            };
+            foreach( $e as $k => $v )
+                if( $k !== 'id' )
+                    $walk( $v, $k );
+            if( count($refs) > 0 )
+            {
+                $names = array_keys($refs);
+                sort($names);
+                $entries[$i]['_refs'] = $names;
+            }
+        }
+        return $entries;
+    }
+
+    /** the reference of the predefined DLP entries: endpoint => name => normalised entry; null: there is none */
+    public function dlpReference()
+    {
+        if( $this->dlpReference === FALSE )
+        {
+            $file = $this->dlpPredefinedFile !== null ? $this->dlpPredefinedFile : dirname(__FILE__) . '/../dlp_predefined.json';
+            $j = is_file($file) ? json_decode( (string)file_get_contents($file), TRUE ) : null;
+            $this->dlpReference = is_array($j) && isset($j['endpoints']) && is_array($j['endpoints']) ? $j : null;
+        }
+        return $this->dlpReference;
+    }
+
+    /**
+     * the file <name>-predefined of an endpoint. With the reference of pan-os-php (dlp_predefined.json): one compact
+     * entry per predefined entry - name, hash of its definition, 'reference' equal | differs | unknown, and for
+     * "differs" the fields that differ with their values of this tenant ('differs'); the entries of the reference this
+     * tenant does not have: 'missing_in_tenant'. Without the reference (or dlpPredefinedFull): the complete entries.
+     */
+    private function dlpWritePredefined( $endpoint, $meta, $predefined )
+    {
+        $name = $endpoint['name'];
+        $normal = array();
+        foreach( $predefined as $e )
+            if( isset($e['name']) && is_scalar($e['name']) )
+                $normal[(string)$e['name']] = $this->dlpDefinition($e);
+        $this->dlpPredefinedSeen[$name] = $normal;
+
+        $ref = $this->dlpReference();
+        $refEntries = $ref !== null && isset($ref['endpoints'][$name]) && is_array($ref['endpoints'][$name]) ? $ref['endpoints'][$name] : null;
+        $compact = $refEntries !== null && !$this->dlpPredefinedFull;
+        $stats = array( 'predefined' => count($predefined), 'reference' => $refEntries === null ? null : ( isset($ref['updated']) ? (string)$ref['updated'] : 'yes' ),
+            'equal' => 0, 'differs' => 0, 'unknown' => 0, 'missing_in_tenant' => array() );
+        $data = $predefined;
+        if( $refEntries !== null )
+        {
+            $data = array();
+            foreach( $predefined as $e )
+            {
+                $n = isset($e['name']) && is_scalar($e['name']) ? (string)$e['name'] : null;
+                // 'id': the id of this tenant - other entries reference it ( the compare resolves it to the name )
+                $row = array( 'name' => $n, 'id' => isset($e['id']) && is_scalar($e['id']) ? $e['id'] : null, 'hash' => $n !== null ? sha1( json_encode( $normal[$n], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) ) : self::dlpHash($e) );
+                if( $n === null || !isset($refEntries[$n]) )
+                {
+                    $row['reference'] = 'unknown';
+                    $row['entry'] = $e;
+                    $stats['unknown']++;
+                }
+                else
+                {
+                    $mine = $normal[$n]; $theirs = self::dlpNormalise($refEntries[$n]);
+                    $diff = array();
+                    foreach( array_unique( array_merge( array_keys($mine), array_keys($theirs) ) ) as $k )
+                        if( !array_key_exists($k, $mine) || !array_key_exists($k, $theirs) || $mine[$k] !== $theirs[$k] )
+                            $diff[$k] = array_key_exists($k, $mine) ? $mine[$k] : null;
+                    $row['reference'] = count($diff) > 0 ? 'differs' : 'equal';
+                    if( count($diff) > 0 )
+                        $row['differs'] = $diff;
+                    $stats[$row['reference']]++;
+                }
+                $data[] = $compact ? $row : $e;
+            }
+            $stats['missing_in_tenant'] = array_values( array_diff( array_keys($refEntries), array_keys($normal) ) );
+        }
+
+        $ep = $endpoint;
+        $ep['name'] = $name . '-predefined';
+        $ep['category'] = 'context';
+        $ep['depends_on'] = array();
+        unset( $ep['predefined'] );
+        $m = array_merge( $meta, $ep );
+        $m['file'] = $endpoint['area'] . "/" . sprintf("%02d", $endpoint['order']) . "_" . $ep['name'] . ".json";
+        $m['count'] = count($data);
+        $m['predefined'] = array( 'stored' => $compact ? 'compact' : 'complete' ) + $stats;
+        unset( $m['incomplete'] );
+        $this->writeJson( $m['file'], array(
+            'endpoint' => $ep['name'], 'area' => $endpoint['area'], 'url' => $endpoint['url'], 'tsg_id' => $this->tsg, 'fetched_at' => $meta['fetched_at'],
+            'http_code' => $meta['http_code'], 'status' => 'ok', 'error' => null,
+            'predefined' => $m['predefined'], 'data' => $data ) );
+        $this->results[self::key($endpoint['area'], $ep['name'])] = array( 'meta' => $m, 'data' => $data );
+        PH::print_stdout( "     + " . count($predefined) . " predefined -> " . basename($m['file']) . " (" . ( $refEntries === null ? "no reference dlp_predefined.json: complete"
+            : $stats['equal'] . " as the reference, " . $stats['differs'] . " differ, " . $stats['unknown'] . " not in it, " . count($stats['missing_in_tenant']) . " of it not in the tenant" ) . ")" );
+    }
+
+    /**
+     * writes the reference of the predefined DLP entries (dlp_predefined.json of pan-os-php) from this export: the
+     * predefined entries of the endpoints read without an error, without the fields of the tenant (DLP_VOLATILE).
+     * For the maintainer of pan-os-php (argument dlp-predefined-update), on demand - e.g. after a content update.
+     * @return array|null endpoint => number of entries; null: nothing read
+     */
+    public function dlpPredefinedUpdate( $frameworkVersion )
+    {
+        if( count($this->dlpPredefinedSeen) == 0 )
+            return null;
+        $file = $this->dlpPredefinedFile !== null ? $this->dlpPredefinedFile : dirname(__FILE__) . '/../dlp_predefined.json';
+        $old = $this->dlpReference();
+        $endpoints = $old !== null ? $old['endpoints'] : array();
+        $counts = array();
+        foreach( $this->dlpPredefinedSeen as $name => $entries )
+        {
+            ksort($entries);
+            $endpoints[$name] = $entries;
+            $counts[$name] = count($entries);
+        }
+        ksort($endpoints);
+        $json = json_encode( array( 'format' => 1, 'what' => 'predefined Enterprise DLP entries (vendor content, the same in every tenant) - reference of scm-export area dlp; written by dlp-predefined-update',
+            'updated' => date('Y-m-d'), 'pan_os_php_version' => $frameworkVersion, 'endpoints' => $endpoints ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+        if( $json === false || file_put_contents( $file, $json . "\n" ) === FALSE )
+            derr( "the reference of the predefined DLP entries could not be written: " . $file, null, FALSE );
+        $this->dlpReference = FALSE;
+        return $counts;
+    }
+
+    /** manifest: Enterprise DLP - per endpoint the custom entries, the predefined ones and how they stand to the reference */
+    public function buildDLPSummary()
+    {
+        if( !$this->hasArea(self::AREA_DLP) )
+            return null;
+        $out = array( 'api_host' => $this->dlpApiHost, 'endpoints' => array(), 'incomplete' => array(), 'predefined_reference' => null );
+        $ref = $this->dlpReference();
+        if( $ref !== null )
+            $out['predefined_reference'] = isset($ref['updated']) ? (string)$ref['updated'] : 'yes';
+        $any = false;
+        foreach( $this->results as $key => $r )
+        {
+            $m = $r['meta'];
+            if( $m['area'] !== self::AREA_DLP || ( isset($m['status']) && $m['status'] !== 'ok' ) )
+                continue;
+            $any = true;
+            if( isset($m['incomplete']) )
+                $out['incomplete'][$m['name']] = $m['incomplete'];
+            if( isset($m['predefined']) && is_array($m['predefined']) )
+            {
+                $base = preg_replace('/-predefined$/', '', $m['name']);
+                $out['endpoints'][$base]['predefined'] = array_diff_key( $m['predefined'], array( 'missing_in_tenant' => 1 ) ) + array( 'missing_in_tenant' => count($m['predefined']['missing_in_tenant']) );
+            }
+            elseif( (int)$m['order'] < 90 )
+                $out['endpoints'][$m['name']]['custom'] = $m['count'];
+        }
+        return $any ? $out : null;
     }
 
     /**
@@ -1021,6 +1459,7 @@ class SCMPrismaAccessExport
             'mobile_users' => $this->buildMobileUsersSummary(),
             'prisma_browser' => $this->buildPrismaBrowserSummary(),
             'iam' => $this->buildIAMSummary(),
+            'dlp' => $this->buildDLPSummary(),
             'config' => $this->buildConfigSummary(),
             'ip_mapping' => count($mappingSummary) > 0 ? $mappingSummary : null,
             'secret_lists' => count($secretStats) > 0 ? $secretStats : null,
@@ -1579,6 +2018,10 @@ class SCMPrismaAccessExport
         //override information depends on the queried folder (view), not on the object
         'overridden', 'override_id', 'override_loc', 'override_type' );
 
+    /** Enterprise DLP: not compared - the fields of the tenant / the moment ( the ids of references are compared by name: dlpResolveIds ) */
+    const DLP_COMPARE_IGNORE = array( 'tenant', 'tenant_id', 'tenantId', 'dss_tenant_id', 'dssTenantId', 'created_at', 'createdAt', 'created_by', 'createdBy',
+        'updated_at', 'updatedAt', 'updated_by', 'updatedBy', 's3Path', 'checksumFilePath' );
+
     const ENDPOINT_META = array(
         'infra/shared-infrastructure-settings' => array( 'singleton' => true, 'write' => 'singleton',
             'ignore' => array( 'loopback_ips', 'tunnel_monitor_ip_address', 'captive_portal_redirect_ip_address', 'egress_ip_notification_url', 'api_key' ) ),
@@ -1662,6 +2105,30 @@ class SCMPrismaAccessExport
         'explicit-proxy/forwarding-profiles' => array( 'write' => 'none' ),
         'explicit-proxy/mu-plugin-settings' => array( 'key' => array( '@name' ), 'ignore' => array( '@uuid' ), 'write' => 'none', 'compare' => false ),
         'iam/permissions' => array( 'write' => 'none', 'compare' => false ),
+        //Enterprise DLP: never written; ids / tenant / time stamps are not compared ('_refs' holds the references by name)
+        'dlp/data-patterns' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/dictionaries' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/document-types' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/edm-datasets' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-profiles' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-filtering-profiles' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/endpoint-policies' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/peripherals' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/ocr-settings' => array( 'key' => array( 'service_name' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-patterns-predefined' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/dictionaries-predefined' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/document-types-predefined' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-profiles-predefined' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-filtering-profiles-predefined' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-filtering-settings' => array( 'singleton' => true, 'write' => 'none' ),
+        'dlp/exclusion-apps' => array( 'key' => array( 'app_name' ), 'write' => 'none', 'ignore' => array( 'app_id' ) ),
+        'dlp/exclusion-urls' => array( 'key' => array( 'url_name' ), 'write' => 'none', 'ignore' => array( 'url_id' ) ),
+        'dlp/tenant-settings' => array( 'singleton' => true, 'write' => 'none', 'ignore' => array( 'updated_by' ) ),
+        'dlp/icap-configs' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/euc-templates' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/channels' => array( 'singleton' => true, 'write' => 'none' ),
+        'dlp/supported-regions' => array( 'write' => 'none', 'compare' => false ),
+        'dlp/role' => array( 'singleton' => true, 'write' => 'none', 'compare' => false ),
 
         'config/folders' => array( 'write' => 'collection' ),
         'config/devices' => array( 'key' => array('serial_number'), 'write' => 'none', 'secret' => array(), 'keep_owner' => true,
