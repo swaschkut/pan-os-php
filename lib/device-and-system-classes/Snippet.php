@@ -371,43 +371,45 @@ class Snippet
 
 
 
-        $this->securityRules = new RuleStore($this, 'SecurityRule');
+        // pre and post rule bases ( as a folder ) - before only the pre rules of a snippet were loaded, its post rules were
+        // in no store
+        $this->securityRules = new RuleStore($this, 'SecurityRule', TRUE);
         $this->securityRules->name = 'Security';
 
-        $this->natRules = new RuleStore($this, 'NatRule');
+        $this->natRules = new RuleStore($this, 'NatRule', TRUE);
         $this->natRules->name = 'NAT';
 
-        $this->decryptionRules = new RuleStore($this, 'DecryptionRule');
+        $this->decryptionRules = new RuleStore($this, 'DecryptionRule', TRUE);
         $this->decryptionRules->name = 'Decryption';
 
-        $this->appOverrideRules = new RuleStore($this, 'AppOverrideRule');
+        $this->appOverrideRules = new RuleStore($this, 'AppOverrideRule', TRUE);
         $this->appOverrideRules->name = 'AppOverride';
 
-        $this->captivePortalRules = new RuleStore($this, 'CaptivePortalRule');
+        $this->captivePortalRules = new RuleStore($this, 'CaptivePortalRule', TRUE);
         $this->captivePortalRules->name = 'CaptivePortal';
 
-        $this->authenticationRules = new RuleStore($this, 'AuthenticationRule');
+        $this->authenticationRules = new RuleStore($this, 'AuthenticationRule', TRUE);
         $this->authenticationRules->name = 'Authentication';
 
-        $this->pbfRules = new RuleStore($this, 'PbfRule');
+        $this->pbfRules = new RuleStore($this, 'PbfRule', TRUE);
         $this->pbfRules->name = 'PBF';
 
-        $this->qosRules = new RuleStore($this, 'QoSRule');
+        $this->qosRules = new RuleStore($this, 'QoSRule', TRUE);
         $this->qosRules->name = 'QoS';
 
-        $this->dosRules = new RuleStore($this, 'DoSRule');
+        $this->dosRules = new RuleStore($this, 'DoSRule', TRUE);
         $this->dosRules->name = 'DoS';
 
-        $this->tunnelInspectionRules = new RuleStore($this, 'TunnelInspectionRule');
+        $this->tunnelInspectionRules = new RuleStore($this, 'TunnelInspectionRule', TRUE);
         $this->tunnelInspectionRules->name = 'TunnelInspection';
 
-        $this->defaultSecurityRules = new RuleStore($this, 'DefaultSecurityRule');
+        $this->defaultSecurityRules = new RuleStore($this, 'DefaultSecurityRule', TRUE);
         $this->defaultSecurityRules->name = 'DefaultSecurity';
 
-        $this->networkPacketBrokerRules = new RuleStore($this, 'NetworkPacketBrokerRule');
+        $this->networkPacketBrokerRules = new RuleStore($this, 'NetworkPacketBrokerRule', TRUE);
         $this->networkPacketBrokerRules->name = 'NetworkPacketBroker';
 
-        $this->sdWanRules = new RuleStore($this, 'SDWanRule');
+        $this->sdWanRules = new RuleStore($this, 'SDWanRule', TRUE);
         $this->sdWanRules->name = 'SDWan';
 
         #$this->dosRules->_networkStore = $this->owner->network;
@@ -518,20 +520,8 @@ class Snippet
     {
         $this->xmlroot = $xml;
 
-        $tmp = DH::findFirstElement('snippets', $xml);
-        if( $tmp !== FALSE )
-        {
-            #DH::DEBUGprintDOMDocument($tmp);
-            foreach( $tmp->childNodes as $member )
-            {
-                if ($member->nodeType != 1)
-                    continue;
-
-                $snippetObj = $this->owner->findSnippet($member->textContent);
-                if( $snippetObj !== null )
-                    $this->attachedSnippets[$snippetObj->name()] = $snippetObj;
-            }
-        }
+        // a snippet has no snippets attached ( only a folder, a cloud device or an on-prem device has ) - the reading of a
+        // <snippets> list here was removed
 
 
         // this VirtualSystem has a name ?

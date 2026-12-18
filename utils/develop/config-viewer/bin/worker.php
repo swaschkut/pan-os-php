@@ -322,11 +322,28 @@ function viewerEffective( $util, string $at ): array
     $stores = array( 'Address' => 'addressStore', 'AddressGroup' => 'addressStore', 'Region' => 'addressStore', 'EDL' => 'addressStore',
         'Service' => 'serviceStore', 'ServiceGroup' => 'serviceStore', 'Tag' => 'tagStore' );
     $out = array();
+    // rules: the rule order of the location ( RuleStore::resultingRuleSet(): Panorama - the parent device groups, SCM -
+    // the parent folders and the rules of the attached snippets at their places ), one list per rule type
+    $orders = array();
     foreach( is_array( $util->objectsToProcess ?? null ) ? $util->objectsToProcess : array() as $set )
         foreach( viewerSetObjects( $set ) as $o )
         {
             if( !is_object( $o ) || !method_exists( $o, 'name' ) )
                 continue;
+            if( $o instanceof Rule )
+            {
+                $varName = is_object( $o->owner ) && method_exists( $o->owner, 'getStoreVarName' ) ? $o->owner->getStoreVarName() : null;
+                if( $varName !== null && !isset( $orders[$varName] ) )
+                {
+                    $orders[$varName] = array();
+                    if( isset( $loc->$varName ) && $loc->$varName instanceof RuleStore )
+                        foreach( $loc->$varName->resultingRuleSet() as $i => $r )
+                            $orders[$varName][spl_object_id( $r )] = $i;
+                }
+                $pos = $varName !== null ? ( $orders[$varName][spl_object_id( $o )] ?? null ) : null;
+                $out[viewerRowKey( $o )] = $pos !== null ? array( 'order' => $pos ) : 'unplaced';
+                continue;
+            }
             $prop = $stores[get_class( $o )] ?? null;
             $win = null;
             if( $prop !== null && isset( $loc->$prop ) && is_object( $loc->$prop ) )

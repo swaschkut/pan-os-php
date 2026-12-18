@@ -113,7 +113,7 @@ eq( array( (int)$containers['Container:All']['security rules allow'], (int)$cont
 eq( array( (int)( $containers['Snippet:Panorama-Shared']['security rules'] ?? -1 ), $containers['Snippet:Panorama-Shared']['attached to'] ?? null,
     (int)( $containers['Snippet:Paris Datacenter']['security rules'] ?? -1 ), $containers['Snippet:Paris Datacenter']['attached to'] ?? null,
     (int)( $containers['DeviceCloud:Mobile Users Explicit Proxy']['security rules'] ?? -1 ) ),
-    array( 2, 'All', 1, '', 1 ), 'own entries: attached snippet ( attached to All ), snippet attached nowhere ( attached to "" ), cloud device' );
+    array( 3, 'All', 1, '', 1 ), 'own entries: attached snippet ( 2 pre + 1 post rule, attached to All ), snippet attached nowhere ( attached to "" ), cloud device' );
 $expected = 0;
 foreach( $containers as $key => $c )
     if( strpos( $key, 'Snippet:' ) !== 0 || ( $c['attached to'] ?? '' ) !== '' )

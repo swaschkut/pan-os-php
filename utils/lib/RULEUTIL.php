@@ -382,6 +382,22 @@ class RULEUTIL extends UTIL
             PH::$JSON_TMP['sub']['store'] = $store->name();
             PH::$JSON_TMP['sub']['type'] = get_class( $store->owner );
 
+            // SCM: the snippets that have their place in the rule order of this location - their rules come from the
+            // snippet ( read only here, in the store of the snippet )
+            if( $store->hasSnippetPlaces() )
+            {
+                $places = array( 'pre' => $store->snippetPlaces( FALSE ), 'post' => $store->snippetPlaces( TRUE ) );
+                if( count( $places['pre'] ) + count( $places['post'] ) > 0 )
+                {
+                    $line = "  - rules of snippets at their place in the rule order (read only here):";
+                    foreach( $places as $base => $names )
+                        if( count( $names ) > 0 )
+                            $line .= " " . $base . ": " . implode( ', ', $names );
+                    PH::print_stdout( $line );
+                    PH::$JSON_TMP['sub']['snippet places'] = $places;
+                }
+            }
+
             foreach( $rules as $rule )
             {
                 // If a filter query was input and it doesn't match this object then we simply skip it
