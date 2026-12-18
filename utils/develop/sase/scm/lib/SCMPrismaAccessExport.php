@@ -2570,13 +2570,14 @@ class SCMPrismaAccessExport
         'tenant/instances' => array( 'key' => array( 'app_id' ), 'write' => 'none', 'ignore' => array( 'tenant_id', 'csp_tenant_id', 'tsg_id', 'serial_number', 'csp_serial_number',
             'support_account_id', 'support_account_name', 'auth_code', 'created_by', '_internal', 'runtime_attributes', 'attached_tsg_ids', 'url', 'license_expiration',
             'provisioning_message', 'description', 'tenant_instance_name', 'extra', 'associations.tenant_id', 'associations.csp_tenant_id', 'associations.tsg_id', 'associations.serial_number' ) ),
-        //Enterprise DLP: never written; ids / tenant / time stamps are not compared ('_refs' holds the references by name)
-        'dlp/data-patterns' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        //Enterprise DLP: 'write' => 'dlp' - the custom data patterns, data profiles and DLP rules can be planned for another
+        //tenant ( SCMPrismaAccessSync: only a missing object is created; never an update or a delete ); the rest is never written; ids / tenant / time stamps are not compared ('_refs' holds the references by name)
+        'dlp/data-patterns' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/dictionaries' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/document-types' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/edm-datasets' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
-        'dlp/data-profiles' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
-        'dlp/data-filtering-profiles' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-profiles' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-filtering-profiles' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/endpoint-policies' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/peripherals' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
         'dlp/ocr-settings' => array( 'key' => array( 'service_name' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),

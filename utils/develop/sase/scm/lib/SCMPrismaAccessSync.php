@@ -202,6 +202,7 @@ class SCMPrismaAccessSync
         }
 
         $this->resolveDependencies();
+        $this->resolveDlpDependencies();
         $this->checkDeletes();
         $this->splitBackupSC();
         $this->sortOps();
@@ -349,6 +350,100 @@ class SCMPrismaAccessSync
         return $op['id'];
     }
 
+    const DLP_REF_PLACEHOLDER = '__dlp_ref__';
+    /** @var array|null "<id>" => "<endpoint>:<key>" of the DLP entries of the source export */
+    private $dlpSrcNames = null;
+
+    /** $value with every reference by id that $names knows replaced by {"__dlp_ref__": "<endpoint>:<key>"} */
+    public static function dlpRefPlaceholders( $value, array $names, $key = '' )
+    {
+        if( is_array($value) )
+        {
+            $list = array_keys($value) === range(0, count($value) - 1);
+            foreach( $value as $k => $x )
+                $value[$k] = self::dlpRefPlaceholders( $x, $names, $list ? $key : $k );
+            return $value;
+        }
+        if( is_scalar($value) && $key !== 'id' && preg_match('/(^|_)ids?$|Ids?$/', (string)$key) && isset($names[(string)$value]) )
+            return array( self::DLP_REF_PLACEHOLDER => $names[(string)$value] );
+        return $value;
+    }
+
+    /** the references of a planned DLP body: "<endpoint>:<key>" of every placeholder */
+    public static function dlpRefsOf( $value )
+    {
+        $out = array();
+        if( is_array($value) )
+        {
+            if( isset($value[self::DLP_REF_PLACEHOLDER]) && is_string($value[self::DLP_REF_PLACEHOLDER]) )
+                return array( $value[self::DLP_REF_PLACEHOLDER] );
+            foreach( $value as $x )
+                foreach( self::dlpRefsOf($x) as $ref )
+                    $out[$ref] = $ref;
+        }
+        return array_values($out);
+    }
+
+    /**
+     * Enterprise DLP: what a planned operation waits for. A reference of its body to an entry that
+     *   - the target tenant has ( custom, or a predefined one ): nothing to do, noted
+     *   - the plan creates: the operation depends on it
+     *   - only the source has ( a custom entry ): its create is added to the plan, as a dependency
+     *   - neither has: the operation is blocked ( a predefined entry the target tenant lacks )
+     */
+    private function resolveDlpDependencies()
+    {
+        $tgtNames = null;
+        $queue = array_keys($this->ops);
+        while( count($queue) > 0 )
+        {
+            $id = array_shift($queue);
+            $op = $this->ops[$id];
+            if( $op['area'] !== SCMPrismaAccessExport::AREA_DLP || $op['action'] !== 'create' || !is_array($op['body']) )
+                continue;
+            if( $tgtNames === null )
+            {
+                $tgtNames = array_flip( SCMPrismaAccessExport::dlpNamesOfExport( $this->tgt['dir'] ) );
+                // the predefined entries of the target tenant that are as the reference are not in its export: the reference names them
+                $e = new SCMPrismaAccessExport( null, '', '' );
+                $ref = $e->dlpReference();
+                $missing = array();
+                foreach( glob( $this->tgt['dir'] . '/' . SCMPrismaAccessExport::AREA_DLP . '/*-predefined.json' ) ?: array() as $file )
+                {
+                    $j = json_decode( (string)file_get_contents($file), TRUE );
+                    $ep = preg_replace( '/-predefined$/', '', (string)( $j['endpoint'] ?? '' ) );
+                    foreach( (array)( $j['predefined']['missing_in_tenant'] ?? array() ) as $k )
+                        $missing[$ep . ':' . $k] = true;
+                    if( ( $j['predefined']['stored'] ?? '' ) === 'compact' && $ref !== null )
+                        foreach( array_keys( (array)( $ref['endpoints'][$ep] ?? array() ) ) as $k )
+                            if( !isset($missing[$ep . ':' . $k]) )
+                                $tgtNames[$ep . ':' . $k] = true;
+                }
+            }
+            foreach( self::dlpRefsOf($op['body']) as $refName )
+            {
+                list($ep, $key) = explode(':', $refName, 2);
+                if( isset($tgtNames[$refName]) )
+                {
+                    $this->ops[$id]['notes'][] = "references " . $refName . ": exists in the target tenant (its id there is put in by the upload)";
+                    continue;
+                }
+                $dep = $this->plannedCreate( SCMPrismaAccessExport::AREA_DLP, $ep, $key );
+                if( $dep === null )
+                {
+                    $dep = $this->addDependencyFromSource( SCMPrismaAccessExport::AREA_DLP, $ep, $key, $op );
+                    if( $dep !== null )
+                        $queue[] = $dep;
+                }
+                if( $dep !== null && $dep !== $id )
+                    $this->ops[$id]['depends_on'][] = $dep;
+                elseif( $dep === null )
+                    $this->ops[$id]['blocked'] = "references " . $refName . ", which neither the target tenant has nor the source export holds as a custom entry (a predefined entry the target tenant lacks?)";
+            }
+            $this->ops[$id]['depends_on'] = array_values( array_unique( $this->ops[$id]['depends_on'] ) );
+        }
+    }
+
     /**
      * request body: source object, translated to target names, without id / derived fields, owner set to target,
      * secrets replaced by placeholders
@@ -362,6 +457,15 @@ class SCMPrismaAccessSync
         unset( $obj['id'], $obj['overridden'], $obj['override_id'], $obj['override_loc'], $obj['override_type'] );
         foreach( $meta['ignore'] as $path )
             $obj = self::unsetPath( $obj, explode(".", $path) );
+        // Enterprise DLP: without the fields the export added; a reference by id (the id of the source tenant) becomes a
+        // placeholder {"__dlp_ref__": "<endpoint>:<key>"} - the upload puts the id of that entry in the target tenant there
+        if( $area == SCMPrismaAccessExport::AREA_DLP )
+        {
+            unset( $obj['_refs'], $obj['_key'] );
+            if( $this->dlpSrcNames === null )
+                $this->dlpSrcNames = SCMPrismaAccessExport::dlpNamesOfExport( $this->src['dir'] );
+            $obj = self::dlpRefPlaceholders( $obj, $this->dlpSrcNames );
+        }
 
         if( $area == SCMPrismaAccessExport::AREA_CONFIG && $ctx['tgt_container'] !== null )
         {
@@ -533,7 +637,7 @@ class SCMPrismaAccessSync
             'target_id' => isset($tgtObj['id']) ? $tgtObj['id'] : null, 'target_hash' => self::objectHash($tgtObj, $meta),
             'body' => $body, 'secrets' => $secrets,
             'reason' => 'changed: ' . implode(", ", array_slice( array_map( function($c){ return $c['path'] === "" ? "(value)" : $c['path']; }, $changes ), 0, 10 ) ) . ( count($changes) > 10 ? ", …" : "" ) );
-        $op['blocked'] = $blocked ?: $this->writeBlock( $meta, $e['area'] );
+        $op['blocked'] = $blocked ?: $this->writeBlock( $meta, $e['area'], 'update' );
         if( $op['blocked'] === null && !$meta['singleton'] && $op['target_id'] === null )
             $op['blocked'] = "target object has no id";
         return $this->addOp( $op );
@@ -554,7 +658,7 @@ class SCMPrismaAccessSync
             'query' => $this->endpointQuery( $e['area'], $e['endpoint'] ),
             'position' => null, 'target_id' => isset($tgtObj['id']) ? $tgtObj['id'] : null, 'target_hash' => self::objectHash($tgtObj, $meta),
             'body' => null, 'secrets' => array(), 'reason' => 'only in target (mirror)' );
-        $op['blocked'] = $this->writeBlock( $meta, $e['area'] );
+        $op['blocked'] = $this->writeBlock( $meta, $e['area'], 'delete' );
         if( $op['blocked'] === null && !$this->options['allow_delete'] )
             $op['blocked'] = "delete not allowed (option allow-delete)";
         if( $op['blocked'] === null && $meta['singleton'] )
@@ -586,8 +690,21 @@ class SCMPrismaAccessSync
     /**
      * reason why an endpoint is not written, or null
      */
-    private function writeBlock( $meta, $area )
+    /** Enterprise DLP: the upload is not built yet - the plan shows what would be sent, nothing of it is executed */
+    const DLP_PLAN_ONLY = "Enterprise DLP: plan only - the upload into the target tenant is not built yet (review the request below)";
+
+    private function writeBlock( $meta, $area, $action = 'create' )
     {
+        if( $area == SCMPrismaAccessExport::AREA_DLP && $meta['write'] == 'dlp' )
+        {
+            // only a missing custom object is created: a data profile can not be deleted any more once it exists, and an
+            // object of the target tenant is never overwritten by the one of another tenant
+            if( $action == 'update' )
+                return "Enterprise DLP: an object the target tenant has is not overwritten (only missing objects are created) - compare and change it there";
+            if( $action != 'create' )
+                return "Enterprise DLP: nothing is deleted or moved (only missing objects are created)";
+            return self::DLP_PLAN_ONLY;
+        }
         if( $meta['endpoint'] == 'config/devices' )
             return "device onboarding / folder assignment is done in Strata Cloud Manager device management (not by the config API)";
         if( $meta['write'] == 'none' )

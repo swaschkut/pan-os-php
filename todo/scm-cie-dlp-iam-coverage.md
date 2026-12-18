@@ -159,9 +159,16 @@ DLP rules / profiles come from this API, not from the configuration API.
 | 3 | the column "internal": HAR of the pages CIE, Enterprise DLP, Identity & Access of a test tenant - **DLP: first HAR read 2026-12-18**, **CIE: HAR read 2026-12-18** (tables above; CIE probe for the token: `area=cie-ui`; DLP missing pages: EDM data sets, endpoint policies, peripherals, alerts, data transfer, API tokens, Email DLP) (diagnosis only - nothing of it goes into the repository); which host, does it accept the service account token (`scm_internal_api_get.php host=…`) | open |
 | 4 | `scm-export`: area `dlp` - **built 2026-12-18** (`SCMPrismaAccessExport`: public API v2 for the objects, the API of the DLP pages for the gaps; custom / predefined apart; reference `dlp_predefined.json` with `dlp-predefined-update`; `_refs`; `tests/test_scm_export_dlp.php` with synthetic answers). **Not run against a tenant yet** - the field names of the v2 answers are not known (the predefined entries are found by a field "…type" = `predefined`, the references by keys `id` / `…_id` / `…Id` / `…ids`). Areas `cie` (domains, groups, cloud dynamic user groups - public API) and `tenant` (product instances) - **built 2026-12-18**, `tests/test_scm_export_cie.php`; the body of `cache-groups` and the field names of its answer are taken from the examples of the documentation, not confirmed by a run. The gaps of IAM: planned |
 | 5 | `scm-compare`: area `dlp` - **built 2026-12-18** (by name, references by id resolved to names, tenant fields ignored). "Not checked" for what no API returns: `SCMPrismaAccessCompare::NOT_CHECKED` (report, `diff.json`, the pages of the viewer) - built 2026-12-18. Open: references rule of SCM -> DLP rule / CIE group |
-| 6 | the sync of DLP / cloud dynamic user groups between two tenants: plug-in `scm-migration` (private) | later |
+| 6 | DLP from tenant a into tenant b (`type=scm-sync` of the plug-in `scm-migration`; the plan / upload logic is `SCMPrismaAccessSync` here): **6a the plan - built 2026-12-18** (custom data patterns, data profiles, DLP rules; create only, in the order of their references; ids as placeholders; every operation blocked "plan only"). **6b the upload - open**: the form of the create requests of the DLP API (which fields it accepts) from the documentation and a test tenant; resolve the placeholders with the ids of the target (created before / existing); dry run, then execute after the review; a data profile can not be deleted once created - no update, no delete. Dictionaries, document types, EDM, the settings / exclusion lists (internal API): not written. Cloud dynamic user groups: later |
 
 ## Open
+
+* **DLP public API v2: are the lists complete?** The reference written 2026-12-18 holds 558 predefined data patterns;
+  the API of the DLP pages returned 1128 for the same tenant (and the public one names a total of 1129). Since the
+  entries are taken once by their `id`, about half are dropped - either the pages repeat entries and never return the
+  others, or two different entries share an `id` and the export drops real ones. Not known which: needs the numbers of
+  one export (distinct ids / names, which fields differ between entries of the same name). Until then the reference is
+  not complete and the data patterns of an export are not either.
 
 * **DLP public API v2, pages**: first `dlp-predefined-update` against a tenant (2026-12-18) stopped - 1128 predefined
   data patterns read, 816 distinct keys, although the number of entries was the total the API names. Assumed: the

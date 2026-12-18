@@ -46,6 +46,8 @@ class StandInDLPConnector
     public $shortBy = 0;             // the data patterns: the API names this many more than it returns
     public $forbidden = FALSE;
     public $overlap = FALSE;         // the pages of the API overlap ( each page starts one entry after the one before, two entries per page )
+    public $noCustom = FALSE;        // a tenant without the custom data pattern / profile / DLP rule
+    public $customChange = array();  // fields of the custom data pattern this tenant has otherwise
     public $twins = FALSE;           // predefined data patterns with the same name ( as the vendor has them ): told apart by a field
 
     public function __construct( $t ) { $this->t = $t; }
@@ -65,7 +67,8 @@ class StandInDLPConnector
                 $p[] = array( 'id' => $this->t . 'twin' . $tech, 'name' => 'Pattern Twin', 'type' => 'predefined', 'status' => $this->change['twin-' . $tech] ?? $st, 'version' => 1, 'detection_technique' => $tech, 'license_type' => 'enterprise' );
         if( $this->extraPredefined )
             $p[] = array( 'id' => $this->t . 'patNEW', 'name' => 'Pattern New', 'type' => 'predefined', 'status' => 'active', 'version' => 1 );
-        $p[] = array( 'id' => $this->t . 'cust1x', 'name' => 'my-pattern', 'type' => 'custom', 'status' => 'active', 'regexes' => array( 'ACME-[0-9]{6}' ) );
+        if( !$this->noCustom )
+            $p[] = $this->customChange + array( 'id' => $this->t . 'cust1x', 'name' => 'my-pattern', 'type' => 'custom', 'status' => 'active', 'regexes' => array( 'ACME-[0-9]{6}' ) );
         return $p;
     }
 
@@ -95,12 +98,12 @@ class StandInDLPConnector
             case '/v2/api/dictionaries': return $paged( array( array( 'id' => $t . 'dict1x', 'name' => 'Dictionary 1', 'type' => 'predefined', 'category' => 'Medical' ) ) );
             case '/v2/api/document-types': return $paged( array() );
             case '/v2/api/edm-datasets': return $paged( array() );
-            case '/v2/api/data-profiles': return $paged( array(
+            case '/v2/api/data-profiles': return $paged( array_slice( array(
                 array( 'id' => 70000 + strlen( $t ), 'name' => 'Profile Predefined', 'profile_type' => 'predefined', 'type' => 'basic', 'tenant_id' => $t,
                     'detection_rules' => array( array( 'data_pattern_id' => $t . 'pat0xx', 'occurrence' => 1 ), array( 'data_pattern_id' => $t . 'pat2xx', 'occurrence' => 3 ) ) ),
                 array( 'id' => 80000 + strlen( $t ), 'name' => 'my-profile', 'profile_type' => 'custom', 'type' => 'advanced',
-                    'detection_rules' => array( array( 'data_pattern_id' => $t . 'cust1x' ), array( 'data_pattern_id' => $t . 'pat0xx' ), array( 'dictionary_ids' => array( $t . 'dict1x' ) ) ) ) ) );
-            case '/v2/api/data-filtering-profiles': return $paged( array(
+                    'detection_rules' => array( array( 'data_pattern_id' => $t . 'cust1x' ), array( 'data_pattern_id' => $t . 'pat0xx' ), array( 'dictionary_ids' => array( $t . 'dict1x' ) ) ) ) ), 0, $this->noCustom ? 1 : 2 ) );
+            case '/v2/api/data-filtering-profiles': return $paged( $this->noCustom ? array() : array(
                 array( 'id' => $t . 'rule1x', 'name' => 'my-rule', 'profile_type' => 'custom', 'profile_id' => 80000 + strlen( $t ), 'direction' => 'c2s', 'log_severity' => 'low' ) ) );
             case '/v2/api/endpoint-policies': case '/v2/api/peripherals': return $paged( array() );
             case '/v2/api/ocr': return $ok( array( array( 'service_name' => 'prisma-access', 'ocr_enablement' => 'enabled' ), array( 'service_name' => 'ngfw', 'ocr_enablement' => 'disabled' ) ) );
@@ -176,10 +179,10 @@ eq( array( $m['dlp']['endpoints']['data-patterns'], $m['dlp']['predefined_refere
 $meta = array();
 foreach( $m['endpoints'] as $e )
     $meta[$e['name']] = $e;
-eq( array( isset( $meta['data-patterns-predefined'] ), $meta['data-patterns-predefined']['file'], SCMPrismaAccessExport::endpointMeta( 'dlp', 'data-patterns' )['write'],
+eq( array( isset( $meta['data-patterns-predefined'] ), $meta['data-patterns-predefined']['file'], SCMPrismaAccessExport::endpointMeta( 'dlp', 'dictionaries' )['write'] . '/' . SCMPrismaAccessExport::endpointMeta( 'dlp', 'data-patterns' )['write'],
         SCMPrismaAccessExport::endpointMeta( 'dlp', 'data-filtering-settings' )['singleton'], SCMPrismaAccessExport::endpointMeta( 'dlp', 'role' )['compare'] ),
-    array( TRUE, 'dlp/01_data-patterns-predefined.json', 'none', TRUE, FALSE ),
-    'the predefined file is an endpoint of the manifest ( compare ); DLP is never written by a sync; settings: one object; the role is not compared' );
+    array( TRUE, 'dlp/01_data-patterns-predefined.json', 'none/dlp', TRUE, FALSE ),
+    'the predefined file is an endpoint of the manifest ( compare ); written by a sync: nothing but the custom data patterns / data profiles / DLP rules ( write dlp: create only ); settings: one object; the role is not compared' );
 
 // ---- the reference: written from tenant A ( the maintainer, on demand ) - no id, tenant or time stamp in it
 list( , , $counts ) = $run( new StandInDLPConnector( 'aaaa' ), 'a-update', TRUE );
@@ -290,6 +293,54 @@ $pre = $read( '01_data-patterns-predefined.json' );
 eq( array( $names( $pre['data'] ), $names( $read( '01_data-patterns.json' )['data'] ), $m['dlp']['incomplete'], count( preg_grep( '#/v2/api/data-patterns\\?#', array_column( $o->calls, 1 ) ) ) ),
     array( array( 'Pattern A', 'Pattern B', 'Pattern C', 'Pattern D', 'Pattern E' ), array( 'my-pattern' ), array(), 5 ),
     'overlapping pages of the API ( an entry on two pages, "last" too early ): each entry is taken once, the pages are read until all the API names are there' );
+
+// ---- the plan for another tenant ( SCMPrismaAccessSync; two tenants: the plug-in scm-migration sets cross_tenant ): the
+// custom DLP objects the target tenant lacks, in the order of their references - nothing of it is sent yet
+require_once dirname( __FILE__ ) . "/../utils/develop/sase/scm/lib/SCMPrismaAccessSync.php";
+$plan = function( StandInDLPConnector $l, StandInDLPConnector $r, $label, $mode = 'additive' ) use ( $tmp, $refFile ) {
+    $dirs = array();
+    putenv( 'PANOSPHP_DLP_PREDEFINED=' . $refFile );
+    foreach( array( 'l' => $l, 'r' => $r ) as $side => $con )
+    {
+        $e = new SCMPrismaAccessExport( $con, $side === 'l' ? '1111111111' : '2222222222', $tmp . '/' . $label, null, array( SCMPrismaAccessExport::AREA_DLP ) );
+        $dirs[$side] = $e->prepareDirectory( '20260101-000000' );
+        ob_start(); $e->exportEndpoints(); $e->writeManifest( 'test' ); ob_end_clean();
+    }
+    $c = new SCMPrismaAccessCompare( $dirs['l'], $dirs['r'] );
+    $c->run();
+    $c->write( $tmp . '/' . $label . '/cmp' );
+    $s = new SCMPrismaAccessSync( $tmp . '/' . $label . '/cmp/diff.json', array( 'source' => 'left', 'mode' => $mode, 'cross_tenant' => TRUE, 'allow_delete' => TRUE ) );
+    $p = $s->buildPlans()[0];
+    putenv( 'PANOSPHP_DLP_PREDEFINED' );
+    return $p['operations'];
+};
+// the reference again from tenant A ( the tests above changed nothing in it )
+$b = new StandInDLPConnector( 'bbbbbb' ); $b->noCustom = TRUE;
+$ops = $plan( new StandInDLPConnector( 'aaaa' ), $b, 'plan' );
+$by = array();
+foreach( $ops as $o )
+    $by[$o['endpoint']] = $o;
+$deps = function( $o ) use ( $ops ) { $n = array(); foreach( $ops as $x ) if( in_array( $x['id'], $o['depends_on'], TRUE ) ) $n[] = $x['endpoint']; return $n; };
+eq( array( array_map( function( $o ) { return $o['action'] . ' ' . $o['endpoint'] . ' ' . $o['name']; }, $ops ), array_unique( array_column( $ops, 'blocked' ) ), $deps( $by['data-profiles'] ), $deps( $by['data-filtering-profiles'] ),
+        $by['data-patterns']['url'] ),
+    array( array( 'create data-patterns my-pattern', 'create data-profiles my-profile', 'create data-filtering-profiles my-rule' ), array( SCMPrismaAccessSync::DLP_PLAN_ONLY ), array( 'data-patterns' ), array( 'data-profiles' ),
+        'https://api.dlp.paloaltonetworks.com/v2/api/data-patterns' ),
+    'plan A -> B: the custom data pattern, data profile and DLP rule B lacks - created in the order of their references ( profile after pattern, rule after profile ); every operation is blocked: plan only' );
+$body = $by['data-profiles']['body']; $rule = $by['data-filtering-profiles']['body'];
+eq( array( $body['detection_rules'][0]['data_pattern_id'], $body['detection_rules'][1]['data_pattern_id'], $body['detection_rules'][2]['dictionary_ids'][0], $rule['profile_id'],
+        isset( $body['id'] ) || isset( $body['_refs'] ) || isset( $body['_key'] ) || isset( $body['tenant_id'] ), strpos( json_encode( $ops ), 'aaaa' ),
+        (bool)preg_grep( '/^references data-patterns:Pattern A: exists in the target tenant/', $by['data-profiles']['notes'] ) ),
+    array( array( '__dlp_ref__' => 'data-patterns:my-pattern' ), array( '__dlp_ref__' => 'data-patterns:Pattern A' ), array( '__dlp_ref__' => 'dictionaries:Dictionary 1' ), array( '__dlp_ref__' => 'data-profiles:my-profile' ),
+        FALSE, FALSE, TRUE ),
+    'the request bodies: no id / tenant field of the source tenant; a reference by id is a placeholder with the name of the entry ( custom: created before; predefined: the target tenant has it - noted )' );
+// an object B has otherwise: not overwritten; an object only B has: not deleted ( also with mode mirror )
+$a2 = new StandInDLPConnector( 'aaaa' ); $a2->customChange = array( 'regexes' => array( 'OTHER-[0-9]{4}' ) );
+$ops = $plan( $a2, new StandInDLPConnector( 'bbbbbb' ), 'plan-upd' );
+$a3 = new StandInDLPConnector( 'aaaa' ); $a3->noCustom = TRUE;
+$ops3 = $plan( $a3, new StandInDLPConnector( 'bbbbbb' ), 'plan-del', 'mirror' );
+eq( array( array_map( function( $o ) { return $o['action'] . ' ' . $o['endpoint'] . ': ' . substr( (string)$o['blocked'], 0, 66 ); }, $ops ), array_unique( array_map( function( $o ) { return $o['action'] . ': ' . substr( (string)$o['blocked'], 0, 49 ); }, $ops3 ) ), count( $ops3 ) ),
+    array( array( 'update data-patterns: Enterprise DLP: an object the target tenant has is not overwritten' ), array( 'delete: Enterprise DLP: nothing is deleted or moved (only' ), 3 ),
+    'a custom object the target tenant has otherwise: listed, not overwritten; objects only the target tenant has: never deleted ( mode mirror with allow-delete )' );
 
 // ---- the API names more entries than it returns; not licensed
 $d = new StandInDLPConnector( 'dd' ); $d->shortBy = 1;
