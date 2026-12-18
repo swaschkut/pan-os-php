@@ -84,6 +84,8 @@ $cieHost = isset(PH::$args['cie-host']) ? preg_replace('#^https?://#', '', rtrim
 if( $cieHost !== '' && !preg_match('/^[A-Za-z0-9.-]{1,200}$/', $cieHost) )
     derr("cie-host: a host name", null, FALSE);
 $cieInstance = isset(PH::$args['cie-instance']) ? (string)PH::$args['cie-instance'] : '';
+// area=instances: label => id, the ids tried as instance= of the CIE pages
+$cieCandidates = array();
 if( $cieInstance !== '' && !preg_match('/^[A-Za-z0-9_-]{1,64}$/', $cieInstance) )
     derr("cie-instance: the id as the CIE page sends it (letters, digits)", null, FALSE);
 
@@ -155,7 +157,7 @@ if( in_array('instances', $areas, TRUE) )
     if( $r[0] >= 200 && $r[0] < 300 && is_array($list) )
     {
         $isCie = function( $v ) { return is_string($v) && preg_match('/cie|directory[_ -]?sync|identity[_ -]?engine|cloud[_ -]?identity/i', $v); };
-        $apps = array(); $fields = array(); $assocFields = array(); $assocApps = array(); $cie = null;
+        $apps = array(); $fields = array(); $assocFields = array(); $assocApps = array(); $cie = null; $byApp = array();
         foreach( $list as $inst )
         {
             if( !is_array($inst) )
@@ -163,6 +165,7 @@ if( in_array('instances', $areas, TRUE) )
             $fields += array_flip(array_keys($inst));
             $app = isset($inst['app_id']) && is_scalar($inst['app_id']) ? (string)$inst['app_id'] : '?';
             $apps[$app] = ( $apps[$app] ?? 0 ) + 1;
+            $byApp[$app] = $inst;
             $candidates = array( $inst );
             foreach( isset($inst['associations']) && is_array($inst['associations']) ? $inst['associations'] : array() as $as )
                 if( is_array($as) )
@@ -195,11 +198,22 @@ if( in_array('instances', $areas, TRUE) )
                     $id = array( $k, (string)$cie[$k] );
             PH::print_stdout("   Cloud Identity Engine: found (app_id " . ( $cie['app_id'] ?? '?' ) . ") - region " . ( isset($cie['region']) && is_scalar($cie['region']) ? $cie['region'] : '?' )
                 . ", host " . ( $host !== '' ? $host : 'not named' ) . ", its id in the field " . ( $id !== null ? $id[0] : 'not found' ) . " (not printed)");
-            // for area=cie-ui, when not given
+            // for area=cie-ui, when not given. The instances name no URL of CIE: the host of the pages follows the region
+            // ( directory-sync.<region>.apps.paloaltonetworks.com - seen for the region de; another region: cie-host= )
+            $region = isset($cie['region']) && is_scalar($cie['region']) ? strtolower((string)$cie['region']) : '';
             if( $cieHost === '' && $host !== '' && preg_match('/^[A-Za-z0-9.-]{1,200}$/', $host) )
                 $cieHost = $host;
-            if( $cieInstance === '' && $id !== null && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $id[1]) )
-                $cieInstance = $id[1];
+            elseif( $cieHost === '' && preg_match('/^[a-z0-9-]{2,20}$/', $region) )
+            {
+                $cieHost = 'directory-sync.' . $region . '.apps.paloaltonetworks.com';
+                PH::print_stdout("   host of the CIE pages, from the region: " . $cieHost . " (another one: cie-host=)");
+            }
+            // which id the pages send as instance= is not known: every id the instances name for CIE / for Strata Cloud
+            // Manager is tried ( the field is printed, the value is not )
+            foreach( array( 'directory_sync' => $cie, 'strata_cloud_manager' => isset($byApp['strata_cloud_manager']) ? $byApp['strata_cloud_manager'] : null ) as $app => $one )
+                foreach( array('tenant_id', 'csp_tenant_id', 'serial_number') as $k )
+                    if( is_array($one) && isset($one[$k]) && is_scalar($one[$k]) && preg_match('/^[A-Za-z0-9_-]{1,64}$/', (string)$one[$k]) && !in_array((string)$one[$k], $cieCandidates, TRUE) )
+                        $cieCandidates[$app . '.' . $k] = (string)$one[$k];
         }
     }
     PH::print_stdout();
@@ -293,14 +307,37 @@ if( in_array('cie-ui', $areas, TRUE) )
         'caChains' => 'caChains',
         'consumers (apps)' => 'consumers',
     );
-    // the token as the SCM API takes it, and as the internal UI API of SCM takes it
-    // 'page': bearer with the headers the page sends (Accept as the browser, Origin / Referer of the page)
+    // the token as the SCM API takes it, as the internal UI API of SCM takes it, and with the headers the page sends
     $variants = array( 'bearer' => array( array(), TRUE ), 'x-auth-jwt' => array( array("x-auth-jwt: " . $token), FALSE ),
         'page' => array( array("Accept: application/json, text/plain, */*", "Origin: https://" . $cieHost, "Referer: https://" . $cieHost . "/"), TRUE ) );
-    foreach( $paths as $label => $path )
+    // instance=: the one given, each id area=instances found, none
+    $instances = array();
+    if( $cieInstance !== '' )
+        $instances['cie-instance='] = '&instance=' . rawurlencode($cieInstance);
+    foreach( $cieCandidates as $label => $id )
+        if( $id !== $cieInstance )
+            $instances[$label] = '&instance=' . rawurlencode($id);
+    $instances['no instance'] = '';
+    // 1. which instance and which way to send the token answer at all (one path)
+    $works = null;
+    foreach( $instances as $how => $inst )
         foreach( $variants as $variant => $v )
-            foreach( $cieInstance !== '' ? array( 'with instance' => '&instance=' . rawurlencode($cieInstance), 'no instance' => '' ) : array( 'no instance' => '' ) as $how => $inst )
-                $line('cie-ui', $label . " [" . $variant . ", " . $how . "]", $get("https://" . $cieHost . "/api/v1/" . $path . "?tsg_id=" . $tsgId . $inst, $v[0], $v[1]));
+        {
+            $r = $get("https://" . $cieHost . "/api/v1/tenantId?tsg_id=" . $tsgId . $inst, $v[0], $v[1]);
+            $line('cie-ui', "tenantId [" . $variant . ", " . $how . "]", $r);
+            if( $works === null && $r[0] >= 200 && $r[0] < 300 && $r[1] !== null )
+                $works = array( $how, $inst, $variant, $v );
+        }
+    // 2. the other paths with it
+    if( $works === null )
+        PH::print_stdout("   no combination answered - the other paths are not asked");
+    else
+    {
+        PH::print_stdout("   answered with: " . $works[2] . ", " . $works[0] . " - the other paths with it");
+        foreach( $paths as $label => $path )
+            if( $path !== 'tenantId' )
+                $line('cie-ui', $label, $get("https://" . $cieHost . "/api/v1/" . $path . "?tsg_id=" . $tsgId . $works[1], $works[3][0], $works[3][1]));
+    }
     PH::print_stdout();
 }
 

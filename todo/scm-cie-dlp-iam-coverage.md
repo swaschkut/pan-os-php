@@ -55,14 +55,19 @@ Probe against a tenant, 2026-12-18:
 
 * public API: answers the service account token on `api.strata.paloaltonetworks.com` and `api.sase.paloaltonetworks.com`
   with the path `/cie/directory-sync/v1/…` (`/directory-sync/v1/…` without `cie/`: 404). `domains`: 200;
-  `cloud-dug-definition/group?domain=`: 200; `cloud-dug-definition/category` without a parameter: 400 (validation).
+  `cloud-dug-definition/group?domain=`: 200; `cloud-dug-definition/category`: needs `domain=` (400 without), then 200.
 * API of the CIE pages with the service account token: with `instance=` HTTP 406 (an error object of the API, no
   redirect), without it a redirect to the login - **not accepted so far**. Open: what the 406 says (the probe prints the
   text of error answers now) and the request with the headers of the page (variant `page`).
 * **Which CIE tenant belongs to a TSG**: the public Subscription Service, `GET /subscription/v1/instances` with the
   service account - the instances of the TSG and their associations (`app_id`, `region`, `tenant_id`, `url`; the
   documentation of "create an instance" calls `tenant_id` the CIE tenant id). `scm_cloud_api_probe.php area=instances`
-  prints the products and field names and takes host / instance of `area=cie-ui` from it. To be confirmed by a run.
+  prints the products and field names and takes host / instance of `area=cie-ui` from it. **Confirmed by a run
+  2026-12-18**: the instance with `app_id` = `directory_sync` is the Cloud Identity Engine of the TSG - its `tenant_id`,
+  `region` (also `csp_tenant_id`, `serial_number`); it names no `url`: the host of the pages follows the region
+  (`directory-sync.<region>.apps.paloaltonetworks.com`, seen for `de`). The same list names the other products of the
+  TSG (`dlp`, `logging_service`, `prisma_access`, `strata_cloud_manager`, ...) with licence, status and associations -
+  the source for the TODO "licences and instances of the tenant".
   (The pages themselves: `tenantId?tsg_id=` and `instances/<CIE tenant id>/tsg_instances` - behind the session.)
 
 The CIE pages use an API of their own (HAR of the pages, 2026-12-18): **a host per region** - the address of the page,
