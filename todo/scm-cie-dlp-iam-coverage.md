@@ -163,6 +163,13 @@ DLP rules / profiles come from this API, not from the configuration API.
 
 ## Open
 
+* **CIE configuration (authentication profiles / types)**: the Prisma Browser guide of pan.dev ("Require an IdP
+  authentication factor") names a proxy of the Cloud Authentication Service on the API host that takes the token of a
+  service account: `GET /cie/cas/v1/auth-profiles` (per CAS tenant: profiles with id, display name, mode, auth types)
+  and `GET /cie/cas/v1/detailed-auth-profiles` (the IdP configuration per profile). Not listed as an API of its own.
+  **Not measured yet**: `scm_cloud_api_probe.php area=cie-auth` (2026-12-18). If it answers: export area `cie`
+  (auth profiles, auth types by name, secrets left out), compare, viewer page - and "not checked" loses these parts.
+
 * **CIE groups are slow** (a directory with about 11000 groups: minutes, also in the config viewer): since 2026-12-18
   the export reads only their number per directory (`group-counts`, one request) - the groups themselves with
   `cie-groups` / the tick on the CIE page of the viewer (Read live); the SCM import of a project never reads them.

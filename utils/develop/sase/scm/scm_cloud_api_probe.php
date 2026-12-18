@@ -40,6 +40,9 @@
  * the field names, the region and the host of the URL of the CIE instance - no ids. Found: cie-host / cie-instance of
  * area=cie-ui are taken from it when they are not given.
  *
+ * area=cie-auth (only when named): the authentication profiles / types of the Cloud Identity Engine through the proxy
+ * /cie/cas/v1 of the API host (GET auth-profiles, detailed-auth-profiles) - HTTP code, counts and the names of the fields.
+ *
  * area=cie-ui (only with cie-host=, or with a CIE instance found by area=instances): the API the pages of the Cloud Identity Engine use - a host per region (the
  * address of the CIE page in the browser), paths /api/v1/…?tsg_id=<TSG>[&instance=<id>]. It holds what the public
  * Directory Sync API lacks (how the directories are connected, agents, attributes, authentication types / profiles).
@@ -64,7 +67,7 @@ PH::print_stdout();
 
 $supportedArguments = array();
 $supportedArguments['in'] = array('niceName' => 'in', 'shortHelp' => 'in=scm-api://<TSG>', 'argDesc' => 'scm-api://[TSG]');
-$supportedArguments['area'] = array('niceName' => 'area', 'shortHelp' => 'only these areas: instances,dlp,dlp-ui,cie,cie-ui,iam (default: all; cie-ui only with cie-host= or a CIE instance found by instances); dlp-pages (only when named): how the pages of the data patterns of the public DLP API behave', 'argDesc' => '[area,area]');
+$supportedArguments['area'] = array('niceName' => 'area', 'shortHelp' => 'only these areas: instances,dlp,dlp-ui,cie,cie-ui,iam (default: all; cie-ui only with cie-host= or a CIE instance found by instances; cie-auth only when named: the authentication profiles of the CIE); dlp-pages (only when named): how the pages of the data patterns of the public DLP API behave', 'argDesc' => '[area,area]');
 $supportedArguments['dlp-host'] = array('niceName' => 'dlp-host', 'shortHelp' => 'host of the Enterprise DLP API (default api.dlp.paloaltonetworks.com)', 'argDesc' => '[host]');
 $supportedArguments['cie-host'] = array('niceName' => 'cie-host', 'shortHelp' => 'area cie-ui: host of the Cloud Identity Engine pages of the region, e.g. directory-sync.de.apps.paloaltonetworks.com', 'argDesc' => '[host]');
 $supportedArguments['cie-instance'] = array('niceName' => 'cie-instance', 'shortHelp' => 'area cie-ui: the value of instance= in the requests of the CIE page (optional)', 'argDesc' => '[id]');
@@ -82,7 +85,7 @@ if( !is_object($connector) || get_class($connector) !== "PanSCMAPIConnector" )
 
 $areas = isset(PH::$args['area']) ? array_filter(array_map('trim', explode(',', strtolower((string)PH::$args['area'])))) : array('instances', 'dlp', 'dlp-ui', 'cie', 'cie-ui', 'iam');
 foreach( $areas as $a )
-    if( !in_array($a, array('instances', 'dlp', 'dlp-ui', 'dlp-pages', 'cie', 'cie-ui', 'iam'), TRUE) )
+    if( !in_array($a, array('instances', 'dlp', 'dlp-ui', 'dlp-pages', 'cie', 'cie-auth', 'cie-ui', 'iam'), TRUE) )
         derr("area=" . $a . ": instances, dlp, dlp-ui, dlp-pages, cie, cie-ui or iam", null, FALSE);
 $cieHost = isset(PH::$args['cie-host']) ? preg_replace('#^https?://#', '', rtrim((string)PH::$args['cie-host'], '/')) : '';
 if( $cieHost !== '' && !preg_match('/^[A-Za-z0-9.-]{1,200}$/', $cieHost) )
@@ -387,6 +390,37 @@ if( in_array('dlp-ui', $areas, TRUE) )
     ) as $label => $path )
         $line('dlp-ui', $label, $get("https://" . $dlpHost . "/v1/api/" . $path, $ui));
     $line('dlp-ui', 'evidence/regions (v2)', $get("https://" . $dlpHost . "/v2/api/evidence/regions", $ui));
+    PH::print_stdout();
+}
+
+// Cloud Identity Engine - authentication ( only when named ): the proxy of the Cloud Authentication Service on the API
+// host, named by the Prisma Browser guide of pan.dev ( "Require an IdP authentication factor" ), not listed as an API
+// of its own. Prints the HTTP code, counts and the NAMES of the fields - no value of the tenant.
+if( in_array('cie-auth', $areas, TRUE) )
+{
+    PH::print_stdout("Cloud Identity Engine - authentication profiles / types (/cie/cas/v1, both API hosts are tried)");
+    // the field names of an answer, as a tree: "a, b{c, d[]{e}}" - lists by their first entry
+    $fields = function( $v, $depth = 0 ) use ( &$fields )
+    {
+        if( !is_array($v) || $depth > 6 )
+            return "";
+        if( $v === array() )
+            return "[]";
+        if( array_keys($v) === range(0, count($v) - 1) )
+            return "[" . count($v) . "]" . ( is_array($v[0]) ? "{" . trim($fields($v[0], $depth + 1), "{}") . "}" : "" );
+        $out = array();
+        foreach( $v as $k => $x )
+            $out[] = preg_replace('/[0-9]{8,}/', '<id>', (string)$k) . ( is_array($x) ? $fields($x, $depth + 1) : "" );
+        return "{" . implode(", ", $out) . "}";
+    };
+    foreach( array($sase, $scm) as $base )
+        foreach( array('auth-profiles', 'detailed-auth-profiles') as $ep )
+        {
+            $r = $get($base . "/cie/cas/v1/" . $ep);
+            $line('cie-auth', $ep . "  " . preg_replace('#^https://#', '', $base), $r);
+            if( $r[0] >= 200 && $r[0] < 300 && is_array($r[1]) )
+                PH::print_stdout("          fields: " . substr($fields($r[1]), 0, 3000));
+        }
     PH::print_stdout();
 }
 

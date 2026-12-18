@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.63
 UTIL:
+* SCM | scm_cloud_api_probe.php area=cie-auth (new, only when named): the authentication profiles / types of the Cloud Identity Engine through /cie/cas/v1 of the API host (auth-profiles, detailed-auth-profiles) - HTTP code, counts, names of the fields
 * type=scm-sync (SCMPrismaAccessSync) area=dlp | the upload: a plan made with allow-dlp creates the custom data patterns, data profiles and DLP rules the target tenant lacks (apply: dry-run, then execute) - in the order of their references, each reference with the id of the target tenant. Never an update or a delete. Without allow-dlp the operations stay blocked. The apply log holds the answer of the API for a refused request
 * BUGFIX type=profile actions=exportToHtml: fatal error "Call to undefined method DecryptionProfile::type()" - DecryptionProfile, SaasSecurityProfile and the classes of Profile (HIP objects / profiles, GTP, SD-WAN, SCEP, packet broker, data objects) had no type(); it names the type of the profile now (e.g. decryption, hip-objects). Test: tests/test_profile_export_html.php
 * type=scm-export area=cie | the groups of the directories are read only on demand: cie-groups (cie/05_groups.json - a directory with thousands of groups takes minutes). Default: cie/02_group-counts.json, how many groups a directory has (one request per directory). Config viewer, SCM tab, CIE: tick "also the groups" for Read live; the SCM import of a project does not read them
