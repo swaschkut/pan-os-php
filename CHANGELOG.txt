@@ -4,6 +4,7 @@ CHANGELOG
 UTIL:
 
 BUGFIX:
+* rule exportToExcel: a decryption rule without <type> (e.g. an SCM rulebase entry without type) - "get_class(): Argument #1 ($object) must be of type object, null given" in RuleCallContext::enclose(), no file written; an unset field is now an empty cell (a boolean yes / no, an object its name). Test: tests/test_rule_export_decryption.php
 
 GENERAL:
 

@@ -313,11 +313,16 @@ class RuleCallContext extends CallContext
         }
         elseif( is_numeric($value) )
             $output = PH::panosphp_htmlspecialchars(strval($value));
+        // a field that is not set ( e.g. the decryption type of a decryption rule without <type> ): an empty cell -
+        // before: "get_class(): Argument #1 ($object) must be of type object, null given", the export stopped
+        elseif( $value === null )
+            $output = '';
+        elseif( is_bool($value) )
+            $output = $value ? 'yes' : 'no';
+        elseif( is_object($value) && method_exists($value, 'name') )
+            $output = PH::panosphp_htmlspecialchars($value->name());
         else
-        {
-            var_dump($value);
-            derr('ExportToExcel enclose() - unsupported value of type: '.get_class($value));
-        }
+            derr('ExportToExcel enclose() - unsupported value of type: ' . get_debug_type($value), null, FALSE);
 
 
         if( $nowrap )
