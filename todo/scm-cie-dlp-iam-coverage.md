@@ -51,18 +51,30 @@ Public API: the Directory Sync Service "mounted on Strata Cloud Manager"
 ways (`/cie/directory-sync/v1/…` and `/directory-sync/v1/…`) and names no host - the probe tries both on the SCM and the
 SASE host.
 
-| Item | public | internal | export |
+The CIE pages use an API of their own (HAR of the pages, 2026-12-18): **a host per region** - the address of the page,
+e.g. `directory-sync.de.apps.paloaltonetworks.com` - paths `/api/v1/…?tsg_id=<TSG>&instance=<id of the CIE instance>`.
+The requests go to the host of the page itself and the HAR shows no header with a token: the page works with the
+session of the browser. **Whether this API accepts the service account token is open** -
+`scm_cloud_api_probe.php area=cie-ui cie-host=… [cie-instance=…]`. If it does not: only the public column can be
+exported, the rest is reported as "not checked". The tenant of the HAR had no directory, agent or profile: the paths
+are known, the fields of most entries are not.
+
+| Item | public (`directory-sync/v1/`) | internal (`/api/v1/` of the CIE host) | export |
 |---|---|---|---|
-| domains (the directories of the tenant, with their details) | `GET directory-sync/v1/domains` | - | no |
-| groups of a domain | `POST directory-sync/v1/cache-groups` (a query: `domain`, filter, `attrs`, `pageNum` / `pageSz` max 1000) | - | no |
-| users of a domain | `POST directory-sync/v1/cache-users` (the same) | - | no |
-| cloud dynamic user groups: categories and their attributes | `GET directory-sync/v1/cloud-dug-definition/category` | - | no |
-| cloud dynamic user groups: the groups (definition, constraints) | `GET directory-sync/v1/cloud-dug-definition/group?domain=` | - | no |
-| values of an attribute | `GET directory-sync/v1/user-attr-values` | - | no |
-| directories: how they are connected (agent, cloud directory, sync settings) | not found (only the result: `domains`) | ? (HAR) | no |
-| attributes: mapping, custom attributes | not found | ? (HAR) | no |
-| authentication: authentication types (SAML, OIDC, client certificate), authentication profiles | not found | ? (HAR) | no |
-| user context, risk connections, secrets vault | not found | ? (HAR) | no |
+| domains (the directories of the tenant, with their details) | `GET domains` | `domain/status` | no |
+| groups of a domain | `POST cache-groups` (a query: `domain`, filter, `attrs`, `pageNum` / `pageSz` max 1000) | - | no |
+| users of a domain | `POST cache-users` (the same) | - | no |
+| cloud dynamic user groups: categories and their attributes | `GET cloud-dug-definition/category` | - | no |
+| cloud dynamic user groups: the groups (definition, constraints) | `GET cloud-dug-definition/group?domain=` | - | no |
+| values of an attribute | `GET user-attr-values` | - | no |
+| directories: agents, sync interval of the cloud directories, group filter per domain | not found | `agent`, `agent/latestVersion`, `cloudSyncInterval/<type>`, `groups-filter/list?domain=` | no |
+| attributes: mapping, custom attributes | not found | `config` | no |
+| authentication types (SAML, OIDC, client certificate) | not found | `authTypes` | no |
+| authentication profiles | not found | `profiles` | no |
+| CA chains, the service provider data of CIE (entity id, ACS) | not found | `caChains`, `entity/sp`, `sp/certRenew` | no |
+| the apps that use the instance | not found | `consumers` | no |
+| the instance: tenant id, region, disaster recovery state | not found | `tenantId`, `instances/<id>/tsg_instances`, `internal/dr/status` | no - context |
+| user context, risk (sources, groups), secrets vault | not found | pages opened, no request of their own in the HAR (nothing configured) | no |
 
 What is compared (proposal):
 
@@ -125,7 +137,7 @@ DLP rules / profiles come from this API, not from the configuration API.
 |---|---|---|
 | 1 | this list from the public documentation | done 2026-12-18 |
 | 2 | probe with the service account: which of the public endpoints answer (HTTP code, number of entries - no values): `scm_cloud_api_probe.php`; `area=dlp-ui`: the paths of the DLP pages | script built 2026-12-18; **run against a tenant open** |
-| 3 | the column "internal": HAR of the pages CIE, Enterprise DLP, Identity & Access of a test tenant - **DLP: first HAR read 2026-12-18** (table above; missing pages: EDM data sets, endpoint policies, peripherals, alerts, data transfer, API tokens, Email DLP) (diagnosis only - nothing of it goes into the repository); which host, does it accept the service account token (`scm_internal_api_get.php host=…`) | open |
+| 3 | the column "internal": HAR of the pages CIE, Enterprise DLP, Identity & Access of a test tenant - **DLP: first HAR read 2026-12-18**, **CIE: HAR read 2026-12-18** (tables above; CIE probe for the token: `area=cie-ui`; DLP missing pages: EDM data sets, endpoint policies, peripherals, alerts, data transfer, API tokens, Email DLP) (diagnosis only - nothing of it goes into the repository); which host, does it accept the service account token (`scm_internal_api_get.php host=…`) | open |
 | 4 | `scm-export`: area `dlp` - **built 2026-12-18** (`SCMPrismaAccessExport`: public API v2 for the objects, the API of the DLP pages for the gaps; custom / predefined apart; reference `dlp_predefined.json` with `dlp-predefined-update`; `_refs`; `tests/test_scm_export_dlp.php` with synthetic answers). **Not run against a tenant yet** - the field names of the v2 answers are not known (the predefined entries are found by a field "…type" = `predefined`, the references by keys `id` / `…_id` / `…Id` / `…ids`). Area `cie`, the gaps of IAM: planned |
 | 5 | `scm-compare`: area `dlp` - **built 2026-12-18** (by name, references by id resolved to names, tenant fields ignored). Open: "not checked" for what no API returns; references rule of SCM -> DLP rule / CIE group |
 | 6 | the sync of DLP / cloud dynamic user groups between two tenants: plug-in `scm-migration` (private) | later |

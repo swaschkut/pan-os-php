@@ -1214,6 +1214,9 @@ foreach( array_column( $pc[1]['endpoints'] ?? array(), 'endpoint' ) as $epn )
     $byEp[$epn] = $alice->call( 'GET', $EG . '/scm/pa/infra/bbbb2222/compare/aaaa1111?ep=' . $epn )[1];
 $prun = $alice->call( 'POST', $EG . '/scm-pa/runs', array( 'kid' => 'nokey', 'page' => 'infra' ) );
 $pbad = $alice->call( 'GET', $EG . '/scm/pa/nopage' );
+$pdlp = $alice->call( 'GET', $EG . '/scm/pa/dlp' );
+eq( array( status( $pdlp ), $pdlp[1]['page'] ?? null, array_key_exists( 'endpoints', (array)$pdlp[1] ) ? $pdlp[1]['endpoints'] : 'x', in_array( 'dlp', $alice->call( 'GET', $EG )[1]['scm_areas'] ?? array(), TRUE ) ), array( 200, 'dlp', null, TRUE ),
+    'SCM tab Enterprise DLP: the page of the area dlp of scm_pa_export.php ( all its endpoints ); the SCM import reads the area as well' );
 $pdel = $alice->call( 'DELETE', $EG . '/scm/pa/infra/aaaa1111' );
 eq( array( $made, array_column( $pl[1]['states'] ?? array(), 'id' ), array_column( $pl[1]['states'] ?? array(), 'source' ),
     $pairs['api_key'] ?? null, $pairs['infra_bgp_as'] ?? null,

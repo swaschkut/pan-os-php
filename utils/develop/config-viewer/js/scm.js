@@ -14,6 +14,7 @@ const SCM_MENU = [
     ['Prisma Access', [['egress', 'Egress IP'], ['infra', 'Infrastructure'], ['sc', 'Service Connection'], ['rn', 'Remote Networks (RN-SPN)'],
         ['mugw', 'Mobile User Gateway'], ['mugp', 'Mobile User GlobalProtect'], ['mupaa', 'Mobile User PAA'], ['muep', 'Mobile User Explicit Proxy'], ['pb', 'Prisma Browser']]],
     ['Identity & Access', [['sa', 'Service accounts']]],
+    ['Enterprise DLP', [['dlp', 'DLP configuration']]],
     ['Cloud Identity Engine', [['cie', 'CIE']]],
     ['Configuration', [['versions', 'Config versions and push status'], ['vars', 'Variables']]],
     ['Deployment', [['locations', 'Locations'], ['bandwidth', 'Bandwidth'], ['bgp', 'BGP'], ['steering', 'Traffic steering']]],
@@ -248,6 +249,7 @@ const SCM_PA_VIEWS = {
     mupaa: { title: 'Mobile User PAA', area: 'mobile-users', text: 'Prisma Access Agent: app settings, client authentication, global settings, token lifetime, staged rollout, tenant settings (internal UI API).' },
     muep: { title: 'Mobile User Explicit Proxy', area: 'explicit-proxy', text: 'Explicit proxy of the mobile users: settings, authentication, IP access, block settings, users, proxy server profiles, upstream proxy rules and the forwarding profiles (internal UI API).' },
     pb: { title: 'Prisma Browser', area: 'prisma-browser', text: 'Prisma Browser (Strata Enterprise Browser): user / device groups, applications, plugins, the policies (sign-in, access and data, security, customization) and pending changes.' },
+    dlp: { title: 'DLP configuration', area: 'dlp', text: 'Enterprise DLP of the tenant (api.dlp.paloaltonetworks.com, the same SCM key): the custom data patterns, dictionaries, document types, EDM data sets, data profiles and DLP rules, endpoint policies, peripherals, OCR; the settings of data filtering, exclusion lists, tenant settings, ICAP. Predefined entries (vendor content) are listed only where this tenant is not as the reference of pan-os-php (…-predefined).' },
     sa: { title: 'Service accounts', area: 'iam', text: 'Identity & Access of the tenant: roles, custom roles, permission sets, service accounts, access policies, permissions.' },
 };
 const SCM_ACRONYMS = { ike: 'IKE', ipsec: 'IPSec', qos: 'QoS', bgp: 'BGP', dns: 'DNS', gp: 'GP', mfa: 'MFA', tls: 'TLS', saml: 'SAML', ldap: 'LDAP', tacacs: 'TACACS+', ep: 'EP', mu: 'MU', ip: 'IP' };
@@ -376,7 +378,7 @@ async function scmPaPage(base, page, canWrite, redraw) {
         return el('div', {}, el('p', { class: 'muted', text: '+ only in the newer state, - only in the older state, ~ changed (the same as scm_pa_compare.php) - open an endpoint to compare it' }), ...cards);
     }
     if (r.states.length) vc = viewCompare(r.states, 'state', view, compare);
-    box.append(el('h3', { text: (def.area === 'iam' ? 'Identity & Access - ' : 'Prisma Access - ') + def.title }), el('p', { class: 'muted', text: def.text + ' As the SCM API gives them: from the SCM import of the project (it reads these areas as well) or read live with your SCM key (scm_pa_export.php area=' + def.area + '); View one state or Compare two (scm_pa_compare.php). Read only.' }),
+    box.append(el('h3', { text: (def.area === 'iam' ? 'Identity & Access - ' : def.area === 'dlp' ? 'Enterprise DLP - ' : 'Prisma Access - ') + def.title }), el('p', { class: 'muted', text: def.text + ' As the SCM API gives them: from the SCM import of the project (it reads these areas as well) or read live with your SCM key (scm_pa_export.php area=' + def.area + '); View one state or Compare two (scm_pa_compare.php). Read only.' }),
         ...[live, list, vc].filter(x => x));
     if (vc) await vc.ready;
     return box;

@@ -27,7 +27,15 @@
  * Read-only: GET requests only. Prints per request: HTTP code, top-level keys, number of entries -
  * never values, never the token.
  *
- * php scm_cloud_api_probe.php in=scm-api://<TSG> [area=dlp,dlp-ui,cie,iam] [dlp-host=api.dlp.paloaltonetworks.com] [debugapi]
+ * php scm_cloud_api_probe.php in=scm-api://<TSG> [area=dlp,dlp-ui,cie,cie-ui,iam] [dlp-host=api.dlp.paloaltonetworks.com]
+ *     [cie-host=directory-sync.<region>.apps.paloaltonetworks.com] [cie-instance=<id>] [debugapi]
+ *
+ * area=cie-ui (only with cie-host=): the API the pages of the Cloud Identity Engine use - a host per region (the
+ * address of the CIE page in the browser), paths /api/v1/…?tsg_id=<TSG>[&instance=<id>]. It holds what the public
+ * Directory Sync API lacks (how the directories are connected, agents, attributes, authentication types / profiles).
+ * The page works with the session of the browser: whether this API accepts the service account token at all is what
+ * the probe answers (two ways to send the token, with and without cie-instance). cie-instance: the value of
+ * "instance=" in the requests of the page (browser developer tools); not printed. Not documented by the vendor.
  *
  * area=dlp-ui: the API the DLP pages of Strata Cloud Manager use - the same host as the public API, paths /v1/api/…,
  * with the headers client-name / service-name of the page. It holds what the public v2 API lacks (settings of data
@@ -46,11 +54,13 @@ PH::print_stdout();
 
 $supportedArguments = array();
 $supportedArguments['in'] = array('niceName' => 'in', 'shortHelp' => 'in=scm-api://<TSG>', 'argDesc' => 'scm-api://[TSG]');
-$supportedArguments['area'] = array('niceName' => 'area', 'shortHelp' => 'only these areas: dlp,dlp-ui,cie,iam (default: all)', 'argDesc' => '[area,area]');
+$supportedArguments['area'] = array('niceName' => 'area', 'shortHelp' => 'only these areas: dlp,dlp-ui,cie,cie-ui,iam (default: all; cie-ui only with cie-host=)', 'argDesc' => '[area,area]');
 $supportedArguments['dlp-host'] = array('niceName' => 'dlp-host', 'shortHelp' => 'host of the Enterprise DLP API (default api.dlp.paloaltonetworks.com)', 'argDesc' => '[host]');
+$supportedArguments['cie-host'] = array('niceName' => 'cie-host', 'shortHelp' => 'area cie-ui: host of the Cloud Identity Engine pages of the region, e.g. directory-sync.de.apps.paloaltonetworks.com', 'argDesc' => '[host]');
+$supportedArguments['cie-instance'] = array('niceName' => 'cie-instance', 'shortHelp' => 'area cie-ui: the value of instance= in the requests of the CIE page (optional)', 'argDesc' => '[id]');
 $supportedArguments['debugapi'] = array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls');
 $supportedArguments['help'] = array('niceName' => 'help', 'shortHelp' => 'this message');
-$usage = "php " . basename(__FILE__) . " in=scm-api://<TSG> [area=dlp,dlp-ui,cie,iam] [dlp-host=<host>]";
+$usage = "php " . basename(__FILE__) . " in=scm-api://<TSG> [area=dlp,dlp-ui,cie,cie-ui,iam] [dlp-host=<host>] [cie-host=<host>] [cie-instance=<id>]";
 
 $util = new UTIL("custom", $argv, $argc, __FILE__, $supportedArguments, $usage);
 $util->utilInit();
@@ -60,10 +70,23 @@ $connector = $util->pan->connector;
 if( !is_object($connector) || get_class($connector) !== "PanSCMAPIConnector" )
     derr("argument in=scm-api://<TSG> is required", null, FALSE);
 
-$areas = isset(PH::$args['area']) ? array_filter(array_map('trim', explode(',', strtolower((string)PH::$args['area'])))) : array('dlp', 'dlp-ui', 'cie', 'iam');
+$areas = isset(PH::$args['area']) ? array_filter(array_map('trim', explode(',', strtolower((string)PH::$args['area'])))) : array('dlp', 'dlp-ui', 'cie', 'cie-ui', 'iam');
 foreach( $areas as $a )
-    if( !in_array($a, array('dlp', 'dlp-ui', 'cie', 'iam'), TRUE) )
-        derr("area=" . $a . ": dlp, dlp-ui, cie or iam", null, FALSE);
+    if( !in_array($a, array('dlp', 'dlp-ui', 'cie', 'cie-ui', 'iam'), TRUE) )
+        derr("area=" . $a . ": dlp, dlp-ui, cie, cie-ui or iam", null, FALSE);
+$cieHost = isset(PH::$args['cie-host']) ? preg_replace('#^https?://#', '', rtrim((string)PH::$args['cie-host'], '/')) : '';
+if( $cieHost !== '' && !preg_match('/^[A-Za-z0-9.-]{1,200}$/', $cieHost) )
+    derr("cie-host: a host name", null, FALSE);
+$cieInstance = isset(PH::$args['cie-instance']) ? (string)PH::$args['cie-instance'] : '';
+if( $cieInstance !== '' && !preg_match('/^[A-Za-z0-9_-]{1,64}$/', $cieInstance) )
+    derr("cie-instance: the id as the CIE page sends it (letters, digits)", null, FALSE);
+// cie-ui needs the host of the region: asked for without it -> said; not asked for (all areas) -> left out
+if( $cieHost === '' && in_array('cie-ui', $areas, TRUE) )
+{
+    if( isset(PH::$args['area']) )
+        derr("area=cie-ui needs cie-host=<host of the CIE pages of the region>, e.g. directory-sync.de.apps.paloaltonetworks.com", null, FALSE);
+    $areas = array_values(array_diff($areas, array('cie-ui')));
+}
 $dlpHost = isset(PH::$args['dlp-host']) ? (string)PH::$args['dlp-host'] : "api.dlp.paloaltonetworks.com";
 if( !preg_match('/^[A-Za-z0-9.-]{1,200}$/', $dlpHost) )
     derr("dlp-host: a host name", null, FALSE);
@@ -76,11 +99,13 @@ $sase = rtrim($connector->url_tenancy, "/");
 /**
  * one GET; returns array( HTTP code, decoded JSON | null, text for the line )
  */
-$get = function( $url, array $headers = array() ) use ( $token )
+$get = function( $url, array $headers = array(), $bearer = TRUE ) use ( $token )
 {
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array_merge(array("Authorization: Bearer " . $token, "Accept: application/json"), $headers));
+    curl_setopt($ch, CURLOPT_HTTPHEADER, array_merge($bearer ? array("Authorization: Bearer " . $token) : array(), array("Accept: application/json"), $headers));
+    // an answer that sends to a login page is not followed: it is the answer "no session"
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, FALSE);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, TRUE);
     curl_setopt($ch, CURLOPT_TIMEOUT, 60);
     if( isset(PH::$args['debugapi']) )
@@ -89,11 +114,13 @@ $get = function( $url, array $headers = array() ) use ( $token )
     $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     if( $body === FALSE )
         return array( 0, null, "curl: " . curl_error($ch) );
+    if( $code >= 300 && $code < 400 )
+        return array( $code, null, "redirect (to a login: no session)" );
     $json = json_decode($body, TRUE);
     if( !is_array($json) )
         return array( $code, null, "non-JSON answer (" . strlen($body) . " bytes)" );
     $isList = count($json) > 0 && array_keys($json) === range(0, count($json) - 1);
-    $info = $isList ? "list: " . count($json) : "keys: " . implode(", ", array_slice(array_keys($json), 0, 6));
+    $info = $isList || $json === array() ? "list: " . count($json) : "keys: " . implode(", ", array_slice(array_keys($json), 0, 6));
     // the list keys of these APIs: content (DLP), items (IAM), data / result (others) - and their totals
     foreach( array('content', 'items', 'data', 'result', 'domains', 'resources') as $k )
         if( isset($json[$k]) && is_array($json[$k]) )
@@ -111,7 +138,7 @@ $line = function( $area, $label, array $r ) use ( &$ok )
 {
     if( $r[0] >= 200 && $r[0] < 300 && $r[1] !== null )
         $ok[$area] = ( $ok[$area] ?? 0 ) + 1;
-    PH::print_stdout(sprintf(" - %-6s %-44s HTTP %3d  %s", $area, $label, $r[0], $r[2]));
+    PH::print_stdout(sprintf(" - %-6s %-58s HTTP %3d  %s", $area, $label, $r[0], $r[2]));
 };
 
 if( in_array('dlp', $areas, TRUE) )
@@ -178,6 +205,29 @@ if( in_array('cie', $areas, TRUE) )
     PH::print_stdout();
 }
 
+if( in_array('cie-ui', $areas, TRUE) )
+{
+    PH::print_stdout("Cloud Identity Engine - the API of the CIE pages (https://" . $cieHost . "/api/v1, not documented)");
+    $tsgId = preg_replace('/[^0-9]/', '', (string)$connector->apihost);
+    $paths = array(
+        'tenantId' => 'tenantId',
+        'domain/status (directories)' => 'domain/status',
+        'agent' => 'agent',
+        'config (attributes)' => 'config',
+        'authTypes' => 'authTypes',
+        'profiles (authentication)' => 'profiles',
+        'caChains' => 'caChains',
+        'consumers (apps)' => 'consumers',
+    );
+    // the token as the SCM API takes it, and as the internal UI API of SCM takes it
+    $variants = array( 'bearer' => array( array(), TRUE ), 'x-auth-jwt' => array( array("x-auth-jwt: " . $token), FALSE ) );
+    foreach( $paths as $label => $path )
+        foreach( $variants as $variant => $v )
+            foreach( $cieInstance !== '' ? array( 'with instance' => '&instance=' . rawurlencode($cieInstance), 'no instance' => '' ) : array( 'no instance' => '' ) as $how => $inst )
+                $line('cie-ui', $label . " [" . $variant . ", " . $how . "]", $get("https://" . $cieHost . "/api/v1/" . $path . "?tsg_id=" . $tsgId . $inst, $v[0], $v[1]));
+    PH::print_stdout();
+}
+
 if( in_array('iam', $areas, TRUE) )
 {
     PH::print_stdout("Identity & Access (" . $sase . "/iam/v1) - exported by type=scm-export area=iam already");
@@ -188,7 +238,7 @@ if( in_array('iam', $areas, TRUE) )
 
 foreach( $areas as $a )
     PH::print_stdout(sprintf(" %-6s %s", $a, isset($ok[$a]) ? $ok[$a] . " request(s) answered with HTTP 2xx - the service account token is accepted"
-        : "no answer with HTTP 2xx (401: the token is not accepted; 403: the service account has no role for it; 404: other host / path)"));
+        : "no answer with HTTP 2xx (401 / redirect: the token is not accepted - cie-ui: the pages work with the session of the browser only; 403: the service account has no role for it; 404: other host / path)"));
 PH::print_stdout();
 PH::print_stdout("************* END OF SCRIPT " . basename(__FILE__) . " ************");
 PH::print_stdout();

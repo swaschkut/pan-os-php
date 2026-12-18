@@ -3584,6 +3584,8 @@ class ViewerApp
         'muep' => array( 'area' => 'explicit-proxy', 'endpoints' => null ),
         'pb' => array( 'area' => 'prisma-browser', 'endpoints' => null ),
         'sa' => array( 'area' => 'iam', 'endpoints' => null ),
+        // Enterprise DLP (api.dlp.paloaltonetworks.com): the custom entries, what is not as the reference of the predefined ones, the settings
+        'dlp' => array( 'area' => 'dlp', 'endpoints' => null ),
     );
 
     /** at most so many keys / changes per list of a compare (the counts are always complete) */

@@ -25,6 +25,7 @@ infrastructure and connections, identity, deployment, licences, monitoring.
 | | Mobile User Explicit Proxy | `explicit-proxy/*` |
 | | Prisma Browser | `prisma-browser/*` |
 | **Identity & Access** | Service accounts | `iam/*` (`scm_iam_export.php`) - never a secret |
+| **Enterprise DLP** | DLP configuration | `dlp/*` (`scm_pa_export.php area=dlp`, README_pa_export.md "dlp") |
 | **Cloud Identity Engine (CIE)** | (later) | CIE API |
 | **Configuration** | Config versions and push status | `scm_config-versions.php` |
 | | Variables | folder / snippet / device (pan-os-php `DeviceVariables`, already in the configuration) |
@@ -132,6 +133,7 @@ A page shows endpoints of one area of `scm_pa_export.php` (`ViewerApp::SCM_PA_PA
 | Mobile User Explicit Proxy | explicit-proxy | all of the area (internal UI API) |
 | Prisma Browser | prisma-browser | all of the area |
 | Service accounts (Identity & Access) | iam | all of the area |
+| DLP configuration (Enterprise DLP) | dlp | all of the area |
 
 - **States**: from the SCM import of the project (`scm-export area=config,infra`) and from "Read live" (run `scm-pa`:
   `pan-os-php type=scm-export in=scm-api://<TSG> area=<area>` with the SCM key of the user - network as for an import,
