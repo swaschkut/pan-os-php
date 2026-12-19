@@ -25,6 +25,7 @@
  *   - a firewall and Panorama itself: ok / differs / missing, scope, rules that are off, variables of the customer,
  *     checks beyond "equal" ( at least, exists, list ), a rule that can not be evaluated
  *   - the CLI: text, JSON, HTML, rules=list
+ *   - the BP JSON editor knows a rule set ( its helpers, with node )
  * Synthetic configurations only.
  *
  *   php tests/test_config_validation.php
@@ -238,6 +239,35 @@ eq( array( $code4, preg_match_all( '/config validation - template stack STACK-[A
         $code6 !== 0, (bool)preg_match( '/part of a Panorama configuration/', $out6 ) ),
     array( 0, 2, TRUE, TRUE, 0, TRUE, TRUE, TRUE, TRUE ),
     'CLI on a Panorama configuration: target=template-stack:any checks every stack ( order of the sources, where a value is set, what is hidden ); without a target Panorama itself, with the note on its template stacks; a template target on a firewall is refused' );
+
+// ---- the BP JSON editor ( utils/common/html/editor/bp_setting/bp_setting-editor.html ) knows a rule set: its helpers
+// without a page ( between the marks <rule-set-helpers> ), run with node
+$html = (string)file_get_contents( $here . '/../utils/common/html/editor/bp_setting/bp_setting-editor.html' );
+$node = trim( (string)shell_exec( 'command -v node 2>/dev/null' ) );
+if( !preg_match( '#// <rule-set-helpers>[^\n]*\n(.*?)// </rule-set-helpers>#s', $html, $m ) )
+    eq( FALSE, TRUE, 'the editor has the helpers of a rule set' );
+elseif( $node === '' )
+    print "skip the editor helpers: no node\n";
+else
+{
+    $js = $m[1] . "\n" . 'const fs = require("fs"); const out = [];
+        const sets = process.argv.slice(2).map(f => JSON.parse(fs.readFileSync(f, "utf8")));
+        out.push(sets.map(isRuleSet), isRuleSet({ virus: {} }), isRuleSet(null));
+        out.push(sets.map(s => Object.keys(ruleProblems(s.rules)).length));
+        out.push([parseLogic(\'{">=":[{"var":"value"},12]}\').ok, parseLogic("{oops").ok, parseLogic("[1]").ok, parseLogic(\'{"a":1,"b":2}\').ok]);
+        const rules = sets[0].rules;
+        out.push([rules.filter(r => ruleMatches(r, "all", "password-complexity")).length, rules.filter(r => ruleMatches(r, "network", "")).length, sets[1].rules.filter(r => ruleMatches(r, "network", "ZONE")).length]);
+        out.push(ruleProblems([{ id: "a", xpath: "x", scope: ["firewall"] }, { id: "a", xpath: "/config/x", scope: [] }, { xpath: "y", scope: ["firewall"] }]));
+        const n = newRule([{ id: "own.rule-1" }], "network"); out.push([n.id, n.area, n.enabled, Object.keys(n.logic)]);
+        console.log(JSON.stringify(out));';
+    file_put_contents( $tmp . '/helpers.js', $js );
+    $files = ConfigValidation::defaultRulesFiles();
+    $got = json_decode( (string)shell_exec( escapeshellarg( $node ) . ' ' . escapeshellarg( $tmp . '/helpers.js' ) . ' ' . escapeshellarg( $files[0] ) . ' ' . escapeshellarg( $files[1] ) . ' 2>&1' ), TRUE );
+    eq( $got, array( array( TRUE, TRUE ), FALSE, FALSE, array( 0, 0 ), array( TRUE, FALSE, FALSE, FALSE ), array( 11, 0, 4 ),
+            array( '1' => array( 'the id is used twice', 'the XPath is missing or not relative (deviceconfig/..., network/..., mgt-config/...)', 'no scope' ), '2' => array( 'no id' ) ),
+            array( 'own.rule-2', 'network', TRUE, array( '==' ) ) ),
+        'BP JSON editor: it recognises a rule set of type=config-validation ( both files of the repository, without a problem ) and not a BP JSON of the security profiles; the logic field takes a JsonLogic rule only; search and area filter; what pan-os-php would refuse is named per rule; a new rule' );
+}
 
 foreach( (array)glob( $tmp . '/*' ) as $f )
     @unlink( $f );

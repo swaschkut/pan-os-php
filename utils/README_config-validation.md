@@ -106,6 +106,18 @@ Examples: at least `{">=": [{"var": "value"}, 12]}` - a range `{"<=": [1, {"var"
 with text, is an error - never silently true or false. The operators are those of the best practice checks of Strata
 Cloud Manager (`lib/resources/scm/scm-bp-checks.json`): the same evaluator (`utils/common/JsonLogic.php`) runs both.
 
+## Editing a rule set
+
+The BP JSON editor (`utils/common/html/editor/bp_setting/bp_setting-editor.html`, open it in a browser) also edits a
+rule set of `type=config-validation`: load `bp_device_settings_panw.json`, `bp_network_settings_panw.json` or an own
+copy. It shows one card per rule - on / off, id, severity, area, scope (firewall / Panorama), each object, title,
+XPath, expected, variable, the logic (JsonLogic as text: a text that is no JsonLogic rule is marked and does not
+change the rule), comment, source - with a search, the areas as tabs, `+ rule` and remove. What pan-os-php would
+refuse (an id twice, no or an absolute XPath, no scope) is marked on the rule. `Export JSON` gives the file for
+`rules=<file>`; pan-os-php checks the whole file - also the operators of the logic - when it is used.
+
+The security profile BP JSON (`bp_sp_panw.json`) opens in the editor as before (diagram, BP settings).
+
 ## Code
 
 `utils/common/JsonLogic.php` (the evaluator), `utils/common/ConfigValidation.php` (rules, the check of a

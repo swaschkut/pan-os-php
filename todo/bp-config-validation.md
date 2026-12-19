@@ -4,6 +4,19 @@
 templates and template stacks; device and network settings; validate only. Steps 3 and 4 below: open. The rest of
 this file is the concept of 2026-11-17.
 
+## Implemented 2026-12-19 (the rule sets in the BP JSON editor)
+
+* own rule files for device and network settings (the logic of the Strata Cloud Manager checks is not usable as it
+  is, see step 2): `bp_device_settings_panw.json`, `bp_network_settings_panw.json`
+* `utils/common/html/editor/bp_setting/bp_setting-editor.html` recognises such a file (`"schema":
+  "pan-os-php-config-validation"`) and shows the view "Rules": a card per rule with every field, search, areas,
+  add / remove, the problems pan-os-php would refuse. The security profile BP JSON is edited as before
+* tested: the helpers of the view with node (`tests/test_config_validation.php`), the view itself with a stand-in
+  for the page (renders both files, edit, add). **Not seen in a browser**
+* open: the config viewer - a rule set as a project file of its own kind (today kind `bp` is the security profile
+  JSON and is offered to playbook runs) and a run of `type=config-validation` with it; the operators of the logic are
+  checked by pan-os-php only, not in the editor (one implementation)
+
 ## Implemented 2026-12-19 (step 2)
 
 * `target=template:<name>` | `template-stack:<name>` | `template-stack:any` | `firewall:<serial>`

@@ -208,6 +208,24 @@
             color: var(--accent);
             box-shadow: 0 1px 3px rgba(0,0,0,0.1);
         }
+        /* a rule set of type=config-validation ( device / network settings ): one card per rule */
+        .rules-pane { flex: 1; display: flex; flex-direction: column; overflow: hidden; background: #fdfdfd; }
+        .rules-bar { display: flex; gap: 12px; align-items: center; padding: 12px 30px; border-bottom: 1px solid #e2e8f0; background: #f8f9fa; flex-wrap: wrap; }
+        .rules-bar input[type=search] { border: 1px solid #cbd5e0; border-radius: 4px; padding: 6px 10px; font-size: 0.85rem; width: 320px; }
+        .rules-count { font-size: 0.8rem; color: #4a5568; }
+        .rules-list { flex: 1; overflow-y: auto; padding: 20px 30px; }
+        .rule-card { background: white; border: 1px solid #e2e8f0; border-left: 4px solid #25B197; border-radius: 8px; padding: 12px 16px; margin: 0 auto 12px; max-width: 1200px; box-shadow: 0 1px 4px rgba(0,0,0,0.04); }
+        .rule-card.rule-off { border-left-color: #a0aec0; background: #f7fafc; }
+        .rule-card.rule-bad { border-left-color: #E8121C; }
+        .rule-row { display: flex; gap: 10px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+        .rule-row label { font-size: 0.72rem; color: #4a5568; font-weight: bold; display: flex; align-items: center; gap: 4px; }
+        .rule-row input[type=text], .rule-row select, .rule-row textarea { border: 1px solid #cbd5e0; border-radius: 4px; padding: 4px 8px; font-size: 0.82rem; font-family: inherit; }
+        .rule-row textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.78rem; flex: 1; min-width: 300px; min-height: 2.4em; resize: vertical; }
+        .rule-row .grow { flex: 1; min-width: 200px; }
+        .rule-row .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.78rem; }
+        .rule-note { font-size: 0.72rem; color: #E8121C; margin: 2px 0 0; min-height: 1em; }
+        .rule-invalid { border-color: #E8121C !important; background: #fff5f5; }
+        .rules-help { font-size: 0.75rem; color: #4a5568; max-width: 1200px; margin: 0 auto 14px; line-height: 1.5; }
     </style>
     <!-- the look of the config viewer (colours, font, buttons): after the styles above -->
     <link rel="stylesheet" href="../viewer-look.css">
@@ -219,6 +237,7 @@
     <div class="sidebar-header">BPA ANALYZER</div>
     <div class="mode-item active" id="mode-diagram" onclick="setMode('diagram')">📊 Diagram View</div>
     <div class="mode-item" id="mode-settings" onclick="setMode('settings')">⚙️ BP Settings</div>
+    <div class="mode-item" id="mode-rules" style="display:none">🧾 Rules</div>
 </div>
 
 <div class="wrapper">
@@ -267,6 +286,13 @@
     });
 
     function setMode(mode) {
+        // a rule set of type=config-validation ( device / network settings ) has its own view
+        const ruleSet = isRuleSet(jsonData);
+        document.getElementById('mode-diagram').style.display = ruleSet ? 'none' : '';
+        document.getElementById('mode-settings').style.display = ruleSet ? 'none' : '';
+        document.getElementById('mode-rules').style.display = ruleSet ? '' : 'none';
+        if (ruleSet) { setRuleMode(); return; }
+        if (mode === 'rules') mode = 'diagram';
         appMode = mode;
         document.querySelectorAll('.mode-item').forEach(el => el.classList.remove('active'));
         document.getElementById(`mode-${mode}`).classList.add('active');
@@ -327,8 +353,182 @@
 
     function refreshUI() {
         if (!jsonData) return;
-        appMode === 'diagram' ? updateDiagramView() : updateSettingsView();
+        if (appMode === 'rules') renderRules();
+        else appMode === 'diagram' ? updateDiagramView() : updateSettingsView();
         markUnsaved();
+    }
+
+    // ---- rule sets of pan-os-php type=config-validation ( utils/api/v1/bp/bp_device_settings_panw.json,
+    // bp_network_settings_panw.json: {"schema": "pan-os-php-config-validation", "rules": [ {id, title, area, each,
+    // scope, xpath, logic ( JsonLogic ), expected, variable, severity, source, enabled, comment} ]} ).
+    // The file is checked completely by pan-os-php when it is used ( rules=<file> ): the operators of "logic" too.
+    // <rule-set-helpers> ( no DOM: tests/test_config_validation.php runs them with node )
+    const RULESET_SCHEMA = 'pan-os-php-config-validation';
+    const RULE_AREAS = ['device', 'network'];
+    const RULE_SCOPES = ['firewall', 'panorama'];
+    const RULE_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
+
+    function isRuleSet(d) { return !!d && typeof d === 'object' && d.schema === RULESET_SCHEMA && Array.isArray(d.rules); }
+
+    // the text of the logic field: a JsonLogic rule is an object with one key
+    function parseLogic(text) {
+        let v;
+        try { v = JSON.parse(text); } catch (e) { return { ok: false, error: 'no JSON: ' + e.message }; }
+        if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).length !== 1)
+            return { ok: false, error: 'a JsonLogic rule is {"operator": [arguments]} - one operator' };
+        return { ok: true, value: v };
+    }
+
+    function ruleMatches(rule, area, text) {
+        if (area && area !== 'all' && (rule.area || 'device') !== area) return false;
+        const t = (text || '').trim().toLowerCase();
+        if (!t) return true;
+        return [rule.id, rule.title, rule.xpath, rule.expected, rule.variable, rule.comment, rule.source].some(v => v !== null && v !== undefined && String(v).toLowerCase().includes(t));
+    }
+
+    // what pan-os-php would refuse: per rule index the problems
+    function ruleProblems(rules) {
+        const seen = {}, out = {};
+        const add = (i, m) => { (out[i] = out[i] || []).push(m); };
+        rules.forEach((r, i) => {
+            if (!r || typeof r.id !== 'string' || r.id === '') add(i, 'no id');
+            else { if (seen[r.id] !== undefined) add(i, 'the id is used twice'); seen[r.id] = i; }
+            if (!r || typeof r.xpath !== 'string' || r.xpath === '' || r.xpath[0] === '/' || r.xpath.includes('..')) add(i, 'the XPath is missing or not relative (deviceconfig/..., network/..., mgt-config/...)');
+            if (r && (!Array.isArray(r.scope) || r.scope.length === 0)) add(i, 'no scope');
+        });
+        return out;
+    }
+
+    function newRule(rules, area) {
+        let n = 1;
+        const ids = new Set(rules.map(r => r.id));
+        while (ids.has('own.rule-' + n)) n++;
+        return { id: 'own.rule-' + n, title: '', area: RULE_AREAS.includes(area) ? area : 'device', each: false, scope: ['firewall'], xpath: '',
+            logic: { '==': [{ 'var': 'value' }, { 'var': 'expected' }] }, expected: '', variable: null, severity: 'medium', source: 'own', enabled: true, comment: '' };
+    }
+    // </rule-set-helpers>
+
+    let ruleFilter = '';
+    function setRuleMode() {
+        appMode = 'rules';
+        document.querySelectorAll('.mode-item').forEach(el => el.classList.remove('active'));
+        document.getElementById('mode-rules').classList.add('active');
+        const tabs = ['all'].concat(RULE_AREAS.filter(a => jsonData.rules.some(r => (r.area || 'device') === a)));
+        currentTab = tabs.includes(currentTab) ? currentTab : 'all';
+        const topMenu = document.getElementById('topMenu');
+        topMenu.innerHTML = '';
+        tabs.forEach(t => createMenuItem(t, t));
+        const main = document.getElementById('mainContent');
+        main.innerHTML = '';
+        const pane = document.createElement('div'); pane.className = 'rules-pane';
+        const bar = document.createElement('div'); bar.className = 'rules-bar';
+        const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Search id, title, XPath, expected, variable'; search.value = ruleFilter;
+        search.setAttribute('aria-label', 'Search the rules');
+        search.oninput = () => { ruleFilter = search.value; renderRules(); };
+        const count = document.createElement('span'); count.className = 'rules-count'; count.id = 'rulesCount';
+        const add = document.createElement('button'); add.type = 'button'; add.className = 'btn-save'; add.textContent = '+ rule';
+        add.title = 'a new rule at the end of the list';
+        add.onclick = () => {
+            jsonData.rules.push(newRule(jsonData.rules, currentTab));
+            ruleFilter = ''; search.value = '';
+            renderRules(); markUnsaved();
+            const list = document.getElementById('rulesList'); list.scrollTop = list.scrollHeight;
+        };
+        bar.append(search, count, add);
+        const list = document.createElement('div'); list.className = 'rules-list'; list.id = 'rulesList';
+        pane.append(bar, list);
+        main.append(pane);
+        renderRules();
+        markUnsaved();
+    }
+
+    function renderRules() {
+        const list = document.getElementById('rulesList');
+        if (!list || !isRuleSet(jsonData)) return;
+        const keep = list.scrollTop;
+        list.innerHTML = '';
+        const help = document.createElement('div'); help.className = 'rules-help';
+        help.textContent = 'Rules of pan-os-php type=config-validation. XPath: relative to the device entry (deviceconfig/..., network/..., vsys/...), mgt-config/... to /config. '
+            + 'Logic: JsonLogic - it sees value (text of the node, null when missing), exists, members, entries, expected, version and, for a rule that runs for each object, object (object.http, ...). '
+            + 'Without a variable value of the customer "expected" is the default. pan-os-php checks the whole file when it is used.';
+        list.append(help);
+        const problems = ruleProblems(jsonData.rules);
+        let shown = 0;
+        jsonData.rules.forEach((rule, index) => {
+            if (!ruleMatches(rule, currentTab, ruleFilter)) return;
+            shown++;
+            list.append(ruleCard(rule, index, problems[index] || []));
+        });
+        document.getElementById('rulesCount').textContent = jsonData.rules.length + ' rule(s), ' + jsonData.rules.filter(r => r.enabled !== false && r.enabled !== 'false').length + ' on, ' + shown + ' shown'
+            + (Object.keys(problems).length ? ' - ' + Object.keys(problems).length + ' with a problem' : '');
+        list.scrollTop = keep;
+    }
+
+    function ruleCard(rule, index, problems) {
+        const card = document.createElement('div');
+        const paint = () => { card.className = 'rule-card' + (rule.enabled === false || rule.enabled === 'false' ? ' rule-off' : '') + (problems.length ? ' rule-bad' : ''); };
+        const row = () => { const d = document.createElement('div'); d.className = 'rule-row'; card.append(d); return d; };
+        const labelled = (text, el) => { const l = document.createElement('label'); l.append(text, el); return l; };
+        const textField = (key, cls, placeholder) => {
+            const i = document.createElement('input'); i.type = 'text'; i.className = cls || ''; i.placeholder = placeholder || '';
+            i.value = rule[key] === null || rule[key] === undefined ? '' : String(rule[key]);
+            i.onchange = () => { rule[key] = key === 'variable' && i.value.trim() === '' ? null : i.value; if (key === 'id' || key === 'xpath') renderRules(); };
+            return i;
+        };
+        const check = (get, set) => { const c = document.createElement('input'); c.type = 'checkbox'; c.checked = get(); c.onchange = () => { set(c.checked); paint(); }; return c; };
+        const select = (key, values) => {
+            const s = document.createElement('select');
+            values.forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = v; s.append(o); });
+            s.value = values.includes(rule[key]) ? rule[key] : values[0];
+            s.onchange = () => { rule[key] = s.value; if (key === 'area') setRuleMode(); };
+            return s;
+        };
+
+        const r1 = row();
+        r1.append(labelled('on ', check(() => rule.enabled !== false && rule.enabled !== 'false', v => { rule.enabled = v; renderRulesCount(); })));
+        const id = textField('id', 'grow mono', 'id - unique'); id.setAttribute('aria-label', 'id');
+        r1.append(id, labelled('severity ', select('severity', RULE_SEVERITIES)), labelled('area ', select('area', RULE_AREAS)));
+        RULE_SCOPES.forEach(sc => r1.append(labelled(sc + ' ', check(() => Array.isArray(rule.scope) && rule.scope.includes(sc),
+            v => { const set = new Set(Array.isArray(rule.scope) ? rule.scope : []); v ? set.add(sc) : set.delete(sc); rule.scope = RULE_SCOPES.filter(x => set.has(x)); }))));
+        r1.append(labelled('each object ', check(() => rule.each === true || rule.each === 'true', v => { rule.each = v; })));
+        const del = document.createElement('button'); del.type = 'button'; del.className = 'btn-action btn-minus'; del.textContent = '−'; del.title = 'remove this rule';
+        del.onclick = () => { if (!confirm('Remove the rule ' + rule.id + '?')) return; jsonData.rules.splice(index, 1); renderRules(); markUnsaved(); };
+        r1.append(del);
+
+        const r2 = row();
+        r2.append(labelled('title ', textField('title', '', 'title')));
+        r2.lastChild.style.flex = '1'; r2.lastChild.lastChild.classList.add('grow');
+        const r3 = row();
+        r3.append(labelled('XPath ', textField('xpath', 'mono', 'deviceconfig/system/login-banner')));
+        r3.lastChild.style.flex = '1'; r3.lastChild.lastChild.classList.add('grow');
+        const r4 = row();
+        r4.append(labelled('expected ', textField('expected', 'grow', 'what the report shows as expected')), labelled('variable ', textField('variable', 'mono', 'TIMEZONE')));
+        r4.firstChild.style.flex = '1';
+
+        const r5 = row();
+        const logic = document.createElement('textarea'); logic.spellcheck = false; logic.value = JSON.stringify(rule.logic === undefined ? { '==': [{ 'var': 'value' }, { 'var': 'expected' }] } : rule.logic);
+        logic.setAttribute('aria-label', 'logic (JsonLogic)');
+        const note = document.createElement('div'); note.className = 'rule-note';
+        logic.oninput = () => {
+            const p = parseLogic(logic.value);
+            logic.classList.toggle('rule-invalid', !p.ok);
+            note.textContent = p.ok ? '' : 'logic not changed - ' + p.error;
+            if (p.ok) { rule.logic = p.value; markUnsaved(); }
+        };
+        r5.append(labelled('logic ', logic)); r5.firstChild.style.flex = '1';
+        card.append(note);
+
+        const r6 = row();
+        r6.append(labelled('comment ', textField('comment', 'grow', '')), labelled('source ', textField('source', '', 'iron-skillet, own, ...')));
+        r6.firstChild.style.flex = '1';
+        if (problems.length) { const p = document.createElement('div'); p.className = 'rule-note'; p.textContent = problems.join('; '); card.append(p); }
+        paint();
+        return card;
+    }
+
+    function renderRulesCount() {
+        const c = document.getElementById('rulesCount');
+        if (c) c.textContent = c.textContent.replace(/, \d+ on,/, ', ' + jsonData.rules.filter(r => r.enabled !== false && r.enabled !== 'false').length + ' on,');
     }
     // a field of the settings changes the file without a redraw
     document.addEventListener('change', () => setTimeout(() => { if (jsonData) markUnsaved(); }, 0));
