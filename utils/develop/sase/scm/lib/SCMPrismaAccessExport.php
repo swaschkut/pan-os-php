@@ -383,6 +383,13 @@ class SCMPrismaAccessExport
             //the product instances of the TSG ( Subscription Service ): which products, licence, status, region - and which
             //Cloud Identity Engine tenant belongs to the TSG ( app_id directory_sync ). The activation code is not stored.
             array( 'area' => self::AREA_TENANT, 'order' => 1, 'name' => 'instances', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => $this->saseApiUrl() . "/subscription/v1/instances", 'depends_on' => array() ),
+            // 2: the release of Strata Cloud Manager ( "Cloud Management Version" of the overview ) - what its pages / its
+            // configuration API know. 3: the Prisma Access version, its release type and the PAN-OS of its dataplane, the
+            // content version, the GlobalProtect versions offered - from the internal UI API ( the overview reads it there;
+            // host: uiApiHost ). Both seen in the requests of the overview page 2026-12-19; only the version fields are kept.
+            array( 'area' => self::AREA_TENANT, 'order' => 2, 'name' => 'scm-version', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => self::SCM_VERSION_URL, 'keep' => array( 'software_version' ), 'depends_on' => array() ),
+            array( 'area' => self::AREA_TENANT, 'order' => 3, 'name' => 'prisma-access-version', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'internal' => true, 'pagination' => 'cie', 'url' => $ui . self::PA_VERSION_PATH,
+                'unwrap' => array( 'msg', '@response' ), 'keep' => self::PA_VERSION_FIELDS, 'depends_on' => array() ),
 
             //Mobile Users Explicit Proxy - no public API: internal UI API (accepts the service account token,
             //may change without notice); documentation / compare only
@@ -674,6 +681,22 @@ class SCMPrismaAccessExport
             $json = $call( "GET", $base . $endpoint['url'] );
             if( $json === null )
                 return $out;
+            // one object: a part of the answer ( 'unwrap' ), only the named fields ( 'keep' )
+            if( isset($endpoint['unwrap']) || isset($endpoint['keep']) )
+            {
+                foreach( isset($endpoint['unwrap']) ? $endpoint['unwrap'] : array() as $k )
+                    $json = is_array($json) && isset($json[$k]) && is_array($json[$k]) ? $json[$k] : null;
+                $json = is_array($json) ? array_intersect_key( $json, array_flip($endpoint['keep']) ) : array();
+                if( $json === array() )
+                {
+                    $out['http_code'] = 0;
+                    $out['errors'] = array( array( 'message' => 'the answer holds none of the expected fields (' . implode(', ', array_slice($endpoint['keep'], 0, 3)) . ', ...)' ) );
+                    return $out;
+                }
+                $out['data'] = $json;
+                $out['is_list'] = false;
+                return $out;
+            }
             $list = self::cieListOf($json);
             if( $list === null )
             {
@@ -770,6 +793,14 @@ class SCMPrismaAccessExport
         $out['total'] = count($all);
         return $out;
     }
+
+    /** the release of Strata Cloud Manager: {"software_version": "<year>.R<n>.<n>"} */
+    const SCM_VERSION_URL = 'https://api.apps.paloaltonetworks.com/config/settings/software-version';
+    /** internal UI API: Prisma Access version / dataplane of the tenant ( {"msg": {"@response": {...}}} ) */
+    const PA_VERSION_PATH = '/api/extensions/gpcs/pa-panos-versions/current';
+    /** its fields that are versions; not kept: help texts, the contact data of the customer */
+    const PA_VERSION_FIELDS = array( 'tenant_onboarded', 'dp_curr_version', 'dp_curr_version_major', 'dp_curr_version_display', 'running_content_version', 'dp_up_avail_version', 'dp_up_version',
+        'dp_last_up_version', 'dp_last_up_status', 'plugin_curr_version', 'plugin_up_version', 'panorama_curr_version', 'gpclient_avail_vers' );
 
     /** the answer of /cie/cas/v1/detailed-auth-profiles, once per export */
     private $cieCas = null;
@@ -888,7 +919,19 @@ class SCMPrismaAccessExport
         $list = $this->listData('instances', self::AREA_TENANT);
         if( !$this->hasArea(self::AREA_TENANT) || count($list) == 0 )
             return null;
-        $out = array( 'products' => array(), 'cie' => null );
+        $out = array( 'products' => array(), 'cie' => null, 'scm_version' => null, 'prisma_access' => null );
+        $one = function( $ep ) {
+            $k = self::key(self::AREA_TENANT, $ep);
+            return isset($this->results[$k]) && $this->results[$k]['meta']['status'] === 'ok' && is_array($this->results[$k]['data']) ? $this->results[$k]['data'] : null;
+        };
+        $v = $one('scm-version');
+        if( $v !== null && isset($v['software_version']) && is_scalar($v['software_version']) )
+            $out['scm_version'] = (string)$v['software_version'];
+        $v = $one('prisma-access-version');
+        if( $v !== null )
+            $out['prisma_access'] = array( 'version' => isset($v['dp_curr_version_display']) && is_scalar($v['dp_curr_version_display']) ? (string)$v['dp_curr_version_display'] : null,
+                'dataplane_panos' => isset($v['dp_curr_version']) && is_scalar($v['dp_curr_version']) ? (string)$v['dp_curr_version'] : null,
+                'content' => isset($v['running_content_version']) && is_scalar($v['running_content_version']) ? (string)$v['running_content_version'] : null );
         foreach( $list as $i )
         {
             if( !is_array($i) || !isset($i['app_id']) || !is_scalar($i['app_id']) )
@@ -2760,6 +2803,9 @@ class SCMPrismaAccessExport
         'cie/auth-types' => array( 'key' => array( '_name' ), 'write' => 'none' ),
         'cie/dug-groups' => array( 'key' => array( '_domain', '_name' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
         //the product instances of the TSG: compared by product - the ids, names and dates of the tenant are not
+        'tenant/scm-version' => array( 'singleton' => true, 'write' => 'none' ),
+        // the content version changes every day: stored, not compared
+        'tenant/prisma-access-version' => array( 'singleton' => true, 'write' => 'none', 'ignore' => array( 'running_content_version' ) ),
         'tenant/instances' => array( 'key' => array( 'app_id' ), 'write' => 'none', 'ignore' => array( 'tenant_id', 'csp_tenant_id', 'tsg_id', 'serial_number', 'csp_serial_number',
             'support_account_id', 'support_account_name', 'auth_code', 'created_by', '_internal', 'runtime_attributes', 'attached_tsg_ids', 'url', 'license_expiration',
             'provisioning_message', 'description', 'tenant_instance_name', 'extra', 'associations.tenant_id', 'associations.csp_tenant_id', 'associations.tsg_id', 'associations.serial_number' ) ),

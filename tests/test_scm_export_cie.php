@@ -38,6 +38,7 @@ class StandInCIEConnector
 {
     public $url_api = 'https://api.example.test';
     public $calls = array();
+    public $urls = array();
     public $t;
     public $domains = array( 'corp.example', 'lab.example' );
     public $groups = array( 'corp.example' => 2001, 'lab.example' => 1 );      // number of groups per domain ( 2001: three pages )
@@ -49,12 +50,16 @@ class StandInCIEConnector
     /** authentication profiles: name => names of its authentication types ( the first one is its default ) */
     public $profiles = array( 'corp-sso' => array( 'entra-saml' ), 'guest' => array( 'entra-saml', 'client-cert' ) );
     public $typeChange = array();
+    /** the release of Strata Cloud Manager; Prisma Access version / dataplane / content ( null: the API refuses ) */
+    public $scmVersion = '2030.R1.2';
+    public $paVersion = array( '9.1.0-Preferred (PAN-OS 13.1.4)', '13.1.4', 'content-1000-2000' );
 
     public function __construct( $t ) { $this->t = $t; }
 
     public function sendSCMAPIRequest( $method, $url, $body = false, $exit = TRUE, array $headers = array() )
     {
         $this->calls[] = $method . ' ' . preg_replace( '#^https://[^/]+#', '', $url );
+        $this->urls[] = $url;
         $path = (string)parse_url( $url, PHP_URL_PATH );
         parse_str( (string)parse_url( $url, PHP_URL_QUERY ), $q );
         $ok = function( $json ) { return array( 'http_code' => 200, 'response' => '', 'json' => $json, 'errors' => null ); };
@@ -64,6 +69,13 @@ class StandInCIEConnector
             return $no( 403 );
         switch( $path )
         {
+            case '/config/settings/software-version':
+                return $this->scmVersion === null ? $no( 401 ) : $ok( array( 'software_version' => $this->scmVersion ) );
+            case '/api/extensions/gpcs/pa-panos-versions/current':
+                return $this->paVersion === null ? $no( 401 ) : $ok( array( 'msg' => array( '@status' => 'success', '@code' => '19', '@response' => array( 'tenant_onboarded' => 'yes',
+                    'dp_curr_version' => $this->paVersion[1], 'dp_curr_version_major' => substr( $this->paVersion[1], 0, 4 ), 'dp_curr_version_display' => $this->paVersion[0], 'running_content_version' => $this->paVersion[2],
+                    'plugin_curr_version' => '9.0.0', 'gpclient_avail_vers' => array( '6.3.0', '6.3.1' ), 'dp_up_request_help' => 'a long help text',
+                    'customer_contact_info' => array( 'contact_name' => 'a person of ' . $t, 'email' => 'person@' . $t . '.example', 'phone' => '123' ) ) ) ) );
             // the Cloud Authentication Service: ids, dates and the tenant differ per tenant; names do not
             case '/cie/cas/v1/auth-profiles':
                 return $ok( array( array( 'cas_tenant_id' => $t . '-cas', 'display_name' => 'tenant ' . $t, 'profiles' => array_map( function( $n ) use ( $t ) {
@@ -146,7 +158,8 @@ eq( array( array_map( function( $x ) { return $x['_domain'] . ' / ' . $x['_name'
 $inst = $read( 'tenant/01_instances.json' )['data'];
 eq( array( array_column( $inst, 'app_id' ), array_unique( array_column( $inst, 'auth_code' ) ), strpos( (string)file_get_contents( $dirA . '/tenant/01_instances.json' ), 'CODE-aaaa' ), $m['tenant'], $m['cie'] ),
     array( array( 'directory_sync', 'dlp', 'prisma_access', 'strata_cloud_manager' ), array( '***REDACTED***' ), FALSE,
-        array( 'products' => array( 'directory_sync', 'dlp', 'prisma_access', 'strata_cloud_manager' ), 'cie' => array( 'region' => 'de', 'status' => 'running' ) ),
+        array( 'products' => array( 'directory_sync', 'dlp', 'prisma_access', 'strata_cloud_manager' ), 'cie' => array( 'region' => 'de', 'status' => 'running' ), 'scm_version' => '2030.R1.2',
+            'prisma_access' => array( 'version' => '9.1.0-Preferred (PAN-OS 13.1.4)', 'dataplane_panos' => '13.1.4', 'content' => 'content-1000-2000' ) ),
         array( 'domains' => 2, 'groups' => 2002, 'dug_groups' => 2, 'groups_by_domain' => array( 'corp.example' => 2001, 'lab.example' => 1 ), 'group_counts' => array( 'corp.example' => 2001, 'lab.example' => 1 ), 'auth_profiles' => 2, 'auth_types' => 2 ) ),
     'tenant: the product instances of the TSG - the activation code is not stored; manifest: the products, the Cloud Identity Engine of the TSG ( directory_sync ), the counts of cie' );
 
@@ -209,6 +222,27 @@ eq( array( count( preg_grep( '#^cie/auth-#', $diff ) ), array_values( preg_grep(
 $e5 = new StandInCIEConnector( 'ee' ); $e5->profiles = array();
 list( $m, $read ) = $run( $e5, 'auth-none' );
 eq( array( $read( 'cie/06_auth-profiles.json' )['data'], $read( 'cie/07_auth-types.json' )['data'], $m['cie']['auth_profiles'], $m['errors'] ), array( array(), array(), 0, 0 ), 'a tenant without authentication profiles: empty lists, no error' );
+
+// ---- the versions: Strata Cloud Manager, Prisma Access and the PAN-OS of its dataplane
+$v1 = new StandInCIEConnector( 'aaaa' );
+list( $m, $read, $dirV ) = $run( $v1, 'ver' );
+$pa = $read( 'tenant/03_prisma-access-version.json' )['data']; $text = (string)file_get_contents( $dirV . '/tenant/03_prisma-access-version.json' );
+eq( array( $read( 'tenant/02_scm-version.json' )['data'], $pa['dp_curr_version'], $pa['dp_curr_version_display'], $pa['gpclient_avail_vers'], isset( $pa['customer_contact_info'] ), strpos( $text, 'person' ), strpos( $text, 'help text' ),
+        (bool)preg_grep( '#api\.apps\.paloaltonetworks\.com/config/settings/software-version$#', $v1->urls ), (bool)preg_grep( '#^https://paas-3\.[^/]+/api/extensions/gpcs/pa-panos-versions/current$#', $v1->urls ) ),
+    array( array( 'software_version' => '2030.R1.2' ), '13.1.4', '9.1.0-Preferred (PAN-OS 13.1.4)', array( '6.3.0', '6.3.1' ), FALSE, FALSE, FALSE, TRUE, TRUE ),
+    'tenant: the release of Strata Cloud Manager; the Prisma Access version with the PAN-OS of its dataplane ( internal UI API, the UI host ) - only the version fields: no contact data of the customer, no help texts' );
+$v2 = new StandInCIEConnector( 'bbbbbb' ); $v2->paVersion[2] = 'content-1001-2001';
+list( $diff ) = $cmp( $v1, $v2, 'ver-eq' );
+$v3 = new StandInCIEConnector( 'bbbbbb' ); $v3->scmVersion = '2030.R2.0'; $v3->paVersion = array( '9.1.0-Innovation (PAN-OS 14.0.1)', '14.0.1', 'content-1000-2000' );
+list( $diff3 ) = $cmp( $v1, $v3, 'ver-ne' );
+eq( array( count( preg_grep( '#version#', $diff ) ), array_values( preg_grep( '#version#', $diff3 ) ) ),
+    array( 0, array( 'tenant/prisma-access-version changed _ dp_curr_version,dp_curr_version_display,dp_curr_version_major', 'tenant/scm-version changed _ software_version' ) ),
+    'compare: the same versions are equal ( another content version does not count ); another release of Strata Cloud Manager, another Prisma Access version / dataplane: named' );
+// the APIs refuse the token: not read, no error - the rest of the area is there
+$v4 = new StandInCIEConnector( 'cc' ); $v4->scmVersion = null; $v4->paVersion = null;
+list( $m ) = $run( $v4, 'ver-no' );
+eq( array( $m['tenant']['scm_version'], $m['tenant']['prisma_access'], count( $m['tenant']['products'] ), $m['errors'], count( preg_grep( '#^tenant/.*version#', $m['unavailable'] ) ) ), array( null, null, 4, 0, 2 ),
+    'the version APIs refuse the token: not read ( unavailable ), no error; the instances are read' );
 
 // ---- an answer of the groups query the export does not understand is an error, not "no groups"
 $u = new StandInCIEConnector( 'uu' ); $u->oddGroups = TRUE;

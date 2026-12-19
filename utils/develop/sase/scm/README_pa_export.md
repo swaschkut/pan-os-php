@@ -540,10 +540,17 @@ The entries of 2-5 get `_domain` and `_name` (added by the export: the key of th
 the session of the browser only): agents, sync intervals, group filters, the attribute mapping, authentication types /
 profiles, CA chains. `scm_pa_compare.php` names these parts as **not checked**.
 
-`area=tenant`: `01_instances` - the product instances of the TSG (`app_id`, licence / `sku`, `status`, `region`,
+`area=tenant`: `02_scm-version` - the release of Strata Cloud Manager (`software_version`, e.g. `<year>.R<n>.<n>`: the
+"Cloud Management Version" of the overview; `GET https://api.apps.paloaltonetworks.com/config/settings/software-version`).
+`03_prisma-access-version` - the Prisma Access version with its release type and the PAN-OS of its dataplane
+(`dp_curr_version_display`, `dp_curr_version`), the content version, plugin, the GlobalProtect versions offered
+(internal UI API `/api/extensions/gpcs/pa-panos-versions/current` on the UI host of the region: `ui-api-host=`; only the
+version fields are stored - not the help texts, not the contact data of the customer). Both are optional: an API that
+refuses the token is listed as unavailable. Compared by `type=scm-compare` (the content version is not).
+`01_instances` - the product instances of the TSG (`app_id`, licence / `sku`, `status`, `region`,
 `associations`, the ids of the tenant). The instance with `app_id` = `directory_sync` is the Cloud Identity Engine of the
 TSG (its `tenant_id` is the CIE tenant id). The activation code (`auth_code`) is not stored. `manifest.json` →
-`tenant`: the products, region / status of CIE; → `cie`: domains, groups (per domain), cloud dynamic user groups.
+`tenant`: the products, region / status of CIE, `scm_version`, `prisma_access` (version, PAN-OS of the dataplane, content); → `cie`: domains, groups (per domain), cloud dynamic user groups.
 
 Enterprise DLP reads the lists of the public API in a fixed order (`sort=id,asc`): without one the API pages without
 an order and returns about half of a long list (`todo/scm-cie-dlp-iam-coverage.md`).

@@ -263,7 +263,10 @@ if( $manifest['cie'] !== null )
         . " - agents, attributes, CA chains: no API for a service account (not exported)" );
 if( $manifest['tenant'] !== null )
     PH::print_stdout( " * tenant: " . count($manifest['tenant']['products']) . " product instance(s): " . implode(", ", $manifest['tenant']['products'])
-        . ( $manifest['tenant']['cie'] !== null ? " | Cloud Identity Engine: region " . $manifest['tenant']['cie']['region'] : " | Cloud Identity Engine: none" ) );
+        . ( $manifest['tenant']['cie'] !== null ? " | Cloud Identity Engine: region " . $manifest['tenant']['cie']['region'] : " | Cloud Identity Engine: none" )
+        . " | Strata Cloud Manager " . ( ( $manifest['tenant']['scm_version'] ?? null ) !== null ? $manifest['tenant']['scm_version'] : "version not read" )
+        . " | Prisma Access " . ( ( $manifest['tenant']['prisma_access'] ?? null ) !== null ? $manifest['tenant']['prisma_access']['version'] . ", dataplane PAN-OS " . $manifest['tenant']['prisma_access']['dataplane_panos']
+            : "version not read (internal UI API, host " . $export->uiApiHost . " - another region: ui-api-host=)" ) );
 if( $export->dlpReferenceOld && !isset(PH::$args['dlp-predefined-update']) )
     PH::print_stdout( " ! dlp: utils/develop/sase/scm/dlp_predefined.json is of an older format (entries by name - the names of predefined data patterns are not unique) and was NOT used: write it again with dlp-predefined-update" );
 if( isset(PH::$args['dlp-predefined-update']) )

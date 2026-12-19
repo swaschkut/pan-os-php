@@ -163,6 +163,15 @@ DLP rules / profiles come from this API, not from the configuration API.
 
 ## Open
 
+* **Versions (2026-12-19)**: the overview page of Strata Cloud Manager reads its release from
+  `GET https://api.apps.paloaltonetworks.com/config/settings/software-version` and the Prisma Access version / PAN-OS
+  of the dataplane / content from the internal UI API `GET /api/extensions/gpcs/pa-panos-versions/current` (seen in a
+  HAR of the page; the page sends a session, not a service account token). Built into the export, area `tenant`
+  (`02_scm-version`, `03_prisma-access-version`), both optional. **Not measured: whether the two accept the service
+  account token**; the UI host differs per tenant (`ui-api-host=`), no API known that names it. Next: which PAN-OS
+  syntax / features a release of Strata Cloud Manager can configure (OpenAPI of the configuration API against the
+  PAN-OS schema) - for the compare Panorama managed firewall / SCM managed firewall.
+
 * **CIE configuration (authentication profiles / types)**: the Prisma Browser guide of pan.dev ("Require an IdP
   authentication factor") names a proxy of the Cloud Authentication Service on the API host that takes the token of a
   service account: `GET /cie/cas/v1/auth-profiles` (per CAS tenant: profiles with id, display name, mode, auth types)
