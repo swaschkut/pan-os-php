@@ -431,8 +431,15 @@ if( in_array('config-pages', $areas, TRUE) )
     PH::print_stdout("   the most complete list of '" . $folder . "' (" . $how . "): " . $measure($reference, $refTotal)
         . ( $how === 'no list' ? "   <== ERROR: no answer (HTTP error - debugapi shows the requests) - the per owner check below is not valid" : "" ));
     $inFolder = array();
+    $nameOwners = array();   // name => owner => objects with this name in the folder answer
     foreach( $reference !== null ? $reference : array() as $e )
+    {
         $inFolder[$ownerOf($e)][$idOf($e)] = 1;
+        if( isset($e['name']) && is_scalar($e['name']) )
+        {
+            $nameOwners[(string)$e['name']][$ownerOf($e)] = ( $nameOwners[(string)$e['name']][$ownerOf($e)] ?? 0 ) + 1;
+        }
+    }
     PH::print_stdout("   per owner: objects in that list against the direct query of the owner (read the same way):");
     $owners = array_keys($inFolder);
     foreach( $chain as $n )
@@ -451,8 +458,23 @@ if( in_array('config-pages', $areas, TRUE) )
         $own = array();
         foreach( $rows !== null ? $rows : array() as $e )
             if( $ownerOf($e) === $owner )
-                $own[$idOf($e)] = 1;
-        $missing = count(array_diff_key($own, $inFolder[$owner] ?? array()));
+                $own[$idOf($e)] = isset($e['name']) && is_scalar($e['name']) ? (string)$e['name'] : null;
+        $missingObjects = array_diff_key($own, $inFolder[$owner] ?? array());
+        $missing = count($missingObjects);
+        // why missing: an object of the same name of another owner in the folder answer (the nearer scope shadows it)
+        $shadowedBy = array();
+        $unexplained = 0;
+        foreach( $missingObjects as $mName )
+        {
+            $others = $mName !== null && isset($nameOwners[$mName]) ? array_diff_key($nameOwners[$mName], array($owner => 1)) : array();
+            if( count($others) == 0 )
+            {
+                $unexplained++;
+                continue;
+            }
+            foreach( $others as $o => $n )
+                $shadowedBy[$o] = ( $shadowedBy[$o] ?? 0 ) + 1;
+        }
         if( $ownHow === 'no list' )
         {
             PH::print_stdout(sprintf("     %-50s in the folder answer %6d | direct query: no answer (HTTP error - debugapi shows the requests)   <== ERROR", $owner, count($inFolder[$owner] ?? array())));
@@ -460,6 +482,16 @@ if( in_array('config-pages', $areas, TRUE) )
         }
         PH::print_stdout(sprintf("     %-50s in the folder answer %6d | direct query: own %6d (answer total %s, %s) | own objects missing in the folder answer %6d%s",
             $owner, count($inFolder[$owner] ?? array()), count($own), $total === null ? '-' : $total, $ownHow, $missing, $missing ? "   <== MISSING" : ""));
+        if( $missing > 0 )
+        {
+            arsort($shadowedBy);
+            $by = array();
+            foreach( $shadowedBy as $o => $n )
+                $by[] = $o . " " . $n;
+            PH::print_stdout(sprintf("       missing %d: same name in the folder answer of another owner %d%s | no object of the same name in the answer %d%s",
+                $missing, $missing - $unexplained, count($by) ? " (" . implode(", ", $by) . ")" : "", $unexplained,
+                $unexplained ? "   <== NOT EXPLAINED by a name" : ""));
+        }
     }
     $ok['config-pages'] = 1;
     PH::print_stdout();
