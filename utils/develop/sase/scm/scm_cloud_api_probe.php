@@ -117,8 +117,11 @@ $sase = rtrim($connector->url_tenancy, "/");
 /**
  * one GET; returns array( HTTP code, decoded JSON | null, text for the line )
  */
-$get = function( $url, array $headers = array(), $bearer = TRUE ) use ( $token )
+$get = function( $url, array $headers = array(), $bearer = TRUE ) use ( $connector )
 {
+    // the token lives 15 minutes, a long area (config-pages of a big folder) runs longer: renewed before it runs out
+    $connector->getAccessToken();
+    $token = $connector->access_token;
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
     curl_setopt($ch, CURLOPT_HTTPHEADER, array_merge($bearer ? array("Authorization: Bearer " . $token) : array(), array("Accept: application/json"), $headers));
@@ -425,7 +428,8 @@ if( in_array('config-pages', $areas, TRUE) )
     // 5. per owner: objects of each parent folder / snippet in the answer of the folder against the direct query of the
     // owner (its own objects only) - both read the most complete way found
     list( $reference, $refTotal, $how ) = $complete($q);
-    PH::print_stdout("   the most complete list of '" . $folder . "' (" . $how . "): " . $measure($reference, $refTotal));
+    PH::print_stdout("   the most complete list of '" . $folder . "' (" . $how . "): " . $measure($reference, $refTotal)
+        . ( $how === 'no list' ? "   <== ERROR: no answer (HTTP error - debugapi shows the requests) - the per owner check below is not valid" : "" ));
     $inFolder = array();
     foreach( $reference !== null ? $reference : array() as $e )
         $inFolder[$ownerOf($e)][$idOf($e)] = 1;
@@ -449,6 +453,11 @@ if( in_array('config-pages', $areas, TRUE) )
             if( $ownerOf($e) === $owner )
                 $own[$idOf($e)] = 1;
         $missing = count(array_diff_key($own, $inFolder[$owner] ?? array()));
+        if( $ownHow === 'no list' )
+        {
+            PH::print_stdout(sprintf("     %-50s in the folder answer %6d | direct query: no answer (HTTP error - debugapi shows the requests)   <== ERROR", $owner, count($inFolder[$owner] ?? array())));
+            continue;
+        }
         PH::print_stdout(sprintf("     %-50s in the folder answer %6d | direct query: own %6d (answer total %s, %s) | own objects missing in the folder answer %6d%s",
             $owner, count($inFolder[$owner] ?? array()), count($own), $total === null ? '-' : $total, $ownHow, $missing, $missing ? "   <== MISSING" : ""));
     }
