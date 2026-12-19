@@ -356,6 +356,28 @@ tr.panw-row-failed td.panw-sticky-end { background: #fdeeee; }
 .panw-family { display: flex; gap: 16px; align-items: center; margin: 8px 0; }
 img.panw-picture { max-height: 120px; max-width: 320px; cursor: zoom-in; }
 img.panw-front { display: block; max-width: 260px; max-height: 80px; margin: 2px 0; cursor: zoom-in; background: #fff; }
+/* tab PANW data, hardware: one model - views (product / front / back panel) and the components of the drawing */
+button.panw-model-link { border: 0; background: none; padding: 0; color: var(--accent, #1f4fd8); font-weight: 600; cursor: pointer; text-decoration: underline; }
+.panw-model .grow { flex: 1; }
+.panw-model-eol { display: flex; flex-wrap: wrap; gap: 6px 24px; background: #fdf1da; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.panw-model-tabs { margin-bottom: 0; }
+.panw-model-body { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); border: 1px solid var(--line); border-top: 0; }
+.panw-model-left { padding: 12px; min-width: 0; }
+img.panw-model-image { display: block; max-width: 100%; max-height: 360px; margin: 0 auto 10px; background: #fff; cursor: zoom-in; }
+.panw-model-shared { margin: 4px 0; }
+.panw-model-detail { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; min-height: 3em; }
+.panw-model-category { color: #1d6b35; font-weight: 600; }
+.panw-model-guide { border-left: 1px solid var(--line); padding: 12px; max-height: 520px; overflow: auto; }
+.panw-model-guide h3 { margin: 0; }
+ol.panw-model-parts { list-style: none; margin: 8px 0 0; padding: 0; }
+ol.panw-model-parts li { border-top: 1px solid var(--line); }
+ol.panw-model-parts li button { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; border: 0; border-left: 3px solid transparent; border-radius: 0; background: none; padding: 8px 6px; }
+ol.panw-model-parts li.on button { background: var(--bg); border-left-color: var(--accent, #1f4fd8); }
+.panw-model-item { flex: none; min-width: 2em; height: 2em; padding: 0 6px; border-radius: 1em; background: var(--bg); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-weight: 600; }
+ol.panw-model-parts li.on .panw-model-item { background: var(--accent, #1f4fd8); color: #fff; border-color: transparent; }
+.panw-model-name { display: flex; flex-direction: column; min-width: 0; }
+.panw-model-foot { margin-top: 8px; gap: 12px; }
+@media (max-width: 900px) { .panw-model-body { grid-template-columns: 1fr; } .panw-model-guide { border-left: 0; border-top: 1px solid var(--line); } }
 .objwin.panw-imagewin { width: auto; max-width: 96vw; }
 .panw-imagewin .grow { flex: 1; }
 img.panw-large { display: block; max-width: min(1600px, 92vw); max-height: 82vh; margin: 8px auto 0; background: #fff; cursor: zoom-out; }

@@ -24,6 +24,9 @@
  * only) …". Per model: ethernet1/x-1/y, connector, transceivers, speeds, count, notes (ZTP, PoE, fail-open, breakout).
  * A table without port numbers (e.g. "Eight SFP28 ports"): numbered in the order of the table - marked "derived".
  * Not data ports: MGT, HA1, HSCI, console, USB, log ports. Chassis (line cards) are not covered.
+ *
+ * Every component of a panel table (front and back: data ports, HA, management, console, USB, LEDs, drives, fans, power)
+ * with its item number - the number the drawing of the page shows: parts() / partsForModel().
  */
 class PanwDataPorts
 {
@@ -81,6 +84,154 @@ class PanwDataPorts
             }
             if( count( $entries ) )
                 $out[] = array( 'models' => $models ?? array(), 'entries' => $entries );
+        }
+        return $out;
+    }
+
+    /** the categories of a component (parts()), the first that matches the name of the component */
+    const CATEGORIES = array(
+        'High availability' => '/\b(HA-?[12]?(-[AB])?|HSCI|high availability)\b/i',
+        'Console' => '/\bconsole\b/i',
+        'Management' => '/\b(MGT|management|AUX|log(ging)?)\b/i',
+        'USB' => '/\bUSB\b/i',
+        'Status' => '/\b(LEDs?|indicators?|status)\b/i',
+        'Power' => '/\b(power|PS-?\d|PSU|ground(ing)?|ESD|earth)\b/i',
+        'Cooling' => '/\b(fans?|air|exhaust|intake|filter)\b/i',
+        'Storage' => '/\b(drives?|SSD|HDD|disk|RAID|storage|NVMe|SD card)\b/i',
+        'Wireless' => '/\b(antennas?|SIM|Wi-?Fi|5G|LTE|cellular)\b/i',
+    );
+
+    /**
+     * every component of the panel tables of a page (item | component | description): list of array( panel (front / back),
+     * models (the models the paragraph before the table names; empty: every model of the page), entries: list of array(
+     * item (the number in the drawing), name, text, category, only (models the row is for), ports (row(): a data port),
+     * summary ("2x RJ-45 10M/100M/1G" of a component that is no data port) ) ). $panel: the panel of the page; a table
+     * after a paragraph about the other panel belongs to that one.
+     */
+    public static function parts( string $html, string $panel = 'front' ): array
+    {
+        $x = PanwData::dom( $html );
+        $out = array();
+        foreach( $x->query( '//table' ) as $table )
+        {
+            $models = null;
+            $of = $panel;
+            for( $k = 1; $k <= 4 && $models === null; $k++ )
+            {
+                $p = $x->query( '(preceding::*[self::p or contains(concat(" ", normalize-space(@class), " "), " p ")][not(ancestor::table)])[last() - ' . ( $k - 1 ) . ']', $table )->item( 0 );
+                if( $p === null )
+                    break;
+                $t = PanwData::nodeText( $p );
+                $back = (bool)preg_match( '/\b(back|rear)[\s-]+panels?\b/i', $t );
+                $front = (bool)preg_match( '/\bfront[\s-]+panels?\b/i', $t );
+                if( !$back && !$front )
+                    continue;
+                if( $back !== $front )
+                    $of = $back ? 'back' : 'front';
+                $models = PanwDataHardware::modelsIn( $t );
+            }
+            $entries = array();
+            foreach( PanwData::leafRows( $x, $table ) as $tr )
+            {
+                $c = array();
+                foreach( $x->query( './td|./th|./div/td|./div/th', $tr ) as $cell )
+                    $c[] = $cell;
+                if( count( $c ) < 3 || $c[0]->nodeName === 'th' )
+                    continue;
+                $item = trim( (string)preg_replace( '/\s+/', ' ', PanwData::nodeText( $c[0] ) ) );
+                $name = trim( (string)preg_replace( '/\s+/', ' ', PanwData::nodeText( $c[1] ) ) );
+                $text = trim( (string)preg_replace( '/\s+/', ' ', PanwData::nodeText( $c[2] ) ) );
+                // a row of a panel table: a number of the drawing ("1", "5, 6", "3-4") and a component
+                if( $name === '' || !preg_match( '/^\d{1,2}(\s*(,|-|–|and)\s*\d{1,2})*$/', $item ) )
+                    continue;
+                $ports = self::row( $name, $text );
+                $only = array();
+                if( preg_match( '/\(?\s*((?:PA-[A-Z0-9-]+(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)?)+)\s+only\b/i', $text, $m ) )
+                    $only = PanwDataHardware::modelsIn( $m[1] );
+                $entries[] = array( 'item' => $item, 'name' => mb_substr( $name, 0, 120 ), 'text' => mb_substr( $text, 0, 1500 ),
+                    'category' => count( $ports ) ? 'Data port' : self::category( $name ), 'only' => $only, 'ports' => $ports,
+                    'summary' => count( $ports ) ? '' : self::summary( $name, $text ) );
+            }
+            if( count( $entries ) )
+                $out[] = array( 'panel' => $of, 'models' => $models ?? array(), 'entries' => $entries );
+        }
+        return $out;
+    }
+
+    /** the category of a component that is no data port (CATEGORIES, else "Other") */
+    public static function category( string $name ): string
+    {
+        foreach( self::CATEGORIES as $label => $re )
+            if( preg_match( $re, $name ) )
+                return $label;
+        return 'Other';
+    }
+
+    /** "2x RJ-45 10M/100M/1G" of a description ("Two RJ-45 10Mbps/100Mbps/1000Mbps ports for …"); '' when it names no number */
+    public static function summary( string $name, string $text ): string
+    {
+        $words = implode( '|', array_map( function( $w ) { return preg_quote( $w, '/' ); }, array_keys( self::WORDS ) ) );
+        // the description starts with the number ("One …", "(PA-3260 only) Two …") - a number further on is not the count
+        if( !preg_match( '/^(?:\([^)]*\)\s*)?(?:an?\s+|the\s+)?(' . $words . '|\d{1,2})\s+(?![MG]bps)/i', $text, $m ) )
+            return '';
+        $count = self::number( $m[1] );
+        if( $count === null || $count < 1 )
+            return '';
+        $types = self::types( $name . ' ' . $text );
+        if( preg_match( '/\bmicro[\s-]*USB\b/i', $name . ' ' . $text ) )
+            $types = array( 'Micro USB' );
+        elseif( !count( $types ) && preg_match( '/\bUSB\b/i', $name ) )
+            $types = array( 'USB' );
+        // a megabit speed written as 1000Mbps is 1G
+        $speed = str_replace( '1000M', '1G', self::speeds( $text ) );
+        // "One drive": nothing a short form adds
+        if( $count === 1 && !count( $types ) && $speed === '' )
+            return '';
+        return $count . 'x' . ( count( $types ) ? ' ' . implode( '/', $types ) : '' ) . ( $speed !== '' ? ' ' . $speed : '' );
+    }
+
+    /**
+     * the components of one model from the sections of its family (parts()): per panel the first section that names the
+     * model (else the first for every model), without the rows for other models
+     * @return array list of array( panel, item, name, category, summary, text )
+     */
+    public static function partsForModel( string $model, array $sections ): array
+    {
+        $out = array();
+        foreach( array( 'front', 'back' ) as $panel )
+        {
+            $pick = null;
+            foreach( $sections as $s )
+                if( $pick === null && ( $s['panel'] ?? 'front' ) === $panel && in_array( $model, (array)( $s['models'] ?? array() ), TRUE ) )
+                    $pick = $s;
+            if( $pick === null )
+                foreach( $sections as $s )
+                    if( $pick === null && ( $s['panel'] ?? 'front' ) === $panel && count( (array)( $s['models'] ?? array() ) ) === 0 )
+                        $pick = $s;
+            if( $pick === null )
+                continue;
+            foreach( (array)( $pick['entries'] ?? array() ) as $e )
+            {
+                if( !is_array( $e ) || ( count( (array)( $e['only'] ?? array() ) ) && !in_array( $model, (array)$e['only'], TRUE ) ) )
+                    continue;
+                $summary = (string)( $e['summary'] ?? '' );
+                $ports = (array)( $e['ports'] ?? array() );
+                if( count( $ports ) )
+                {
+                    $mine = array_values( array_filter( $ports, function( $q ) use ( $model ) { return !count( (array)( $q['only'] ?? array() ) ) || in_array( $model, (array)$q['only'], TRUE ); } ) );
+                    // a data port row that is for other models only
+                    if( count( $mine ) === 0 )
+                        continue;
+                    $l = array();
+                    foreach( $mine as $q )
+                        $l[] = ( $q['from'] !== null && count( $mine ) > 1 ? $q['from'] . ( $q['to'] > $q['from'] ? '-' . $q['to'] : '' ) . ': ' : '' )
+                            . ( ( $q['physical'] ?? $q['count'] ) ? ( $q['physical'] ?? $q['count'] ) . 'x ' : '' ) . ( count( (array)$q['types'] ) ? implode( '/', $q['types'] ) : '?' )
+                            . ( (string)$q['speed'] !== '' ? ' ' . $q['speed'] : '' );
+                    $summary = implode( '; ', $l );
+                }
+                $out[] = array( 'panel' => $panel, 'item' => (string)( $e['item'] ?? '' ), 'name' => (string)( $e['name'] ?? '' ), 'category' => (string)( $e['category'] ?? 'Other' ),
+                    'summary' => $summary, 'text' => (string)( $e['text'] ?? '' ) );
+            }
         }
         return $out;
     }

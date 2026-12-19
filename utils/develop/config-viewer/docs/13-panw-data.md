@@ -58,6 +58,25 @@ page / derived).
 
 The data ports come with the next **Update** of Hardware.
 
+### One model: panels and components
+
+A click on a **model** of the table (or a search that finds one model) opens its view above the table:
+
+* **Product view / Front panel / Back panel**: the picture of the family and the drawings of the hardware reference
+  (click: large). A drawing that the reference uses for several models says so (**Shared drawing** · PA-3220 / PA-3250 /
+  PA-3260); a drawing without a model in the reference is the one of the family.
+* next to the drawing its **components**, numbered as in the drawing - every row of the panel table of the reference, not
+  only the data ports: HA1 / HSCI, MGT, console, USB, LEDs on the front; drives, fans, power on the back. Each with a
+  short form (`12 × RJ-45 10M/100M/1G`) where the description names number, connector and speed, and a category (data
+  port, high availability, management, console, USB, status, power, cooling, storage, wireless, other).
+* a click on a component shows the description of the reference below the drawing.
+* end of sale / end of life / last supported OS / replacement of the model, the documents.
+
+The numbers are the ones the vendor prints in the drawing; the drawing itself is not changed (no markers of our own).
+The API has the same per row: `back`, `back_exact`, `shared`, `shared_back`, `parts` (panel, item, name, category,
+summary, text). Families with a PDF only and chassis have no components. Back panel and components come with the next
+**Update** of Hardware (more pages are read: the back panel pages of every reference).
+
 ## Threat Vault website: your Palo Alto Networks sign-in
 
 The Threat Vault **website** (tab Threat Vault, **Website (sign-in)**) offers more than the API: anti-spyware C2 and

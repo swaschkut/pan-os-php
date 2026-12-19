@@ -334,6 +334,11 @@ $t = $alice( 'GET', 'panw-data/hardware?family=' . rawurlencode( 'PA-3400 Series
 eq( array( $t['facets']['family'] ?? null, array_column( $t['rows'] ?? array(), 'model' ), $t['rows'][0]['front'] ?? null, $t['rows'][0]['picture'] ?? null, $t['rows'][0]['state'] ?? null ),
     array( array( 'PA-3400 Series' ), array( 'PA-3410', 'PA-3420' ), array( 'pa-3400-series-front-1.png' ), 'pa-3400-series-picture.png', 'announced' ), 'hardware: the rows of a family (user)' );
 eq( ( array_values( array_filter( $alice( 'GET', 'panw-data' )[1]['sources'], function( $s ) { return $s['id'] === 'hardware'; } ) )[0]['meta']['pictures'] ?? null ), 2, 'hardware: the number of pictures in the list' );
+// the model view of the page: the rows carry the back panel, the shared drawing and the components (lists, also when empty)
+eq( array( $t['rows'][0]['back'] ?? null, $t['rows'][0]['shared'] ?? null, $t['rows'][0]['parts'] ?? null ), array( array(), array( 'PA-3410', 'PA-3420' ), array() ),
+    'hardware: back panel, shared drawing and components of a model in the rows' );
+$js = (string)file_get_contents( __DIR__ . '/../utils/develop/config-viewer/js/panw-data.js' );
+eq( array( strpos( $js, 'function panwModelCard(' ) !== FALSE, (bool)preg_match( '/panwModelCard[\\s\\S]*innerHTML/', $js ) ), array( TRUE, FALSE ), 'hardware: the model view is built from the data as text (no innerHTML)' );
 // the calculator of a source (training credits estimator): the fields with the list, POST panw-data/<source>/calc for every user
 PanwData::source( 'training-credits' );
 $put( PanwDataTrainingCredits::URL, '<html><body><script>function estimatorApp() { return { learningSubscription: { name: \'Learning\', credits: 40 },'

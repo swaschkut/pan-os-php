@@ -29,11 +29,14 @@ require_once __DIR__ . '/PanwDataEolHardware.php';
  *  - front panel: the pages of the HTML book whose address names the front panel (from the table of contents of the
  *    book, else the next pages); their pictures (png / jpg / gif) are cached and shown by the config viewer. A picture
  *    belongs to the models the text before it names, else to every model of the family
+ *  - back panel: the pages whose address names the back / rear panel - their pictures the same way
+ *  - components: every row of the panel tables (item number of the drawing, component, description) per model, front and
+ *    back: data ports, HA, management, console, USB, LEDs, drives, fans, power (PanwDataPorts::parts)
  *  - models and dates: the front panel text, the titles and the hardware end-of-life dates (www.paloaltonetworks.com);
  *    a model of the end-of-life list without a family on the docs page gets its own (e.g. PA-2000 Series)
  *
  * Old families have a PDF only (PA-3000, PA-5000, M-100, …): their row links the PDF, without front panel picture.
- * Cached: data/hardware.json, data/<family>-picture.<ext>, data/<family>-front-<n>.<ext>. A picture of the cache is not
+ * Cached: data/hardware.json, data/<family>-picture.<ext>, data/<family>-front-<n>.<ext>, data/<family>-back-<n>.<ext>. A picture of the cache is not
  * downloaded again while its address stays the same (full: everything again).
  */
 require_once dirname( __FILE__ ) . '/PanwDataPorts.php';
@@ -116,7 +119,7 @@ class PanwDataHardware extends PanwDataSource
         $prev = $this->readData( $dir, 'hardware' );
         $cached = array();
         foreach( (array)( $prev['families'] ?? array() ) as $f )
-            foreach( array_merge( array( $f['picture'] ?? null ), (array)( $f['front'] ?? array() ) ) as $p )
+            foreach( array_merge( array( $f['picture'] ?? null ), (array)( $f['front'] ?? array() ), (array)( $f['back'] ?? array() ) ) as $p )
                 if( is_array( $p ) && isset( $p['url'], $p['file'] ) && is_file( $dir . '/data/' . $p['file'] ) )
                     foreach( array_merge( array( $p['url'] ), (array)( $p['also'] ?? array() ) ) as $u )
                         $cached[$u] = $p['file'];
@@ -150,7 +153,9 @@ class PanwDataHardware extends PanwDataSource
             }
             unset( $f['image'] );
             $f['front'] = array();
+            $f['back'] = array();
             $f['ports'] = array();
+            $f['parts'] = array();
             if( $f['reference'] === '' )
                 continue;
             try
@@ -162,46 +167,56 @@ class PanwDataHardware extends PanwDataSource
                 $warnings[] = $f['name'] . ': ' . $e->getMessage();
                 continue;
             }
-            if( count( $pages ) === 0 )
+            if( count( array_filter( array_keys( $pages ), function( $u ) { return self::panelOf( $u ) === 'front'; } ) ) === 0 )
                 $warnings[] = $f['name'] . ': no front panel page in ' . $f['reference'];
-            $n = 0;
+            $n = array( 'front' => 0, 'back' => 0 );
             foreach( $pages as $url => $html )
             {
+                $side = self::panelOf( $url );
                 $page = self::frontPage( $html );
-                foreach( $page['models'] as $m )
-                    $f['models'][$m] = TRUE;
-                // the data ports of the front panel table (firewalls)
-                if( self::prefix( $f['name'] ) === 'PA' )
-                    foreach( PanwDataPorts::sections( $html ) as $sec )
-                        $f['ports'][] = $sec + array( 'page' => $url );
+                if( $side === 'front' )
+                {
+                    foreach( $page['models'] as $m )
+                        $f['models'][$m] = TRUE;
+                    // the data ports of the front panel table (firewalls)
+                    if( self::prefix( $f['name'] ) === 'PA' )
+                        foreach( PanwDataPorts::sections( $html ) as $sec )
+                            $f['ports'][] = $sec + array( 'page' => $url );
+                }
+                // every component of the panel tables (the numbers of the drawings)
+                foreach( PanwDataPorts::parts( $html, $side ) as $sec )
+                    $f['parts'][] = $sec + array( 'page' => $url );
                 foreach( $page['images'] as $img )
                 {
-                    if( ( $file = $picture( $img['url'], $f['key'] . '-front-' . ( ++$n ) ) ) === null )
+                    // a picture of the other panel on this page (its name says so)
+                    $to = $img['panel'] ?? $side;
+                    if( ( $file = $picture( $img['url'], $f['key'] . '-' . $to . '-' . ( ++$n[$to] ) ) ) === null )
                         continue;
                     // the same picture twice (the same address, or the same content on two pages): once, with the
                     // models of the more exact one
                     $hash = is_file( $dir . '/data/' . $file ) ? md5_file( $dir . '/data/' . $file ) : $img['url'];
                     $dup = null;
-                    foreach( $f['front'] as $i => $o )
+                    foreach( $f[$to] as $i => $o )
                         if( $o['url'] === $img['url'] || ( $o['hash'] ?? '' ) === $hash )
                             $dup = $i;
                     if( $dup !== null )
                     {
-                        $o = $f['front'][$dup];
+                        $o = $f[$to][$dup];
                         // the second file is not kept; its address leads to the first one (no new download next time)
                         if( $file !== $o['file'] )
                             unset( $used[$file] );
                         if( $img['url'] !== $o['url'] && !in_array( $img['url'], (array)( $o['also'] ?? array() ), TRUE ) )
-                            $f['front'][$dup]['also'][] = $img['url'];
+                            $f[$to][$dup]['also'][] = $img['url'];
                         if( $img['models'] !== array() && ( $o['models'] === array() || count( $img['models'] ) < count( $o['models'] ) ) )
-                            $f['front'][$dup]['models'] = $img['models'];
+                            $f[$to][$dup]['models'] = $img['models'];
                         continue;
                     }
-                    $f['front'][] = array( 'url' => $img['url'], 'file' => $file, 'hash' => $hash, 'label' => $page['title'], 'models' => $img['models'], 'page' => $url );
+                    $f[$to][] = array( 'url' => $img['url'], 'file' => $file, 'hash' => $hash, 'label' => $page['title'], 'models' => $img['models'], 'page' => $url );
                     $pictures++;
                 }
             }
-            $log( $f['name'] . ': ' . count( $f['front'] ) . ' front panel pictures, ' . count( $f['ports'] ) . ' port tables' );
+            $log( $f['name'] . ': ' . count( $f['front'] ) . ' front panel pictures, ' . count( $f['back'] ) . ' back panel pictures, ' . count( $f['ports'] ) . ' port tables, '
+                . array_sum( array_map( function( $p ) { return count( $p['entries'] ); }, $f['parts'] ) ) . ' components' );
         }
         unset( $f );
         // the end-of-life dates (models without a family on the docs page: a family of their own)
@@ -309,7 +324,13 @@ class PanwDataHardware extends PanwDataSource
         return array_values( $families );
     }
 
-    /** the front panel pages of a hardware reference: url => html (start page: links of its table of contents, else the next pages) */
+    /** the panel of a page by its address: back (back / rear panel), else front */
+    public static function panelOf( string $url ): string
+    {
+        return preg_match( '#/[^/]*(back|rear)-panel[^/]*$#', (string)parse_url( $url, PHP_URL_PATH ) ) ? 'back' : 'front';
+    }
+
+    /** the front and back panel pages of a hardware reference: url => html (start page: links of its table of contents, else the next pages) */
     private function frontPages( string $reference, callable $fetch, array $opt ): array
     {
         $book = (string)preg_replace( '#\.html$#', '/', (string)parse_url( $reference, PHP_URL_PATH ) );
@@ -317,17 +338,18 @@ class PanwDataHardware extends PanwDataSource
         $html = $fetch( $reference );
         $found = array();
         $url = $reference;
-        for( $i = 0; $i <= self::PAGER_MAX && count( $found ) === 0; $i++ )
+        for( $i = 0; $i <= self::PAGER_MAX; $i++ )
         {
             $x = PanwData::dom( $html );
             foreach( PanwData::nodeLinks( $x, $x->document, 'https://' . self::DOCS ) as $l )
             {
                 $path = (string)parse_url( $l['url'], PHP_URL_PATH );
                 // front panel pages, and the pages of the components (PA-3500 / PA-5500: front panel per model group)
-                if( strpos( $path, $book ) === 0 && preg_match( '#/[^/]*(front-panel|components)[^/]*$#', $path ) )
+                if( strpos( $path, $book ) === 0 && preg_match( '#/[^/]*(front-panel|back-panel|rear-panel|components)[^/]*$#', $path ) )
                     $found[preg_replace( '/#.*$/', '', $l['url'] )] = TRUE;
             }
-            if( count( $found ) )
+            // a start page that links the back panel only: the front panel is on one of the next pages
+            if( count( array_filter( array_keys( $found ), function( $u ) { return self::panelOf( $u ) === 'front'; } ) ) )
                 break;
             $next = '';
             foreach( $x->query( '//a[contains(concat(" ", normalize-space(@class), " "), " next ")][@href]' ) as $a )
@@ -339,7 +361,10 @@ class PanwDataHardware extends PanwDataSource
             $html = $fetch( $url = 'https://' . self::DOCS . $next );
         }
         $out = array();
-        foreach( array_slice( array_keys( $found ), 0, self::FRONT_MAX ) as $u )
+        $take = array();
+        foreach( array( 'front', 'back' ) as $side )
+            $take = array_merge( $take, array_slice( array_values( array_filter( array_keys( $found ), function( $u ) use ( $side ) { return self::panelOf( $u ) === $side; } ) ), 0, self::FRONT_MAX ) );
+        foreach( $take as $u )
         {
             $this->pause( $opt );
             try
@@ -353,7 +378,7 @@ class PanwDataHardware extends PanwDataSource
         return $out;
     }
 
-    /** a front panel page: array( title, models (named in the text), images: list of array( url, models ) ) */
+    /** a panel page: array( title, models (named in the text), images: list of array( url, models, panel (only when the name of the picture names one) ) ) */
     public static function frontPage( string $html ): array
     {
         $x = PanwData::dom( $html );
@@ -393,7 +418,10 @@ class PanwDataHardware extends PanwDataSource
                     }
                 $models = self::modelsIn( $around ) ?: $models;
             }
-            $images[] = array( 'url' => 'https://' . self::DOCS . $src, 'models' => $models );
+            // a picture named after the other panel (a page of the components with both)
+            $named = basename( $src ) . ' ' . $img->getAttribute( 'alt' );
+            $panel = preg_match( '/(back|rear)/i', $named ) && !preg_match( '/front/i', $named ) ? 'back' : ( preg_match( '/front/i', $named ) && !preg_match( '/(back|rear)/i', $named ) ? 'front' : null );
+            $images[] = array( 'url' => 'https://' . self::DOCS . $src, 'models' => $models ) + ( $panel !== null ? array( 'panel' => $panel ) : array() );
         }
         return array( 'title' => $title, 'models' => self::modelsIn( $text ), 'images' => $images );
     }
@@ -461,6 +489,34 @@ class PanwDataHardware extends PanwDataSource
         return PanwDataEolHardware::state( (string)$e['end_of_sale'], (string)$e['end_of_life'] ) ?: 'current';
     }
 
+    /**
+     * the pictures of a model out of the pictures of one panel of its family: array( files, exact (pictures that name the
+     * model), models that share them (more than one: a shared drawing) )
+     */
+    private static function picturesOf( string $m, array $pictures ): array
+    {
+        $own = array();
+        $all = array();
+        $shared = array();
+        $fewest = PHP_INT_MAX;
+        foreach( $pictures as $p )
+            if( in_array( $m, (array)$p['models'], TRUE ) )
+                $fewest = min( $fewest, count( (array)$p['models'] ) );
+        foreach( $pictures as $p )
+        {
+            if( (array)$p['models'] === array() && !in_array( $p['file'], $all, TRUE ) )
+                $all[] = $p['file'];
+            if( in_array( $m, (array)$p['models'], TRUE ) && count( (array)$p['models'] ) === $fewest && !in_array( $p['file'], $own, TRUE ) )
+            {
+                $own[] = $p['file'];
+                foreach( (array)$p['models'] as $o )
+                    $shared[$o] = TRUE;
+            }
+        }
+        $shared = array_keys( $shared );
+        return array( count( $own ) ? $own : $all, count( $own ) > 0, count( $shared ) > 1 ? $shared : array() );
+    }
+
     /** the rows: one per model (a family without a model: one row) */
     private static function build( array $families, array $eol ): array
     {
@@ -489,7 +545,7 @@ class PanwDataHardware extends PanwDataSource
                 if( !isset( $byName[$name] ) )
                 {
                     $families[] = array( 'key' => strtolower( (string)preg_replace( '/[^A-Za-z0-9]+/', '-', $name ) ), 'name' => $name, 'kind' => self::kind( $name ),
-                        'section' => '', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array(), 'front' => array() );
+                        'section' => '', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array(), 'front' => array(), 'back' => array(), 'parts' => array() );
                     $byName[$name] = count( $families ) - 1;
                 }
                 $home = $byName[$name];
@@ -520,19 +576,8 @@ class PanwDataHardware extends PanwDataSource
                 // models (PA-3510: the picture of PA-3510 / PA-3520, not the one of the whole series with the 2 RU
                 // PA-3540); none: the pictures of the family that name no model - never the pictures of other models.
                 // Each picture once.
-                $front = array();
-                $all = array();
-                $fewest = PHP_INT_MAX;
-                foreach( (array)( $f['front'] ?? array() ) as $p )
-                    if( in_array( $m, (array)$p['models'], TRUE ) )
-                        $fewest = min( $fewest, count( (array)$p['models'] ) );
-                foreach( (array)( $f['front'] ?? array() ) as $p )
-                {
-                    if( (array)$p['models'] === array() && !in_array( $p['file'], $all, TRUE ) )
-                        $all[] = $p['file'];
-                    if( in_array( $m, (array)$p['models'], TRUE ) && count( (array)$p['models'] ) === $fewest && !in_array( $p['file'], $front, TRUE ) )
-                        $front[] = $p['file'];
-                }
+                list( $front, $frontExact, $shared ) = self::picturesOf( $m, (array)( $f['front'] ?? array() ) );
+                list( $back, $backExact, $sharedBack ) = self::picturesOf( $m, (array)( $f['back'] ?? array() ) );
                 $mlinks = $links;
                 foreach( (array)( $e['links'] ?? array() ) as $l )
                 {
@@ -548,7 +593,11 @@ class PanwDataHardware extends PanwDataSource
                     'ports' => PanwDataPorts::text( $ports ), 'port_list' => $ports,
                     'end_of_sale' => (string)( $e['end_of_sale'] ?? '' ), 'end_of_life' => (string)( $e['end_of_life'] ?? '' ),
                     'last_os' => str_replace( "\n", ' ', (string)( $e['last_os'] ?? '' ) ), 'replacement' => str_replace( "\n", ', ', (string)( $e['replacement'] ?? '' ) ),
-                    'front' => count( $front ) ? $front : $all, 'front_exact' => count( $front ) > 0, 'picture' => (string)( $f['picture']['file'] ?? '' ), 'links' => $mlinks );
+                    'front' => $front, 'front_exact' => $frontExact, 'picture' => (string)( $f['picture']['file'] ?? '' ), 'links' => $mlinks,
+                    // the back panel, the models that share the drawings of this one (front / back), every component of the
+                    // panel tables with the number of the drawing
+                    'back' => $back, 'back_exact' => $backExact, 'shared' => $shared, 'shared_back' => $sharedBack,
+                    'parts' => PanwDataPorts::partsForModel( $m, (array)( $f['parts'] ?? array() ) ) );
             }
         }
         return $rows;
@@ -563,24 +612,27 @@ class PanwDataHardware extends PanwDataSource
         $families = array();
         foreach( (array)( $j['families'] ?? array() ) as $f )
             if( is_array( $f ) && isset( $f['name'], $f['key'] ) )
-                $families[] = $f + array( 'kind' => '', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array(), 'front' => array(), 'ports' => array() );
+                $families[] = $f + array( 'kind' => '', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array(), 'front' => array(), 'back' => array(), 'ports' => array(), 'parts' => array() );
         $rows = self::build( $families, array_values( array_filter( (array)( $j['eol'] ?? array() ), 'is_array' ) ) );
         $hashes = array();
         // only https links, only pictures of the cache
         foreach( $rows as &$r )
         {
             $r['links'] = array_values( array_filter( $r['links'], function( $l ) { return is_array( $l ) && preg_match( '#^https://#', (string)( $l['url'] ?? '' ) ); } ) );
-            $r['front'] = array_values( array_filter( $r['front'], function( $f ) { return is_string( $f ) && preg_match( PanwData::FILE_RE, 'data/' . $f ); } ) );
-            // the same picture under two names (a cache of an older version): once
-            $seen = array();
-            $r['front'] = array_values( array_filter( $r['front'], function( $f ) use ( $dir, &$seen, &$hashes ) {
-                if( !isset( $hashes[$f] ) )
-                    $hashes[$f] = is_file( $dir . '/data/' . $f ) ? (string)md5_file( $dir . '/data/' . $f ) : $f;
-                if( isset( $seen[$hashes[$f]] ) )
-                    return FALSE;
-                $seen[$hashes[$f]] = TRUE;
-                return TRUE;
-            } ) );
+            foreach( array( 'front', 'back' ) as $side )
+            {
+                $r[$side] = array_values( array_filter( $r[$side], function( $f ) { return is_string( $f ) && preg_match( PanwData::FILE_RE, 'data/' . $f ); } ) );
+                // the same picture under two names (a cache of an older version): once
+                $seen = array();
+                $r[$side] = array_values( array_filter( $r[$side], function( $f ) use ( $dir, &$seen, &$hashes ) {
+                    if( !isset( $hashes[$f] ) )
+                        $hashes[$f] = is_file( $dir . '/data/' . $f ) ? (string)md5_file( $dir . '/data/' . $f ) : $f;
+                    if( isset( $seen[$hashes[$f]] ) )
+                        return FALSE;
+                    $seen[$hashes[$f]] = TRUE;
+                    return TRUE;
+                } ) );
+            }
             if( $r['picture'] !== '' && !preg_match( PanwData::FILE_RE, 'data/' . $r['picture'] ) )
                 $r['picture'] = '';
         }
@@ -598,7 +650,7 @@ class PanwDataHardware extends PanwDataSource
         $search = $row;
         $search['links'] = implode( ' ', array_map( function( $l ) { return $l['text']; }, $row['links'] ) );
         $search['front'] = $search['picture'] = '';
-        unset( $search['port_list'] );
+        unset( $search['port_list'], $search['parts'], $search['back'], $search['shared'], $search['shared_back'] );
         return parent::match( $search, $filter );
     }
 }

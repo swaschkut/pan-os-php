@@ -478,7 +478,19 @@ $put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-34
 // PA-3200: no link to the front panel on the start page - the next pages of the book; one picture of every model
 $put( $D . $B . 'pa-3200-hardware-reference.html', '<html><body><a class="next" href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html">next</a></body></html>' );
 $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html', '<html><body><a class="prev" href="' . $B . 'pa-3200-hardware-reference.html">prev</a>'
-    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html">Front panel</a></body></html>' );
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html">Front panel</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/back-panel-3200-series.html">Back panel</a></body></html>' );
+// the back panel: its drawing and its components (no data ports)
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/back-panel-3200-series.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 Series Back Panel</h1>'
+    . '<p>The following image shows the back panel of the PA-3200 Series firewall. The PA-3220, PA-3250, and PA-3260 back-panel components are identical.</p>'
+    . '<figure><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/back-panel-3200.png"></figure>'
+    . '<table><tr><th>Item</th><th>Component</th><th>Description</th></tr>'
+    . '<tr><td>1</td><td>System drive</td><td>One 240GB solid-state drive (SSD) for the system files and logs.</td></tr>'
+    . '<tr><td>2</td><td>Exhaust fan tray</td><td>Provides ventilation and cooling.</td></tr>'
+    . '<tr><td>3, 4</td><td>Power supply inputs</td><td>Two power supplies (AC or DC). The second one is for redundancy.</td></tr>'
+    . '<tr><td></td><td>Note</td><td>No row of the drawing.</td></tr></table>'
+    . '</div></body></html>' );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/back-panel-3200.png', $png . 'pa-3200-back' );
 $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 Series Front Panel</h1>'
     . '<p>The only differences between the PA-3220, PA-3250, and PA-3260 (shown) front panels are the ports. Connect two PA-3200 Series firewalls in HA.</p>'
     . '<figure><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/front-panel-3260.png"></figure>'
@@ -509,13 +521,13 @@ $fx = PanwData::folderFetcher( $hw );
 $asked = array();
 $fetch9 = function( string $url ) use ( $fx, &$asked ) { $asked[] = $url; return $fx( $url ); };
 $meta = PanwData::update( $root9, 'hardware', $fetch9 );
-eq( array( $meta['families'], $meta['pictures'] ), array( 4, 5 ), 'hardware: 4 families (the quick start a document, the comparison no family), 5 pictures' );
+eq( array( $meta['families'], $meta['pictures'] ), array( 4, 6 ), 'hardware: 4 families (the quick start a document, the comparison no family), 6 pictures (front and back panel)' );
 eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'pa-3050.svg' ) !== FALSE && strpos( $w, 'no png / jpg / gif' ) !== FALSE; } ) ), 1, 'hardware: an SVG is no picture (warning)' );
 eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'm-200.png' ) !== FALSE; } ) ), 1, 'hardware: an HTML page named .png is no picture (warning)' );
 eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'M-200 and M-600: ' ) === 0 && strpos( $w, 'not found' ) !== FALSE; } ) ), 1, 'hardware: a missing reference is a warning' );
 $files = PanwData::files( $root9 . '/hardware/data' );
 sort( $files );
-eq( $files, array( 'hardware.json', 'pa-3200-series-front-1.png', 'pa-3200-series-picture.gif', 'pa-3400-series-front-1.png', 'pa-3400-series-front-2.png', 'pa-3400-series-picture.png' ), 'hardware: the pictures in the cache (by their bytes: .gif)' );
+eq( $files, array( 'hardware.json', 'pa-3200-series-back-1.png', 'pa-3200-series-front-1.png', 'pa-3200-series-picture.gif', 'pa-3400-series-front-1.png', 'pa-3400-series-front-2.png', 'pa-3400-series-picture.png' ), 'hardware: the pictures in the cache (by their bytes: .gif)' );
 $t = PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3400 Series' ) );
 eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ) . ':' . $r['state']; }, $t['rows'] ),
     array( 'PA-3410:pa-3400-series-front-1.png:current', 'PA-3420:pa-3400-series-front-1.png:current', 'PA-3430:pa-3400-series-front-2.png:current', 'PA-3440:pa-3400-series-front-2.png:current' ),
@@ -555,6 +567,26 @@ eq( $ports, array(
 $r3440 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3440' ) )['rows'][0];
 eq( array( PanwDataPorts::counts( $r3440['port_list'] ), $r3440['port_list'][2]['physical'], $r3440['port_list'][0]['source'] ),
     array( array( 'RJ-45 (copper)' => 8, 'SFP+ (10G)' => 4, 'QSFP28 (100G)' => 2 ), 2, 'page' ), 'hardware: the port list (physical ports by connector, breakout counted once)' );
+// every component of the panel tables per model: the number of the drawing, category, a short form, front and back
+$r3260 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3260' ) )['rows'][0];
+eq( array_map( function( $c ) { return $c['panel'] . ' ' . $c['item'] . ' | ' . $c['name'] . ' | ' . $c['category'] . ' | ' . $c['summary']; }, $r3260['parts'] ), array(
+    'front 1 | Ethernet ports 1 through 4 | Data port | 4x RJ-45 10M/100M/1G',
+    'front 2 | SFP ports 5 through 8 | Data port | 4x SFP/SFP+ 1G, 10G',
+    'front 3 | QSFP+ ports | Data port | 2x QSFP+ 40G',
+    'front 4 | SFP28 Ports | Data port | 4x SFP28 25G',
+    'front 5 | HA1-A and HA1-B ports | High availability | 2x RJ-45 10M/100M/1G',
+    'back 1 | System drive | Storage | ',
+    'back 2 | Exhaust fan tray | Cooling | ',
+    'back 3, 4 | Power supply inputs | Power | 2x' ),
+    'hardware: the components of a model - every row of the panel tables (HA1 as well), back panel, a row without a number is none' );
+$r3220 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0];
+eq( array( array_column( array_filter( $r3220['parts'], function( $c ) { return $c['panel'] === 'front'; } ), 'summary' ), $r3220['back'], $r3220['back_exact'], $r3220['shared'], $r3220['shared_back'], $r3220['parts'][5]['text'] ),
+    array( array( '4x RJ-45 10M/100M/1G', '5-6: 2x SFP 1G; 7-8: 2x SFP/SFP+ 10G', '4x SFP28 25G', '2x RJ-45 10M/100M/1G' ), array( 'pa-3200-series-back-1.png' ), TRUE,
+        array( 'PA-3220', 'PA-3250', 'PA-3260' ), array( 'PA-3220', 'PA-3250', 'PA-3260' ), 'Provides ventilation and cooling.' ),
+    'hardware: the components per model (a row for another model only is left out, ranges of one row), the back panel picture, the models that share a drawing' );
+eq( array( PanwDataPorts::category( 'MGT port' ), PanwDataPorts::category( 'Console port (RJ-45)' ), PanwDataPorts::category( 'HSCI port' ), PanwDataPorts::category( 'USB port' ), PanwDataPorts::category( 'LED status indicators' ), PanwDataPorts::category( 'Brackets' ),
+        PanwDataPorts::summary( 'Console port (micro USB)', 'One micro USB port for the console.' ), PanwDataPorts::summary( 'Fans', 'Provides cooling for 4 zones.' ), PanwDataHardware::panelOf( 'https://x/a/pa-440-rear-panel.html' ), PanwDataHardware::panelOf( 'https://x/a/components-pa-3500.html' ) ),
+    array( 'Management', 'Console', 'High availability', 'USB', 'Status', 'Other', '1x Micro USB', '', 'back', 'front' ), 'hardware: category and short form of a component, the panel of a page by its address' );
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' search=PA-3260' );
 eq( array( $rc, (bool)preg_match( "/Data ports:\\n\\s+ethernet1\\/1-1\\/4: 4x RJ-45/", $out ) ), array( 0, TRUE ), 'hardware, cli: the data ports below the row' );
 eq( array( PanwData::image( $root9, 'hardware', 'pa-3200-series-picture.gif' )[1] ?? null, PanwData::image( $root9, 'hardware', 'hardware.json' ), PanwData::image( $root9, 'hardware', '../meta.json' ),
@@ -565,7 +597,7 @@ PanwData::update( $root9, 'hardware', $fetch9 );
 eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif)$/', $u ); } ) ), 2, 'hardware: second update - only the pictures that failed (svg, m-200.png) are asked again' );
 $asked = array();
 PanwData::update( $root9, 'hardware', $fetch9, array( 'full' => TRUE ) );
-eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif|svg)$/', $u ); } ) ), 8, 'hardware: full - every picture again' );
+eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif|svg)$/', $u ); } ) ), 9, 'hardware: full - every picture again' );
 // a picture that is gone: removed from the cache
 $fp = $hw . '/docs.paloaltonetworks.com' . $B . 'pa-3400-hardware-reference/pa-3400-series-overview/front-panel-3400-series.html';
 file_put_contents( $fp, str_replace( '<figure class="fig"><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png" class="image lazy"></figure>', '', (string)file_get_contents( $fp ) ) );

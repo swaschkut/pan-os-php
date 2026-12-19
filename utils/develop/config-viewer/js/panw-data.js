@@ -81,9 +81,16 @@ async function showPanwData(sourceId, preset) {
             el('span', { class: 'muted', text: t.total === 0 ? 'nothing found' : (t.offset + 1) + ' - ' + (t.offset + t.rows.length) + ' of ' + t.total }),
             t.offset > 0 ? el('button', { type: 'button', text: 'Previous', onclick: () => run(async () => { offset = Math.max(0, offset - PANW_LIMIT); await load(); }) }) : null,
             t.offset + t.rows.length < t.total ? el('button', { type: 'button', text: 'Next', onclick: () => run(async () => { offset += PANW_LIMIT; await load(); }) }) : null);
+        // the hardware: a click on a model shows its panels and components above the table (one model found: at once)
+        const modelBox = el('div', {});
+        const showModel = src.id === 'hardware' ? (r) => {
+            modelBox.replaceChildren(panwModelCard(src.id, r, () => modelBox.replaceChildren()));
+            modelBox.scrollIntoView({ block: 'nearest' });
+        } : null;
+        if (showModel && t.rows.length === 1) modelBox.replaceChildren(panwModelCard(src.id, t.rows[0], () => modelBox.replaceChildren()));
         body.replaceChildren(...[pic ? el('div', { class: 'panw-family' }, panwImage(src.id, pic, 'panw-picture'),
             el('h3', { text: Object.keys(t.facets).map(k => inputs[k] && inputs[k].value).filter(Boolean).join(' / ') })) : null,
-            pager, t.rows.length === 0 ? null : panwRows(t, src.id)].filter(Boolean));
+            modelBox, pager, t.rows.length === 0 ? null : panwRows(t, src.id, showModel)].filter(Boolean));
     }
     const search = el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; await load(); }); } },
         el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Show' }), panwExportLinks(src.id, inputs)), facetBox, body);
@@ -227,14 +234,70 @@ function panwImageWindow(src, name) {
     box.querySelector('button').focus();
 }
 
+// one model of the hardware: the views (product picture of its family, front panel, back panel - the drawings of the
+// hardware reference) and next to the drawing its components, numbered as in the drawing (the rows of the panel table
+// of the reference: data ports, HA, management, console, USB, LEDs, drives, fans, power). A click on a component shows
+// its description below the drawing. Everything is the data of the source (row.front / back / picture / parts / shared).
+function panwModelCard(sourceId, r, close) {
+    const list = (v) => Array.isArray(v) ? v : [];
+    const parts = list(r.parts).filter(c => c && typeof c === 'object');
+    const views = [
+        r.picture ? { id: 'product', label: 'Product view', files: [r.picture], side: 'front', shared: [], exact: false, note: 'Picture of the family ' + r.family + '.' } : null,
+        list(r.front).length ? { id: 'front', label: 'Front panel', files: list(r.front), side: 'front', shared: list(r.shared), exact: !!r.front_exact } : null,
+        list(r.back).length ? { id: 'back', label: 'Back panel', files: list(r.back), side: 'back', shared: list(r.shared_back), exact: !!r.back_exact } : null,
+    ].filter(Boolean);
+    // components without a drawing of their panel: still listed
+    for (const side of ['front', 'back'])
+        if (!views.some(v => v.id === side) && parts.some(c => c.panel === side))
+            views.push({ id: side, label: side === 'front' ? 'Front panel' : 'Back panel', files: [], side, shared: [], exact: false, note: 'No drawing of this panel in the data.' });
+    let view = views.find(v => v.id === 'front') || views[0] || null;
+    let chosen = null;
+    const tabs = el('div', { class: 'tabs panw-model-tabs' });
+    const stage = el('div', { class: 'panw-model-stage' });
+    const guide = el('div', { class: 'panw-model-guide' });
+    const detail = el('div', { class: 'panw-model-detail' });
+    const short = (c) => String(c.summary || '').replace(/(\d+)x(?= |$)/g, '$1 \u00d7');
+    function draw() {
+        tabs.replaceChildren(...views.map(v => el('button', { type: 'button', class: v === view ? 'on' : '', text: v.label, onclick: () => { view = v; chosen = null; draw(); } })));
+        if (!view) { stage.replaceChildren(el('p', { class: 'muted', text: 'No picture and no component of this model in the data (a family with a PDF only, or a chassis).' })); guide.replaceChildren(); detail.replaceChildren(); return; }
+        const mine = parts.filter(c => c.panel === view.side);
+        stage.replaceChildren(...view.files.map(n => panwImage(sourceId, n, 'panw-model-image')),
+            view.note ? el('p', { class: 'muted', text: view.note }) : null,
+            view.shared.length > 1 ? el('p', { class: 'panw-model-shared' }, el('b', { text: 'Shared drawing' }), ' \u00b7 ' + view.shared.join(' / ')) : null,
+            view.files.length && !view.exact && view.id !== 'product' ? el('p', { class: 'muted', text: 'The reference names no model for this drawing - it is the one of the family.' }) : null);
+        guide.replaceChildren(el('div', { class: 'row' }, el('h3', { text: view.side === 'front' ? 'Front panel components' : 'Back panel components' }), el('span', { class: 'grow' }),
+            chosen ? el('button', { type: 'button', text: 'All', onclick: () => { chosen = null; draw(); } }) : null),
+            mine.length === 0 ? el('p', { class: 'muted', text: 'The hardware reference has no table of the components of this panel.' })
+                : el('ol', { class: 'panw-model-parts' }, mine.map(c => el('li', { class: c === chosen ? 'on' : '' },
+                    el('button', { type: 'button', onclick: () => { chosen = c === chosen ? null : c; draw(); } },
+                        el('span', { class: 'panw-model-item', text: String(c.item || '') }),
+                        el('span', { class: 'panw-model-name' }, el('b', { text: String(c.name || '') }), short(c) ? el('span', { class: 'muted', text: short(c) }) : null))))));
+        detail.replaceChildren(...(chosen ? [el('span', { class: 'panw-model-category', text: String(chosen.category || '') }), el('b', { text: ' ' + chosen.item + ' \u00b7 ' + chosen.name }),
+            short(chosen) ? el('span', { text: '  ' + short(chosen) }) : null, el('p', { text: String(chosen.text || '') })]
+            : [el('p', { class: 'muted', text: mine.length ? 'Select a component: the numbers are the ones in the drawing.' : '' })]));
+    }
+    draw();
+    const eol = r.end_of_sale || r.end_of_life;
+    const link = (l) => l && /^https:\/\//.test(l.url || '') ? el('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.text || 'open' }) : null;
+    return el('div', { class: 'card panw-model' },
+        el('div', { class: 'row' }, el('h3', { text: r.model }), el('span', { class: 'muted', text: r.family + ' \u00b7 ' + r.kind }), el('span', { class: 'badge', text: r.state }),
+            el('span', { class: 'grow' }), el('button', { type: 'button', text: 'Close', onclick: close })),
+        eol ? el('div', { class: 'panw-model-eol' }, [['End of sale', r.end_of_sale], ['End of life', r.end_of_life], ['Last supported OS', r.last_os], ['Replacement', r.replacement]]
+            .filter(x => x[1]).map(x => el('span', {}, el('span', { class: 'muted', text: x[0] + ' ' }), el('b', { text: String(x[1]) })))) : null,
+        tabs, el('div', { class: 'panw-model-body' }, el('div', { class: 'panw-model-left' }, stage, detail), guide),
+        el('div', { class: 'row panw-model-foot' }, el('span', { class: 'muted', text: 'Drawings and components: hardware reference of Palo Alto Networks. Some drawings cover several models - read the list of this model.' }),
+            el('span', { class: 'grow' }), list(r.links).slice(0, 4).map(link)));
+}
+
 // the rows of a table of PANW data (columns of the source; 'url': a link; 'links': list of text / url; 'front': pictures)
-function panwRows(t, sourceId) {
+function panwRows(t, sourceId, onModel) {
     const cols = Object.entries(t.columns);
     const link = (url, text) => url && /^https:\/\//.test(url) ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: text }) : null;
     return table(cols.map(c => c[1]), t.rows.map(r => el('tr', {}, cols.map(([k]) =>
         k === 'url' ? el('td', {}, link(r.url, 'open'))
             : k === 'links' ? el('td', { class: 'wrap' }, (Array.isArray(r.links) ? r.links : []).map(l => el('div', {}, link(l && l.url, (l && l.text) || 'open'))))
             : k === 'front' ? el('td', {}, (Array.isArray(r.front) ? r.front : []).map(n => panwImage(sourceId, n, 'panw-front')))
+            : k === 'model' && onModel ? el('td', {}, el('button', { type: 'button', class: 'panw-model-link', text: String(r.model || ''), title: 'panels and components of ' + r.model, onclick: () => onModel(r) }))
             : el('td', { class: k === 'policy' ? 'wrap panw-lines' : ['affected', 'fixed', 'ports'].includes(k) ? 'panw-lines panw-versions' : typeof r[k] === 'string' && r[k].includes('\n') ? 'wrap panw-lines' : ['text', 'description', 'title', 'name', 'products', 'details', 'last_os', 'replacement', 'notes'].includes(k) ? 'wrap' : '',
                 text: Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] === undefined || r[k] === null ? '' : r[k]) })))));
 }
