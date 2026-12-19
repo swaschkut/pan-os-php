@@ -2888,6 +2888,10 @@ class PanSCMAPIConnector
             }
             $httpCode = $result['http_code'];
 
+            //a large page refused (400): the same list with pages of 1000 before anything else
+            if( $result['errors'] !== null && $offset == 0 && $result['http_code'] == 400 && $limit > 1000 )
+                return $this->getSCMResourceAll( $url_config, 1000 );
+
             //some deployment endpoints answer 'Access denied' / 400 on limit/offset - retry the first page without them
             if( $result['errors'] !== null && $offset == 0 && in_array($result['http_code'], array(400, 403), TRUE) )
             {
@@ -2935,7 +2939,66 @@ class PanSCMAPIConnector
             $offset += count($entries);
         }
 
-        return array( 'http_code' => $httpCode, 'data' => $allData, 'total' => $total !== null ? $total : count($allData), 'is_list' => true, 'raw' => null, 'errors' => null );
+        $answer = array( 'http_code' => $httpCode, 'data' => $allData, 'total' => $total !== null ? $total : count($allData), 'is_list' => true, 'raw' => null, 'errors' => null );
+        return $this->completeByIds( $url_config, $limit, $answer );
+    }
+
+    /**
+     * number of different ids of a list answer; null if an entry has no id (then rows are the only measure)
+     */
+    public static function distinctIds( $data )
+    {
+        if( !is_array($data) )
+            return null;
+        $ids = array();
+        foreach( $data as $e )
+        {
+            if( !is_array($e) || !isset($e['id']) || !is_scalar($e['id']) )
+                return null;
+            $ids[(string)$e['id']] = true;
+        }
+        return count($ids);
+    }
+
+    /** @var int lists read again because the pages held fewer different ids than "total" (statistics) */
+    public $incompleteListsReread = 0;
+
+    /**
+     * pages without an order can repeat entries of one page on another and leave out others: as many rows as "total",
+     * fewer different ids. Such a list is read again in the order of the ids (sort=id), without the repeated entries;
+     * the answer with more different ids is returned (a list without ids or an endpoint without "sort": unchanged)
+     */
+    private function completeByIds( $url, $limit, $answer )
+    {
+        if( $answer['errors'] !== null || !$answer['is_list'] || !is_array($answer['data']) || $answer['total'] === null )
+            return $answer;
+        $distinct = self::distinctIds( $answer['data'] );
+        if( $distinct === null || $distinct >= $answer['total'] || preg_match('/[?&]sort=/', $url) )
+            return $answer;
+        $this->incompleteListsReread++;
+        PH::print_stdout( "   ! " . $url . ": " . count($answer['data']) . " rows, but " . $distinct . " different ids of " . $answer['total'] . " - read again in the order of the ids (sort=id)" );
+        $again = $this->getSCMResourceAll( $url . ( strpos($url, "?") !== FALSE ? "&" : "?" ) . "sort=id", $limit );
+        $againDistinct = $again['errors'] === null ? self::distinctIds( $again['data'] ) : null;
+        if( $againDistinct === null || $againDistinct <= $distinct )
+            return self::uniqueById( $answer );
+        return self::uniqueById( $again );
+    }
+
+    /** list answer without repeated ids */
+    private static function uniqueById( $answer )
+    {
+        $seen = array();
+        $data = array();
+        foreach( $answer['data'] as $e )
+        {
+            $id = (string)$e['id'];
+            if( isset($seen[$id]) )
+                continue;
+            $seen[$id] = true;
+            $data[] = $e;
+        }
+        $answer['data'] = $data;
+        return $answer;
     }
 
     /** @var int number of HTTP requests sent by getSCMResourceAllParallel() (statistics) */
@@ -2954,9 +3017,11 @@ class PanSCMAPIConnector
      * @param string[] $urls key => path incl. query (or absolute URL)
      * @param int $limit page size
      * @param int $parallel max. concurrent requests
+     * @param bool $firstPageOnly only the first page of every URL (e.g. limit 1 for "total"): no further pages, no
+     *             completion
      * @return array key => same structure as getSCMResourceAll()
      */
-    public function getSCMResourceAllParallel( $urls, $limit = 200, $parallel = 8 )
+    public function getSCMResourceAllParallel( $urls, $limit = 200, $parallel = 8, $firstPageOnly = FALSE )
     {
         $parallel = max( 1, (int)$parallel );
         $results = array();
@@ -3075,6 +3140,8 @@ class PanSCMAPIConnector
                 if( $list['total'] !== null )
                     $state[$key]['total'] = $list['total'];
 
+                if( $firstPageOnly )
+                    continue;
                 if( $offset == 0 )
                 {
                     $n = count($entries);
@@ -3113,13 +3180,19 @@ class PanSCMAPIConnector
             foreach( $st['pages'] as $entries )
                 foreach( $entries as $e )
                     $data[] = $e;
+            if( $firstPageOnly )
+            {
+                $results[$key] = array( 'http_code' => $st['http_code'], 'data' => $data, 'total' => $st['total'], 'is_list' => true, 'raw' => null, 'errors' => null );
+                continue;
+            }
             //incomplete (page missing / total changed while reading): sequential
             if( $st['total'] !== null && count($data) < $st['total'] )
             {
                 $results[$key] = $this->getSCMResourceAll( $u, $limit );
                 continue;
             }
-            $results[$key] = array( 'http_code' => $st['http_code'], 'data' => $data, 'total' => $st['total'] !== null ? $st['total'] : count($data), 'is_list' => true, 'raw' => null, 'errors' => null );
+            $results[$key] = $this->completeByIds( $u, $limit,
+                array( 'http_code' => $st['http_code'], 'data' => $data, 'total' => $st['total'] !== null ? $st['total'] : count($data), 'is_list' => true, 'raw' => null, 'errors' => null ) );
         }
         return $results;
     }

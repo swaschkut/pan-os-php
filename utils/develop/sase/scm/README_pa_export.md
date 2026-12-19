@@ -58,10 +58,10 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
 | `dlp-predefined-out=` | with `dlp-predefined-update`: write the reference into this file instead |
 | `container=` | config: comma separated folder / snippet names (default: all containers; the hierarchy is always exported) |
 | `config-scope=` | config: groups `identity`, `objects`, `network`, `policies`, `device` (default: all) |
-| `config-mode=all\|leaf` | config: `all` (default) queries every container directly - the complete configuration; `leaf` only the deepest folders (faster, **not complete**: the SCM API may leave out inherited objects of a parent folder in the answer of a child folder) |
+| `config-mode=leaf\|all` | config: `leaf` (default) queries the deepest folders and every snippet, checks every folder in between by count and queries it directly if the count differs - complete; `all` queries every container directly (slow: every answer repeats all inherited objects) |
 | `config-types=` | config: comma separated types, e.g. `addresses,security-rules` (default: all) |
 | `config-parallel=N` | config: concurrent API requests (default `8`, `1` = one after the other); HTTP 429 / 5xx are retried with backoff |
-| `config-page-size=N` | config: entries per API page (default `1000`; if the server returns fewer, the next offsets follow the received count) |
+| `config-page-size=N` | config: entries per API page (default `10000`, the largest page the configuration API answers; if the server returns fewer, the next offsets follow the received count; a page size refused with HTTP 400 is read again with pages of 1000) |
 | `config-heavy-types` | config: also export `applications` – skipped by default because every folder answer contains the complete predefined catalog (~100,000 objects, with SaaS applications ~1,000,000); `config-types=applications` (best with `container=`) exports it as well |
 | `config-internal=no` | config: skip the internal UI API answers of the security profiles (default: exported, see `config/internal/` below; host of the tenant region: `ui-api-host=`) |
 | `config-devices` | config: also the NGFW device folders (Prisma Access deployment folders – Mobile Users GlobalProtect / Explicit Proxy, Remote Networks, Service Connections – are always exported, although their folder type is not `container`) (type `cloud` / `on-prem`): device specific interfaces, routing, settings (recommended for NGFW) |
@@ -375,15 +375,22 @@ once per exported folder (the answer contains the folder, its parents and attach
 loads these profiles complete; `scm_pa_xml_to_change.php` turns changes of these sections into `_internal`. If the
 first folder is refused (wrong region host, no permission) the type is skipped with a message (`ui-api-host=`).
 
-**Query plan (`config-mode`).** `all` (default): every container (folder, device folder with `config-devices`,
-snippet) is queried directly per type; the answer of a container also contains the inherited objects of its parents and
-snippets, they are split by owner and every object is stored once, in its own container.
-`leaf` (on request only, faster): per type only the deepest eligible folders are queried and their answers are split
-by owner; device folders and snippets not attached to a queried folder are queried directly. **Not complete:** on a
-live tenant the answer of a child folder left out objects of its parent folder that the direct query of the parent
-returned (services and service groups of a folder were missing in the export, rules of the child folder then
-referred to objects that seemed not to exist). The export prints a warning in `leaf` mode. Use it only for a quick
-look, never as the base of a migration or a report.
+**Query plan (`config-mode`).** The answer of a folder is its *effective view*: its own objects and the inherited
+objects of its parents and their snippets - but an inherited object is left out when a nearer scope has an object of
+the same name (measured on a live tenant with `scm_cloud_api_probe.php area=config-pages`: 4899 addresses and 58
+services of a snippet attached to `All` were missing in the answer of a child folder, every one of them shadowed by an
+object of the same name of a folder in between; the pages themselves were complete).
+`leaf` (default): per type the deepest eligible folders are queried, device folders and every snippet directly (the
+answer of a snippet holds its own objects). Every folder in between is then checked by count: one request with one
+entry per page gives `total` of its answer, compared with the number of names of its scopes already read (the folders
+and snippets of its inheritance chain, the predefined owners, snippets attached nowhere; a name counted once). A folder
+with another count (or without an answer) is queried directly - then its objects shadowed below are read as well. The
+console shows per type `leaf check: N folder(s) in between, M complete by count, K queried directly - count differs:
+<folder> (<total> <> <names>)`; `manifest.json` → `config.leaf_check`. The check errs only on the safe side: a count
+that differs for another reason (rules of the same name in two folders) costs one direct query, nothing is lost.
+`all` (on request): every container (folder, device folder with `config-devices`, snippet) is queried directly per
+type - complete as well, but slow: every answer repeats all inherited objects.
+Both modes: the answers are split by owner and every object is stored once, in its own container.
 Both modes: a type that answers 401 / 403 / 404 is not queried again for the same kind of container (folder / device /
 snippet). Rule bases: folders have a `pre` and a `post` rule base (files `<nn>_<type>-pre.json` / `-post.json`),
 snippets have one rule base, queried without `position` (file `<nn>_<type>.json`); the folder answer does not contain
@@ -397,7 +404,9 @@ Every file lists the queries it was built from (`source_queries`); `manifest.jso
 objects), so the volume is roughly *queries × inherited objects*. Per type the queries run in parallel
 (`config-parallel`, default 8): first one query per container kind (folder / device / snippet) to find out whether the
 type is available, then all others; remaining pages of a query are requested in parallel as soon as the first page
-reports `total`. Large pages (`config-page-size`, default 1000) cut the number of requests. The console shows per type
+reports `total`. Large pages (`config-page-size`, default 10000) cut the number of requests. A list whose pages hold
+fewer different ids than `total` (pages without an order can repeat entries and leave out others) is read again in the
+order of the ids (`sort=id`) - console `! … different ids … read again`. The console shows per type
 the number of objects received and the time. Lower `config-parallel` if the tenant answers with many HTTP 429.
 Answers are fetched in chunks of 2 × `config-parallel` while they are processed, so memory stays bounded (console:
 peak memory per type). Objects of owners that are not exported (predefined, filtered) are only counted

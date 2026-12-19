@@ -1,11 +1,12 @@
 <?php
 /**
  * scm_pa_export.php area=config - query plan (SCMPrismaAccessExport::exportConfig, synthetic tenant, stand-in API):
- * - default config-mode=all: every container is queried directly - the export is complete, also when the API leaves
- *   out inherited objects of a parent folder in the answer of a child folder (seen on a live tenant: the export in
- *   leaf mode missed services / service groups of the parent folder, the viewer then showed the rules of the child
- *   folder with temporary objects)
- * - config-mode=leaf on request: only the deepest folder is queried (the missing objects stay missing) + a warning
+ * the answer of a folder is its effective view - an inherited object is left out when a nearer scope has an object of
+ * the same name (measured on a live tenant: objects of a snippet attached to All and of a folder in between were
+ * missing in the answer of the deepest folder, all shadowed by objects of the same name)
+ * - default config-mode=leaf: the deepest folders and every snippet are queried, every folder in between is checked by
+ *   count ("total" with one entry per page) and queried directly if its count differs - complete
+ * - config-mode=all on request: every container is queried directly - complete as well
  *
  *   php tests/test_scm_export_config_mode.php
  */
@@ -16,64 +17,72 @@ require_once $repo . '/utils/develop/sase/scm/lib/SCMPrismaAccessExport.php';
 PH::$args = array(); PH::$argv = array();
 
 /**
- * stand-in for PanSCMAPIConnector: hierarchy All > ngfw-shared > OBJ > RULES; the answer of a folder contains its own
- * objects and the inherited ones - except the answer of the child folder RULES, which leaves out 'svc-b' / 'grp-b' of
- * its parent OBJ (as the live API did)
+ * stand-in for PanSCMAPIConnector: All (snippet SN) > ngfw-shared > OBJ > RULES and ngfw-shared > OTHER.
+ * Answer of a folder: own objects and the inherited ones, a name only once (the nearer scope wins).
+ * Answer of a snippet: its own objects.
  */
 class StandInSCMConnector
 {
     public $url_api = 'https://api.example.test';
     public $parallelRequests = 0;
-    public $queried = array();
+    public $queried = array();     // [url, limit]
 
     const FOLDERS = array(
-        array( 'id' => 'f1', 'name' => 'All', 'parent' => '', 'type' => 'container' ),
+        array( 'id' => 'f1', 'name' => 'All', 'parent' => '', 'type' => 'container', 'snippets' => array( 'SN' ) ),
         array( 'id' => 'f2', 'name' => 'ngfw-shared', 'parent' => 'All', 'type' => 'container' ),
         array( 'id' => 'f3', 'name' => 'OBJ', 'parent' => 'ngfw-shared', 'type' => 'container' ),
         array( 'id' => 'f4', 'name' => 'RULES', 'parent' => 'OBJ', 'type' => 'container' ),
+        array( 'id' => 'f5', 'name' => 'OTHER', 'parent' => 'ngfw-shared', 'type' => 'container' ),
     );
+    const SNIPPETS = array( array( 'id' => 'n1', 'name' => 'SN' ) );
     const OWN = array(
-        'services' => array(
-            'All' => array( array( 'id' => 's1', 'name' => 'svc-all', 'protocol' => array( 'tcp' => array( 'port' => '1' ) ) ) ),
-            'OBJ' => array( array( 'id' => 's2', 'name' => 'svc-a', 'protocol' => array( 'tcp' => array( 'port' => '21' ) ) ),
-                array( 'id' => 's3', 'name' => 'svc-b', 'protocol' => array( 'tcp' => array( 'port' => '20' ) ) ) ),
-            'RULES' => array( array( 'id' => 's4', 'name' => 'svc-r', 'protocol' => array( 'udp' => array( 'port' => '53' ) ) ) ),
-        ),
-        'service-groups' => array(
-            'OBJ' => array( array( 'id' => 'g1', 'name' => 'grp-b', 'members' => array( 'svc-a', 'svc-b' ) ) ),
-        ),
+        'folder:All' => array( array( 'id' => 's1', 'name' => 'svc-all' ) ),
+        'snippet:SN' => array( array( 'id' => 's2', 'name' => 'svc-sn' ), array( 'id' => 's3', 'name' => 'svc-dup' ) ),
+        'folder:OBJ' => array( array( 'id' => 's4', 'name' => 'svc-a' ), array( 'id' => 's5', 'name' => 'svc-b' ) ),
+        'folder:RULES' => array( array( 'id' => 's6', 'name' => 'svc-r' ), array( 'id' => 's7', 'name' => 'svc-dup' ),
+            array( 'id' => 's8', 'name' => 'svc-b' ) ),
+        'folder:OTHER' => array( array( 'id' => 's9', 'name' => 'svc-o' ) ),
     );
-    const CHAIN = array( 'All' => array( 'All' ), 'ngfw-shared' => array( 'All', 'ngfw-shared' ),
-        'OBJ' => array( 'All', 'ngfw-shared', 'OBJ' ), 'RULES' => array( 'All', 'ngfw-shared', 'OBJ', 'RULES' ) );
-    const LEFT_OUT_IN_CHILD = array( 'svc-b', 'grp-b' );
+    /** nearest scope first */
+    const CHAIN = array( 'All' => array( 'folder:All', 'snippet:SN' ), 'ngfw-shared' => array( 'folder:ngfw-shared', 'folder:All', 'snippet:SN' ),
+        'OBJ' => array( 'folder:OBJ', 'folder:ngfw-shared', 'folder:All', 'snippet:SN' ),
+        'RULES' => array( 'folder:RULES', 'folder:OBJ', 'folder:ngfw-shared', 'folder:All', 'snippet:SN' ),
+        'OTHER' => array( 'folder:OTHER', 'folder:ngfw-shared', 'folder:All', 'snippet:SN' ) );
 
-    private function answer( $data )
+    private function answer( $data, $limit )
     {
-        return array( 'http_code' => 200, 'data' => $data, 'total' => count( $data ), 'is_list' => TRUE, 'raw' => null, 'errors' => null );
+        return array( 'http_code' => 200, 'data' => $limit == 1 ? array_slice( $data, 0, 1 ) : $data, 'total' => count( $data ), 'is_list' => TRUE, 'raw' => null, 'errors' => null );
     }
 
     public function getSCMResourceAll( $url, $limit = 200 )
     {
         $this->parallelRequests++;
-        $this->queried[] = $url;
+        $this->queried[] = array( $url, $limit );
         $path = parse_url( $url, PHP_URL_PATH );
         parse_str( (string)parse_url( $url, PHP_URL_QUERY ), $q );
         if( $path === '/config/setup/v1/folders' )
-            return $this->answer( self::FOLDERS );
-        if( $path === '/config/setup/v1/snippets' || $path === '/config/setup/v1/devices' )
-            return $this->answer( array() );
-        $type = basename( $path );
-        if( !isset( self::OWN[$type] ) || !isset( $q['folder'] ) || !isset( self::CHAIN[$q['folder']] ) )
-            return $this->answer( array() );
-        $data = array();
+            return $this->answer( self::FOLDERS, $limit );
+        if( $path === '/config/setup/v1/snippets' )
+            return $this->answer( self::SNIPPETS, $limit );
+        if( $path === '/config/setup/v1/devices' )
+            return $this->answer( array(), $limit );
+        if( basename( $path ) !== 'services' )
+            return $this->answer( array(), $limit );
+        if( isset( $q['snippet'] ) )
+        {
+            $data = array();
+            foreach( self::OWN['snippet:' . $q['snippet']] ?? array() as $o )
+                $data[] = $o + array( 'snippet' => $q['snippet'] );
+            return $this->answer( $data, $limit );
+        }
+        if( !isset( $q['folder'] ) || !isset( self::CHAIN[$q['folder']] ) )
+            return $this->answer( array(), $limit );
+        $byName = array();
         foreach( self::CHAIN[$q['folder']] as $owner )
-            foreach( self::OWN[$type][$owner] ?? array() as $o )
-            {
-                if( $owner !== $q['folder'] && $q['folder'] === 'RULES' && in_array( $o['name'], self::LEFT_OUT_IN_CHILD, TRUE ) )
-                    continue;
-                $data[] = $o + array( 'folder' => $owner );
-            }
-        return $this->answer( $data );
+            foreach( self::OWN[$owner] ?? array() as $o )
+                if( !isset( $byName[$o['name']] ) )
+                    $byName[$o['name']] = $o + ( strpos( $owner, 'snippet:' ) === 0 ? array( 'snippet' => substr( $owner, 8 ) ) : array( 'folder' => substr( $owner, 7 ) ) );
+        return $this->answer( array_values( $byName ), $limit );
     }
 }
 
@@ -96,52 +105,67 @@ $run = function( $mode, $label ) use ( $tmp ) {
     $con = new StandInSCMConnector();
     $e = new SCMPrismaAccessExport( $con, '1234567890', $tmp . '/' . $label, null, array( SCMPrismaAccessExport::AREA_CONFIG ) );
     $opt = $e->configOptions;
-    $opt['types'] = array( 'services', 'service-groups' );
+    $opt['types'] = array( 'services' );
     $opt['internal'] = FALSE;
     $opt['parallel'] = 1;
     if( $mode !== null )
         $opt['mode'] = $mode;
     $e->configOptions = $opt;
-    $e->prepareDirectory( '20261217-000000' );
+    $e->prepareDirectory( '20261219-000000' );
     ob_start();
     $e->exportConfig();
-    ob_end_clean();
-    $names = function( $folder, $type ) use ( $e ) {
-        $f = glob( $e->exportDir . '/config/folders/' . $folder . '/*_' . $type . '.json' );
+    $out = ob_get_clean();
+    $names = function( $kind, $container ) use ( $e ) {
+        $f = glob( $e->exportDir . '/config/' . $kind . 's/' . $container . '/*_services.json' );
         $d = $f ? json_decode( (string)file_get_contents( $f[0] ), TRUE ) : null;
         $n = array_map( function( $o ) { return $o['name']; }, $d['data'] ?? array() );
         sort( $n );
         return $n;
     };
-    $folderQueries = array();
+    $full = array(); $counts = array();
     foreach( $con->queried as $u )
-        if( preg_match( '#/services\?folder=([^&]+)#', $u, $m ) )
-            $folderQueries[] = urldecode( $m[1] );
-    sort( $folderQueries );
-    return array( 'names' => $names, 'warnings' => $e->warnings, 'mode' => $e->configStats['mode'] ?? null, 'queried' => $folderQueries );
+        if( preg_match( '#/services\?(folder|snippet)=([^&]+)#', $u[0], $m ) )
+        {
+            if( $u[1] == 1 )
+                $counts[] = urldecode( $m[2] );
+            else
+                $full[] = $m[1] . ':' . urldecode( $m[2] );
+        }
+    sort( $full ); sort( $counts );
+    return array( 'names' => $names, 'warnings' => $e->warnings, 'mode' => $e->configStats['mode'] ?? null, 'full' => $full, 'counts' => $counts,
+        'check' => $e->configStats['leaf_check']['services'] ?? null, 'out' => $out );
 };
 
-// default (no config-mode): all - complete
-$all = $run( null, 'default' );
-eq( $all['mode'], 'all', 'default query plan: all' );
-eq( $all['queried'], array( 'All', 'OBJ', 'RULES', 'ngfw-shared' ), 'all: every folder is queried directly' );
-eq( $all['names']( 'OBJ', 'services' ), array( 'svc-a', 'svc-b' ), 'all: services of the parent folder complete (svc-b left out in the child answer)' );
-eq( $all['names']( 'OBJ', 'service-groups' ), array( 'grp-b' ), 'all: service group of the parent folder' );
-eq( $all['names']( 'RULES', 'services' ), array( 'svc-r' ), 'all: own services of the child folder, nothing inherited stored twice' );
-eq( $all['names']( 'All', 'services' ), array( 'svc-all' ), 'all: services of All' );
-eq( count( array_filter( $all['warnings'], function( $w ) { return strpos( $w, 'config-mode=leaf' ) !== FALSE; } ) ), 0, 'all: no leaf warning' );
+$complete = function( $r, $label ) {
+    eq( $r['names']( 'folder', 'All' ), array( 'svc-all' ), $label . ': All' );
+    eq( $r['names']( 'snippet', 'SN' ), array( 'svc-dup', 'svc-sn' ), $label . ': snippet SN complete (svc-dup shadowed in RULES)' );
+    eq( $r['names']( 'folder', 'OBJ' ), array( 'svc-a', 'svc-b' ), $label . ': folder in between OBJ complete (svc-b shadowed in RULES)' );
+    eq( $r['names']( 'folder', 'RULES' ), array( 'svc-b', 'svc-dup', 'svc-r' ), $label . ': RULES - own objects, nothing inherited stored twice' );
+    eq( $r['names']( 'folder', 'OTHER' ), array( 'svc-o' ), $label . ': OTHER' );
+    eq( count( $r['warnings'] ), 0, $label . ': no warning' );
+};
 
-// config-mode=leaf on request: only the deepest folder, the left out objects are missing + warning
-$leaf = $run( 'leaf', 'leaf' );
-eq( $leaf['mode'], 'leaf', 'config-mode=leaf: leaf query plan' );
-eq( $leaf['queried'], array( 'RULES' ), 'leaf: only the deepest folder is queried' );
-eq( $leaf['names']( 'OBJ', 'services' ), array( 'svc-a' ), 'leaf: what the child answer leaves out is missing (why all is the default)' );
-eq( count( array_filter( $leaf['warnings'], function( $w ) { return strpos( $w, 'config-mode=leaf' ) !== FALSE && strpos( $w, 'config-mode=all' ) !== FALSE; } ) ), 1,
-    'leaf: warning that the export may not be complete' );
+// default (no config-mode): leaf with count check
+$leaf = $run( null, 'default' );
+eq( $leaf['mode'], 'leaf', 'default query plan: leaf' );
+eq( $leaf['full'], array( 'folder:OBJ', 'folder:OTHER', 'folder:RULES', 'snippet:SN' ),
+    'leaf: read: the deepest folders, the snippet, and only the folder in between whose count differs (OBJ)' );
+eq( $leaf['counts'], array( 'All', 'OBJ', 'ngfw-shared' ), 'leaf: count check (one entry per page) of every folder in between' );
+eq( $leaf['check'], array( 'checked' => 3, 'complete' => 2, 'queried_directly' => array( 'folder:OBJ' ) ), 'leaf: check statistics' );
+eq( strpos( $leaf['out'], 'leaf check: 3 folder(s) in between, 2 complete by count, 1 queried directly - count differs: OBJ (5 <> 4)' ) !== FALSE, TRUE, 'leaf: console line of the check' );
+$complete( $leaf, 'leaf' );
 
-// scm_pa_export.php: the default of the argument is all
+// config-mode=all on request: every container directly
+$all = $run( 'all', 'all' );
+eq( $all['mode'], 'all', 'config-mode=all: all query plan' );
+eq( $all['full'], array( 'folder:All', 'folder:OBJ', 'folder:OTHER', 'folder:RULES', 'folder:ngfw-shared', 'snippet:SN' ), 'all: every container is queried directly' );
+eq( $all['counts'], array(), 'all: no count check' );
+$complete( $all, 'all' );
+
+// scm_pa_export.php: defaults leaf and pages of 10000
 $cli = (string)file_get_contents( $repo . '/utils/develop/sase/scm/scm_pa_export.php' );
-eq( strpos( $cli, "PH::\$args['config-mode'] : 'all'," ) !== FALSE, TRUE, 'scm_pa_export.php: config-mode default all' );
+eq( strpos( $cli, "PH::\$args['config-mode'] : 'leaf'," ) !== FALSE, TRUE, 'scm_pa_export.php: config-mode default leaf' );
+eq( strpos( $cli, "(int)PH::\$args['config-page-size'] : 10000," ) !== FALSE, TRUE, 'scm_pa_export.php: config-page-size default 10000' );
 
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

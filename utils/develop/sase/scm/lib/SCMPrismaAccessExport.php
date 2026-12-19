@@ -93,7 +93,7 @@ class SCMPrismaAccessExport
     const EP_FOLDER = 'Mobile Users Explicit Proxy';
 
     /** config area options, set by the CLI: container / type filter, device folders, predefined snippets */
-    public $configOptions = array( 'containers' => null, 'types' => null, 'scope' => null, 'devices' => false, 'predefined_snippets' => false, 'mode' => 'all' );
+    public $configOptions = array( 'containers' => null, 'types' => null, 'scope' => null, 'devices' => false, 'predefined_snippets' => false, 'mode' => 'leaf' );
 
     /** @var array|null config hierarchy (folders, snippets) after exportConfig() */
     public $configHierarchy = null;
@@ -3239,13 +3239,17 @@ class SCMPrismaAccessExport
         foreach( $containers as $c )
             $this->configStats['containers'][$c['kind'] . ":" . $c['name']] = array();
 
-        //query plan: all (default: every container directly) or leaf (on request only); an explicit container filter
-        //always queries exactly those containers. leaf is not complete: on a live tenant the answer of a child folder
-        //left out objects of its parent folder that the direct query of the parent returned
-        $mode = ( isset($opt['mode']) && $opt['mode'] === 'leaf' ) && $opt['containers'] === null ? 'leaf' : 'all';
+        //query plan: leaf (default) or all (on request: every container directly); an explicit container filter
+        //always queries exactly those containers.
+        //leaf: the answer of a folder is its effective view - an object of a parent folder / snippet is left out when a
+        //nearer scope has an object of the same name (measured on a live tenant: 4899 addresses and 58 services of a
+        //snippet attached to All were shadowed by objects of the same name of a child folder). So leaf queries the
+        //deepest folders, every snippet directly (its answer holds its own objects) and checks every folder in between
+        //by count: "total" of its answer (one entry per page) against the names of its scopes already read; a folder
+        //with another count is queried directly
+        $mode = ( isset($opt['mode']) && $opt['mode'] === 'all' ) || $opt['containers'] !== null ? 'all' : 'leaf';
         $this->configStats['mode'] = $mode;
-        if( $mode == 'leaf' )
-            $this->warnings[] = "config-mode=leaf: only the deepest folders are queried - the SCM API may leave out inherited objects of a parent folder in the answer of a child folder; config-mode=all (default) for the complete configuration";
+        $this->configStats['leaf_check'] = array();
 
         $folderInfo = array();
         foreach( $hierarchy['folders'] as $f )
@@ -3286,7 +3290,7 @@ class SCMPrismaAccessExport
             //(live tenant) -> snippets queried directly
             $typeMode = ( $mode == 'leaf' && in_array($type['name'], self::CONFIG_ALL_MODE_TYPES, TRUE) ) ? 'all' : $mode;
             $queries = $typeMode == 'all' ? self::queryPlanAll($eligible)
-                : self::queryPlanLeaf( $eligible, $folderInfo, empty($type['position']) && $type['group'] !== 'policies' );
+                : self::queryPlanLeaf( $eligible, $folderInfo, FALSE );
             PH::print_stdout( " - [config " . sprintf("%03d", $type['order']) . "] " . $type['name'] . " ... " . count($queries) . " quer" . ( count($queries) == 1 ? "y" : "ies" ) . " for " . count($eligible) . " container(s)" );
 
             $typeStart = microtime(TRUE);
@@ -3339,12 +3343,32 @@ class SCMPrismaAccessExport
                 $queue = array_keys( $posQueries );
                 $failedCover = array();      // container => covered only by failed queries so far
                 $fallbackDone = false;
+                //leaf: names per owner of every answer (for the count check of the folders in between)
+                $namesByOwner = array();
+                $leafCheckDone = $typeMode !== 'leaf';
                 $typeOk = 0;                 // successful queries of this type / position
                 $typeServerError = 0;        // queries answered with HTTP 5xx
                 while( TRUE )
                 {
                     if( count($queue) == 0 )
                     {
+                        //leaf: every folder in between that no query read directly - complete if the count of its
+                        //answer is the number of names of its scopes read so far, otherwise queried directly
+                        if( !$leafCheckDone )
+                        {
+                            $leafCheckDone = true;
+                            $check = $this->leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy );
+                            foreach( $check as $fck => $direct )
+                            {
+                                $fi = "check:" . $fck;
+                                $jobs[$fi] = array( 'class' => 'folder', 'url' => $direct['url'] );
+                                $posQueries[$fi] = array( 'container' => $direct['container'], 'covers' => array( $fck ) );
+                                $restUrls[$fi] = $direct['url'];
+                                $queue[] = $fi;
+                            }
+                            if( count($queue) > 0 )
+                                continue;
+                        }
                         if( $fallbackDone )
                             break;
                         $fallbackDone = true;
@@ -3507,6 +3531,7 @@ class SCMPrismaAccessExport
                             $ownerKey = $ownerAlias[$ownerKey];
                         }
                         $id = isset($obj['id']) ? (string)$obj['id'] : md5( json_encode($obj) );
+                        $namesByOwner[$ownerKey][ isset($obj['name']) && is_scalar($obj['name']) ? "n:" . $obj['name'] : "i:" . $id ] = true;
 
                         if( $ownerKey !== $qkey )
                         {
@@ -3617,6 +3642,7 @@ class SCMPrismaAccessExport
             $this->exportConfigInternal( $containers, $types );
 
         $this->configStats['http_requests'] = $this->connector->parallelRequests - $requestsBefore;
+        $this->configStats['lists_read_again'] = property_exists($this->connector, 'incompleteListsReread') ? $this->connector->incompleteListsReread : 0;
         $this->configStats['parallel'] = $this->configParallel;
         $this->configStats['page_size'] = $this->configPageSize;
         $this->configStats['seconds'] = round( microtime(TRUE) - $configStart, 1 );
@@ -3690,13 +3716,83 @@ class SCMPrismaAccessExport
 
     /** @var int config area: concurrent requests (config-parallel=) */
     public $configParallel = 8;
-    /** @var int config area: page size (config-page-size=) */
-    public $configPageSize = 1000;
+    /** @var int config area: page size (config-page-size=; the configuration API answers up to 10000 entries per page) */
+    public $configPageSize = 10000;
 
     /**
      * config queries: in parallel (curl_multi) or, with config-parallel=1, one after the other
      * @param string[] $urls key => url
      */
+    /**
+     * leaf count check of one type / position: the folders in between (not device, not read directly, covered by a
+     * leaf query that answered) - "total" of their answer against the number of names of their scopes already read
+     * (the folders and snippets of the inheritance chain, the predefined owners and the snippets attached nowhere);
+     * a name is counted once (the nearer scope shadows the others). Returns the folders to query directly:
+     * key => ['container' => ..., 'url' => ...]
+     */
+    private function leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy )
+    {
+        $read = array();
+        foreach( $posQueries as $pq )
+            $read[$pq['container']['kind'] . ":" . $pq['container']['name']] = true;
+        $global = self::PREDEFINED_OWNERS;
+        foreach( $hierarchy['snippets'] as $sn )
+            if( empty($sn['attached_to']) )
+                $global[] = "snippet:" . $sn['name'];
+
+        $urls = array();
+        $expected = array();
+        foreach( $eligible as $fck => $fc )
+        {
+            if( $fc['kind'] !== 'folder' || !empty($fc['device']) || isset($read[$fck]) || isset($this->noConfigFolders[$fc['name']]) )
+                continue;
+            if( !in_array( $position, self::rulePositions($type, 'folder'), TRUE ) )
+                continue;
+            $st = isset($collected[$fck][$name]['status']) ? $collected[$fck][$name]['status'] : array();
+            if( !in_array('ok', $st, TRUE) )
+                continue;
+            $owners = $global;
+            $chain = isset($folderInfo[$fc['name']]) ? $folderInfo[$fc['name']]['inheritance_chain'] : array( array( 'kind' => 'folder', 'name' => $fc['name'] ) );
+            foreach( $chain as $level )
+                $owners[] = $level['kind'] . ":" . $level['name'];
+            $names = array();
+            foreach( array_unique($owners) as $o )
+                if( isset($namesByOwner[$o]) )
+                    $names += $namesByOwner[$o];
+            $expected[$fck] = count($names);
+            $urls[$fck] = $type['path'] . "?folder=" . rawurlencode($fc['name']) . ( $position !== null ? "&position=" . $position : "" );
+        }
+        if( count($urls) == 0 )
+            return array();
+
+        $totals = $this->fetchConfigTotals( $urls );
+        $direct = array();
+        $differs = array();
+        foreach( $urls as $fck => $u )
+        {
+            $t = isset($totals[$fck]) ? $totals[$fck] : null;
+            if( $t !== null && $t['errors'] === null && $t['total'] !== null && (int)$t['total'] === $expected[$fck] )
+                continue;
+            $direct[$fck] = array( 'container' => $eligible[$fck], 'url' => $u );
+            $differs[] = $eligible[$fck]['name'] . " (" . ( $t !== null && $t['errors'] === null && $t['total'] !== null ? $t['total'] . " <> " . $expected[$fck] : "no count" ) . ")";
+        }
+        $this->configStats['leaf_check'][$name] = array( 'checked' => count($urls), 'complete' => count($urls) - count($direct), 'queried_directly' => array_keys($direct) );
+        PH::print_stdout( "     leaf check: " . count($urls) . " folder(s) in between, " . ( count($urls) - count($direct) ) . " complete by count"
+            . ( count($direct) ? ", " . count($direct) . " queried directly - count differs: " . implode(", ", $differs) : "" ) );
+        return $direct;
+    }
+
+    /** "total" of list queries: only the first page with one entry */
+    private function fetchConfigTotals( $urls )
+    {
+        if( method_exists($this->connector, 'getSCMResourceAllParallel') )
+            return $this->connector->getSCMResourceAllParallel( $urls, 1, $this->configParallel, TRUE );
+        $results = array();
+        foreach( $urls as $k => $u )
+            $results[$k] = $this->connector->getSCMResourceAll( $u, 1 );
+        return $results;
+    }
+
     private function fetchConfigQueries( $urls )
     {
         if( count($urls) == 0 )
@@ -3901,6 +3997,8 @@ class SCMPrismaAccessExport
             'types_skipped_heavy' => isset($this->configStats['skipped_heavy']) ? $this->configStats['skipped_heavy'] : array(),
             'devices' => $this->buildDeviceSummary(),
             'mode' => $this->configStats['mode'],
+            'leaf_check' => isset($this->configStats['leaf_check']) ? $this->configStats['leaf_check'] : array(),
+            'lists_read_again' => isset($this->configStats['lists_read_again']) ? $this->configStats['lists_read_again'] : 0,
             'api_queries' => $this->configStats['queries'],
             'skipped_unavailable' => $this->configStats['skipped_unavailable'],
             'http_requests' => isset($this->configStats['http_requests']) ? $this->configStats['http_requests'] : null,

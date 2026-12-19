@@ -73,7 +73,7 @@ Result: `/data/pa-export/<TSG>/<YYYYmmdd-HHMMSS>/` – one directory per run, no
 | `config-scope=objects,policies` | only some groups of the config area (`identity`, `objects`, `network`, `policies`, `device`) |
 | `config-types=applications container=<folder>` | custom applications are needed – `applications` is skipped by default (every answer contains the whole predefined catalog) |
 | `config-parallel=4` | the tenant answers with HTTP 429 (rate limit) – default is 8 concurrent requests |
-| `config-mode=leaf` | quick look only: queries only the deepest folders instead of every container (faster, **not complete** – the SCM API may leave out inherited objects of a parent folder); the default `all` exports the complete configuration |
+| `config-mode=all` | every container is queried directly (slow); the default `leaf` reads the deepest folders and every snippet and checks the folders in between by count - complete and much faster |
 | `debugapi` | troubleshooting only |
 
 Shortcuts for one area: `scm_rn_export.php`, `scm_sc_export.php`, `scm_mu_export.php`, `scm_pb_export.php`,
@@ -225,7 +225,7 @@ network, `backup_SC`, group members). `config,container,…` renames folders / s
 | endpoint `error` with HTTP 400 / 404 | API path or parameter not valid for this tenant → note it in the verification list ([NEXT_STEPS](../../../../todo/scm-pa-export-next-steps.md) §4) |
 | egress IP error | try `egressip-env=auto` (prod8, prod6, prod); check the egress API key |
 | `psk-list.csv` shows `DECRYPT_FAILED` | normal for SCM tenants (own master key) → fill `psk_new`, check with `scm_pa_secret_check.php` (4.2); a known master key: `master-key=<key>` |
-| export of `config` takes long | the default `config-mode=all` queries every container (complete) and runs 8 requests in parallel; to make it faster keep `config-mode=all` and narrow it down: `config-scope=` / `container=` / `config-types=`; try `config-parallel=16` if no HTTP 429 occurs |
+| export of `config` takes long | the default `config-mode=leaf` reads every inherited object once per deepest folder, pages of 10000 entries, 8 requests in parallel; narrow it down with `config-scope=` / `container=` / `config-types=`; try `config-parallel=16` if no HTTP 429 occurs; `config-mode=all` is much slower |
 | compare: "not comparable – not exported in right" | the two exports used different areas / filters → export again with the same options |
 | compare: "format_version …" hint | an export from an older version → export again |
 | compare: everything "only in left / right" in one folder | the folder is named differently → name map `config,container,<left>,<right>` |
