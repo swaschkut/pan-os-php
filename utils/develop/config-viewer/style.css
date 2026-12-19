@@ -354,7 +354,7 @@ tr.panw-row-failed td.panw-sticky-end { background: #fdeeee; }
 .panw-calc-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(22em, 1fr)); gap: 4px 14px; margin: 4px 0 8px; }
 .panw-calc-counts input { width: 5em; }
 .panw-family { display: flex; gap: 16px; align-items: center; margin: 8px 0; }
-img.panw-picture { max-height: 120px; max-width: 320px; cursor: zoom-in; }
+img.panw-picture { max-height: 120px; max-width: 320px; cursor: zoom-in; background: #fff; }
 img.panw-front { display: block; max-width: 260px; max-height: 80px; margin: 2px 0; cursor: zoom-in; background: #fff; }
 /* tab PANW data, hardware: one model - views (product / front / back panel) and the components of the drawing */
 button.panw-model-link { border: 0; background: none; padding: 0; color: var(--accent, #1f4fd8); font-weight: 600; cursor: pointer; text-decoration: underline; }
@@ -377,6 +377,20 @@ ol.panw-model-parts li.on button { background: var(--bg); border-left-color: var
 ol.panw-model-parts li.on .panw-model-item { background: var(--accent, #1f4fd8); color: #fff; border-color: transparent; }
 .panw-model-name { display: flex; flex-direction: column; min-width: 0; }
 .panw-model-foot { margin-top: 8px; gap: 12px; }
+.panw-model-canvas { position: relative; container-type: inline-size; margin-bottom: 10px; }
+.panw-model-canvas img.panw-model-image { margin-bottom: 0; width: 100%; max-height: none; }
+button.panw-model-pin { position: absolute; transform: translate(-50%, -50%); width: clamp(18px, 4cqw, 30px); aspect-ratio: 1; padding: 0; border-radius: 50%; border: 1px solid #fff;
+    background: #16202e; color: #fff; font-size: clamp(10px, 2.2cqw, 15px); font-weight: 700; line-height: 1; }
+button.panw-model-pin:hover, button.panw-model-pin.on { background: var(--accent, #1f4fd8); z-index: 2; }
+.panw-model-note { background: var(--bg); border-left: 3px solid var(--warn); padding: 6px 10px; }
+pre.panw-model-place { background: var(--bg); padding: 8px; white-space: pre-wrap; font-size: 12px; }
+/* tab PANW data, hardware explorer: the families as tiles */
+.panw-explorer-nav { align-items: center; gap: 12px; margin: 8px 0; }
+.panw-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.panw-tile { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; padding-bottom: 10px; }
+.panw-tile img, .panw-tile-nopic { display: block; width: 100%; height: 150px; object-fit: contain; background: #fff; border-bottom: 1px solid var(--line); padding: 12px; }
+.panw-tile h3, .panw-tile p, .panw-tile-models { margin-left: 12px; margin-right: 12px; }
+.panw-tile-models { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 @media (max-width: 900px) { .panw-model-body { grid-template-columns: 1fr; } .panw-model-guide { border-left: 0; border-top: 1px solid var(--line); } }
 .objwin.panw-imagewin { width: auto; max-width: 96vw; }
 .panw-imagewin .grow { flex: 1; }

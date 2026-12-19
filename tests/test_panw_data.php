@@ -587,6 +587,31 @@ eq( array( array_column( array_filter( $r3220['parts'], function( $c ) { return 
 eq( array( PanwDataPorts::category( 'MGT port' ), PanwDataPorts::category( 'Console port (RJ-45)' ), PanwDataPorts::category( 'HSCI port' ), PanwDataPorts::category( 'USB port' ), PanwDataPorts::category( 'LED status indicators' ), PanwDataPorts::category( 'Brackets' ),
         PanwDataPorts::summary( 'Console port (micro USB)', 'One micro USB port for the console.' ), PanwDataPorts::summary( 'Fans', 'Provides cooling for 4 zones.' ), PanwDataHardware::panelOf( 'https://x/a/pa-440-rear-panel.html' ), PanwDataHardware::panelOf( 'https://x/a/components-pa-3500.html' ) ),
     array( 'Management', 'Console', 'High availability', 'USB', 'Status', 'Other', '1x Micro USB', '', 'back', 'front' ), 'hardware: category and short form of a component, the panel of a page by its address' );
+// what no page gives: the files of lib/resources/panw-hardware (here: a folder of the test) - markers of a drawing, texts of
+// our own, notes, the review date; read with every request; and the check of the data (missing)
+$ov = $tmp . '/overrides';
+mkdir( $ov . '/drawings', 0700, TRUE );
+mkdir( $ov . '/models', 0700, TRUE );
+file_put_contents( $ov . '/drawings/pa-3200-series-front-1.json', json_encode( array( 'pins' => array( array( 'n' => 1, 'x' => 20.5, 'y' => 70, 'items' => array( '1', '2' ) ),
+    array( 'n' => 3, 'x' => 60, 'y' => 70 ), array( 'n' => 5, 'x' => 80.1234567, 'y' => 70 ), array( 'n' => 9, 'x' => 140, 'y' => 5 ) ) ) ) );
+file_put_contents( $ov . '/models/pa-3220.json', json_encode( array( 'reviewed' => '2026-12-19', 'notes' => array( 'A note.', 7 ),
+    'parts' => array( 'front:5' => array( 'text' => 'Our own sentence.' ), 'back:2' => array( 'hide' => TRUE ) ) ) ) );
+file_put_contents( $ov . '/models/pa-3250.json', '{ no json' );
+PanwDataHardware::$overridesDir = $ov;
+$o3220 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0];
+eq( array( array_map( function( $x ) { return $x['n'] . '@' . $x['x'] . ',' . $x['y'] . '>' . implode( '+', $x['items'] ) . ' ' . $x['file']; }, $o3220['pins']['front'] ?? array() ), $o3220['reviewed'], $o3220['notes'],
+        array_column( array_filter( $o3220['parts'], function( $c ) { return $c['panel'] === 'back' || $c['item'] === '5'; } ), 'text', 'name' ), $o3220['missing'] ),
+    array( array( '1@20.5,70>1+2 pa-3200-series-front-1.png', '5@80.123,70>5 pa-3200-series-front-1.png' ), '2026-12-19', array( 'A note.' ),
+        array( 'HA1-A and HA1-B ports' => 'Our own sentence.', 'System drive' => 'One 240GB solid-state drive (SSD) for the system files and logs.', 'Power supply inputs' => 'Two power supplies (AC or DC). The second one is for redundancy.' ),
+        array( 'drawings/pa-3200-series-front-1.json: a marker needs n, x and y (0-100)' ) ),
+    'hardware: overrides - the markers of a drawing (only of components the model has: no QSFP+ on a PA-3220; a position outside 0-100 is reported), a text of our own, a hidden component, notes, the review date' );
+eq( array( PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3250' ) )['rows'][0]['missing'], PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3000' ) )['rows'][0]['missing'], PanwData::table( $root9, 'hardware', array( 'q' => 'M-200' ) )['rows'][0]['missing'],
+        PanwDataHardware::override( '../../etc/passwd' ), PanwDataHardware::modelKey( 'PA-1510-POE' ) ),
+    array( array( 'models/pa-3250.json is no JSON object', 'drawings/pa-3200-series-front-1.json: a marker needs n, x and y (0-100)' ),
+        array( 'no front panel drawing', 'no components (no panel table in the hardware reference, or a table of another form)' ), array(), null, 'pa-1510-poe' ),
+    'hardware: the check of the data - a broken file, a firewall without drawing / components; an appliance is not checked; only files of the folder' );
+PanwDataHardware::$overridesDir = null;
+eq( PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0]['pins'], array(), 'hardware: without a file no markers' );
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' search=PA-3260' );
 eq( array( $rc, (bool)preg_match( "/Data ports:\\n\\s+ethernet1\\/1-1\\/4: 4x RJ-45/", $out ) ), array( 0, TRUE ), 'hardware, cli: the data ports below the row' );
 eq( array( PanwData::image( $root9, 'hardware', 'pa-3200-series-picture.gif' )[1] ?? null, PanwData::image( $root9, 'hardware', 'hardware.json' ), PanwData::image( $root9, 'hardware', '../meta.json' ),

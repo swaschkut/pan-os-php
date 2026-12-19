@@ -65,6 +65,26 @@ none; `max`; `p0` …), `short` ("7.5 Gbps", "2.2M") and `figure` (the label of 
 
 The data ports come with the next **Update** of Hardware.
 
+### Hardware | Explorer
+
+A second tab of the hardware, next to its table: the **same data** (nothing is downloaded twice, no update of its own),
+prepared per model. Address: `#page=panw-data&source=hardware&view=explorer[&model=<key>][&panel=back][&part=front:5]`.
+
+* **Overview**: the families as tiles (picture, number of models, "end of sale announced for some models"), the families
+  at their end of sale below; search by model or family. A click on a model opens its page.
+* **Model page**: life cycle, key figures, the views (product / front / back panel) with the components next to the
+  drawing, the **capacity limits** of the source Compare by group with a filter, **Check a requirement with growth**
+  against one limit, the documents of the vendor; "Change model" at the top.
+* **Markers on a drawing**: buttons over the drawing, one per component or group of components - a click selects the
+  components in the list and shows their description; a click in the list lights the marker. The vendor pages give the
+  drawing and the table, not the position of a component in the picture: positions are files of our own in
+  `lib/resources/panw-hardware/drawings/` (see its `README.md`). Without a file the drawing and the list are shown
+  without markers. Administrators: the button **Marker positions** of a model - every click on the drawing prints one
+  line (x / y in percent) for that file.
+* **Texts of our own, notes, review date** per model: `lib/resources/panw-hardware/models/<key>.json`.
+* **Data check** (administrators): the models with gaps - no front panel drawing, no components, a broken file, a marker
+  without valid position. The rows of the API carry it as `missing`, the markers as `pins`.
+
 ### One model: panels and components
 
 A click on a **model** of the table (or a search that finds one model) opens its view above the table:

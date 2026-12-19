@@ -30,6 +30,8 @@ require_once __DIR__ . '/PanwDataEolHardware.php';
  *    book, else the next pages); their pictures (png / jpg / gif) are cached and shown by the config viewer. A picture
  *    belongs to the models the text before it names, else to every model of the family
  *  - back panel: the pages whose address names the back / rear panel - their pictures the same way
+ *  - what no page gives - the position of a marker on a drawing, a text of our own, a note, the review date of a model:
+ *    the files of lib/resources/panw-hardware (withOverrides), read with every request
  *  - components: every row of the panel tables (item number of the drawing, component, description) per model, front and
  *    back: data ports, HA, management, console, USB, LEDs, drives, fans, power (PanwDataPorts::parts)
  *  - models and dates: the front panel text, the titles and the hardware end-of-life dates (www.paloaltonetworks.com);
@@ -605,7 +607,7 @@ class PanwDataHardware extends PanwDataSource
 
     public function allRows( string $dir ): array
     {
-        $key = $dir . '|' . ( is_file( $dir . '/meta.json' ) ? md5_file( $dir . '/meta.json' ) : '' );
+        $key = $dir . '|' . ( is_file( $dir . '/meta.json' ) ? md5_file( $dir . '/meta.json' ) : '' ) . '|' . (string)self::$overridesDir;
         if( isset( self::$rowCache[$key] ) )
             return self::$rowCache[$key];
         $j = $this->readData( $dir, 'hardware' );
@@ -637,8 +639,95 @@ class PanwDataHardware extends PanwDataSource
                 $r['picture'] = '';
         }
         unset( $r );
+        foreach( $rows as &$r )
+            $r = self::withOverrides( $r );
+        unset( $r );
         self::$rowCache = array( $key => $rows );
         return $rows;
+    }
+
+    /** the folder of the files of our own (markers of a drawing, texts / notes / review date of a model): lib/resources/panw-hardware */
+    public static $overridesDir = null;
+
+    /** a file of the overrides as array - null: no such file; array( '_error' => … ): a file that is no JSON object */
+    public static function override( string $path ): ?array
+    {
+        $f = ( self::$overridesDir ?? dirname( __FILE__ ) . '/../../resources/panw-hardware' ) . '/' . $path;
+        if( !preg_match( '#^(drawings|models)/[a-z0-9][a-z0-9._-]{0,120}\.json$#', $path ) || !is_file( $f ) )
+            return null;
+        $j = json_decode( (string)file_get_contents( $f ), TRUE );
+        return is_array( $j ) ? $j : array( '_error' => $path . ' is no JSON object' );
+    }
+
+    /** the key of a model for the overrides and links: lower case, other characters "-" (PA-1510-POE -> pa-1510-poe) */
+    public static function modelKey( string $model ): string
+    {
+        return trim( (string)preg_replace( '/[^a-z0-9]+/', '-', strtolower( $model ) ), '-' );
+    }
+
+    /**
+     * a row with what no page of the vendor gives (the files of lib/resources/panw-hardware, read with every request - no
+     * update needed): pins (panel => list of n / x / y / items / file: the markers of a drawing, drawings/<picture>.json;
+     * only markers of components the model has), texts of our own for a component / hidden components, notes, reviewed
+     * (models/<key>.json), and missing: what a firewall page lacks (the check of the data)
+     */
+    public static function withOverrides( array $r ): array
+    {
+        $missing = array();
+        $own = self::override( 'models/' . self::modelKey( (string)$r['model'] ) . '.json' ) ?? array();
+        if( isset( $own['_error'] ) )
+        {
+            $missing[] = $own['_error'];
+            $own = array();
+        }
+        $parts = array();
+        foreach( (array)( $r['parts'] ?? array() ) as $c )
+        {
+            $t = $own['parts'][$c['panel'] . ':' . $c['item']] ?? null;
+            if( is_array( $t ) && !empty( $t['hide'] ) )
+                continue;
+            if( is_array( $t ) )
+                foreach( array( 'name', 'category', 'summary', 'text' ) as $k )
+                    if( isset( $t[$k] ) && is_string( $t[$k] ) )
+                        $c[$k] = mb_substr( $t[$k], 0, 1500 );
+            $parts[] = $c;
+        }
+        $r['parts'] = $parts;
+        $r['notes'] = array_values( array_filter( (array)( $own['notes'] ?? array() ), 'is_string' ) );
+        $r['reviewed'] = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string)( $own['reviewed'] ?? '' ) ) ? (string)$own['reviewed'] : '';
+        $r['pins'] = array();
+        foreach( array( 'front', 'back' ) as $panel )
+        {
+            $items = array_column( array_filter( $parts, function( $c ) use ( $panel ) { return $c['panel'] === $panel; } ), 'item' );
+            foreach( (array)( $r[$panel] ?? array() ) as $file )
+            {
+                $d = self::override( 'drawings/' . strtolower( pathinfo( $file, PATHINFO_FILENAME ) ) . '.json' ) ?? array();
+                if( isset( $d['_error'] ) )
+                    $missing[] = $d['_error'];
+                foreach( (array)( $d['pins'] ?? array() ) as $pin )
+                {
+                    if( !is_array( $pin ) || !isset( $pin['n'], $pin['x'], $pin['y'] ) || !is_scalar( $pin['n'] ) || !is_numeric( $pin['x'] ) || !is_numeric( $pin['y'] )
+                        || $pin['x'] < 0 || $pin['x'] > 100 || $pin['y'] < 0 || $pin['y'] > 100 )
+                    {
+                        $missing[] = 'drawings/' . strtolower( pathinfo( $file, PATHINFO_FILENAME ) ) . '.json: a marker needs n, x and y (0-100)';
+                        continue;
+                    }
+                    // a marker for components this model does not have (a shared drawing): not shown
+                    $mine = array_values( array_intersect( array_map( 'strval', (array)( $pin['items'] ?? array( $pin['n'] ) ) ), $items ) );
+                    if( count( $mine ) )
+                        $r['pins'][$panel][] = array( 'n' => mb_substr( (string)$pin['n'], 0, 4 ), 'x' => round( (float)$pin['x'], 3 ), 'y' => round( (float)$pin['y'], 3 ), 'items' => $mine, 'file' => $file );
+                }
+            }
+        }
+        if( ( $r['kind'] ?? '' ) === 'Firewall' )
+        {
+            if( count( (array)( $r['front'] ?? array() ) ) === 0 )
+                $missing[] = 'no front panel drawing';
+            if( count( $parts ) === 0 )
+                $missing[] = 'no components (no panel table in the hardware reference, or a table of another form)';
+        }
+        $r['missing'] = array_values( array_unique( $missing ) );
+        return $r;
     }
 
     public function match( array $row, array $filter ): bool
@@ -650,7 +739,7 @@ class PanwDataHardware extends PanwDataSource
         $search = $row;
         $search['links'] = implode( ' ', array_map( function( $l ) { return $l['text']; }, $row['links'] ) );
         $search['front'] = $search['picture'] = '';
-        unset( $search['port_list'], $search['parts'], $search['back'], $search['shared'], $search['shared_back'] );
+        unset( $search['port_list'], $search['parts'], $search['back'], $search['shared'], $search['shared_back'], $search['pins'], $search['notes'], $search['reviewed'], $search['missing'] );
         return parent::match( $search, $filter );
     }
 }

@@ -1,6 +1,6 @@
 # Config viewer, PANW data: the hardware page per model (panels, components, key figures)
 
-Status: steps 1 and 2 built (2026-12-19). Code: `lib/misc-classes/panw-data/PanwDataHardware.php`, `PanwDataPorts.php`
+Status: steps 1 to 3 built (2026-12-19). Code: `lib/misc-classes/panw-data/PanwDataHardware.php`, `PanwDataPorts.php`
 (`parts()`, `partsForModel()`), `utils/develop/config-viewer/js/panw-data.js` (`panwModelCard`), docs
 `utils/develop/config-viewer/docs/13-panw-data.md`.
 
@@ -24,6 +24,29 @@ drawing, the key figures, the life cycle - instead of one table row with a small
 
 Open: the names of the rows of the live comparison were not read for this step (`FIGURES` follows the names of the copy
 of 2021 and of the aliases) - a key figure that does not show: its row is named otherwise now.
+
+## Step 3 (built, 2026-12-19): the explorer
+
+* tab Hardware | Explorer of the config viewer: a second view of the source `hardware` (no source of its own, the same
+  data): overview of the families, a page per model (`panwExplorerPage`)
+* files of our own in `lib/resources/panw-hardware/` (`PanwDataHardware::withOverrides`): markers per drawing, texts /
+  notes / review date per model; rows carry `pins`, `notes`, `reviewed`, `missing`
+* markers on the drawing (position set by script - the page allows no inline style), "Marker positions" for
+  administrators, the data check
+
+Decided 2026-12-19: inside the config viewer, not a separate repository / static site (the data is already there).
+A static export of the pages can follow later.
+
+Open after step 3:
+
+* no marker file exists yet - positions per drawing, family by family (with the real drawings)
+* our own numbering (several port ranges under one marker) or the item numbers of the reference as they are
+* PAN-OS per model: the supported releases (compatibility matrix "supported OS releases by model") with their support
+  windows (source `eol-software`) - needs a new source for the matrix
+* datasheet values: power, dimensions, weight, PoE budget, the release of the benchmarks - needs a reader of the
+  datasheets; two documents that differ are shown as such
+* fixed sections for the limits instead of the groups of the vendor page
+* not tried in a browser; not run on the real data
 
 ## Next
 

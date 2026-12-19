@@ -22,7 +22,9 @@ async function showPanwData(sourceId, preset) {
     if (!list.sources.length) { main(el('div', { class: 'card' }, el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'No sources.' }))); return; }
     const src = list.sources.find(s => s.id === sourceId) || list.sources[0];
     setPlace({ page: 'panw-data', source: src.id });
-    const tabs = el('div', {}, panwUpdateAll(list, src), panwTabs(list, src));
+    // the hardware has a second view of the same data: the explorer (families as tiles, one page per model)
+    const explorer = src.id === 'hardware' && !!preset && preset.view === 'explorer';
+    const tabs = el('div', {}, panwUpdateAll(list, src), panwTabs(list, src, explorer));
     if (src.store) { panwStorePage(list, src, tabs, preset); return; }
     if (src.id === 'support-updates') { panwUpdatesPage(list, src, tabs, preset); return; }
     if (src.live) { panwLivePage(list, src, tabs, preset); return; }
@@ -39,6 +41,7 @@ async function showPanwData(sourceId, preset) {
             el('ul', {}, meta.warnings.slice(0, 50).map(w => el('li', { text: w })))) : null,
         list.admin ? panwAdminPart(list, src) : null);
     if (src.layout === 'compare') { await panwComparePage(src, tabs, info, meta, preset || {}); return; }
+    if (explorer) { await panwExplorerPage(src, tabs, info, meta, preset, !!list.admin); return; }
     // filters of the source; the table below
     const inputs = {};
     const filterNodes = Object.entries(src.filters).map(([k, f]) => {
@@ -198,7 +201,7 @@ function panwExportLinks(srcId, inputs, labels) {
 }
 
 // the tabs: one button per group of sources; the sources of the chosen group as a second row (their labels)
-function panwTabs(list, src) {
+function panwTabs(list, src, explorer) {
     const groups = [];
     for (const s of list.sources) {
         const g = s.group || s.title;
@@ -210,8 +213,11 @@ function panwTabs(list, src) {
     return el('div', {},
         el('div', { class: 'tabs' }, groups.map(g => el('button', { type: 'button', class: g === mine ? 'on' : '', text: g.name,
             onclick: () => run(() => showPanwData(g.sources[0].id)) }))),
-        mine && mine.sources.length > 1 ? el('div', { class: 'tabs panw-sub' }, mine.sources.map(s => el('button', { type: 'button', class: s.id === src.id ? 'on' : '',
-            text: s.label || s.title, onclick: () => run(() => showPanwData(s.id)) }))) : null);
+        mine && mine.sources.length > 1 ? el('div', { class: 'tabs panw-sub' }, mine.sources.map(s => [el('button', { type: 'button', class: s.id === src.id && !explorer ? 'on' : '',
+            text: s.label || s.title, onclick: () => run(() => showPanwData(s.id)) }),
+            // the explorer: a second view of the hardware (no source of its own - the same data)
+            s.id === 'hardware' ? el('button', { type: 'button', class: explorer ? 'on' : '', text: 'Explorer', title: 'families as tiles, one page per model: panels, components, key figures, limits',
+                onclick: () => run(() => showPanwData('hardware', { view: 'explorer' })) }) : null])) : null);
 }
 
 // a picture of the data of a source (served by the viewer; click: the picture large in a window of its own)
@@ -238,9 +244,11 @@ function panwImageWindow(src, name) {
 // hardware reference) and next to the drawing its components, numbered as in the drawing (the rows of the panel table
 // of the reference: data ports, HA, management, console, USB, LEDs, drives, fans, power). A click on a component shows
 // its description below the drawing. Everything is the data of the source (row.front / back / picture / parts / shared).
-function panwModelCard(sourceId, r, close) {
+function panwModelCard(sourceId, r, close, opts) {
+    opts = opts || {};
     const list = (v) => Array.isArray(v) ? v : [];
     const parts = list(r.parts).filter(c => c && typeof c === 'object');
+    const pins = r.pins && typeof r.pins === 'object' ? r.pins : {};
     const views = [
         r.picture ? { id: 'product', label: 'Product view', files: [r.picture], side: 'front', shared: [], exact: false, note: 'Picture of the family ' + r.family + '.' } : null,
         list(r.front).length ? { id: 'front', label: 'Front panel', files: list(r.front), side: 'front', shared: list(r.shared), exact: !!r.front_exact } : null,
@@ -250,31 +258,60 @@ function panwModelCard(sourceId, r, close) {
     for (const side of ['front', 'back'])
         if (!views.some(v => v.id === side) && parts.some(c => c.panel === side))
             views.push({ id: side, label: side === 'front' ? 'Front panel' : 'Back panel', files: [], side, shared: [], exact: false, note: 'No drawing of this panel in the data.' });
-    let view = views.find(v => v.id === 'front') || views[0] || null;
-    let chosen = null;
+    let view = views.find(v => v.id === (opts.panel || 'front')) || views.find(v => v.id === 'front') || views[0] || null;
+    // the components chosen (one from the list, or all of a marker)
+    let chosen = opts.part ? parts.filter(c => c.panel + ':' + c.item === opts.part) : [];
+    let placing = false;
+    let placed = 0;
     const tabs = el('div', { class: 'tabs panw-model-tabs' });
     const stage = el('div', { class: 'panw-model-stage' });
     const guide = el('div', { class: 'panw-model-guide' });
     const detail = el('div', { class: 'panw-model-detail' });
+    const placeBox = el('pre', { class: 'panw-model-place', hidden: true });
     const short = (c) => String(c.summary || '').replace(/(\d+)x(?= |$)/g, '$1 \u00d7');
+    // a drawing with its markers: buttons over the picture, their position (percent of the drawing) set by script - the
+    // page allows no inline style in the markup. Placing markers: a click on the drawing prints its position instead
+    const canvas = (n) => {
+        const img = panwImage(sourceId, n, 'panw-model-image');
+        const box = el('div', { class: 'panw-model-canvas' }, img);
+        if (view.id === 'product') return box;
+        for (const pin of list(pins[view.side]).filter(x => x && x.file === n)) {
+            const items = list(pin.items).map(String);
+            const b = el('button', { type: 'button', class: 'panw-model-pin' + (chosen.some(c => items.includes(String(c.item))) ? ' on' : ''), text: String(pin.n),
+                title: parts.filter(c => c.panel === view.side && items.includes(String(c.item))).map(c => c.name).join(' / '),
+                onclick: () => { const hit = parts.filter(c => c.panel === view.side && items.includes(String(c.item))); chosen = hit.length && hit.every(c => chosen.includes(c)) ? [] : hit; draw(); } });
+            b.style.left = Number(pin.x) + '%';
+            b.style.top = Number(pin.y) + '%';
+            box.append(b);
+        }
+        if (placing) img.addEventListener('click', (ev) => {
+            ev.stopImmediatePropagation();
+            const q = img.getBoundingClientRect();
+            placeBox.textContent += n.replace(/\.[a-z]+$/, '') + '.json:  { "n": "' + (++placed) + '", "x": ' + (100 * (ev.clientX - q.left) / q.width).toFixed(2)
+                + ', "y": ' + (100 * (ev.clientY - q.top) / q.height).toFixed(2) + ', "items": ["' + placed + '"] },\n';
+        }, true);
+        return box;
+    };
     function draw() {
-        tabs.replaceChildren(...views.map(v => el('button', { type: 'button', class: v === view ? 'on' : '', text: v.label, onclick: () => { view = v; chosen = null; draw(); } })));
+        tabs.replaceChildren(...views.map(v => el('button', { type: 'button', class: v === view ? 'on' : '', text: v.label, onclick: () => { view = v; chosen = []; draw(); } })));
         if (!view) { stage.replaceChildren(el('p', { class: 'muted', text: 'No picture and no component of this model in the data (a family with a PDF only, or a chassis).' })); guide.replaceChildren(); detail.replaceChildren(); return; }
         const mine = parts.filter(c => c.panel === view.side);
-        stage.replaceChildren(...view.files.map(n => panwImage(sourceId, n, 'panw-model-image')),
+        stage.replaceChildren(...view.files.map(canvas),
             view.note ? el('p', { class: 'muted', text: view.note }) : null,
             view.shared.length > 1 ? el('p', { class: 'panw-model-shared' }, el('b', { text: 'Shared drawing' }), ' \u00b7 ' + view.shared.join(' / ')) : null,
             view.files.length && !view.exact && view.id !== 'product' ? el('p', { class: 'muted', text: 'The reference names no model for this drawing - it is the one of the family.' }) : null);
         guide.replaceChildren(el('div', { class: 'row' }, el('h3', { text: view.side === 'front' ? 'Front panel components' : 'Back panel components' }), el('span', { class: 'grow' }),
-            chosen ? el('button', { type: 'button', text: 'All', onclick: () => { chosen = null; draw(); } }) : null),
+            chosen.length ? el('button', { type: 'button', text: 'All', onclick: () => { chosen = []; draw(); } }) : null),
             mine.length === 0 ? el('p', { class: 'muted', text: 'The hardware reference has no table of the components of this panel.' })
-                : el('ol', { class: 'panw-model-parts' }, mine.map(c => el('li', { class: c === chosen ? 'on' : '' },
-                    el('button', { type: 'button', onclick: () => { chosen = c === chosen ? null : c; draw(); } },
+                : el('ol', { class: 'panw-model-parts' }, mine.map(c => el('li', { class: chosen.includes(c) ? 'on' : '' },
+                    el('button', { type: 'button', onclick: () => { chosen = chosen.length === 1 && chosen[0] === c ? [] : [c]; draw(); } },
                         el('span', { class: 'panw-model-item', text: String(c.item || '') }),
                         el('span', { class: 'panw-model-name' }, el('b', { text: String(c.name || '') }), short(c) ? el('span', { class: 'muted', text: short(c) }) : null))))));
-        detail.replaceChildren(...(chosen ? [el('span', { class: 'panw-model-category', text: String(chosen.category || '') }), el('b', { text: ' ' + chosen.item + ' \u00b7 ' + chosen.name }),
-            short(chosen) ? el('span', { text: '  ' + short(chosen) }) : null, el('p', { text: String(chosen.text || '') })]
-            : [el('p', { class: 'muted', text: mine.length ? 'Select a component: the numbers are the ones in the drawing.' : '' })]));
+        const shown = chosen.filter(c => c.panel === view.side);
+        detail.replaceChildren(...(shown.length ? shown.map(c => el('div', {}, el('span', { class: 'panw-model-category', text: String(c.category || '') }), el('b', { text: ' ' + c.item + ' \u00b7 ' + c.name }),
+            short(c) ? el('span', { text: '  ' + short(c) }) : null, el('p', { text: String(c.text || '') })))
+            : [el('p', { class: 'muted', text: mine.length ? 'Select a number or a component: the numbers are the ones of the hardware reference.' : '' })]));
+        if (opts.onView) opts.onView(view.id, shown.length === 1 ? shown[0].panel + ':' + shown[0].item : '');
     }
     draw();
     // the key figures of the model (rows of the source Compare marked as key figure) - none: nothing shown
@@ -285,17 +322,128 @@ function panwModelCard(sourceId, r, close) {
         if (rows.length) figures.replaceChildren(...rows.map(x => el('div', { class: 'panw-model-figure', title: x.feature + (x.details ? ' - ' + x.details : '') },
             el('span', { class: 'muted', text: x.figure }), el('b', { text: x.short.p0 }))),
             el('button', { type: 'button', text: 'Compare', title: 'this model in Compare: add others there', onclick: () => run(() => showPanwData('product-comparison', { products: key })) }));
+        if (opts.onCompare) opts.onCompare(t);
     }).catch(() => {});
     const eol = r.end_of_sale || r.end_of_life;
     const link = (l) => l && /^https:\/\//.test(l.url || '') ? el('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.text || 'open' }) : null;
     return el('div', { class: 'card panw-model' },
-        el('div', { class: 'row' }, el('h3', { text: r.model }), el('span', { class: 'muted', text: r.family + ' \u00b7 ' + r.kind }), el('span', { class: 'badge', text: r.state }),
-            el('span', { class: 'grow' }), el('button', { type: 'button', text: 'Close', onclick: close })),
+        el('div', { class: 'row' }, el('h3', { text: r.model }), el('span', { class: 'muted', text: r.family + ' \u00b7 ' + r.kind + (r.reviewed ? ' \u00b7 data reviewed ' + r.reviewed : '') }), el('span', { class: 'badge', text: r.state }),
+            el('span', { class: 'grow' }), close ? el('button', { type: 'button', text: 'Close', onclick: close }) : null),
         eol ? el('div', { class: 'panw-model-eol' }, [['End of sale', r.end_of_sale], ['End of life', r.end_of_life], ['Last supported OS', r.last_os], ['Replacement', r.replacement]]
             .filter(x => x[1]).map(x => el('span', {}, el('span', { class: 'muted', text: x[0] + ' ' }), el('b', { text: String(x[1]) })))) : null,
-        figures, tabs, el('div', { class: 'panw-model-body' }, el('div', { class: 'panw-model-left' }, stage, detail), guide),
+        figures, list(r.notes).map(n => el('p', { class: 'panw-model-note', text: String(n) })),
+        tabs, el('div', { class: 'panw-model-body' }, el('div', { class: 'panw-model-left' }, stage, detail), guide),
         el('div', { class: 'row panw-model-foot' }, el('span', { class: 'muted', text: 'Drawings and components: hardware reference of Palo Alto Networks. Some drawings cover several models - read the list of this model.' }),
-            el('span', { class: 'grow' }), list(r.links).slice(0, 4).map(link)));
+            el('span', { class: 'grow' }),
+            opts.place ? el('button', { type: 'button', class: 'small', text: 'Marker positions', title: 'click on a drawing: its position in percent, for lib/resources/panw-hardware/drawings/<picture>.json',
+                onclick: () => { placing = !placing; placeBox.hidden = !placing; if (placing && !placeBox.textContent) placeBox.textContent = 'Click on a drawing - one line per click for "pins" of lib/resources/panw-hardware/drawings/<picture>.json\n'; draw(); } }) : null,
+            opts.links === false ? null : list(r.links).slice(0, 4).map(link)),
+        placeBox);
+}
+
+// the explorer of the hardware (the second view of the source "hardware", #page=panw-data&source=hardware&view=explorer):
+// the families as tiles with their models and a search; a model (&model=<key>) as a page - life cycle, key figures, the
+// views with components and markers (panwModelCard), the capacity limits of the source Compare with a filter and the
+// requirement check, the documents. Everything is the data the tabs Hardware and Compare show - prepared per model.
+async function panwExplorerPage(src, tabs, info, meta, preset, admin) {
+    const keyOf = (m) => String(m || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const head = [el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }), tabs];
+    if (!meta) { main(...head, info); return; }
+    const rows = [];
+    for (let offset = 0; ; offset += 500) {
+        const t = await api('GET', 'panw-data/hardware?limit=500&offset=' + offset);
+        rows.push(...t.rows);
+        if (offset + 500 >= t.total || !t.rows.length) break;
+    }
+    const open = (model, more) => run(() => showPanwData('hardware', Object.assign({ view: 'explorer' }, model ? { model } : {}, more || {})));
+    const model = preset.model ? rows.find(r => keyOf(r.model) === keyOf(preset.model)) : null;
+    if (model) {
+        const place = (panel, part) => setPlace(Object.assign({ page: 'panw-data', source: 'hardware', view: 'explorer', model: keyOf(model.model) }, panel && panel !== 'front' ? { panel } : {}, part ? { part } : {}));
+        const limits = el('div', {});
+        const change = el('select', { 'aria-label': 'change model' }, rows.map(r => el('option', { value: keyOf(r.model), text: r.model + (r.end_of_sale ? ' \u00b7 end of sale' : ''), selected: r === model })));
+        change.addEventListener('change', () => open(change.value));
+        const card = panwModelCard('hardware', model, null, { place: admin, panel: preset.panel, part: preset.part, onView: place, links: false, onCompare: (t) => {
+            // the capacity limits: the rows of the comparison of this model, by group, with a filter
+            const groups = new Map();
+            for (const x of t.rows) {
+                if (x.group === 'Product' || x.group === 'Data ports' || x.group === 'VM-Series' || typeof x.p0 !== 'string' || x.p0 === '') continue;
+                if (!groups.has(x.group)) groups.set(x.group, []);
+                groups.get(x.group).push(x);
+            }
+            const total = [...groups.values()].reduce((n, g) => n + g.length, 0);
+            if (!total) return;
+            const find = el('input', { type: 'search', placeholder: 'Filter limits, e.g. address, NAT', autocomplete: 'off', 'aria-label': 'filter limits' });
+            const count = el('span', { class: 'muted', text: total + ' of ' + total + ' limits' });
+            const bodies = [...groups.entries()].map(([g, list]) => ({ rows: list.map(x => ({ hay: (g + ' ' + x.feature).toLowerCase(),
+                tr: el('tr', {}, el('td', { class: 'wrap', title: x.details || '', text: x.feature }), el('td', { class: 'wrap', text: x.p0 })) })),
+                head: el('tr', { class: 'panw-group' }, el('th', { colspan: '2', text: g }, (t.groups || {})[g] ? el('div', { class: 'muted', text: t.groups[g] }) : null)) }));
+            find.addEventListener('input', () => {
+                const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+                let shown = 0;
+                for (const b of bodies) {
+                    let any = false;
+                    for (const x of b.rows) { const hit = words.every(w => x.hay.includes(w)); x.tr.hidden = !hit; if (hit) { any = true; shown++; } }
+                    b.head.hidden = !any;
+                }
+                count.textContent = shown + ' of ' + total + ' limits';
+            });
+            const data = t.rows.find(x => x.group === 'Product' && x.feature === 'Data');
+            limits.replaceChildren(el('div', { class: 'card' }, el('div', { class: 'row' }, el('h3', { text: 'Capacity limits' }), el('span', { class: 'grow' }), find), count,
+                data && typeof data.p0 === 'string' ? el('p', { class: 'muted', text: 'Values: ' + data.p0 + '. Separate benchmarks of the vendor - traffic, enabled services and configuration change the result.' }) : null,
+                panwRequirementCheck(t, ['p0']),
+                el('div', { class: 'tablewrap' }, el('table', { class: 'panw-compare' }, el('thead', {}, el('tr', {}, el('th', { text: 'Resource' }), el('th', { text: 'Limit' }))),
+                    el('tbody', {}, bodies.flatMap(b => [b.head, ...b.rows.map(x => x.tr)]))))));
+        } });
+        const docs = (Array.isArray(model.links) ? model.links : []).filter(l => l && /^https:\/\//.test(l.url || ''));
+        main(...head, el('div', { class: 'row panw-explorer-nav' }, el('button', { type: 'button', text: '\u2190 All families', onclick: () => open(null) }),
+            el('span', { class: 'muted', text: model.family }), el('span', { class: 'grow' }), field('Change model', change)),
+            card, limits,
+            docs.length ? el('div', { class: 'card' }, el('h3', { text: 'Vendor references' }), el('ul', {}, docs.map(l => el('li', {}, el('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.text || 'open' }))))) : null,
+            admin && Array.isArray(model.missing) && model.missing.length ? el('p', { class: 'muted', text: 'Data check: ' + model.missing.join('; ') }) : null);
+        return;
+    }
+    // the overview: per kind the families that are sold, then the ones at their end of sale
+    setPlace({ page: 'panw-data', source: 'hardware', view: 'explorer' });
+    const find = el('input', { type: 'search', placeholder: 'Search models, e.g. 3410', autocomplete: 'off', 'aria-label': 'search models', value: preset.q || '' });
+    const box = el('div', {});
+    const kinds = [];
+    for (const r of rows) {
+        let k = kinds.find(x => x.name === r.kind);
+        if (!k) kinds.push(k = { name: r.kind, families: [] });
+        let f = k.families.find(x => x.name === r.family);
+        if (!f) k.families.push(f = { name: r.family, models: [] });
+        f.models.push(r);
+    }
+    function draw() {
+        const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+        const out = [];
+        for (const k of kinds) {
+            const tiles = { current: [], ended: [] };
+            for (const f of k.families) {
+                const models = f.models.filter(r => words.every(w => (r.model + ' ' + f.name).toLowerCase().includes(w)));
+                if (!models.length) continue;
+                const eos = f.models.filter(r => r.end_of_sale).length;
+                const pic = (f.models.find(r => r.picture) || {}).picture;
+                tiles[eos === f.models.length ? 'ended' : 'current'].push(el('div', { class: 'panw-tile' },
+                    pic ? el('img', { src: API + '/panw-data/hardware/images/' + encodeURIComponent(pic), alt: '', loading: 'lazy' }) : el('div', { class: 'panw-tile-nopic' }),
+                    el('h3', {}, f.name, ' ', el('span', { class: 'muted', text: f.models.length + (f.models.length === 1 ? ' model' : ' models') })),
+                    eos > 0 && eos < f.models.length ? el('p', { class: 'badge', text: 'End of sale announced for some models' }) : null,
+                    el('div', { class: 'panw-tile-models' }, models.map(r => el('button', { type: 'button', class: 'panw-model-link', text: r.model, title: r.end_of_sale ? 'end of sale ' + r.end_of_sale : '', onclick: () => open(keyOf(r.model)) })))));
+            }
+            if (tiles.current.length) out.push(el('h3', { text: k.name }), el('div', { class: 'panw-tiles' }, tiles.current));
+            if (tiles.ended.length) out.push(el('h3', { text: k.name + ' - end of sale' }), el('div', { class: 'panw-tiles' }, tiles.ended));
+        }
+        box.replaceChildren(...(out.length ? out : [el('p', { class: 'muted', text: 'No model found.' })]));
+    }
+    find.addEventListener('input', draw);
+    draw();
+    const gaps = rows.filter(r => Array.isArray(r.missing) && r.missing.length);
+    main(...head, el('div', { class: 'card' }, el('div', { class: 'row' }, el('h2', { text: 'Hardware explorer' }), el('span', { class: 'grow' }), find),
+        el('p', { class: 'muted', text: 'Choose a model: panels, components, key figures, limits, life cycle. The data of the tabs Hardware and Compare, prepared per model'
+            + (meta.updated ? ' - updated ' + fmtTime(meta.updated) : '') + '.' }),
+        admin && gaps.length ? el('details', {}, el('summary', { text: 'Data check: ' + gaps.length + ' models with gaps' }),
+            el('ul', {}, gaps.map(r => el('li', {}, el('button', { type: 'button', class: 'panw-model-link', text: r.model, onclick: () => open(keyOf(r.model)) }), ' - ' + r.missing.join('; '))))) : null,
+        box));
 }
 
 // the rows of a table of PANW data (columns of the source; 'url': a link; 'links': list of text / url; 'front': pictures)

@@ -338,6 +338,10 @@ eq( ( array_values( array_filter( $alice( 'GET', 'panw-data' )[1]['sources'], fu
 eq( array( $t['rows'][0]['back'] ?? null, $t['rows'][0]['shared'] ?? null, $t['rows'][0]['parts'] ?? null ), array( array(), array( 'PA-3410', 'PA-3420' ), array() ),
     'hardware: back panel, shared drawing and components of a model in the rows' );
 $js = (string)file_get_contents( __DIR__ . '/../utils/develop/config-viewer/js/panw-data.js' );
+// the explorer: a second view of the source hardware (no source of its own) - the rows carry what it needs
+eq( array( array_key_exists( 'pins', $t['rows'][0] ), array_key_exists( 'missing', $t['rows'][0] ), array_key_exists( 'notes', $t['rows'][0] ), strpos( $js, 'async function panwExplorerPage(' ) !== FALSE,
+        (bool)preg_match( '/function panwExplorerPage[\\s\\S]*?\\n}\\n/', $js, $ex ), strpos( $ex[0] ?? 'innerHTML', 'innerHTML' ), in_array( 'hardware-explorer', array_column( $alice( 'GET', 'panw-data' )[1]['sources'], 'id' ), TRUE ) ),
+    array( TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE ), 'hardware explorer: markers, data check and notes in the rows; the page is built as text; no further source' );
 // the page allows no inline style (Content-Security-Policy style-src 'self'): the bars are <progress>
 eq( array( (bool)preg_match( '/function panwRequirementCheck\\([\\s\\S]*?\\n}\\n/', $js, $mm ), strpos( $mm[0] ?? 'style:', 'style:' ) ), array( TRUE, FALSE ), 'compare: the requirement check sets no inline style' );
 eq( array( strpos( $js, 'function panwModelCard(' ) !== FALSE, (bool)preg_match( '/panwModelCard[\\s\\S]*innerHTML/', $js ) ), array( TRUE, FALSE ), 'hardware: the model view is built from the data as text (no innerHTML)' );
