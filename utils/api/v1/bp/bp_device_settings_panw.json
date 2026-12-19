@@ -1,0 +1,2153 @@
+{
+  "schema": "pan-os-php-config-validation",
+  "version": 1,
+  "description": "Device settings every firewall / Panorama should have (pan-os-php type=config-validation, utils/common/ConfigValidation.php). 'xpath' is relative to the device entry, mgt-config/... to /config. 'logic' is JsonLogic and sees: value (text of the node, null when it is missing), exists, members, entries, expected (of the rule, or the value of its 'variable' from vars=), version. 'scope': which kind of device has the setting - firewall, panorama (Panorama itself; a template is a firewall setting).",
+  "rules": [
+    {
+      "id": "device.system.login-banner",
+      "title": "login-banner",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/login-banner",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "You have accessed a protected system. Log off immediately if you are not an authorized user.",
+      "variable": "LOGIN-BANNER-TEXT",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.timezone",
+      "title": "timezone",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/timezone",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "Europe/Berlin",
+      "variable": "TIMEZONE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.auto-acquire-commit-lock",
+      "title": "management / auto-acquire-commit-lock",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/auto-acquire-commit-lock",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "COMMIT-LOCK",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Iron Skillet used 'yes' for this. Since we ran into several issues, we prefer a default of 'no'."
+    },
+    {
+      "id": "device.setting.management.idle-timeout",
+      "title": "management / idle-timeout",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/idle-timeout",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "60",
+      "variable": "IDLE-TIMEOUT",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.api.key.lifetime",
+      "title": "management / api / key / lifetime",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/api/key/lifetime",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "0",
+      "variable": "API_KEY_LIFETIME",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "It depends. While a lifetime of 0 (=never) might be a security issue, it helps with long-term scripts and monitoring tools."
+    },
+    {
+      "id": "device.setting.management.api.key.certificate",
+      "title": "management / api / key / certificate",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/api/key/certificate",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "api_key_cert",
+      "variable": "API_KEY_CERT",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Must be with a keysize > 2048 bits to omit any warning after the commit."
+    },
+    {
+      "id": "device.setting.management.admin-lockout.failed-attempts",
+      "title": "management / admin-lockout / failed-attempts",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/admin-lockout/failed-attempts",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "5",
+      "variable": "USER-FAILED-ATTEMPTS",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.admin-lockout.lockout-time",
+      "title": "management / admin-lockout / lockout-time",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/admin-lockout/lockout-time",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "10",
+      "variable": "USER-LOCKOUT-TIME",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.rule-require-tag",
+      "title": "management / rule-require-tag",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/rule-require-tag",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "POLICY-REQUIRE-TAG",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.rule-require-description",
+      "title": "management / rule-require-description",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/rule-require-description",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "POLICY-REQUIRE-DESCRIPTION",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.rule-require-audit-comment",
+      "title": "management / rule-require-audit-comment",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/rule-require-audit-comment",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "POLICY-REQUIRE-AUDIT-COMMENT",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.wildcard-topdown-match-mode",
+      "title": "management / wildcard-topdown-match-mode",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/wildcard-topdown-match-mode",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "POLICY-WILDCARD-TOP-DOWN-MATCH",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "The default is 'no', but a 'yes' behaves more 'policy-like' aka first-match-out rather than 'routing-like' aka longest-match. Note: Currently IPv4-only as of PAN-OS 11.2."
+    },
+    {
+      "id": "device.setting.management.rule-hit-count",
+      "title": "management / rule-hit-count",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/rule-hit-count",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "POLICY-HIT-USAGE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.appusage-policy",
+      "title": "management / appusage-policy",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/appusage-policy",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "POLICY-APP-USAGE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.max-rows-in-csv-export",
+      "title": "management / max-rows-in-csv-export",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/max-rows-in-csv-export",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "1048576",
+      "variable": "MAX-ROWS-CSV-EXPORT",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.log-revert-operations",
+      "title": "management / log-revert-operations",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/log-revert-operations",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "CONFIG-LOG-FOR-REVERT-OPERATIONS",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "If this is set to 'no' (default), reverts of the configuration are NOT logged within the 'configuration logs'. Hence: 'yes'."
+    },
+    {
+      "id": "device.setting.management.enable-log-high-dp-load",
+      "title": "management / enable-log-high-dp-load",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/enable-log-high-dp-load",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "LOG-HIGH-DP-LOAD",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.audit-tracking.op-commands",
+      "title": "management / audit-tracking / op-commands",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/audit-tracking/op-commands",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "AUDIT-OP-COMMANDS",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.audit-tracking.ui-actions",
+      "title": "management / audit-tracking / ui-actions",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/audit-tracking/ui-actions",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "AUDIT-UI-ACTIONS",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.audit-tracking.send-syslog",
+      "title": "management / audit-tracking / send-syslog",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/setting/management/audit-tracking/send-syslog",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "SERVER",
+      "variable": "AUDIT-SEND-SYSLOG",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.system.panorama.local-panorama.panorama-server",
+      "title": "panorama / local-panorama / panorama-server",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/system/panorama/local-panorama/panorama-server",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "1.2.3.4",
+      "variable": "PANORAMA-SERVER-1",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.panorama.local-panorama.panorama-server-2",
+      "title": "panorama / local-panorama / panorama-server-2",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/system/panorama/local-panorama/panorama-server-2",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "1.2.3.5",
+      "variable": "PANORAMA-SERVER-2",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.device-monitoring.enabled",
+      "title": "management / device-monitoring / enabled",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/device-monitoring/enabled",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "DEVICE-MONITORING-DATA-TO-PANORAMA",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.disable-commit-recovery",
+      "title": "management / disable-commit-recovery",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/disable-commit-recovery",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "COMMIT-RECOVERY-DISABLE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.commit-recovery-retry",
+      "title": "management / commit-recovery-retry",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/commit-recovery-retry",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "3",
+      "variable": "COMMIT-RECOVERY-ATTEMPTS",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.management.commit-recovery-timeout",
+      "title": "management / commit-recovery-timeout",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/management/commit-recovery-timeout",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "5",
+      "variable": "COMMIT-RECOVERY-RETRIES",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.motd-and-banner.motd-enable",
+      "title": "motd-and-banner / motd-enable",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/motd-and-banner/motd-enable",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "MOTD-ENABLE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": "If no MOTD is set at all, there is no need to have the MOTD enabled. Don't confuse this with the 'Login Banner'."
+    },
+    {
+      "id": "device.mgt-config.password-complexity.enabled",
+      "title": "password-complexity / enabled",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/enabled",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "PW-COMPLEXITY-ENABLED",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.mgt-config.password-complexity.minimum-length",
+      "title": "password-complexity / minimum-length",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/minimum-length",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "12",
+      "variable": "PW-MIN-LENGTH",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.mgt-config.password-complexity.minimum-uppercase-letters",
+      "title": "password-complexity / minimum-uppercase-letters",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/minimum-uppercase-letters",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "1",
+      "variable": "PW-MIN-UPPERCASE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.mgt-config.password-complexity.minimum-lowercase-letters",
+      "title": "password-complexity / minimum-lowercase-letters",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/minimum-lowercase-letters",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "1",
+      "variable": "PW-MIN-LOWERCASE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.mgt-config.password-complexity.minimum-numeric-letters",
+      "title": "password-complexity / minimum-numeric-letters",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/minimum-numeric-letters",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "1",
+      "variable": "PW-MIN-NUMERICS",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.mgt-config.password-complexity.minimum-special-characters",
+      "title": "password-complexity / minimum-special-characters",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/minimum-special-characters",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "1",
+      "variable": "PW-MIN-SPECIAL-CHAR",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.mgt-config.password-complexity.block-repeated-characters",
+      "title": "password-complexity / block-repeated-characters",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/block-repeated-characters",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "3",
+      "variable": "PW-BLOCK-REPEATED-CHARS",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.mgt-config.password-complexity.block-username-inclusion",
+      "title": "password-complexity / block-username-inclusion",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/block-username-inclusion",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "PW-BLOCK-USERNAME-INCL",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.mgt-config.password-complexity.new-password-differs-by-characters",
+      "title": "password-complexity / new-password-differs-by-characters",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/new-password-differs-by-characters",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "3",
+      "variable": "PW-NEW-PW-DIFFER-BY-CHAR",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.mgt-config.password-complexity.password-change-on-first-login",
+      "title": "password-complexity / password-change-on-first-login",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/password-change-on-first-login",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "PW-REQUIRE-CHANGE-FIRST-LOGIN",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.mgt-config.password-complexity.password-history-count",
+      "title": "password-complexity / password-history-count",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "mgt-config/password-complexity/password-history-count",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "24",
+      "variable": "PW-PREVENT-REUSE-LIMIT",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Historically grown value from Iron Skillet, for whatever reason."
+    },
+    {
+      "id": "device.system.service.disable-snmp",
+      "title": "service / disable-snmp",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/service/disable-snmp",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.snmp-setting.snmp-system.contact",
+      "title": "snmp-setting / snmp-system / contact",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/snmp-system/contact",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "SNMP-CONTACT",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.system.snmp-setting.snmp-system.send-event-specific-traps",
+      "title": "snmp-setting / snmp-system / send-event-specific-traps",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/snmp-system/send-event-specific-traps",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.snmp-setting.access-setting.version",
+      "title": "snmp-setting / access-setting / version",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/access-setting/version",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "v3",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": "NOT NEEDED"
+    },
+    {
+      "id": "device.system.snmp-setting.access-setting.version.v3.views.read-all.view.view01.oid",
+      "title": "snmp-setting / access-setting / version / v3 / views / READ-ALL / view / VIEW01 / oid",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/access-setting/version/v3/views/READ-ALL/view/VIEW01/oid",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": ".1",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.system.snmp-setting.access-setting.version.v3.views.read-all.view.view01.mask",
+      "title": "snmp-setting / access-setting / version / v3 / views / READ-ALL / view / VIEW01 / mask",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/access-setting/version/v3/views/READ-ALL/view/VIEW01/mask",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "0x80",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.system.snmp-setting.access-setting.version.v3.views.read-all.view.view01.option",
+      "title": "snmp-setting / access-setting / version / v3 / views / READ-ALL / view / VIEW01 / option",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/access-setting/version/v3/views/READ-ALL/view/VIEW01/option",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "include",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.system.snmp-setting.access-setting.version.v3.users.snmp-user.view",
+      "title": "snmp-setting / access-setting / version / v3 / users / SNMP-USER / view",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/access-setting/version/v3/users/SNMP-USER/view",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "READ-ALL",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.system.snmp-setting.access-setting.version.v3.users.snmp-user.authproto",
+      "title": "snmp-setting / access-setting / version / v3 / users / SNMP-USER / authproto",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/access-setting/version/v3/users/SNMP-USER/authproto",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "SNMPV3-AUTH-PROTOCOL",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.system.snmp-setting.access-setting.version.v3.users.snmp-user.authpwd",
+      "title": "snmp-setting / access-setting / version / v3 / users / SNMP-USER / authpwd",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/access-setting/version/v3/users/SNMP-USER/authpwd",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "SNMPV3-AUTH-PW",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.system.snmp-setting.access-setting.version.v3.users.snmp-user.privproto",
+      "title": "snmp-setting / access-setting / version / v3 / users / SNMP-USER / privproto",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/access-setting/version/v3/users/SNMP-USER/privproto",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "SNMPV3-PRIV-PROTOCOL",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.system.snmp-setting.access-setting.version.v3.users.snmp-user.privpwd",
+      "title": "snmp-setting / access-setting / version / v3 / users / SNMP-USER / privpwd",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/snmp-setting/access-setting/version/v3/users/SNMP-USER/privpwd",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "SNMPV3-PRIV-PW",
+      "variable": null,
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": false,
+      "comment": ""
+    },
+    {
+      "id": "device.system.update-server",
+      "title": "update-server",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/update-server",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "updates.paloaltonetworks.com",
+      "variable": "MGMT-UPDATE-SERVER",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.dns-setting.servers.primary",
+      "title": "dns-setting / servers / primary",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/dns-setting/servers/primary",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "1.2.3.4",
+      "variable": "MGMT-DNS-PRIMARY",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.dns-setting.servers.secondary",
+      "title": "dns-setting / servers / secondary",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/dns-setting/servers/secondary",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "5.6.7.8",
+      "variable": "MGMT-DNS-SECONDARY",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.ntp-servers.primary-ntp-server.ntp-server-address",
+      "title": "ntp-servers / primary-ntp-server / ntp-server-address",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/ntp-servers/primary-ntp-server/ntp-server-address",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "1.2.3.4",
+      "variable": "MGMT-NTP-PRIMARY",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.ntp-servers.secondary-ntp-server.ntp-server-address",
+      "title": "ntp-servers / secondary-ntp-server / ntp-server-address",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/ntp-servers/secondary-ntp-server/ntp-server-address",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "5.6.7.8",
+      "variable": "MGMT-NTP-SECONDARY",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.device-telemetry.threat-prevention",
+      "title": "device-telemetry / threat-prevention",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/device-telemetry/threat-prevention",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "TELEMETRY-THREAT-DATA",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.device-telemetry.device-health-performance",
+      "title": "device-telemetry / device-health-performance",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/device-telemetry/device-health-performance",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "TELEMETRY-HEALTH-DATA",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.device-telemetry.product-usage",
+      "title": "device-telemetry / product-usage",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/device-telemetry/product-usage",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "TELEMETRY-PRODUCT-USAGE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.system.device-telemetry.region",
+      "title": "device-telemetry / region",
+      "area": "device",
+      "scope": [
+        "firewall",
+        "panorama"
+      ],
+      "xpath": "deviceconfig/system/device-telemetry/region",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "de",
+      "variable": "TELEMETRY-REGION",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.vsys.entry.vsys1.setting.ssl-decrypt.allow-forward-decrypted-content",
+      "title": "vsys / entry vsys1 / ssl-decrypt / allow-forward-decrypted-content",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "vsys/entry[@name='vsys1']/setting/ssl-decrypt/allow-forward-decrypted-content",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "CONTENT-FORWARD-DECRYPTED-CONTENT",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Mandatory for Decrypt Mirror Port, among others."
+    },
+    {
+      "id": "device.setting.application.bypass-exceed-queue",
+      "title": "application / bypass-exceed-queue",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/application/bypass-exceed-queue",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "CONTENT-FWD-TCP-EXCEED-APP-ID-QUEUE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Palo Alto Networks recommends that you disable this option for maximum security."
+    },
+    {
+      "id": "device.setting.ctd.tcp-bypass-exceed-queue",
+      "title": "ctd / tcp-bypass-exceed-queue",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/ctd/tcp-bypass-exceed-queue",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "CONTENT-FWD-TCP-EXCEED-CONTENT-INSPECT-QUEUE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Palo Alto Networks recommends that you disable this option for maximum security."
+    },
+    {
+      "id": "device.setting.ctd.udp-bypass-exceed-queue",
+      "title": "ctd / udp-bypass-exceed-queue",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/ctd/udp-bypass-exceed-queue",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "CONTENT-FWD-UDP-EXCEED-CONTENT-INSPECT-QUEUE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Palo Alto Networks recommends that you disable this option for maximum security."
+    },
+    {
+      "id": "device.setting.ctd.allow-http-range",
+      "title": "ctd / allow-http-range",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/ctd/allow-http-range",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "CONTENT-HTTP-PARTIAL-RESPONSE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Palo Alto Networks recommends that you disable this option for maximum security."
+    },
+    {
+      "id": "device.setting.wildfire.public-cloud-server",
+      "title": "wildfire / public-cloud-server",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/public-cloud-server",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "de.wildfire.paloaltonetworks.com",
+      "variable": "WF-PUBLIC-CLOUD",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.file-size-limit.entry.pe.size-limit",
+      "title": "wildfire / file-size-limit / entry pe / size-limit",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/file-size-limit/entry[@name='pe']/size-limit",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "16",
+      "variable": "WF-FILESIZE-PE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.file-size-limit.entry.apk.size-limit",
+      "title": "wildfire / file-size-limit / entry apk / size-limit",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/file-size-limit/entry[@name='apk']/size-limit",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "30",
+      "variable": "WF-FILESIZE-APK",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.file-size-limit.entry.pdf.size-limit",
+      "title": "wildfire / file-size-limit / entry pdf / size-limit",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/file-size-limit/entry[@name='pdf']/size-limit",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "3072",
+      "variable": "WF-FILESIZE-PDF",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.file-size-limit.entry.ms-office.size-limit",
+      "title": "wildfire / file-size-limit / entry ms-office / size-limit",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/file-size-limit/entry[@name='ms-office']/size-limit",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "16384",
+      "variable": "WF-FILESIZE-MS-OFFICE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.file-size-limit.entry.jar.size-limit",
+      "title": "wildfire / file-size-limit / entry jar / size-limit",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/file-size-limit/entry[@name='jar']/size-limit",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "5",
+      "variable": "WF-FILESIZE-JAR",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.file-size-limit.entry.flash.size-limit",
+      "title": "wildfire / file-size-limit / entry flash / size-limit",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/file-size-limit/entry[@name='flash']/size-limit",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "5",
+      "variable": "WF-FILESIZE-FLASH",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.file-size-limit.entry.macosx.size-limit",
+      "title": "wildfire / file-size-limit / entry MacOSX / size-limit",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/file-size-limit/entry[@name='MacOSX']/size-limit",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "10",
+      "variable": "WF-FILESIZE-OSX",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.file-size-limit.entry.archive.size-limit",
+      "title": "wildfire / file-size-limit / entry archive / size-limit",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/file-size-limit/entry[@name='archive']/size-limit",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "50",
+      "variable": "WF-FILESIZE-ARCHIVE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.file-size-limit.entry.linux.size-limit",
+      "title": "wildfire / file-size-limit / entry linux / size-limit",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/file-size-limit/entry[@name='linux']/size-limit",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "50",
+      "variable": "WF-FILESIZE-LINUX",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.file-size-limit.entry.script.size-limit",
+      "title": "wildfire / file-size-limit / entry script / size-limit",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/file-size-limit/entry[@name='script']/size-limit",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "20",
+      "variable": "WF-FILESIZE-SCRIPT",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.report-benign-file",
+      "title": "wildfire / report-benign-file",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/report-benign-file",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "WF-REPORT-BENIGN",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.wildfire.report-grayware-file",
+      "title": "wildfire / report-grayware-file",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/wildfire/report-grayware-file",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "WF-REPORT-GRAYWARE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "device.setting.tcp.bypass-exceed-oo-queue",
+      "title": "tcp / bypass-exceed-oo-queue",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/tcp/bypass-exceed-oo-queue",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "TCP-FWD-EXCEED-OUT-OF-ORDER-QUEUE",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Keeping the default for maximum security."
+    },
+    {
+      "id": "device.setting.tcp.allow-challenge-ack",
+      "title": "tcp / allow-challenge-ack",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/tcp/allow-challenge-ack",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "no",
+      "variable": "TCP-ALLOW-CHALLANGE-ACK",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Keeping the default for maximum security. Details for scenarios, where a 'yes' is considerable: https://knowledgebase.paloaltonetworks.com/KCSArticleDetail?id=kA10g000000boBJCAY"
+    },
+    {
+      "id": "device.setting.tcp.check-timestamp-option",
+      "title": "tcp / check-timestamp-option",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/tcp/check-timestamp-option",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "TCP-DROP-NULL-TIMESTAMP",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Keeping the default for maximum security."
+    },
+    {
+      "id": "device.setting.tcp.asymmetric-path",
+      "title": "tcp / asymmetric-path",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/tcp/asymmetric-path",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "drop",
+      "variable": "TCP-ASYMMETRIC-PATH",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Keeping the default for maximum security."
+    },
+    {
+      "id": "device.setting.tcp.urgent-data",
+      "title": "tcp / urgent-data",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/tcp/urgent-data",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "clear",
+      "variable": "TCP-URGENT-DATA-FLAG",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Keeping the default for maximum security."
+    },
+    {
+      "id": "device.setting.tcp.drop-zero-flag",
+      "title": "tcp / drop-zero-flag",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/tcp/drop-zero-flag",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "TCP-DROP-WITHOUT-FLAG",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Keeping the default for maximum security."
+    },
+    {
+      "id": "device.setting.tcp.strip-mptcp-option",
+      "title": "tcp / strip-mptcp-option",
+      "area": "device",
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "deviceconfig/setting/tcp/strip-mptcp-option",
+      "logic": {
+        "==": [
+          {
+            "var": "value"
+          },
+          {
+            "var": "expected"
+          }
+        ]
+      },
+      "expected": "yes",
+      "variable": "TCP-STRIP-MPTCP-OPTION",
+      "severity": "medium",
+      "source": "iron-skillet",
+      "enabled": true,
+      "comment": "Keeping the default for maximum security."
+    }
+  ]
+}

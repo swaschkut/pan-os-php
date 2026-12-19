@@ -3115,6 +3115,7 @@ class PH
         "device-config-bundle",
         "idmz-onboarding",
         "config-section",
+        "config-validation",
         "master-key",
         "config-anonymize",
         "support-file",
@@ -3162,6 +3163,7 @@ class PH
         "gcp",
         "device-config-bundle",
         "config-section",
+        "config-validation",
         "master-key",
         "config-anonymize",
         "support-file",
@@ -3539,6 +3541,9 @@ class PH
 
         elseif( $type == "config-section" )
             $util = new CONFIG_SECTION__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+
+        elseif( $type == "config-validation" )
+            $util = new CONFIG_VALIDATION__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
 
         elseif( $type == "master-key" )
             $util = new MASTER_KEY__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);

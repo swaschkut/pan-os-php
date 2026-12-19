@@ -2578,6 +2578,11 @@
         "action": [],
         "filter": []
     },
+    "config-validation": {
+        "name": "config-validation",
+        "action": [],
+        "filter": []
+    },
     "config-size": {
         "name": "config-size",
         "action": [],

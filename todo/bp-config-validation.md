@@ -1,6 +1,45 @@
 # Device best-practice settings – create and validate (firewall, Panorama, template / template stack)
 
-**Status:** concept (2026-11-17)
+**Status:** step 1 implemented (2026-12-19, `beta`): `type=config-validation` for a firewall and Panorama itself,
+device settings, validate only. Steps 2 - 4 below: open. The rest of this file is the concept of 2026-11-17.
+
+## Implemented 2026-12-19 (step 1)
+
+* `type=config-validation` (`utils/lib/CONFIG_VALIDATION__.php`), library `utils/common/ConfigValidation.php`,
+  documentation `utils/README_config-validation.md`, tests `tests/test_config_validation.php`
+* **checks are JsonLogic** (`utils/common/JsonLogic.php`) - the form of the best practice checks of Strata Cloud
+  Manager (`lib/resources/scm/scm-bp-checks.json`, `todo/scm-bp-checks.md`); one evaluator for both. Beyond "equal":
+  at least / at most / range / exists / one of / lists
+* rule set `utils/api/v1/bp/bp_device_settings_panw.json`: the 84 rules of `validate_xpath.json` (70 on) with `id`,
+  `title`, `scope`, `logic`, `expected`, `variable`, `severity`, `source`, `enabled`. Every rule is still "equal to
+  expected", every severity `medium` - as the source had neither
+* **firewall and Panorama itself** (the empty Panorama branch of the old script). `scope` of a rule: `mgt-config/*`,
+  `deviceconfig/system/*` (not `system/panorama`) and `deviceconfig/setting/management/*` (not the policy / dataplane
+  ones: `rule-*`, `appusage-policy`, `wildcard-topdown-match-mode`, `enable-log-high-dp-load`, `device-monitoring`,
+  `*commit-recovery*`) are also settings of Panorama (46 rules); `setting/application|ctd|tcp|wildfire` and `vsys` are
+  firewall only (38). **This split is a first classification - to review** (the 10.0 schema files name nearly every
+  path for both; `day1config-Panorama.xml` has 23 of the paths)
+* variables: `vars=customer.json`; a rule whose variable has no value is checked against the default of the rule set
+  and the report says so
+* reports: text, `exportToJson`, `exportToHtml`, `shadow-json`
+* only the XML is read (no object model): a day-1 file with device settings only can be checked
+
+Not done in step 1: `create` / `fix`; a page of the config viewer; `utils/develop/bp_config_validation/` is still
+there (the old script and `validate_xpath*.json` are superseded, the day-1 XML files stay as reference).
+
+## Next
+
+2. **Templates / template stacks and network settings**: the effective value of a rule for a firewall (stack `config`
+   first, then its templates in order), where it comes from, an override of a general template; rules with
+   `area: network` - a first set from the 13 network checks of Strata Cloud Manager (GlobalProtect portal / gateway,
+   zone protection, IPSec crypto, interface management) plus own rules. Device and network settings of different
+   templates add up for one firewall.
+3. **Strata Cloud Manager NGFW folders**: the same rules on folders / snippets (effective value along the folder
+   hierarchy); the 53 device and 13 network checks of `scm-bp-checks.json` run next to the own rules - needs the
+   mapping of their field names (`objectSchemas`) to the XML paths.
+4. `create` / `fix`, the day-1 playbook, the page of the config viewer; `min-version` per rule from the version
+   checks of pan-os-php.
+
 **Code reference:** `alpha` `5aaf3f1`; today `utils/develop/bp_config_validation/` (standalone, firewall only)
 **Related:** [panorama-config-sections.md](panorama-config-sections.md) (`type=config-section`, shared class
 `ConfigSection`), best-practice rows of the Done table in [TODO.md](../TODO.md) (iron-skillet / BP security profiles),

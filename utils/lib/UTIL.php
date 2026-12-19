@@ -95,6 +95,7 @@ require_once(dirname(__FILE__)."/HTMLmerger__.php");
 require_once(dirname(__FILE__)."/TSF__.php");
 require_once(dirname(__FILE__)."/XPATH.php");
 require_once(dirname(__FILE__)."/CONFIG_SECTION__.php");
+require_once(dirname(__FILE__)."/CONFIG_VALIDATION__.php");
 require_once(dirname(__FILE__)."/URL_CHECK__.php");
 require_once(dirname(__FILE__)."/SCM_TENANTS__.php");
 require_once(dirname(__FILE__)."/MASTER_KEY__.php");
