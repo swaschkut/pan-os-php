@@ -338,6 +338,8 @@ eq( ( array_values( array_filter( $alice( 'GET', 'panw-data' )[1]['sources'], fu
 eq( array( $t['rows'][0]['back'] ?? null, $t['rows'][0]['shared'] ?? null, $t['rows'][0]['parts'] ?? null ), array( array(), array( 'PA-3410', 'PA-3420' ), array() ),
     'hardware: back panel, shared drawing and components of a model in the rows' );
 $js = (string)file_get_contents( __DIR__ . '/../utils/develop/config-viewer/js/panw-data.js' );
+// the page allows no inline style (Content-Security-Policy style-src 'self'): the bars are <progress>
+eq( array( (bool)preg_match( '/function panwRequirementCheck\\([\\s\\S]*?\\n}\\n/', $js, $mm ), strpos( $mm[0] ?? 'style:', 'style:' ) ), array( TRUE, FALSE ), 'compare: the requirement check sets no inline style' );
 eq( array( strpos( $js, 'function panwModelCard(' ) !== FALSE, (bool)preg_match( '/panwModelCard[\\s\\S]*innerHTML/', $js ) ), array( TRUE, FALSE ), 'hardware: the model view is built from the data as text (no innerHTML)' );
 // the calculator of a source (training credits estimator): the fields with the list, POST panw-data/<source>/calc for every user
 PanwData::source( 'training-credits' );

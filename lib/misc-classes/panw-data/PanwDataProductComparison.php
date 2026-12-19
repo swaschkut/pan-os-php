@@ -55,6 +55,35 @@ class PanwDataProductComparison extends PanwDataSource
     /** the page writes "na" as "-" in some names (sig-tures, E-bled) and has typos */
     const NAME_FIX = array( 'sig-tures' => 'signatures', 'E-bled' => 'Enabled', 'Bidirectioal' => 'Bidirectional' );
 
+    /** the key figures of a model: label => the name of its row (the first row that matches) */
+    const FIGURES = array( 'Firewall throughput' => '/^app-id firewall throughput/i', 'Threat prevention' => '/^threat prevention throughput/i',
+        'IPsec VPN' => '/^ipsec vpn throughput/i', 'Max sessions' => '/^max sessions/i', 'New sessions / sec' => '/^(new sessions per second|connections per second)/i' );
+
+    /**
+     * a value of the comparison as a number: "7.5 Gbps" -> array( n => 7500 (Mbps), unit => 'bps', short => '7.5 Gbps' ),
+     * "2,200,000" -> array( n => 2200000, unit => '', short => '2.2M' ), "240 GB" -> unit 'B' (n in MB). null: no single
+     * number ("1/11", "Yes", "25 (50 with …)", a text) - such a value stays a text.
+     */
+    public static function number( string $text ): ?array
+    {
+        $t = trim( (string)preg_replace( '/\s+/', ' ', $text ) );
+        if( !preg_match( '/^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([KMGT]?bps|[KMGT]B)?$/i', $t, $m ) )
+            return null;
+        $n = (float)( str_replace( ',', '', $m[1] ) . ( $m[2] ?? '' ) );
+        $u = (string)( $m[3] ?? '' );
+        if( $u === '' )
+        {
+            $short = $n >= 1000000 ? rtrim( rtrim( number_format( $n / 1000000, 1, '.', '' ), '0' ), '.' ) . 'M'
+                : ( $n >= 10000 ? rtrim( rtrim( number_format( $n / 1000, 1, '.', '' ), '0' ), '.' ) . 'K' : rtrim( rtrim( number_format( $n, 2, '.', ',' ), '0' ), '.' ) );
+            return array( 'n' => $n, 'unit' => '', 'short' => $short );
+        }
+        // megabit per second / megabyte as the base
+        $factor = array( '' => 0.000001, 'K' => 0.001, 'M' => 1, 'G' => 1000, 'T' => 1000000 )[strtoupper( strlen( $u ) > 2 && stripos( $u, 'bps' ) !== FALSE ? substr( $u, 0, -3 ) : ( stripos( $u, 'bps' ) !== FALSE ? '' : substr( $u, 0, 1 ) ) )];
+        $bps = stripos( $u, 'bps' ) !== FALSE;
+        return array( 'n' => $n * $factor, 'unit' => $bps ? 'bps' : 'B',
+            'short' => rtrim( rtrim( number_format( $n, 2, '.', ',' ), '0' ), '.' ) . ' ' . ( $bps ? strtoupper( substr( $u, 0, -3 ) ) . 'bps' : strtoupper( $u ) ) );
+    }
+
     public function id(): string
     {
         return 'product-comparison';
@@ -443,6 +472,9 @@ class PanwDataProductComparison extends PanwDataSource
         foreach( explode( ',', (string)( $filter['products'] ?? '' ) ) as $k )
         {
             $k = self::key( $k );
+            // PA-1510 of the hardware is pa-1510-poe of the comparison
+            if( $k !== '' && !isset( $catalog[$k] ) && isset( $catalog[$k . '-poe'] ) )
+                $k .= '-poe';
             if( $k !== '' && isset( $catalog[$k] ) && !in_array( $k, $out, TRUE ) && count( $out ) < self::MAX )
                 $out[] = $k;
         }
@@ -451,7 +483,8 @@ class PanwDataProductComparison extends PanwDataSource
 
     /**
      * one row per feature: group, feature, details, differs, p0 … p<n> (one per model chosen). A value is a text, a list
-     * of links (text / url) or of pictures (source / image)
+     * of links (text / url) or of pictures (source / image). A row of numbers has them as well: num (unit, max, p<i>),
+     * short (p<i>), figure (the label of a key figure: FIGURES)
      */
     public function rows( string $dir, array $filter, int $offset, int $limit ): array
     {
@@ -562,6 +595,33 @@ class PanwDataProductComparison extends PanwDataSource
             foreach( array_keys( $keys ) as $i )
                 $vals[] = json_encode( $r['p' . $i] );
             $r['differs'] = count( array_unique( $vals ) ) > 1;
+            // a row whose values are all numbers of one unit: the numbers as well (bars, key figures, a requirement check) -
+            // num: unit, max, p<i> => n | null; short: p<i> => "7.5 Gbps" / "2.2M"
+            if( in_array( $r['group'], array( 'Product', 'Data ports', 'VM-Series' ), TRUE ) )
+                continue;
+            $num = array();
+            $short = array();
+            $units = array();
+            foreach( array_keys( $keys ) as $i )
+            {
+                $v = $r['p' . $i];
+                $x = is_string( $v ) && $v !== '' ? self::number( $v ) : null;
+                if( is_string( $v ) && $v !== '' && $x === null )
+                    continue 2;
+                $num['p' . $i] = $x['n'] ?? null;
+                if( $x !== null )
+                {
+                    $short['p' . $i] = $x['short'];
+                    $units[$x['unit']] = TRUE;
+                }
+            }
+            if( count( $units ) !== 1 )
+                continue;
+            $r['num'] = array( 'unit' => (string)array_key_first( $units ), 'max' => max( array_filter( $num, 'is_float' ) ) ) + $num;
+            $r['short'] = $short;
+            foreach( self::FIGURES as $label => $re )
+                if( !isset( $r['figure'] ) && preg_match( $re, $r['feature'] ) )
+                    $r['figure'] = $label;
         }
         unset( $r );
         $out = array();

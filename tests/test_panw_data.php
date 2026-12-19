@@ -775,6 +775,12 @@ eq( array( $vals( 'Data ports' )[0] === PanwData::table( $root9, 'hardware', arr
     array( TRUE, array( '8', '4', '', '', '' ), array( '2', '', '', '', '' ), 'Data ports' ), 'compare: the data ports of the hardware (one line per range) and the physical ports by connector' );
 eq( array( $row( 'Product Series' )['p0'] ?? null, $row( 'FACETProduct Series' ), $row( 'Max sessions' ) ), array( 'PA-3500/3400/3200', null, null ), 'compare: FACET rows of the page left out' );
 eq( array( $row( 'App-ID firewall throughput (Appmix)' )['differs'], $t['groups']['Performance'] ?? null ), array( TRUE, '1. measured with AppMix' ), 'compare: differences marked, notes of a group' );
+// a row of numbers carries them (bars, key figures, the requirement check); a value that is no single number stays a text
+$thr = $row( 'App-ID firewall throughput (Appmix)' );
+eq( array( $thr['num']['unit'] ?? null, $thr['num']['max'] ?? null, $thr['num']['p0'] ?? null, $thr['short']['p0'] ?? null, $thr['figure'] ?? null, isset( $row( 'Family' )['num'] ) ),
+    array( 'bps', 35000.0, 35000.0, '35 Gbps', 'Firewall throughput', FALSE ), 'compare: a row of numbers - the numbers in one unit (Mbps), the largest, the short form, the key figure; no numbers for the rows of the product' );
+eq( array_map( function( $v ) { $n = PanwDataProductComparison::number( $v ); return $n === null ? null : $n['n'] . '|' . $n['unit'] . '|' . $n['short']; }, array( '7.5 Gbps', '730 Mbps', '2,200,000', '84,000', '11', '240 GB', '1/11', 'Yes', '25 (50 with a licence)', '' ) ),
+    array( '7500|bps|7.5 Gbps', '730|bps|730 Mbps', '2200000||2.2M', '84000||84K', '11||11', '240000|B|240 GB', null, null, null, null ), 'compare: number() - one number with or without a unit, nothing else' );
 $t2 = PanwData::table( $c13, 'product-comparison', array( 'products' => 'pa-3440,pa-3430', 'differences' => '1' ), 0, 500, $dirOf );
 eq( array_values( array_unique( array_column( array_filter( $t2['rows'], function( $r ) { return $r['group'] !== 'Product'; } ), 'feature' ) ) ), array( 'App-ID firewall throughput (Appmix)' ),
     'compare: only differences (the product rows stay)' );

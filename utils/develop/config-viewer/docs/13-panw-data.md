@@ -56,6 +56,13 @@ for a migration. On the command line the lines are below the row (`type=panw-dat
 API has them as a list too (`port_list`: interfaces, from, to, count, physical, types, connector, speed, notes, source
 page / derived).
 
+**Compare, numbers**: a row whose values are all one number of one unit (7.5 Gbps, 2,200,000) shows a bar below each
+value - its share of the largest value of the row. **Check a requirement with growth** above the table: choose a limit
+(a row of plain numbers: rules, objects, sessions …), what you need today and the growth expected - per model what
+remains or how far it is over the limit (calculated in the page, nothing stored). A value that is no single number
+("1/11", a text) stays a text, without bar. The API has the numbers per row: `num` (unit `bps` in Mbps, `B` in MB or
+none; `max`; `p0` …), `short` ("7.5 Gbps", "2.2M") and `figure` (the label of a key figure).
+
 The data ports come with the next **Update** of Hardware.
 
 ### One model: panels and components
@@ -71,6 +78,10 @@ A click on a **model** of the table (or a search that finds one model) opens its
   port, high availability, management, console, USB, status, power, cooling, storage, wireless, other).
 * a click on a component shows the description of the reference below the drawing.
 * end of sale / end of life / last supported OS / replacement of the model, the documents.
+
+* the **key figures** of the model above the views (firewall throughput, threat prevention, IPsec VPN, max sessions,
+  new sessions per second) - the values of the source Compare, when it has data of the model; **Compare** opens the
+  model there.
 
 The numbers are the ones the vendor prints in the drawing; the drawing itself is not changed (no markers of our own).
 The API has the same per row: `back`, `back_exact`, `shared`, `shared_back`, `parts` (panel, item, name, category,

@@ -1,0 +1,312 @@
+diff --git a/CHANGELOG.txt b/CHANGELOG.txt
+index 265df4b91..60be4f1f1 100755
+--- a/CHANGELOG.txt
++++ b/CHANGELOG.txt
+@@ -2,6 +2,7 @@ CHANGELOG
+ 
+ 2.1.63
+ UTIL:
++* config-viewer, PANW data | Compare: a row of numbers shows a bar below each value (share of the largest value of the row); NEW "Check a requirement with growth" - a limit of the comparison, what is needed today and the growth expected: per model what remains / how far over the limit. Hardware, model view: the key figures of the model (firewall throughput, threat prevention, IPsec VPN, max sessions, new sessions per second) from the source Compare and a button into Compare. type=panw-data source=product-comparison: rows of numbers carry num (unit, max, p<i>), short, figure (PanwDataProductComparison::number, FIGURES); products=pa-1510 finds pa-1510-poe
+ * config-viewer, PANW data | Hardware: a model has a view of its own (click on the model): product view / front panel / back panel with the drawings of the hardware reference and, next to the drawing, every component numbered as in the drawing (data ports, HA1 / HSCI, MGT, console, USB, LEDs, drives, fans, power) with a short form (12 x RJ-45 10M/100M/1G), category and the description of the reference; a drawing used for several models is named (shared drawing); end of sale / end of life / last OS. type=panw-data source=hardware: the back panel pages are read as well (pictures <family>-back-<n>), rows carry back, shared, shared_back, parts (PanwDataPorts::parts / partsForModel). Needs an update of the source Hardware
+ * type=scm-export area=config | leaf check in rounds: of the folders in between with another count only the topmost is read directly (usually All); the folders below it are counted again with every owner its answer held (predefined snippets whose objects only All and the folders in between show, e.g. hip-default, predefined regions) - one direct query instead of one per folder; "total" asked once per folder
+ * type=scm-export area=config | faster on large tenants (measured: the time goes into the number of requests, not the data): a type whose first 8 queries all answer HTTP 5xx is not queried any further (one checklist item "Types answering with a server error" instead of one failed endpoint per container; manifest.json config.server_error_types); config-parallel default 16, lowered once to 8 after an HTTP 429 (warning, config.parallel_lowered); leaf check: predefined entries every folder answer holds (owners outside the hierarchy, objects without a folder / snippet field) count as visible everywhere - no more direct queries for regions, IKE / IPsec crypto profiles … because of them
+diff --git a/lib/misc-classes/panw-data/PanwDataProductComparison.php b/lib/misc-classes/panw-data/PanwDataProductComparison.php
+index 674fa014e..5dbedd9b7 100644
+--- a/lib/misc-classes/panw-data/PanwDataProductComparison.php
++++ b/lib/misc-classes/panw-data/PanwDataProductComparison.php
+@@ -55,6 +55,35 @@ class PanwDataProductComparison extends PanwDataSource
+     /** the page writes "na" as "-" in some names (sig-tures, E-bled) and has typos */
+     const NAME_FIX = array( 'sig-tures' => 'signatures', 'E-bled' => 'Enabled', 'Bidirectioal' => 'Bidirectional' );
+ 
++    /** the key figures of a model: label => the name of its row (the first row that matches) */
++    const FIGURES = array( 'Firewall throughput' => '/^app-id firewall throughput/i', 'Threat prevention' => '/^threat prevention throughput/i',
++        'IPsec VPN' => '/^ipsec vpn throughput/i', 'Max sessions' => '/^max sessions/i', 'New sessions / sec' => '/^(new sessions per second|connections per second)/i' );
++
++    /**
++     * a value of the comparison as a number: "7.5 Gbps" -> array( n => 7500 (Mbps), unit => 'bps', short => '7.5 Gbps' ),
++     * "2,200,000" -> array( n => 2200000, unit => '', short => '2.2M' ), "240 GB" -> unit 'B' (n in MB). null: no single
++     * number ("1/11", "Yes", "25 (50 with …)", a text) - such a value stays a text.
++     */
++    public static function number( string $text ): ?array
++    {
++        $t = trim( (string)preg_replace( '/\s+/', ' ', $text ) );
++        if( !preg_match( '/^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([KMGT]?bps|[KMGT]B)?$/i', $t, $m ) )
++            return null;
++        $n = (float)( str_replace( ',', '', $m[1] ) . ( $m[2] ?? '' ) );
++        $u = (string)( $m[3] ?? '' );
++        if( $u === '' )
++        {
++            $short = $n >= 1000000 ? rtrim( rtrim( number_format( $n / 1000000, 1, '.', '' ), '0' ), '.' ) . 'M'
++                : ( $n >= 10000 ? rtrim( rtrim( number_format( $n / 1000, 1, '.', '' ), '0' ), '.' ) . 'K' : rtrim( rtrim( number_format( $n, 2, '.', ',' ), '0' ), '.' ) );
++            return array( 'n' => $n, 'unit' => '', 'short' => $short );
++        }
++        // megabit per second / megabyte as the base
++        $factor = array( '' => 0.000001, 'K' => 0.001, 'M' => 1, 'G' => 1000, 'T' => 1000000 )[strtoupper( strlen( $u ) > 2 && stripos( $u, 'bps' ) !== FALSE ? substr( $u, 0, -3 ) : ( stripos( $u, 'bps' ) !== FALSE ? '' : substr( $u, 0, 1 ) ) )];
++        $bps = stripos( $u, 'bps' ) !== FALSE;
++        return array( 'n' => $n * $factor, 'unit' => $bps ? 'bps' : 'B',
++            'short' => rtrim( rtrim( number_format( $n, 2, '.', ',' ), '0' ), '.' ) . ' ' . ( $bps ? strtoupper( substr( $u, 0, -3 ) ) . 'bps' : strtoupper( $u ) ) );
++    }
++
+     public function id(): string
+     {
+         return 'product-comparison';
+@@ -443,6 +472,9 @@ class PanwDataProductComparison extends PanwDataSource
+         foreach( explode( ',', (string)( $filter['products'] ?? '' ) ) as $k )
+         {
+             $k = self::key( $k );
++            // PA-1510 of the hardware is pa-1510-poe of the comparison
++            if( $k !== '' && !isset( $catalog[$k] ) && isset( $catalog[$k . '-poe'] ) )
++                $k .= '-poe';
+             if( $k !== '' && isset( $catalog[$k] ) && !in_array( $k, $out, TRUE ) && count( $out ) < self::MAX )
+                 $out[] = $k;
+         }
+@@ -451,7 +483,8 @@ class PanwDataProductComparison extends PanwDataSource
+ 
+     /**
+      * one row per feature: group, feature, details, differs, p0 … p<n> (one per model chosen). A value is a text, a list
+-     * of links (text / url) or of pictures (source / image)
++     * of links (text / url) or of pictures (source / image). A row of numbers has them as well: num (unit, max, p<i>),
++     * short (p<i>), figure (the label of a key figure: FIGURES)
+      */
+     public function rows( string $dir, array $filter, int $offset, int $limit ): array
+     {
+@@ -562,6 +595,33 @@ class PanwDataProductComparison extends PanwDataSource
+             foreach( array_keys( $keys ) as $i )
+                 $vals[] = json_encode( $r['p' . $i] );
+             $r['differs'] = count( array_unique( $vals ) ) > 1;
++            // a row whose values are all numbers of one unit: the numbers as well (bars, key figures, a requirement check) -
++            // num: unit, max, p<i> => n | null; short: p<i> => "7.5 Gbps" / "2.2M"
++            if( in_array( $r['group'], array( 'Product', 'Data ports', 'VM-Series' ), TRUE ) )
++                continue;
++            $num = array();
++            $short = array();
++            $units = array();
++            foreach( array_keys( $keys ) as $i )
++            {
++                $v = $r['p' . $i];
++                $x = is_string( $v ) && $v !== '' ? self::number( $v ) : null;
++                if( is_string( $v ) && $v !== '' && $x === null )
++                    continue 2;
++                $num['p' . $i] = $x['n'] ?? null;
++                if( $x !== null )
++                {
++                    $short['p' . $i] = $x['short'];
++                    $units[$x['unit']] = TRUE;
++                }
++            }
++            if( count( $units ) !== 1 )
++                continue;
++            $r['num'] = array( 'unit' => (string)array_key_first( $units ), 'max' => max( array_filter( $num, 'is_float' ) ) ) + $num;
++            $r['short'] = $short;
++            foreach( self::FIGURES as $label => $re )
++                if( !isset( $r['figure'] ) && preg_match( $re, $r['feature'] ) )
++                    $r['figure'] = $label;
+         }
+         unset( $r );
+         $out = array();
+diff --git a/tests/test_config_viewer_panw_data.php b/tests/test_config_viewer_panw_data.php
+index ab38cbfe8..f2026f308 100644
+--- a/tests/test_config_viewer_panw_data.php
++++ b/tests/test_config_viewer_panw_data.php
+@@ -338,6 +338,8 @@ eq( ( array_values( array_filter( $alice( 'GET', 'panw-data' )[1]['sources'], fu
+ eq( array( $t['rows'][0]['back'] ?? null, $t['rows'][0]['shared'] ?? null, $t['rows'][0]['parts'] ?? null ), array( array(), array( 'PA-3410', 'PA-3420' ), array() ),
+     'hardware: back panel, shared drawing and components of a model in the rows' );
+ $js = (string)file_get_contents( __DIR__ . '/../utils/develop/config-viewer/js/panw-data.js' );
++// the page allows no inline style (Content-Security-Policy style-src 'self'): the bars are <progress>
++eq( array( (bool)preg_match( '/function panwRequirementCheck\\([\\s\\S]*?\\n}\\n/', $js, $mm ), strpos( $mm[0] ?? 'style:', 'style:' ) ), array( TRUE, FALSE ), 'compare: the requirement check sets no inline style' );
+ eq( array( strpos( $js, 'function panwModelCard(' ) !== FALSE, (bool)preg_match( '/panwModelCard[\\s\\S]*innerHTML/', $js ) ), array( TRUE, FALSE ), 'hardware: the model view is built from the data as text (no innerHTML)' );
+ // the calculator of a source (training credits estimator): the fields with the list, POST panw-data/<source>/calc for every user
+ PanwData::source( 'training-credits' );
+diff --git a/tests/test_panw_data.php b/tests/test_panw_data.php
+index dc031da21..b79efd395 100644
+--- a/tests/test_panw_data.php
++++ b/tests/test_panw_data.php
+@@ -775,6 +775,12 @@ eq( array( $vals( 'Data ports' )[0] === PanwData::table( $root9, 'hardware', arr
+     array( TRUE, array( '8', '4', '', '', '' ), array( '2', '', '', '', '' ), 'Data ports' ), 'compare: the data ports of the hardware (one line per range) and the physical ports by connector' );
+ eq( array( $row( 'Product Series' )['p0'] ?? null, $row( 'FACETProduct Series' ), $row( 'Max sessions' ) ), array( 'PA-3500/3400/3200', null, null ), 'compare: FACET rows of the page left out' );
+ eq( array( $row( 'App-ID firewall throughput (Appmix)' )['differs'], $t['groups']['Performance'] ?? null ), array( TRUE, '1. measured with AppMix' ), 'compare: differences marked, notes of a group' );
++// a row of numbers carries them (bars, key figures, the requirement check); a value that is no single number stays a text
++$thr = $row( 'App-ID firewall throughput (Appmix)' );
++eq( array( $thr['num']['unit'] ?? null, $thr['num']['max'] ?? null, $thr['num']['p0'] ?? null, $thr['short']['p0'] ?? null, $thr['figure'] ?? null, isset( $row( 'Family' )['num'] ) ),
++    array( 'bps', 35000.0, 35000.0, '35 Gbps', 'Firewall throughput', FALSE ), 'compare: a row of numbers - the numbers in one unit (Mbps), the largest, the short form, the key figure; no numbers for the rows of the product' );
++eq( array_map( function( $v ) { $n = PanwDataProductComparison::number( $v ); return $n === null ? null : $n['n'] . '|' . $n['unit'] . '|' . $n['short']; }, array( '7.5 Gbps', '730 Mbps', '2,200,000', '84,000', '11', '240 GB', '1/11', 'Yes', '25 (50 with a licence)', '' ) ),
++    array( '7500|bps|7.5 Gbps', '730|bps|730 Mbps', '2200000||2.2M', '84000||84K', '11||11', '240000|B|240 GB', null, null, null, null ), 'compare: number() - one number with or without a unit, nothing else' );
+ $t2 = PanwData::table( $c13, 'product-comparison', array( 'products' => 'pa-3440,pa-3430', 'differences' => '1' ), 0, 500, $dirOf );
+ eq( array_values( array_unique( array_column( array_filter( $t2['rows'], function( $r ) { return $r['group'] !== 'Product'; } ), 'feature' ) ) ), array( 'App-ID firewall throughput (Appmix)' ),
+     'compare: only differences (the product rows stay)' );
+diff --git a/todo/config-viewer-panw-hardware-model-view.md b/todo/config-viewer-panw-hardware-model-view.md
+index 0650f4ede..07b2f3e8c 100644
+--- a/todo/config-viewer-panw-hardware-model-view.md
++++ b/todo/config-viewer-panw-hardware-model-view.md
+@@ -1,6 +1,6 @@
+ # Config viewer, PANW data: the hardware page per model (panels, components, key figures)
+ 
+-Status: step 1 built (2026-12-19). Code: `lib/misc-classes/panw-data/PanwDataHardware.php`, `PanwDataPorts.php`
++Status: steps 1 and 2 built (2026-12-19). Code: `lib/misc-classes/panw-data/PanwDataHardware.php`, `PanwDataPorts.php`
+ (`parts()`, `partsForModel()`), `utils/develop/config-viewer/js/panw-data.js` (`panwModelCard`), docs
+ `utils/develop/config-viewer/docs/13-panw-data.md`.
+ 
+@@ -15,11 +15,19 @@ drawing, the key figures, the life cycle - instead of one table row with a small
+ * the models that share a drawing (`shared`, `shared_back`)
+ * viewer: model view (product view / front panel / back panel, components, description of a component, life cycle)
+ 
++## Step 2 (built, 2026-12-19)
++
++* values of the source Compare as number + unit (`PanwDataProductComparison::number()`; rows carry `num`, `short`,
++  `figure`) - only a value that is one number; "1/11" and texts stay texts
++* Compare: bars per row of numbers, "Check a requirement with growth"
++* model view: key figures (`FIGURES`: by the name of the row) and a button into Compare
++
++Open: the names of the rows of the live comparison were not read for this step (`FIGURES` follows the names of the copy
++of 2021 and of the aliases) - a key figure that does not show: its row is named otherwise now.
++
+ ## Next
+ 
+-1. Key figures of the model in its view (firewall / threat prevention / IPsec throughput, sessions, new sessions per
+-   second) - the data is in the source Compare (`product-comparison`); needs the values as number + unit (today text
+-   of the vendor page), which is also the base for bars in Compare and a "requirement + growth" check per limit.
++1. Values of two numbers ("1/11": base / maximum of virtual systems) as two rows or two numbers.
+ 2. Family tiles (picture, number of models, end-of-sale note) instead of the row of family buttons.
+ 3. Markers of our own on the drawing (click on the drawing selects the component) - needs coordinates per drawing: the
+    vendor prints the numbers into the picture, their position is not in the page. Open: by hand per drawing (a small
+diff --git a/utils/develop/config-viewer/docs/13-panw-data.md b/utils/develop/config-viewer/docs/13-panw-data.md
+index 54cdc7788..19ae587c2 100644
+--- a/utils/develop/config-viewer/docs/13-panw-data.md
++++ b/utils/develop/config-viewer/docs/13-panw-data.md
+@@ -56,6 +56,13 @@ for a migration. On the command line the lines are below the row (`type=panw-dat
+ API has them as a list too (`port_list`: interfaces, from, to, count, physical, types, connector, speed, notes, source
+ page / derived).
+ 
++**Compare, numbers**: a row whose values are all one number of one unit (7.5 Gbps, 2,200,000) shows a bar below each
++value - its share of the largest value of the row. **Check a requirement with growth** above the table: choose a limit
++(a row of plain numbers: rules, objects, sessions …), what you need today and the growth expected - per model what
++remains or how far it is over the limit (calculated in the page, nothing stored). A value that is no single number
++("1/11", a text) stays a text, without bar. The API has the numbers per row: `num` (unit `bps` in Mbps, `B` in MB or
++none; `max`; `p0` …), `short` ("7.5 Gbps", "2.2M") and `figure` (the label of a key figure).
++
+ The data ports come with the next **Update** of Hardware.
+ 
+ ### One model: panels and components
+@@ -72,6 +79,10 @@ A click on a **model** of the table (or a search that finds one model) opens its
+ * a click on a component shows the description of the reference below the drawing.
+ * end of sale / end of life / last supported OS / replacement of the model, the documents.
+ 
++* the **key figures** of the model above the views (firewall throughput, threat prevention, IPsec VPN, max sessions,
++  new sessions per second) - the values of the source Compare, when it has data of the model; **Compare** opens the
++  model there.
++
+ The numbers are the ones the vendor prints in the drawing; the drawing itself is not changed (no markers of our own).
+ The API has the same per row: `back`, `back_exact`, `shared`, `shared_back`, `parts` (panel, item, name, category,
+ summary, text). Families with a PDF only and chassis have no components. Back panel and components come with the next
+diff --git a/utils/develop/config-viewer/js/panw-data.js b/utils/develop/config-viewer/js/panw-data.js
+index d41cb0883..197e14aaf 100644
+--- a/utils/develop/config-viewer/js/panw-data.js
++++ b/utils/develop/config-viewer/js/panw-data.js
+@@ -277,6 +277,15 @@ function panwModelCard(sourceId, r, close) {
+             : [el('p', { class: 'muted', text: mine.length ? 'Select a component: the numbers are the ones in the drawing.' : '' })]));
+     }
+     draw();
++    // the key figures of the model (rows of the source Compare marked as key figure) - none: nothing shown
++    const figures = el('div', { class: 'panw-model-figures' });
++    const key = String(r.model || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
++    if (key) api('GET', 'panw-data/product-comparison?limit=500&products=' + encodeURIComponent(key)).then(t => {
++        const rows = (t.rows || []).filter(x => x.figure && x.short && x.short.p0);
++        if (rows.length) figures.replaceChildren(...rows.map(x => el('div', { class: 'panw-model-figure', title: x.feature + (x.details ? ' - ' + x.details : '') },
++            el('span', { class: 'muted', text: x.figure }), el('b', { text: x.short.p0 }))),
++            el('button', { type: 'button', text: 'Compare', title: 'this model in Compare: add others there', onclick: () => run(() => showPanwData('product-comparison', { products: key })) }));
++    }).catch(() => {});
+     const eol = r.end_of_sale || r.end_of_life;
+     const link = (l) => l && /^https:\/\//.test(l.url || '') ? el('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.text || 'open' }) : null;
+     return el('div', { class: 'card panw-model' },
+@@ -284,7 +293,7 @@ function panwModelCard(sourceId, r, close) {
+             el('span', { class: 'grow' }), el('button', { type: 'button', text: 'Close', onclick: close })),
+         eol ? el('div', { class: 'panw-model-eol' }, [['End of sale', r.end_of_sale], ['End of life', r.end_of_life], ['Last supported OS', r.last_os], ['Replacement', r.replacement]]
+             .filter(x => x[1]).map(x => el('span', {}, el('span', { class: 'muted', text: x[0] + ' ' }), el('b', { text: String(x[1]) })))) : null,
+-        tabs, el('div', { class: 'panw-model-body' }, el('div', { class: 'panw-model-left' }, stage, detail), guide),
++        figures, tabs, el('div', { class: 'panw-model-body' }, el('div', { class: 'panw-model-left' }, stage, detail), guide),
+         el('div', { class: 'row panw-model-foot' }, el('span', { class: 'muted', text: 'Drawings and components: hardware reference of Palo Alto Networks. Some drawings cover several models - read the list of this model.' }),
+             el('span', { class: 'grow' }), list(r.links).slice(0, 4).map(link)));
+ }
+@@ -880,10 +889,14 @@ async function panwComparePage(src, tabs, info, meta, preset) {
+                 const note = (t.groups || {})[group];
+                 rows.push(el('tr', { class: 'panw-group' }, el('th', { colspan: String(cols.length + 1), text: group }, note ? el('div', { class: 'muted', text: note }) : null)));
+             }
++            // a row of numbers: a bar below each value (its share of the largest value of the row; <progress>: the page
++            // allows no inline style)
++            const bar = (k, i) => r.num && typeof r.num[k] === 'number' && r.num.max > 0
++                ? el('td', { class: 'wrap' }, String(r[k]), el('progress', { class: 'panw-bar panw-bar-' + (i % 4), max: '100', value: String(Math.max(1, Math.round(100 * r.num[k] / r.num.max))), 'aria-hidden': 'true' })) : cell(r[k]);
+             rows.push(el('tr', { class: r.differs && cols.length > 1 ? 'panw-diff' : '' }, el('td', { class: 'wrap', title: r.details || '' }, r.feature, r.details ? el('span', { class: 'muted', text: ' *' }) : null),
+-                cols.map(k => cell(r[k]))));
++                cols.map(bar)));
+         }
+-        body.replaceChildren(el('p', { class: 'muted', text: 'Rows with different values are marked. * hover for a note.' + (t.total === 0 ? ' Nothing found.' : '') }),
++        body.replaceChildren(panwRequirementCheck(t, cols), el('p', { class: 'muted', text: 'Rows with different values are marked. * hover for a note.' + (t.total === 0 ? ' Nothing found.' : '') }),
+             el('div', { class: 'tablewrap' }, el('table', { class: 'panw-compare' }, el('thead', {}, head), el('tbody', {}, rows))));
+     }
+     const pickCard = el('div', { class: 'card' },
+@@ -900,6 +913,40 @@ async function panwComparePage(src, tabs, info, meta, preset) {
+     if (meta) await load();
+ }
+ 
++// compare: a requirement against a limit of the models chosen - the limit (a row of plain numbers: rules, objects,
++// sessions, …), what is needed today and the growth expected; per model what remains. Calculated in the page from the
++// numbers of the rows (num); nothing is stored.
++function panwRequirementCheck(t, cols) {
++    const limits = t.rows.filter(r => r.num && r.num.unit === '');
++    if (!limits.length) return null;
++    const metric = el('select', {}, limits.map((r, i) => el('option', { value: String(i), text: r.feature })));
++    const need = el('input', { type: 'number', min: '0', step: '1', value: '' , placeholder: 'e.g. 9000' });
++    const growth = el('input', { type: 'number', min: '0', max: '1000', step: '1', value: '20' });
++    const out = el('div', {});
++    const fmt = (n) => Math.round(n).toLocaleString('en-US');
++    function calc() {
++        const r = limits[Number(metric.value)] || limits[0];
++        const n = Number(need.value), g = Math.max(0, Number(growth.value) || 0);
++        if (!(n > 0)) { out.replaceChildren(el('p', { class: 'muted', text: 'Enter what you need today.' })); return; }
++        const projected = Math.ceil(n * (1 + g / 100));
++        out.replaceChildren(el('p', {}, el('b', { text: 'Projected requirement: ' + fmt(projected) }), ' (' + fmt(n) + ' plus ' + g + ' % growth, rounded up)'),
++            el('div', { class: 'panw-req-models' }, cols.map(k => {
++                const limit = r.num[k];
++                if (typeof limit !== 'number') return el('div', { class: 'panw-req-model' }, el('span', { class: 'muted', text: t.columns[k] }), el('p', { class: 'muted', text: 'no value' }));
++                const left = limit - projected;
++                return el('div', { class: 'panw-req-model' }, el('span', { class: 'muted', text: t.columns[k] }),
++                    el('p', { class: left >= 0 ? 'panw-req-ok' : 'panw-req-over', text: left >= 0 ? fmt(left) + ' remaining' : fmt(-left) + ' over the limit' }),
++                    el('progress', { class: 'panw-bar panw-bar-wide ' + (left >= 0 ? 'panw-bar-ok' : 'panw-bar-over'), max: '100', value: String(Math.min(100, Math.max(1, Math.round(100 * projected / limit)))), 'aria-hidden': 'true' }),
++                    el('span', { class: 'muted', text: fmt(projected) + ' / ' + fmt(limit) }));
++            })),
++            el('p', { class: 'muted', text: 'Limits of the product comparison of Palo Alto Networks. Confirm model, PAN-OS release and licence before choosing hardware.' }));
++    }
++    for (const i of [metric, need, growth]) i.addEventListener('input', calc);
++    calc();
++    return el('details', { class: 'panw-req' }, el('summary', { text: 'Check a requirement with growth' }),
++        el('div', { class: 'row' }, field('Limit', metric), field('Needed today', need), field('Expected growth (%)', growth)), out);
++}
++
+ // above the tabs: export of all PANW data (every user: one zip with the date of the export); "Update all" and the import
+ // of an export (administrator / user allowed to update). Threat Vault (live), the sign-in and keys are never in it.
+ function panwUpdateAll(list, src) {
+diff --git a/utils/develop/config-viewer/style.css b/utils/develop/config-viewer/style.css
+index 7bc937226..90e2903bf 100644
+--- a/utils/develop/config-viewer/style.css
++++ b/utils/develop/config-viewer/style.css
+@@ -392,6 +392,20 @@ table.panw-compare th, table.panw-compare td { vertical-align: top; }
+ table.panw-compare tr.panw-group th { background: var(--bg-soft, #f3f5f8); text-align: left; }
+ table.panw-compare tr.panw-diff td { background: #fff8e1; }
+ table.panw-compare tr.panw-diff td:first-child { font-weight: 600; }
++progress.panw-bar { display: block; width: 100%; max-width: 220px; height: 5px; margin-top: 4px; accent-color: #1f4fd8; }
++progress.panw-bar-wide { height: 12px; max-width: none; }
++progress.panw-bar-1 { accent-color: #2f7f73; } progress.panw-bar-2 { accent-color: #8a5a00; } progress.panw-bar-3 { accent-color: #6b4fa0; }
++progress.panw-bar-ok { accent-color: #3fae4a; } progress.panw-bar-over { accent-color: #b3261e; }
++details.panw-req { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; background: var(--bg); }
++details.panw-req summary { font-weight: 600; cursor: pointer; }
++.panw-req-models { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
++.panw-req-model { background: #fff; border-radius: 8px; padding: 10px 12px; }
++.panw-req-model p { margin: 4px 0; font-weight: 600; }
++.panw-req-ok { color: var(--ok); } .panw-req-over { color: var(--warn); }
++.panw-model-figures { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; margin: 8px 0; }
++.panw-model-figures:empty { display: none; }
++.panw-model-figure { display: flex; flex-direction: column; }
++.panw-model-figure b { font-size: 22px; }
+ /* tab PANW data: a text of several lines (the end-of-life policy: paragraphs, list items) */
+ td.panw-lines { white-space: pre-line; min-width: 420px; }
+ /* affected / fixed of an advisory: one line per version (a long one wraps, nothing cut off) */

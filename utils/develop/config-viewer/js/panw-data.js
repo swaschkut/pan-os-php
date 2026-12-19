@@ -277,6 +277,15 @@ function panwModelCard(sourceId, r, close) {
             : [el('p', { class: 'muted', text: mine.length ? 'Select a component: the numbers are the ones in the drawing.' : '' })]));
     }
     draw();
+    // the key figures of the model (rows of the source Compare marked as key figure) - none: nothing shown
+    const figures = el('div', { class: 'panw-model-figures' });
+    const key = String(r.model || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (key) api('GET', 'panw-data/product-comparison?limit=500&products=' + encodeURIComponent(key)).then(t => {
+        const rows = (t.rows || []).filter(x => x.figure && x.short && x.short.p0);
+        if (rows.length) figures.replaceChildren(...rows.map(x => el('div', { class: 'panw-model-figure', title: x.feature + (x.details ? ' - ' + x.details : '') },
+            el('span', { class: 'muted', text: x.figure }), el('b', { text: x.short.p0 }))),
+            el('button', { type: 'button', text: 'Compare', title: 'this model in Compare: add others there', onclick: () => run(() => showPanwData('product-comparison', { products: key })) }));
+    }).catch(() => {});
     const eol = r.end_of_sale || r.end_of_life;
     const link = (l) => l && /^https:\/\//.test(l.url || '') ? el('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.text || 'open' }) : null;
     return el('div', { class: 'card panw-model' },
@@ -284,7 +293,7 @@ function panwModelCard(sourceId, r, close) {
             el('span', { class: 'grow' }), el('button', { type: 'button', text: 'Close', onclick: close })),
         eol ? el('div', { class: 'panw-model-eol' }, [['End of sale', r.end_of_sale], ['End of life', r.end_of_life], ['Last supported OS', r.last_os], ['Replacement', r.replacement]]
             .filter(x => x[1]).map(x => el('span', {}, el('span', { class: 'muted', text: x[0] + ' ' }), el('b', { text: String(x[1]) })))) : null,
-        tabs, el('div', { class: 'panw-model-body' }, el('div', { class: 'panw-model-left' }, stage, detail), guide),
+        figures, tabs, el('div', { class: 'panw-model-body' }, el('div', { class: 'panw-model-left' }, stage, detail), guide),
         el('div', { class: 'row panw-model-foot' }, el('span', { class: 'muted', text: 'Drawings and components: hardware reference of Palo Alto Networks. Some drawings cover several models - read the list of this model.' }),
             el('span', { class: 'grow' }), list(r.links).slice(0, 4).map(link)));
 }
@@ -880,10 +889,14 @@ async function panwComparePage(src, tabs, info, meta, preset) {
                 const note = (t.groups || {})[group];
                 rows.push(el('tr', { class: 'panw-group' }, el('th', { colspan: String(cols.length + 1), text: group }, note ? el('div', { class: 'muted', text: note }) : null)));
             }
+            // a row of numbers: a bar below each value (its share of the largest value of the row; <progress>: the page
+            // allows no inline style)
+            const bar = (k, i) => r.num && typeof r.num[k] === 'number' && r.num.max > 0
+                ? el('td', { class: 'wrap' }, String(r[k]), el('progress', { class: 'panw-bar panw-bar-' + (i % 4), max: '100', value: String(Math.max(1, Math.round(100 * r.num[k] / r.num.max))), 'aria-hidden': 'true' })) : cell(r[k]);
             rows.push(el('tr', { class: r.differs && cols.length > 1 ? 'panw-diff' : '' }, el('td', { class: 'wrap', title: r.details || '' }, r.feature, r.details ? el('span', { class: 'muted', text: ' *' }) : null),
-                cols.map(k => cell(r[k]))));
+                cols.map(bar)));
         }
-        body.replaceChildren(el('p', { class: 'muted', text: 'Rows with different values are marked. * hover for a note.' + (t.total === 0 ? ' Nothing found.' : '') }),
+        body.replaceChildren(panwRequirementCheck(t, cols), el('p', { class: 'muted', text: 'Rows with different values are marked. * hover for a note.' + (t.total === 0 ? ' Nothing found.' : '') }),
             el('div', { class: 'tablewrap' }, el('table', { class: 'panw-compare' }, el('thead', {}, head), el('tbody', {}, rows))));
     }
     const pickCard = el('div', { class: 'card' },
@@ -898,6 +911,40 @@ async function panwComparePage(src, tabs, info, meta, preset) {
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }),
         tabs, info, meta ? [pickCard] : []);
     if (meta) await load();
+}
+
+// compare: a requirement against a limit of the models chosen - the limit (a row of plain numbers: rules, objects,
+// sessions, …), what is needed today and the growth expected; per model what remains. Calculated in the page from the
+// numbers of the rows (num); nothing is stored.
+function panwRequirementCheck(t, cols) {
+    const limits = t.rows.filter(r => r.num && r.num.unit === '');
+    if (!limits.length) return null;
+    const metric = el('select', {}, limits.map((r, i) => el('option', { value: String(i), text: r.feature })));
+    const need = el('input', { type: 'number', min: '0', step: '1', value: '' , placeholder: 'e.g. 9000' });
+    const growth = el('input', { type: 'number', min: '0', max: '1000', step: '1', value: '20' });
+    const out = el('div', {});
+    const fmt = (n) => Math.round(n).toLocaleString('en-US');
+    function calc() {
+        const r = limits[Number(metric.value)] || limits[0];
+        const n = Number(need.value), g = Math.max(0, Number(growth.value) || 0);
+        if (!(n > 0)) { out.replaceChildren(el('p', { class: 'muted', text: 'Enter what you need today.' })); return; }
+        const projected = Math.ceil(n * (1 + g / 100));
+        out.replaceChildren(el('p', {}, el('b', { text: 'Projected requirement: ' + fmt(projected) }), ' (' + fmt(n) + ' plus ' + g + ' % growth, rounded up)'),
+            el('div', { class: 'panw-req-models' }, cols.map(k => {
+                const limit = r.num[k];
+                if (typeof limit !== 'number') return el('div', { class: 'panw-req-model' }, el('span', { class: 'muted', text: t.columns[k] }), el('p', { class: 'muted', text: 'no value' }));
+                const left = limit - projected;
+                return el('div', { class: 'panw-req-model' }, el('span', { class: 'muted', text: t.columns[k] }),
+                    el('p', { class: left >= 0 ? 'panw-req-ok' : 'panw-req-over', text: left >= 0 ? fmt(left) + ' remaining' : fmt(-left) + ' over the limit' }),
+                    el('progress', { class: 'panw-bar panw-bar-wide ' + (left >= 0 ? 'panw-bar-ok' : 'panw-bar-over'), max: '100', value: String(Math.min(100, Math.max(1, Math.round(100 * projected / limit)))), 'aria-hidden': 'true' }),
+                    el('span', { class: 'muted', text: fmt(projected) + ' / ' + fmt(limit) }));
+            })),
+            el('p', { class: 'muted', text: 'Limits of the product comparison of Palo Alto Networks. Confirm model, PAN-OS release and licence before choosing hardware.' }));
+    }
+    for (const i of [metric, need, growth]) i.addEventListener('input', calc);
+    calc();
+    return el('details', { class: 'panw-req' }, el('summary', { text: 'Check a requirement with growth' }),
+        el('div', { class: 'row' }, field('Limit', metric), field('Needed today', need), field('Expected growth (%)', growth)), out);
 }
 
 // above the tabs: export of all PANW data (every user: one zip with the date of the export); "Update all" and the import
