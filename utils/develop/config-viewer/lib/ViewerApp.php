@@ -332,9 +332,13 @@ class ViewerApp
         $this->cspSchema();
         // the kind of device a project is bound to by its first import / read from an API: 'panos' (firewall /
         // Panorama) or 'scm' (with the TSG of the tenant in bind_target); set from the runs a project already has
-        // the scope of the SCM import of the project (JSON: kind, areas, egress, config scope; null = all)
+        // the scope of the SCM import of the project (JSON: kind, areas, egress, config scope; null = not chosen: the
+        // default scope DEFAULT_SCOPE, objects + policies)
         if( !in_array( 'import_scope', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE projects ADD COLUMN import_scope TEXT' );
+        // what the parts of the SCM import cost: seconds per config group / area of the last imports that read them
+        if( !in_array( 'import_timing', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE projects ADD COLUMN import_timing TEXT' );
         // approvals of plug-in pages: 1 = an area is approved by another person than the one who made the plan
         if( !in_array( 'approval_four_eyes', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE projects ADD COLUMN approval_four_eyes INTEGER NOT NULL DEFAULT 0' );
@@ -1069,7 +1073,8 @@ class ViewerApp
         return array( 'pid' => $p['pid'], 'name' => $p['name'], 'owner' => $p['owner'], 'role' => $p['role'], 'created' => (int)$p['created'],
             'types' => $p['types'] ?? null, 'scope' => $p['scope'] ?? null, 'network' => !empty( $p['network'] ), 'mcp' => !empty( $p['mcp'] ),
             'binding' => !empty( $p['bind_kind'] ) ? array( 'kind' => $p['bind_kind'], 'target' => $p['bind_target'] ?? null ) : null,
-            'import_scope' => self::scopeOf( $p ), 'scm_areas' => self::scmPaAreas(), 'scm_config_groups' => self::SCM_CONFIG_GROUPS,
+            'import_scope' => self::scopeOf( $p ), 'import_scope_default' => self::DEFAULT_SCOPE, 'import_timing' => self::timingOf( $p ),
+            'scm_areas' => self::scmPaAreas(), 'scm_config_groups' => self::SCM_CONFIG_GROUPS,
             'four_eyes' => !empty( $p['approval_four_eyes'] ),
             'type' => !empty( $p['ptype'] ) ? array( 'key' => $p['ptype'], 'roles' => array_values( self::rolesOf( $p ) ) ) : null );
     }
@@ -1199,6 +1204,14 @@ class ViewerApp
     const SCM_CONFIG_GROUPS = array( 'objects', 'policies', 'network', 'identity', 'device' );
 
     /**
+     * the scope of an SCM import while the project has none chosen: objects and policies of the configuration - the
+     * part every project needs and the cheap one (a large tenant: about a quarter of the time of everything). The
+     * other groups, the Prisma Access areas and the egress IPs are chosen on purpose (form: what each cost last time).
+     * Until 2.1.63 an import without a chosen scope read everything.
+     */
+    const DEFAULT_SCOPE = array( 'kind' => 'config', 'areas' => array(), 'egress' => FALSE, 'config_scope' => array( 'objects', 'policies' ) );
+
+    /**
      * a scope as given (import form / PUT): kind config (configuration only), areas (the areas given + egress IPs yes /
      * no), all (every area the viewer knows now, egress IPs), future (every area of the viewer version that runs the
      * import); config_scope: groups of the config area (empty = all). The egress IPs need the area infra (the key).
@@ -1238,6 +1251,39 @@ class ViewerApp
     {
         $s = isset( $p['import_scope'] ) && is_string( $p['import_scope'] ) ? json_decode( $p['import_scope'], TRUE ) : null;
         return is_array( $s ) && isset( $s['kind'] ) ? $s : null;
+    }
+
+    /** what the parts of the SCM import cost (null: not measured yet) - see timingFromExport() */
+    private static function timingOf( array $p ): ?array
+    {
+        $t = isset( $p['import_timing'] ) && is_string( $p['import_timing'] ) ? json_decode( $p['import_timing'], TRUE ) : null;
+        return is_array( $t ) ? $t : null;
+    }
+
+    /**
+     * what the parts of an SCM import cost, from manifest.json of its export (config.seconds / config.by_group,
+     * area_timing), merged into $old: every config group and area keeps its last measurement (an import that did not
+     * read a part leaves its older value). known_areas: the areas the viewer knew - a later area shows as new.
+     */
+    public static function timingFromManifest( ?array $old, array $m, int $time ): array
+    {
+        $t = is_array( $old ) ? $old : array();
+        $t += array( 'groups' => array(), 'areas' => array(), 'known_areas' => array() );
+        $cfg = isset( $m['config'] ) && is_array( $m['config'] ) ? $m['config'] : null;
+        $areaTiming = isset( $m['area_timing'] ) && is_array( $m['area_timing'] ) ? $m['area_timing'] : array();
+        if( $cfg !== null )
+            foreach( (array)( $cfg['by_group'] ?? array() ) as $g => $v )
+                if( in_array( $g, self::SCM_CONFIG_GROUPS, TRUE ) && is_array( $v ) )
+                    $t['groups'][$g] = array( 'seconds' => round( (float)( $v['seconds'] ?? 0 ), 1 ), 'types' => (int)( $v['types'] ?? 0 ),
+                        'objects_received' => (int)( $v['objects_received'] ?? 0 ), 'measured' => $time );
+        foreach( $areaTiming as $a => $v )
+            if( $a !== 'config' && in_array( $a, self::scmPaAreas(), TRUE ) && is_array( $v ) )
+                $t['areas'][$a] = array( 'seconds' => round( (float)( $v['seconds'] ?? 0 ), 1 ), 'measured' => $time );
+        if( $cfg !== null && isset( $cfg['seconds'] ) )
+            $t['config'] = array( 'seconds' => round( (float)$cfg['seconds'] + (float)( $areaTiming['config']['seconds'] ?? 0 ), 1 ), 'measured' => $time,
+                'groups_read' => array_keys( (array)( $cfg['by_group'] ?? array() ) ) );
+        $t['known_areas'] = array_values( array_unique( array_merge( (array)$t['known_areas'], self::scmPaAreas() ) ) );
+        return $t;
     }
 
     /** the areas an import with $scope reads (besides config) */
@@ -2669,6 +2715,12 @@ class ViewerApp
                     $page === 'all' ? array_keys( self::SCM_PA_PAGES ) : self::scmPaPagesOfArea( self::SCM_PA_PAGES[$page]['area'] ) );
                 if( $page === 'all' && $this->egressFromExport( $p, $dir, $m[1], $j['jid'], $u['name'] ?? '?', 'live' ) )
                     $n++;
+                // the time of the areas read (shown at the scope of the SCM import)
+                $manifests = glob( $dir . '/scm-export/' . $m[1] . '/*/manifest.json' ) ?: array();
+                rsort( $manifests );
+                $man = count( $manifests ) > 0 ? json_decode( (string)file_get_contents( $manifests[0] ), TRUE ) : null;
+                if( is_array( $man ) )
+                    $this->q( 'UPDATE projects SET import_timing = ? WHERE id = ?', array( json_encode( self::timingFromManifest( self::timingOf( $p ), $man, time() ) ), $p['id'] ) );
                 if( $n > 0 )
                     $this->bindSet( $j['pid'], 'scm', $m[1], self::runRole( $j ) );
             }
@@ -2775,6 +2827,16 @@ class ViewerApp
         // the SCM import reads the Prisma Access areas as well (scm-export area=config,infra): a state of their pages
         if( $kind === 'scm' && preg_match( '/^[0-9]{1,20}$/', $host ) && !$again )
         {
+            // what the parts cost (shown at the scope of the SCM import)
+            $manifests = glob( $dir . '/scm-export/' . $host . '/*/manifest.json' ) ?: array();
+            if( count( $manifests ) > 0 )
+            {
+                rsort( $manifests );
+                $m = json_decode( (string)file_get_contents( $manifests[0] ), TRUE );
+                if( is_array( $m ) )
+                    $this->q( 'UPDATE projects SET import_timing = ? WHERE id = ?',
+                        array( json_encode( self::timingFromManifest( self::timingOf( $p ), $m, time() ) ), $p['id'] ) );
+            }
             $this->paCollect( $p, $dir, $host, $j['jid'], 'import', $u['name'] ?? '?', time(), array_keys( self::SCM_PA_PAGES ) );
             // the egress IPs (scm-export egressip with the api_key of the tenant, prod8 / prod6 / prod): a state of Egress IP
             $this->egressFromExport( $p, $dir, $host, $j['jid'], $u['name'] ?? '?' );

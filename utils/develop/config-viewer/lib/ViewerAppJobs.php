@@ -100,10 +100,10 @@ trait ViewerAppJobs
                     $scope = $given;
                 }
                 else
-                    $scope = self::scopeOf( $p );
+                    $scope = self::scopeOf( $p ) ?? self::DEFAULT_SCOPE;
                 $args[] = 'x-import-areas=' . implode( ',', array_merge( array( 'config' ), self::scopeAreas( $scope ) ) );
-                $args[] = 'x-import-egress=' . ( $scope === null || !empty( $scope['egress'] ) ? 'yes' : 'no' );
-                if( $scope !== null && count( $scope['config_scope'] ?? array() ) > 0 )
+                $args[] = 'x-import-egress=' . ( !empty( $scope['egress'] ) ? 'yes' : 'no' );
+                if( count( $scope['config_scope'] ?? array() ) > 0 )
                     $args[] = 'x-import-cscope=' . implode( ',', $scope['config_scope'] );
             }
         }

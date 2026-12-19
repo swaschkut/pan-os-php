@@ -245,7 +245,9 @@ if( in_array( $tool0, array( 'upload', 'scm-export', 'scm-export-xml' ), TRUE ) 
         if( strpos( $x, 'outdir=' ) === 0 )
         {
             @mkdir( substr( $x, 7 ) . '/1234567890/20261121', 0777, TRUE );
-            file_put_contents( substr( $x, 7 ) . '/1234567890/20261121/manifest.json', '{"tsg_id":"1234567890"}' );
+            // what the parts cost (config.by_group, area_timing): shown at the scope of the SCM import
+            file_put_contents( substr( $x, 7 ) . '/1234567890/20261121/manifest.json', '{"tsg_id":"1234567890","area_timing":{"config":{"seconds":2,"endpoints":3},"infra":{"seconds":40.5,"endpoints":9}},'
+                . '"config":{"seconds":958,"by_group":{"objects":{"types":29,"seconds":610.4,"api_queries":3200,"objects_received":2000000},"policies":{"types":8,"seconds":347.6,"api_queries":1200,"objects_received":10000}}}}' );
         }
     }
     exit( 0 );
@@ -672,8 +674,9 @@ $vers = array_column( call( 'GET', $P . '/configs' )[1]['configs'] ?? array(), n
 eq( array( $r[1]['state'] ?? null, array_column( $il, 0 ), array_column( $il, 1 ), $il[0][2] ?? null, $il[0][3][0] ?? null, isset( $vers['scm-1234567890.xml'] ) ),
     array( 'done', array( 'scm-export', 'scm-export-xml' ), array( 'bridge', 'none' ), 'tsg_id1234567890:sa-client@1234567890.iam%scm-geheim-4711' . "\n", 'in=scm-api://1234567890', TRUE ),
     'import SCM: scm-export with network (read only), scm-export-xml without, new version' );
-// scope of the SCM import: none chosen = every area + egress IPs; chosen with the import (configuration only, objects
-// and policies) - saved with the project, fixed in the arguments of the run
+// scope of the SCM import: none chosen = the default (objects + policies of the configuration, no area, no egress IPs);
+// chosen with the import (configuration only, objects and policies) - saved with the project, fixed in the arguments
+// of the run
 $a0 = $il[0][3] ?? array();
 $sc = $imp( array( 'kid' => $skid, 'scope' => array( 'kind' => 'config', 'config_scope' => array( 'objects', 'policies' ) ) ) );
 @unlink( $bin . '/import.log' );
@@ -683,11 +686,17 @@ $a1 = $il[0][3] ?? array();
 $bad = $imp( array( 'kid' => $skid, 'scope' => array( 'kind' => 'areas', 'areas' => array( 'nothing' ) ) ) );
 $kindSaved = call( 'GET', $P )[1]['import_scope']['kind'] ?? null;
 $sa = call( 'PUT', $P . '/import-scope', array( 'kind' => 'areas', 'areas' => array( 'remote-networks' ), 'egress' => TRUE ) );
-eq( array( in_array( 'area=config,' . implode( ',', array( 'infra', 'remote-networks', 'service-connections', 'mobile-users', 'explicit-proxy', 'prisma-browser', 'iam' ) ), $a0, TRUE ) || (bool)preg_grep( '/^area=config,infra,/', $a0 ),
+$tm = call( 'GET', $P )[1];
+eq( array( $tm['import_scope_default']['config_scope'] ?? null, $tm['import_timing']['groups']['objects']['seconds'] ?? null, $tm['import_timing']['groups']['policies']['types'] ?? null,
+    $tm['import_timing']['areas']['infra']['seconds'] ?? null, (float)( $tm['import_timing']['config']['seconds'] ?? 0 ), isset( $tm['import_timing']['groups']['network'] ),
+    in_array( 'remote-networks', $tm['import_timing']['known_areas'] ?? array(), TRUE ) ),
+    array( array( 'objects', 'policies' ), 610.4, 8, 40.5, 960.0, FALSE, TRUE ),
+    'scope of the SCM import: the default shown, what each part cost (from manifest.json of the import) per config group and area' );
+eq( array( array_values( preg_grep( '/^(area|config-scope|egressip)/', $a0 ) ) === array( 'area=config', 'config-scope=objects,policies' ),
     in_array( 'egressip', $a0, TRUE ), $r[1]['state'] ?? null, array_values( preg_grep( '/^(area|config-scope|egressip)/', $a1 ) ), $kindSaved,
     $bad[0], $sa[1]['import_scope']['areas'] ?? null, $sa[1]['import_scope']['egress'] ?? null ),
-    array( TRUE, TRUE, 'done', array( 'area=config', 'config-scope=objects,policies' ), 'config', 400, array( 'infra', 'remote-networks' ), TRUE ),
-    'scope of the SCM import: all by default, configuration only (objects, policies) with the import, saved; egress IPs add Infrastructure' );
+    array( TRUE, FALSE, 'done', array( 'area=config', 'config-scope=objects,policies' ), 'config', 400, array( 'infra', 'remote-networks' ), TRUE ),
+    'scope of the SCM import: objects + policies by default, configuration only (objects, policies) with the import, saved; egress IPs add Infrastructure' );
 // the conversion fails: only it again, on the export the run has (no download, no network, no key)
 $doneJid = $r[1]['jid'] ?? '';
 touch( $bin . '/fail-scm-xml' );

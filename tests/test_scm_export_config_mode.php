@@ -202,6 +202,9 @@ eq( $leaf['counts'], array( 'All', 'OBJ', 'ngfw-shared' ), 'leaf: count check (o
 eq( $leaf['check'], array( 'checked' => 3, 'complete' => 2, 'queried_directly' => array( 'folder:OBJ' ) ), 'leaf: check statistics' );
 eq( strpos( $leaf['out'], 'leaf check: 3 folder(s) in between, 2 complete by count, 1 queried directly - count differs: OBJ (5 <> 4)' ) !== FALSE, TRUE, 'leaf: console line of the check' );
 $complete( $leaf, 'leaf' );
+eq( array_keys( $leaf['stats']['by_group'] ?? array() ), array( 'objects' ), 'what each group costs: config.by_group (services: objects)' );
+eq( array( $leaf['stats']['by_group']['objects']['types'] ?? null, $leaf['stats']['by_group']['objects']['objects_received'] > 0, $leaf['stats']['by_group']['objects']['api_queries'] > 0 ),
+    array( 1, TRUE, TRUE ), 'config.by_group: types, objects received, API queries' );
 
 // config-mode=all on request: every container directly
 $all = $run( 'all', 'all' );

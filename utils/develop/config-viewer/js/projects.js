@@ -92,7 +92,13 @@ async function showProject(pid) {
         const iSource = el('select', {}, el('option', { value: 'candidate', text: 'candidate configuration' }), el('option', { value: 'running', text: 'running configuration' }));
         const sourceField = field('Configuration', iSource);
         // SCM: the scope of the import - chosen at the first import, changed later by the owner
-        const sc = p.import_scope || { kind: 'all', areas: p.scm_areas, egress: true, config_scope: [] };
+        // not chosen yet: the default of the viewer (objects + policies - the other parts are chosen on purpose)
+        const sc = p.import_scope || p.import_scope_default || { kind: 'config', areas: [], egress: false, config_scope: ['objects', 'policies'] };
+        // what each part cost at the last import that read it (manifest.json of the SCM export)
+        const tm = p.import_timing || null;
+        const dur = sec => sec >= 90 ? Math.round(sec / 60) + ' min' : Math.round(sec) + ' s';
+        const costOf = x => x ? ' – last time ' + dur(x.seconds) : (tm ? ' – not measured yet' : '');
+        const isNew = a => !!(tm && tm.known_areas && tm.known_areas.length && !tm.known_areas.includes(a));
         const scopeLocked = !!p.import_scope && !owner;
         const AREA_LABEL = { infra: 'Infrastructure', 'service-connections': 'Service connections', 'remote-networks': 'Remote networks', 'mobile-users': 'Mobile users',
             'explicit-proxy': 'Explicit proxy', 'prisma-browser': 'Prisma Browser', iam: 'Identity & Access' };
@@ -100,12 +106,31 @@ async function showProject(pid) {
             [['config', 'configuration only'], ['areas', 'configuration + selected areas'], ['all', 'all (the areas of today)'], ['future', 'all, also future areas']]
                 .map(([v, t]) => el('option', { value: v, text: t, selected: sc.kind === v })));
         const box = (v, label, on) => { const c = el('input', { type: 'checkbox', value: v, checked: on, disabled: scopeLocked }); return [c, el('label', { class: 'chk' }, c, ' ' + label)]; };
-        const areaBoxes = (p.scm_areas || []).map(a => box(a, AREA_LABEL[a] || a, (sc.areas || p.scm_areas).includes(a)));
+        const areaBoxes = (p.scm_areas || []).map(a => box(a, (AREA_LABEL[a] || a) + (isNew(a) ? ' (new)' : '') + costOf(tm && tm.areas ? tm.areas[a] : null),
+            (sc.areas || p.scm_areas).includes(a)));
         const egressBox = box('egress', 'egress IPs (needs Infrastructure: its API key)', sc.egress !== false);
-        const cfgBoxes = (p.scm_config_groups || []).map(g => box(g, g, !sc.config_scope || sc.config_scope.length === 0 || sc.config_scope.includes(g)));
+        const cfgBoxes = (p.scm_config_groups || []).map(g => box(g, g + (tm && tm.groups && tm.groups[g] ? ' (' + tm.groups[g].types + ' types)' : '') + costOf(tm && tm.groups ? tm.groups[g] : null),
+            !sc.config_scope || sc.config_scope.length === 0 || sc.config_scope.includes(g)));
         const areaRow = el('div', { class: 'row scopeareas' }, ...areaBoxes.map(x => x[1]), egressBox[1]);
         const scopeOf = () => ({ kind: sKind.value, areas: areaBoxes.filter(x => x[0].checked).map(x => x[0].value), egress: egressBox[0].checked,
             config_scope: cfgBoxes.filter(x => x[0].checked).map(x => x[0].value) });
+        // what the import reads and what it leaves out - with the time each part cost last time
+        const scopeSummary = el('p', { class: 'muted scopesummary' });
+        const summarize = () => {
+            const s2 = scopeOf();
+            const groups = s2.config_scope.length ? s2.config_scope : (p.scm_config_groups || []);
+            const areas = s2.kind === 'config' ? [] : s2.kind === 'areas' ? s2.areas : (p.scm_areas || []);
+            const skipGroups = (p.scm_config_groups || []).filter(g => !groups.includes(g));
+            const skipAreas = (p.scm_areas || []).filter(a => !areas.includes(a));
+            let sec = 0, known = true;
+            groups.forEach(g => { const x = tm && tm.groups && tm.groups[g]; if (x) sec += x.seconds; else known = false; });
+            areas.forEach(a => { const x = tm && tm.areas && tm.areas[a]; if (x) sec += x.seconds; else known = false; });
+            scopeSummary.textContent = 'The import reads: configuration (' + groups.join(', ') + ')' + (areas.length ? ', ' + areas.map(a => AREA_LABEL[a] || a).join(', ') : '')
+                + (s2.kind !== 'config' && s2.egress ? ', egress IPs' : '')
+                + (tm ? (known ? ' – last time about ' + dur(sec) : ' – last time at least ' + dur(sec) + ' (not every part measured yet)') : '')
+                + '. Not read: ' + ([...skipGroups, ...skipAreas.map(a => AREA_LABEL[a] || a)].join(', ') || 'nothing') + '.';
+        };
+        [sKind, egressBox[0], ...areaBoxes.map(x => x[0]), ...cfgBoxes.map(x => x[0])].forEach(c => c.addEventListener('change', summarize));
         sKind.addEventListener('change', () => { areaRow.hidden = sKind.value !== 'areas'; });
         // the egress IPs need Infrastructure (the API key comes from its settings)
         const infraBox = areaBoxes.find(x => x[0].value === 'infra');
@@ -114,7 +139,7 @@ async function showProject(pid) {
             infraBox[0].addEventListener('change', () => { if (!infraBox[0].checked) egressBox[0].checked = false; });
         }
         areaRow.hidden = sc.kind !== 'areas';
-        const scopeHint = el('span', { class: 'muted', text: p.import_scope ? '' : 'not chosen yet - saved with the first SCM import (or here)' });
+        const scopeHint = el('span', { class: 'muted', text: p.import_scope ? '' : 'not chosen yet: the default reads objects + policies of the configuration only (until 2.1.63 an import without a chosen scope read everything) - saved with the first SCM import (or here)' });
         const scopeField = el('div', { class: 'scmscope' }, el('h3', { text: 'SCM import: scope' }), el('div', { class: 'row' }, field('Scope of the SCM import' + (scopeLocked ? ' (the owner changes it)' : ''), sKind),
             scopeHint,
             scopeLocked ? null : el('button', { type: 'button', text: 'Save scope', onclick: () => run(async () => {
@@ -122,7 +147,9 @@ async function showProject(pid) {
                 const x = await api('PUT', base + '/import-scope', scopeOf());
                 p.import_scope = x.import_scope; scopeHint.textContent = 'saved'; scopeHint.className = 'ok';
                 message('scope of the SCM import saved'); }) })), areaRow,
-            el('div', { class: 'row' }, el('span', { class: 'muted', text: 'configuration:' }), ...cfgBoxes.map(x => x[1]), el('span', { class: 'muted', text: '(none ticked = all)' })));
+            el('div', { class: 'row' }, el('span', { class: 'muted', text: 'configuration:' }), ...cfgBoxes.map(x => x[1]), el('span', { class: 'muted', text: '(none ticked = all)' })),
+            scopeSummary);
+        summarize();
         const importStatus = el('span', { class: 'muted' });
         const importBtn = el('button', { class: 'primary', type: 'submit', text: 'Import' });
         // while an import runs: the button is off and the state next to it (one import of a project at a time)

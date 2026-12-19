@@ -474,10 +474,29 @@ class SCMPrismaAccessExport
         return $endpoint['area'] . "/" . sprintf("%02d", $endpoint['order']) . "_" . $endpoint['name'] . ".json";
     }
 
+    /** @var array area => ['seconds' => …, 'endpoints' => …] of exportEndpoints() (manifest.json area_timing) */
+    public $areaTiming = array();
+
+    /** time of one endpoint of $area since $start, added to its area */
+    private function areaTime( $area, $start )
+    {
+        if( $area === null || $start === null )
+            return;
+        if( !isset($this->areaTiming[$area]) )
+            $this->areaTiming[$area] = array( 'seconds' => 0.0, 'endpoints' => 0 );
+        $this->areaTiming[$area]['seconds'] = round( $this->areaTiming[$area]['seconds'] + microtime(TRUE) - $start, 1 );
+        $this->areaTiming[$area]['endpoints']++;
+    }
+
     public function exportEndpoints()
     {
+        $endpointStart = null;
+        $endpointArea = null;
         foreach( $this->getEndpoints() as $endpoint )
         {
+            $this->areaTime( $endpointArea, $endpointStart );
+            $endpointArea = $endpoint['area'];
+            $endpointStart = microtime(TRUE);
             PH::print_stdout( " - [" . $endpoint['area'] . " " . sprintf("%02d", $endpoint['order']) . "] " . $endpoint['name'] . ( $endpoint['fetched_as'] == 'context' ? " (context)" : "" ) . " ... " );
 
             if( isset($endpoint['pagination']) && $endpoint['pagination'] == 'dlp' )
@@ -565,6 +584,7 @@ class SCMPrismaAccessExport
             if( $predefined !== null )
                 $this->dlpWritePredefined( $endpoint, $meta, $predefined );
         }
+        $this->areaTime( $endpointArea, $endpointStart );
         if( $this->hasArea(self::AREA_DLP) )
             $this->dlpWritePredefinedIds();
     }
@@ -2135,6 +2155,9 @@ class SCMPrismaAccessExport
             'folders' => $this->folders,
             'created_at' => date('c'),
             'import_order' => $this->buildImportOrder(),
+            //seconds per area of the endpoint list (config: only its folders / snippets / devices - the configuration
+            //itself: config.seconds, config.by_group)
+            'area_timing' => $this->areaTiming,
             'endpoints' => $endpoints,
             'infra' => $this->buildInfraSummary(),
             'mobile_users' => $this->buildMobileUsersSummary(),
@@ -3298,6 +3321,7 @@ class SCMPrismaAccessExport
 
             $typeStart = microtime(TRUE);
             $typeObjects = 0;
+            $typeQueriesBefore = $this->configStats['queries'];
             $positionIds = array();      // queried container => pre|post => sorted ids
             $positionHasField = array(); // queried container => objects carry a position field
             foreach( self::rulePositions($type) as $position )
@@ -3601,6 +3625,14 @@ class SCMPrismaAccessExport
                     $this->warnings[] = "config " . $type['name'] . ": answers for pre and post of " . $qk . " are identical (" . count($byPos['pre']) . " rules) - the API seems to ignore 'position' here, both files contain the same rules";
                 }
             PH::print_stdout( "     " . $typeObjects . " objects received, " . round( microtime(TRUE) - $typeStart, 1 ) . "s, peak memory " . round( memory_get_peak_usage(TRUE) / 1048576 ) . " MB" );
+            //what each group of the config area costs (the config viewer shows it at the scope of the SCM import)
+            $g = $type['group'];
+            if( !isset($this->configStats['by_group'][$g]) )
+                $this->configStats['by_group'][$g] = array( 'types' => 0, 'seconds' => 0.0, 'api_queries' => 0, 'objects_received' => 0 );
+            $this->configStats['by_group'][$g]['types']++;
+            $this->configStats['by_group'][$g]['seconds'] = round( $this->configStats['by_group'][$g]['seconds'] + microtime(TRUE) - $typeStart, 1 );
+            $this->configStats['by_group'][$g]['api_queries'] += $this->configStats['queries'] - $typeQueriesBefore;
+            $this->configStats['by_group'][$g]['objects_received'] += $typeObjects;
 
             //one file per exported container and type
             foreach( $eligible as $ck => $c )
@@ -4123,6 +4155,7 @@ class SCMPrismaAccessExport
             'parallel' => isset($this->configStats['parallel']) ? $this->configStats['parallel'] : null,
             'page_size' => isset($this->configStats['page_size']) ? $this->configStats['page_size'] : null,
             'seconds' => isset($this->configStats['seconds']) ? $this->configStats['seconds'] : null,
+            'by_group' => isset($this->configStats['by_group']) ? $this->configStats['by_group'] : array(),
             'warnings' => array_values( array_unique($this->warnings) ),
             'options' => $this->configOptions,
         );

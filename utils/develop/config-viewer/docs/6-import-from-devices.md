@@ -85,6 +85,21 @@ What runs:
 - PAN-OS: `type=upload in=api://<host>[/running-config] out=out.xml`
 - SCM: `type=scm-export in=scm-api://<TSG> area=config` (read only), then offline `type=scm-export-xml` → `out.xml`
 
+**Scope of an SCM import** (box *SCM import: scope* of the import card) - what the import reads:
+
+- *configuration only* with the groups ticked (`objects`, `policies`, `network`, `identity`, `device`; none ticked = all),
+  *configuration + selected areas* (Prisma Access areas, egress IPs), *all (the areas of today)*, *all, also future
+  areas*.
+- **Default: objects + policies of the configuration.** A project without a chosen scope reads only these - the part every
+  project needs and the cheap one (measured on a large tenant: about 16 of 60 minutes for the whole configuration). The
+  other groups, the areas and the egress IPs are chosen on purpose. Until 2.1.63 an import without a chosen scope read
+  everything - such a project now reads objects + policies until its owner chooses more.
+- **What each part costs**: next to every group and area the time of the last import (or live read of the SCM tab) that
+  read it ("last time 9 min", "not measured yet"); below the boxes what the import reads, what it leaves out and about how
+  long it took last time. Taken from `manifest.json` of the export (`config.by_group`, `area_timing`) when the run is
+  done; a part not read keeps its older value. An area a newer pan-os-php adds shows as "(new)", not ticked.
+- The scope is saved with the first SCM import (or *Save scope*); afterwards the owner changes it.
+
 **Convert again** - the downloaded export stays with the run of an SCM import. *Convert again* in the list of runs
 runs only the conversion (`scm-export-xml`) once more on it: no download, no network, no key; the log of the attempt
 before stays as `run-1.log`. When it works the configuration becomes a new version. For a failed conversion (keep the
