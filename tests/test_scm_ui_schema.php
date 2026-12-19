@@ -23,6 +23,7 @@
  *   - the stored file: its source, both schemas, a known node, no data of a tenant
  *   - the builder: reads the object literal of a JavaScript file ( one or two schemas ) without executing it, the
  *     same input gives the same file, code in the place of data is refused
+ *   - diff: what differs between the schema in use and the next one / between two releases
  *
  *   php tests/test_scm_ui_schema.php
  */
@@ -85,6 +86,24 @@ else
         'two schemas in the file: the one in use and the next one; the same input gives the same file' );
     list( $code, $bad, $out ) = $build( 'x.push([[51],{3290:function(e,t){t.schema={config:{a:require("child_process").execSync("id")}}}}]);', 'bad' );
     eq( array( $code !== 0, $bad, (bool)preg_match( '/not understood/', $out ) ), array( TRUE, null, TRUE ), 'code in the place of data: refused, nothing is written ( the file is never executed )' );
+    // diff: what the next schema has more / less, and nodes whose attributes differ - the scopes folded
+    $scope = function( $extra ) { return '{"@attr":{},entry:{"@attr":{},address:{"@attr":{type:"string"}}' . $extra . '}}'; };
+    $tree = function( $extra, $type ) use ( $scope ) {
+        return '{config:{"@attr":{},devices:{"@attr":{},entry:{"@attr":{},container:' . $scope( $extra ) . ',snippet:' . $scope( $extra ) . ',vsys:{"@attr":{type:"' . $type . '"}}}}}}';
+    };
+    $build( 'x.push([[51],{1:function(e,t){t.schema=' . $tree( ',old:{"@attr":{}}', 'a' ) . '},2:function(e,r){r.schema='
+        . $tree( ',cellular:{"@attr":{"help-string":"a modem"},units:{"@attr":{}}}', 'b' ) . '}}]);', 'diff' );
+    $out = array(); $code = 0;
+    exec( $py . ' ' . $script . ' diff ' . escapeshellarg( $tmp . '/diff.json.gz' ) . ' 2>&1', $out, $code );
+    eq( array( $code, $out ),
+        array( 0, array( '## ONLY IN THE NEXT SCHEMA (2030.R1.2): 4 paths, 2 topmost, 1 distinct (scope folded)', '<scope>/cellular   x2   # a modem', '',
+            '## ONLY IN THE SCHEMA IN USE (2030.R1.2): 2 paths, 2 topmost, 1 distinct (scope folded)', '<scope>/old   x2', '',
+            '## SAME PATH, OTHER ATTRIBUTES: 1 paths, 1 distinct', '/devices/entry/vsys   [type]' ) ),
+        'diff of the schema in use and the next one: the topmost new / gone paths once per scope ( x2 ) with their help text, and a node with other attributes' );
+    exec( $py . ' ' . $script . ' diff ' . escapeshellarg( $tmp . '/one.json.gz' ) . ' 2>&1', $out1, $code1 );
+    exec( $py . ' ' . $script . ' diff ' . escapeshellarg( $tmp . '/one.json.gz' ) . ' ' . escapeshellarg( $tmp . '/diff.json.gz' ) . ' 2>&1', $out2, $code2 );
+    eq( array( $code1 !== 0, $code2, substr( (string)( $out2[0] ?? '' ), 0, 35 ) ), array( TRUE, 0, '## ONLY IN THE SCHEMA OF 2030.R1.2:' ),
+        'diff: a file with one schema needs a second file; two files: the schemas in use of two releases' );
     foreach( (array)glob( $tmp . '/*' ) as $f )
         @unlink( $f );
     @rmdir( $tmp );

@@ -21,6 +21,9 @@ minimum, PAN-OS 10.2.3), the Panorama schema files are no longer available, and 
 * The file holds **two** schemas: the one in use and the next one (`isNextSchemaEnabled`). Release 2026.R4.3:
   275292 / 276019 nodes; the next one has 494 paths the current one lacks and lacks 155 (devices, variables,
   admin roles, predefined of a snippet).
+* `build-scm-ui-schema.py diff` lists what differs (in use / next, or two releases). 2026.R4.3: the next schema is
+  not another PAN-OS major version - cellular / 5G parts more, some interface fields less; the security profiles are
+  the same in both.
 * The schema names no PAN-OS version.
 * The release of Strata Cloud Manager and the Prisma Access version / PAN-OS of the dataplane: `type=scm-export
   area=tenant` (`02_scm-version`, `03_prisma-access-version`).

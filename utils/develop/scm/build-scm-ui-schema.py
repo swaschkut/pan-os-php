@@ -27,6 +27,15 @@ The file holds two schemas: the one the pages use ("schema") and the next one ("
 when their switch "isNextSchemaEnabled" is on.
 
 It holds no data of a tenant.
+
+What differs between two schemas - the paths only one has, and the paths whose attributes ( enum values, defaults,
+... ) differ:
+
+  python3 build-scm-ui-schema.py diff <scm-ui-config-schema.json.gz>              the schema in use / the next one
+  python3 build-scm-ui-schema.py diff <old .json.gz> <new .json.gz>               the schemas in use of two releases
+
+The same node exists once per scope ( container, snippet, device/cloud, device/on-prem, managed-devices ): the list
+folds them ( "<scope>/...   x5" ) and names only the topmost path of a part that is new or gone.
 """
 import gzip
 import hashlib
@@ -177,7 +186,72 @@ class Reader:
         self.fail("a value that is not data (code?)")
 
 
+SCOPES = ("container/entry", "snippet/entry", "managed-devices/entry", "device/cloud/entry", "device/on-prem/entry")
+
+
+def paths_of(node, prefix="", out=None):
+    """path => "@attr" of every node of a schema tree"""
+    if out is None:
+        out = {}
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "@attr":
+                continue
+            out[prefix + "/" + k] = v.get("@attr", {}) if isinstance(v, dict) else {}
+            paths_of(v, prefix + "/" + k, out)
+    return out
+
+
+def fold(path):
+    for sc in SCOPES:
+        head = "/devices/entry/" + sc
+        if path == head or path.startswith(head + "/"):
+            return "<scope>" + path[len(head):]
+    return path
+
+
+def diff_lines(a, b, name_a, name_b):
+    """the lines of the difference of two schema trees ( {"config": ...} )"""
+    pa, pb = paths_of(a["config"]), paths_of(b["config"])
+    out = []
+    for title, only, src in (("ONLY IN " + name_b, set(pb) - set(pa), pb), ("ONLY IN " + name_a, set(pa) - set(pb), pa)):
+        top = sorted(p for p in only if p.rsplit("/", 1)[0] not in only)
+        groups = {}
+        for p in top:
+            groups.setdefault(fold(p), []).append(p)
+        out.append("## %s: %d paths, %d topmost, %d distinct (scope folded)" % (title, len(only), len(top), len(groups)))
+        for n in sorted(groups):
+            hint = src[groups[n][0]].get("help-string", "")
+            out.append(n + ("   x%d" % len(groups[n]) if len(groups[n]) > 1 else "") + ("   # " + str(hint) if hint else ""))
+        out.append("")
+    changed = {}
+    for p in set(pa) & set(pb):
+        if pa[p] != pb[p]:
+            key = (fold(p), ", ".join(sorted(k for k in set(pa[p]) | set(pb[p]) if pa[p].get(k) != pb[p].get(k))))
+            changed[key] = changed.get(key, 0) + 1
+    out.append("## SAME PATH, OTHER ATTRIBUTES: %d paths, %d distinct" % (sum(changed.values()), len(changed)))
+    for (n, attrs) in sorted(changed):
+        out.append("%s   [%s]%s" % (n, attrs, "   x%d" % changed[(n, attrs)] if changed[(n, attrs)] > 1 else ""))
+    return out
+
+
+def diff_main(args):
+    if len(args) not in (1, 2):
+        raise SystemExit("diff <scm-ui-config-schema.json.gz> [<newer scm-ui-config-schema.json.gz>]")
+    docs = [json.loads(gzip.open(f, "rb").read().decode("utf-8")) for f in args]
+    rel = [str(d.get("source", {}).get("scm_release")) for d in docs]
+    if len(docs) == 1:
+        if "schema_next" not in docs[0]:
+            raise SystemExit("the file holds one schema only (no schema_next) - give a second file")
+        a, b, na, nb = docs[0]["schema"], docs[0]["schema_next"], "THE SCHEMA IN USE (" + rel[0] + ")", "THE NEXT SCHEMA (" + rel[0] + ")"
+    else:
+        a, b, na, nb = docs[0]["schema"], docs[1]["schema"], "THE SCHEMA OF " + rel[0], "THE SCHEMA OF " + rel[1]
+    print("\n".join(diff_lines(a, b, na, nb)))
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "diff":
+        return diff_main(sys.argv[2:])
     if len(sys.argv) < 4:
         raise SystemExit(__doc__)
     src, release, dst = sys.argv[1], sys.argv[2], sys.argv[3]

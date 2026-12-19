@@ -145,6 +145,16 @@ The file holds `source` (URL, `scm_release`, SHA-256 of the downloaded file, dat
 the pages switch to (`isNextSchemaEnabled`). The schema names no PAN-OS version: which version it is follows from the
 features in it (the version checks of pan-os-php). It holds no data of a tenant.
 
+What differs between the schema in use and the next one, or between the stored schemas of two releases (the paths only
+one has - folded over the scopes container / snippet / device - and the nodes whose attributes differ):
+
+    python3 utils/develop/scm/build-scm-ui-schema.py diff lib/resources/scm/scm-ui-config-schema.json.gz
+    python3 utils/develop/scm/build-scm-ui-schema.py diff <old .json.gz> <new .json.gz>
+
+Release 2026.R4.3, next against in use: 494 paths more (cellular interfaces: sub-interfaces, SIM switchover, DHCP
+relay; APN profile: network type, slice), 155 less (STP on aggregate ethernet layer 2, FEC, SD-WAN link settings of
+aggregate sub-interfaces), 223 nodes with other attributes.
+
 A request is also marked `review` when it references an object (profile group, security profile, log forwarding
 profile, zone protection profile) that is neither in the configuration nor created by this change set, or when it
 depends on a POST that needs review.

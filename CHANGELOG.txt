@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.63
 UTIL:
+* SCM | utils/develop/scm/build-scm-ui-schema.py diff <schema.json.gz> [<newer schema.json.gz>] - what differs between the schema in use and the next one of Strata Cloud Manager, or between two releases: paths only one has (folded over the scopes) and nodes with other attributes
 * SCM | NEW: utils/develop/sase/scm/scm_bp_checks.php - reads the best practice checks of Strata Cloud Manager (posture service: the checks with their logic as JsonLogic, the object model of the checks) from a tenant (in=scm-api://<TSG>) or from the saved answers / a HAR file (checks-file=) and writes the reference lib/resources/scm/scm-bp-checks.json and scm-bp-object-model.json.gz (release 2026.R4.3: 177 checks, 432 object types). Only the definition of the vendor: no state of the tenant, none of its own checks
 * SCM | NEW: lib/resources/scm/scm-ui-config-schema.json.gz - the configuration schema the pages of Strata Cloud Manager load (public static file; release 2026.R4.3; the schema in use and the next one): what a release can configure, beyond the public API. Built with utils/develop/scm/build-scm-ui-schema.py (reads the file, does not execute it)
 * SCM | scm_cloud_api_probe.php area=config-pages: for the objects of a parent folder / snippet missing in the answer of the folder - how many have an object of the same name of another owner in that answer (the nearer scope shadows it: the answer of a folder is the effective view) and how many are not explained by a name. Counts and folder / snippet names only
