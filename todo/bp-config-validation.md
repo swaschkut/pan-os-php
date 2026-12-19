@@ -1,7 +1,31 @@
 # Device best-practice settings – create and validate (firewall, Panorama, template / template stack)
 
-**Status:** step 1 implemented (2026-12-19, `beta`): `type=config-validation` for a firewall and Panorama itself,
-device settings, validate only. Steps 2 - 4 below: open. The rest of this file is the concept of 2026-11-17.
+**Status:** steps 1 and 2 implemented (2026-12-19, `beta`): `type=config-validation` for a firewall, Panorama itself,
+templates and template stacks; device and network settings; validate only. Steps 3 and 4 below: open. The rest of
+this file is the concept of 2026-11-17.
+
+## Implemented 2026-12-19 (step 2)
+
+* `target=template:<name>` | `template-stack:<name>` | `template-stack:any` | `firewall:<serial>`
+* template stack: **the effective value** - the stack itself, then its templates in order, the first one that has the
+  setting; per result `origin` (where the value is set) and `shadowed` (the templates after it that set it too -
+  without effect). Device and network settings of different templates add up
+* rules for every object: `"each": true` - the check sees the object as data (`object`, `nodeToArray()`); an object
+  several templates define is merged per setting (`mergeObjects()`)
+* `utils/api/v1/bp/bp_network_settings_panw.json`: 6 network rules (interface management profile, zone, zone
+  protection profile, IPSec crypto profile), written from Strata Cloud Manager checks 228, 60, 212, 87, 86, 82 in terms
+  of the PAN-OS XML. The logic of the Strata Cloud Manager checks is **not** used as it is: some of them state the
+  violation (60: profile == ""), others the good state (87) - their polarity is not known
+* `area=device|network`
+* the paths inside a template (`config/devices/entry[@name='localhost.localdomain']/deviceconfig|network|vsys`,
+  `config/mgt-config`) are those of `utils/develop/bp_config_validation/day1config-Panorama.xml` (template
+  `iron-skillet`, stack `sample_stack`: 74 checks run). **To verify with a real Panorama configuration**: a stack of
+  several templates, and the merge of an object several templates define ("per setting the first template that has
+  it") against what a firewall gets - built with a synthetic configuration only
+* overlap: zones / zone protection profiles are also objects of pan-os-php with their own filters (visibility
+  playbooks) - to decide whether these rules stay here or use those filters (one implementation per feature)
+* not done: the GlobalProtect checks of Strata Cloud Manager (76-78, 384-387: they reference other objects), values
+  set locally on a firewall (`in=api://<serial>@<panorama>`)
 
 ## Implemented 2026-12-19 (step 1)
 
@@ -29,11 +53,6 @@ there (the old script and `validate_xpath*.json` are superseded, the day-1 XML f
 
 ## Next
 
-2. **Templates / template stacks and network settings**: the effective value of a rule for a firewall (stack `config`
-   first, then its templates in order), where it comes from, an override of a general template; rules with
-   `area: network` - a first set from the 13 network checks of Strata Cloud Manager (GlobalProtect portal / gateway,
-   zone protection, IPSec crypto, interface management) plus own rules. Device and network settings of different
-   templates add up for one firewall.
 3. **Strata Cloud Manager NGFW folders**: the same rules on folders / snippets (effective value along the folder
    hierarchy); the 53 device and 13 network checks of `scm-bp-checks.json` run next to the own rules - needs the
    mapping of their field names (`objectSchemas`) to the XML paths.

@@ -142,6 +142,68 @@ eq( array( $r3['kind'], $st3['tz'], $st3['tcp'], $st3['pw-len'], ConfigValidatio
     array( 'panorama', 'ok', 'not-applicable', 'missing', 'firewall' ),
     'Panorama: a configuration without virtual systems ( as everywhere in pan-os-php ); its own settings are checked ( not those of a template ), a firewall-only rule is not applicable; the kind can be given' );
 
+// ---- templates and template stacks: the effective value, where it is set, what is shadowed; network rules per object
+$tplCfg = function( $device, $network = '', $vsys = '', $mgt = '' ) {
+    return '<config>' . ( $mgt !== '' ? '<mgt-config>' . $mgt . '</mgt-config>' : '' ) . '<devices><entry name="localhost.localdomain">' . ( $device !== '' ? '<deviceconfig>' . $device . '</deviceconfig>' : '' )
+        . ( $network !== '' ? '<network>' . $network . '</network>' : '' ) . ( $vsys !== '' ? '<vsys><entry name="vsys1">' . $vsys . '</entry></vsys>' : '' ) . '</entry></devices></config>';
+};
+$zpp = function( $name, $ok ) { return '<entry name="' . $name . '"><scan><entry name="8001"/><entry name="8002"/>' . ( $ok ? '<entry name="8003"/>' : '' ) . '</scan><discard-malformed-option>yes</discard-malformed-option>'
+    . '<discard-overlapping-tcp-segment-mismatch>yes</discard-overlapping-tcp-segment-mismatch><discard-tcp-synack-with-data>yes</discard-tcp-synack-with-data><remove-tcp-timestamp>' . ( $ok ? 'yes' : 'no' ) . '</remove-tcp-timestamp></entry>'; };
+$pan = new DOMDocument();
+$pan->loadXML( '<config version="11.1.0"><devices><entry name="localhost.localdomain"><deviceconfig><system><timezone>Europe/Berlin</timezone></system></deviceconfig>'
+    . '<template>'
+    . '<entry name="T-GENERAL">' . $tplCfg( '<system><timezone>Europe/Berlin</timezone><login-banner>Authorised users only.</login-banner></system><setting><management><idle-timeout>10</idle-timeout></management></setting>',
+        '<profiles><interface-management-profile><entry name="mgmt-only"><https>yes</https><ssh>yes</ssh></entry></interface-management-profile><zone-protection-profile>' . $zpp( 'ZPP-GOOD', TRUE ) . '</zone-protection-profile></profiles>',
+        '', '<password-complexity><minimum-length>14</minimum-length></password-complexity>' ) . '</entry>'
+    . '<entry name="T-SITE">' . $tplCfg( '<system><timezone>UTC</timezone></system>',
+        '<profiles><interface-management-profile><entry name="legacy"><http>yes</http><telnet>no</telnet></entry><entry name="mgmt-only"><http>yes</http></entry></interface-management-profile>'
+            . '<zone-protection-profile>' . $zpp( 'ZPP-WEAK', FALSE ) . '</zone-protection-profile></profiles>'
+            . '<ike><crypto-profiles><ipsec-crypto-profiles><entry name="strong"><esp><encryption><member>aes-256-gcm</member></encryption></esp></entry>'
+            . '<entry name="null-enc"><esp><encryption><member>null</member></encryption></esp></entry><entry name="ah-only"><ah><authentication><member>sha256</member></authentication></ah></entry></ipsec-crypto-profiles></crypto-profiles></ike>',
+        '<zone><entry name="trust"><network><layer3><member>ethernet1/1</member></layer3><zone-protection-profile>ZPP-GOOD</zone-protection-profile><enable-packet-buffer-protection>yes</enable-packet-buffer-protection></network></entry>'
+            . '<entry name="untrust"><network><layer3><member>ethernet1/2</member></layer3></network></entry></zone>' ) . '</entry>'
+    . '</template>'
+    . '<template-stack>'
+    . '<entry name="STACK-A"><templates><member>T-SITE</member><member>T-GENERAL</member></templates><devices><entry name="0123456789AB"/></devices>'
+        . $tplCfg( '<setting><management><idle-timeout>60</idle-timeout></management></setting>' ) . '</entry>'
+    . '<entry name="STACK-B"><templates><member>T-GENERAL</member></templates></entry>'
+    . '</template-stack></entry></devices></config>' );
+$all6 = ConfigValidation::loadRules( ConfigValidation::defaultRulesFiles() );
+eq( array( ConfigValidation::templates( $pan ), ConfigValidation::stacks( $pan ), ConfigValidation::parseTarget( $pan, 'firewall:0123456789AB' )['name'], array_column( ConfigValidation::sources( $pan, ConfigValidation::parseTarget( $pan, 'template-stack:STACK-A' ) ), 'label' ) ),
+    array( array( 'T-GENERAL', 'T-SITE' ), array( 'STACK-A' => array( 'templates' => array( 'T-SITE', 'T-GENERAL' ), 'devices' => array( '0123456789AB' ) ), 'STACK-B' => array( 'templates' => array( 'T-GENERAL' ), 'devices' => array() ) ),
+        'STACK-A', array( 'template stack STACK-A', 'template T-SITE', 'template T-GENERAL' ) ),
+    'Panorama: its templates and template stacks ( templates in the order of the stack, firewalls ); a firewall is found by its serial; the sources of a stack: the stack, then its templates in order' );
+$ra = ConfigValidation::validate( $pan, $my + $all6, array( 'target' => ConfigValidation::parseTarget( $pan, 'template-stack:STACK-A' ) ) );
+$by = array(); foreach( $ra['results'] as $x ) $by[$x['id'] . ( $x['object'] !== null ? ' [' . $x['object'] . ']' : '' )] = $x;
+eq( array( $ra['kind'], $by['tz']['status'], $by['tz']['value'], $by['tz']['origin'], $by['tz']['shadowed'], $by['idle']['value'], $by['idle']['origin'], $by['idle']['shadowed'][0]['origin'],
+        $by['banner']['status'], $by['banner']['origin'], $by['pw-len']['status'], $by['pw-len']['origin'], $by['ntp']['status'], $by['ntp']['origin'] ),
+    array( 'firewall', 'differs', 'UTC', 'template T-SITE', array( array( 'origin' => 'template T-GENERAL', 'value' => 'Europe/Berlin' ) ), '60', 'template stack STACK-A', 'template T-GENERAL',
+        'ok', 'template T-GENERAL', 'ok', 'template T-GENERAL', 'missing', null ),
+    'template stack: the effective value - the value of the stack itself wins, then the first template of the stack; where it is set, and the later templates that set it without effect ( the site template hides the time zone of the general one ); device settings of different templates add up; mgt-config of a template' );
+eq( array( $by['network.interface-management-profile.no-http-telnet [legacy]']['status'], $by['network.interface-management-profile.no-http-telnet [mgmt-only]']['status'],
+        $by['network.interface-management-profile.no-http-telnet [mgmt-only]']['origin'], count( $by['network.interface-management-profile.no-http-telnet [mgmt-only]']['shadowed'] ),
+        $by['network.zone.zone-protection-profile [vsys1 / trust]']['status'], $by['network.zone.zone-protection-profile [vsys1 / untrust]']['status'], $by['network.zone.packet-buffer-protection [vsys1 / untrust]']['status'],
+        $by['network.zone-protection-profile.packet-based-attack-protection [ZPP-GOOD]']['status'], $by['network.zone-protection-profile.packet-based-attack-protection [ZPP-WEAK]']['status'],
+        $by['network.zone-protection-profile.reconnaissance-protection [ZPP-GOOD]']['origin'], $by['network.zone-protection-profile.reconnaissance-protection [ZPP-WEAK]']['status'],
+        $by['network.ipsec-crypto-profile.encryption [strong]']['status'], $by['network.ipsec-crypto-profile.encryption [null-enc]']['status'], $by['network.ipsec-crypto-profile.encryption [ah-only]']['status'] ),
+    array( 'differs', 'differs', 'template T-SITE', 1, 'ok', 'differs', 'differs', 'ok', 'differs', 'template T-GENERAL', 'differs', 'ok', 'differs', 'differs' ),
+    'network rules run for every object of the stack: interface management profiles ( one defined in both templates is merged: per setting the first template that has it ), zones, zone protection profiles of both templates, IPSec crypto profiles ( null encryption, AH only )' );
+$rb = ConfigValidation::validate( $pan, $my + $all6, array( 'target' => ConfigValidation::parseTarget( $pan, 'template:T-GENERAL' ), 'area' => 'network', 'all' => TRUE ) );
+$rp = ConfigValidation::validate( $pan, $all6 );
+$tErr = array();
+foreach( array( 'template:NOPE', 'template-stack:NOPE', 'firewall:NOPE', 'stack' ) as $t )
+    try { ConfigValidation::parseTarget( $pan, $t ); $tErr[] = 'ok'; } catch( Exception $e ) { $tErr[] = substr( $e->getMessage(), 0, 20 ); }
+eq( array( array_unique( array_column( $rb['results'], 'area' ) ), count( array_filter( $rb['results'], function( $x ) { return $x['status'] === 'ok'; } ) ),
+        count( array_filter( $rb['results'], function( $x ) { return $x['status'] === 'not-applicable' && $x['message'] === 'no object of this kind'; } ) ),
+        $rp['kind'], count( array_filter( $rp['results'], function( $x ) { return $x['area'] === 'network'; } ) ), $tErr,
+        ConfigValidation::nodeToArray( $pan->getElementsByTagName( 'ipsec-crypto-profiles' )->item( 0 ) )[1],
+        ConfigValidation::mergeObjects( array( 'name' => 'p', 'http' => 'yes', 'list' => array( 'a' ), 'scan' => array( array( 'name' => '8001', 'action' => 'block' ) ) ),
+            array( 'name' => 'p', 'http' => 'no', 'ssh' => 'yes', 'list' => array( 'b', 'c' ), 'scan' => array( array( 'name' => '8001', 'action' => 'alert', 'interval' => '2' ), array( 'name' => '8002' ) ) ) ) ),
+    array( array( 'network' ), 3, 3, 'panorama', 0, array( "template 'NOPE' not ", "template stack 'NOPE", "firewall 'NOPE' is i", 'target= is device | ' ),
+        array( 'name' => 'null-enc', 'esp' => array( 'encryption' => array( 'null' ) ) ),
+        array( 'name' => 'p', 'http' => 'yes', 'list' => array( 'a' ), 'scan' => array( array( 'name' => '8001', 'action' => 'block', 'interval' => '2' ), array( 'name' => '8002' ) ), 'ssh' => 'yes' ) ),
+    'one template, only the network rules: its objects are checked, a rule without an object of its kind is not applicable; Panorama itself has no network rules; a target that does not exist is an error; a node as data; two definitions of an object merged ( per setting the first one, a member list as a whole, entries by name )' );
+
 // ---- the CLI
 $fw->save( $tmp . '/fw.xml' );
 file_put_contents( $tmp . '/rules.json', json_encode( array( 'schema' => ConfigValidation::SCHEMA, 'version' => 1, 'rules' => array_values( array_map( function( $x ) { return array_diff_key( $x, array( 'title' => 1 ) ); }, $my ) ) ) ) );
@@ -153,18 +215,29 @@ $run = function( $args ) use ( $here ) {
 list( $code, $out ) = $run( 'in=' . escapeshellarg( $tmp . '/fw.xml' ) . ' rules=' . escapeshellarg( $tmp . '/rules.json' ) . ' vars=' . escapeshellarg( $tmp . '/vars.json' )
     . ' actions=' . escapeshellarg( 'validate/exportToJson:' . str_replace( '/', '//', $tmp . '/r.json' ) . '/exportToHtml:' . str_replace( '/', '//', $tmp . '/r.html' ) ) );
 $j = json_decode( (string)@file_get_contents( $tmp . '/r.json' ), TRUE ); $html = (string)@file_get_contents( $tmp . '/r.html' );
-eq( array( $code, (bool)preg_match( '/firewall, PAN-OS 11\.1\.0: 9 rule\(s\) checked - ok 5 \| differs 2 \| missing 1 \| error 1 \(1 off/', $out ), (bool)preg_match( '/DIFFERS\s+pw-len\n\s+is: \'8\'\s+expected: \'at least 12\'/', $out ),
+eq( array( $code, (bool)preg_match( '/firewall, PAN-OS 11\.1\.0: 9 check\(s\) - ok 5 \| differs 2 \| missing 1 \| error 1 \(1 rule\(s\) off/', $out ), (bool)preg_match( '/DIFFERS\s+pw-len\n\s+is: \'8\'\s+expected: \'at least 12\'/', $out ),
         (bool)preg_match( '/MISSING\s+ntp\n\s+is: \(not set\)/', $out ), preg_match( '/ OK\s+banner/', $out ), $j['summary'] ?? null, array_column( $j['results'] ?? array(), 'id' ),
         (bool)preg_match( '#<td>pw-len</td>#', $html ), preg_match( '#<td>banner</td>#', $html ) ),
     array( 0, TRUE, TRUE, TRUE, 0, array( 'ok' => 5, 'differs' => 2, 'missing' => 1, 'error' => 1 ), array( 'pw-len', 'ntp', 'permit', 'broken' ), TRUE, 0 ),
     'CLI: the summary, then what differs / is missing with the value and what is expected ( a fulfilled rule only with "all" ); exportToJson and exportToHtml hold the same rows' );
 list( $code, $out ) = $run( 'in=' . escapeshellarg( $tmp . '/fw.xml' ) . ' all' );
 list( $code2, $out2 ) = $run( 'rules=list' );
+$pan->save( $tmp . '/pan.xml' );
+list( $code4, $out4 ) = $run( 'in=' . escapeshellarg( $tmp . '/pan.xml' ) . ' target=template-stack:any area=network' );
+list( $code5, $out5 ) = $run( 'in=' . escapeshellarg( $tmp . '/pan.xml' ) );
+list( $code6, $out6 ) = $run( 'in=' . escapeshellarg( $tmp . '/fw.xml' ) . ' target=template:T1' );
 list( $code3, $out3 ) = $run( 'in=' . escapeshellarg( $tmp . '/fw.xml' ) . ' rules=' . escapeshellarg( $tmp . '/vars.json' ) );
-eq( array( $code, (bool)preg_match( '/70 rule\(s\) checked/', $out ), (bool)preg_match( '/without a value of the customer/', $out ), (bool)preg_match( '/ OFF\s+device\.system\.motd-and-banner\.motd-enable/', $out ),
-        $code2, (bool)preg_match( '/84 rule\(s\), 70 on/', $out2 ), $code3 !== 0, (bool)preg_match( '/no JSON with "rules"/', $out3 ) ),
+eq( array( $code, (bool)preg_match( '/70 check\(s\)/', $out ), (bool)preg_match( '/without a value of the customer/', $out ), (bool)preg_match( '/ OFF\s+device\.system\.motd-and-banner\.motd-enable/', $out ),
+        $code2, (bool)preg_match( '/90 rule\(s\), 76 on/', $out2 ), $code3 !== 0, (bool)preg_match( '/no JSON with "rules"/', $out3 ) ),
     array( 0, TRUE, TRUE, TRUE, 0, TRUE, TRUE, TRUE ),
-    'CLI with the rule set of the repository: 70 rules checked on a firewall, the note on variables without a value, "all" lists a rule that is off; rules=list; a file that is no rule set is refused' );
+    'CLI with the rule sets of the repository ( device + network ): 70 checks on a firewall without network objects, the note on variables without a value, "all" lists a rule that is off; rules=list; a file that is no rule set is refused' );
+
+eq( array( $code4, preg_match_all( '/config validation - template stack STACK-[AB]/', $out4 ), (bool)preg_match( '/the first one that sets a value wins: template stack STACK-A > template T-SITE > template T-GENERAL/', $out4 ),
+        (bool)preg_match( "/DIFFERS\s+network\.interface-management-profile\.no-http-telnet  \[mgmt-only\]\n\s+is: '\{\"http\":\"yes\",\"https\":\"yes\",\"ssh\":\"yes\"\}'.*set in: template T-SITE\n\s+also defined in template T-GENERAL - merged/", $out4 ),
+        $code5, (bool)preg_match( '/config validation - Panorama itself/', $out5 ), (bool)preg_match( '/target=template-stack:any \(2 template stack\(s\)\)/', $out5 ),
+        $code6 !== 0, (bool)preg_match( '/part of a Panorama configuration/', $out6 ) ),
+    array( 0, 2, TRUE, TRUE, 0, TRUE, TRUE, TRUE, TRUE ),
+    'CLI on a Panorama configuration: target=template-stack:any checks every stack ( order of the sources, where a value is set, what is hidden ); without a target Panorama itself, with the note on its template stacks; a template target on a firewall is refused' );
 
 foreach( (array)glob( $tmp . '/*' ) as $f )
     @unlink( $f );

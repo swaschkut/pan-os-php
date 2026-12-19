@@ -1,0 +1,242 @@
+{
+  "schema": "pan-os-php-config-validation",
+  "version": 1,
+  "description": "Network settings of a firewall - in a Panorama configuration: of a template / template stack (pan-os-php type=config-validation, utils/common/ConfigValidation.php). 'each': the XPath names many objects, the check runs for each one and sees it as 'object' (its children by name, <member> / <entry> lists, 'name'). A first set, written from six network best practice checks of Strata Cloud Manager (lib/resources/scm/scm-bp-checks.json) in terms of the PAN-OS XML; true = the object is as it should be.",
+  "rules": [
+    {
+      "id": "network.interface-management-profile.no-http-telnet",
+      "title": "interface management profile / no HTTP, no Telnet",
+      "area": "network",
+      "each": true,
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "network/profiles/interface-management-profile/entry",
+      "logic": {
+        "and": [
+          {
+            "!=": [
+              {
+                "var": "object.http"
+              },
+              "yes"
+            ]
+          },
+          {
+            "!=": [
+              {
+                "var": "object.telnet"
+              },
+              "yes"
+            ]
+          }
+        ]
+      },
+      "expected": "http and telnet not allowed",
+      "variable": null,
+      "severity": "medium",
+      "source": "Strata Cloud Manager best practice check 228",
+      "enabled": true,
+      "comment": "The Interface Management Profile should not allow unencrypted protocols like HTTP and Telnet."
+    },
+    {
+      "id": "network.zone.zone-protection-profile",
+      "title": "zone / a zone protection profile is assigned",
+      "area": "network",
+      "each": true,
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "vsys/entry/zone/entry",
+      "logic": {
+        "!!": [
+          {
+            "var": "object.network.zone-protection-profile"
+          }
+        ]
+      },
+      "expected": "a zone protection profile",
+      "variable": null,
+      "severity": "medium",
+      "source": "Strata Cloud Manager best practice check 60",
+      "enabled": true,
+      "comment": "A Zone Protection profile should be configured."
+    },
+    {
+      "id": "network.zone.packet-buffer-protection",
+      "title": "zone / packet buffer protection",
+      "area": "network",
+      "each": true,
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "vsys/entry/zone/entry",
+      "logic": {
+        "==": [
+          {
+            "var": "object.network.enable-packet-buffer-protection"
+          },
+          "yes"
+        ]
+      },
+      "expected": "yes",
+      "variable": null,
+      "severity": "medium",
+      "source": "Strata Cloud Manager best practice check 212",
+      "enabled": true,
+      "comment": "Packet Buffer Protection should be enabled in the zone."
+    },
+    {
+      "id": "network.zone-protection-profile.packet-based-attack-protection",
+      "title": "zone protection profile / packet based attack protection",
+      "area": "network",
+      "each": true,
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "network/profiles/zone-protection-profile/entry",
+      "logic": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "object.discard-malformed-option"
+              },
+              "yes"
+            ]
+          },
+          {
+            "==": [
+              {
+                "var": "object.discard-overlapping-tcp-segment-mismatch"
+              },
+              "yes"
+            ]
+          },
+          {
+            "==": [
+              {
+                "var": "object.discard-tcp-synack-with-data"
+              },
+              "yes"
+            ]
+          },
+          {
+            "==": [
+              {
+                "var": "object.remove-tcp-timestamp"
+              },
+              "yes"
+            ]
+          }
+        ]
+      },
+      "expected": "discard-malformed-option, discard-overlapping-tcp-segment-mismatch, discard-tcp-synack-with-data, remove-tcp-timestamp: yes",
+      "variable": null,
+      "severity": "medium",
+      "source": "Strata Cloud Manager best practice check 87",
+      "enabled": true,
+      "comment": "Packet Based Attack Protection settings in the Zone Protection profile should be enabled."
+    },
+    {
+      "id": "network.zone-protection-profile.reconnaissance-protection",
+      "title": "zone protection profile / reconnaissance protection",
+      "area": "network",
+      "each": true,
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "network/profiles/zone-protection-profile/entry",
+      "logic": {
+        "and": [
+          {
+            "some": [
+              {
+                "var": "object.scan"
+              },
+              {
+                "==": [
+                  {
+                    "var": "name"
+                  },
+                  "8001"
+                ]
+              }
+            ]
+          },
+          {
+            "some": [
+              {
+                "var": "object.scan"
+              },
+              {
+                "==": [
+                  {
+                    "var": "name"
+                  },
+                  "8002"
+                ]
+              }
+            ]
+          },
+          {
+            "some": [
+              {
+                "var": "object.scan"
+              },
+              {
+                "==": [
+                  {
+                    "var": "name"
+                  },
+                  "8003"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": "scan entries 8001 (TCP port scan), 8002 (host sweep), 8003 (UDP port scan)",
+      "variable": null,
+      "severity": "medium",
+      "source": "Strata Cloud Manager best practice check 86",
+      "enabled": true,
+      "comment": "Reconnaissance Protection should be enabled in the Zone Protection profile."
+    },
+    {
+      "id": "network.ipsec-crypto-profile.encryption",
+      "title": "IPSec crypto profile / ESP with encryption",
+      "area": "network",
+      "each": true,
+      "scope": [
+        "firewall"
+      ],
+      "xpath": "network/ike/crypto-profiles/ipsec-crypto-profiles/entry",
+      "logic": {
+        "and": [
+          {
+            "!!": [
+              {
+                "var": "object.esp.encryption"
+              }
+            ]
+          },
+          {
+            "not_contains": [
+              {
+                "var": "object.esp.encryption"
+              },
+              "null"
+            ]
+          }
+        ]
+      },
+      "expected": "esp with an encryption other than null",
+      "variable": null,
+      "severity": "medium",
+      "source": "Strata Cloud Manager best practice check 82",
+      "enabled": true,
+      "comment": "The IPSec Crypto profile uses an unencrypted protocol for VPN tunnel data (AH, or ESP with null encryption)."
+    }
+  ]
+}
