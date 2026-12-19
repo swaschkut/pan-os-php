@@ -26,6 +26,30 @@ class StandInSCMConnector
     public $url_api = 'https://api.example.test';
     public $parallelRequests = 0;
     public $queried = array();     // [url, limit]
+    public $rateLimitedAnswers = 0;
+    /** every folder answer also holds predefined entries: one of an owner outside the hierarchy, one without owner */
+    public static $predefined = FALSE;
+    /** further leaf folders SITE-1 … below ngfw-shared */
+    public static $sites = 0;
+    /** type whose queries all answer HTTP 500 */
+    public static $serverErrorType = null;
+    /** the first services query answers once with HTTP 429 (retried by the connector) */
+    public static $rateLimitOnce = FALSE;
+
+    private function folders()
+    {
+        $f = self::FOLDERS;
+        for( $i = 1; $i <= self::$sites; $i++ )
+            $f[] = array( 'id' => 'site' . $i, 'name' => 'SITE-' . $i, 'parent' => 'ngfw-shared', 'type' => 'container' );
+        return $f;
+    }
+
+    private function chain( $folder )
+    {
+        if( preg_match( '/^SITE-\d+$/', $folder ) && (int)substr( $folder, 5 ) <= self::$sites )
+            return array( 'folder:' . $folder, 'folder:ngfw-shared', 'folder:All', 'snippet:SN' );
+        return self::CHAIN[$folder] ?? null;
+    }
 
     const FOLDERS = array(
         array( 'id' => 'f1', 'name' => 'All', 'parent' => '', 'type' => 'container', 'snippets' => array( 'SN' ) ),
@@ -61,13 +85,21 @@ class StandInSCMConnector
         $path = parse_url( $url, PHP_URL_PATH );
         parse_str( (string)parse_url( $url, PHP_URL_QUERY ), $q );
         if( $path === '/config/setup/v1/folders' )
-            return $this->answer( self::FOLDERS, $limit );
+            return $this->answer( $this->folders(), $limit );
         if( $path === '/config/setup/v1/snippets' )
             return $this->answer( self::SNIPPETS, $limit );
         if( $path === '/config/setup/v1/devices' )
             return $this->answer( array(), $limit );
+        if( self::$serverErrorType !== null && basename( $path ) === self::$serverErrorType )
+            return array( 'http_code' => 500, 'data' => null, 'total' => null, 'is_list' => FALSE, 'raw' => null,
+                'errors' => array( array( 'code' => 'E500', 'message' => 'Internal Server Error' ) ) );
         if( basename( $path ) !== 'services' )
             return $this->answer( array(), $limit );
+        if( self::$rateLimitOnce )
+        {
+            self::$rateLimitOnce = FALSE;
+            $this->rateLimitedAnswers++;
+        }
         if( isset( $q['snippet'] ) )
         {
             $data = array();
@@ -75,10 +107,15 @@ class StandInSCMConnector
                 $data[] = $o + array( 'snippet' => $q['snippet'] );
             return $this->answer( $data, $limit );
         }
-        if( !isset( $q['folder'] ) || !isset( self::CHAIN[$q['folder']] ) )
+        if( !isset( $q['folder'] ) || $this->chain( $q['folder'] ) === null )
             return $this->answer( array(), $limit );
         $byName = array();
-        foreach( self::CHAIN[$q['folder']] as $owner )
+        if( self::$predefined )
+        {
+            $byName['svc-predef'] = array( 'id' => 'p1', 'name' => 'svc-predef', 'snippet' => 'zz-predefined' );
+            $byName['svc-noowner'] = array( 'id' => 'p2', 'name' => 'svc-noowner' );
+        }
+        foreach( $this->chain( $q['folder'] ) as $owner )
             foreach( self::OWN[$owner] ?? array() as $o )
                 if( !isset( $byName[$o['name']] ) )
                     $byName[$o['name']] = $o + ( strpos( $owner, 'snippet:' ) === 0 ? array( 'snippet' => substr( $owner, 8 ) ) : array( 'folder' => substr( $owner, 7 ) ) );
@@ -101,13 +138,13 @@ $tmp = sys_get_temp_dir() . '/scmcfgmode-' . getmypid();
 register_shutdown_function( function() use ( $tmp ) { exec( 'rm -rf ' . escapeshellarg( $tmp ) ); } );
 
 /** runs exportConfig with the options of scm_pa_export.php (mode: null = argument not given) */
-$run = function( $mode, $label ) use ( $tmp ) {
+$run = function( $mode, $label, $types = array( 'services' ), $parallel = 1 ) use ( $tmp ) {
     $con = new StandInSCMConnector();
     $e = new SCMPrismaAccessExport( $con, '1234567890', $tmp . '/' . $label, null, array( SCMPrismaAccessExport::AREA_CONFIG ) );
     $opt = $e->configOptions;
-    $opt['types'] = array( 'services' );
+    $opt['types'] = $types;
     $opt['internal'] = FALSE;
-    $opt['parallel'] = 1;
+    $opt['parallel'] = $parallel;
     if( $mode !== null )
         $opt['mode'] = $mode;
     $e->configOptions = $opt;
@@ -133,16 +170,17 @@ $run = function( $mode, $label ) use ( $tmp ) {
         }
     sort( $full ); sort( $counts );
     return array( 'names' => $names, 'warnings' => $e->warnings, 'mode' => $e->configStats['mode'] ?? null, 'full' => $full, 'counts' => $counts,
-        'check' => $e->configStats['leaf_check']['services'] ?? null, 'out' => $out );
+        'check' => $e->configStats['leaf_check']['services'] ?? null, 'out' => $out, 'stats' => $e->configStats, 'parallel' => $e->configParallel,
+        'queried' => $con->queried, 'export' => $e );
 };
 
-$complete = function( $r, $label ) {
+$complete = function( $r, $label, $warnings = 0 ) {
     eq( $r['names']( 'folder', 'All' ), array( 'svc-all' ), $label . ': All' );
     eq( $r['names']( 'snippet', 'SN' ), array( 'svc-dup', 'svc-sn' ), $label . ': snippet SN complete (svc-dup shadowed in RULES)' );
     eq( $r['names']( 'folder', 'OBJ' ), array( 'svc-a', 'svc-b' ), $label . ': folder in between OBJ complete (svc-b shadowed in RULES)' );
     eq( $r['names']( 'folder', 'RULES' ), array( 'svc-b', 'svc-dup', 'svc-r' ), $label . ': RULES - own objects, nothing inherited stored twice' );
     eq( $r['names']( 'folder', 'OTHER' ), array( 'svc-o' ), $label . ': OTHER' );
-    eq( count( $r['warnings'] ), 0, $label . ': no warning' );
+    eq( count( $r['warnings'] ), $warnings, $label . ': ' . $warnings . ' warning(s)' );
 };
 
 // default (no config-mode): leaf with count check
@@ -162,10 +200,44 @@ eq( $all['full'], array( 'folder:All', 'folder:OBJ', 'folder:OTHER', 'folder:RUL
 eq( $all['counts'], array(), 'all: no count check' );
 $complete( $all, 'all' );
 
+// predefined entries in every folder answer (owner outside the hierarchy, no owner field): visible everywhere -
+// the folders in between stay complete by count
+StandInSCMConnector::$predefined = TRUE;
+$pre = $run( null, 'predefined' );
+StandInSCMConnector::$predefined = FALSE;
+eq( $pre['check'], array( 'checked' => 3, 'complete' => 2, 'queried_directly' => array( 'folder:OBJ' ) ),
+    'predefined entries in every answer (owner outside the hierarchy, no owner field): counted as visible everywhere - only OBJ queried directly' );
+eq( $pre['names']( 'folder', 'OBJ' ), array( 'svc-a', 'svc-b', 'svc-noowner' ), 'predefined: OBJ complete (an entry without owner stays at the queried folder, as before)' );
+
+// a type answering HTTP 500 in every folder: not queried further after the first 8 answers
+StandInSCMConnector::$sites = 10;
+StandInSCMConnector::$serverErrorType = 'addresses';
+$err = $run( null, 'server-error', array( 'addresses' ) );
+StandInSCMConnector::$sites = 0;
+StandInSCMConnector::$serverErrorType = null;
+$addrQueries = count( array_filter( $err['queried'], function( $u ) { return strpos( $u[0], '/addresses?' ) !== FALSE; } ) );
+eq( $addrQueries <= SCMPrismaAccessExport::CONFIG_SERVER_ERROR_ABORT + 2, TRUE, 'HTTP 500 in every folder: about the first 8 queries are sent, not all 13 (' . $addrQueries . ')' );
+eq( $err['stats']['server_error_types']['addresses'] ?? null, array( 'http_code' => 500, 'queried' => 8, 'not_queried' => 5 ),
+    'HTTP 500: statistics (8 queried, 5 of 13 leaf / snippet queries not sent)' );
+eq( strpos( $err['out'], '! the first 8 queries answered HTTP 500 - 5 container(s) not queried' ) !== FALSE, TRUE, 'HTTP 500: console line' );
+ob_start(); $err['export']->writeManifest( 'test' ); ob_end_clean();
+$cl = (string)file_get_contents( $err['export']->exportDir . '/MIGRATION_CHECKLIST.md' );
+eq( strpos( $cl, 'Types answering with a server error' ) !== FALSE && strpos( $cl, 'addresses: HTTP 500 (8 queried, 5 container(s) not queried)' ) !== FALSE, TRUE,
+    'HTTP 500: one checklist item per type' );
+eq( strpos( $cl, 'Endpoints failed during export' ), FALSE, 'HTTP 500: the endpoints of that type are not listed one by one as failed' );
+
+// HTTP 429: 16 requests in parallel drop to 8 for the rest of the export
+StandInSCMConnector::$rateLimitOnce = TRUE;
+$rl = $run( null, 'rate-limit', array( 'services' ), 16 );
+eq( array( $rl['parallel'], $rl['stats']['parallel_lowered'] ?? null ), array( 8, array( 'from' => 16, 'to' => 8 ) ), 'HTTP 429: parallel 16 -> 8' );
+$complete( $rl, 'after HTTP 429', 1 );
+eq( strpos( $rl['warnings'][0] ?? '', 'HTTP 429 (rate limit) - requests in parallel lowered from 16 to 8' ) !== FALSE, TRUE, 'HTTP 429: warning' );
+
 // scm_pa_export.php: defaults leaf and pages of 10000
 $cli = (string)file_get_contents( $repo . '/utils/develop/sase/scm/scm_pa_export.php' );
 eq( strpos( $cli, "PH::\$args['config-mode'] : 'leaf'," ) !== FALSE, TRUE, 'scm_pa_export.php: config-mode default leaf' );
 eq( strpos( $cli, "(int)PH::\$args['config-page-size'] : 10000," ) !== FALSE, TRUE, 'scm_pa_export.php: config-page-size default 10000' );
+eq( strpos( $cli, "(int)PH::\$args['config-parallel'] : 16," ) !== FALSE, TRUE, 'scm_pa_export.php: config-parallel default 16' );
 
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

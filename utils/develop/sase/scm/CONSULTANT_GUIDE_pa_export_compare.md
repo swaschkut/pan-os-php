@@ -72,7 +72,7 @@ Result: `/data/pa-export/<TSG>/<YYYYmmdd-HHMMSS>/` – one directory per run, no
 | `config-devices` | NGFW: include the device folders (device specific interfaces, routing, settings) |
 | `config-scope=objects,policies` | only some groups of the config area (`identity`, `objects`, `network`, `policies`, `device`) |
 | `config-types=applications container=<folder>` | custom applications are needed – `applications` is skipped by default (every answer contains the whole predefined catalog) |
-| `config-parallel=4` | the tenant answers with HTTP 429 (rate limit) – default is 8 concurrent requests |
+| `config-parallel=4` | the tenant still answers with many HTTP 429 (rate limit) – default is 16 concurrent requests, lowered to 8 automatically after the first 429 |
 | `config-mode=all` | every container is queried directly (slow); the default `leaf` reads the deepest folders and every snippet and checks the folders in between by count - complete and much faster |
 | `debugapi` | troubleshooting only |
 
@@ -225,7 +225,7 @@ network, `backup_SC`, group members). `config,container,…` renames folders / s
 | endpoint `error` with HTTP 400 / 404 | API path or parameter not valid for this tenant → note it in the verification list ([NEXT_STEPS](../../../../todo/scm-pa-export-next-steps.md) §4) |
 | egress IP error | try `egressip-env=auto` (prod8, prod6, prod); check the egress API key |
 | `psk-list.csv` shows `DECRYPT_FAILED` | normal for SCM tenants (own master key) → fill `psk_new`, check with `scm_pa_secret_check.php` (4.2); a known master key: `master-key=<key>` |
-| export of `config` takes long | the default `config-mode=leaf` reads every inherited object once per deepest folder, pages of 10000 entries, 8 requests in parallel; narrow it down with `config-scope=` / `container=` / `config-types=`; try `config-parallel=16` if no HTTP 429 occurs; `config-mode=all` is much slower |
+| export of `config` takes long | the default `config-mode=leaf` reads every inherited object once per deepest folder, pages of 10000 entries, 16 requests in parallel; the time goes into the number of requests (every type × every deepest folder), not the data - for objects and rules only: `config-scope=objects,policies`; narrow it down further with `container=` / `config-types=`; try `config-parallel=24` if no HTTP 429 occurs; `config-mode=all` is much slower |
 | compare: "not comparable – not exported in right" | the two exports used different areas / filters → export again with the same options |
 | compare: "format_version …" hint | an export from an older version → export again |
 | compare: everything "only in left / right" in one folder | the folder is named differently → name map `config,container,<left>,<right>` |

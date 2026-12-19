@@ -46,7 +46,7 @@ $supportedArguments['config-types'] = Array('niceName' => 'config-types', 'short
 $supportedArguments['config-scope'] = Array('niceName' => 'config-scope', 'shortHelp' => 'config area: comma separated groups ' . implode(",", SCMPrismaAccessExport::CONFIG_GROUPS) . ' (default: all)', 'argDesc' => '[group1,group2]');
 $supportedArguments['config-mode'] = Array('niceName' => 'config-mode', 'shortHelp' => 'config area: leaf (default: the deepest folders and every snippet are queried, every folder in between is checked by count and queried directly if its count differs - complete) | all (every container is queried directly - slow)', 'argDesc' => 'leaf|all');
 $supportedArguments['config-devices'] = Array('niceName' => 'config-devices', 'shortHelp' => 'config area: also export device folders (type cloud / on-prem)');
-$supportedArguments['config-parallel'] = Array('niceName' => 'config-parallel', 'shortHelp' => 'config area: concurrent API requests (default 8, 1 = sequential)', 'argDesc' => 'N');
+$supportedArguments['config-parallel'] = Array('niceName' => 'config-parallel', 'shortHelp' => 'config area: concurrent API requests (default 16, lowered to 8 after HTTP 429; 1 = sequential)', 'argDesc' => 'N');
 $supportedArguments['config-page-size'] = Array('niceName' => 'config-page-size', 'shortHelp' => 'config area: entries per API page (default 10000; the server may cap it)', 'argDesc' => 'N');
 $supportedArguments['config-internal'] = Array('niceName' => 'config-internal', 'shortHelp' => 'config area: security profile sections only the internal UI API returns (decoder, inline ML, inline cloud analysis, rule action default, advanced DNS) -> config/internal/<type>.json (default yes; host: ui-api-host=)', 'argDesc' => 'yes|no');
 $supportedArguments['config-heavy-types'] = Array('niceName' => 'config-heavy-types', 'shortHelp' => 'config area: also export types whose answers contain the whole predefined catalog per folder (applications) - very slow');
@@ -116,7 +116,7 @@ $export->configOptions = array(
     'predefined_snippets' => isset(PH::$args['config-predefined-snippets']),
     'heavy_types' => isset(PH::$args['config-heavy-types']),
     'internal' => !( isset(PH::$args['config-internal']) && in_array(strtolower((string)PH::$args['config-internal']), array('no', 'false', '0'), TRUE) ),
-    'parallel' => isset(PH::$args['config-parallel']) ? (int)PH::$args['config-parallel'] : 8,
+    'parallel' => isset(PH::$args['config-parallel']) ? (int)PH::$args['config-parallel'] : 16,
     'page_size' => isset(PH::$args['config-page-size']) ? (int)PH::$args['config-page-size'] : 10000,
 );
 if( !in_array($export->configOptions['mode'], array('leaf', 'all'), TRUE) )

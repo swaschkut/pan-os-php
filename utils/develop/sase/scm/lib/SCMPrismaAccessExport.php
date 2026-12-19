@@ -2993,6 +2993,9 @@ class SCMPrismaAccessExport
     /** owners of predefined content - not in the folder / snippet list, never exported (counted only) */
     const PREDEFINED_OWNERS = array( 'snippet:predefined', 'folder:predefined' );
 
+    /** leaf count check: names of objects without a folder / snippet field (predefined entries, visible everywhere) */
+    const NO_OWNER = '(no owner)';
+
     /**
      * legacy owner names returned by the API => owner they belong to
      * "Shared" is the former name of the Prisma Access folder (Prisma Access configuration API); seen in a live
@@ -3345,6 +3348,7 @@ class SCMPrismaAccessExport
                 $fallbackDone = false;
                 //leaf: names per owner of every answer (for the count check of the folders in between)
                 $namesByOwner = array();
+                $ownersByQuery = array();    // folder query => owners in its answer (owners every answer holds: global)
                 $leafCheckDone = $typeMode !== 'leaf';
                 $typeOk = 0;                 // successful queries of this type / position
                 $typeServerError = 0;        // queries answered with HTTP 5xx
@@ -3357,7 +3361,7 @@ class SCMPrismaAccessExport
                         if( !$leafCheckDone )
                         {
                             $leafCheckDone = true;
-                            $check = $this->leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy );
+                            $check = $this->leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy, $ownersByQuery );
                             foreach( $check as $fck => $direct )
                             {
                                 $fi = "check:" . $fck;
@@ -3409,7 +3413,9 @@ class SCMPrismaAccessExport
 
                     if( !isset($prefetched[$i]) && isset($restUrls[$i]) )
                     {
-                        $chunk = array_slice( $restUrls, 0, $chunkSize, TRUE );
+                        //until a query of this type answered: small chunks, so a type that answers HTTP 5xx everywhere
+                        //stops after CONFIG_SERVER_ERROR_ABORT queries
+                        $chunk = array_slice( $restUrls, 0, $typeOk == 0 ? min( $chunkSize, self::CONFIG_SERVER_ERROR_ABORT ) : $chunkSize, TRUE );
                         foreach( $chunk as $k => $u )
                             unset( $restUrls[$k] );
                         $prefetched = $prefetched + $this->fetchConfigQueries( $chunk );
@@ -3449,6 +3455,25 @@ class SCMPrismaAccessExport
                         $typeServerError++;
                     if( $result['errors'] === null )
                         $typeOk++;
+                    //the first queries of this type all answered HTTP 5xx: the others would answer the same - not
+                    //queried any more (one finding per type instead of one error per container)
+                    if( $typeOk == 0 && $typeServerError >= self::CONFIG_SERVER_ERROR_ABORT && count($queue) > 0 )
+                    {
+                        $skippedNow = 0;
+                        foreach( $queue as $qi )
+                        {
+                            $sq = $posQueries[$qi];
+                            $sk = $sq['container']['kind'] . ":" . $sq['container']['name'];
+                            $collected[$sk][$name]['status'][] = 'error';
+                            $collected[$sk][$name]['errors'][] = "not queried: the first " . $typeServerError . " queries of this type answered HTTP " . $result['http_code'];
+                            unset( $restUrls[$qi], $prefetched[$qi] );
+                            $skippedNow++;
+                        }
+                        $queue = array();
+                        $leafCheckDone = true;
+                        $this->configStats['server_error_types'][$name] = array( 'http_code' => $result['http_code'], 'queried' => $typeServerError, 'not_queried' => $skippedNow );
+                        PH::print_stdout( "     ! the first " . $typeServerError . " queries answered HTTP " . $result['http_code'] . " - " . $skippedNow . " container(s) not queried (type answers with a server error)" );
+                    }
                     if( $result['errors'] !== null )
                     {
                         $msg = self::errorMessage($result['errors']);
@@ -3521,6 +3546,7 @@ class SCMPrismaAccessExport
                         {
                             //no owner field: kept at the queried container (cannot be attributed)
                             $ownerKey = $qkey;
+                            $namesByOwner[self::NO_OWNER][ isset($obj['name']) && is_scalar($obj['name']) ? "n:" . $obj['name'] : "i:" . ( isset($obj['id']) ? (string)$obj['id'] : md5( json_encode($obj) ) ) ] = true;
                             if( $mode == 'leaf' )
                                 $this->warnings[] = "config " . $name . ": object without folder / snippet field in the answer for " . $qkey . " - stored there";
                         }
@@ -3532,6 +3558,8 @@ class SCMPrismaAccessExport
                         }
                         $id = isset($obj['id']) ? (string)$obj['id'] : md5( json_encode($obj) );
                         $namesByOwner[$ownerKey][ isset($obj['name']) && is_scalar($obj['name']) ? "n:" . $obj['name'] : "i:" . $id ] = true;
+                        if( $class === 'folder' )
+                            $ownersByQuery[$qkey][$ownerKey] = true;
 
                         if( $ownerKey !== $qkey )
                         {
@@ -3715,7 +3743,17 @@ class SCMPrismaAccessExport
     }
 
     /** @var int config area: concurrent requests (config-parallel=) */
-    public $configParallel = 8;
+    public $configParallel = 16;
+
+    /** config area: requests in parallel after HTTP 429 (rate limit) - configParallel drops to this once */
+    const CONFIG_PARALLEL_AFTER_429 = 8;
+
+    /** config area: a type whose first queries all answer HTTP 5xx is not queried further (e.g. the device setting
+     *  types of a tenant that answers HTTP 500 in every folder) */
+    const CONFIG_SERVER_ERROR_ABORT = 8;
+
+    /** @var int HTTP 429 answers of the connector seen by the config area */
+    private $rateLimitSeen = 0;
     /** @var int config area: page size (config-page-size=; the configuration API answers up to 10000 entries per page) */
     public $configPageSize = 10000;
 
@@ -3730,15 +3768,31 @@ class SCMPrismaAccessExport
      * a name is counted once (the nearer scope shadows the others). Returns the folders to query directly:
      * key => ['container' => ..., 'url' => ...]
      */
-    private function leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy )
+    private function leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy, $ownersByQuery = array() )
     {
         $read = array();
         foreach( $posQueries as $pq )
             $read[$pq['container']['kind'] . ":" . $pq['container']['name']] = true;
         $global = self::PREDEFINED_OWNERS;
+        $global[] = self::NO_OWNER;
         foreach( $hierarchy['snippets'] as $sn )
             if( empty($sn['attached_to']) )
                 $global[] = "snippet:" . $sn['name'];
+        //owners outside the hierarchy (predefined entries under another owner name) that the answer of every folder
+        //query holds: visible everywhere
+        $inHierarchy = array();
+        foreach( $hierarchy['folders'] as $f )
+            $inHierarchy["folder:" . $f['name']] = true;
+        foreach( $hierarchy['snippets'] as $sn )
+            $inHierarchy["snippet:" . $sn['name']] = true;
+        $common = null;
+        foreach( $ownersByQuery as $owners )
+        {
+            $outside = array_diff_key( $owners, $inHierarchy );
+            $common = $common === null ? $outside : array_intersect_key( $common, $outside );
+        }
+        foreach( array_keys( $common !== null ? $common : array() ) as $o )
+            $global[] = $o;
 
         $urls = array();
         $expected = array();
@@ -3786,7 +3840,11 @@ class SCMPrismaAccessExport
     private function fetchConfigTotals( $urls )
     {
         if( method_exists($this->connector, 'getSCMResourceAllParallel') )
-            return $this->connector->getSCMResourceAllParallel( $urls, 1, $this->configParallel, TRUE );
+        {
+            $results = $this->connector->getSCMResourceAllParallel( $urls, 1, $this->configParallel, TRUE );
+            $this->rateLimitCheck();
+            return $results;
+        }
         $results = array();
         foreach( $urls as $k => $u )
             $results[$k] = $this->connector->getSCMResourceAll( $u, 1 );
@@ -3798,11 +3856,30 @@ class SCMPrismaAccessExport
         if( count($urls) == 0 )
             return array();
         if( $this->configParallel > 1 && method_exists($this->connector, 'getSCMResourceAllParallel') )
-            return $this->connector->getSCMResourceAllParallel( $urls, $this->configPageSize, $this->configParallel );
-        $results = array();
-        foreach( $urls as $k => $u )
-            $results[$k] = $this->connector->getSCMResourceAll( $u, $this->configPageSize );
+            $results = $this->connector->getSCMResourceAllParallel( $urls, $this->configPageSize, $this->configParallel );
+        else
+        {
+            $results = array();
+            foreach( $urls as $k => $u )
+                $results[$k] = $this->connector->getSCMResourceAll( $u, $this->configPageSize );
+        }
+        $this->rateLimitCheck();
         return $results;
+    }
+
+    /** HTTP 429 (rate limit): fewer requests in parallel for the rest of the export (once) */
+    private function rateLimitCheck()
+    {
+        $seen = property_exists($this->connector, 'rateLimitedAnswers') ? (int)$this->connector->rateLimitedAnswers : 0;
+        if( $seen > $this->rateLimitSeen && $this->configParallel > self::CONFIG_PARALLEL_AFTER_429 )
+        {
+            PH::print_stdout( "     ! HTTP 429 (rate limit): " . $this->configParallel . " -> " . self::CONFIG_PARALLEL_AFTER_429 . " requests in parallel for the rest of the export" );
+            $this->warnings[] = "config: HTTP 429 (rate limit) - requests in parallel lowered from " . $this->configParallel . " to " . self::CONFIG_PARALLEL_AFTER_429;
+            $this->configStats['parallel_lowered'] = array( 'from' => $this->configParallel, 'to' => self::CONFIG_PARALLEL_AFTER_429 );
+            $this->configParallel = self::CONFIG_PARALLEL_AFTER_429;
+        }
+        $this->rateLimitSeen = $seen;
+        $this->configStats['rate_limited_answers'] = $seen;
     }
 
     /** @var string[] warnings of exportConfig() */
@@ -3998,6 +4075,9 @@ class SCMPrismaAccessExport
             'devices' => $this->buildDeviceSummary(),
             'mode' => $this->configStats['mode'],
             'leaf_check' => isset($this->configStats['leaf_check']) ? $this->configStats['leaf_check'] : array(),
+            'server_error_types' => isset($this->configStats['server_error_types']) ? $this->configStats['server_error_types'] : array(),
+            'rate_limited_answers' => isset($this->configStats['rate_limited_answers']) ? $this->configStats['rate_limited_answers'] : 0,
+            'parallel_lowered' => isset($this->configStats['parallel_lowered']) ? $this->configStats['parallel_lowered'] : null,
             'lists_read_again' => isset($this->configStats['lists_read_again']) ? $this->configStats['lists_read_again'] : 0,
             'api_queries' => $this->configStats['queries'],
             'skipped_unavailable' => $this->configStats['skipped_unavailable'],
@@ -4352,10 +4432,23 @@ class SCMPrismaAccessExport
             'allocate the Prisma Access license (units, MU count, RN bandwidth) to the target TSG before importing'
             . ( $bandwidth > 0 ? '; source RN bandwidth allocated: ' . $bandwidth . ' Mbps' : '' ) );
 
-        if( $manifest['errors'] > 0 )
+        //types answering HTTP 5xx in every folder queried: one finding per type, not one error per container
+        $serverErrorTypes = !empty($manifest['config']['server_error_types']) ? $manifest['config']['server_error_types'] : array();
+        if( count($serverErrorTypes) > 0 )
+        {
+            $lines = array();
+            foreach( $serverErrorTypes as $t => $se )
+                $lines[] = $t . ": HTTP " . $se['http_code'] . " (" . $se['queried'] . " queried, " . $se['not_queried'] . " container(s) not queried)";
+            $add( 'config_server_error_types', 'check', self::AREA_CONFIG, 'Types answering with a server error',
+                'the first queries of these types all answered HTTP 5xx - the other containers were not queried (an API problem of the tenant or of the type, e.g. device settings; run again later or with config-types=<type> to read them)',
+                $lines );
+        }
+        $failedEndpoints = array_filter( $manifest['endpoints'], function($e) use( $serverErrorTypes ){
+            return isset($e['status']) && $e['status'] == 'error'
+                && !( $e['area'] === self::AREA_CONFIG && isset($serverErrorTypes[$e['name']]) ); } );
+        if( count($failedEndpoints) > 0 )
             $add( 'export_errors', 'action_required', 'export', 'Endpoints failed during export', 'check manifest.json endpoints with status error',
-                array_map( function($e){ return self::key($e['area'], $e['name']) . ": " . (isset($e['error']) ? $e['error'] : ''); },
-                    array_filter( $manifest['endpoints'], function($e){ return isset($e['status']) && $e['status'] == 'error'; } ) ) );
+                array_map( function($e){ return self::key($e['area'], $e['name']) . ": " . (isset($e['error']) ? $e['error'] : ''); }, $failedEndpoints ) );
         if( count($manifest['unavailable']) > 0 )
             $add( 'unavailable', 'check', 'export', 'Endpoints not available', 'product not licensed or the service account has no permission (HTTP 401/403/404), type not allowed in the folder, folder without configuration', $manifest['unavailable'] );
         if( !empty($manifest['config']['folders_without_configuration']) )

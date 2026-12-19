@@ -2883,6 +2883,8 @@ class PanSCMAPIConnector
             // 429 / 502 / 503 / 504 / connection problems: up to 4 retries with backoff
             for( $attempt = 0; $attempt < ( $result['http_code'] == 500 ? 1 : 4 ) && ( $result['http_code'] == 429 || $result['http_code'] >= 500 || $result['response'] === false ); $attempt++ )
             {
+                if( $result['http_code'] == 429 )
+                    $this->rateLimitedAnswers++;
                 sleep( (int)pow(2, $attempt + 1) );
                 $result = $this->sendSCMAPIRequest( "GET", $url, false, FALSE );
             }
@@ -2959,6 +2961,9 @@ class PanSCMAPIConnector
         }
         return count($ids);
     }
+
+    /** @var int answers HTTP 429 (rate limit) of getSCMResourceAll() / getSCMResourceAllParallel(), retried (statistics) */
+    public $rateLimitedAnswers = 0;
 
     /** @var int lists read again because the pages held fewer different ids than "total" (statistics) */
     public $incompleteListsReread = 0;
@@ -3105,6 +3110,8 @@ class PanSCMAPIConnector
                     PH::print_stdout( "HTTP: " . $httpCode . " (parallel) " . $urls[$key] . " offset " . $offset );
 
                 //retry: rate limit, server errors, connection problems
+                if( $httpCode == 429 )
+                    $this->rateLimitedAnswers++;
                 if( ( $curlError !== null || $httpCode == 429 || $httpCode >= 500 ) && $attempt < ( $httpCode == 500 ? 1 : 4 ) )
                 {
                     $wait = pow( 2, $attempt + 1 );

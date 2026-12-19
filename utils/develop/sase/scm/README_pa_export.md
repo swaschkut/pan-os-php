@@ -60,7 +60,7 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
 | `config-scope=` | config: groups `identity`, `objects`, `network`, `policies`, `device` (default: all) |
 | `config-mode=leaf\|all` | config: `leaf` (default) queries the deepest folders and every snippet, checks every folder in between by count and queries it directly if the count differs - complete; `all` queries every container directly (slow: every answer repeats all inherited objects) |
 | `config-types=` | config: comma separated types, e.g. `addresses,security-rules` (default: all) |
-| `config-parallel=N` | config: concurrent API requests (default `8`, `1` = one after the other); HTTP 429 / 5xx are retried with backoff |
+| `config-parallel=N` | config: concurrent API requests (default `16`, `1` = one after the other); HTTP 429 / 5xx are retried with backoff; after an HTTP 429 the rest of the export runs with 8 |
 | `config-page-size=N` | config: entries per API page (default `10000`, the largest page the configuration API answers; if the server returns fewer, the next offsets follow the received count; a page size refused with HTTP 400 is read again with pages of 1000) |
 | `config-heavy-types` | config: also export `applications` – skipped by default because every folder answer contains the complete predefined catalog (~100,000 objects, with SaaS applications ~1,000,000); `config-types=applications` (best with `container=`) exports it as well |
 | `config-internal=no` | config: skip the internal UI API answers of the security profiles (default: exported, see `config/internal/` below; host of the tenant region: `ui-api-host=`) |
@@ -402,12 +402,22 @@ Every file lists the queries it was built from (`source_queries`); `manifest.jso
 
 **Speed.** Every leaf answer repeats all inherited objects (e.g. everything in `All` / `Shared` and the predefined
 objects), so the volume is roughly *queries × inherited objects*. Per type the queries run in parallel
-(`config-parallel`, default 8): first one query per container kind (folder / device / snippet) to find out whether the
+(`config-parallel`, default 16): first one query per container kind (folder / device / snippet) to find out whether the
 type is available, then all others; remaining pages of a query are requested in parallel as soon as the first page
 reports `total`. Large pages (`config-page-size`, default 10000) cut the number of requests. A list whose pages hold
 fewer different ids than `total` (pages without an order can repeat entries and leave out others) is read again in the
 order of the ids (`sort=id`) - console `! … different ids … read again`. The console shows per type
-the number of objects received and the time. Lower `config-parallel` if the tenant answers with many HTTP 429.
+the number of objects received and the time. Measured on a large tenant: the time goes into the number of requests
+(about 3 - 4 s per answer), not into the data - an empty type costs as much as a full one.
+HTTP 429 (rate limit): the export lowers `config-parallel` once to 8 for the rest of the run (console `! HTTP 429 …`,
+warning, `manifest.json` → `config.parallel_lowered`); lower it further by hand if 429 answers stay frequent.
+A type whose first 8 queries all answer HTTP 5xx (on some tenants route-access-lists, route-prefix-lists and the device
+setting types answer HTTP 500 in every folder) is not queried any further: console `! the first 8 queries answered
+HTTP 500 - N container(s) not queried`, `manifest.json` → `config.server_error_types`, one checklist item "Types
+answering with a server error" instead of one failed endpoint per container. Read such a type again later with
+`config-types=<type>`. Until a type answered once, its queries are fetched in chunks of 8.
+Predefined entries every folder answer holds (owners outside the hierarchy, objects without a folder / snippet field)
+count as visible everywhere in the leaf check.
 Answers are fetched in chunks of 2 × `config-parallel` while they are processed, so memory stays bounded (console:
 peak memory per type). Objects of owners that are not exported (predefined, filtered) are only counted
 (`owners_not_exported`: per owner the maximum of one answer – every answer that includes an owner contains all of its
