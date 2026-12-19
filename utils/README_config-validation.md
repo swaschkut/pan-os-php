@@ -118,6 +118,20 @@ refuse (an id twice, no or an absolute XPath, no scope) is marked on the rule. `
 
 The security profile BP JSON (`bp_sp_panw.json`) opens in the editor as before (diagram, BP settings).
 
+## In the config viewer
+
+* **Project files**, kind *validation rules JSON*: upload a rule set, or `New validation rules: device / network
+  (editor)` - a copy of the rule set shipped with pan-os-php, in the BP JSON editor; `Edit` opens a copy of a project
+  file. A file is checked when it is stored, as pan-os-php checks a rule set (schema, ids, XPath, scope, the operators
+  of the logic) - a broken one is refused with the reason.
+* **Runs**, type *config validation*: a version, the target (`device`, `template:<name>`, `template-stack:<name>`,
+  `template-stack:any`, `firewall:<serial>`), the area, the rules (shipped, or a project file) and "also list what is
+  fulfilled / off". Result files of the run: `config-validation.html`, `config-validation.json`, `run.log`.
+* API: `POST projects/<pid>/configs/<cid>/config-validation/runs`, `GET validation-default?area=device|network`
+  (`utils/develop/config-viewer/README.md`).
+
+The values of the customer for the variables (`vars=`) are not offered in the viewer yet.
+
 ## Code
 
 `utils/common/JsonLogic.php` (the evaluator), `utils/common/ConfigValidation.php` (rules, the check of a

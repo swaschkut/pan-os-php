@@ -55,6 +55,8 @@ require_once dirname(__FILE__) . '/../../../../lib/misc-classes/ConfigObjectSpli
 // compare of two stats results: the same code as type=playbook-validation compare-stats-…
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/StatsCompare.php';
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/DiffLog.php';
+// the rule sets of type=config-validation (a project file of kind 'validation' is checked as pan-os-php checks it)
+require_once dirname(__FILE__) . '/../../../common/ConfigValidation.php';
 
 class ViewerException extends Exception
 {
@@ -1396,7 +1398,7 @@ class ViewerApp
      * Job types: the pan-os-php arguments are built here from checked values only - never an argument, file name or
      * path of the request. 'in=' is the version file, the working directory is the folder of the job.
      */
-    const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-users', 'ldap-discover',
+    const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'config-validation', 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-users', 'ldap-discover',
         'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support',
         'device-write', 'device-commit', 'device-push', 'export' );
     /** the mergers of the Merger tab: their arguments (checked here, the merger checks their combination again) */
@@ -1417,7 +1419,7 @@ class ViewerApp
     // job runner queues them as the queue of the project has room again (state 'waiting'); at most this many per project
     const JOB_WAIT_MAX = 2000;
     /** run types that may wait (no secret / sensitive input that would sit in the folder of the run longer) */
-    const JOB_WAIT_TYPES = array( 'playbook', 'stats', 'diff' );
+    const JOB_WAIT_TYPES = array( 'playbook', 'stats', 'diff', 'config-validation' );
     const JOB_FILE_MAX = 104857600;    // largest result file that can be downloaded
 
     private function jobDir( array $project, string $jid ): string
@@ -1865,8 +1867,36 @@ class ViewerApp
 
     // ------------------------------------------------------------------ project files (playbook JSON, BP JSON)
 
-    /** playbook JSON, BP JSON, filter JSON of type=diff (include / exclude / added / deleted / …, DiffLog::filterCheck()) */
-    const FILE_KINDS = array( 'playbook', 'bp', 'difffilter' );
+    /**
+     * playbook JSON, BP JSON (security profiles), filter JSON of type=diff (include / exclude / added / deleted / …,
+     * DiffLog::filterCheck()), rule set of type=config-validation (device / network settings, ConfigValidation::checkRules())
+     */
+    const FILE_KINDS = array( 'playbook', 'bp', 'difffilter', 'validation' );
+
+    /** what is wrong with a rule set of type=config-validation (decoded JSON), or null */
+    public static function validationRulesCheck( $j ): ?string
+    {
+        if( !is_array( $j ) || ( $j['schema'] ?? null ) !== ConfigValidation::SCHEMA || !isset( $j['rules'] ) || !is_array( $j['rules'] ) )
+            return 'no rule set of type=config-validation ("schema": "' . ConfigValidation::SCHEMA . '", "rules": [...])';
+        if( count( $j['rules'] ) > 5000 )
+            return 'too many rules';
+        try
+        {
+            ConfigValidation::checkRules( $j['rules'] );
+        }
+        catch( Exception $e )
+        {
+            return substr( $e->getMessage(), 0, 250 );
+        }
+        return null;
+    }
+
+    /** the rule sets shipped with pan-os-php: the template of a new rule set in the editor */
+    public function validationDefaultFile( $area ): string
+    {
+        $files = ConfigValidation::defaultRulesFiles();
+        return $area === 'network' ? $files[1] : $files[0];
+    }
     const FILE_MAX = 2097152;
 
     /** types a playbook step may run: they work on the configuration file only (no device, no other system) */
@@ -2155,6 +2185,8 @@ class ViewerApp
             $this->playbookCheck( $j );
         if( $kind === 'difffilter' && ( $why = DiffLog::filterCheck( $j ) ) !== null )
             throw new ViewerException( 'diff filter: ' . $why, 400 );
+        if( $kind === 'validation' && ( $why = self::validationRulesCheck( $j ) ) !== null )
+            throw new ViewerException( 'validation rules: ' . $why, 400 );
         $ext = $raw ? '.dat' : '.json';
         if( isset( $pluginKinds[$kind]['check'] ) )
         {

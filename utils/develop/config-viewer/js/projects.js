@@ -294,6 +294,7 @@ async function showProject(pid) {
     const plug = state.meta.plugins || { runs: {}, kinds: {}, plugins: [] };
     const fKind = el('select', {}, el('option', { value: 'playbook', text: 'playbook JSON' }), el('option', { value: 'bp', text: 'BP JSON' }),
         el('option', { value: 'difffilter', text: 'diff filter JSON (type=diff)' }),
+        el('option', { value: 'validation', text: 'validation rules JSON (type=config-validation)' }),
         Object.entries(plug.kinds).map(([k, title]) => el('option', { value: k, text: title })));
     const fFile = el('input', { type: 'file', required: true });
     const filesCard = el('div', { class: 'card' }, el('h2', { text: 'Project files' }),
@@ -304,13 +305,15 @@ async function showProject(pid) {
         }); } }, field('Kind', fKind), field('File', fFile), el('button', { class: 'primary', type: 'submit', text: 'Upload' })) : null,
         canWrite && !limited ? el('div', { class: 'row' },
             el('button', { type: 'button', text: 'New playbook (editor)', onclick: () => openEditor('playbook', pid, null, () => showProject(pid)) }),
-            el('button', { type: 'button', text: 'New BP JSON (editor)', onclick: () => openEditor('bp', pid, null, () => showProject(pid)) })) : null,
+            el('button', { type: 'button', text: 'New BP JSON (editor)', onclick: () => openEditor('bp', pid, null, () => showProject(pid)) }),
+            el('button', { type: 'button', text: 'New validation rules: device (editor)', title: 'a copy of the device rules shipped with pan-os-php (type=config-validation)', onclick: () => openEditor('validation', pid, null, () => showProject(pid), 'device') }),
+            el('button', { type: 'button', text: 'New validation rules: network (editor)', title: 'a copy of the network rules shipped with pan-os-php (type=config-validation)', onclick: () => openEditor('validation', pid, null, () => showProject(pid), 'network') })) : null,
         files.files.length === 0 ? el('p', { class: 'muted', text: 'No files.' }) :
         table(['File', 'Kind', 'Created', 'By', 'Size', ''], files.files.map(f => el('tr', {},
             el('td', { text: f.name }), el('td', {}, el('span', { class: 'badge', text: f.kind })), el('td', { text: fmtTime(f.created) }), el('td', { text: f.created_by || '' }),
             el('td', { text: fmtSize(f.size) }),
             el('td', {}, el('a', { href: API + '/' + base + '/files/' + f.fid + '/download', text: 'Download' }), ' ',
-                canWrite && !limited && (f.kind === 'playbook' || f.kind === 'bp') ? el('button', { type: 'button', text: 'Edit', title: 'open a copy in the editor - saving makes a new file',
+                canWrite && !limited && (f.kind === 'playbook' || f.kind === 'bp' || f.kind === 'validation') ? el('button', { type: 'button', text: 'Edit', title: 'open a copy in the editor - saving makes a new file',
                     onclick: () => openEditor(f.kind, pid, f, () => showProject(pid)) }) : null, ' ',
                 canWrite && !limited ? el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
                     if (!confirm('Delete the file "' + f.name + '"?')) return;
@@ -326,6 +329,7 @@ async function showProject(pid) {
         const rVersion = el('select', { required: true }, configs.configs.map(c => el('option', { value: c.cid, text: versionText(c), title: c.note || null })));
         const rType = el('select', {}, el('option', { value: 'stats', text: 'stats (BPA figures)' }), el('option', { value: 'playbook', text: 'playbook' }),
             el('option', { value: 'diff', text: 'diff (compare two versions)' }),
+            el('option', { value: 'config-validation', text: 'config validation (device / network settings)' }),
             canWrite ? el('option', { value: 'psk-list', text: 'IKE gateways / PSK list' }) : null,
             Object.entries(plug.runs).map(([k, r]) => el('option', { value: k, text: r.title })));
         // predefined playbooks (shipped with pan-os-php, turned on by an administrator) and the playbook files of the project
@@ -372,6 +376,15 @@ async function showProject(pid) {
         dMode.addEventListener('change', () => { otherFields.hidden = dMode.value !== 'versions'; nameFields.hidden = dMode.value !== 'names'; });
         const diffFields = el('span', { class: 'row' }, field('Compare', dMode), otherFields, nameFields, field('Set commands file1 → file2', dSet),
             field('No rule order check', dOrder));
+        // config validation: the settings of the version against a rule set - of the firewall / Panorama itself, a template,
+        // a template stack (the effective value) or the stack of a firewall
+        const vTarget = el('input', { value: 'device', maxlength: 80, list: 'cvTargets', title: 'device (the firewall / Panorama itself) | template:<name> | template-stack:<name> | template-stack:any | firewall:<serial>' });
+        const vTargets = el('datalist', { id: 'cvTargets' }, ['device', 'template-stack:any', 'template-stack:', 'template:', 'firewall:'].map(v => el('option', { value: v })));
+        const vArea = el('select', {}, el('option', { value: '', text: 'device + network' }), el('option', { value: 'device', text: 'device' }), el('option', { value: 'network', text: 'network' }));
+        const vRules = el('select', {}, el('option', { value: '', text: 'the rules shipped with pan-os-php' }), files.files.filter(f => f.kind === 'validation').map(f => el('option', { value: f.fid, text: f.name })));
+        const vAll = el('input', { type: 'checkbox' });
+        const validationFields = el('span', { class: 'row' }, field('Target', vTarget), vTargets, field('Area', vArea), field('Rules', vRules), field('Also list what is fulfilled / off', vAll),
+            el('span', { class: 'muted', text: 'Read only. Result files: config-validation.html, config-validation.json. Panorama: "device" is Panorama itself - the settings of the firewalls are in the template stacks.' }));
         const pbField = field('Playbook', rPlaybook), locField = field('Location', rLocation), bpField = field('BP JSON', rBp), versionField = field('Version', rVersion);
         // another pan-os-php image for a stats / playbook run (e.g. the same playbook with an older release): the names
         // the installation lists - no field when it lists none
@@ -400,12 +413,13 @@ async function showProject(pid) {
             pbField.hidden = pbOpts.hidden = rType.value !== 'playbook'; locField.hidden = rType.value !== 'stats';
             thenField.hidden = rType.value !== 'playbook' || ownPb.length === 0;
             diffFields.hidden = rType.value !== 'diff';
+            validationFields.hidden = rType.value !== 'config-validation';
             imageField.hidden = !runImages.length || (rType.value !== 'stats' && rType.value !== 'playbook');
             pskFields.hidden = rType.value !== 'psk-list';
             if (rType.value === 'psk-list') { if (!pskNoVersion.parentNode) rVersion.prepend(pskNoVersion); }
             else if (pskNoVersion.parentNode) { if (rVersion.value === '') rVersion.selectedIndex = 1; pskNoVersion.remove(); }
             versionField.firstChild.textContent = rType.value === 'diff' ? 'Version (file1, the original)' : 'Version';
-            bpField.hidden = (!!pr && !pr.bp) || rType.value === 'diff' || rType.value === 'psk-list';
+            bpField.hidden = (!!pr && !pr.bp) || rType.value === 'diff' || rType.value === 'psk-list' || rType.value === 'config-validation';
             // a run type without a version (its input is a project file)
             versionField.hidden = !!pr && pr.input === 'none';
             rVersion.required = !versionField.hidden && rType.value !== 'psk-list';
@@ -552,6 +566,13 @@ async function showProject(pid) {
                         if (dFilter.value) { if (body.xpath) throw new Error('either a diff filter or an XPath'); body.filter = dFilter.value; }
                     }
                 }
+                else if (rType.value === 'config-validation') {
+                    delete body.bp;
+                    body.target = vTarget.value.trim() || 'device';
+                    if (vArea.value) body.area = vArea.value;
+                    if (vRules.value) body.rules = vRules.value;
+                    if (vAll.checked) body.all = true;
+                }
                 else if (rType.value === 'psk-list') {
                     delete body.bp;
                     if (!rVersion.value && !pskKey.value) throw new Error('choose a version and / or an SCM key');
@@ -577,7 +598,7 @@ async function showProject(pid) {
                 await api('POST', base + (noVersion ? '' : '/configs/' + rVersion.value) + '/' + rType.value + '/runs', body);
                 message('run queued');
                 await refreshRuns();
-            }); } }, field('Run', rType), versionField, diffFields, pskFields, pbField, thenField, locField, plugFields, bpField, imageField, el('button', { class: 'primary', type: 'submit', text: 'Start run' }), pbOpts),
+            }); } }, field('Run', rType), versionField, diffFields, validationFields, pskFields, pbField, thenField, locField, plugFields, bpField, imageField, el('button', { class: 'primary', type: 'submit', text: 'Start run' }), pbOpts),
             runsBody);
         // while a run is open: refresh the list
         let openRuns = await drawRuns();

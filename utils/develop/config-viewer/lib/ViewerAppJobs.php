@@ -370,6 +370,34 @@ trait ViewerAppJobs
                 throw new ViewerException( 'location: letters, digits, space and . _ - only', 400 );
             $args = array( 'location=' . $location, 'actions=display-bpa', 'json-to-folder', 'debugapi' );
         }
+        // the device / network settings of the version against a rule set (type=config-validation, read only): the
+        // target is the firewall / Panorama itself, a template, a template stack (or every one), the stack of a firewall
+        if( $type === 'config-validation' )
+        {
+            unset( $in['bp'] );
+            $target = $in['target'] ?? 'device';
+            if( !is_string( $target ) || !preg_match( '/^(device|template-stack:any|(template|template-stack|firewall):[A-Za-z0-9][A-Za-z0-9 _.\-]{0,62})$/', $target ) )
+                throw new ViewerException( 'target: device | template:<name> | template-stack:<name> | template-stack:any | firewall:<serial>', 400 );
+            $area = $in['area'] ?? '';
+            if( !in_array( $area, array( '', null, 'device', 'network' ), TRUE ) )
+                throw new ViewerException( 'area: device | network (or empty: both)', 400 );
+            $args = array( 'target=' . $target );
+            if( $area !== '' && $area !== null )
+                $args[] = 'area=' . $area;
+            // a rule set of the project instead of the ones shipped with pan-os-php - checked again now
+            $rf = $in['rules'] ?? null;
+            if( $rf !== null && $rf !== '' )
+            {
+                $f = $this->fileGet( $p, $rf, 'validation' );
+                if( ( $why = self::validationRulesCheck( json_decode( (string)file_get_contents( $f['path'] ), TRUE ) ) ) !== null )
+                    throw new ViewerException( 'validation rules: ' . $why, 400 );
+                $args[] = 'rules=%FILES%/' . $f['file'];
+            }
+            if( !empty( $in['all'] ) )
+                $args[] = 'all';
+            // the report as result files of the run (its folder is the working directory)
+            $args[] = 'actions=validate/exportToHtml:config-validation.html/exportToJson:config-validation.json';
+        }
         if( $type === 'diff' )
         {
             // two versions of the project: this one (file1, the original) and 'other' (file2, the newer one); no in= -

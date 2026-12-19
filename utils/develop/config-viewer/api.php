@@ -320,6 +320,14 @@ try
             viewerOut( array( 'playbooks' => $app->playbooksSet( viewerBody()['enabled'] ?? null ) ) );
         }
     }
+    // the rule sets of type=config-validation shipped with pan-os-php (the template of a new rule set in the editor)
+    if( $key === 'GET validation-default' && count( $route ) === 1 )
+    {
+        viewerAudit( 200 );
+        header( 'Content-Type: application/json' );
+        readfile( $app->validationDefaultFile( isset( $_GET['area'] ) && $_GET['area'] === 'network' ? 'network' : 'device' ) );
+        exit;
+    }
     // the BP JSON shipped with pan-os-php (the template of a new BP JSON in the editor)
     if( $key === 'GET bp-default' && count( $route ) === 1 )
     {

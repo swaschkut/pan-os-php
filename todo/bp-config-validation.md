@@ -13,9 +13,18 @@ this file is the concept of 2026-11-17.
   add / remove, the problems pan-os-php would refuse. The security profile BP JSON is edited as before
 * tested: the helpers of the view with node (`tests/test_config_validation.php`), the view itself with a stand-in
   for the page (renders both files, edit, add). **Not seen in a browser**
-* open: the config viewer - a rule set as a project file of its own kind (today kind `bp` is the security profile
-  JSON and is offered to playbook runs) and a run of `type=config-validation` with it; the operators of the logic are
-  checked by pan-os-php only, not in the editor (one implementation)
+* the operators of the logic are checked by pan-os-php only, not in the editor (one implementation)
+
+## Implemented 2026-12-19 (config viewer)
+
+* project file kind `validation` (checked on upload / save with `ConfigValidation::checkRules()`), `New validation
+  rules: device / network (editor)` and `Edit` open the BP JSON editor; `GET validation-default?area=`
+* run type `config-validation`: target, area, rules (shipped or a project file), all - result files
+  `config-validation.html` / `.json`; the arguments are built from checked values only
+* tests: `tests/test_config_viewer.php` (upload, the default rule sets, refused requests, a run to its report).
+  **The form of the page (Runs, Project files) is not seen in a browser**
+* open: the variables of the customer (`vars=`) as a project file; the target as a list of the templates / stacks of
+  the version instead of text; a page that shows the result as a table (today: the result files); the MCP tools
 
 ## Implemented 2026-12-19 (step 2)
 

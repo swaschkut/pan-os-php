@@ -8,25 +8,29 @@
 // ---------------------------------------------------------------- editors of pan-os-php (playbook, BP JSON)
 // in a sandboxed frame (editor.php: an origin of its own, no API, no cookies); it gets the file and gives the result back
 // with postMessage - Save stores a NEW project file, checked like an upload (a playbook: playbookCheck)
-function openEditor(kind, pid, file, done) {
+// kind 'validation' (a rule set of type=config-validation: device / network settings) is edited by the BP JSON editor;
+// a new one starts from the rule set shipped with pan-os-php for the area (device | network)
+function openEditor(kind, pid, file, done, area) {
     const base = 'projects/' + pid;
-    const frame = el('iframe', { src: 'editor.php?e=' + (kind === 'bp' ? 'bp' : 'playbook'), sandbox: 'allow-scripts', title: (kind === 'bp' ? 'BP JSON' : 'playbook') + ' editor', class: 'editorframe' });
+    const bpEditor = kind === 'bp' || kind === 'validation';
+    const title = kind === 'bp' ? 'BP JSON' : (kind === 'validation' ? 'Validation rules' : 'Playbook');
+    const frame = el('iframe', { src: 'editor.php?e=' + (bpEditor ? 'bp' : 'playbook'), sandbox: 'allow-scripts', title: title + ' editor', class: 'editorframe' });
     const close = () => { window.removeEventListener('message', onMsg); overlay.remove(); };
     const overlay = el('div', { class: 'editoroverlay' },
-        el('div', { class: 'editorbar' }, el('strong', { text: (kind === 'bp' ? 'BP JSON' : 'Playbook') + ' editor' }),
-            el('span', { class: 'muted', text: file ? 'a copy of ' + file.name + ' - ' + (kind === 'bp' ? '"Save as new project file"' : 'SAVE') + ' stores it as a new project file; ' + file.name + ' stays as it is (the runs that used it keep it)' : 'new file - ' + (kind === 'bp' ? 'starts with the BP JSON shipped with pan-os-php; "Save as new project file"' : 'SAVE') + ' stores it in the project' }),
+        el('div', { class: 'editorbar' }, el('strong', { text: title + ' editor' }),
+            el('span', { class: 'muted', text: file ? 'a copy of ' + file.name + ' - ' + (bpEditor ? '"Save as new project file"' : 'SAVE') + ' stores it as a new project file; ' + file.name + ' stays as it is (the runs that used it keep it)' : 'new file - ' + (kind === 'bp' ? 'starts with the BP JSON shipped with pan-os-php; "Save as new project file"' : 'SAVE') + ' stores it in the project' }),
             el('span', { class: 'spacer' }), el('button', { type: 'button', text: 'Close', onclick: () => { if (confirm('Close the editor? What is not saved is lost.')) close(); } })),
         frame);
     async function onMsg(e) {
         if (e.source !== frame.contentWindow || !e.data || typeof e.data.type !== 'string') return;
         // a file of the project, or - a new BP JSON - the one shipped with pan-os-php as the start
-        if (e.data.type === 'panosphp-editor-ready' && (file || kind === 'bp')) {
-            const r = await fetch(API + '/' + (file ? base + '/files/' + file.fid + '/download' : 'bp-default'), { credentials: 'same-origin' });
+        if (e.data.type === 'panosphp-editor-ready' && (file || bpEditor)) {
+            const r = await fetch(API + '/' + (file ? base + '/files/' + file.fid + '/download' : (kind === 'validation' ? 'validation-default?area=' + (area === 'network' ? 'network' : 'device') : 'bp-default')), { credentials: 'same-origin' });
             if (r.ok) frame.contentWindow.postMessage({ type: 'panosphp-editor-load', json: await r.text() }, '*');
             else message('the file could not be read', 'error');
         }
         if (e.data.type === 'panosphp-editor-save' && typeof e.data.json === 'string') {
-            const def = file ? file.name.replace(/\.json$/i, '') + '-edited.json' : (kind === 'bp' ? 'bp.json' : 'playbook.json');
+            const def = file ? file.name.replace(/\.json$/i, '') + '-edited.json' : (kind === 'bp' ? 'bp.json' : (kind === 'validation' ? 'validation-' + (area === 'network' ? 'network' : 'device') + '-rules.json' : 'playbook.json'));
             let name = prompt('Name of the new project file', def);
             if (!name) return;
             name = name.trim().endsWith('.json') ? name.trim() : name.trim() + '.json';

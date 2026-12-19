@@ -2098,6 +2098,41 @@ $upF = function( $content ) use ( $alice, $PB ) { return $alice->call( 'POST', $
 eq( array( status( $upF( '{"exclude":["/config/shared/address"],"move":[{"from":"/a","to":"/b"}]}' ) ), status( $upF( '{"exclude":["/config/shared"],"other":[]}' ) ),
         status( $upF( '{"exclude":["config/shared"]}' ) ), status( $upF( '{"move":[{"from":"/a"}]}' ) ), status( $upF( '["/config"]' ) ) ),
     array( 201, 400, 400, 400, 400 ), 'upload of a diff filter: the keys of type=diff only, XPaths starting with /, move with from / to' );
+
+// ---- config validation: a rule set as a project file ( kind validation ), the run type config-validation
+$rule = function( array $more = array() ) { return $more + array( 'id' => 'own.hostname', 'xpath' => 'deviceconfig/system/hostname', 'logic' => array( '!!' => array( array( 'var' => 'exists' ) ) ), 'expected' => 'set' ); };
+$upV = function( $content ) use ( $alice, $PB ) { return $alice->call( 'POST', $PB . '/files?kind=validation', null, array( 'rules.json', is_string( $content ) ? $content : json_encode( $content ), 'file' ) ); };
+$set = function( array $rules ) { return array( 'schema' => 'pan-os-php-config-validation', 'version' => 1, 'rules' => $rules ); };
+$rv = $upV( $set( array( $rule(), $rule( array( 'id' => 'own.banner', 'xpath' => 'deviceconfig/system/login-banner', 'severity' => 'high' ) ) ) ) );
+$vfid = $rv[1]['fid'] ?? '';
+eq( array( status( $rv ), $rv[1]['kind'] ?? null, status( $upV( array( 'rules' => array( $rule() ) ) ) ), status( $upV( $set( array( $rule(), $rule() ) ) ) ),
+        status( $upV( $set( array( $rule( array( 'logic' => array( 'frobnicate' => array( 1 ) ) ) ) ) ) ) ), status( $upV( $set( array( $rule( array( 'xpath' => '/config/shared' ) ) ) ) ) ),
+        (bool)preg_match( '/operator\(s\) not known: frobnicate/', (string)( $upV( $set( array( $rule( array( 'logic' => array( 'frobnicate' => array( 1 ) ) ) ) ) ) )[1]['error'] ?? '' ) ) ),
+    array( 201, 'validation', 400, 400, 400, 400, TRUE ),
+    'upload of validation rules: checked as pan-os-php checks a rule set - no schema, an id twice, an operator that is not known, an absolute XPath are refused, with the reason' );
+$vd = $alice->call( 'GET', 'validation-default?area=network' ); $vd2 = $alice->call( 'GET', 'validation-default' );
+eq( array( status( $vd ), $vd[1]['schema'] ?? null, array_unique( array_column( $vd[1]['rules'] ?? array(), 'area' ) ), array_unique( array_column( $vd2[1]['rules'] ?? array(), 'area' ) ) ),
+    array( 200, 'pan-os-php-config-validation', array( 'network' ), array( 'device' ) ), 'the rule sets shipped with pan-os-php ( device, network ): the start of a new rule set in the editor' );
+$bpFile = array_values( array_filter( $alice->call( 'GET', $PB . '/files' )[1]['files'] ?? array(), function( $f ) { return $f['kind'] !== 'validation'; } ) )[0]['fid'] ?? str_repeat( 'e', 32 );
+eq( array( status( $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'target' => 'template:../x' ) ) ), status( $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'target' => 'device rules=/etc/passwd' ) ) ),
+        status( $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'area' => 'policy' ) ) ), status( $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'rules' => str_repeat( 'f', 32 ) ) ) ),
+        status( $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'rules' => $bpFile ) ) ), status( $bob->call( 'POST', $PBC . '/config-validation/runs', array() ) ) ),
+    array( 400, 400, 400, 400, 400, 404 ),
+    'config validation run: a target / area that is none, an unknown rule file, a project file of another kind - refused; no access' );
+$r = $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'target' => 'template-stack:My Stack.1', 'area' => 'device', 'rules' => $vfid, 'all' => TRUE, 'bp' => $bpFile ) );
+$a = $r[1]['args'] ?? array();
+eq( array( status( $r ), $a[0] ?? null, $a[1] ?? null, (bool)preg_match( '#^rules=%FILES%/[0-9a-f]{32}\.json$#', $a[2] ?? '' ), array_slice( $a, 3 ) ),
+    array( 202, 'target=template-stack:My Stack.1', 'area=device', TRUE, array( 'all', 'actions=validate/exportToHtml:config-validation.html/exportToJson:config-validation.json' ) ),
+    'config validation run: queued with the checked target, the area, the rule file of the project and the report files - no BP JSON argument' );
+$r = $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'rules' => $vfid, 'all' => TRUE ) );
+$vrun = $PB . '/runs/' . ( $r[1]['jid'] ?? '' );
+$r = waitRun( $alice, $vrun );
+$rep = $alice->call( 'GET', $vrun . '/files/config-validation.json' )[1];
+$rep = is_array( $rep ) ? $rep : json_decode( (string)$rep, TRUE );
+$html = (string)$alice->call( 'GET', $vrun . '/files/config-validation.html' )[1];
+eq( array( $r[1]['state'] ?? null, $rep['kind'] ?? null, array_column( $rep['results'] ?? array(), 'id' ), array_sum( $rep['summary'] ?? array() ), strpos( $html, 'own.banner' ) !== FALSE ),
+    array( 'done', 'panorama', array( 'own.hostname', 'own.banner' ), 2, TRUE ),
+    'config validation run: done - the version checked with the rule file of the project, the report as config-validation.json and config-validation.html' );
 // with the set commands the XML differences stay in run.log (type=diff alone prints only the set commands then)
 // stats compare: the figures of two finished stats runs of the project (two versions: one security rule less in the second)
 $xml3 = preg_replace( '#(<security>\s*<rules>\s*)<entry name=.*?</entry>#s', '$1', $xml, 1 );
