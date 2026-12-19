@@ -384,7 +384,11 @@ object of the same name of a folder in between; the pages themselves were comple
 answer of a snippet holds its own objects). Every folder in between is then checked by count: one request with one
 entry per page gives `total` of its answer, compared with the number of names of its scopes already read (the folders
 and snippets of its inheritance chain, the predefined owners, snippets attached nowhere; a name counted once). A folder
-with another count (or without an answer) is queried directly - then its objects shadowed below are read as well. The
+with another count (or without an answer) is queried directly - then its objects shadowed below are read as well.
+The check runs in rounds: only the topmost folders with another count are read directly; the folders below them are
+counted again with every owner that direct answer held (what a folder sees, the folders below it inherit - e.g.
+predefined snippets whose objects only the answers of `All` and the folders in between show, not the deepest
+folders). "total" is asked once per folder. The
 console shows per type `leaf check: N folder(s) in between, M complete by count, K queried directly - count differs:
 <folder> (<total> <> <names>)`; `manifest.json` → `config.leaf_check`. The check errs only on the safe side: a count
 that differs for another reason (rules of the same name in two folders) costs one direct query, nothing is lost.

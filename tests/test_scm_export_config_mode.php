@@ -29,6 +29,9 @@ class StandInSCMConnector
     public $rateLimitedAnswers = 0;
     /** every folder answer also holds predefined entries: one of an owner outside the hierarchy, one without owner */
     public static $predefined = FALSE;
+    /** a snippet HD attached to the leaf folder PA (below All) whose objects the answers of All and of the folders in
+     *  between show as well, but not those of the other leaf folders (as predefined snippets on a live tenant) */
+    public static $hidden = FALSE;
     /** further leaf folders SITE-1 … below ngfw-shared */
     public static $sites = 0;
     /** type whose queries all answer HTTP 500 */
@@ -39,6 +42,8 @@ class StandInSCMConnector
     private function folders()
     {
         $f = self::FOLDERS;
+        if( self::$hidden )
+            $f[] = array( 'id' => 'pa', 'name' => 'PA', 'parent' => 'All', 'type' => 'container', 'snippets' => array( 'HD' ) );
         for( $i = 1; $i <= self::$sites; $i++ )
             $f[] = array( 'id' => 'site' . $i, 'name' => 'SITE-' . $i, 'parent' => 'ngfw-shared', 'type' => 'container' );
         return $f;
@@ -48,6 +53,10 @@ class StandInSCMConnector
     {
         if( preg_match( '/^SITE-\d+$/', $folder ) && (int)substr( $folder, 5 ) <= self::$sites )
             return array( 'folder:' . $folder, 'folder:ngfw-shared', 'folder:All', 'snippet:SN' );
+        if( self::$hidden && $folder === 'PA' )
+            return array( 'folder:PA', 'snippet:HD', 'folder:All', 'snippet:SN' );
+        if( self::$hidden && in_array( $folder, array( 'All', 'ngfw-shared', 'OBJ' ), TRUE ) )
+            return array_merge( self::CHAIN[$folder], array( 'snippet:HD' ) );
         return self::CHAIN[$folder] ?? null;
     }
 
@@ -87,7 +96,7 @@ class StandInSCMConnector
         if( $path === '/config/setup/v1/folders' )
             return $this->answer( $this->folders(), $limit );
         if( $path === '/config/setup/v1/snippets' )
-            return $this->answer( self::SNIPPETS, $limit );
+            return $this->answer( self::$hidden ? array_merge( self::SNIPPETS, array( array( 'id' => 'n2', 'name' => 'HD' ) ) ) : self::SNIPPETS, $limit );
         if( $path === '/config/setup/v1/devices' )
             return $this->answer( array(), $limit );
         if( self::$serverErrorType !== null && basename( $path ) === self::$serverErrorType )
@@ -103,7 +112,8 @@ class StandInSCMConnector
         if( isset( $q['snippet'] ) )
         {
             $data = array();
-            foreach( self::OWN['snippet:' . $q['snippet']] ?? array() as $o )
+            $own = $q['snippet'] === 'HD' ? array( array( 'id' => 'h1', 'name' => 'svc-hd1' ), array( 'id' => 'h2', 'name' => 'svc-hd2' ) ) : ( self::OWN['snippet:' . $q['snippet']] ?? array() );
+            foreach( $own as $o )
                 $data[] = $o + array( 'snippet' => $q['snippet'] );
             return $this->answer( $data, $limit );
         }
@@ -116,7 +126,7 @@ class StandInSCMConnector
             $byName['svc-noowner'] = array( 'id' => 'p2', 'name' => 'svc-noowner' );
         }
         foreach( $this->chain( $q['folder'] ) as $owner )
-            foreach( self::OWN[$owner] ?? array() as $o )
+            foreach( ( $owner === 'snippet:HD' ? array( array( 'id' => 'h1', 'name' => 'svc-hd1' ), array( 'id' => 'h2', 'name' => 'svc-hd2' ) ) : ( self::OWN[$owner] ?? array() ) ) as $o )
                 if( !isset( $byName[$o['name']] ) )
                     $byName[$o['name']] = $o + ( strpos( $owner, 'snippet:' ) === 0 ? array( 'snippet' => substr( $owner, 8 ) ) : array( 'folder' => substr( $owner, 7 ) ) );
         return $this->answer( array_values( $byName ), $limit );
@@ -208,6 +218,17 @@ StandInSCMConnector::$predefined = FALSE;
 eq( $pre['check'], array( 'checked' => 3, 'complete' => 2, 'queried_directly' => array( 'folder:OBJ' ) ),
     'predefined entries in every answer (owner outside the hierarchy, no owner field): counted as visible everywhere - only OBJ queried directly' );
 eq( $pre['names']( 'folder', 'OBJ' ), array( 'svc-a', 'svc-b', 'svc-noowner' ), 'predefined: OBJ complete (an entry without owner stays at the queried folder, as before)' );
+
+// objects of a snippet that All and the folders in between show, the other leaf folders not: All is read directly
+// first, the folders below it inherit what its answer held - only the topmost folder with another count is read
+StandInSCMConnector::$hidden = TRUE;
+$hid = $run( null, 'hidden' );
+StandInSCMConnector::$hidden = FALSE;
+eq( $hid['check'], array( 'checked' => 3, 'complete' => 1, 'queried_directly' => array( 'folder:All', 'folder:OBJ' ) ),
+    'snippet seen only above the leaf folders: All read directly, ngfw-shared complete by count with what All held, OBJ read (svc-b)' );
+eq( $hid['counts'], array( 'All', 'OBJ', 'ngfw-shared' ), 'rounds: "total" of every folder asked once' );
+eq( $hid['names']( 'snippet', 'HD' ), array( 'svc-hd1', 'svc-hd2' ), 'snippet HD complete' );
+eq( $hid['names']( 'folder', 'OBJ' ), array( 'svc-a', 'svc-b' ), 'hidden: OBJ complete' );
 
 // a type answering HTTP 500 in every folder: not queried further after the first 8 answers
 StandInSCMConnector::$sites = 10;

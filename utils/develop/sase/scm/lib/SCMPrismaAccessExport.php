@@ -3350,6 +3350,7 @@ class SCMPrismaAccessExport
                 $namesByOwner = array();
                 $ownersByQuery = array();    // folder query => owners in its answer (owners every answer holds: global)
                 $leafCheckDone = $typeMode !== 'leaf';
+                $leafState = array( 'totals' => array(), 'checked' => array(), 'direct' => array(), 'differs' => array() );
                 $typeOk = 0;                 // successful queries of this type / position
                 $typeServerError = 0;        // queries answered with HTTP 5xx
                 while( TRUE )
@@ -3360,8 +3361,9 @@ class SCMPrismaAccessExport
                         //answer is the number of names of its scopes read so far, otherwise queried directly
                         if( !$leafCheckDone )
                         {
-                            $leafCheckDone = true;
-                            $check = $this->leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy, $ownersByQuery );
+                            $check = $this->leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy, $ownersByQuery, $leafState );
+                            if( count($check) == 0 )
+                                $leafCheckDone = true;
                             foreach( $check as $fck => $direct )
                             {
                                 $fi = "check:" . $fck;
@@ -3762,13 +3764,17 @@ class SCMPrismaAccessExport
      * @param string[] $urls key => url
      */
     /**
-     * leaf count check of one type / position: the folders in between (not device, not read directly, covered by a
-     * leaf query that answered) - "total" of their answer against the number of names of their scopes already read
-     * (the folders and snippets of the inheritance chain, the predefined owners and the snippets attached nowhere);
-     * a name is counted once (the nearer scope shadows the others). Returns the folders to query directly:
-     * key => ['container' => ..., 'url' => ...]
+     * leaf count check of one type / position, in rounds: the folders in between (not device, not read directly,
+     * covered by a leaf query that answered) - "total" of their answer (asked once) against the number of names of the
+     * owners they see: the folders and snippets of the inheritance chain, the predefined owners, objects without
+     * owner, snippets attached nowhere, owners outside the hierarchy every folder answer holds - and every owner the
+     * direct answer of a folder above held (what a folder sees, the folders below it inherit: e.g. predefined
+     * snippets that only the answers of All and the folders in between show). A name is counted once (the nearer
+     * scope shadows the others). Of the folders with another count only the topmost ones are returned (to be read
+     * directly); the next round counts again with what they held. An empty answer: the check is done (printed once).
+     * Returns key => ['container' => ..., 'url' => ...]
      */
-    private function leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy, $ownersByQuery = array() )
+    private function leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy, $ownersByQuery, &$state )
     {
         $read = array();
         foreach( $posQueries as $pq )
@@ -3794,7 +3800,11 @@ class SCMPrismaAccessExport
         foreach( array_keys( $common !== null ? $common : array() ) as $o )
             $global[] = $o;
 
-        $urls = array();
+        $chainOf = function( $folder ) use ( $folderInfo ) {
+            return isset($folderInfo[$folder]) ? $folderInfo[$folder]['inheritance_chain'] : array( array( 'kind' => 'folder', 'name' => $folder ) );
+        };
+
+        $candidates = array();
         $expected = array();
         foreach( $eligible as $fck => $fc )
         {
@@ -3806,33 +3816,61 @@ class SCMPrismaAccessExport
             if( !in_array('ok', $st, TRUE) )
                 continue;
             $owners = $global;
-            $chain = isset($folderInfo[$fc['name']]) ? $folderInfo[$fc['name']]['inheritance_chain'] : array( array( 'kind' => 'folder', 'name' => $fc['name'] ) );
-            foreach( $chain as $level )
+            foreach( $chainOf($fc['name']) as $level )
+            {
                 $owners[] = $level['kind'] . ":" . $level['name'];
+                //what the direct answer of a folder above held, this folder inherits
+                $lk = "folder:" . $level['name'];
+                if( $level['kind'] === 'folder' && $lk !== $fck && isset($read[$lk]) && isset($ownersByQuery[$lk]) )
+                    foreach( array_keys($ownersByQuery[$lk]) as $o )
+                        $owners[] = $o;
+            }
             $names = array();
             foreach( array_unique($owners) as $o )
                 if( isset($namesByOwner[$o]) )
                     $names += $namesByOwner[$o];
             $expected[$fck] = count($names);
-            $urls[$fck] = $type['path'] . "?folder=" . rawurlencode($fc['name']) . ( $position !== null ? "&position=" . $position : "" );
+            $candidates[$fck] = $type['path'] . "?folder=" . rawurlencode($fc['name']) . ( $position !== null ? "&position=" . $position : "" );
+            $state['checked'][$fck] = true;
         }
-        if( count($urls) == 0 )
-            return array();
 
-        $totals = $this->fetchConfigTotals( $urls );
-        $direct = array();
-        $differs = array();
-        foreach( $urls as $fck => $u )
+        //"total" of every folder once
+        $ask = array_diff_key( $candidates, $state['totals'] );
+        if( count($ask) > 0 )
+            foreach( $this->fetchConfigTotals( $ask ) as $fck => $t )
+                $state['totals'][$fck] = $t !== null && $t['errors'] === null && $t['total'] !== null ? (int)$t['total'] : FALSE;
+
+        $differ = array();
+        foreach( $candidates as $fck => $u )
         {
-            $t = isset($totals[$fck]) ? $totals[$fck] : null;
-            if( $t !== null && $t['errors'] === null && $t['total'] !== null && (int)$t['total'] === $expected[$fck] )
+            $t = isset($state['totals'][$fck]) ? $state['totals'][$fck] : FALSE;
+            if( $t !== FALSE && $t === $expected[$fck] )
                 continue;
-            $direct[$fck] = array( 'container' => $eligible[$fck], 'url' => $u );
-            $differs[] = $eligible[$fck]['name'] . " (" . ( $t !== null && $t['errors'] === null && $t['total'] !== null ? $t['total'] . " <> " . $expected[$fck] : "no count" ) . ")";
+            $differ[$fck] = $t === FALSE ? "no count" : $t . " <> " . $expected[$fck];
         }
-        $this->configStats['leaf_check'][$name] = array( 'checked' => count($urls), 'complete' => count($urls) - count($direct), 'queried_directly' => array_keys($direct) );
-        PH::print_stdout( "     leaf check: " . count($urls) . " folder(s) in between, " . ( count($urls) - count($direct) ) . " complete by count"
-            . ( count($direct) ? ", " . count($direct) . " queried directly - count differs: " . implode(", ", $differs) : "" ) );
+        //only the topmost: a folder below another folder with another count is counted again after that one was read
+        $direct = array();
+        foreach( $differ as $fck => $why )
+        {
+            $topmost = true;
+            foreach( $chainOf($eligible[$fck]['name']) as $level )
+                if( $level['kind'] === 'folder' && "folder:" . $level['name'] !== $fck && isset($differ["folder:" . $level['name']]) )
+                    $topmost = false;
+            if( !$topmost )
+                continue;
+            $direct[$fck] = array( 'container' => $eligible[$fck], 'url' => $candidates[$fck] );
+            $state['direct'][$fck] = true;
+            $state['differs'][] = $eligible[$fck]['name'] . " (" . $why . ")";
+        }
+
+        if( count($direct) == 0 && count($state['checked']) > 0 )
+        {
+            $n = count($state['checked']);
+            $d = count($state['direct']);
+            $this->configStats['leaf_check'][$name] = array( 'checked' => $n, 'complete' => $n - $d, 'queried_directly' => array_keys($state['direct']) );
+            PH::print_stdout( "     leaf check: " . $n . " folder(s) in between, " . ( $n - $d ) . " complete by count"
+                . ( $d ? ", " . $d . " queried directly - count differs: " . implode(", ", $state['differs']) : "" ) );
+        }
         return $direct;
     }
 
