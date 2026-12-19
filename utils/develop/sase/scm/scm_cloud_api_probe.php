@@ -30,6 +30,13 @@
  * php scm_cloud_api_probe.php in=scm-api://<TSG> [area=instances,dlp,dlp-ui,cie,cie-ui,iam] [dlp-host=api.dlp.paloaltonetworks.com]
  *     [cie-host=directory-sync.<region>.apps.paloaltonetworks.com] [cie-instance=<id>] [debugapi]
  *
+ * area=config-pages (only when named): how a list of the configuration API (/config/…/v1/<type>, default addresses) of
+ * one folder behaves page by page (limit / offset), as type=scm-export reads it: the page size the API really uses,
+ * sequential and parallel pages, distinct ids against "total", whether an order (sort=) is accepted and makes the
+ * pages complete, and per parent folder / snippet: its objects in the answer of the folder against the direct query of
+ * the parent. config-folder=<folder> (default: the deepest folder), config-type=<type> (default: addresses).
+ * Numbers and folder names only - no objects.
+ *
  * area=dlp-pages (only when named): the list of the data patterns of the public DLP API page by page (which page size
  * it uses, what every page brings, rows with the same id / name and the fields they differ in) against the one
  * answer of the API of the DLP pages - numbers and field names only. About 30 requests.
@@ -67,13 +74,15 @@ PH::print_stdout();
 
 $supportedArguments = array();
 $supportedArguments['in'] = array('niceName' => 'in', 'shortHelp' => 'in=scm-api://<TSG>', 'argDesc' => 'scm-api://[TSG]');
-$supportedArguments['area'] = array('niceName' => 'area', 'shortHelp' => 'only these areas: instances,dlp,dlp-ui,cie,cie-ui,iam (default: all; cie-ui only with cie-host= or a CIE instance found by instances; cie-auth only when named: the authentication profiles of the CIE); dlp-pages (only when named): how the pages of the data patterns of the public DLP API behave', 'argDesc' => '[area,area]');
+$supportedArguments['area'] = array('niceName' => 'area', 'shortHelp' => 'only these areas: instances,dlp,dlp-ui,cie,cie-ui,iam (default: all; cie-ui only with cie-host= or a CIE instance found by instances; cie-auth only when named: the authentication profiles of the CIE); dlp-pages (only when named): how the pages of the data patterns of the public DLP API behave; config-pages (only when named): how the pages of a list of the configuration API of one folder behave (config-folder=, config-type=)', 'argDesc' => '[area,area]');
 $supportedArguments['dlp-host'] = array('niceName' => 'dlp-host', 'shortHelp' => 'host of the Enterprise DLP API (default api.dlp.paloaltonetworks.com)', 'argDesc' => '[host]');
+$supportedArguments['config-folder'] = array('niceName' => 'config-folder', 'shortHelp' => 'area config-pages: the folder whose list is measured (default: the deepest folder of the tenant)', 'argDesc' => '[folder]');
+$supportedArguments['config-type'] = array('niceName' => 'config-type', 'shortHelp' => 'area config-pages: the list, e.g. addresses, address-groups, services, tags (default: addresses) - or a path /config/<x>/v1/<type>', 'argDesc' => '[type]');
 $supportedArguments['cie-host'] = array('niceName' => 'cie-host', 'shortHelp' => 'area cie-ui: host of the Cloud Identity Engine pages of the region, e.g. directory-sync.de.apps.paloaltonetworks.com', 'argDesc' => '[host]');
 $supportedArguments['cie-instance'] = array('niceName' => 'cie-instance', 'shortHelp' => 'area cie-ui: the value of instance= in the requests of the CIE page (optional)', 'argDesc' => '[id]');
 $supportedArguments['debugapi'] = array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls');
 $supportedArguments['help'] = array('niceName' => 'help', 'shortHelp' => 'this message');
-$usage = "php " . basename(__FILE__) . " in=scm-api://<TSG> [area=instances,dlp,dlp-ui,cie,cie-ui,iam] [dlp-host=<host>] [cie-host=<host>] [cie-instance=<id>]";
+$usage = "php " . basename(__FILE__) . " in=scm-api://<TSG> [area=instances,dlp,dlp-ui,cie,cie-ui,iam] [dlp-host=<host>] [cie-host=<host>] [cie-instance=<id>] | area=config-pages [config-folder=<folder>] [config-type=addresses]";
 
 $util = new UTIL("custom", $argv, $argc, __FILE__, $supportedArguments, $usage);
 $util->utilInit();
@@ -85,8 +94,8 @@ if( !is_object($connector) || get_class($connector) !== "PanSCMAPIConnector" )
 
 $areas = isset(PH::$args['area']) ? array_filter(array_map('trim', explode(',', strtolower((string)PH::$args['area'])))) : array('instances', 'dlp', 'dlp-ui', 'cie', 'cie-ui', 'iam');
 foreach( $areas as $a )
-    if( !in_array($a, array('instances', 'dlp', 'dlp-ui', 'dlp-pages', 'cie', 'cie-auth', 'cie-ui', 'iam'), TRUE) )
-        derr("area=" . $a . ": instances, dlp, dlp-ui, dlp-pages, cie, cie-ui or iam", null, FALSE);
+    if( !in_array($a, array('instances', 'dlp', 'dlp-ui', 'dlp-pages', 'config-pages', 'cie', 'cie-auth', 'cie-ui', 'iam'), TRUE) )
+        derr("area=" . $a . ": instances, dlp, dlp-ui, dlp-pages, config-pages, cie, cie-ui or iam", null, FALSE);
 $cieHost = isset(PH::$args['cie-host']) ? preg_replace('#^https?://#', '', rtrim((string)PH::$args['cie-host'], '/')) : '';
 if( $cieHost !== '' && !preg_match('/^[A-Za-z0-9.-]{1,200}$/', $cieHost) )
     derr("cie-host: a host name", null, FALSE);
@@ -244,6 +253,206 @@ if( in_array('dlp', $areas, TRUE) )
     foreach( array('data-patterns', 'data-profiles', 'data-filtering-profiles', 'dictionaries', 'document-types', 'edm-datasets', 'endpoint-policies', 'peripherals') as $ep )
         $line('dlp', $ep, $get("https://" . $dlpHost . "/v2/api/" . $ep . "?page=0&size=1"));
     $line('dlp', 'ocr', $get("https://" . $dlpHost . "/v2/api/ocr"));
+    PH::print_stdout();
+}
+
+// area=config-pages: how a list of the configuration API of one folder behaves page by page (limit / offset) - the
+// question: does a folder answer hold every object of its parent folders, or do pages without an order lose some
+// (type=scm-export config-mode=leaf). Numbers and folder names only.
+if( in_array('config-pages', $areas, TRUE) )
+{
+    $type = isset(PH::$args['config-type']) ? trim((string)PH::$args['config-type']) : 'addresses';
+    $path = strpos($type, '/') === 0 ? $type : "/config/objects/v1/" . $type;
+    if( !preg_match('#^/config/[a-z]+/v1/[a-z0-9-]+$#', $path) )
+        derr("config-type: a list of the configuration API, e.g. addresses or /config/objects/v1/services", null, FALSE);
+    $idOf = function( $e ) { return is_array($e) && isset($e['id']) && is_scalar($e['id']) ? (string)$e['id'] : json_encode($e); };
+    $ownerOf = function( $e ) {
+        if( isset($e['snippet']) && is_scalar($e['snippet']) && $e['snippet'] !== '' ) return 'snippet:' . $e['snippet'];
+        if( isset($e['folder']) && is_scalar($e['folder']) && $e['folder'] !== '' ) return 'folder:' . $e['folder'];
+        if( isset($e['device']) && is_scalar($e['device']) && $e['device'] !== '' ) return 'device:' . $e['device'];
+        return '(no owner)';
+    };
+    $page = function( $query, $limit, $offset, $extra = '' ) use ( $get, $scm, $path ) {
+        $r = $get($scm . $path . "?" . $query . "&limit=" . $limit . "&offset=" . $offset . $extra);
+        $rows = is_array($r[1]) && isset($r[1]['data']) && is_array($r[1]['data']) ? $r[1]['data'] : null;
+        $total = is_array($r[1]) && isset($r[1]['total']) && is_numeric($r[1]['total']) ? (int)$r[1]['total'] : null;
+        return array( $r[0], $rows, $total, $r[2] );
+    };
+    // all pages one after the other; returns rows, total, one line per page, HTTP code and text of an error
+    $sequential = function( $query, $limit, $extra = '' ) use ( $page, $idOf ) {
+        $all = array(); $seen = array(); $total = null; $lines = array();
+        for( $offset = 0, $n = 0; $n < 500; $n++ )
+        {
+            list( $code, $rows, $t, $text ) = $page($query, $limit, $offset, $extra);
+            if( $rows === null )
+            {
+                $lines[] = "offset " . $offset . ": HTTP " . $code . " " . $text;
+                return array( null, $total, $lines, $code, $text );
+            }
+            if( $t !== null )
+                $total = $t;
+            $new = 0;
+            foreach( $rows as $e )
+            {
+                $all[] = $e;
+                if( !isset($seen[$idOf($e)]) )
+                    $new++;
+                $seen[$idOf($e)] = 1;
+            }
+            $lines[] = sprintf("offset %6d: %5d rows, %5d with a new id", $offset, count($rows), $new);
+            if( count($rows) == 0 || ( $total !== null && $offset + count($rows) >= $total ) || ( $total === null && count($rows) < $limit ) )
+                break;
+            $offset += count($rows);
+        }
+        return array( $all, $total, $lines, 200, '' );
+    };
+    $measure = function( $rows, $total ) use ( $idOf ) {
+        if( $rows === null )
+            return "no list";
+        $ids = array(); $dup = 0;
+        foreach( $rows as $e )
+        {
+            if( isset($ids[$idOf($e)]) )
+                $dup++;
+            $ids[$idOf($e)] = 1;
+        }
+        $missing = $total !== null ? max( 0, $total - count($ids) ) : null;
+        return "rows " . count($rows) . " | distinct ids " . count($ids) . " | rows with an id seen before " . $dup . " | total " . ( $total === null ? '-' : $total )
+            . " | missing (total - distinct) " . ( $missing === null ? '-' : $missing ) . ( $missing ? "   <== INCOMPLETE" : "" );
+    };
+
+    // the most complete list of a query: one page as big as the API allows, else pages in an order, else plain pages -
+    // the first that holds as many distinct ids as "total" (or the one with the most)
+    $complete = function( $query ) use ( $page, $sequential, $idOf ) {
+        $tries = array();
+        foreach( array(10000, 5000) as $limit )
+        {
+            list( $code, $rows, $total ) = $page($query, $limit, 0);
+            if( $rows !== null )
+                $tries[] = array( $rows, $total, 'one page limit=' . $limit );
+        }
+        foreach( array('&sort=name', '&sort=id', '') as $extra )
+        {
+            list( $rows, $total ) = $sequential($query, 200, $extra);
+            if( $rows !== null )
+                $tries[] = array( $rows, $total, 'pages limit=200' . ( $extra !== '' ? ' ' . ltrim($extra, '&') : '' ) );
+        }
+        $best = array( array(), null, 'no list' );
+        $bestIds = -1;
+        foreach( $tries as $t )
+        {
+            $ids = array();
+            foreach( $t[0] as $e )
+                $ids[$idOf($e)] = 1;
+            if( count($ids) > $bestIds )
+            {
+                $best = $t;
+                $bestIds = count($ids);
+            }
+            if( $t[1] !== null && count($ids) >= $t[1] )
+                return $t;
+        }
+        return $best;
+    };
+
+    // the folders: parent chain of the folder measured
+    $folders = $connector->getSCMResourceAll("/config/setup/v1/folders", 200);
+    $byName = array();
+    foreach( is_array($folders['data']) ? $folders['data'] : array() as $fo )
+        if( isset($fo['name']) )
+            $byName[$fo['name']] = $fo;
+    $depth = function( $name ) use ( $byName ) {
+        for( $d = 0; isset($byName[$name]['parent']) && $byName[$name]['parent'] !== '' && $d < 50; $d++ )
+            $name = $byName[$name]['parent'];
+        return $d;
+    };
+    $folder = isset(PH::$args['config-folder']) ? (string)PH::$args['config-folder'] : null;
+    if( $folder === null )
+    {
+        $best = -1;
+        foreach( $byName as $n => $fo )
+            if( ( !isset($fo['type']) || $fo['type'] === 'container' ) && $depth($n) > $best )
+            {
+                $best = $depth($n);
+                $folder = $n;
+            }
+    }
+    if( $folder === null || !isset($byName[$folder]) )
+        derr("config-folder: '" . $folder . "' is not a folder of the tenant (" . count($byName) . " folders)", null, FALSE);
+    $chain = array();
+    for( $n = $folder, $d = 0; isset($byName[$n]) && $d < 50; $n = $byName[$n]['parent'] ?? '', $d++ )
+    {
+        $chain[] = $n;
+        if( !isset($byName[$n]['parent']) || $byName[$n]['parent'] === '' )
+            break;
+    }
+    $q = "folder=" . rawurlencode($folder);
+    PH::print_stdout("Configuration API - the pages of GET " . $path . "?folder=<folder> (numbers and folder names only)");
+    PH::print_stdout("   folder: " . $folder . " | parents: " . implode(" <- ", array_slice($chain, 1)));
+
+    // 1. the page size the API really uses
+    foreach( array(1, 200, 1000, 5000, 10000) as $limit )
+    {
+        list( $code, $rows, $total, $text ) = $page($q, $limit, 0);
+        PH::print_stdout(sprintf("   limit=%-6d HTTP %3d  rows %s | total %s%s", $limit, $code, $rows === null ? '-' : count($rows), $total === null ? '-' : $total, $rows === null ? " | " . $text : ""));
+    }
+
+    // 2. sequential pages, as the export reads them without parallel requests
+    foreach( array(200, 1000) as $limit )
+    {
+        list( $rows, $total, $lines ) = $sequential($q, $limit);
+        PH::print_stdout("   sequential pages, limit=" . $limit . ":");
+        foreach( count($lines) > 12 ? array_merge(array_slice($lines, 0, 6), array("…"), array_slice($lines, -5)) : $lines as $l )
+            PH::print_stdout("     " . $l);
+        PH::print_stdout("     all pages: " . $measure($rows, $total));
+    }
+
+    // 3. parallel pages, exactly as type=scm-export reads (PanSCMAPIConnector::getSCMResourceAllParallel)
+    foreach( array(200, 1000) as $limit )
+    {
+        $res = $connector->getSCMResourceAllParallel( array( 'x' => $path . "?" . $q ), $limit, 8 );
+        $res = $res['x'];
+        PH::print_stdout("   parallel pages (8 at a time), limit=" . $limit . ": " . ( $res['errors'] !== null ? "error HTTP " . $res['http_code'] : $measure($res['data'], $res['total']) ));
+    }
+
+    // 4. an order: does the API accept one, and are the pages complete with it
+    foreach( array('&sort=name', '&sort=name,asc', '&sort=id', '&order_by=name', '&orderBy=name') as $extra )
+    {
+        list( $rows, $total, $lines, $code, $text ) = $sequential($q, 200, $extra);
+        PH::print_stdout(sprintf("   sequential, limit=200, %-15s %s", ltrim($extra, '&') . ":", $rows === null ? "HTTP " . $code . " " . $text : $measure($rows, $total)));
+    }
+
+    // 5. per owner: objects of each parent folder / snippet in the answer of the folder against the direct query of the
+    // owner (its own objects only) - both read the most complete way found
+    list( $reference, $refTotal, $how ) = $complete($q);
+    PH::print_stdout("   the most complete list of '" . $folder . "' (" . $how . "): " . $measure($reference, $refTotal));
+    $inFolder = array();
+    foreach( $reference !== null ? $reference : array() as $e )
+        $inFolder[$ownerOf($e)][$idOf($e)] = 1;
+    PH::print_stdout("   per owner: objects in that list against the direct query of the owner (read the same way):");
+    $owners = array_keys($inFolder);
+    foreach( $chain as $n )
+        if( !in_array('folder:' . $n, $owners, TRUE) )
+            $owners[] = 'folder:' . $n;
+    sort($owners);
+    foreach( $owners as $owner )
+    {
+        if( strpos($owner, 'folder:') !== 0 && strpos($owner, 'snippet:') !== 0 )
+        {
+            PH::print_stdout(sprintf("     %-50s in the folder answer %6d | no direct query", $owner, count($inFolder[$owner] ?? array())));
+            continue;
+        }
+        list( $kind, $name ) = explode(':', $owner, 2);
+        list( $rows, $total, $ownHow ) = $complete($kind . "=" . rawurlencode($name));
+        $own = array();
+        foreach( $rows !== null ? $rows : array() as $e )
+            if( $ownerOf($e) === $owner )
+                $own[$idOf($e)] = 1;
+        $missing = count(array_diff_key($own, $inFolder[$owner] ?? array()));
+        PH::print_stdout(sprintf("     %-50s in the folder answer %6d | direct query: own %6d (answer total %s, %s) | own objects missing in the folder answer %6d%s",
+            $owner, count($inFolder[$owner] ?? array()), count($own), $total === null ? '-' : $total, $ownHow, $missing, $missing ? "   <== MISSING" : ""));
+    }
+    $ok['config-pages'] = 1;
     PH::print_stdout();
 }
 
