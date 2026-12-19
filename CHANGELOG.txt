@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.63
 UTIL:
+* SCM | NEW: lib/resources/scm/scm-ui-config-schema.json.gz - the configuration schema the pages of Strata Cloud Manager load (public static file; release 2026.R4.3; the schema in use and the next one): what a release can configure, beyond the public API. Built with utils/develop/scm/build-scm-ui-schema.py (reads the file, does not execute it)
 * SCM | scm_cloud_api_probe.php area=config-pages: for the objects of a parent folder / snippet missing in the answer of the folder - how many have an object of the same name of another owner in that answer (the nearer scope shadows it: the answer of a folder is the effective view) and how many are not explained by a name. Counts and folder / snippet names only
 * SCM | scm_cloud_api_probe.php: the access token is renewed before it runs out (it lives 15 minutes - area=config-pages of a big folder runs longer and got HTTP 401 at the end); area=config-pages marks a list without an answer as ERROR instead of counting it as 0 objects
 * type=scm-export area=tenant | NEW: the versions - tenant/02_scm-version.json (release of Strata Cloud Manager) and tenant/03_prisma-access-version.json (Prisma Access version, release type, PAN-OS of the dataplane, content version, GlobalProtect versions offered; internal UI API, ui-api-host=). Optional: unavailable when the API refuses the service account. type=scm-compare compares them; summary line and manifest (tenant.scm_version, tenant.prisma_access)

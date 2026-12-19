@@ -122,6 +122,29 @@ SCM OpenAPI specs with `utils/develop/scm/build-scm-schema.py`. An XML element b
 it (`-` becomes `_`, `yes`/`no` booleans, `<member>` lists, `<entry name=>` lists of objects). A field the schema does
 not have is not sent; when it carries configuration, the request is marked `review`.
 
+## What Strata Cloud Manager can configure: the schema of its pages
+
+The public configuration API knows less than the pages of Strata Cloud Manager (the newest PAN-OS fields come to the
+pages first). The pages load their complete configuration schema as one static, public file - no login:
+
+    https://mfe.cdn.apps.paloaltonetworks.com/mfe/management-app-site3/<build>/static/js/predefined.<hash>.chunk.js
+
+`lib/resources/scm/scm-ui-config-schema.json.gz` is that schema as JSON, built with
+`utils/develop/scm/build-scm-ui-schema.py` (it reads the object literal of the file, it does not execute it):
+
+    python3 utils/develop/scm/build-scm-ui-schema.py predefined.<hash>.chunk.js <SCM release> \
+        lib/resources/scm/scm-ui-config-schema.json.gz [source URL]
+
+`<build>` and `<hash>` change with every release: the developer tools of the browser (Network, filter `predefined`)
+show the current address. The release is the "Cloud Management Version" of the overview
+(`type=scm-export area=tenant` → `tenant/02_scm-version.json`).
+
+The file holds `source` (URL, `scm_release`, SHA-256 of the downloaded file, date), `schema` - the tree the pages use
+(`config` → `devices/entry/container|snippet|device/cloud|device/on-prem|managed-devices` …; per node `@attr` with
+`node-type`, `type`, `optional`, `default`, `enum`, `help-string`, `prune-on`) - and `schema_next`, the next schema
+the pages switch to (`isNextSchemaEnabled`). The schema names no PAN-OS version: which version it is follows from the
+features in it (the version checks of pan-os-php). It holds no data of a tenant.
+
 A request is also marked `review` when it references an object (profile group, security profile, log forwarding
 profile, zone protection profile) that is neither in the configuration nor created by this change set, or when it
 depends on a POST that needs review.
