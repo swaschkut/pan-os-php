@@ -213,11 +213,12 @@ function panwTabs(list, src, explorer) {
     return el('div', {},
         el('div', { class: 'tabs' }, groups.map(g => el('button', { type: 'button', class: g === mine ? 'on' : '', text: g.name,
             onclick: () => run(() => showPanwData(g.sources[0].id)) }))),
-        mine && mine.sources.length > 1 ? el('div', { class: 'tabs panw-sub' }, mine.sources.map(s => [el('button', { type: 'button', class: s.id === src.id && !explorer ? 'on' : '',
+        mine && mine.sources.length > 1 ? el('div', { class: 'tabs panw-sub' }, mine.sources.flatMap(s => [el('button', { type: 'button', class: s.id === src.id && !explorer ? 'on' : '',
             text: s.label || s.title, onclick: () => run(() => showPanwData(s.id)) }),
             // the explorer: a second view of the hardware (no source of its own - the same data)
             s.id === 'hardware' ? el('button', { type: 'button', class: explorer ? 'on' : '', text: 'Explorer', title: 'families as tiles, one page per model: panels, components, key figures, limits',
                 onclick: () => run(() => showPanwData('hardware', { view: 'explorer' })) }) : null])) : null);
+    // (flatMap: el() takes its children one level deep - a list inside the list would be shown as text)
 }
 
 // a picture of the data of a source (served by the viewer; click: the picture large in a window of its own)

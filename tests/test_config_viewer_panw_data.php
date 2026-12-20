@@ -338,6 +338,9 @@ eq( ( array_values( array_filter( $alice( 'GET', 'panw-data' )[1]['sources'], fu
 eq( array( $t['rows'][0]['back'] ?? null, $t['rows'][0]['shared'] ?? null, $t['rows'][0]['parts'] ?? null ), array( array(), array( 'PA-3410', 'PA-3420' ), array() ),
     'hardware: back panel, shared drawing and components of a model in the rows' );
 $js = (string)file_get_contents( __DIR__ . '/../utils/develop/config-viewer/js/panw-data.js' );
+// el() takes its children one level deep: the tabs of a group are one flat list of buttons (a list of pairs was shown as text)
+eq( array( (bool)preg_match( '/function panwTabs\\([\\s\\S]*?\\n}\\n/', $js, $pt ), strpos( $pt[0] ?? '', 'mine.sources.flatMap(' ) !== FALSE, strpos( $pt[0] ?? '', 'mine.sources.map(s => [' ) ), array( TRUE, TRUE, FALSE ),
+    'PANW data: the tabs below a group are a flat list' );
 // the explorer: a second view of the source hardware (no source of its own) - the rows carry what it needs
 eq( array( array_key_exists( 'pins', $t['rows'][0] ), array_key_exists( 'missing', $t['rows'][0] ), array_key_exists( 'notes', $t['rows'][0] ), strpos( $js, 'async function panwExplorerPage(' ) !== FALSE,
         (bool)preg_match( '/function panwExplorerPage[\\s\\S]*?\\n}\\n/', $js, $ex ), strpos( $ex[0] ?? 'innerHTML', 'innerHTML' ), in_array( 'hardware-explorer', array_column( $alice( 'GET', 'panw-data' )[1]['sources'], 'id' ), TRUE ) ),
