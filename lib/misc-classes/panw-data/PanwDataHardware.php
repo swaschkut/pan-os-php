@@ -146,10 +146,18 @@ class PanwDataHardware extends PanwDataSource
             }
         };
         $pictures = 0;
+        $noGd = FALSE;
         foreach( $families as &$f )
         {
             if( $f['image'] !== '' && ( $file = $picture( $f['image'], $f['key'] . '-picture' ) ) !== null )
             {
+                // the product pictures of the vendor stand on black: white, cut to the device (also a picture of the cache)
+                $white = self::whiten( $dir . '/data/' . $file );
+                if( $white === null && !$noGd )
+                {
+                    $noGd = TRUE;
+                    $warnings[] = 'product pictures keep their black background: PHP has no GD extension (php-gd) or a picture can not be read';
+                }
                 $f['picture'] = array( 'url' => $f['image'], 'file' => $file );
                 $pictures++;
             }
@@ -519,6 +527,196 @@ class PanwDataHardware extends PanwDataSource
         return array( count( $own ) ? $own : $all, count( $own ) > 0, count( $shared ) > 1 ? $shared : array() );
     }
 
+    /**
+     * a picture on a black background (the product pictures of the vendor): the black that touches the border becomes white
+     * and the picture is cut to the device plus a margin - in place, the same file type. A picture whose border is not
+     * black stays as it is (also one that was whitened before). @return float|null the share of the picture that was
+     * background (0: nothing changed), null: no GD extension / not a picture
+     */
+    public static function whiten( string $file, int $dark = 40 ): ?float
+    {
+        if( !function_exists( 'imagecreatefromstring' ) || !is_file( $file ) )
+            return null;
+        // a file that is no picture: GD warns - a warning must not end the update (the framework dies on a warning)
+        set_error_handler( function() { return TRUE; } );
+        try
+        {
+            return self::whitenPicture( $file, $dark );
+        }
+        finally
+        {
+            restore_error_handler();
+        }
+    }
+
+    private static function whitenPicture( string $file, int $dark ): ?float
+    {
+        $im = imagecreatefromstring( (string)file_get_contents( $file ) );
+        if( $im === FALSE )
+            return null;
+        $w = imagesx( $im );
+        $h = imagesy( $im );
+        if( $w < 8 || $h < 8 || $w * $h > 6000000 )
+            return 0.0;
+        imagepalettetotruecolor( $im );
+        imagealphablending( $im, FALSE );
+        $lum = function( int $x, int $y ) use ( $im ): int {
+            $c = imagecolorat( $im, $x, $y );
+            // transparent counts as background
+            return ( ( $c >> 24 ) & 127 ) > 100 ? 0 : max( ( $c >> 16 ) & 255, ( $c >> 8 ) & 255, $c & 255 );
+        };
+        // the border must be dark almost everywhere - else it is no picture on black
+        $n = 0;
+        $d = 0;
+        for( $x = 0; $x < $w; $x += 3 )
+            foreach( array( 0, $h - 1 ) as $y )
+            {
+                $n++;
+                $d += $lum( $x, $y ) < $dark ? 1 : 0;
+            }
+        for( $y = 0; $y < $h; $y += 3 )
+            foreach( array( 0, $w - 1 ) as $x )
+            {
+                $n++;
+                $d += $lum( $x, $y ) < $dark ? 1 : 0;
+            }
+        if( $d < 0.95 * $n )
+            return 0.0;
+        $seen = str_repeat( "\0", $w * $h );
+        $stack = array();
+        for( $x = 0; $x < $w; $x++ )
+            array_push( $stack, $x, ( $h - 1 ) * $w + $x );
+        for( $y = 0; $y < $h; $y++ )
+            array_push( $stack, $y * $w, $y * $w + $w - 1 );
+        $white = imagecolorallocate( $im, 255, 255, 255 );
+        $filled = 0;
+        $box = array( $w, $h, -1, -1 );
+        while( count( $stack ) )
+        {
+            $p = array_pop( $stack );
+            if( $seen[$p] !== "\0" )
+                continue;
+            $x = $p % $w;
+            $y = intdiv( $p, $w );
+            if( $lum( $x, $y ) >= $dark )
+            {
+                // the device: its box
+                $seen[$p] = "\2";
+                $box = array( min( $box[0], $x ), min( $box[1], $y ), max( $box[2], $x ), max( $box[3], $y ) );
+                continue;
+            }
+            $seen[$p] = "\1";
+            imagesetpixel( $im, $x, $y, $white );
+            $filled++;
+            if( $x > 0 )
+                $stack[] = $p - 1;
+            if( $x < $w - 1 )
+                $stack[] = $p + 1;
+            if( $y > 0 )
+                $stack[] = $p - $w;
+            if( $y < $h - 1 )
+                $stack[] = $p + $w;
+        }
+        // cut to the device with a margin of 6 % (the box of the pixels the fill stopped at)
+        if( $box[2] > $box[0] && $box[3] > $box[1] )
+        {
+            $m = (int)round( 0.06 * max( $box[2] - $box[0], $box[3] - $box[1] ) );
+            $x0 = max( 0, $box[0] - $m );
+            $y0 = max( 0, $box[1] - $m );
+            $cut = imagecrop( $im, array( 'x' => $x0, 'y' => $y0, 'width' => min( $w, $box[2] + $m + 1 ) - $x0, 'height' => min( $h, $box[3] + $m + 1 ) - $y0 ) );
+            if( $cut !== FALSE )
+                $im = $cut;
+        }
+        $jpg = (bool)preg_match( '/\.jpe?g$/i', $file );
+        $tmp = $file . '.tmp';
+        if( !( $jpg ? imagejpeg( $im, $tmp, 90 ) : imagepng( $im, $tmp, 6 ) ) || !rename( $tmp, $file ) )
+        {
+            @unlink( $tmp );
+            return null;
+        }
+        return $filled / ( $w * $h );
+    }
+
+    /** the models the name of a picture file names (pa-5540-5550-front-view.png, front-panel-5220.png, 7080-front_panel.png) out of $known */
+    public static function modelsOfName( string $url, array $known ): array
+    {
+        $name = strtolower( pathinfo( (string)parse_url( $url, PHP_URL_PATH ), PATHINFO_FILENAME ) );
+        $tokens = array();
+        if( preg_match( '/^(?:pa-?)?(\d{2,4}r?(?:-(?:5g|poe|d))*(?:-\d{2,4}r?(?:-(?:5g|poe|d))*)*)(?![a-z0-9])/', $name, $m ) )
+            $tokens = preg_split( '/-(?=\d{2,4})/', $m[1] );
+        elseif( preg_match( '/(?:front|back|rear)[-_]panel[-_](\d{3,4}r?)(?![a-z0-9])/', $name, $m ) )
+            $tokens = array( $m[1] );
+        $out = array();
+        foreach( (array)$tokens as $t )
+        {
+            // the model of that name, else the longest model the name starts with (pa-54r-poe-d-5g: PA-54R)
+            $best = null;
+            foreach( $known as $k )
+                if( ( strcasecmp( $k, 'PA-' . $t ) === 0 || stripos( 'PA-' . $t . '-', $k . '-' ) === 0 ) && ( $best === null || strlen( $k ) > strlen( $best ) ) )
+                    $best = $k;
+            if( $best !== null && !in_array( $best, $out, TRUE ) )
+                $out[] = $best;
+        }
+        return $out;
+    }
+
+    /**
+     * a family with its pictures and component tables assigned to the models they are for. The text before a picture
+     * often names one model of a group, or the family ("PA-5400 Series"): the models of a picture are, in this order, the
+     * ones its file name names, the one the title of its page names, the ones of the text - and then the whole group of
+     * the component table they belong to (a picture of the PA-1420 is the drawing of PA-1410 / PA-1420 when the table
+     * of the page is for both). A family name as a model ("PA-5400") is no model: such a picture is for every model
+     * without one of its own. A table without models after a table with models on the same page belongs to these.
+     */
+    public static function assign( array $f ): array
+    {
+        if( self::prefix( (string)$f['name'] ) !== 'PA' )
+            return $f;
+        $pseudo = function( string $m ) use ( $f ): bool { return $m === $f['name'] || $m . ' Series' === $f['name'] || (bool)preg_match( '/ Series$/', $m ); };
+        $last = array();
+        foreach( (array)( $f['parts'] ?? array() ) as $i => $sec )
+        {
+            $page = (string)( $sec['page'] ?? '' );
+            $models = array_values( array_filter( (array)( $sec['models'] ?? array() ), function( $m ) use ( $pseudo ) { return !$pseudo( $m ); } ) );
+            if( count( $models ) )
+                $last[$page] = $models;
+            elseif( isset( $last[$page] ) )
+                $models = $last[$page];
+            $f['parts'][$i]['models'] = $models;
+        }
+        $groups = array( 'front' => array(), 'back' => array() );
+        $known = array_values( array_filter( (array)$f['models'], function( $m ) use ( $pseudo ) { return !$pseudo( $m ); } ) );
+        foreach( (array)( $f['parts'] ?? array() ) as $sec )
+            if( count( $sec['models'] ) )
+            {
+                $groups[( $sec['panel'] ?? 'front' ) === 'back' ? 'back' : 'front'][implode( '|', $sec['models'] )] = $sec['models'];
+                $known = array_values( array_unique( array_merge( $known, $sec['models'] ) ) );
+            }
+        if( count( $known ) > 0 && count( array_filter( (array)$f['models'], $pseudo ) ) )
+            $f['models'] = array_values( array_filter( (array)$f['models'], function( $m ) use ( $pseudo ) { return !$pseudo( $m ); } ) );
+        foreach( $known as $m )
+            if( !in_array( $m, $f['models'], TRUE ) )
+                $f['models'][] = $m;
+        foreach( array( 'front', 'back' ) as $side )
+            foreach( (array)( $f[$side] ?? array() ) as $i => $p )
+            {
+                $models = self::modelsOfName( (string)( $p['url'] ?? '' ), $known );
+                if( count( $models ) === 0 )
+                    $models = array_values( array_intersect( self::modelsIn( (string)( $p['label'] ?? '' ) ), $known ) );
+                if( count( $models ) === 0 )
+                    $models = array_values( array_intersect( (array)( $p['models'] ?? array() ), $known ) );
+                // the smallest group of a component table of this panel that holds them (none: of the other panel)
+                $best = null;
+                foreach( array( $side, $side === 'front' ? 'back' : 'front' ) as $of )
+                    foreach( $groups[$of] as $g )
+                        if( $best === null || ( $of === $side && count( $g ) < count( $best ) ) )
+                            if( count( $models ) && count( array_diff( $models, $g ) ) === 0 )
+                                $best = $g;
+                $f[$side][$i]['models'] = $best ?? $models;
+            }
+        return $f;
+    }
+
     /** the rows: one per model (a family without a model: one row) */
     private static function build( array $families, array $eol ): array
     {
@@ -558,6 +756,7 @@ class PanwDataHardware extends PanwDataSource
         $rows = array();
         foreach( $families as $f )
         {
+            $f = self::assign( $f );
             $models = array_values( array_filter( (array)$f['models'], function( $m ) use ( $f ) { return self::prefix( $m ) === self::prefix( $f['name'] ); } ) );
             usort( $models, function( $a, $b ) { return PanwData::versionKey( $a ) <=> PanwData::versionKey( $b ) ?: strcmp( $a, $b ); } );
             if( count( $models ) === 0 )

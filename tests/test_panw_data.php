@@ -587,6 +587,36 @@ eq( array( array_column( array_filter( $r3220['parts'], function( $c ) { return 
 eq( array( PanwDataPorts::category( 'MGT port' ), PanwDataPorts::category( 'Console port (RJ-45)' ), PanwDataPorts::category( 'HSCI port' ), PanwDataPorts::category( 'USB port' ), PanwDataPorts::category( 'LED status indicators' ), PanwDataPorts::category( 'Brackets' ),
         PanwDataPorts::summary( 'Console port (micro USB)', 'One micro USB port for the console.' ), PanwDataPorts::summary( 'Fans', 'Provides cooling for 4 zones.' ), PanwDataHardware::panelOf( 'https://x/a/pa-440-rear-panel.html' ), PanwDataHardware::panelOf( 'https://x/a/components-pa-3500.html' ) ),
     array( 'Management', 'Console', 'High availability', 'USB', 'Status', 'Other', '1x Micro USB', '', 'back', 'front' ), 'hardware: category and short form of a component, the panel of a page by its address' );
+// pictures and component tables of a family assigned to its models: the file name of a picture, the title of its page, the
+// group of the component table; a family name is no model; a table without models belongs to the table before it
+$fam = PanwDataHardware::assign( array( 'name' => 'PA-9400 Series', 'models' => array( 'PA-9420', 'PA-9400' ),
+    'front' => array( array( 'url' => 'https://x/a/PA-9420-series-front.png', 'label' => 'PA-9400 Series Front Panel', 'models' => array( 'PA-9420' ) ),
+        array( 'url' => 'https://x/a/PA-9400-front-view.png', 'label' => 'PA-9450 Front Panel', 'models' => array( 'PA-9400' ) ),
+        array( 'url' => 'https://x/a/pa-9460-9480-front-view.png', 'label' => 'Components', 'models' => array( 'PA-9460' ) ),
+        array( 'url' => 'https://x/a/pa-94r-poe-d-5g-front.png', 'label' => 'Components', 'models' => array() ),
+        array( 'url' => 'https://x/a/overview.png', 'label' => 'PA-9400 Series Front Panel', 'models' => array( 'PA-9400' ) ) ),
+    'back' => array( array( 'url' => 'https://x/a/back-panel-9460-AC.png', 'label' => 'Back Panel', 'models' => array() ) ),
+    'parts' => array( array( 'panel' => 'front', 'models' => array( 'PA-9410', 'PA-9420' ), 'page' => 'p1', 'entries' => array() ), array( 'panel' => 'back', 'models' => array(), 'page' => 'p1', 'entries' => array() ),
+        array( 'panel' => 'front', 'models' => array( 'PA-9450' ), 'page' => 'p2', 'entries' => array() ), array( 'panel' => 'front', 'models' => array( 'PA-9460', 'PA-9470', 'PA-9480' ), 'page' => 'p3', 'entries' => array() ),
+        array( 'panel' => 'back', 'models' => array( 'PA-9460' ), 'page' => 'p3', 'entries' => array() ), array( 'panel' => 'front', 'models' => array( 'PA-94R' ), 'page' => 'p4', 'entries' => array() ) ) ) );
+eq( array( array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $fam['front'] ), array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $fam['back'] ), $fam['parts'][1]['models'], $fam['models'] ),
+    array( array( 'PA-9410 PA-9420', 'PA-9450', 'PA-9460 PA-9470 PA-9480', 'PA-94R', '' ), array( 'PA-9460' ), array( 'PA-9410', 'PA-9420' ), array( 'PA-9420', 'PA-9410', 'PA-9450', 'PA-9460', 'PA-9470', 'PA-9480', 'PA-94R' ) ),
+    'hardware: a picture belongs to the group of its component table (by file name, page title, text); the group of its own panel first; the family name is no model; a table without models inherits' );
+// a product picture on black: white, cut to the device (needs the GD extension - without it nothing changes)
+if( function_exists( 'imagecreatetruecolor' ) )
+{
+    $im = imagecreatetruecolor( 200, 100 );
+    imagefilledrectangle( $im, 0, 0, 199, 99, imagecolorallocate( $im, 12, 12, 12 ) );
+    imagefilledrectangle( $im, 80, 40, 119, 59, imagecolorallocate( $im, 30, 110, 190 ) );
+    imagefilledrectangle( $im, 90, 45, 99, 49, imagecolorallocate( $im, 0, 0, 0 ) );
+    imagepng( $im, $tmp . '/black.png' );
+    $share = PanwDataHardware::whiten( $tmp . '/black.png' );
+    $im = imagecreatefrompng( $tmp . '/black.png' );
+    eq( array( $share > 0.9, imagesx( $im ), imagesy( $im ), imagecolorat( $im, 0, 0 ) & 0xFFFFFF, imagecolorat( $im, 3, 3 ) & 0xFFFFFF, imagecolorat( $im, 13, 8 ) & 0xFFFFFF, PanwDataHardware::whiten( $tmp . '/black.png' ) ),
+        array( TRUE, 44, 24, 0xFFFFFF, 0x1E6EBE, 0x000000, 0.0 ), 'hardware: a picture on black - the background white, cut to the device with a margin, black inside the device stays; a second run changes nothing' );
+}
+eq( PanwDataHardware::whiten( $tmp . '/no-such-file.png' ), null, 'hardware: whiten - no file' );
+
 // what no page gives: the files of lib/resources/panw-hardware (here: a folder of the test) - markers of a drawing, texts of
 // our own, notes, the review date; read with every request; and the check of the data (missing)
 $ov = $tmp . '/overrides';

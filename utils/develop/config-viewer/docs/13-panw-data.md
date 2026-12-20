@@ -65,6 +65,15 @@ none; `max`; `p0` …), `short` ("7.5 Gbps", "2.2M") and `figure` (the label of 
 
 The data ports come with the next **Update** of Hardware.
 
+**Which drawing belongs to which model**: the reference shows one drawing per group of models and often names only one
+of them. A drawing belongs to the models of the component table of its panel - found by the file name of the picture
+(`pa-5540-5550-front-view`), the title of its page, the text before it. A drawing named after the family is the one of
+every model without a drawing of its own.
+
+**Product pictures**: the vendor shows them on a black background; the update makes the background white and cuts the
+picture to the device. This needs the PHP extension GD (`php -m | grep gd`); without it the pictures stay black and the
+update says so in its warnings.
+
 ### Hardware | Explorer
 
 A second tab of the hardware, next to its table: the **same data** (nothing is downloaded twice, no update of its own),
