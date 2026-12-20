@@ -34,6 +34,8 @@ class StandInSCMConnector
     public static $hidden = FALSE;
     /** further leaf folders SITE-1 … below ngfw-shared */
     public static $sites = 0;
+    /** type not allowed in any folder (HTTP 400 "must be one of [...]"), allowed in snippets */
+    public static $notAllowedType = null;
     /** type whose queries all answer HTTP 500 */
     public static $serverErrorType = null;
     /** the first services query answers once with HTTP 429 (retried by the connector) */
@@ -102,6 +104,9 @@ class StandInSCMConnector
         if( self::$serverErrorType !== null && basename( $path ) === self::$serverErrorType )
             return array( 'http_code' => 500, 'data' => null, 'total' => null, 'is_list' => FALSE, 'raw' => null,
                 'errors' => array( array( 'code' => 'E500', 'message' => 'Internal Server Error' ) ) );
+        if( self::$notAllowedType !== null && basename( $path ) === self::$notAllowedType && isset( $q['folder'] ) )
+            return array( 'http_code' => 400, 'data' => null, 'total' => null, 'is_list' => FALSE, 'raw' => null,
+                'errors' => array( array( 'code' => 'E400', 'message' => 'folder must be one of [Shared, ngfw-shared]' ) ) );
         if( basename( $path ) !== 'services' )
             return $this->answer( array(), $limit );
         if( self::$rateLimitOnce )
@@ -249,6 +254,17 @@ $cl = (string)file_get_contents( $err['export']->exportDir . '/MIGRATION_CHECKLI
 eq( strpos( $cl, 'Types answering with a server error' ) !== FALSE && strpos( $cl, 'addresses: HTTP 500 (8 queried, 5 container(s) not queried)' ) !== FALSE, TRUE,
     'HTTP 500: one checklist item per type' );
 eq( strpos( $cl, 'Endpoints failed during export' ), FALSE, 'HTTP 500: the endpoints of that type are not listed one by one as failed' );
+
+// a type not allowed in the deepest folders: the folders above them are not queried directly either
+StandInSCMConnector::$notAllowedType = 'addresses';
+$na = $run( null, 'not-allowed', array( 'addresses' ) );
+StandInSCMConnector::$notAllowedType = null;
+$naFolder = array_values( array_filter( $na['queried'], function( $u ) { return strpos( $u[0], '/addresses?folder=' ) !== FALSE; } ) );
+$naNames = array_map( function( $u ) { preg_match( '#folder=([^&]+)#', $u[0], $m ); return urldecode( $m[1] ); }, $naFolder );
+sort( $naNames );
+eq( array_values( array_diff( $naNames, array( 'OTHER', 'RULES' ) ) ), array(), 'type not allowed in the folders: only the deepest folders asked, no direct query of the folders above (' . implode( ',', $naNames ) . ')' );
+eq( strpos( $na['out'], '3 folder(s) not queried: the type is not available in the folders below them' ) !== FALSE, TRUE, 'not allowed: console line' );
+eq( strpos( $na['out'], 'direct quer' ), FALSE, 'not allowed: no direct queries' );
 
 // HTTP 429: 16 requests in parallel drop to 8 for the rest of the export
 StandInSCMConnector::$rateLimitOnce = TRUE;

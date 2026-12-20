@@ -420,6 +420,10 @@ setting types answer HTTP 500 in every folder) is not queried any further: conso
 HTTP 500 - N container(s) not queried`, `manifest.json` → `config.server_error_types`, one checklist item "Types
 answering with a server error" instead of one failed endpoint per container. Read such a type again later with
 `config-types=<type>`. Until a type answered once, its queries are fetched in chunks of 8.
+A type that is not available in the deepest folders (HTTP 401/403/404, type not allowed in the folder - e.g.
+`qos-profiles` in the Prisma Access folders) is not asked directly in the folders above them either (console `N folder(s)
+not queried: the type is not available in the folders below them`; measured: 28 such queries cost 250 s and found
+nothing). A leaf query that failed otherwise (HTTP 5xx, timeout) still leads to direct queries of the folders above.
 Predefined entries every folder answer holds (owners outside the hierarchy, objects without a folder / snippet field)
 count as visible everywhere in the leaf check.
 Answers are fetched in chunks of 2 × `config-parallel` while they are processed, so memory stays bounded (console:

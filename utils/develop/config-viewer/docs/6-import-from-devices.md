@@ -87,7 +87,8 @@ What runs:
 
 **Scope of an SCM import** (box *SCM import: scope* of the import card) - what the import reads:
 
-- *configuration only* with the groups ticked (`objects`, `policies`, `network`, `identity`, `device`; none ticked = all),
+- *configuration only* with the groups ticked (`objects`, `policies`, `network`, `identity`, `device`; at least one -
+  the form refuses a scope without a group: an empty list read the whole configuration unasked),
   *configuration + selected areas* (Prisma Access areas, egress IPs), *all (the areas of today)*, *all, also future
   areas*.
 - **Default: objects + policies of the configuration.** A project without a chosen scope reads only these - the part every

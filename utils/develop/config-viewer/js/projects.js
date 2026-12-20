@@ -112,13 +112,17 @@ async function showProject(pid) {
         const cfgBoxes = (p.scm_config_groups || []).map(g => box(g, g + (tm && tm.groups && tm.groups[g] ? ' (' + tm.groups[g].types + ' types)' : '') + costOf(tm && tm.groups ? tm.groups[g] : null),
             !sc.config_scope || sc.config_scope.length === 0 || sc.config_scope.includes(g)));
         const areaRow = el('div', { class: 'row scopeareas' }, ...areaBoxes.map(x => x[1]), egressBox[1]);
+        // at least one group of the configuration: an empty list meant "all" and read the whole configuration unasked
+        const scopeChecked = () => { if (!cfgBoxes.some(x => x[0].checked)) throw new Error('tick at least one group of the configuration (all five = the whole configuration)'); };
         const scopeOf = () => ({ kind: sKind.value, areas: areaBoxes.filter(x => x[0].checked).map(x => x[0].value), egress: egressBox[0].checked,
             config_scope: cfgBoxes.filter(x => x[0].checked).map(x => x[0].value) });
         // what the import reads and what it leaves out - with the time each part cost last time
         const scopeSummary = el('p', { class: 'muted scopesummary' });
         const summarize = () => {
             const s2 = scopeOf();
-            const groups = s2.config_scope.length ? s2.config_scope : (p.scm_config_groups || []);
+            if (!s2.config_scope.length) { scopeSummary.className = 'error scopesummary'; scopeSummary.textContent = 'No group of the configuration ticked - tick at least one (all five = the whole configuration).'; return; }
+            scopeSummary.className = 'muted scopesummary';
+            const groups = s2.config_scope;
             const areas = s2.kind === 'config' ? [] : s2.kind === 'areas' ? s2.areas : (p.scm_areas || []);
             const skipGroups = (p.scm_config_groups || []).filter(g => !groups.includes(g));
             const skipAreas = (p.scm_areas || []).filter(a => !areas.includes(a));
@@ -144,10 +148,11 @@ async function showProject(pid) {
             scopeHint,
             scopeLocked ? null : el('button', { type: 'button', text: 'Save scope', onclick: () => run(async () => {
                 // saved without drawing the project again: the key chosen above stays
+                scopeChecked();
                 const x = await api('PUT', base + '/import-scope', scopeOf());
                 p.import_scope = x.import_scope; scopeHint.textContent = 'saved'; scopeHint.className = 'ok';
                 message('scope of the SCM import saved'); }) })), areaRow,
-            el('div', { class: 'row' }, el('span', { class: 'muted', text: 'configuration:' }), ...cfgBoxes.map(x => x[1]), el('span', { class: 'muted', text: '(none ticked = all)' })),
+            el('div', { class: 'row' }, el('span', { class: 'muted', text: 'configuration:' }), ...cfgBoxes.map(x => x[1]), el('span', { class: 'muted', text: '(at least one)' })),
             scopeSummary);
         summarize();
         const importStatus = el('span', { class: 'muted' });
@@ -180,6 +185,9 @@ async function showProject(pid) {
             why ? el('p', { class: 'muted', text: why }) :
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
                 const k = usable.find(x => x.kid === iKey.value);
+                if (k && k.kind === 'scm' && !scopeLocked) {
+                    try { scopeChecked(); } catch (e) { importStatus.className = 'error'; importStatus.textContent = e.message; throw e; }
+                }
                 importStatus.className = 'muted'; importStatus.textContent = 'starting …';
                 let job;
                 try {

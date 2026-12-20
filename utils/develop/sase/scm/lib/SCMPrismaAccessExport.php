@@ -3410,6 +3410,7 @@ class SCMPrismaAccessExport
                                 PH::print_stdout( "     no direct queries: every query of this type answered HTTP 5xx (server error, not a missing container)" );
                             break;
                         }
+                        $notAvailableBelow = 0;
                         foreach( $eligible as $fck => $fc )
                         {
                             if( !isset($failedCover[$fck]) || !in_array( $position, self::rulePositions($type, $fc['kind']), TRUE ) )
@@ -3419,6 +3420,16 @@ class SCMPrismaAccessExport
                             $st = isset($collected[$fck][$name]['status']) ? $collected[$fck][$name]['status'] : array();
                             if( count($st) > 0 )
                                 continue;
+                            //every query covering it answered "not available" (e.g. qos-profiles in the Prisma Access
+                            //folders: type not allowed): a folder above them is not asked either - its direct queries
+                            //answered the same, slowly (measured: 28 queries, 250 s, nothing found)
+                            if( $failedCover[$fck] === 'unavailable' && $fc['kind'] == 'folder' && empty($fc['device']) )
+                            {
+                                $collected[$fck][$name]['status'][] = 'unavailable';
+                                $collected[$fck][$name]['errors'][] = "not queried: the type is not available in the folders below it";
+                                $notAvailableBelow++;
+                                continue;
+                            }
                             $fi = "fallback:" . $fck;
                             $fclass = $fc['kind'] == 'snippet' ? 'snippet' : ( $fc['device'] ? 'device' : 'folder' );
                             $fparam = $fc['kind'] == 'snippet' ? 'snippet' : ( isset($deviceParam[$fc['name']]) ? $deviceParam[$fc['name']] : 'folder' );
@@ -3427,6 +3438,8 @@ class SCMPrismaAccessExport
                             $restUrls[$fi] = $jobs[$fi]['url'];
                             $queue[] = $fi;
                         }
+                        if( $notAvailableBelow > 0 )
+                            PH::print_stdout( "     " . $notAvailableBelow . " folder(s) not queried: the type is not available in the folders below them" );
                         if( count($queue) == 0 )
                             break;
                         PH::print_stdout( "     " . count($queue) . " direct quer" . ( count($queue) == 1 ? "y" : "ies" ) . " (the leaf queries that cover these containers failed)" );
@@ -3523,9 +3536,11 @@ class SCMPrismaAccessExport
                         //are queried directly at the end if no other query covers them
                         $collected[$qkey][$name]['status'][] = $status;
                         $collected[$qkey][$name]['errors'][] = $url . ": " . $msg;
+                        //per covered container: 'unavailable' while every failed query that covers it answered "not
+                        //available" (401/403/404, type not allowed in the folder), 'error' as soon as one failed otherwise
                         foreach( $q['covers'] as $ck )
                             if( $ck !== $qkey )
-                                $failedCover[$ck] = true;
+                                $failedCover[$ck] = ( isset($failedCover[$ck]) && $failedCover[$ck] === 'error' ) || $status !== 'unavailable' ? 'error' : 'unavailable';
                         if( $status == 'error' )
                             PH::print_stdout( "     x ERROR " . $name . " " . $qkey . ": " . $msg );
                         continue;
