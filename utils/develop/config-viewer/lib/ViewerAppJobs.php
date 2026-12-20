@@ -307,7 +307,29 @@ trait ViewerAppJobs
             $src = $this->panwSource( $in['source'] ?? '' );
             if( $src->mode() !== 'cache' )
                 throw new ViewerException( $src->title() . ' is asked live - nothing to update', 400 );
-            foreach( $src->hosts() as $h )
+            // start addresses of this update (the price lists of the licences): given, else the ones of the data there is
+            // (an "Update all" keeps the lists); every host on the allow list, nothing in offline mode
+            $start = array();
+            if( isset( $in['start'] ) && $in['start'] !== '' && $in['start'] !== array() )
+            {
+                if( !$src->startOption() )
+                    throw new ViewerException( $src->title() . ': no addresses of its own (start)', 400 );
+                $raw = is_array( $in['start'] ) ? $in['start'] : preg_split( '/[\s,]+/', (string)$in['start'] );
+                try
+                {
+                    $start = PanwDataLicences::lists( array_map( 'strval', array_filter( $raw, 'is_scalar' ) ), null );
+                }
+                catch( InvalidArgumentException $e )
+                {
+                    throw new ViewerException( $e->getMessage(), 400 );
+                }
+            }
+            $metaNow = PanwData::meta( $this->panwRoot( $src->id() )['root'], $src->id() );
+            if( $src->startOption() && count( $start ) === 0 && is_array( $metaNow['sources'] ?? null ) )
+                $start = array_values( array_filter( array_map( function( $x ) { return is_array( $x ) ? (string)( $x['url'] ?? '' ) : ''; }, $metaNow['sources'] ), 'strlen' ) );
+            if( $this->offlineOn() )
+                throw new ViewerException( self::OFFLINE_WHY, 403 );
+            foreach( $src->hostsFor( $metaNow, $start ) as $h )
                 if( ( $why = $this->networkRefusal( 'panos', $h ) ) !== null )
                     throw new ViewerException( $why, 403 );
             if( $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = 'panw-data' AND state IN ('queued', 'running') AND args LIKE ?",
@@ -316,6 +338,8 @@ trait ViewerAppJobs
             $args = array( 'x-panw-source=' . $src->id() );
             if( !empty( $in['full'] ) )
                 $args[] = 'x-panw-full=yes';
+            if( count( $start ) )
+                $args[] = 'x-panw-start=' . implode( ' ', $start );
         }
         if( $type === 'appid' || $type === 'geoip' )
         {

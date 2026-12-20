@@ -42,6 +42,8 @@ class PanwDataLicences extends PanwDataSource
     const ROWS_MIN = 50;        // fewer part numbers: not a price list (the page may have changed)
     const TEXT_MAX = 600;       // characters of a description
     const MODELS_MAX = 200;     // models named in a row of the overview
+    const LISTS_MAX = 4;        // price lists of one update
+    const EXTRAS_MAX = 50;      // further part numbers of a composition
     const SKU_RE = '/^[A-Z][A-Z0-9]+(?:-[A-Z0-9.+]+)+$/';
     const PRICE_RE = '/^(\$\s?)?[\d,]+(\.\d+)?$|^\$?\s*-$|^(quote|call|tbd|n\/a)$/i';
 
@@ -87,21 +89,20 @@ class PanwDataLicences extends PanwDataSource
 
     public function filters(): array
     {
-        return array( 'view' => array( 'label' => 'View', 'kind' => 'select', 'options' => array( 'overview', 'part numbers' ) ),
+        return array( 'view' => array( 'label' => 'View', 'kind' => 'choice', 'choices' => array( 'overview', 'part numbers', 'matrix' ) ),
             'q' => array( 'label' => 'Search (e.g. PA-440, PAN-PA-440-ATP, wildfire)', 'kind' => 'text' ),
-            'model' => array( 'label' => 'Model', 'kind' => 'text' ),
+            'model' => array( 'label' => 'Model (PA-440; PA-4*: every model that starts so)', 'kind' => 'text' ),
             'licence' => array( 'label' => 'Licence', 'kind' => 'text' ),
-            'kind' => array( 'label' => 'Kind', 'kind' => 'select', 'options' => array( 'Subscription', 'Bundle', 'Support', 'Hardware', 'Spare', 'Lab', 'Accessory', 'Service', 'Other' ) ),
-            'term' => array( 'label' => 'Term (years)', 'kind' => 'select', 'options' => array( '1', '3', '5' ) ),
-            'renewal' => array( 'label' => 'Renewal', 'kind' => 'select', 'options' => array( 'no', 'yes' ) ),
-            'change' => array( 'label' => 'Lists (more than one list)', 'kind' => 'select', 'options' => array( 'only in list 1', 'only in list 2', 'price changed' ) ) );
+            'kind' => array( 'label' => 'Kind', 'kind' => 'choice', 'choices' => array( 'Subscription', 'Bundle', 'Support', 'Hardware', 'Spare', 'Lab', 'Accessory', 'Service', 'Other' ) ),
+            'term' => array( 'label' => 'Term (years)', 'kind' => 'choice', 'choices' => array( '1', '3', '5' ) ),
+            'renewal' => array( 'label' => 'Renewal', 'kind' => 'choice', 'choices' => array( 'no', 'yes' ) ),
+            'change' => array( 'label' => 'Lists (more than one list)', 'kind' => 'choice', 'choices' => array( 'only in list 1', 'only in list 2', 'price changed' ) ) );
     }
 
     public function update( string $dir, callable $fetch, array $opt, callable $log, ?array $old ): array
     {
-        $urls = array_values( array_filter( array_map( 'strval', (array)( $opt['start'] ?? array() ) ), 'strlen' ) );
-        if( count( $urls ) === 0 )
-            $urls = array( self::URL );
+        // the lists: start= (default: the list of pan-os-php), else the lists of the last update, else the default
+        $urls = self::lists( (array)( $opt['start'] ?? array() ), $old );
         $lists = array();
         $rows = array();
         $warnings = array();
@@ -129,6 +130,45 @@ class PanwDataLicences extends PanwDataSource
         $this->writeData( $dir, 'licences', array( 'fetched' => time(), 'lists' => $lists, 'rows' => array_values( $rows ) ) );
         return array( 'rows' => count( $rows ), 'sources' => array_map( function( $l ) {
             return array( 'n' => $l['n'], 'url' => $l['url'], 'fetched' => $l['fetched'], 'effective' => $l['effective'], 'rows' => $l['rows'], 'sha256' => $l['sha256'] ); }, $lists ), 'warnings' => $warnings );
+    }
+
+    public function startOption(): bool
+    {
+        return TRUE;
+    }
+
+    /**
+     * the addresses of the price lists of an update: $start (the word "default": the list of pan-os-php), else the lists
+     * of the last update ($meta: sources), else the default; every one an https:// address, at most LISTS_MAX
+     */
+    public static function lists( array $start, ?array $meta ): array
+    {
+        $urls = array_values( array_filter( array_map( function( $u ) { return trim( (string)$u ); }, $start ), 'strlen' ) );
+        if( count( $urls ) === 0 )
+            $urls = array_values( array_filter( array_map( function( $x ) { return is_array( $x ) ? (string)( $x['url'] ?? '' ) : ''; }, (array)( $meta['sources'] ?? array() ) ), 'strlen' ) );
+        if( count( $urls ) === 0 )
+            $urls = array( self::URL );
+        $out = array();
+        foreach( $urls as $u )
+        {
+            $u = strcasecmp( $u, 'default' ) === 0 ? self::URL : $u;
+            if( !preg_match( '#^https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:\d+)?/[^\s"<>,]{0,400}$#', $u ) )
+                throw new InvalidArgumentException( 'price list: an https:// address of a file, not "' . mb_substr( $u, 0, 100 ) . '"' );
+            if( !in_array( $u, $out, TRUE ) )
+                $out[] = $u;
+        }
+        if( count( $out ) > self::LISTS_MAX )
+            throw new InvalidArgumentException( 'price list: at most ' . self::LISTS_MAX . ' lists' );
+        return $out;
+    }
+
+    /** the hosts of the lists an update reads (the allow list of the viewer is checked for each of them) */
+    public function hostsFor( ?array $meta, array $start ): array
+    {
+        $hosts = array();
+        foreach( self::lists( $start, $meta ) as $u )
+            $hosts[] = strtolower( (string)parse_url( $u, PHP_URL_HOST ) );
+        return array_values( array_unique( $hosts ) );
     }
 
     /** the text of a PDF, in the layout of its pages (pdftotext of poppler-utils) */
@@ -273,10 +313,10 @@ class PanwDataLicences extends PanwDataSource
                 $renewal = TRUE;
                 $rest = substr( $rest, 0, -2 );
             }
-            elseif( preg_match( '/-(\d)YR$/', $rest, $m ) )
+            elseif( preg_match( '/-(\d)YR?$/', $rest, $m ) )
             {
                 $term = (int)$m[1];
-                $rest = substr( $rest, 0, -4 );
+                $rest = substr( $rest, 0, -strlen( $m[0] ) );
             }
             elseif( preg_match( '/-HA2$/', $rest ) )
             {
@@ -300,6 +340,11 @@ class PanwDataLicences extends PanwDataSource
         {
             $kind = 'Support';
             $licence = $product !== '' ? $product : 'Support';
+            // the level: PAN-SVC-<level>-<model number> (PAN-SVC-PREM-440, PAN-SVC-4HR-PLAT-3430)
+            foreach( array( (string)preg_replace( '/^PA-/', '', strtoupper( $model ) ), strtoupper( $model ) ) as $no )
+                if( $no !== '' && $code === '' && preg_match( '/^PAN-SVC-(.+?)-' . preg_quote( $no, '/' ) . '$/', $rest, $m ) )
+                    $code = $m[1];
+            $base = $code;
         }
         elseif( strpos( $code, 'BND-' ) === 0 || strpos( $code, 'USG-BND-' ) === 0 || preg_match( '/bundle/i', $product ) )
         {
@@ -392,7 +437,7 @@ class PanwDataLicences extends PanwDataSource
             }
             $rows[] = array( 'model' => (string)( $r['model'] ?? '' ), 'licence' => $a['licence'], 'kind' => $a['kind'], 'sku' => $r['sku'], 'code' => $a['code'],
                 'term' => $a['term'] > 0 ? (string)$a['term'] : '', 'renewal' => $a['renewal'] ? 'yes' : 'no', 'ha' => $a['ha'] ? 'yes' : '', 'variant' => $a['variant'],
-                'usd' => $mine['USD'] ?? null, 'cad' => $mine['CAD'] ?? null, 'includes' => $a['includes'], 'description' => (string)( $r['description'] ?? '' ),
+                'usd' => is_numeric( $mine['USD'] ?? null ) ? (float)$mine['USD'] : null, 'cad' => is_numeric( $mine['CAD'] ?? null ) ? (float)$mine['CAD'] : null, 'includes' => $a['includes'], 'description' => (string)( $r['description'] ?? '' ),
                 'change' => $change, 'prices' => (array)( $r['prices'] ?? array() ),
                 // where the row comes from: the list and the day it was downloaded
                 'source' => $of !== null ? (string)( $of['host'] ?? '' ) . ' · ' . (string)( $of['file'] ?? '' ) . ' · downloaded ' . gmdate( 'Y-m-d', (int)( $of['fetched'] ?? 0 ) )
@@ -406,7 +451,8 @@ class PanwDataLicences extends PanwDataSource
     public static function overviewColumns(): array
     {
         return array( 'licence' => 'Licence', 'kind' => 'Kind', 'code' => 'Part number key', 'includes' => 'Includes', 'replaces' => 'Replaces', 'replaced_by' => 'Replaced by',
-            'bundles' => 'Part of bundle', 'models' => 'Models', 'usd_from' => 'USD / year from', 'usd_to' => 'USD / year to', 'skus' => 'Part numbers', 'source' => 'Source' );
+            'bundles' => 'Part of bundle', 'models' => 'Models', 'usd_from' => 'USD / year from', 'usd_to' => 'USD / year to', 'usd_ha_from' => 'USD / year HA device from',
+            'usd_ha_to' => 'USD / year HA device to', 'skus' => 'Part numbers', 'source' => 'Source' );
     }
 
     /**
@@ -419,6 +465,18 @@ class PanwDataLicences extends PanwDataSource
         unset( $filter['view'] );
         if( $view === 'part numbers' )
             return parent::rows( $dir, $filter, $offset, $limit );
+        if( $view === 'matrix' )
+        {
+            $q = trim( (string)( $filter['q'] ?? '' ) );
+            unset( $filter['q'], $filter['kind'] );
+            $skus = array();
+            foreach( $this->allRows( $dir ) as $row )
+                if( $this->match( $row, $filter ) )
+                    $skus[] = $row;
+            $m = self::matrix( $skus );
+            $out = array_values( array_filter( $m['rows'], function( $r ) use ( $q ) { return $q === '' || stripos( $r['model'] . ' ' . $r['series'], $q ) !== FALSE; } ) );
+            return array( 'total' => count( $out ), 'rows' => array_slice( $out, $offset, $limit ), 'columns' => $m['columns'] );
+        }
         $q = trim( (string)( $filter['q'] ?? '' ) );
         $kind = trim( (string)( $filter['kind'] ?? '' ) );
         unset( $filter['q'], $filter['kind'] );
@@ -444,12 +502,13 @@ class PanwDataLicences extends PanwDataSource
         $by = array();
         foreach( $skus as $r )
         {
-            if( !in_array( $r['kind'], array( 'Subscription', 'Bundle', 'Support' ), TRUE ) || $r['licence'] === '' )
+            // lab / NFR part numbers: in the view "part numbers" only
+            if( !in_array( $r['kind'], array( 'Subscription', 'Bundle', 'Support' ), TRUE ) || $r['licence'] === '' || $r['variant'] !== '' )
                 continue;
             $k = $r['kind'] . '|' . $r['licence'];
             if( !isset( $by[$k] ) )
-                $by[$k] = array( 'licence' => $r['licence'], 'kind' => $r['kind'], 'code' => isset( $cat[$r['code']] ) || $r['kind'] === 'Bundle' ? $r['code'] : '', 'includes' => array(),
-                    'models' => array(), 'usd' => array(), 'skus' => 0, 'source' => $r['source'] );
+                $by[$k] = array( 'licence' => $r['licence'], 'kind' => $r['kind'], 'code' => isset( $cat[$r['code']] ) || in_array( $r['kind'], array( 'Bundle', 'Support' ), TRUE ) ? $r['code'] : '', 'includes' => array(),
+                    'models' => array(), 'usd' => array(), 'usd_ha' => array(), 'skus' => 0, 'source' => $r['source'] );
             $by[$k]['skus']++;
             if( $by[$k]['code'] === '' && isset( $cat[$r['code']] ) && $cat[$r['code']]['name'] === $r['licence'] )
                 $by[$k]['code'] = $r['code'];
@@ -458,8 +517,8 @@ class PanwDataLicences extends PanwDataSource
             if( preg_match( '/^[A-Z]{1,4}-[A-Z0-9-]+$/', $r['model'] ) )
                 $by[$k]['models'][$r['model']] = TRUE;
             // the price of one year: no renewal, no HA pair, no lab / NFR
-            if( $r['term'] === '1' && $r['renewal'] === 'no' && $r['ha'] === '' && $r['variant'] === '' && is_numeric( $r['usd'] ) && $r['usd'] > 0 )
-                $by[$k]['usd'][] = (float)$r['usd'];
+            if( $r['term'] === '1' && $r['renewal'] === 'no' && $r['variant'] === '' && is_numeric( $r['usd'] ) && $r['usd'] > 0 )
+                $by[$k][$r['ha'] === '' ? 'usd' : 'usd_ha'][] = (float)$r['usd'];
         }
         // the bundles a licence is part of: by the names a bundle lists
         $bundles = array();
@@ -477,7 +536,8 @@ class PanwDataLicences extends PanwDataSource
             $rows[] = array( 'licence' => $b['licence'], 'kind' => $b['kind'], 'code' => $b['code'], 'includes' => $b['includes'],
                 'replaces' => $name( $e['replaces'] ?? null ), 'replaced_by' => $name( $e['replaced_by'] ?? null ),
                 'bundles' => array_keys( $bundles[strtolower( $b['licence'] )] ?? array() ), 'models' => array_slice( $models, 0, self::MODELS_MAX ),
-                'usd_from' => count( $b['usd'] ) ? min( $b['usd'] ) : null, 'usd_to' => count( $b['usd'] ) ? max( $b['usd'] ) : null, 'skus' => $b['skus'], 'source' => $b['source'] );
+                'usd_from' => count( $b['usd'] ) ? min( $b['usd'] ) : null, 'usd_to' => count( $b['usd'] ) ? max( $b['usd'] ) : null,
+                'usd_ha_from' => count( $b['usd_ha'] ) ? min( $b['usd_ha'] ) : null, 'usd_ha_to' => count( $b['usd_ha'] ) ? max( $b['usd_ha'] ) : null, 'skus' => $b['skus'], 'source' => $b['source'] );
         }
         $order = array( 'Bundle' => 0, 'Subscription' => 1, 'Support' => 2 );
         usort( $rows, function( $a, $b ) use ( $order ) { return array( $order[$a['kind']], -count( $a['models'] ), $a['licence'] ) <=> array( $order[$b['kind']], -count( $b['models'] ), $b['licence'] ); } );
@@ -485,15 +545,265 @@ class PanwDataLicences extends PanwDataSource
     }
 
 
+    /** a main product: the firewall / appliance itself (PAN-PA-440, PAN-PA-5450-AC-SYS, PAN-PA-7500-A-SYS), not a lab unit / spare / fan */
+    public static function isMain( array $r ): bool
+    {
+        return $r['kind'] === 'Hardware' && $r['variant'] === '' && preg_match( '/^[A-Z]{1,4}-\d/', $r['model'] ) && ( $r['code'] === '' || preg_match( '/^(AC|DC|[A-Z])(-SYS)?$/', $r['code'] ) );
+    }
+
+    /** the series of a model for grouping: PA-440 / PA-410R -> PA-400 Series, PA-3430 -> PA-3400 Series, M-700 -> M Series */
+    public static function series( string $model ): string
+    {
+        if( preg_match( '/^([A-Z]+)-(\d+)/', $model, $m ) )
+            return $m[1] . '-' . ( strlen( $m[2] ) >= 4 ? substr( $m[2], 0, 2 ) . str_repeat( '0', strlen( $m[2] ) - 2 ) : substr( $m[2], 0, 1 ) . str_repeat( '0', strlen( $m[2] ) - 1 ) ) . ' Series';
+        return preg_match( '/^([A-Z]+)/', $model, $m ) ? $m[1] . ' Series' : 'Other';
+    }
+
+    /**
+     * The matrix model x licence: one row per model with a main product - the list price of the main product and per
+     * licence (subscription, bundle, support level) the list price of one year for one device (no renewal, no HA pair).
+     * @return array( columns, rows )
+     */
+    public static function matrix( array $skus ): array
+    {
+        $main = array();
+        $price = array();
+        $count = array();
+        $names = array();
+        foreach( $skus as $r )
+        {
+            if( $r['variant'] !== '' )
+                continue;
+            if( self::isMain( $r ) )
+            {
+                if( !isset( $main[$r['model']] ) || ( $r['usd'] !== null && ( $main[$r['model']] === null || $r['usd'] < $main[$r['model']] ) ) )
+                    $main[$r['model']] = $r['usd'];
+                continue;
+            }
+            if( !in_array( $r['kind'], array( 'Subscription', 'Bundle', 'Support' ), TRUE ) || $r['code'] === '' || $r['term'] !== '1' || $r['renewal'] !== 'no' || $r['ha'] !== '' )
+                continue;
+            $col = ( $r['kind'] === 'Support' ? 'support:' : '' ) . $r['code'];
+            $price[$r['model']][$col] = $r['usd'];
+            $count[$col] = ( $count[$col] ?? 0 ) + 1;
+            $names[$col] = $r['kind'] === 'Support' ? $r['licence'] : $r['code'];
+        }
+        // the columns: subscriptions / bundles by the number of models (with a main product) that have them, then the
+        // support levels
+        $count = array();
+        foreach( $price as $model => $byCol )
+            if( array_key_exists( $model, $main ) )
+                foreach( array_keys( $byCol ) as $col )
+                    $count[$col] = ( $count[$col] ?? 0 ) + 1;
+        $cols = array_keys( $count );
+        usort( $cols, function( $a, $b ) use ( $count ) { return array( strpos( $a, 'support:' ) === 0, -$count[$a], $a ) <=> array( strpos( $b, 'support:' ) === 0, -$count[$b], $b ); } );
+        $columns = array( 'model' => 'Model', 'series' => 'Series', 'platform' => 'Main product USD' );
+        foreach( $cols as $c )
+            $columns[$c] = $names[$c] . ' USD';
+        $rows = array();
+        foreach( $main as $model => $usd )
+        {
+            $row = array( 'model' => $model, 'series' => self::series( $model ), 'platform' => $usd );
+            foreach( $cols as $c )
+                $row[$c] = $price[$model][$c] ?? null;
+            $rows[] = $row;
+        }
+        usort( $rows, function( $a, $b ) { return strnatcasecmp( $a['model'], $b['model'] ); } );
+        return array( 'columns' => $columns, 'rows' => $rows );
+    }
+
+    /**
+     * The composition of an offer (viewer: Licences | Composition; command line: calc): a main product of a model, one
+     * device or an HA pair (the second device with the HA part numbers of the list), how many of them, term, renewal,
+     * the licences, a support level and further part numbers.
+     */
+    public function calcForm( ?string $dir ): array
+    {
+        $models = array();
+        $products = array();
+        $subs = array();
+        $support = array();
+        $rows = $dir !== null ? $this->allRows( $dir ) : array();
+        // the models: with a main product, or a device of the list with licences / support (end of sale: renewals);
+        // licences and support levels only of these (not of Cortex, Prisma Cloud ...)
+        $withMain = array();
+        foreach( $rows as $r )
+            if( self::isMain( $r ) || ( $r['variant'] === '' && in_array( $r['kind'], array( 'Subscription', 'Bundle', 'Support' ), TRUE ) && $r['code'] !== '' && preg_match( '/^(PA|M|WF)-\d/', $r['model'] ) ) )
+                $withMain[$r['model']] = TRUE;
+        foreach( array_keys( $withMain ) as $m )
+            $models[$m] = array( 'value' => $m, 'label' => $m, 'group' => self::series( $m ) );
+        foreach( $rows as $r )
+            {
+                if( $r['variant'] !== '' || !isset( $withMain[$r['model']] ) )
+                    continue;
+                if( self::isMain( $r ) )
+                {
+                    $products[$r['sku']] = array( 'value' => $r['sku'], 'label' => $r['sku'] . ' - ' . mb_substr( $r['description'], 0, 90 ), 'group' => $r['model'], 'for' => array( $r['model'] ) );
+                }
+                elseif( in_array( $r['kind'], array( 'Subscription', 'Bundle' ), TRUE ) && $r['code'] !== '' )
+                    $subs[$r['code']] = array( 'value' => $r['code'], 'label' => $r['licence'], 'group' => $r['kind'] );
+                elseif( $r['kind'] === 'Support' && $r['code'] !== '' )
+                    $support[$r['code']] = array( 'value' => $r['code'], 'label' => $r['licence'], 'group' => 'Support' );
+            }
+        $sort = function( array $l ) { usort( $l, function( $a, $b ) { return strnatcasecmp( $a['group'] . ' ' . $a['label'], $b['group'] . ' ' . $b['label'] ); } ); return $l; };
+        return array(
+            'model' => array( 'label' => 'Model', 'kind' => 'choice', 'choices' => $sort( array_values( $models ) ), 'default' => '', 'help' => 'model=PA-440' ),
+            'product' => array( 'label' => 'Main product', 'kind' => 'choice', 'choices' => array_values( $products ), 'default' => '', 'help' => 'product=PAN-PA-5450-AC-SYS (default: the first main product of the model)' ),
+            'ha' => array( 'label' => 'HA pair (two devices; the second one with the HA part numbers)', 'kind' => 'bool', 'default' => FALSE ),
+            'quantity' => array( 'label' => 'How many (firewalls, or HA pairs)', 'kind' => 'number', 'min' => 1, 'max' => 1000, 'default' => 1 ),
+            'term' => array( 'label' => 'Term (years)', 'kind' => 'choice', 'choices' => array( array( 'value' => '1', 'label' => '1 year' ), array( 'value' => '3', 'label' => '3 years' ), array( 'value' => '5', 'label' => '5 years' ) ), 'default' => '1' ),
+            'renewal' => array( 'label' => 'Renewal (existing devices: no hardware, renewal part numbers)', 'kind' => 'bool', 'default' => FALSE ),
+            'subscriptions' => array( 'label' => 'Licences', 'kind' => 'multi', 'choices' => $sort( array_values( $subs ) ), 'default' => array(), 'help' => 'subscriptions=ATP,AWF,ADVURL or BND-PRECISIONAI' ),
+            'support' => array( 'label' => 'Support', 'kind' => 'choice', 'choices' => $sort( array_values( $support ) ), 'default' => '', 'help' => 'support=PREM (the part of PAN-SVC-PREM-440)' ),
+            'extras' => array( 'label' => 'Further part numbers', 'kind' => 'counts', 'choices' => array(), 'default' => array(), 'max' => 10000, 'help' => 'extras=PAN-PA-440-VSYS-1:2,PAN-1RU-RACK-KIT-4POST:1' ),
+        );
+    }
+
+    public function calculate( string $dir, array $in ): array
+    {
+        $all = $this->allRows( $dir );
+        $model = (string)$in['model'];
+        if( $model === '' )
+            throw new InvalidArgumentException( 'model: choose a model (model=PA-440)' );
+        $mine = array_values( array_filter( $all, function( $r ) use ( $model ) { return strcasecmp( $r['model'], $model ) === 0 && $r['variant'] === ''; } ) );
+        if( count( $mine ) === 0 )
+            throw new InvalidArgumentException( 'model: ' . $model . ' is not in the price list' );
+        $mains = array_values( array_filter( $mine, array( __CLASS__, 'isMain' ) ) );
+        $product = null;
+        foreach( $mains as $r )
+            if( $in['product'] === '' ? $product === null : $r['sku'] === $in['product'] )
+                $product = $r;
+        if( $product === null && $in['product'] !== '' )
+            throw new InvalidArgumentException( 'product: ' . $in['product'] . ' is no main product of ' . $model . ' (' . ( count( $mains ) ? implode( ', ', array_column( $mains, 'sku' ) ) : 'the list has none' ) . ')' );
+        $devices = $in['ha'] ? 2 : 1;
+        $qty = max( 1, (int)$in['quantity'] );
+        $term = (string)$in['term'];
+        $renewal = $in['renewal'] ? 'yes' : 'no';
+        $find = function( string $code, array $kinds, bool $ha ) use ( $mine, $term, $renewal ): ?array {
+            foreach( $mine as $r )
+                if( $r['code'] === $code && in_array( $r['kind'], $kinds, TRUE ) && $r['term'] === $term && $r['renewal'] === $renewal && ( $r['ha'] === 'yes' ) === $ha )
+                    return $r;
+            return null;
+        };
+        $warnings = array();
+        if( $product === null && $in['renewal'] === FALSE )
+            $warnings[] = $model . ': no main product in the price list (end of sale?) - licences and support only';
+        $lines = array();
+        $line = function( string $section, array $r, int $n, string $note ) use ( &$lines ) {
+            $lines[] = array( 'section' => $section, 'kind' => $r['kind'], 'code' => $r['code'], 'item' => $r['kind'] === 'Hardware' || $r['kind'] === 'Other' || $r['kind'] === 'Accessory' || $r['kind'] === 'Spare' ? $r['description'] : $r['licence'],
+                'sku' => $r['sku'], 'qty' => $n, 'usd_unit' => $r['usd'], 'usd' => $r['usd'] === null ? null : round( $r['usd'] * $n, 2 ),
+                'cad_unit' => $r['cad'], 'cad' => $r['cad'] === null ? null : round( $r['cad'] * $n, 2 ), 'usd_ha' => null, 'includes' => $r['includes'], 'note' => $note );
+        };
+        if( $renewal === 'no' && $product !== null )
+            $line( 'Selection', $product, $devices * $qty, $devices === 2 ? 'two devices per HA pair' : '' );
+        // the licences a chosen bundle holds: not added a second time
+        $bundled = array();
+        foreach( $in['subscriptions'] as $code )
+            if( ( $b = $find( $code, array( 'Bundle' ), FALSE ) ) !== null )
+                foreach( $b['includes'] as $name )
+                    $bundled[strtolower( $name )] = $b['licence'];
+        foreach( $in['subscriptions'] as $code )
+        {
+            $r = $find( $code, array( 'Subscription', 'Bundle' ), FALSE );
+            if( $r === null )
+            {
+                $warnings[] = $code . ': no part number for ' . $model . ', ' . $term . ( $term === '1' ? ' year' : ' years' ) . ( $renewal === 'yes' ? ', renewal' : '' ) . ' in the price list';
+                continue;
+            }
+            if( $r['kind'] !== 'Bundle' && isset( $bundled[strtolower( $r['licence'] )] ) )
+            {
+                $warnings[] = $r['licence'] . ' is part of ' . $bundled[strtolower( $r['licence'] )] . ' - not added a second time';
+                continue;
+            }
+            $line( 'Selection', $r, $qty, '' );
+            if( $devices === 2 )
+            {
+                $h = $find( $code, array( 'Subscription', 'Bundle' ), TRUE );
+                if( $h !== null )
+                    $line( 'Selection', $h, $qty, 'second device of the HA pair' );
+                else
+                {
+                    $line( 'Selection', $r, $qty, 'second device of the HA pair - the list has no HA part number: full price' );
+                    $warnings[] = $r['licence'] . ': no HA part number in the list - the second device at full price';
+                }
+            }
+        }
+        if( $in['support'] !== '' )
+        {
+            $r = $find( $in['support'], array( 'Support' ), FALSE );
+            if( $r === null )
+                $warnings[] = 'support ' . $in['support'] . ': no part number for ' . $model . ', ' . $term . ( $term === '1' ? ' year' : ' years' ) . ' in the price list';
+            else
+                $line( 'Selection', $r, $devices * $qty, $devices === 2 ? 'every device of the HA pair' : '' );
+        }
+        $bySku = array();
+        foreach( $all as $r )
+            $bySku[$r['sku']] = $r;
+        if( count( $in['extras'] ) > self::EXTRAS_MAX )
+            throw new InvalidArgumentException( 'extras: at most ' . self::EXTRAS_MAX . ' part numbers' );
+        foreach( $in['extras'] as $sku => $n )
+        {
+            if( !isset( $bySku[$sku] ) )
+            {
+                $warnings[] = $sku . ': not in the price list';
+                continue;
+            }
+            $line( 'Selection', $bySku[$sku], (int)$n, strcasecmp( $bySku[$sku]['model'], $model ) !== 0 && preg_match( '/^[A-Z]{1,4}-\d/', $bySku[$sku]['model'] ) ? 'a part number of ' . $bySku[$sku]['model'] : '' );
+        }
+        // what can still be added: the licences and support levels of the model for this term that are not chosen
+        $chosen = array_flip( array_merge( $in['subscriptions'], $in['support'] !== '' ? array( $in['support'] ) : array() ) );
+        $more = array();
+        $seen = array();
+        foreach( $mine as $r )
+        {
+            if( !in_array( $r['kind'], array( 'Bundle', 'Subscription', 'Support' ), TRUE ) || $r['code'] === '' || isset( $chosen[$r['code']] ) || isset( $seen[$r['kind'] . $r['code']] ) )
+                continue;
+            if( ( $one = $find( $r['code'], array( $r['kind'] ), FALSE ) ) === null )
+                continue;
+            $seen[$r['kind'] . $r['code']] = TRUE;
+            $ha = $r['kind'] === 'Support' ? null : $find( $r['code'], array( $r['kind'] ), TRUE );
+            $more[] = array( 'section' => 'Can be added', 'kind' => $one['kind'], 'code' => $one['code'], 'item' => $one['licence'], 'sku' => $one['sku'], 'qty' => null,
+                'usd_unit' => $one['usd'], 'usd' => null, 'cad_unit' => $one['cad'], 'cad' => null, 'usd_ha' => $ha['usd'] ?? null, 'includes' => $one['includes'],
+                'note' => $one['kind'] !== 'Bundle' && isset( $bundled[strtolower( $one['licence'] )] ) ? 'part of ' . $bundled[strtolower( $one['licence'] )] : ( $ha !== null ? 'HA device: ' . $ha['sku'] : '' ) );
+        }
+        $order = array( 'Bundle' => 0, 'Subscription' => 1, 'Support' => 2 );
+        usort( $more, function( $a, $b ) use ( $order ) { return array( $order[$a['kind']], $a['item'] ) <=> array( $order[$b['kind']], $b['item'] ); } );
+        $usd = 0.0;
+        $cad = 0.0;
+        $noPrice = 0;
+        foreach( $lines as $l )
+        {
+            $usd += (float)$l['usd'];
+            $cad += (float)$l['cad'];
+            if( $l['usd'] === null )
+                $noPrice++;
+        }
+        if( $noPrice )
+            $warnings[] = $noPrice . ' part numbers without a price in the list - not in the total';
+        $rows = array_merge( $lines, array( array( 'section' => 'Total', 'kind' => '', 'code' => '', 'item' => '', 'sku' => '', 'qty' => null, 'usd_unit' => null, 'usd' => round( $usd, 2 ),
+            'cad_unit' => null, 'cad' => round( $cad, 2 ), 'usd_ha' => null, 'includes' => array(), 'note' => '' ) ), $more );
+        return array(
+            'title' => 'Composition: ' . $model . ( $devices === 2 ? ' HA pair' : '' ) . ( $qty > 1 ? ' x ' . $qty : '' ),
+            'columns' => array( 'section' => 'Part', 'item' => 'Item', 'sku' => 'Part number', 'qty' => 'Quantity', 'usd_unit' => 'USD each', 'usd' => 'USD', 'cad_unit' => 'CAD each', 'cad' => 'CAD',
+                'usd_ha' => 'USD HA device', 'note' => 'Note' ),
+            'rows' => $rows,
+            'summary' => array( array( 'label' => 'Model', 'value' => $model ), array( 'label' => 'Main product', 'value' => $product['sku'] ?? '-' ),
+                array( 'label' => 'Devices', 'value' => ( $devices * $qty ) . ( $devices === 2 ? ' (' . $qty . ' HA ' . ( $qty === 1 ? 'pair' : 'pairs' ) . ')' : '' ) ),
+                array( 'label' => 'Term', 'value' => $term . ( $term === '1' ? ' year' : ' years' ) . ( $renewal === 'yes' ? ', renewal (no hardware)' : '' ) ),
+                array( 'label' => 'Total USD', 'value' => number_format( $usd, 2, '.', ',' ) ), array( 'label' => 'Total CAD', 'value' => number_format( $cad, 2, '.', ',' ) ),
+                array( 'label' => 'Price list', 'value' => $mine[0]['source'] ) ),
+            'warnings' => $warnings );
+    }
+
     public function match( array $row, array $filter ): bool
     {
-        foreach( array( 'model', 'licence' ) as $k )
-        {
-            $v = trim( (string)( $filter[$k] ?? '' ) );
-            if( $v !== '' && stripos( (string)$row[$k], $v ) === FALSE && !( $k === 'licence' && strcasecmp( (string)$row['code'], $v ) === 0 ) )
-                return FALSE;
-            unset( $filter[$k] );
-        }
+        // model: the model itself (PA-410 is not PA-410R), with a "*" at its end every model that starts so
+        $v = trim( (string)( $filter['model'] ?? '' ) );
+        if( $v !== '' && ( substr( $v, -1 ) === '*' ? stripos( (string)$row['model'], rtrim( $v, '*' ) ) !== 0 : strcasecmp( (string)$row['model'], $v ) !== 0 ) )
+            return FALSE;
+        $v = trim( (string)( $filter['licence'] ?? '' ) );
+        if( $v !== '' && stripos( (string)$row['licence'], $v ) === FALSE && strcasecmp( (string)$row['code'], $v ) !== 0 )
+            return FALSE;
+        unset( $filter['model'], $filter['licence'] );
         $search = $row;
         unset( $search['prices'], $filter['view'] );
         return parent::match( $search, $filter );

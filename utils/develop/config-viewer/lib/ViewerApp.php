@@ -2450,7 +2450,7 @@ class ViewerApp
         $type = $j['type'];
         $x = array();
         foreach( $args as $a )
-            if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope|full)=(.*)$/', $a, $m ) )
+            if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope|full|start)=(.*)$/', $a, $m ) )
                 $x[$m[1]] = $m[2];
         $projectDir = $this->dataDir . '/projects/' . $j['pid'];
         $step = function( string $tool, array $raw, bool $network, array $rawEnv = array() ) use ( $jobDir, $projectDir, $j ) {
@@ -2507,11 +2507,15 @@ class ViewerApp
         {
             $this->panwLoad();
             $src = $this->panwSource( (string)( $x['source'] ?? '' ) );
-            foreach( $src->hosts() as $h )
+            // the start addresses of the run (a source with startOption: the price lists of the licences)
+            $start = $src->startOption() && ( $x['start'] ?? '' ) !== '' ? explode( ' ', (string)$x['start'] ) : array();
+            if( $this->offlineOn() )
+                throw new ViewerException( self::OFFLINE_WHY );
+            foreach( $src->hostsFor( PanwData::meta( $this->panwRoot( $src->id() )['root'], $src->id() ), $start ) as $h )
                 if( ( $why = $this->networkRefusal( 'panos', $h ) ) !== null )
                     throw new ViewerException( $why );
             return array( $step( 'panw-data', array_merge( array( 'source=' . $src->id(), 'update', 'dir=%JOB%/panw-data' ),
-                ( $x['full'] ?? '' ) === 'yes' ? array( 'full' ) : array() ), TRUE ) );
+                ( $x['full'] ?? '' ) === 'yes' ? array( 'full' ) : array(), count( $start ) ? array( 'start=' . implode( ',', $start ) ) : array() ), TRUE ) );
         }
         $kinds = array( 'import' => array( 'panos', 'scm' ), 'appid' => array( 'panos' ), 'geoip' => array( 'named' ), 'dlpref' => array( 'scm' ), 'ldap' => array( 'ldap' ), 'ldap-users' => array( 'ldap' ),
             'egress-ip' => array( 'egressip' ), 'scm-pa' => array( 'scm' ), 'psk-list' => array( 'scm' ),

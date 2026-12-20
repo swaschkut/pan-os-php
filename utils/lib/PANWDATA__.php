@@ -35,7 +35,10 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *   pan-os-php type=panw-data source=hardware [family="PA-3400 Series"] [kind=Firewall] [state=end of sale] [search=PA-3220]
  *   pan-os-php type=panw-data source=vm-series | eol-announcements | eol-hardware [state=…] | eol-software [product="PAN-OS & Panorama"] [version=11.2] [state=…]
  *   pan-os-php type=panw-data source=licences [view="part numbers"] [model=PA-440] [licence=ATP] [kind=Bundle] [term=3] [change="only in list 2"]
- *       the licences of a public price list (overview: what a licence covers; part numbers with list prices); update [start=<url>[,<url>]]
+ *       the licences of a public price list (overview: what a licence covers; part numbers with list prices; view=matrix: model x licence);
+ *       update [start=<url>[,<url>]] (default: the lists of the last update)
+ *   pan-os-php type=panw-data source=licences calc model=PA-440 [product=PAN-PA-440] [ha=yes] [quantity=2] [term=1|3|5] [renewal=yes]
+ *       [subscriptions=ATP,AWF|BND-PRECISIONAI] [support=PREM] [extras=PAN-PA-440-VSYS-1:2]   a composition with list prices
  *   pan-os-php type=panw-data source=panos-release-notes update [full] [start=<url>]
  *   pan-os-php type=panw-data source=panos-release-notes pack=<file.zip>
  *   pan-os-php type=panw-data source=panos-release-notes unpack=<file.zip>

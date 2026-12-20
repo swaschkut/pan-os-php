@@ -763,6 +763,33 @@ eq( array( $lic['group'], $lic['meta']['sources'][0]['url'] ?? null, ( $lic['met
     array( 'Licences', 'https://webobjects2.cdw.com/is/content/CDW/cdw/on-domain-ca/pdfs/palo-alto-cag-quebec-msrp-feb-2026.pdf', TRUE, 60, 60,
         array( 'Advanced Threat Prevention', 'Advanced URL Filtering', 'Advanced WildFire' ), 'Threat Prevention', array( 1, 'PAN-PA-9401-ATP', 101 ), TRUE ),
     'licences: the origin of the data (address, time of the download, part numbers) with the source; the overview of a model, a part number with its price and its list' );
+// the composition of an offer (every user; the calculation of the command line): an HA pair of PA-9401 with ATP
+$co = $alice( 'POST', 'panw-data/licences/calc', array( 'input' => array( 'model' => 'PA-9401', 'ha' => TRUE, 'subscriptions' => array( 'ATP' ) ) ) );
+$co2 = $alice( 'POST', 'panw-data/licences/calc', array( 'input' => array( 'model' => 'PA-0000' ) ) );
+eq( array( $co[0], array_column( array_filter( $co[1]['rows'] ?? array(), function( $r ) { return $r['section'] === 'Selection'; } ), 'sku' ), array_column( $co[1]['rows'] ?? array(), 'sku', 'section' )['Can be added'] ?? null,
+        $co[1]['warnings'] ?? null, $co2[0], $lic['start'] ?? null ),
+    array( 200, array( 'PAN-PA-9401-ATP', 'PAN-PA-9401-ATP' ), 'PAN-PA-9401-AWF', array( 'PA-9401: no main product in the price list (end of sale?) - licences and support only', 'Advanced Threat Prevention: no HA part number in the list - the second device at full price' ), 400, TRUE ),
+    'licences: the composition (calc) for every user - an HA pair, what can be added; an unknown model refused' );
+// the price lists of the installation: given with the update (one address per line), every host on the allow list; the
+// next update (also "update all") keeps them; offline mode: no update at all
+@mkdir( $pages . '/lists.example.org/b', 0755, TRUE );
+file_put_contents( $pages . '/lists.example.org/b/second.pdf', str_replace( '-ATP ', '-ATP ', $plText ) . sprintf( "%-13s  %-28s  %-8s  %-30s  %-44s  %d      \$%s\n", 'Subscription', 'Advanced DNS Security', 'PA-9401', 'PAN-PA-9401-ADNS', 'PA-9401, Advanced DNS Security subscription, 1 year', 77, '105.49' ) );
+$two = array( 'https://webobjects2.cdw.com/is/content/CDW/cdw/on-domain-ca/pdfs/palo-alto-cag-quebec-msrp-feb-2026.pdf', 'https://lists.example.org/b/second.pdf' );
+$r1 = $root( 'POST', 'panw-data/licences/runs', array( 'start' => $two ) );
+$r2 = $root( 'POST', 'panw-data/hardware/runs', array( 'start' => array( 'https://lists.example.org/b/second.pdf' ) ) );
+$r3 = $root( 'POST', 'panw-data/licences/runs', array( 'start' => array( 'http://lists.example.org/b/second.pdf' ) ) );
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com, security.paloaltonetworks.com, sso.paloaltonetworks.com, threatvault.paloaltonetworks.com, webobjects2.cdw.com, lists.example.org', 'deny' => '', 'users' => 'all' ) );
+$r4 = $root( 'POST', 'panw-data/licences/runs', array( 'start' => implode( "\n", $two ) ) );
+$wait( $root, (string)( $r4[1]['jid'] ?? '' ) );
+$lic2 = array_values( array_filter( $root( 'GET', 'panw-data' )[1]['sources'], function( $x ) { return $x['id'] === 'licences'; } ) )[0];
+$diff = $alice( 'GET', 'panw-data/licences?view=part+numbers&change=only+in+list+2' )[1];
+$r5 = $root( 'POST', 'panw-data/licences/runs', array() );
+$wait( $root, (string)( $r5[1]['jid'] ?? '' ) );
+$j5 = $root( 'GET', 'projects/' . ViewerApp::SYSTEM_PID . '/runs/' . ( $r5[1]['jid'] ?? '' ) )[1];
+eq( array( $r1[0], strpos( (string)( $r1[1]['error'] ?? '' ), 'lists.example.org' ) !== FALSE, $r2[0], $r3[0], $r4[0], array_column( $lic2['meta']['sources'] ?? array(), 'url' ), array_column( $lic2['hosts'] ?? array(), 'host' ),
+        array( $diff['total'], $diff['rows'][0]['sku'] ?? null ), in_array( 'x-panw-start=' . implode( ' ', $two ), (array)( $j5['args'] ?? $j5['run']['args'] ?? array() ), TRUE ) ),
+    array( 403, TRUE, 400, 400, 202, $two, array( 'webobjects2.cdw.com', 'lists.example.org' ), array( 1, 'PAN-PA-9401-ADNS' ), TRUE ),
+    'licences: price lists of the installation - every host on the allow list, https only, only a source with lists; the origin names both, the second compared with the first; the next update keeps them' );
 
 // ---- 9. maintenance mode: the job runner starts no run from the queue; off: the run starts
 $r = $root( 'POST', 'update/maintenance', array( 'on' => TRUE, 'reason' => 'test' ) );

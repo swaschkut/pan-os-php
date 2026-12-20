@@ -964,6 +964,21 @@ abstract class PanwDataSource
     }
 
     /** live: the named entry of the user's key store with the API key (e.g. threatvault-apikey) */
+    /** may an update be given its own start addresses in the viewer (update option start; e.g. the price lists of the licences) */
+    public function startOption(): bool
+    {
+        return FALSE;
+    }
+
+    /**
+     * the hosts an update reads with this data ($meta: of the data there is) and these start addresses - the viewer checks
+     * its allow list for each; default: hosts()
+     */
+    public function hostsFor( ?array $meta, array $start ): array
+    {
+        return $this->hosts();
+    }
+
     public function keyName(): ?string
     {
         return null;

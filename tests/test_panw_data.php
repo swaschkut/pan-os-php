@@ -1412,7 +1412,7 @@ eq( array( $an( 'PAN-PA-9410-ATP-HA2-3YR-R', 'PA-9410' ), $an( 'PAN-PA-9410-TP',
         $an( 'PAN-PA-9410-SPR', 'PA-9410', 'Spares' ), $an( 'PAN-XYZ-NEW', 'Prisma', 'Something New' ),
         PanwDataLicences::analyse( 'PAN-PA-9410-BND-X', 'PA-9410', 'Subscription Bundle', 'Subscription', 'PA-9410, Some Bundle (Advanced Threat Prevention, Advanced Wildfire and Device Security ), 1 year' )['includes'] ),
     array( 'Subscription|Advanced Threat Prevention|ATP|3|RH||4', 'Subscription|Threat Prevention|TP|1|||3', 'Subscription|Enterprise Data Loss Prevention|DLP|1||Lab|2', 'Hardware|Platform||0|||0',
-        'Support|Premium Support||5|||0', 'Bundle|NFR bundle|BND-NFR4|1||NFR|0', 'Other|Virtual systems|VSYS-5|0|||0', 'Spare|Spares|SPR|0|||0', 'Subscription|Something New||1|||0',
+        'Support|Premium Support|PREM|5|||0', 'Bundle|NFR bundle|BND-NFR4|1||NFR|0', 'Other|Virtual systems|VSYS-5|0|||0', 'Spare|Spares|SPR|0|||0', 'Subscription|Something New||1|||0',
         array( 'Advanced Threat Prevention', 'Advanced WildFire', 'Device Security' ) ),
     'licences: what a part number says - licence, term, renewal, HA pair, lab / NFR; what a subscription covers (our catalogue); a bundle holds what its description lists; an unknown licence keeps the name of the list' );
 $plSite = $tmp . '/pl-site';
@@ -1421,7 +1421,7 @@ file_put_contents( $plSite . '/lists.example.org/a/list-1.txt', $priceList( 1 ) 
 file_put_contents( $plSite . '/lists.example.org/a/list-2.txt', $priceList( 1.1, array( array( 'Subscription', 'Advanced Threat Prevention', 'PA-9460', 'PAN-PA-9460-ATP', 'PA-9460, Advanced Threat Prevention subscription, 1 year', 700 ) ), "   Effective Date: 07/01/2099\n" ) );
 file_put_contents( $plSite . '/lists.example.org/a/short.txt', "  Group   Product   Model   Part Name   Description   USD Price\nSubscription   X   PA-1   PAN-PA-1-ATP   one   5\n" );
 $plFetch = PanwData::folderFetcher( $plSite );
-$errOf = function( callable $f ): string { try { $f(); } catch( RuntimeException $e ) { return $e->getMessage(); } return ''; };
+$errOf = function( callable $f ): string { try { $f(); } catch( Exception $e ) { return $e->getMessage(); } return ''; };
 $t0 = time();
 $m = PanwData::update( $tmp . '/cache-pl', 'licences', $plFetch, array( 'start' => array( 'https://lists.example.org/a/list-1.txt', 'https://lists.example.org/a/list-2.txt' ) ) );
 eq( array( $m['rows'], array_map( function( $s ) { return array( $s['n'], $s['url'], $s['effective'], $s['rows'], strlen( $s['sha256'] ) ); }, $m['sources'] ), $m['sources'][0]['fetched'] >= $t0, count( $m['warnings'] ),
@@ -1444,6 +1444,65 @@ eq( array( array_keys( $t['columns'] )[0], array_keys( $ov ), $ov['Advanced Thre
         'Threat Prevention', array( 'Precision AI Network Security bundle' ), 200.0, array( 'Advanced Threat Prevention', 'Advanced URL Filtering', 'Advanced WildFire', 'Advanced DNS Security' ), 'AWF',
         array( 'PA-9410', 'PA-9420', 'PA-9450' ), array( 'Advanced Threat Prevention', 'Threat Prevention' ), 1 ),
     'licences: the overview (the default view) - one row per licence of the part numbers the filters leave: what it covers, what it replaced, its bundles, its models, the price of one year' );
+// the model: itself (PA-941 is not PA-9410), "PA-94*" every model that starts so; -3Y as -3YR
+eq( array( PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'PA-941' ) )['total'], PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'pa-9410' ) )['total'],
+        PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'PA-94*' ) )['total'], $an( 'PAN-PA-9410-SAAS-INLINE-3Y-R', 'PA-9410' ), $an( 'PAN-SVC-4HR-PLAT-9410', 'PA-9410', '4-hr Platinum Support', 'Support' ) ),
+    array( 0, 20, 61, 'Subscription|SaaS Security Inline|SAAS-INLINE|3|R||2', 'Support|4-hr Platinum Support|4HR-PLAT|1|||0' ),
+    'licences: the model filter (exact, PA-94*: the models that start so); a term written -3Y; the level of a support part number' );
+// the matrix model x licence: the main product, per licence / support level the price of one year for one device
+$mx = PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'matrix' ) );
+eq( array( array_keys( $mx['columns'] ), $mx['total'], $mx['rows'][0], PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'matrix', 'q' => '9450' ) )['rows'][0]['model'] ),
+    array( array( 'model', 'series', 'platform', 'ADNS', 'ADVURL', 'ATP', 'AWF', 'BND-PRECISIONAI', 'support:PREM' ), 3,
+        array( 'model' => 'PA-9410', 'series' => 'PA-9400 Series', 'platform' => 1000.0, 'ADNS' => 100.0, 'ADVURL' => 100.0, 'ATP' => 100.0, 'AWF' => 100.0, 'BND-PRECISIONAI' => 300.0, 'support:PREM' => 70.0 ), 'PA-9450' ),
+    'licences: the matrix model x licence (models with a main product; the price of one year, one device)' );
+// the composition of an offer (calc): main product, HA pair (the second device with the HA part numbers), term, the
+// licences of a bundle not twice, support per device, further part numbers; what can still be added
+$co = PanwData::calculate( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9420', 'ha' => 'yes', 'quantity' => '2', 'subscriptions' => 'ATP,AWF', 'support' => 'PREM', 'extras' => 'PAN-PA-9410-LAB:1,PAN-NOT-THERE:2' ) );
+$lineOf = function( array $r ) { return $r['section'] . ' ' . $r['sku'] . ' ' . $r['qty'] . ' ' . $r['usd_unit'] . ' ' . $r['usd'] . ' ' . $r['usd_ha'] . ' ' . $r['note']; };
+eq( array( $co['title'], array_map( $lineOf, $co['rows'] ), array_column( $co['summary'], 'value', 'label' )['Devices'], array_column( $co['summary'], 'value', 'label' )['Total USD'], $co['warnings'] ),
+    array( 'Composition: PA-9420 HA pair x 2', array(
+        'Selection PAN-PA-9420 4 2000 8000  two devices per HA pair', 'Selection PAN-PA-9420-ATP 2 200 400  ', 'Selection PAN-PA-9420-ATP-HA2 2 180 360  second device of the HA pair',
+        'Selection PAN-PA-9420-AWF 2 200 400  ', 'Selection PAN-PA-9420-AWF-HA2 2 180 360  second device of the HA pair', 'Selection PAN-SVC-PREM-9420 4 140 560  every device of the HA pair',
+        'Selection PAN-PA-9410-LAB 1 400 400  a part number of PA-9410', 'Total    10480  ',
+        'Can be added PAN-PA-9420-BND-PRECISIONAI  600   ', 'Can be added PAN-PA-9420-ADNS  200  180 HA device: PAN-PA-9420-ADNS-HA2', 'Can be added PAN-PA-9420-ADVURL  200  180 HA device: PAN-PA-9420-ADVURL-HA2' ),
+        '4 (2 HA pairs)', '10,480.00', array( 'PAN-NOT-THERE: not in the price list' ) ),
+    'licences: composition - HA pair x 2 (hardware and support per device, a subscription per pair: first device + HA device), further part numbers, what can be added' );
+$co = PanwData::calculate( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9410', 'term' => '3', 'subscriptions' => 'BND-PRECISIONAI,ATP' ) );
+eq( array( array_map( $lineOf, array_values( array_filter( $co['rows'], function( $r ) { return $r['section'] !== 'Can be added'; } ) ) ), $co['warnings'],
+        array_column( array_filter( $co['rows'], function( $r ) { return $r['section'] === 'Can be added'; } ), 'note', 'sku' ) ),
+    array( array( 'Selection PAN-PA-9410 1 1000 1000  ', 'Selection PAN-PA-9410-ATP-3YR 1 270 270  ', 'Total    1270  ' ),
+        array( 'BND-PRECISIONAI: no part number for PA-9410, 3 years in the price list' ),
+        array( 'PAN-PA-9410-ADNS-3YR' => '', 'PAN-PA-9410-ADVURL-3YR' => '', 'PAN-PA-9410-AWF-3YR' => '' ) ),
+    'licences: composition - a licence the list has not for the term: a warning; what can be added is of that term' );
+$co = PanwData::calculate( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9410', 'subscriptions' => 'BND-PRECISIONAI,ATP', 'ha' => 'yes', 'renewal' => 'no' ) );
+eq( array( array_column( array_filter( $co['rows'], function( $r ) { return $r['section'] === 'Selection'; } ), 'note', 'sku' ), $co['warnings'],
+        array_column( array_filter( $co['rows'], function( $r ) { return $r['section'] === 'Can be added'; } ), 'note', 'sku' ) ),
+    array( array( 'PAN-PA-9410' => 'two devices per HA pair', 'PAN-PA-9410-BND-PRECISIONAI' => 'second device of the HA pair - the list has no HA part number: full price' ),
+        array( 'Precision AI Network Security bundle: no HA part number in the list - the second device at full price', 'Advanced Threat Prevention is part of Precision AI Network Security bundle - not added a second time' ),
+        array( 'PAN-PA-9410-ADNS' => 'part of Precision AI Network Security bundle', 'PAN-PA-9410-ADVURL' => 'part of Precision AI Network Security bundle', 'PAN-PA-9410-AWF' => 'part of Precision AI Network Security bundle', 'PAN-SVC-PREM-9410' => '' ) ),
+    'licences: composition - a bundle: its licences not a second time (and marked in what can be added); no HA part number of a bundle: full price, a warning' );
+$co = PanwData::calculate( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9020', 'subscriptions' => 'TP' ) );
+$form = PanwData::source( 'licences' )->calcForm( $tmp . '/cache-pl/licences' );
+eq( array( array_column( array_filter( $co['rows'], function( $r ) { return $r['section'] === 'Selection'; } ), 'sku' ), $co['warnings'], array_column( $form['model']['choices'], 'value' ),
+        array_column( $form['subscriptions']['choices'], 'value' ), $form['product']['choices'][0]['for'],
+        $errOf( function() use ( $tmp ) { PanwData::calculate( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9410', 'product' => 'PAN-PA-9420' ) ); } ),
+        $errOf( function() use ( $tmp ) { PanwData::calculate( $tmp . '/cache-pl', 'licences', array() ); } ) ),
+    array( array( 'PAN-PA-9020-TP' ), array( 'PA-9020: no main product in the price list (end of sale?) - licences and support only' ), array( 'PA-9020', 'PA-9410', 'PA-9420', 'PA-9450', 'PA-9460' ),
+        array( 'BND-PRECISIONAI', 'ADNS', 'ATP', 'ADVURL', 'AWF', 'TP' ), array( 'PA-9410' ),
+        'product: PAN-PA-9420 is no main product of PA-9410 (PAN-PA-9410)', 'model: choose a model (model=PA-440)' ),
+    'licences: composition - a model without main product (end of sale: licences and support), the choices of the form, a main product of another model, no model' );
+// the lists of an update: given, else the ones of the last update, else the default; https only, at most 4
+eq( array( PanwDataLicences::lists( array(), null ), PanwDataLicences::lists( array(), array( 'sources' => array( array( 'url' => 'https://a.example.org/x.pdf' ) ) ) ),
+        PanwDataLicences::lists( array( 'default', 'https://b.example.org/y.pdf' ), null ), PanwData::source( 'licences' )->hostsFor( array( 'sources' => array( array( 'url' => 'https://a.example.org/x.pdf' ) ) ), array() ),
+        $errOf( function() { PanwDataLicences::lists( array( 'http://a.example.org/x.pdf' ), null ); } ), $errOf( function() { PanwDataLicences::lists( array( 'https://a.example.org/x,y.pdf' ), null ); } ),
+        $errOf( function() { PanwDataLicences::lists( array( 'https://a.b.cd/1', 'https://a.b.cd/2', 'https://a.b.cd/3', 'https://a.b.cd/4', 'https://a.b.cd/5' ), null ); } ),
+        PanwData::source( 'hardware' )->hostsFor( null, array( 'https://x.example.org/' ) ), PanwData::source( 'licences' )->startOption(), PanwData::source( 'hardware' )->startOption() ),
+    array( array( PanwDataLicences::URL ), array( 'https://a.example.org/x.pdf' ), array( PanwDataLicences::URL, 'https://b.example.org/y.pdf' ), array( 'a.example.org' ),
+        'price list: an https:// address of a file, not "http://a.example.org/x.pdf"', 'price list: an https:// address of a file, not "https://a.example.org/x,y.pdf"', 'price list: at most 4 lists',
+        array( 'docs.paloaltonetworks.com', 'www.paloaltonetworks.com' ), TRUE, FALSE ),
+    'licences: the lists of an update (start=, else the lists of the last update, else the default; "default"), their hosts; another source keeps its hosts' );
+$m = PanwData::update( $tmp . '/cache-pl', 'licences', $plFetch );
+eq( array_column( $m['sources'], 'url' ), array( 'https://lists.example.org/a/list-1.txt', 'https://lists.example.org/a/list-2.txt' ), 'licences: an update without start= reads the lists of the last update' );
 
 // the New Features site: cards (12.1: two, 11.2: one, 10.2: not there)
 $card = function( string $title, string $rel, string $upd, string $body ) {

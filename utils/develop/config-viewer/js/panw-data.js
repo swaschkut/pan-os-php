@@ -21,10 +21,10 @@ async function showPanwData(sourceId, preset) {
     const list = await api('GET', 'panw-data');
     if (!list.sources.length) { main(el('div', { class: 'card' }, el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'No sources.' }))); return; }
     const src = list.sources.find(s => s.id === sourceId) || list.sources[0];
-    setPlace({ page: 'panw-data', source: src.id });
+    setPlace(Object.assign({ page: 'panw-data', source: src.id }, src.id === 'licences' && preset && preset.view ? { view: preset.view } : {}));
     // the hardware has a second view of the same data: the explorer (families as tiles, one page per model)
     const explorer = src.id === 'hardware' && !!preset && preset.view === 'explorer';
-    const tabs = el('div', {}, panwUpdateAll(list, src), panwTabs(list, src, explorer));
+    const tabs = el('div', {}, panwUpdateAll(list, src), panwTabs(list, src, explorer, (preset && preset.view) || ''));
     if (src.store) { panwStorePage(list, src, tabs, preset); return; }
     if (src.id === 'support-updates') { panwUpdatesPage(list, src, tabs, preset); return; }
     if (src.live) { panwLivePage(list, src, tabs, preset); return; }
@@ -37,6 +37,7 @@ async function showPanwData(sourceId, preset) {
         : 'No data yet' + (list.admin ? ' - update or upload below.' : ' - an administrator updates it.');
     const info = el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description }), el('p', { text: state }),
         // where the data comes from and when it was downloaded (a source that reads a file of a third party: a price list)
+        // (also shown with the licences of a model in the explorer and with a composition: panwOrigin)
         meta && Array.isArray(meta.sources) && meta.sources.length ? el('div', { class: 'panw-origin' }, el('b', { text: 'Origin of the data' }),
             meta.sources.map(o => el('div', {}, (meta.sources.length > 1 ? 'List ' + o.n + ': ' : ''),
                 /^https:\/\//.test(o.url || '') ? el('a', { href: o.url, target: '_blank', rel: 'noopener noreferrer', text: o.url }) : String(o.url || ''),
@@ -48,6 +49,8 @@ async function showPanwData(sourceId, preset) {
         list.admin ? panwAdminPart(list, src) : null);
     if (src.layout === 'compare') { await panwComparePage(src, tabs, info, meta, preset || {}); return; }
     if (explorer) { await panwExplorerPage(src, tabs, info, meta, preset, !!list.admin); return; }
+    // the licences: the composition of an offer is a page of its own (the other views: the table below)
+    if (src.id === 'licences' && preset && preset.view === 'composition') { await panwLicencePage(src, tabs, info, meta, preset); return; }
     // filters of the source; the table below
     const inputs = {};
     const filterNodes = Object.entries(src.filters).map(([k, f]) => {
@@ -104,7 +107,7 @@ async function showPanwData(sourceId, preset) {
     const search = el('form', { class: 'card', onsubmit: (ev) => { ev.preventDefault(); run(async () => { offset = 0; await load(); }); } },
         el('div', { class: 'row' }, filterNodes, el('button', { class: 'primary', type: 'submit', text: 'Show' }), panwExportLinks(src.id, inputs)), facetBox, body);
     main(el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }),
-        tabs, info, src.calc ? panwCalcCard(src) : null, meta ? [search] : []);
+        tabs, info, src.calc && src.id !== 'licences' ? panwCalcCard(src) : null, meta ? [search] : []);
     if (meta) await load();
 }
 
@@ -207,7 +210,11 @@ function panwExportLinks(srcId, inputs, labels) {
 }
 
 // the tabs: one button per group of sources; the sources of the chosen group as a second row (their labels)
-function panwTabs(list, src, explorer) {
+const PANW_LICENCE_VIEWS = [['overview', 'Overview', 'what a licence covers, what it replaced, its bundles, models and the price of one year'],
+    ['part numbers', 'Part numbers', 'every part number of the price list with term, renewal, HA pair and list prices'],
+    ['matrix', 'Matrix', 'model x licence: the list price of one year per model'],
+    ['composition', 'Composition', 'a main product (one device or an HA pair), the licences and support that can be added, the list prices']];
+function panwTabs(list, src, explorer, view) {
     const groups = [];
     for (const s of list.sources) {
         const g = s.group || s.title;
@@ -219,7 +226,11 @@ function panwTabs(list, src, explorer) {
     return el('div', {},
         el('div', { class: 'tabs' }, groups.map(g => el('button', { type: 'button', class: g === mine ? 'on' : '', text: g.name,
             onclick: () => run(() => showPanwData(g.sources[0].id)) }))),
-        mine && mine.sources.length > 1 ? el('div', { class: 'tabs panw-sub' }, mine.sources.flatMap(s => [el('button', { type: 'button', class: s.id === src.id && !explorer ? 'on' : '',
+        mine && (mine.sources.length > 1 || src.id === 'licences') ? el('div', { class: 'tabs panw-sub' }, mine.sources.flatMap(s => s.id === 'licences'
+            // the licences: one button per view of the same data
+            ? PANW_LICENCE_VIEWS.map(([v, label, title]) => el('button', { type: 'button', class: s.id === src.id && (view || 'overview') === v ? 'on' : '', text: label, title,
+                onclick: () => run(() => showPanwData('licences', { view: v })) }))
+            : [el('button', { type: 'button', class: s.id === src.id && !explorer ? 'on' : '',
             text: s.label || s.title, onclick: () => run(() => showPanwData(s.id)) }),
             // the explorer: a second view of the hardware (no source of its own - the same data)
             s.id === 'hardware' ? el('button', { type: 'button', class: explorer ? 'on' : '', text: 'Explorer', title: 'families as tiles, one page per model: panels, components, key figures, limits',
@@ -381,6 +392,158 @@ function panwModelSpecs(r) {
         /^https:\/\//.test(s.page || '') ? el('p', {}, el('a', { href: s.page, target: '_blank', rel: 'noopener noreferrer', text: 'Hardware reference' })) : null)));
 }
 
+// where the data of a source comes from (meta.sources: the price lists of the licences) as one line
+function panwOrigin(meta) {
+    return (meta && Array.isArray(meta.sources) ? meta.sources : []).map(o => String(o.url || '').replace(/^https:\/\//, '') + ' - downloaded ' + fmtTime(o.fetched)
+        + (o.effective ? ', effective ' + o.effective : '')).join('; ');
+}
+function panwMoney(v) {
+    return v === null || v === undefined || v === '' || isNaN(Number(v)) ? '' : Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// the licences of a model in the explorer (source licences): its bundles, subscriptions and support levels with the list
+// price of one year for one device and for the HA device of a pair, where the prices come from; "Compose an offer" opens
+// the composition with this model. No price list in the installation: nothing
+function panwModelLicences(model) {
+    const box = el('div', {});
+    api('GET', 'panw-data/licences?limit=200&model=' + encodeURIComponent(model)).then(t => {
+        if (!t.meta) return;
+        const head = el('div', { class: 'row' }, el('h3', { text: 'Licences' }), el('span', { class: 'grow' }),
+            el('button', { type: 'button', text: 'Compose an offer', title: model + ': main product, HA pair, licences, support - with list prices',
+                onclick: () => run(() => showPanwData('licences', { view: 'composition', model })) }));
+        if (!t.rows.length) {
+            box.replaceChildren(el('div', { class: 'card' }, head, el('p', { class: 'muted', text: model + ' is not in the price list (' + panwOrigin(t.meta) + ').' })));
+            return;
+        }
+        const kinds = ['Bundle', 'Subscription', 'Support'];
+        box.replaceChildren(el('div', { class: 'card' }, head,
+            el('div', { class: 'tablewrap' }, el('table', { class: 'panw-compare' }, el('thead', {}, el('tr', {}, ['Licence', 'Includes', 'USD / year', 'USD / year HA device', 'Replaces'].map(h => el('th', { text: h })))),
+                el('tbody', {}, kinds.flatMap(k => {
+                    const list = t.rows.filter(r => r.kind === k);
+                    return list.length ? [el('tr', { class: 'panw-group' }, el('th', { colspan: '5', text: k === 'Support' ? 'Support' : k + 's' })),
+                        ...list.map(r => el('tr', {}, el('td', { text: r.licence }), el('td', { class: 'wrap muted', text: (r.includes || []).join('; ') }),
+                            el('td', { text: panwMoney(r.usd_from) }), el('td', { text: panwMoney(r.usd_ha_from) }), el('td', { text: r.replaces || '' })))] : [];
+                })))),
+            el('p', { class: 'muted', text: 'List prices of ' + panwOrigin(t.meta) + ' - no offer. "Includes" of a subscription: a summary of pan-os-php.' })));
+    }).catch(() => {});
+    return box;
+}
+
+// the composition of an offer (#page=panw-data&source=licences&view=composition&model=…): a model and its main product,
+// one device or an HA pair (the second device with the HA part numbers), how many, term, renewal; then the licences and
+// support levels that can be added to it with their prices, and what is chosen with the total. The calculation is the one
+// of the command line (POST panw-data/licences/calc = type=panw-data source=licences calc)
+async function panwLicencePage(src, tabs, info, meta, preset) {
+    const head = [el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }), tabs];
+    const form = src.calc;
+    if (!meta || !form) { main(...head, info, el('p', { class: 'muted', text: 'No price list yet - an administrator updates "Licences".' })); return; }
+    const st = { model: preset.model || '', product: preset.product || '', ha: preset.ha === '1', quantity: Math.max(1, Math.min(1000, parseInt(preset.quantity || '1', 10) || 1)),
+        term: ['1', '3', '5'].includes(preset.term) ? preset.term : '1', renewal: preset.renewal === '1',
+        subscriptions: String(preset.subscriptions || '').split(',').filter(Boolean), support: preset.support || '', extras: {} };
+    const option = (c, cur) => el('option', { value: c.value, text: c.label, selected: c.value === cur });
+    const grouped = (choices, cur) => {
+        const g = new Map();
+        for (const c of choices || []) { const n = c.group || ''; if (!g.has(n)) g.set(n, []); g.get(n).push(c); }
+        return [...g.entries()].map(([name, list]) => name ? el('optgroup', { label: name }, list.map(c => option(c, cur))) : list.map(c => option(c, cur))).flat();
+    };
+    const modelSel = el('select', { 'aria-label': 'model' }, el('option', { value: '', text: '- choose a model -' }), grouped(form.model.choices, st.model));
+    const productSel = el('select', { 'aria-label': 'main product' });
+    const ha = el('input', { type: 'checkbox', checked: st.ha });
+    const qty = el('input', { type: 'number', min: '1', max: '1000', step: '1', value: String(st.quantity), class: 'panw-qty' });
+    const term = el('select', {}, form.term.choices.map(c => option(c, st.term)));
+    const renewal = el('input', { type: 'checkbox', checked: st.renewal });
+    const support = el('select', {}, el('option', { value: '', text: 'none' }), form.support.choices.map(c => option(c, st.support)));
+    const extraSku = el('input', { placeholder: 'part number, e.g. PAN-PA-440-VSYS-1', autocomplete: 'off', spellcheck: 'false', class: 'panw-extra' });
+    const extraN = el('input', { type: 'number', min: '1', max: '10000', step: '1', value: '1', class: 'panw-qty', 'aria-label': 'count' });
+    const out = el('div', {});
+    function fillProducts() {
+        const mine = (form.product.choices || []).filter(c => (c.for || []).includes(st.model));
+        if (!mine.some(c => c.value === st.product)) st.product = mine.length ? mine[0].value : '';
+        productSel.replaceChildren(...(mine.length ? mine.map(c => option(c, st.product)) : [el('option', { value: '', text: st.model ? 'no main product in the list - licences and support only' : '-' })]));
+        productSel.disabled = mine.length < 2;
+    }
+    function place() {
+        const p = { page: 'panw-data', source: 'licences', view: 'composition' };
+        if (st.model) p.model = st.model;
+        if (st.product) p.product = st.product;
+        if (st.ha) p.ha = '1';
+        if (st.quantity > 1) p.quantity = String(st.quantity);
+        if (st.term !== '1') p.term = st.term;
+        if (st.renewal) p.renewal = '1';
+        if (st.subscriptions.length) p.subscriptions = st.subscriptions.join(',');
+        if (st.support) p.support = st.support;
+        setPlace(p);
+    }
+    const cli = () => 'pan-os-php type=panw-data source=licences calc model=' + st.model + (st.product ? ' product=' + st.product : '') + (st.ha ? ' ha=yes' : '')
+        + (st.quantity > 1 ? ' quantity=' + st.quantity : '') + ' term=' + st.term + (st.renewal ? ' renewal=yes' : '')
+        + (st.subscriptions.length ? ' subscriptions=' + st.subscriptions.join(',') : '') + (st.support ? ' support=' + st.support : '')
+        + (Object.keys(st.extras).length ? ' extras=' + Object.entries(st.extras).map(([k, n]) => k + ':' + n).join(',') : '');
+    async function calc() {
+        place();
+        if (!st.model) { out.replaceChildren(el('p', { class: 'muted', text: 'Choose a model: then its main product, the licences and support levels that can be added, and the list prices.' })); return; }
+        let t;
+        try {
+            t = await api('POST', 'panw-data/licences/calc', { input: { model: st.model, product: st.product, ha: st.ha, quantity: st.quantity, term: st.term, renewal: st.renewal,
+                subscriptions: st.subscriptions, support: st.support, extras: st.extras } });
+        } catch (e) { out.replaceChildren(el('p', { class: 'error', text: String(e && e.message ? e.message : e) })); return; }
+        const chosen = t.rows.filter(r => r.section === 'Selection');
+        const total = t.rows.find(r => r.section === 'Total') || {};
+        const more = t.rows.filter(r => r.section === 'Can be added');
+        const remove = (r) => {
+            if (r.kind === 'Support' && r.code === st.support && !(r.sku in st.extras)) st.support = '';
+            else if (r.sku in st.extras) delete st.extras[r.sku];
+            else st.subscriptions = st.subscriptions.filter(c => c !== r.code);
+            run(calc);
+        };
+        const removable = (r) => r.sku in st.extras || ((r.kind === 'Bundle' || r.kind === 'Subscription') && st.subscriptions.includes(r.code)) || (r.kind === 'Support' && r.code === st.support);
+        const add = (r) => { if (r.kind === 'Support') st.support = r.code; else if (!st.subscriptions.includes(r.code)) st.subscriptions.push(r.code); support.value = st.support; run(calc); };
+        const kinds = [['Bundle', 'Bundles'], ['Subscription', 'Subscriptions'], ['Support', 'Support']];
+        out.replaceChildren(...[
+            el('h3', { text: t.title }),
+            el('div', { class: 'panw-model-figures' }, t.summary.map(x => el('div', { class: 'panw-model-figure' }, el('span', { class: 'muted', text: x.label }), el('b', { text: x.value })))),
+            t.warnings.length ? el('ul', { class: 'panw-warnings' }, t.warnings.map(w => el('li', { text: w }))) : null,
+            el('div', { class: 'tablewrap' }, el('table', { class: 'panw-offer' },
+                el('thead', {}, el('tr', {}, ['Item', 'Part number', 'Quantity', 'USD each', 'USD', 'CAD', 'Note', ''].map(h => el('th', { text: h })))),
+                el('tbody', {}, chosen.map(r => el('tr', {}, el('td', { class: 'wrap', text: r.item }), el('td', { text: r.sku }), el('td', { text: String(r.qty) }),
+                    el('td', { text: panwMoney(r.usd_unit) }), el('td', { text: panwMoney(r.usd) }), el('td', { text: panwMoney(r.cad) }), el('td', { class: 'wrap muted', text: r.note || '' }),
+                    el('td', {}, removable(r) ? el('button', { type: 'button', class: 'small', text: 'Remove', onclick: () => remove(r) }) : null))),
+                    el('tr', { class: 'panw-total' }, el('th', { colspan: '4', text: 'Total' }), el('th', { text: panwMoney(total.usd) }), el('th', { text: panwMoney(total.cad) }), el('th', { colspan: '2' }))))),
+            el('h3', { text: 'Can be added' + (st.ha ? ' (price of the first device / of the HA device)' : '') }),
+            more.length === 0 ? el('p', { class: 'muted', text: 'Nothing more for ' + st.model + ' with this term in the price list.' }) : null,
+            ...kinds.map(([k, label]) => {
+                const list = more.filter(r => r.kind === k);
+                return list.length ? el('div', { class: 'panw-addable' }, el('h4', { text: label }), list.map(r => el('div', { class: 'panw-addable-item' + (r.note && r.note.indexOf('part of ') === 0 ? ' muted' : '') },
+                    el('div', { class: 'row' }, el('b', { text: r.item }), el('span', { class: 'muted', text: r.sku }), el('span', { class: 'grow' }),
+                        el('span', { text: 'USD ' + panwMoney(r.usd_unit) + (st.ha && r.usd_ha !== null ? ' / ' + panwMoney(r.usd_ha) : '') }),
+                        el('button', { type: 'button', class: 'small', text: k === 'Support' && st.support ? 'Instead' : 'Add', onclick: () => add(r) })),
+                    (r.includes || []).length ? el('div', { class: 'muted', text: r.includes.join(' \u00b7 ') }) : null,
+                    r.note ? el('div', { class: 'muted', text: r.note }) : null))) : null;
+            }),
+            el('p', { class: 'muted', text: 'List prices of ' + panwOrigin(meta) + ' - no offer. Command line: ' + cli() })].filter(Boolean));
+    }
+    modelSel.addEventListener('change', () => { st.model = modelSel.value; fillProducts(); run(calc); });
+    productSel.addEventListener('change', () => { st.product = productSel.value; run(calc); });
+    ha.addEventListener('change', () => { st.ha = ha.checked; run(calc); });
+    qty.addEventListener('change', () => { st.quantity = Math.max(1, Math.min(1000, parseInt(qty.value, 10) || 1)); qty.value = String(st.quantity); run(calc); });
+    term.addEventListener('change', () => { st.term = term.value; run(calc); });
+    renewal.addEventListener('change', () => { st.renewal = renewal.checked; run(calc); });
+    support.addEventListener('change', () => { st.support = support.value; run(calc); });
+    const addExtra = el('button', { type: 'button', text: 'Add part number', onclick: () => {
+        const sku = extraSku.value.trim().toUpperCase();
+        if (!sku) return;
+        st.extras[sku] = Math.max(1, parseInt(extraN.value, 10) || 1);
+        extraSku.value = '';
+        run(calc);
+    } });
+    fillProducts();
+    main(...head, info, el('div', { class: 'card panw-composition' }, el('h3', { text: 'Composition' }),
+        el('div', { class: 'row' }, field('Model', modelSel), field('Main product', productSel)),
+        el('div', { class: 'row' }, el('label', { class: 'panw-calc-check' }, ha, ' HA pair / cluster of two devices'), field('How many (firewalls, or HA pairs)', qty), field('Term', term),
+            el('label', { class: 'panw-calc-check' }, renewal, ' renewal (no hardware)'), field('Support', support)),
+        el('div', { class: 'row' }, field('Further part number', extraSku), field('Count', extraN), addExtra)), out);
+    await calc();
+}
+
 // the explorer of the hardware (the second view of the source "hardware", #page=panw-data&source=hardware&view=explorer):
 // the families as tiles with their models and a search; a model (&model=<key>) as a page - life cycle, key figures, the
 // views with components and markers (panwModelCard), the capacity limits of the source Compare with a filter and the
@@ -437,7 +600,7 @@ async function panwExplorerPage(src, tabs, info, meta, preset, admin) {
         const docs = (Array.isArray(model.links) ? model.links : []).filter(l => l && /^https:\/\//.test(l.url || ''));
         main(...head, el('div', { class: 'row panw-explorer-nav' }, el('button', { type: 'button', text: '\u2190 All families', onclick: () => open(null) }),
             el('span', { class: 'muted', text: model.family }), el('span', { class: 'grow' }), field('Change model', change)),
-            card, limits,
+            card, limits, panwModelLicences(model.model),
             docs.length ? el('div', { class: 'card' }, el('h3', { text: 'Vendor references' }), el('ul', {}, docs.map(l => el('li', {}, el('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.text || 'open' }))))) : null,
             admin && Array.isArray(model.missing) && model.missing.length ? el('p', { class: 'muted', text: 'Data check: ' + model.missing.join('; ') }) : null);
         return;
@@ -969,6 +1132,11 @@ function panwUpdatesPage(list, src, tabs, preset) {
 // administrators: update (run of the installation), upload (zip of type=panw-data pack), back to the image, last run
 function panwAdminPart(list, src) {
     const full = el('input', { type: 'checkbox' });
+    // a source with addresses of its own (the price lists of the licences): one address per line - empty: the lists of the
+    // last update; the first list wins, the others are compared with it (column Lists)
+    const lists = src.start ? el('textarea', { rows: '3', class: 'panw-lists', autocomplete: 'off', spellcheck: 'false',
+        placeholder: 'https://… one address per line - empty: the lists of the last update (first update: the list of pan-os-php); "default": the list of pan-os-php' }) : null;
+    if (lists) lists.value = (src.meta && Array.isArray(src.meta.sources) ? src.meta.sources : []).map(o => o.url).join('\n');
     const file = el('input', { type: 'file', accept: '.zip', required: true });
     const refused = (src.hosts || []).filter(h => h.refused);
     const reload = async (msg) => { await showPanwData(src.id); if (msg) message(msg); };
@@ -977,9 +1145,12 @@ function panwAdminPart(list, src) {
         el('p', { class: 'muted', text: 'Downloads from ' + (src.hosts || []).map(h => h.host).join(', ') + ' (network for runs, the host on the allow list). Without internet: on a computer with internet '
             + 'pan-os-php type=panw-data source=' + src.id + ' update, then pack=<file.zip> - and upload the zip here.' }),
         refused.length ? el('p', { class: 'muted', text: 'Update not possible now: ' + refused.map(h => h.refused).join('; ') }) : null,
+        lists ? field('Price lists (one address per line; every host on the allow list)', lists) : null,
         el('div', { class: 'row' },
             el('button', { type: 'button', disabled: refused.length > 0, text: 'Update now', onclick: () => run(async () => {
-                await api('POST', 'panw-data/' + encodeURIComponent(src.id) + '/runs', { full: full.checked }); await reload('update queued - see the last run below');
+                const body = { full: full.checked };
+                if (lists && lists.value.trim() !== '') body.start = lists.value.split(/\s+/).filter(Boolean);
+                await api('POST', 'panw-data/' + encodeURIComponent(src.id) + '/runs', body); await reload('update queued - see the last run below');
             }) }),
             el('label', {}, full, ' everything again (also what is cached)'),
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {

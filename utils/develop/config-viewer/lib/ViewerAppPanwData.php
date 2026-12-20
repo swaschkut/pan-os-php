@@ -156,12 +156,15 @@ trait ViewerAppPanwData
                 'calc' => $meta === null || $s->calcForm( null ) === array() ? null : $s->calcForm( $where['root'] . '/' . $id ),
                 'where' => $meta === null ? null : $where['where'], 'meta' => $meta === null ? null : array_intersect_key( $meta,
                     array_flip( array( 'updated', 'origin', 'by', 'installed', 'releases', 'issues', 'rows', 'warnings', 'versions', 'families', 'pictures', 'sources' ) ) ) );
+            // a source with addresses of its own (the price lists of the licences): its addresses come with meta.sources
+            $src['start'] = $s->startOption();
             if( $admin )
             {
                 // the lists of the installation decide (the data is the installation's, not a user's)
                 $src['hosts'] = array();
-                foreach( $s->hosts() as $h )
-                    $src['hosts'][] = array( 'host' => $h, 'refused' => $this->networkRefusal( 'panos', $h ) );
+                // (offline mode: no update at all - also of a host that is not known as internet, a price list of another site)
+                foreach( $s->hostsFor( $meta, array() ) as $h )
+                    $src['hosts'][] = array( 'host' => $h, 'refused' => $this->offlineOn() ? self::OFFLINE_WHY : $this->networkRefusal( 'panos', $h ) );
                 $src['runs'] = array_values( array_slice( array_filter( $runs, function( $r ) use ( $id ) { return in_array( 'x-panw-source=' . $id, (array)$r['args'], TRUE ); } ), 0, 3 ) );
             }
             $out[] = $src;

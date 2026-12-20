@@ -144,6 +144,23 @@ the licences of a model can be read:
   sold for and the list price of one year. With the filter **Model** (`PA-440`): the licences of that model.
 * view **part numbers**: every part number with model, licence, kind (subscription, bundle, support, hardware, spare,
   lab, accessory, service), term, renewal, HA pair, lab / NFR, the list prices and its description.
+* view **matrix**: model x licence - per model the price of its main product and of every licence and support level for
+  one year and one device.
+* **Composition**: an offer of your own. Choose the model and its main product (PA-5450: AC or DC system), one device or
+  an **HA pair** (the second device gets the HA part numbers of the list - a licence without one: full price and a
+  warning), how many, the term (1 / 3 / 5 years) and renewal (existing devices: no hardware). The page then lists what
+  can be added to that model - bundles (with what they hold), subscriptions, support levels - with the price of the
+  first device and of the HA device; **Add** puts it into the composition, **Remove** takes it out. The licences of a
+  chosen bundle are not added a second time. Further part numbers (virtual systems, rack kit ...) by their number. Hardware
+  and support count per device, a subscription per firewall / HA pair (first device + HA device). The total in USD and
+  CAD; the address of the page keeps the choice (a link to send). A model the list has no main product for (end of sale)
+  can still be composed with licences and support.
+
+The filter **Model** takes the model itself (`PA-410` is not `PA-410R`); `PA-4*` takes every model that starts so.
+
+In **Hardware | Explorer** the page of a model shows a block **Licences** (bundles, subscriptions and support with the
+price of one year for one device and for the HA device) with the button **Compose an offer**; a model that is not in the
+price list says so.
 
 **Origin of the data**: above the table the page names the price list the data comes from (its address), when it was
 downloaded, its effective date (when the list says it) and the number of part numbers; every row names its list and the
@@ -156,7 +173,13 @@ The price list is a PDF: the update downloads it and reads it with `pdftotext` (
 docker image). Nothing of a price list is shipped with pan-os-php. An administrator puts the host of the list
 (`webobjects2.cdw.com`) on the allow list; in offline mode it counts as internet.
 
-Command line: `pan-os-php type=panw-data source=licences update`, another list or two lists to compare:
+**Price lists of the installation** (administrator): the field **Price lists** of the update takes the addresses, one
+per line (`default`: the list of pan-os-php). The first list wins; a second one is compared with it (column / filter
+**Lists**). The next update - also **Update all** - reads the same lists again. Every host has to be on the allow list;
+in offline mode there is no update.
+
+Command line: `pan-os-php type=panw-data source=licences calc model=PA-440 ha=yes term=3 subscriptions=ATP,AWF support=PREM`
+(the composition), `pan-os-php type=panw-data source=licences update`, another list or two lists to compare:
 `update start=<url>[,<url>]` - a part number is then taken from the first list that has it, and the column / filter
 **Lists** says what differs: only in list 1, only in list 2, price changed.
 
