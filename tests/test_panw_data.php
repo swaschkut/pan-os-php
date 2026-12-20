@@ -594,14 +594,17 @@ $fam = PanwDataHardware::assign( array( 'name' => 'PA-9400 Series', 'models' => 
         array( 'url' => 'https://x/a/PA-9400-front-view.png', 'label' => 'PA-9450 Front Panel', 'models' => array( 'PA-9400' ) ),
         array( 'url' => 'https://x/a/pa-9460-9480-front-view.png', 'label' => 'Components', 'models' => array( 'PA-9460' ) ),
         array( 'url' => 'https://x/a/pa-94r-poe-d-5g-front.png', 'label' => 'Components', 'models' => array() ),
-        array( 'url' => 'https://x/a/overview.png', 'label' => 'PA-9400 Series Front Panel', 'models' => array( 'PA-9400' ) ) ),
-    'back' => array( array( 'url' => 'https://x/a/back-panel-9460-AC.png', 'label' => 'Back Panel', 'models' => array() ) ),
+        array( 'url' => 'https://x/a/overview.png', 'label' => 'PA-9400 Series Front Panel', 'models' => array( 'PA-9400' ) ),
+        array( 'url' => 'https://x/a/pa-9420-top.png', 'label' => 'Components', 'models' => array( 'PA-9420' ) ), array( 'url' => 'https://x/a/pa-94r-5g-side-sim.png', 'label' => 'Components', 'models' => array() ),
+        array( 'url' => 'https://x/a/pa-9450-bottom-dc.png', 'label' => 'Components', 'models' => array() ) ),
+    'back' => array( array( 'url' => 'https://x/a/back-panel-9460-AC.png', 'label' => 'Back Panel', 'models' => array() ),
+        array( 'url' => 'https://x/a/pa-9470-rear-view.png', 'label' => 'Components', 'models' => array( 'PA-9470' ), 'seen' => array( array( 'PA-9450' ), array( 'PA-9470' ) ) ) ),
     'parts' => array( array( 'panel' => 'front', 'models' => array( 'PA-9410', 'PA-9420' ), 'page' => 'p1', 'entries' => array() ), array( 'panel' => 'back', 'models' => array(), 'page' => 'p1', 'entries' => array() ),
         array( 'panel' => 'front', 'models' => array( 'PA-9450' ), 'page' => 'p2', 'entries' => array() ), array( 'panel' => 'front', 'models' => array( 'PA-9460', 'PA-9470', 'PA-9480' ), 'page' => 'p3', 'entries' => array() ),
         array( 'panel' => 'back', 'models' => array( 'PA-9460' ), 'page' => 'p3', 'entries' => array() ), array( 'panel' => 'front', 'models' => array( 'PA-94R' ), 'page' => 'p4', 'entries' => array() ) ) ) );
 eq( array( array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $fam['front'] ), array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $fam['back'] ), $fam['parts'][1]['models'], $fam['models'] ),
-    array( array( 'PA-9410 PA-9420', 'PA-9450', 'PA-9460 PA-9470 PA-9480', 'PA-94R', '' ), array( 'PA-9460' ), array( 'PA-9410', 'PA-9420' ), array( 'PA-9420', 'PA-9410', 'PA-9450', 'PA-9460', 'PA-9470', 'PA-9480', 'PA-94R' ) ),
-    'hardware: a picture belongs to the group of its component table (by file name, page title, text); the group of its own panel first; the family name is no model; a table without models inherits' );
+    array( array( 'PA-9410 PA-9420', 'PA-9450', 'PA-9460 PA-9470 PA-9480', 'PA-94R', '' ), array( 'PA-9460', 'PA-9470 PA-9450' ), array( 'PA-9410', 'PA-9420' ), array( 'PA-9420', 'PA-9410', 'PA-9450', 'PA-9460', 'PA-9470', 'PA-9480', 'PA-94R' ) ),
+    'hardware: a picture belongs to the group of its component table (by file name, page title, text); the group of its own panel first; the family name is no model; a table without models inherits; a picture shown in the sections of two models is for both; views from the top / bottom / side are left out' );
 // a product picture on black: white, cut to the device (needs the GD extension - without it nothing changes)
 if( function_exists( 'imagecreatetruecolor' ) )
 {

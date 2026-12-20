@@ -46,9 +46,11 @@ tables without models, product pictures on black. Seen and open:
 * PA-800 Series, PA-220R: no drawings - the update of that installation could not reach the pages (time-out, DNS); a
   new update
 * PA-5250 / 5260 / 5280: the back panel table of the reference names the PA-5220 only; PA-455, PA-450R, PA-450R-5G:
-  no back panel table; PA-1510: no back panel drawing
+  no back panel table
+* PA-1510 back panel: fixed 2026-12-20 (one picture in the sections of two models); `models/pa-1510.json` ("like") can go
+  once every installation has run an update
 * PA-520 / PA-540: item 2 of the front panel table is missing (a row of another form)
-* "top" / "bottom" / "side" views are listed as front panel drawings (PA-5510, PA-3520, PA-50R)
+* "top" / "bottom" / "side" / SIM views: left out since 2026-12-20 (by the name of the picture)
 * legacy families (PA-200, PA-2000, PA-3000, PA-4000, PA-5000): PDF only, no drawing, no components
 
 Markers (2026-12-20): 71 files in `lib/resources/panw-hardware/drawings/`, made from the drawings of the PANW data of

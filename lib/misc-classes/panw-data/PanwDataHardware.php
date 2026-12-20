@@ -219,9 +219,14 @@ class PanwDataHardware extends PanwDataSource
                             $f[$to][$dup]['also'][] = $img['url'];
                         if( $img['models'] !== array() && ( $o['models'] === array() || count( $img['models'] ) < count( $o['models'] ) ) )
                             $f[$to][$dup]['models'] = $img['models'];
+                        // the reference shows one picture in the sections of several models (the back panel of PA-1510-POE and
+                        // PA-1520-POE): every list of models it was seen with
+                        if( $img['models'] !== array() && !in_array( $img['models'], (array)( $f[$to][$dup]['seen'] ?? array() ), TRUE ) )
+                            $f[$to][$dup]['seen'][] = $img['models'];
                         continue;
                     }
-                    $f[$to][] = array( 'url' => $img['url'], 'file' => $file, 'hash' => $hash, 'label' => $page['title'], 'models' => $img['models'], 'page' => $url );
+                    $f[$to][] = array( 'url' => $img['url'], 'file' => $file, 'hash' => $hash, 'label' => $page['title'], 'models' => $img['models'], 'page' => $url,
+                        'seen' => $img['models'] !== array() ? array( $img['models'] ) : array() );
                     $pictures++;
                 }
             }
@@ -665,7 +670,8 @@ class PanwDataHardware extends PanwDataSource
      * often names one model of a group, or the family ("PA-5400 Series"): the models of a picture are, in this order, the
      * ones its file name names, the one the title of its page names, the ones of the text - and then the whole group of
      * the component table they belong to (a picture of the PA-1420 is the drawing of PA-1410 / PA-1420 when the table
-     * of the page is for both). A family name as a model ("PA-5400") is no model: such a picture is for every model
+     * of the page is for both). A picture the reference shows in the sections of several models is for all of them.
+     * A family name as a model ("PA-5400") is no model: such a picture is for every model
      * without one of its own. A table without models after a table with models on the same page belongs to these.
      */
     public static function assign( array $f ): array
@@ -697,6 +703,11 @@ class PanwDataHardware extends PanwDataSource
         foreach( $known as $m )
             if( !in_array( $m, $f['models'], TRUE ) )
                 $f['models'][] = $m;
+        // views that are no panel (the device from the top, the bottom, the side, the SIM slot): not shown
+        foreach( array( 'front', 'back' ) as $side )
+            $f[$side] = array_values( array_filter( (array)( $f[$side] ?? array() ), function( $p ) {
+                return !preg_match( '/(^|[-_])(top|bottom|side|sim)([-_]|$)/i', pathinfo( (string)parse_url( (string)( $p['url'] ?? '' ), PHP_URL_PATH ), PATHINFO_FILENAME ) );
+            } ) );
         foreach( array( 'front', 'back' ) as $side )
             foreach( (array)( $f[$side] ?? array() ) as $i => $p )
             {
@@ -705,6 +716,10 @@ class PanwDataHardware extends PanwDataSource
                     $models = array_values( array_intersect( self::modelsIn( (string)( $p['label'] ?? '' ) ), $known ) );
                 if( count( $models ) === 0 )
                     $models = array_values( array_intersect( (array)( $p['models'] ?? array() ), $known ) );
+                // one picture in the sections of several models: all of them
+                if( count( (array)( $p['seen'] ?? array() ) ) > 1 )
+                    foreach( (array)$p['seen'] as $list )
+                        $models = array_values( array_unique( array_merge( $models, array_intersect( (array)$list, $known ) ) ) );
                 // the smallest group of a component table of this panel that holds them (none: of the other panel)
                 $best = null;
                 foreach( array( $side, $side === 'front' ? 'back' : 'front' ) as $of )
