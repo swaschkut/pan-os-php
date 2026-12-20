@@ -155,7 +155,7 @@ trait ViewerAppPanwData
                 // a calculator (e.g. the credits estimators): its fields as data, the choices from the data
                 'calc' => $meta === null || $s->calcForm( null ) === array() ? null : $s->calcForm( $where['root'] . '/' . $id ),
                 'where' => $meta === null ? null : $where['where'], 'meta' => $meta === null ? null : array_intersect_key( $meta,
-                    array_flip( array( 'updated', 'origin', 'by', 'installed', 'releases', 'issues', 'rows', 'warnings', 'versions', 'families', 'pictures' ) ) ) );
+                    array_flip( array( 'updated', 'origin', 'by', 'installed', 'releases', 'issues', 'rows', 'warnings', 'versions', 'families', 'pictures', 'sources' ) ) ) );
             if( $admin )
             {
                 // the lists of the installation decide (the data is the installation's, not a user's)

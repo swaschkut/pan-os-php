@@ -134,6 +134,32 @@ The API has the same per row: `back`, `back_exact`, `shared`, `shared_back`, `pa
 summary, text). Families with a PDF only and chassis have no components. Back panel and components come with the next
 **Update** of Hardware (more pages are read: the back panel pages of every reference).
 
+## Licences
+
+The group **Licences** shows the part numbers of a public price list of Palo Alto Networks products - prepared so that
+the licences of a model can be read:
+
+* view **overview** (default): one row per licence - what it covers, what it replaced (Threat Prevention ->
+  Advanced Threat Prevention ...), the bundles it is part of (for a bundle: the licences it holds), the models it is
+  sold for and the list price of one year. With the filter **Model** (`PA-440`): the licences of that model.
+* view **part numbers**: every part number with model, licence, kind (subscription, bundle, support, hardware, spare,
+  lab, accessory, service), term, renewal, HA pair, lab / NFR, the list prices and its description.
+
+**Origin of the data**: above the table the page names the price list the data comes from (its address), when it was
+downloaded, its effective date (when the list says it) and the number of part numbers; every row names its list and the
+day of the download in the column **Source**. The prices are list prices of that list - no offer.
+
+What a subscription covers (column **Includes**) is a summary of pan-os-php (`lib/resources/panw-licences/licences.json`);
+what a bundle holds is read from the description of its part number.
+
+The price list is a PDF: the update downloads it and reads it with `pdftotext` (package `poppler-utils`, part of the
+docker image). Nothing of a price list is shipped with pan-os-php. An administrator puts the host of the list
+(`webobjects2.cdw.com`) on the allow list; in offline mode it counts as internet.
+
+Command line: `pan-os-php type=panw-data source=licences update`, another list or two lists to compare:
+`update start=<url>[,<url>]` - a part number is then taken from the first list that has it, and the column / filter
+**Lists** says what differs: only in list 1, only in list 2, price changed.
+
 ## Threat Vault website: your Palo Alto Networks sign-in
 
 The Threat Vault **website** (tab Threat Vault, **Website (sign-in)**) offers more than the API: anti-spyware C2 and

@@ -323,7 +323,7 @@ $put( PanwDataEolHardware::URL, '<html><body><table><tr><th>End-of-Sale Product<
 $r = $alice( 'GET', 'panw-data' )[1]['sources'];
 $hws = array_values( array_filter( $r, function( $s ) { return $s['id'] === 'hardware'; } ) )[0] ?? array();
 eq( array( $hws['group'] ?? null, $hws['label'] ?? null, $hws['facets'] ?? null ), array( 'Hardware', 'Firewalls & appliances', array( 'family' ) ), 'hardware: group, label, facets of the source' );
-eq( array_values( array_unique( array_column( $r, 'group' ) ) ), array( 'PAN-OS release notes', 'Security advisories', 'Threat Vault', 'Support portal (sign-in)', 'Hardware', 'End of life', 'Credits estimators' ),
+eq( array_values( array_unique( array_column( $r, 'group' ) ) ), array( 'PAN-OS release notes', 'Security advisories', 'Threat Vault', 'Support portal (sign-in)', 'Hardware', 'End of life', 'Credits estimators', 'Licences' ),
     'the groups of the tab (a source without a group is one of its own)' );
 eq( $root( 'POST', 'panw-data/hardware/runs', array() )[0], 403, 'hardware: www.paloaltonetworks.com not on the allow list - no update' );
 $root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com', 'deny' => '', 'users' => 'all' ) );
@@ -733,6 +733,14 @@ $i3 = $alice( 'GET', 'panw-sso' )[1];
 eq( array( $i3['user'], $i3['session'], $i3['pending'] ), array( null, FALSE, null ), 'sso (viewer): forget user name, password and session' );
 
 // ---- 8e. "Update all": an update run of every source with a local copy
+// (the licences: a synthetic price list as text - 60 part numbers - at the address of the list; its host on the allow list)
+$plText = "   Group          Product                       Model     Part Name                       Description                                   USD Global Price    CAD Global Price\n";
+foreach( range( 1, 20 ) as $i )
+    foreach( array( 'ATP' => 'Advanced Threat Prevention', 'AWF' => 'Advanced Wildfire', 'ADVURL' => 'Advanced URL Filtering' ) as $code => $name )
+        $plText .= sprintf( "%-13s  %-28s  %-8s  %-30s  %-44s  %d      \$%s\n", 'Subscription', $name, 'PA-' . ( 9400 + $i ), 'PAN-PA-' . ( 9400 + $i ) . '-' . $code, 'PA-' . ( 9400 + $i ) . ', ' . $name . ' subscription, 1 year', 100 + $i, number_format( ( 100 + $i ) * 1.37, 2 ) );
+@mkdir( $pages . '/webobjects2.cdw.com/is/content/CDW/cdw/on-domain-ca/pdfs', 0755, TRUE );
+file_put_contents( $pages . '/webobjects2.cdw.com/is/content/CDW/cdw/on-domain-ca/pdfs/palo-alto-cag-quebec-msrp-feb-2026.pdf', $plText );
+$root( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'docs.paloaltonetworks.com, www.paloaltonetworks.com, security.paloaltonetworks.com, sso.paloaltonetworks.com, threatvault.paloaltonetworks.com, webobjects2.cdw.com', 'deny' => '', 'users' => 'all' ) );
 $r = $alice( 'POST', 'panw-data/runs', array() );
 $u = $root( 'POST', 'panw-data/runs', array() );
 $q = array_column( $u[1]['queued'] ?? array(), 'source' );
@@ -743,8 +751,18 @@ $u2 = $root( 'POST', 'panw-data/runs', array() );
 foreach( $u2[1]['queued'] ?? array() as $x )
     $wait( $root, (string)$x['jid'] );
 eq( array( $r[0], $u[0], $q, count( $u[1]['skipped'] ?? array( 1 ) ), in_array( 'threat-vault', $q, TRUE ) ),
-    array( 403, 202, array( 'eol-announcements', 'eol-hardware', 'eol-policy', 'eol-software', 'hardware', 'ngfw-credits', 'panos-features', 'panos-release-notes', 'product-comparison', 'security-advisories', 'training-credits', 'vm-series' ), 0, FALSE ),
+    array( 403, 202, array( 'eol-announcements', 'eol-hardware', 'eol-policy', 'eol-software', 'hardware', 'licences', 'ngfw-credits', 'panos-features', 'panos-release-notes', 'product-comparison', 'security-advisories', 'training-credits', 'vm-series' ), 0, FALSE ),
     'update all: a run for every source with a local copy (not the live ones); not without the permission' );
+// the licences: where the data comes from and when it was downloaded goes to the page (meta: sources); the overview, the part numbers
+$lic = array_values( array_filter( $alice( 'GET', 'panw-data' )[1]['sources'], function( $x ) { return $x['id'] === 'licences'; } ) )[0];
+$lo = $alice( 'GET', 'panw-data/licences?model=PA-9401' )[1];
+$lp = $alice( 'GET', 'panw-data/licences?view=part+numbers&model=PA-9401&licence=ATP' )[1];
+eq( array( $lic['group'], $lic['meta']['sources'][0]['url'] ?? null, ( $lic['meta']['sources'][0]['fetched'] ?? 0 ) > time() - 600, $lic['meta']['sources'][0]['rows'] ?? null, $lic['meta']['rows'] ?? null,
+        array_column( $lo['rows'], 'licence' ), $lo['rows'][0]['replaces'] ?? null, array( $lp['total'], $lp['rows'][0]['sku'] ?? null, $lp['rows'][0]['usd'] ?? null ),
+        strpos( (string)( $lp['rows'][0]['source'] ?? '' ), 'webobjects2.cdw.com · palo-alto-cag-quebec-msrp-feb-2026.pdf · downloaded ' . gmdate( 'Y-m-d' ) ) === 0 ),
+    array( 'Licences', 'https://webobjects2.cdw.com/is/content/CDW/cdw/on-domain-ca/pdfs/palo-alto-cag-quebec-msrp-feb-2026.pdf', TRUE, 60, 60,
+        array( 'Advanced Threat Prevention', 'Advanced URL Filtering', 'Advanced WildFire' ), 'Threat Prevention', array( 1, 'PAN-PA-9401-ATP', 101 ), TRUE ),
+    'licences: the origin of the data (address, time of the download, part numbers) with the source; the overview of a model, a part number with its price and its list' );
 
 // ---- 9. maintenance mode: the job runner starts no run from the queue; off: the run starts
 $r = $root( 'POST', 'update/maintenance', array( 'on' => TRUE, 'reason' => 'test' ) );

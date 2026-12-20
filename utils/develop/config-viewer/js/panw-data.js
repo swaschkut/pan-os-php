@@ -36,6 +36,12 @@ async function showPanwData(sourceId, preset) {
         + (meta.pictures !== undefined ? ', ' + meta.pictures + ' pictures' : '')
         : 'No data yet' + (list.admin ? ' - update or upload below.' : ' - an administrator updates it.');
     const info = el('div', { class: 'card' }, el('h2', { text: src.title }), el('p', { class: 'muted', text: src.description }), el('p', { text: state }),
+        // where the data comes from and when it was downloaded (a source that reads a file of a third party: a price list)
+        meta && Array.isArray(meta.sources) && meta.sources.length ? el('div', { class: 'panw-origin' }, el('b', { text: 'Origin of the data' }),
+            meta.sources.map(o => el('div', {}, (meta.sources.length > 1 ? 'List ' + o.n + ': ' : ''),
+                /^https:\/\//.test(o.url || '') ? el('a', { href: o.url, target: '_blank', rel: 'noopener noreferrer', text: o.url }) : String(o.url || ''),
+                ' - downloaded ' + fmtTime(o.fetched) + (o.effective ? ' - list effective ' + o.effective : '') + (o.rows !== undefined ? ' - ' + o.rows + ' part numbers' : ''))),
+            el('div', { class: 'muted', text: 'List prices of the list named here - no offer; the texts of "Includes" of a subscription are a summary of pan-os-php.' })) : null,
         meta && meta.versions && meta.versions.length ? el('p', { class: 'muted', text: 'Versions: ' + meta.versions.map(v => v.version + (v.eol ? ' (EoL)' : '') + (v.listed === false ? ' (not listed any more)' : '')).join(', ') }) : null,
         meta && meta.warnings && meta.warnings.length ? el('details', {}, el('summary', { text: meta.warnings.length + ' warnings of the last update' }),
             el('ul', {}, meta.warnings.slice(0, 50).map(w => el('li', { text: w })))) : null,
@@ -489,7 +495,7 @@ function panwRows(t, sourceId, onModel) {
             : k === 'links' ? el('td', { class: 'wrap' }, (Array.isArray(r.links) ? r.links : []).map(l => el('div', {}, link(l && l.url, (l && l.text) || 'open'))))
             : k === 'front' ? el('td', {}, (Array.isArray(r.front) ? r.front : []).map(n => panwImage(sourceId, n, 'panw-front')))
             : k === 'model' && onModel ? el('td', {}, el('button', { type: 'button', class: 'panw-model-link', text: String(r.model || ''), title: 'panels and components of ' + r.model, onclick: () => onModel(r) }))
-            : el('td', { class: k === 'policy' ? 'wrap panw-lines' : ['affected', 'fixed', 'ports'].includes(k) ? 'panw-lines panw-versions' : typeof r[k] === 'string' && r[k].includes('\n') ? 'wrap panw-lines' : ['text', 'description', 'title', 'name', 'products', 'details', 'last_os', 'replacement', 'notes'].includes(k) ? 'wrap' : '',
+            : el('td', { class: k === 'policy' ? 'wrap panw-lines' : ['affected', 'fixed', 'ports'].includes(k) ? 'panw-lines panw-versions' : typeof r[k] === 'string' && r[k].includes('\n') ? 'wrap panw-lines' : ['text', 'description', 'title', 'name', 'products', 'details', 'last_os', 'replacement', 'notes', 'includes', 'models', 'bundles', 'source'].includes(k) ? 'wrap' : '',
                 text: Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] === undefined || r[k] === null ? '' : r[k]) })))));
 }
 

@@ -418,6 +418,7 @@ details.panw-req summary { font-weight: 600; cursor: pointer; }
 .panw-req-ok { color: var(--ok); } .panw-req-over { color: var(--warn); }
 .panw-model-figures { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; margin: 8px 0; }
 .panw-model-figures:empty { display: none; }
+.panw-origin { background: var(--bg); border-left: 3px solid var(--accent); padding: 6px 10px; margin: 8px 0; }
 .panw-model-supply { margin: 0 0 8px; }
 .panw-model-specs { margin-top: 14px; }
 .panw-model-specs details { border-top: 1px solid var(--line); padding: 6px 0; }

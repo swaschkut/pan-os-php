@@ -34,6 +34,8 @@ require_once dirname(__FILE__) . '/../../lib/misc-classes/PanwData.php';
  *       changes to default behavior per PAN-OS version
  *   pan-os-php type=panw-data source=hardware [family="PA-3400 Series"] [kind=Firewall] [state=end of sale] [search=PA-3220]
  *   pan-os-php type=panw-data source=vm-series | eol-announcements | eol-hardware [state=…] | eol-software [product="PAN-OS & Panorama"] [version=11.2] [state=…]
+ *   pan-os-php type=panw-data source=licences [view="part numbers"] [model=PA-440] [licence=ATP] [kind=Bundle] [term=3] [change="only in list 2"]
+ *       the licences of a public price list (overview: what a licence covers; part numbers with list prices); update [start=<url>[,<url>]]
  *   pan-os-php type=panw-data source=panos-release-notes update [full] [start=<url>]
  *   pan-os-php type=panw-data source=panos-release-notes pack=<file.zip>
  *   pan-os-php type=panw-data source=panos-release-notes unpack=<file.zip>

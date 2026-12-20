@@ -62,6 +62,7 @@ class PanwData
         'product-comparison' => 'PanwDataProductComparison',
         'ngfw-credits' => 'PanwDataNgfwCredits',
         'training-credits' => 'PanwDataTrainingCredits',
+        'licences' => 'PanwDataLicences',
     );
 
     /** a further source (e.g. of a plug-in): $class extends PanwDataSource */

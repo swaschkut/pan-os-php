@@ -48,7 +48,7 @@ trait ViewerAppKeys
      * Vault, the sign-in at Palo Alto Networks, MaxMind. Firewalls / Panoramas, LDAP servers and the hosts of users are no
      * internet here - the offline mode does not touch them.
      */
-    const INTERNET_HOSTS = array( '*.paloaltonetworks.com', '*.prismaaccess.com', 'download.maxmind.com' );
+    const INTERNET_HOSTS = array( '*.paloaltonetworks.com', '*.prismaaccess.com', 'download.maxmind.com', 'webobjects2.cdw.com' );
     const OFFLINE_WHY = 'offline mode: the viewer does not use the internet (an administrator turns it off: the button "offline" at the top)';
 
     /**

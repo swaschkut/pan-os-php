@@ -286,7 +286,7 @@ eq( array( $rc, (bool)preg_match( "/Affected:\\n\\s+PAN-OS 12\\.2: < 12\\.2\\.4-
     array( 0, TRUE, TRUE ), 'advisories, cli: affected / fixed below the row, one line per version' );
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-accounts', 'support-assets', 'support-members', 'support-devices', 'support-updates', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison', 'ngfw-credits', 'training-credits' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-accounts', 'support-assets', 'support-members', 'support-devices', 'support-updates', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison', 'ngfw-credits', 'training-credits', 'licences' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -1372,6 +1372,79 @@ $fput( $T . 'ngfw/release-notes/12-1/defaults/changes-to-default-behavior-in-pan
 // 11.2: at its address; a row without a release in brackets
 $fput( $T . 'pan-os/11-2/pan-os-release-notes/changes-to-default-behavior/changes-to-default-behavior-in-pan-os-11-2.html', '<html><body><table><tr><th>Feature</th><th>Change</th></tr>'
     . '<tr class="row"><td class="entry"><div class="p"><b>Example timer</b></div></td><td class="entry"><div class="p">In 11.2.2 and earlier the timer is one second.</div><div class="p">In 11.2.3 and later it is 30 seconds.</div></td></tr></table></body></html>' );
+// ---- licences: the part numbers of a price list, the overview of the licences, where the data comes from
+// a synthetic price list as text in the layout of its pages (what pdftotext -layout gives): header, rows with part number
+// and prices, a description over several lines (the lines before its row), a part number without a price
+$priceList = function( float $factor, array $more = array(), string $top = '' ) {
+    $out = $top . "   Group          Product                       Model     Part Name                       Description                                   USD Global Price    CAD Global Price\n";
+    $row = function( string $g, string $p, string $m, string $sku, array $desc, float $usd ) use ( &$out, $factor ) {
+        foreach( array_slice( $desc, 0, -1 ) as $d )
+            $out .= str_repeat( ' ', 82 ) . $d . "\n";
+        $out .= sprintf( "%-13s  %-28s  %-8s  %-30s  %-44s  %s      \$%s\n", $g, $p, $m, $sku, $desc[count( $desc ) - 1], rtrim( rtrim( number_format( $usd * $factor, 2, '.', '' ), '0' ), '.' ), number_format( $usd * $factor * 1.37, 2 ) );
+    };
+    foreach( array( 'PA-9410' => 100, 'PA-9420' => 200, 'PA-9450' => 900 ) as $m => $base )
+    {
+        $row( 'Product', 'Platforms', $m, 'PAN-' . $m, array( 'Palo Alto Networks ' . $m ), $base * 10 );
+        foreach( array( 'ATP' => 'Advanced Threat Prevention', 'AWF' => 'Advanced Wildfire', 'ADVURL' => 'Advanced URL Filtering', 'ADNS' => 'Advanced DNS Security' ) as $code => $name )
+            foreach( array( '' => 1, '-3YR' => 2.7, '-HA2' => 0.9, '-R' => 1 ) as $sfx => $f )
+                $row( 'Subscription', $name, $m, 'PAN-' . $m . '-' . $code . $sfx, array( $m . ', ' . $name . ' subscription,', ( $sfx === '-3YR' ? '3 years (36 months)' : '1 year (12 months)' ) . ', term.' ), $base * $f );
+        $row( 'Subscription', 'Subscription Bundle', $m, 'PAN-' . $m . '-BND-PRECISIONAI', array( $m . ', Precision AI Network Security', 'Subscription Bundle (Advanced Threat Prevention,', 'Advanced URL Filtering, Advanced Wildfire and', 'Advanced DNS Security), 1 years (12 months) term' ), $base * 3 );
+        $row( 'Support', 'Premium Support', $m, 'PAN-SVC-PREM-' . substr( $m, 3 ), array( 'Premium support year 1, ' . $m ), $base * 0.7 );
+        $row( 'Subscription', 'Lab', $m, 'PAN-' . $m . '-LAB', array( 'Palo Alto Networks ' . $m . ' Lab Unit' ), $base * 4 );
+    }
+    $row( 'Subscription', 'Threat Prevention', 'PA-9020', 'PAN-PA-9020-TP', array( 'PA-9020, Threat Prevention subscription, 1 year' ), 50 );
+    $out .= sprintf( "%-13s  %-28s  %-8s  %-30s\n", 'Subscription', 'Threat Prevention', 'PA-9020', 'PAN-PA-9020-TP-LONG-PART-NUMBER-' );
+    foreach( $more as $x )
+        $row( $x[0], $x[1], $x[2], $x[3], array( $x[4] ), $x[5] );
+    return $out;
+};
+PanwData::source( 'licences' );
+$pl = PanwDataLicences::parse( $priceList( 1 ) );
+eq( array( $pl['columns'], count( $pl['rows'] ), $pl['skipped'], $pl['effective'], $pl['rows'][17], $pl['rows'][1]['prices'] ),
+    array( array( 'USD', 'CAD' ), 61, 1, '', array( 'group' => 'Subscription', 'product' => 'Subscription Bundle', 'model' => 'PA-9410', 'sku' => 'PAN-PA-9410-BND-PRECISIONAI',
+        'description' => 'PA-9410, Precision AI Network Security Subscription Bundle (Advanced Threat Prevention, Advanced URL Filtering, Advanced Wildfire and Advanced DNS Security), 1 years (12 months) term',
+        'prices' => array( 'USD' => 300.0, 'CAD' => 411.0 ) ), array( 'USD' => 100.0, 'CAD' => 137.0 ) ),
+    'licences: the rows of a price list - the price columns by their currency, a description over several lines, a part number without a price is counted' );
+$an = function( string $sku, string $model, string $product = '', string $group = 'Subscription', string $d = '' ) { $a = PanwDataLicences::analyse( $sku, $model, $product, $group, $d );
+    return $a['kind'] . '|' . $a['licence'] . '|' . $a['code'] . '|' . $a['term'] . '|' . ( $a['renewal'] ? 'R' : '' ) . ( $a['ha'] ? 'H' : '' ) . '|' . $a['variant'] . '|' . count( $a['includes'] ); };
+eq( array( $an( 'PAN-PA-9410-ATP-HA2-3YR-R', 'PA-9410' ), $an( 'PAN-PA-9410-TP', 'PA-9410' ), $an( 'PAN-PA-9410-DLP-LAB', 'PA-9410' ), $an( 'PAN-PA-9410', 'PA-9410', 'Platforms', 'Product' ),
+        $an( 'PAN-SVC-PREM-9410-5YR', 'PA-9410', 'Premium Support', 'Support' ), $an( 'PAN-PA-9410-BND-NFR4', 'PA-9410', 'NFR' ), $an( 'PAN-PA-9410-VSYS-5', 'PA-9410', 'Accessories' ),
+        $an( 'PAN-PA-9410-SPR', 'PA-9410', 'Spares' ), $an( 'PAN-XYZ-NEW', 'Prisma', 'Something New' ),
+        PanwDataLicences::analyse( 'PAN-PA-9410-BND-X', 'PA-9410', 'Subscription Bundle', 'Subscription', 'PA-9410, Some Bundle (Advanced Threat Prevention, Advanced Wildfire and Device Security ), 1 year' )['includes'] ),
+    array( 'Subscription|Advanced Threat Prevention|ATP|3|RH||4', 'Subscription|Threat Prevention|TP|1|||3', 'Subscription|Enterprise Data Loss Prevention|DLP|1||Lab|2', 'Hardware|Platform||0|||0',
+        'Support|Premium Support||5|||0', 'Bundle|NFR bundle|BND-NFR4|1||NFR|0', 'Other|Virtual systems|VSYS-5|0|||0', 'Spare|Spares|SPR|0|||0', 'Subscription|Something New||1|||0',
+        array( 'Advanced Threat Prevention', 'Advanced WildFire', 'Device Security' ) ),
+    'licences: what a part number says - licence, term, renewal, HA pair, lab / NFR; what a subscription covers (our catalogue); a bundle holds what its description lists; an unknown licence keeps the name of the list' );
+$plSite = $tmp . '/pl-site';
+@mkdir( $plSite . '/lists.example.org/a', 0755, TRUE );
+file_put_contents( $plSite . '/lists.example.org/a/list-1.txt', $priceList( 1 ) );
+file_put_contents( $plSite . '/lists.example.org/a/list-2.txt', $priceList( 1.1, array( array( 'Subscription', 'Advanced Threat Prevention', 'PA-9460', 'PAN-PA-9460-ATP', 'PA-9460, Advanced Threat Prevention subscription, 1 year', 700 ) ), "   Effective Date: 07/01/2099\n" ) );
+file_put_contents( $plSite . '/lists.example.org/a/short.txt', "  Group   Product   Model   Part Name   Description   USD Price\nSubscription   X   PA-1   PAN-PA-1-ATP   one   5\n" );
+$plFetch = PanwData::folderFetcher( $plSite );
+$errOf = function( callable $f ): string { try { $f(); } catch( RuntimeException $e ) { return $e->getMessage(); } return ''; };
+$t0 = time();
+$m = PanwData::update( $tmp . '/cache-pl', 'licences', $plFetch, array( 'start' => array( 'https://lists.example.org/a/list-1.txt', 'https://lists.example.org/a/list-2.txt' ) ) );
+eq( array( $m['rows'], array_map( function( $s ) { return array( $s['n'], $s['url'], $s['effective'], $s['rows'], strlen( $s['sha256'] ) ); }, $m['sources'] ), $m['sources'][0]['fetched'] >= $t0, count( $m['warnings'] ),
+        strpos( $errOf( function() use ( $tmp, $plFetch ) { PanwData::update( $tmp . '/cache-pl2', 'licences', $plFetch, array( 'start' => array( 'https://lists.example.org/a/short.txt' ) ) ); } ), 'no price list found (1 part numbers' ) !== FALSE ),
+    array( 62, array( array( 1, 'https://lists.example.org/a/list-1.txt', '', 61, 64 ), array( 2, 'https://lists.example.org/a/list-2.txt', '2099-07-01', 62, 64 ) ), TRUE, 2, TRUE ),
+    'licences: update - where the data comes from and when it was downloaded is kept per list (address, time, SHA-256, effective date, part numbers); a file without a price list is refused' );
+$t = PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'PA-9410', 'licence' => 'ATP' ) );
+eq( array( $t['total'], array_map( function( $r ) { return $r['sku'] . ' ' . $r['term'] . ' ' . $r['renewal'] . ' ' . $r['ha'] . ' ' . $r['usd'] . ' ' . $r['cad'] . ' ' . $r['change']; }, $t['rows'] ),
+        preg_replace( '/\d{4}-\d{2}-\d{2}$/', 'DAY', $t['rows'][0]['source'] ), $t['rows'][0]['includes'][0],
+        PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'change' => 'only in list 2' ) )['rows'][0]['source'] === 'lists.example.org · list-2.txt · downloaded ' . gmdate( 'Y-m-d' ) . ' · effective 2099-07-01' ),
+    array( 4, array( 'PAN-PA-9410-ATP 1 no  100 137 price changed', 'PAN-PA-9410-ATP-3YR 3 no  270 369.9 price changed', 'PAN-PA-9410-ATP-HA2 1 no yes 90 123.3 price changed', 'PAN-PA-9410-ATP-R 1 yes  100 137 price changed' ),
+        'lists.example.org · list-1.txt · downloaded DAY', 'Antivirus', TRUE ),
+    'licences: the part numbers of a model and licence - price of the first list that has it, what differs between two lists, every row names its list and the day of the download' );
+$t = PanwData::table( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9420' ) );
+$ov = array_column( $t['rows'], null, 'licence' );
+eq( array( array_keys( $t['columns'] )[0], array_keys( $ov ), $ov['Advanced Threat Prevention']['replaces'], $ov['Advanced Threat Prevention']['bundles'], $ov['Advanced Threat Prevention']['usd_from'],
+        $ov['Precision AI Network Security bundle']['includes'], $ov['Advanced WildFire']['code'], PanwData::table( $tmp . '/cache-pl', 'licences' )['rows'][0]['models'],
+        array_column( PanwData::table( $tmp . '/cache-pl', 'licences', array( 'q' => 'antivirus' ) )['rows'], 'licence' ), PanwData::table( $tmp . '/cache-pl', 'licences', array( 'kind' => 'Support' ) )['total'] ),
+    array( 'licence', array( 'Precision AI Network Security bundle', 'Advanced DNS Security', 'Advanced Threat Prevention', 'Advanced URL Filtering', 'Advanced WildFire', 'Premium Support' ),
+        'Threat Prevention', array( 'Precision AI Network Security bundle' ), 200.0, array( 'Advanced Threat Prevention', 'Advanced URL Filtering', 'Advanced WildFire', 'Advanced DNS Security' ), 'AWF',
+        array( 'PA-9410', 'PA-9420', 'PA-9450' ), array( 'Advanced Threat Prevention', 'Threat Prevention' ), 1 ),
+    'licences: the overview (the default view) - one row per licence of the part numbers the filters leave: what it covers, what it replaced, its bundles, its models, the price of one year' );
+
 // the New Features site: cards (12.1: two, 11.2: one, 10.2: not there)
 $card = function( string $title, string $rel, string $upd, string $body ) {
     return '<div class="coveo-results-card"><div class="coveo-results-title-container"><h2 class="coveo-results-title">' . $title . '</h2></div>'
