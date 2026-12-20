@@ -437,7 +437,7 @@ async function panwLicencePage(src, tabs, info, meta, preset) {
     const head = [el('h2', { text: 'PANW data' }), el('p', { class: 'muted', text: 'Public data of Palo Alto Networks, kept by this installation - the same for every user.' }), tabs];
     const form = src.calc;
     if (!meta || !form) { main(...head, info, el('p', { class: 'muted', text: 'No price list yet - an administrator updates "Licences".' })); return; }
-    const st = { model: preset.model || '', product: preset.product || '', ha: preset.ha === '1', quantity: Math.max(1, Math.min(1000, parseInt(preset.quantity || '1', 10) || 1)),
+    const st = { model: preset.model || '', product: preset.product || '', lab: preset.lab === '1', ha: preset.ha === '1', quantity: Math.max(1, Math.min(1000, parseInt(preset.quantity || '1', 10) || 1)),
         term: ['1', '3', '5'].includes(preset.term) ? preset.term : '1', renewal: preset.renewal === '1',
         subscriptions: String(preset.subscriptions || '').split(',').filter(Boolean), support: preset.support || '', extras: {} };
     const option = (c, cur) => el('option', { value: c.value, text: c.label, selected: c.value === cur });
@@ -449,6 +449,7 @@ async function panwLicencePage(src, tabs, info, meta, preset) {
     const modelSel = el('select', { 'aria-label': 'model' }, el('option', { value: '', text: '- choose a model -' }), grouped(form.model.choices, st.model));
     const productSel = el('select', { 'aria-label': 'main product' });
     const ha = el('input', { type: 'checkbox', checked: st.ha });
+    const lab = el('input', { type: 'checkbox', checked: st.lab });
     const qty = el('input', { type: 'number', min: '1', max: '1000', step: '1', value: String(st.quantity), class: 'panw-qty' });
     const term = el('select', {}, form.term.choices.map(c => option(c, st.term)));
     const renewal = el('input', { type: 'checkbox', checked: st.renewal });
@@ -457,15 +458,17 @@ async function panwLicencePage(src, tabs, info, meta, preset) {
     const extraN = el('input', { type: 'number', min: '1', max: '10000', step: '1', value: '1', class: 'panw-qty', 'aria-label': 'count' });
     const out = el('div', {});
     function fillProducts() {
-        const mine = (form.product.choices || []).filter(c => (c.for || []).includes(st.model));
+        // the main products of the model - with "lab unit" its lab units
+        const mine = (form.product.choices || []).filter(c => (c.for || []).includes(st.model) && !!c.lab === st.lab);
         if (!mine.some(c => c.value === st.product)) st.product = mine.length ? mine[0].value : '';
-        productSel.replaceChildren(...(mine.length ? mine.map(c => option(c, st.product)) : [el('option', { value: '', text: st.model ? 'no main product in the list - licences and support only' : '-' })]));
+        productSel.replaceChildren(...(mine.length ? mine.map(c => option(c, st.product)) : [el('option', { value: '', text: st.model ? (st.lab ? 'no lab unit in the list - lab licences and support only' : 'no main product in the list - licences and support only') : '-' })]));
         productSel.disabled = mine.length < 2;
     }
     function place() {
         const p = { page: 'panw-data', source: 'licences', view: 'composition' };
         if (st.model) p.model = st.model;
         if (st.product) p.product = st.product;
+        if (st.lab) p.lab = '1';
         if (st.ha) p.ha = '1';
         if (st.quantity > 1) p.quantity = String(st.quantity);
         if (st.term !== '1') p.term = st.term;
@@ -474,7 +477,7 @@ async function panwLicencePage(src, tabs, info, meta, preset) {
         if (st.support) p.support = st.support;
         setPlace(p);
     }
-    const cli = () => 'pan-os-php type=panw-data source=licences calc model=' + st.model + (st.product ? ' product=' + st.product : '') + (st.ha ? ' ha=yes' : '')
+    const cli = () => 'pan-os-php type=panw-data source=licences calc model=' + st.model + (st.product ? ' product=' + st.product : '') + (st.lab ? ' lab=yes' : '') + (st.ha ? ' ha=yes' : '')
         + (st.quantity > 1 ? ' quantity=' + st.quantity : '') + ' term=' + st.term + (st.renewal ? ' renewal=yes' : '')
         + (st.subscriptions.length ? ' subscriptions=' + st.subscriptions.join(',') : '') + (st.support ? ' support=' + st.support : '')
         + (Object.keys(st.extras).length ? ' extras=' + Object.entries(st.extras).map(([k, n]) => k + ':' + n).join(',') : '');
@@ -483,7 +486,7 @@ async function panwLicencePage(src, tabs, info, meta, preset) {
         if (!st.model) { out.replaceChildren(el('p', { class: 'muted', text: 'Choose a model: then its main product, the licences and support levels that can be added, and the list prices.' })); return; }
         let t;
         try {
-            t = await api('POST', 'panw-data/licences/calc', { input: { model: st.model, product: st.product, ha: st.ha, quantity: st.quantity, term: st.term, renewal: st.renewal,
+            t = await api('POST', 'panw-data/licences/calc', { input: { model: st.model, product: st.product, lab: st.lab, ha: st.ha, quantity: st.quantity, term: st.term, renewal: st.renewal,
                 subscriptions: st.subscriptions, support: st.support, extras: st.extras } });
         } catch (e) { out.replaceChildren(el('p', { class: 'error', text: String(e && e.message ? e.message : e) })); return; }
         const chosen = t.rows.filter(r => r.section === 'Selection');
@@ -524,6 +527,8 @@ async function panwLicencePage(src, tabs, info, meta, preset) {
     modelSel.addEventListener('change', () => { st.model = modelSel.value; fillProducts(); run(calc); });
     productSel.addEventListener('change', () => { st.product = productSel.value; run(calc); });
     ha.addEventListener('change', () => { st.ha = ha.checked; run(calc); });
+    // a lab unit: other main products and licences - the chosen licences of the other kind stay (a warning where the list has none)
+    lab.addEventListener('change', () => { st.lab = lab.checked; st.product = ''; fillProducts(); run(calc); });
     qty.addEventListener('change', () => { st.quantity = Math.max(1, Math.min(1000, parseInt(qty.value, 10) || 1)); qty.value = String(st.quantity); run(calc); });
     term.addEventListener('change', () => { st.term = term.value; run(calc); });
     renewal.addEventListener('change', () => { st.renewal = renewal.checked; run(calc); });
@@ -538,7 +543,7 @@ async function panwLicencePage(src, tabs, info, meta, preset) {
     fillProducts();
     main(...head, info, el('div', { class: 'card panw-composition' }, el('h3', { text: 'Composition' }),
         el('div', { class: 'row' }, field('Model', modelSel), field('Main product', productSel)),
-        el('div', { class: 'row' }, el('label', { class: 'panw-calc-check' }, ha, ' HA pair / cluster of two devices'), field('How many (firewalls, or HA pairs)', qty), field('Term', term),
+        el('div', { class: 'row' }, el('label', { class: 'panw-calc-check' }, lab, ' lab unit'), el('label', { class: 'panw-calc-check' }, ha, ' HA pair / cluster of two devices'), field('How many (firewalls, or HA pairs)', qty), field('Term', term),
             el('label', { class: 'panw-calc-check' }, renewal, ' renewal (no hardware)'), field('Support', support)),
         el('div', { class: 'row' }, field('Further part number', extraSku), field('Count', extraN), addExtra)), out);
     await calc();

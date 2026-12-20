@@ -1511,6 +1511,21 @@ eq( array( array_column( array_filter( $co['rows'], function( $r ) { return $r['
         array( 'BND-PRECISIONAI', 'ADNS', 'ATP', 'ADVURL', 'AWF', 'TP' ), array( 'PA-9410' ),
         'product: PAN-PA-9420 is no main product of PA-9410 (PAN-PA-9410)', 'model: choose a model (model=PA-440)' ),
     'licences: composition - a model without main product (end of sale: licences and support), the choices of the form, a main product of another model, no model' );
+// a lab: the lab unit as main product, the lab part numbers of the licences (the lab bundle with what it holds), the
+// support of the device; a licence without a lab part number: a warning
+file_put_contents( $plSite . '/lists.example.org/a/list-4.txt', $priceList( 1, array(
+    array( 'Subscription', 'Subscription Bundle', 'PA-9410', 'PAN-PA-9410-BND-LAB4', 'PA-9410, Lab bundle subscription (Advanced Threat Prevention, Advanced URL Filtering), 1 year', 95 ),
+    array( 'Subscription', 'Device Security', 'PA-9410', 'PAN-PA-9410-DEVICE-SEC-LAB', 'PA-9410, Device Security subscription, Lab subscription 1 year (12 months), term.', 150 ) ) ) );
+PanwData::update( $tmp . '/cache-pl4', 'licences', $plFetch, array( 'start' => array( 'https://lists.example.org/a/list-4.txt' ) ) );
+$co = PanwData::calculate( $tmp . '/cache-pl4', 'licences', array( 'model' => 'PA-9410', 'lab' => 'yes', 'subscriptions' => 'BND-LAB4,AWF', 'support' => 'PREM' ) );
+$labForm = PanwData::source( 'licences' )->calcForm( $tmp . '/cache-pl4/licences' );
+eq( array( $co['title'], array_map( function( $r ) { return $r['section'] . ' ' . $r['sku'] . ' ' . $r['usd_unit'] . ' ' . implode( '+', $r['includes'] ); }, $co['rows'] ), $co['warnings'],
+        array_map( function( $c ) { return $c['value'] . ( $c['lab'] ? ' lab' : '' ); }, array_values( array_filter( $labForm['product']['choices'], function( $c ) { return $c['group'] === 'PA-9410'; } ) ) ),
+        $errOf( function() use ( $tmp ) { PanwData::calculate( $tmp . '/cache-pl4', 'licences', array( 'model' => 'PA-9410', 'lab' => 'yes', 'product' => 'PAN-PA-9410' ) ); } ) ),
+    array( 'Composition: PA-9410 lab', array( 'Selection PAN-PA-9410-LAB 400 ', 'Selection PAN-PA-9410-BND-LAB4 95 Advanced Threat Prevention+Advanced URL Filtering', 'Selection PAN-SVC-PREM-9410 70 ', 'Total   ',
+        'Can be added PAN-PA-9410-DEVICE-SEC-LAB 150 Discovery and classification of devices (IoT, OT, IT)+Risk assessment per device+Policy recommendations for the firewall' ),
+        array( 'AWF: no lab part number for PA-9410, 1 year in the price list' ), array( 'PAN-PA-9410', 'PAN-PA-9410-LAB lab' ), 'product: PAN-PA-9410 is no lab unit of PA-9410 (PAN-PA-9410-LAB)' ),
+    'licences: composition of a lab - the lab unit, lab bundle and lab licences, the support of the device; the lab units as main products of the form' );
 // the lists of an update: given, else the ones of the last update, else the default; https only, at most 4
 eq( array( PanwDataLicences::lists( array(), null ), PanwDataLicences::lists( array(), array( 'sources' => array( array( 'url' => 'https://a.example.org/x.pdf' ) ) ) ),
         PanwDataLicences::lists( array( 'default', 'https://b.example.org/y.pdf' ), null ), PanwData::source( 'licences' )->hostsFor( array( 'sources' => array( array( 'url' => 'https://a.example.org/x.pdf' ) ) ), array() ),

@@ -23,6 +23,8 @@
       "includes": ["SD-WAN on the firewall (path selection, link monitoring)"] },
     "DEVICE-SEC": { "name": "Device Security", "kind": "Subscription", "replaces": "IOT",
       "includes": ["Discovery and classification of devices (IoT, OT, IT)", "Risk assessment per device", "Policy recommendations for the firewall"] },
+    "IOT-ENT": { "name": "Enterprise IoT Security", "kind": "Subscription", "replaced_by": "DEVICE-SEC",
+      "includes": ["Discovery and classification of IoT devices", "Policy recommendations for the firewall"] },
     "IOT": { "name": "IoT Security", "kind": "Subscription", "replaced_by": "DEVICE-SEC",
       "includes": ["Discovery and classification of IoT devices", "Policy recommendations for the firewall"] },
     "DLP": { "name": "Enterprise Data Loss Prevention", "kind": "Subscription",

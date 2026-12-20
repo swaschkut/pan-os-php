@@ -159,6 +159,8 @@ the licences of a model can be read:
   and support count per device, a subscription per firewall / HA pair (first device + HA device). The total in USD and
   CAD; the address of the page keeps the choice (a link to send). A model the list has no main product for (end of sale)
   can still be composed with licences and support.
+  **lab unit**: the lab unit of the model (`PAN-PA-410-LAB`) as main product and the lab part numbers of the licences
+  (lab bundle, lab subscriptions); support is the one of the device.
 
 The filter **Model** takes the model itself (`PA-410` is not `PA-410R`); `PA-4*` takes every model that starts so.
 
