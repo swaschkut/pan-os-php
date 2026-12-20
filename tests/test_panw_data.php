@@ -632,6 +632,14 @@ eq( array( $poe['models'], array_map( function( $s ) { return implode( ' ', $s['
     array( array( 'PA-94R-POE', 'PA-94R-POE-D-5G', 'PA-92R-5G' ), array( 'PA-94R-POE:2', 'PA-94R-POE-D-5G:3', 'PA-92R-5G:4' ), array( 'PA-94R-POE', 'PA-94R-POE-D-5G' ) ),
     'hardware: PoE models by their full names - models, tables (by their page), drawings (by their file name)' );
 
+// one drawing per model of a shared table (back-panel-9820 / back-panel-9850): not widened to the group of the table
+$two = PanwDataHardware::assign( array( 'name' => 'PA-9800 Series', 'models' => array( 'PA-9820', 'PA-9850' ),
+    'front' => array( array( 'url' => 'https://x/a/front-panel-9820.png', 'label' => 'Front Panel', 'models' => array() ) ),
+    'back' => array( array( 'url' => 'https://x/a/back-panel-9820.png', 'label' => 'Back Panel', 'models' => array() ), array( 'url' => 'https://x/a/back-panel-9850.png', 'label' => 'Back Panel', 'models' => array() ) ),
+    'parts' => array( array( 'panel' => 'front', 'models' => array( 'PA-9820', 'PA-9850' ), 'page' => 'p1', 'entries' => array() ), array( 'panel' => 'back', 'models' => array( 'PA-9820', 'PA-9850' ), 'page' => 'p2', 'entries' => array() ) ) ) );
+eq( array( array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $two['front'] ), array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $two['back'] ) ),
+    array( array( 'PA-9820 PA-9850' ), array( 'PA-9820', 'PA-9850' ) ), 'hardware: a drawing named after one model stays with it when another drawing of the panel is named after the other model of the table' );
+
 // a product picture on black: white, cut to the device (needs the GD extension - without it nothing changes)
 if( function_exists( 'imagecreatetruecolor' ) )
 {
@@ -659,6 +667,15 @@ eq( array( PanwDataHardware::cardOf( 'https://x/hardware/pa-7000-hardware-refere
         PanwDataHardware::cardOf( 'https://x/hardware/pa-7000-hardware-reference/pa-7000-overview/pa-7050-front-panel-ac.html' ),
         PanwDataHardware::cardLabel( 'PA-5400 MPC-A' ), PanwDataHardware::cardLabel( 'PA-7000 Series Firewall 100G NPC' ), PanwDataHardware::cardLabel( 'PA-7500-NPC-A Component Descriptions' ), PanwDataHardware::cardLabel( 'Switch Management Card' ) ),
     array( 'card:pa-7000-100g-npc-a', null, null, 'MPC-A', '100G NPC', 'NPC-A', 'Switch Management Card' ), 'hardware: the pages of cards by their address, the short name of a card' );
+eq( array( PanwDataHardware::cardOf( 'https://x/hardware/pa-7500-hardware-reference/pa-7500-series-firewall-overview/pa-7500-series-module-and-interface-card-descriptions/pa-7500-series-firewall-network-processing-card-npc' ),
+        PanwDataHardware::cardOf( 'https://x/hardware/pa-7500-hardware-reference/pa-7500-series-firewall-overview/pa-7500-series-module-and-interface-card-descriptions.html' ),
+        PanwDataHardware::cardOf( 'https://x/hardware/pa-7500-hardware-reference/pa-7500-series-firewall-overview/pa-7500-series-firewall-front-and-back-panel-descriptions/pa-7500-series-front-panel' ),
+        PanwDataHardware::cardLabel( 'PA-7500 Series Firewall Network Processing Card (NPC)' ), PanwDataHardware::cardLabel( 'PA-7500 Series Firewall Switch Fabric Card (SFC)' ) ),
+    array( 'card:pa-7500-series-firewall-network-processing-card-npc', null, null, 'NPC', 'SFC' ), 'hardware: the chapter of the cards named "… Card Descriptions" (PA-7500), the short name in brackets' );
+eq( array_map( function( $e ) { return $e['item']; }, PanwDataPorts::renumbered( array( array( 'item' => '1' ), array( 'item' => '2' ), array( 'item' => '2' ), array( 'item' => '4' ) ) ) ), array( '1', '2', '3', '4' ),
+    'hardware: a number written twice in a table of components gets the missing one after it' );
+eq( array_map( function( $e ) { return $e['item']; }, PanwDataPorts::renumbered( array( array( 'item' => '1' ), array( 'item' => '2' ), array( 'item' => '2' ), array( 'item' => '3' ), array( 'item' => '5, 6' ) ) ) ), array( '1', '2', '2', '3', '5, 6' ),
+    'hardware: … only when that number is free' );
 
 // what no page gives: the files of lib/resources/panw-hardware (here: a folder of the test) - markers of a drawing, texts of
 // our own, notes, the review date; read with every request; and the check of the data (missing)

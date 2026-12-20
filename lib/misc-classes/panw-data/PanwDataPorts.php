@@ -210,7 +210,7 @@ class PanwDataPorts
                         $pick = $s;
             if( $pick === null )
                 continue;
-            foreach( (array)( $pick['entries'] ?? array() ) as $e )
+            foreach( self::renumbered( (array)( $pick['entries'] ?? array() ) ) as $e )
             {
                 if( !is_array( $e ) || ( count( (array)( $e['only'] ?? array() ) ) && !in_array( $model, (array)$e['only'], TRUE ) ) )
                     continue;
@@ -234,6 +234,28 @@ class PanwDataPorts
             }
         }
         return $out;
+    }
+
+    /**
+     * The rows of a panel table with a number that is written twice by mistake ("1, 2, 2, 4": the second "2" is the
+     * "3" of the drawing): the second one gets the number that is missing right after it. Anything else stays.
+     * @param array $entries rows of parts()
+     */
+    public static function renumbered( array $entries ): array
+    {
+        $entries = array_values( array_filter( $entries, 'is_array' ) );
+        $used = array();
+        foreach( $entries as $e )
+            $used[(string)( $e['item'] ?? '' )] = TRUE;
+        foreach( $entries as $i => $e )
+        {
+            $item = (string)( $e['item'] ?? '' );
+            if( $i === 0 || !preg_match( '/^\d{1,2}$/', $item ) || (string)( $entries[$i - 1]['item'] ?? '' ) !== $item || isset( $used[(string)( (int)$item + 1 )] ) )
+                continue;
+            $entries[$i]['item'] = (string)( (int)$item + 1 );
+            $used[$entries[$i]['item']] = TRUE;
+        }
+        return $entries;
     }
 
     /** the transceivers / connectors named in a text, most specific first */

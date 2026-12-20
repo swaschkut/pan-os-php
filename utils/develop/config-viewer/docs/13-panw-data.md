@@ -66,10 +66,11 @@ none; `max`; `p0` …), `short` ("7.5 Gbps", "2.2M") and `figure` (the label of 
 The data ports come with the next **Update** of Hardware.
 
 **Cards of a chassis** (PA-5450, PA-7000 Series, PA-7500): the update also reads the chapter of the cards of the hardware
-reference ("… Module and Interface Card Information"). In the view of a model every card is a tab of its own next to
+reference ("… Module and Interface Card Information", PA-7500: "… Card Descriptions"). In the view of a model every card is a tab of its own next to
 product view / front panel / back panel - the drawing of the card and its components (ports, LEDs, levers), with
 markers where a marker file exists. The API: `cards` (id `card:<key>`, label, title, files) and the components of a
-card as `parts` of panel `card:<key>`. Comes with the next **Update** of Hardware.
+card as `parts` of panel `card:<key>`. Comes with the next **Update** of Hardware. The cards are shown for the models
+the chapter names (PA-5450 of the PA-5400 Series); a drawing of a card in one chassis (SMC of the PA-7080) for that model.
 
 **Which drawing belongs to which model**: the reference shows one drawing per group of models and often names only one
 of them. A drawing belongs to the models of the component table of its panel - found by the file name of the picture

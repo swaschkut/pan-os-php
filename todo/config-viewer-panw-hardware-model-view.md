@@ -65,14 +65,13 @@ PA-7050 AC were added in a second pass). Without markers:
 * a drawing the vendor replaces: its name changes, the markers are gone until a new file - the data check does not
   report this yet
 
-Cards of a chassis (2026-12-20): built from the layout of the PA-5400 reference (chapter
-`…-module-and-interface-card-information/`, pages `<card>.html` and `<card>-component-descriptions.html`). Not run on
-real pages - open until an update with it was looked at:
+Cards of a chassis (2026-12-20): looked at after the first update - PA-5400 (4 cards) and PA-7000 (7 cards) read;
+PA-7500 has another name of the chapter (`…-module-and-interface-card-descriptions/`), read since then. Marker files
+for the drawings of the PA-5400 / PA-7000 cards exist. Open:
 
-* whether the chapters of PA-7000 / PA-7500 have the same form of address and the tables the three columns item /
-  component / description
-* which pages are no card (overview pages with a drawing would show as a card)
-* marker files for the drawings of the cards (after the first update: call-outs found in the pictures as for the panels)
+* PA-7500: look at the cards after the next update, marker files for their drawings (MPC, NPC, DPC, SFC)
+* PA-7000 20GXM NPC / 20GQXM NPC: the pages have no table of components (drawing only)
+* the DC drawings of PA-7050 / PA-7080 and the power supply drawings of PA-7500 carry no call-outs - no markers possible
 * the slot numbers of the front panel are not linked with the cards yet (front panel item "Networking Cards" -> the tab
   of the NC)
 

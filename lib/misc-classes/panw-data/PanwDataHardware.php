@@ -397,18 +397,19 @@ class PanwDataHardware extends PanwDataSource
     }
 
     /**
-     * "card:<key>" for a page of the chapter of the cards of a chassis ("… Module and Interface Card Information": the
+     * "card:<key>" for a page of the chapter of the cards of a chassis ("… Module and Interface Card Information" /
+     * "… Module and Interface Card Descriptions": the
      * page of a card and the page of its component descriptions have one key), null for any other page
      */
     public static function cardOf( string $url ): ?string
     {
         $path = (string)parse_url( $url, PHP_URL_PATH );
-        if( !preg_match( '#/[^/]*(module|card)[^/]*information[^/]*/(?:.*/)?([^/]+?)(?:\.html)?$#', $path, $m ) )
+        if( !preg_match( '#/[^/]*(module|card)[^/]*(information|descriptions?)[^/]*/(?:.*/)?([^/]+?)(?:\.html)?$#', $path, $m ) )
             return null;
         // not: LED tables, install / replace steps
-        if( preg_match( '/(^|-)(leds?|install|replace|interpret)(-|$)/', $m[2] ) )
+        if( preg_match( '/(^|-)(leds?|install|replace|interpret)(-|$)/', $m[3] ) )
             return null;
-        $key = (string)preg_replace( '/-component-descriptions?$/', '', strtolower( $m[2] ) );
+        $key = (string)preg_replace( '/-component-descriptions?$/', '', strtolower( $m[3] ) );
         return preg_match( '/^[a-z0-9][a-z0-9-]{1,80}$/', $key ) ? 'card:' . $key : null;
     }
 
@@ -429,6 +430,9 @@ class PanwDataHardware extends PanwDataSource
         $t = trim( (string)preg_replace( array( '/^(PAN-)?PA-\d{3,4}R?(-[A-Z0-9]+)?\s+(Series\s+)?(Next-Gen\s+)?(Firewall\s+)?/i', '/\s*component descriptions?\s*$/i' ), '', trim( $title ) ) );
         // "PA-7000-20GXM-NPC": the name of the card after the family
         if( preg_match( '/^(?:PAN-)?PA-\d{3,4}-(.+?)(\s*component descriptions?)?$/i', trim( $title ), $m ) )
+            $t = $m[1];
+        // "Network Processing Card (NPC)": the short name in the brackets
+        if( preg_match( '/\(([A-Z][A-Z0-9-]{1,10})\)\s*$/', $t, $m ) )
             $t = $m[1];
         return mb_substr( $t !== '' ? $t : trim( $title ), 0, 40 );
     }
@@ -866,9 +870,15 @@ class PanwDataHardware extends PanwDataSource
                 return !preg_match( '/(^|[-_])(top|bottom|side|sim)([-_]|$)/i', pathinfo( (string)parse_url( (string)( $p['url'] ?? '' ), PHP_URL_PATH ), PATHINFO_FILENAME ) );
             } ) );
         foreach( array( 'front', 'back' ) as $side )
+        {
+            // the models the names of the pictures of this panel name: a picture is not widened to a group that holds a
+            // model another picture of the panel is named after (back-panel-820 / back-panel-850: one each)
+            $named = array();
+            foreach( (array)( $f[$side] ?? array() ) as $i => $p )
+                $named[$i] = self::modelsOfName( (string)( $p['url'] ?? '' ), $known );
             foreach( (array)( $f[$side] ?? array() ) as $i => $p )
             {
-                $models = self::modelsOfName( (string)( $p['url'] ?? '' ), $known );
+                $models = $named[$i];
                 if( count( $models ) === 0 )
                     $models = array_values( array_intersect( self::modelsIn( (string)( $p['label'] ?? '' ) ), $known ) );
                 if( count( $models ) === 0 )
@@ -884,8 +894,13 @@ class PanwDataHardware extends PanwDataSource
                         if( $best === null || ( $of === $side && count( $g ) < count( $best ) ) )
                             if( count( $models ) && count( array_diff( $models, $g ) ) === 0 )
                                 $best = $g;
+                if( $best !== null )
+                    foreach( $named as $j => $other )
+                        if( $j !== $i && count( $other ) && count( array_diff( $other, $best ) ) === 0 && count( array_intersect( $other, $models ) ) === 0 )
+                            $best = null;
                 $f[$side][$i]['models'] = $best ?? $models;
             }
+        }
         return $f;
     }
 
@@ -975,17 +990,29 @@ class PanwDataHardware extends PanwDataSource
                     'parts' => PanwDataPorts::partsForModel( $m, (array)( $f['parts'] ?? array() ) ), 'cards' => array() );
                 // the cards of a chassis: each a view of its own (id "card:<key>", label, pictures) with its components
                 // (parts of panel "card:<key>") - for the models the pages of the card name, else every model of the family
+                // the chapter of the cards is the one of the chassis of the family: the models its pages name (PA-5450 of the
+                // PA-5400 Series - not every page names it), none named: every model
+                $chassis = array();
+                foreach( (array)( $f['cards'] ?? array() ) as $c )
+                    $chassis = array_values( array_unique( array_merge( $chassis, array_intersect( (array)( $c['models'] ?? array() ), $models ) ) ) );
                 foreach( (array)( $f['cards'] ?? array() ) as $c )
                 {
                     if( !is_array( $c ) || !isset( $c['id'] ) || !preg_match( '/^card:[a-z0-9][a-z0-9-]{1,80}$/', (string)$c['id'] ) )
                         continue;
-                    $for = array_values( array_intersect( (array)( $c['models'] ?? array() ), $models ) );
-                    if( count( $for ) && !in_array( $m, $for, TRUE ) )
+                    if( count( $chassis ) && !in_array( $m, $chassis, TRUE ) )
                         continue;
                     $files = array();
                     foreach( (array)( $c['pictures'] ?? array() ) as $pic )
                         if( is_array( $pic ) && isset( $pic['file'] ) )
                         {
+                            // a drawing of the card in one chassis (smc-b-overview-pa-7080, 7080-SMC_card): for that model
+                            $in = array();
+                            if( preg_match_all( '/(?:^|[-_])(?:pa-?)?(\d{3,4})(?=[-_]|$)/', strtolower( pathinfo( (string)parse_url( (string)( $pic['url'] ?? '' ), PHP_URL_PATH ), PATHINFO_FILENAME ) ), $mm ) )
+                                foreach( $mm[1] as $no )
+                                    if( in_array( 'PA-' . $no, $models, TRUE ) )
+                                        $in[] = 'PA-' . $no;
+                            if( count( $in ) && !in_array( $m, $in, TRUE ) )
+                                continue;
                             $files[] = (string)$pic['file'];
                             $rows[count( $rows ) - 1]['names'] += self::drawingNames( array( $pic ), array( $pic['file'] ) );
                         }
