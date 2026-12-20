@@ -363,19 +363,23 @@ eq( array( array_slice( $alice( 'POST', 'panw-data/training-credits/calc', array
         $alice( 'POST', 'panw-data/eol-policy/calc', array( 'input' => array() ) )[0], $alice( 'POST', 'panw-data/training-credits/calc', array( 'input' => 'x' ) )[0] ),
     array( array( 400, array( 'error' => 'seats: unknown value "k7" (learning-subscription, k1, x1)' ) ), 400, 400 ), 'calculator: what is refused (400, the field named)' );
 // the picture: raw bytes, its type, nothing of it runs; only pictures of the cache
-$img = function( string $path ) use ( $base ) {
+$img = function( string $path, string $etag = '' ) use ( $base ) {
     $c = '';
     $login = (string)file_get_contents( $base . '/api.php/login', FALSE, stream_context_create( array( 'http' => array( 'method' => 'POST', 'header' => 'Content-Type: application/json',
         'content' => json_encode( array( 'user' => 'alice', 'password' => 'alice-secret-12' ) ), 'ignore_errors' => TRUE ) ) ) );
     foreach( $http_response_header as $l )
         if( preg_match( '/^Set-Cookie:\s*([^;]+)/i', $l, $m ) ) $c = $m[1];
-    $body = (string)file_get_contents( $base . '/api.php/' . $path, FALSE, stream_context_create( array( 'http' => array( 'header' => 'Cookie: ' . $c, 'ignore_errors' => TRUE ) ) ) );
+    $body = (string)file_get_contents( $base . '/api.php/' . $path, FALSE, stream_context_create( array( 'http' => array( 'header' => 'Cookie: ' . $c . ( $etag !== '' ? "\r\nIf-None-Match: " . $etag : '' ), 'ignore_errors' => TRUE ) ) ) );
     $h = array();
     foreach( $http_response_header as $l )
-        if( preg_match( '/^(Content-Type|X-Content-Type-Options|Content-Security-Policy):\s*(.*)$/i', $l, $m ) ) $h[strtolower( $m[1] )] = trim( $m[2] );
+        if( preg_match( '/^(Content-Type|X-Content-Type-Options|Content-Security-Policy|Cache-Control|ETag):\s*(.*)$/i', $l, $m ) ) $h[strtolower( $m[1] )] = trim( $m[2] );
     return array( (int)substr( $http_response_header[0], 9, 3 ), $body, $h );
 };
 $r = $img( 'panw-data/hardware/images/pa-3400-series-front-1.png' );
+// a picture is asked again every time (an update may have changed it) and answered with 304 when it is the same
+$again = $img( 'panw-data/hardware/images/pa-3400-series-front-1.png', (string)( $r[2]['etag'] ?? '' ) );
+eq( array( $r[2]['cache-control'] ?? null, (bool)preg_match( '/^"[0-9a-f]{32}"$/', (string)( $r[2]['etag'] ?? '' ) ), $again[0], $again[1] ), array( 'private, no-cache', TRUE, 304, '' ),
+    'hardware: a picture is not kept without asking - ETag, 304 for the same picture' );
 eq( array( $r[0], $r[1] === $png, $r[2]['content-type'] ?? null, $r[2]['x-content-type-options'] ?? null, strpos( $r[2]['content-security-policy'] ?? '', "default-src 'none'" ) === 0 ),
     array( 200, TRUE, 'image/png', 'nosniff', TRUE ), 'hardware: a front panel picture (type by its bytes, nosniff, CSP)' );
 eq( array( $img( 'panw-data/hardware/images/hardware.json' )[0], $img( 'panw-data/hardware/images/..%2Fmeta.json' )[0], $img( 'panw-data/hardware/images/none.png' )[0],

@@ -651,8 +651,27 @@ $l3410 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3410' ) )['rows'
 eq( array( $l3410['back'], $l3410['shared_back'], array_column( array_filter( $l3410['parts'], function( $c ) { return $c['panel'] === 'back'; } ), 'name' ), $l3410['names']['pa-3200-series-back-1.png'] ?? null ),
     array( array( 'pa-3200-series-back-1.png' ), array( 'PA-3220', 'PA-3250', 'PA-3260', 'PA-3410' ), array( 'System drive', 'Exhaust fan tray', 'Power supply inputs' ), 'back-panel-3200' ),
     'hardware: "like" - the back panel of another model (drawing, shared, the components of the reference, the name of the drawing)' );
-PanwDataHardware::$overridesDir = null;
+mkdir( $tmp . '/no-overrides' );
+PanwDataHardware::$overridesDir = $tmp . '/no-overrides';
 eq( PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0]['pins'], array(), 'hardware: without a file no markers' );
+// the files pan-os-php ships: every one a JSON object with markers n / x / y in 0-100, numbers once per drawing
+PanwDataHardware::$overridesDir = null;
+$bad = array();
+$shipped = (array)glob( __DIR__ . '/../lib/resources/panw-hardware/drawings/*.json' );
+foreach( $shipped as $file )
+{
+    $j = json_decode( (string)file_get_contents( $file ), TRUE );
+    $ns = array();
+    foreach( (array)( $j['pins'] ?? array( 'x' ) ) as $pin )
+    {
+        if( !is_array( $pin ) || !isset( $pin['n'], $pin['x'], $pin['y'] ) || $pin['x'] < 0 || $pin['x'] > 100 || $pin['y'] < 0 || $pin['y'] > 100 || isset( $ns[$pin['n']] ) )
+            $bad[basename( $file )] = TRUE;
+        $ns[$pin['n'] ?? ''] = TRUE;
+    }
+    if( !preg_match( '/^[a-z0-9][a-z0-9._-]*\\.json$/', basename( $file ) ) || count( $ns ) === 0 )
+        $bad[basename( $file )] = TRUE;
+}
+eq( array( count( $shipped ) >= 71, array_keys( $bad ) ), array( TRUE, array() ), 'hardware: the marker files of pan-os-php are well formed' );
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' search=PA-3260' );
 eq( array( $rc, (bool)preg_match( "/Data ports:\\n\\s+ethernet1\\/1-1\\/4: 4x RJ-45/", $out ) ), array( 0, TRUE ), 'hardware, cli: the data ports below the row' );
 eq( array( PanwData::image( $root9, 'hardware', 'pa-3200-series-picture.gif' )[1] ?? null, PanwData::image( $root9, 'hardware', 'hardware.json' ), PanwData::image( $root9, 'hardware', '../meta.json' ),

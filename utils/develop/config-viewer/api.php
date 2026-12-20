@@ -716,7 +716,15 @@ try
             header( 'Content-Type: ' . $mime );
             header( 'X-Content-Type-Options: nosniff' );
             header( "Content-Security-Policy: default-src 'none'; sandbox" );
-            header( 'Cache-Control: private, max-age=3600' );
+            // kept by the browser, but asked again every time: a picture an update changed (e.g. its background) is shown at once
+            $etag = '"' . md5_file( $path ) . '"';
+            header( 'Cache-Control: private, no-cache' );
+            header( 'ETag: ' . $etag );
+            if( trim( (string)( $_SERVER['HTTP_IF_NONE_MATCH'] ?? '' ) ) === $etag )
+            {
+                http_response_code( 304 );
+                exit;
+            }
             header( 'Content-Length: ' . filesize( $path ) );
             readfile( $path );
             exit;

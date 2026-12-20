@@ -51,13 +51,13 @@ tables without models, product pictures on black. Seen and open:
 * "top" / "bottom" / "side" views are listed as front panel drawings (PA-5510, PA-3520, PA-50R)
 * legacy families (PA-200, PA-2000, PA-3000, PA-4000, PA-5000): PDF only, no drawing, no components
 
-Markers (2026-12-20): 65 files in `lib/resources/panw-hardware/drawings/`, made from the drawings of the PANW data of
+Markers (2026-12-20): 71 files in `lib/resources/panw-hardware/drawings/`, made from the drawings of the PANW data of
 2026-12-18 - call-outs found in the picture (circles on the white of the page, filled or outlined), the number read
 (OCR and comparison with the digits of drawings read without doubt), matched with the item numbers of the panel table,
-every disc checked by eye. 56 of 65 firewall models with a front drawing have front markers. Without markers:
+every disc checked by eye. Every firewall model with a front drawing has front markers (the outlined call-outs of PA-220, PA-3200, PA-5200,
+PA-7050 AC were added in a second pass). Without markers:
 
-* outlined call-outs that were not all found: PA-220 (front 4 of 6, back 1 of 2), PA-3200 Series (front 7 of 10),
-  PA-5200 Series (front 9 of 11, back 4 of 5), PA-7050 (front 4 of 7, back), PA-7080 DC drawings
+* PA-7050 / PA-7080 DC drawings (front and back): their call-outs were not found
 * views that are no panel (top, bottom, side, SIM): PA-3520 / PA-3540 / PA-5510 top, PA-50R bottom / side, PA-7500 power
   supplies - they have tables of their own in the reference that are not read yet
 * a drawing the vendor replaces: its name changes, the markers are gone until a new file - the data check does not
