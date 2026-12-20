@@ -479,7 +479,20 @@ $put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-34
 $put( $D . $B . 'pa-3200-hardware-reference.html', '<html><body><a class="next" href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html">next</a></body></html>' );
 $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html', '<html><body><a class="prev" href="' . $B . 'pa-3200-hardware-reference.html">prev</a>'
     . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html">Front panel</a>'
-    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/back-panel-3200-series.html">Back panel</a></body></html>' );
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/back-panel-3200-series.html">Back panel</a>'
+    // a chapter of cards (as a chassis has it): the page of a card, its component descriptions, an LED page, an overview
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc.html">XPC</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a.html">XPC-A</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a/pa-3200-xpc-a-component-descriptions.html">XPC-A components</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a/interpret-the-pa-3200-xpc-a-leds.html">LEDs</a></body></html>' );
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 Series Firewall Processing Card (XPC)</h1><p>An overview without a drawing.</p></div></body></html>' );
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 XPC-A</h1>'
+    . '<p>The XPC-A of the PA-3260 firewall.</p><figure><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/PA-3200-XPC-A-card.png"></figure></div></body></html>' );
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a/pa-3200-xpc-a-component-descriptions.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 XPC-A Component Descriptions</h1>'
+    . '<table><tr><th>Item</th><th>Component</th><th>Description</th></tr>'
+    . '<tr><td>1</td><td>QSFP28 ports 1 and 2</td><td>Two QSFP28 40Gbps/100Gbps ports.</td></tr>'
+    . '<tr><td>2</td><td>Ejector lever</td><td>Releases the card.</td></tr></table></div></body></html>' );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/PA-3200-XPC-A-card.png', $png . 'pa-3200-xpc' );
 // the back panel: its drawing and its components (no data ports)
 $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/back-panel-3200-series.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 Series Back Panel</h1>'
     . '<p>The following image shows the back panel of the PA-3200 Series firewall. The PA-3220, PA-3250, and PA-3260 back-panel components are identical.</p>'
@@ -521,13 +534,13 @@ $fx = PanwData::folderFetcher( $hw );
 $asked = array();
 $fetch9 = function( string $url ) use ( $fx, &$asked ) { $asked[] = $url; return $fx( $url ); };
 $meta = PanwData::update( $root9, 'hardware', $fetch9 );
-eq( array( $meta['families'], $meta['pictures'] ), array( 4, 6 ), 'hardware: 4 families (the quick start a document, the comparison no family), 6 pictures (front and back panel)' );
+eq( array( $meta['families'], $meta['pictures'] ), array( 4, 7 ), 'hardware: 4 families (the quick start a document, the comparison no family), 7 pictures (front and back panel, a card)' );
 eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'pa-3050.svg' ) !== FALSE && strpos( $w, 'no png / jpg / gif' ) !== FALSE; } ) ), 1, 'hardware: an SVG is no picture (warning)' );
 eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'm-200.png' ) !== FALSE; } ) ), 1, 'hardware: an HTML page named .png is no picture (warning)' );
 eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'M-200 and M-600: ' ) === 0 && strpos( $w, 'not found' ) !== FALSE; } ) ), 1, 'hardware: a missing reference is a warning' );
 $files = PanwData::files( $root9 . '/hardware/data' );
 sort( $files );
-eq( $files, array( 'hardware.json', 'pa-3200-series-back-1.png', 'pa-3200-series-front-1.png', 'pa-3200-series-picture.gif', 'pa-3400-series-front-1.png', 'pa-3400-series-front-2.png', 'pa-3400-series-picture.png' ), 'hardware: the pictures in the cache (by their bytes: .gif)' );
+eq( $files, array( 'hardware.json', 'pa-3200-series-back-1.png', 'pa-3200-series-card-1.png', 'pa-3200-series-front-1.png', 'pa-3200-series-picture.gif', 'pa-3400-series-front-1.png', 'pa-3400-series-front-2.png', 'pa-3400-series-picture.png' ), 'hardware: the pictures in the cache (by their bytes: .gif)' );
 $t = PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3400 Series' ) );
 eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ) . ':' . $r['state']; }, $t['rows'] ),
     array( 'PA-3410:pa-3400-series-front-1.png:current', 'PA-3420:pa-3400-series-front-1.png:current', 'PA-3430:pa-3400-series-front-2.png:current', 'PA-3440:pa-3400-series-front-2.png:current' ),
@@ -569,7 +582,7 @@ eq( array( PanwDataPorts::counts( $r3440['port_list'] ), $r3440['port_list'][2][
     array( array( 'RJ-45 (copper)' => 8, 'SFP+ (10G)' => 4, 'QSFP28 (100G)' => 2 ), 2, 'page' ), 'hardware: the port list (physical ports by connector, breakout counted once)' );
 // every component of the panel tables per model: the number of the drawing, category, a short form, front and back
 $r3260 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3260' ) )['rows'][0];
-eq( array_map( function( $c ) { return $c['panel'] . ' ' . $c['item'] . ' | ' . $c['name'] . ' | ' . $c['category'] . ' | ' . $c['summary']; }, $r3260['parts'] ), array(
+eq( array_map( function( $c ) { return $c['panel'] . ' ' . $c['item'] . ' | ' . $c['name'] . ' | ' . $c['category'] . ' | ' . $c['summary']; }, array_values( array_filter( $r3260['parts'], function( $c ) { return strpos( $c['panel'], 'card:' ) !== 0; } ) ) ), array(
     'front 1 | Ethernet ports 1 through 4 | Data port | 4x RJ-45 10M/100M/1G',
     'front 2 | SFP ports 5 through 8 | Data port | 4x SFP/SFP+ 1G, 10G',
     'front 3 | QSFP+ ports | Data port | 2x QSFP+ 40G',
@@ -633,6 +646,19 @@ if( function_exists( 'imagecreatetruecolor' ) )
         array( TRUE, 44, 24, 0xFFFFFF, 0x1E6EBE, 0x000000, 0.0 ), 'hardware: a picture on black - the background white, cut to the device with a margin, black inside the device stays; a second run changes nothing' );
 }
 eq( PanwDataHardware::whiten( $tmp . '/no-such-file.png' ), null, 'hardware: whiten - no file' );
+
+// the cards of a chassis: the pages of the chapter of the cards - a card is a view of its own with its drawing and components
+$c3260 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3260' ) )['rows'][0];
+eq( array( $c3260['cards'], array_values( array_map( function( $c ) { return $c['item'] . ' ' . $c['name'] . ' | ' . $c['category'] . ' | ' . $c['summary']; }, array_filter( $c3260['parts'], function( $c ) { return $c['panel'] === 'card:pa-3200-xpc-a'; } ) ) ),
+        $c3260['names']['pa-3200-series-card-1.png'] ?? null, PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0]['cards'] ),
+    array( array( array( 'id' => 'card:pa-3200-xpc-a', 'label' => 'XPC-A', 'title' => 'PA-3200 XPC-A', 'files' => array( 'pa-3200-series-card-1.png' ) ) ),
+        array( '1 QSFP28 ports 1 and 2 | Data port | 2x QSFP28 40G/100G', '2 Ejector lever | Other | ' ), 'pa-3200-xpc-a-card', array() ),
+    'hardware: the cards of a chassis - drawing and components per card (one key for the page of the card and its component descriptions; no LED page, no overview), only for the models the pages name' );
+eq( array( PanwDataHardware::cardOf( 'https://x/hardware/pa-7000-hardware-reference/pa-7000-series-firewall-module-and-interface-card-information/pa-7000-series-firewall-network-processing-cards/pa-7000-100g-npc-a.html' ),
+        PanwDataHardware::cardOf( 'https://x/hardware/pa-7000-hardware-reference/pa-7000-series-firewall-module-and-interface-card-information/x/interpret-the-pa-7000-100g-npc-leds.html' ),
+        PanwDataHardware::cardOf( 'https://x/hardware/pa-7000-hardware-reference/pa-7000-overview/pa-7050-front-panel-ac.html' ),
+        PanwDataHardware::cardLabel( 'PA-5400 MPC-A' ), PanwDataHardware::cardLabel( 'PA-7000 Series Firewall 100G NPC' ), PanwDataHardware::cardLabel( 'PA-7500-NPC-A Component Descriptions' ), PanwDataHardware::cardLabel( 'Switch Management Card' ) ),
+    array( 'card:pa-7000-100g-npc-a', null, null, 'MPC-A', '100G NPC', 'NPC-A', 'Switch Management Card' ), 'hardware: the pages of cards by their address, the short name of a card' );
 
 // what no page gives: the files of lib/resources/panw-hardware (here: a folder of the test) - markers of a drawing, texts of
 // our own, notes, the review date; read with every request; and the check of the data (missing)
@@ -699,7 +725,7 @@ PanwData::update( $root9, 'hardware', $fetch9 );
 eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif)$/', $u ); } ) ), 2, 'hardware: second update - only the pictures that failed (svg, m-200.png) are asked again' );
 $asked = array();
 PanwData::update( $root9, 'hardware', $fetch9, array( 'full' => TRUE ) );
-eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif|svg)$/', $u ); } ) ), 9, 'hardware: full - every picture again' );
+eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif|svg)$/', $u ); } ) ), 10, 'hardware: full - every picture again' );
 // an update that cannot read the pages of one family (time-out): what the last update had of it stays
 $metaF = PanwData::update( $root9, 'hardware', function( string $url ) use ( $fetch9 ) {
     if( strpos( $url, 'front-panel-3200-series' ) !== FALSE )

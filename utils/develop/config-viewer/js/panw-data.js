@@ -255,6 +255,10 @@ function panwModelCard(sourceId, r, close, opts) {
         list(r.front).length ? { id: 'front', label: 'Front panel', files: list(r.front), side: 'front', shared: list(r.shared), exact: !!r.front_exact } : null,
         list(r.back).length ? { id: 'back', label: 'Back panel', files: list(r.back), side: 'back', shared: list(r.shared_back), exact: !!r.back_exact } : null,
     ].filter(Boolean);
+    // the cards of a chassis (network / data processing / management card ...): a view each, with its drawing and components
+    for (const c of list(r.cards).filter(x => x && typeof x.id === 'string'))
+        views.push({ id: c.id, label: String(c.label || c.title || 'Card'), title: String(c.title || ''), files: list(c.files), side: c.id, shared: [], exact: true,
+            note: list(c.files).length ? '' : 'No drawing of this card in the data.' });
     // components without a drawing of their panel: still listed
     for (const side of ['front', 'back'])
         if (!views.some(v => v.id === side) && parts.some(c => c.panel === side))
@@ -301,9 +305,9 @@ function panwModelCard(sourceId, r, close, opts) {
             view.note ? el('p', { class: 'muted', text: view.note }) : null,
             view.shared.length > 1 ? el('p', { class: 'panw-model-shared' }, el('b', { text: 'Shared drawing' }), ' \u00b7 ' + view.shared.join(' / ')) : null,
             view.files.length && !view.exact && view.id !== 'product' ? el('p', { class: 'muted', text: 'The reference names no model for this drawing - it is the one of the family.' }) : null);
-        guide.replaceChildren(el('div', { class: 'row' }, el('h3', { text: view.side === 'front' ? 'Front panel components' : 'Back panel components' }), el('span', { class: 'grow' }),
+        guide.replaceChildren(el('div', { class: 'row' }, el('h3', { text: view.side === 'front' ? 'Front panel components' : view.side === 'back' ? 'Back panel components' : (view.title || view.label) + ' components' }), el('span', { class: 'grow' }),
             chosen.length ? el('button', { type: 'button', text: 'All', onclick: () => { chosen = []; draw(); } }) : null),
-            mine.length === 0 ? el('p', { class: 'muted', text: 'The hardware reference has no table of the components of this panel.' })
+            mine.length === 0 ? el('p', { class: 'muted', text: 'The hardware reference has no table of the components of this ' + (view.side === 'front' || view.side === 'back' ? 'panel' : 'card') + ' (or one of another form).' })
                 : el('ol', { class: 'panw-model-parts' }, mine.map(c => el('li', { class: chosen.includes(c) ? 'on' : '' },
                     el('button', { type: 'button', onclick: () => { chosen = chosen.length === 1 && chosen[0] === c ? [] : [c]; draw(); } },
                         el('span', { class: 'panw-model-item', text: String(c.item || '') }),
