@@ -258,6 +258,171 @@ class PanwDataPorts
         return $entries;
     }
 
+    const SPEC_ROWS = 60;       // rows of one table of the specifications
+    const SPEC_LINES = 40;      // lines of one cell
+
+    /**
+     * The tables of a page of the specifications of a hardware reference ("Specification | Value": power supplies, input
+     * voltage, power consumption per model, dimensions, weight ...; or a table with more columns: the power of the cards
+     * of a chassis).
+     * @return array list of array( title (the heading of the page), columns (texts of the header row), rows (list of
+     *   cells; a cell: list of array( d: depth of the line - 0 a paragraph, 1 a bullet, 2 a bullet below it -, t: text )) )
+     */
+    public static function specs( string $html ): array
+    {
+        $x = PanwData::dom( $html );
+        $h = $x->query( '//h1' )->item( 0 );
+        $title = $h !== null ? trim( (string)preg_replace( '/\s+/', ' ', PanwData::nodeText( $h ) ) ) : '';
+        $out = array();
+        foreach( $x->query( '//table[not(ancestor::table)]' ) as $table )
+        {
+            $columns = array();
+            $rows = array();
+            foreach( $x->query( './/tr[count(ancestor::table) = 1]', $table ) as $tr )
+            {
+                $cells = array();
+                $head = TRUE;
+                foreach( $x->query( './th|./td', $tr ) as $c )
+                {
+                    $head = $head && strtolower( $c->nodeName ) === 'th';
+                    $lines = array();
+                    self::specLines( $c, 0, $lines );
+                    $cells[] = array_slice( $lines, 0, self::SPEC_LINES );
+                }
+                if( count( $cells ) < 2 )
+                    continue;
+                $flat = array_map( function( $c ) { return implode( ' ', array_column( $c, 't' ) ); }, $cells );
+                // the header row: th cells, or the first row "Specification | Value" / "Component | Quantity | ..."
+                if( count( $columns ) === 0 && count( $rows ) === 0 && ( $head || preg_match( '/^(specifications?|component|item|sku)\b/i', $flat[0] ) ) )
+                {
+                    $columns = array_map( function( $t ) { return mb_substr( $t, 0, 80 ); }, $flat );
+                    continue;
+                }
+                if( trim( implode( '', $flat ) ) === '' )
+                    continue;
+                if( count( $rows ) < self::SPEC_ROWS )
+                    $rows[] = $cells;
+            }
+            if( count( $rows ) )
+                $out[] = array( 'title' => mb_substr( $title, 0, 160 ), 'columns' => $columns, 'rows' => $rows );
+        }
+        return $out;
+    }
+
+    /** the lines of a cell: paragraphs (depth 0) and the items of its lists (depth 1, 2 ...) in the order of the page */
+    private static function specLines( DOMNode $n, int $depth, array &$lines ): void
+    {
+        $text = '';
+        $flush = function() use ( &$text, &$lines, $depth ) {
+            $t = trim( (string)preg_replace( '/\s+/u', ' ', str_replace( "\xc2\xa0", ' ', $text ) ) );
+            if( $t !== '' )
+                $lines[] = array( 'd' => min( $depth, 4 ), 't' => mb_substr( $t, 0, 400 ) );
+            $text = '';
+        };
+        foreach( $n->childNodes as $c )
+        {
+            $name = strtolower( $c->nodeName );
+            if( $c->nodeType === XML_TEXT_NODE )
+                $text .= $c->nodeValue;
+            elseif( $c->nodeType !== XML_ELEMENT_NODE || in_array( $name, array( 'script', 'style', 'img', 'figure' ), TRUE ) )
+                continue;
+            elseif( $name === 'ul' || $name === 'ol' )
+            {
+                $flush();
+                foreach( $c->childNodes as $li )
+                    if( strtolower( $li->nodeName ) === 'li' )
+                        self::specLines( $li, $depth + 1, $lines );
+            }
+            elseif( in_array( $name, array( 'p', 'div', 'section', 'dl', 'dt', 'dd', 'table', 'tbody', 'tr', 'td', 'th' ), TRUE ) )
+            {
+                $flush();
+                self::specLines( $c, $depth, $lines );
+            }
+            elseif( $name === 'br' )
+                $flush();
+            else
+                $text .= $c->textContent;
+        }
+        $flush();
+    }
+
+    /**
+     * The specifications of one model: of every table "Specification | Value" the rows with the lines that are for this
+     * model (a line that only names models - "PA-3410", "PA-3510 and PA-3520" - starts the lines of those models; lines
+     * of other models are left out); a table with more columns as it is.
+     * @param array $specs the tables of specs() with their kind and page
+     * @return array list of array( kind, title, page, items: list of array( name, lines: list of array( d, t ) ) ) or
+     *   array( kind, title, page, columns, rows: list of list of string ) for a table with more than two columns
+     */
+    public static function specsForModel( string $model, array $specs ): array
+    {
+        $out = array();
+        foreach( $specs as $s )
+        {
+            if( !is_array( $s ) || !is_array( $s['rows'] ?? null ) )
+                continue;
+            $base = array( 'kind' => (string)( $s['kind'] ?? '' ), 'title' => (string)( $s['title'] ?? '' ), 'page' => (string)( $s['page'] ?? '' ) );
+            $wide = count( array_filter( $s['rows'], function( $r ) { return count( (array)$r ) > 2; } ) ) > 0;
+            if( $wide )
+            {
+                $out[] = $base + array( 'columns' => array_values( array_map( 'strval', (array)( $s['columns'] ?? array() ) ) ),
+                    'rows' => array_map( function( $r ) { return array_map( function( $c ) { return implode( '; ', array_column( (array)$c, 't' ) ); }, (array)$r ); }, $s['rows'] ) );
+                continue;
+            }
+            $items = array();
+            foreach( $s['rows'] as $r )
+            {
+                $name = implode( ' ', array_column( (array)( $r[0] ?? array() ), 't' ) );
+                $lines = array();
+                $skip = null;       // depth of the heading of other models whose lines are left out
+                $deeper = FALSE;
+                foreach( (array)( $r[1] ?? array() ) as $l )
+                {
+                    $t = (string)( $l['t'] ?? '' );
+                    $d = (int)( $l['d'] ?? 0 );
+                    $named = preg_match( '/^(the\s+)?PA-[A-Z0-9-]+(\s*(,|and|&|\/|,\s*and)\s*PA-[A-Z0-9-]+)*(\s+firewalls?)?\s*:?$/i', $t ) ? PanwDataHardware::modelsIn( $t ) : array();
+                    if( count( $named ) )
+                    {
+                        $skip = in_array( $model, $named, TRUE ) ? null : $d;
+                        $deeper = FALSE;
+                        if( $skip === null )
+                            $lines[] = array( 'd' => $d, 't' => $t );
+                        continue;
+                    }
+                    if( $skip !== null )
+                    {
+                        // the lines of the other models: the deeper ones, or the ones right after the heading; a line
+                        // back on the level of the heading after deeper ones is for all again
+                        if( $d > $skip )
+                            $deeper = TRUE;
+                        if( $d > $skip || !$deeper )
+                            continue;
+                        $skip = null;
+                    }
+                    $lines[] = array( 'd' => $d, 't' => $t );
+                }
+                if( $name !== '' && count( $lines ) )
+                    $items[] = array( 'name' => mb_substr( $name, 0, 120 ), 'lines' => $lines );
+            }
+            if( count( $items ) )
+                $out[] = $base + array( 'items' => $items );
+        }
+        return $out;
+    }
+
+    /** "AC / DC", "AC", "DC" or "" (no electrical specifications read): the power supplies of a model by its electrical specifications */
+    public static function power( array $specs ): string
+    {
+        $text = '';
+        foreach( $specs as $s )
+            if( ( $s['kind'] ?? '' ) === 'electrical' )
+                foreach( (array)( $s['items'] ?? array() ) as $i )
+                    $text .= ' ' . $i['name'] . ' ' . implode( ' ', array_column( (array)$i['lines'], 't' ) );
+        $ac = (bool)preg_match( '/\bAC\b|\d\s*VAC\b/', $text );
+        $dc = (bool)preg_match( '/\bDC\b|\d\s*VDC\b/', $text );
+        return $ac && $dc ? 'AC / DC' : ( $ac ? 'AC' : ( $dc ? 'DC' : '' ) );
+    }
+
     /** the transceivers / connectors named in a text, most specific first */
     public static function types( string $text ): array
     {

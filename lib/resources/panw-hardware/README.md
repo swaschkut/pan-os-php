@@ -25,6 +25,12 @@ carry it (`names`: cache file => name). One file per drawing - models that share
   the button **Marker positions** of a model: every click on the drawing prints one line to copy into the file.
 * `items`: the item numbers of the panel table of the hardware reference the marker stands for (default: `n`). A marker
   is shown for a model only when the model has one of these components.
+* `name` (with `category`, `summary`, `text`; no `items`): a component of our own - for a drawing the hardware
+  reference has no table of components for (the 20GXM / 20GQXM NPC of the PA-7000 Series). The marker and its
+  component get the number `n`. Only what the drawing itself shows (its labels) - nothing from other sources.
+
+A drawing without call-outs (the DC drawings of PA-7050 / PA-7080) gets markers placed on the components themselves,
+with the numbers of the table of the AC drawing.
 
 ## models/<model key>.json - one model
 

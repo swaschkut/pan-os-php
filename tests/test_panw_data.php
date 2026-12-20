@@ -475,11 +475,17 @@ $put( $D . $B . 'pa-3400-hardware-reference/pa-3400-series-overview/front-panel-
     . '</div></body></html>' );
 $put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3410-3420-front.png', $png . 'pa-3410-3420' );
 $put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png', $png . 'pa-3430-3440' );
+// its electrical specifications (the power cord page is not read: it is not there)
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3200-series-specifications/electrical-specs-pa-3200-series.html', '<html><body><h1>PA-3200 Series Electrical Specifications</h1><table>'
+    . '<tr><td>Specification</td><td>Value</td></tr><tr><td>Input voltage</td><td><ul><li>AC power supplies&mdash;100 to 240VAC</li><li>DC power supplies&mdash;-48 to -60VDC</li></ul></td></tr>'
+    . '<tr><td>Power consumption</td><td><p>PA-3220</p><ul><li>Maximum&mdash;200W</li></ul><p>PA-3260</p><ul><li>Maximum&mdash;240W</li></ul></td></tr></table></body></html>' );
 // PA-3200: no link to the front panel on the start page - the next pages of the book; one picture of every model
 $put( $D . $B . 'pa-3200-hardware-reference.html', '<html><body><a class="next" href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html">next</a></body></html>' );
 $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html', '<html><body><a class="prev" href="' . $B . 'pa-3200-hardware-reference.html">prev</a>'
     . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html">Front panel</a>'
     . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/back-panel-3200-series.html">Back panel</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-series-specifications/electrical-specs-pa-3200-series.html">Electrical</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-series-specifications/pa-3200-series-firewall-power-cord-types.html">Power cords</a>'
     // a chapter of cards (as a chassis has it): the page of a card, its component descriptions, an LED page, an overview
     . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc.html">XPC</a>'
     . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a.html">XPC-A</a>'
@@ -632,6 +638,29 @@ eq( array( $poe['models'], array_map( function( $s ) { return implode( ' ', $s['
     array( array( 'PA-94R-POE', 'PA-94R-POE-D-5G', 'PA-92R-5G' ), array( 'PA-94R-POE:2', 'PA-94R-POE-D-5G:3', 'PA-92R-5G:4' ), array( 'PA-94R-POE', 'PA-94R-POE-D-5G' ) ),
     'hardware: PoE models by their full names - models, tables (by their page), drawings (by their file name)' );
 
+// the specifications of a hardware reference: the pages by their address, the table "Specification | Value" with the lines of
+// a cell (paragraphs, bullets), per model the lines of this model; a table with more columns as it is; AC / DC
+eq( array( PanwDataHardware::specOf( 'https://x/hardware/pa-9500-hardware-reference/pa-9500-series-firewall-specifications/pa-9500-series-firewall-electrical-specifications.html' ),
+        PanwDataHardware::specOf( 'https://x/hardware/pa-9400-hardware-reference/pa-9400-series-specifications/physical-specs-pa-9400-series' ),
+        PanwDataHardware::specOf( 'https://x/a/misc-specs-pa-9400-series.html' ), PanwDataHardware::specOf( 'https://x/a/pa-9500-series-firewall-component-electrical-specifications.html' ),
+        PanwDataHardware::specOf( 'https://x/a/pa-9500-series-firewall-specifications.html' ), PanwDataHardware::specOf( 'https://x/a/pa-9500-series-firewall-power-cord-types.html' ),
+        PanwDataHardware::panelOf( 'https://x/a/electrical-specs-pa-9400-series.html' ) ),
+    array( 'electrical', 'physical', 'miscellaneous', 'electrical', null, null, 'spec:electrical' ), 'hardware: the pages of the specifications by their address' );
+$specHtml = '<html><body><h1>PA-9500 Series Firewall Electrical Specifications</h1><table><tr><th>Specification</th><th>Value</th></tr>'
+    . '<tr><td><p>Power Supplies</p></td><td><p>All PA-9500 Series firewalls</p><ul><li>PAN-PWR-1200W-AC-A</li><li>PAN-PWR-1200W-DC-A</li></ul><p>Up to two load sharing AC or DC power supplies.</p></td></tr>'
+    . '<tr><td>Power Consumption</td><td><p>PA-9510 and PA-9520</p><ul><li>Maximum&mdash;770W</li><li>Average<ul><li>48 VDC input &mdash; 400 W</li></ul></li></ul><p>PA-9530</p><ul><li>Maximum&mdash;1066 W</li></ul><p>Measured at 25 C.</p></td></tr></table>'
+    . '<table><tr><td>Component</td><td>Quantity</td><td>Idle (Watts)</td></tr><tr><td>Fan Assembly</td><td>15</td><td>1,095W</td></tr></table></body></html>';
+$specTables = array_map( function( $t ) { return array( 'kind' => 'electrical', 'page' => 'https://x/p' ) + $t; }, PanwDataPorts::specs( $specHtml ) );
+$spec = PanwDataPorts::specsForModel( 'PA-9530', $specTables );
+$specText = function( array $s ) { return array_map( function( $i ) { return $i['name'] . ': ' . implode( ' | ', array_map( function( $l ) { return $l['d'] . ' ' . $l['t']; }, $i['lines'] ) ); }, $s['items'] ); };
+eq( array( count( $specTables ), $spec[0]['title'], $specText( $spec[0] ), $spec[1]['columns'], $spec[1]['rows'], PanwDataPorts::power( $spec ),
+        $specText( PanwDataPorts::specsForModel( 'PA-9510', $specTables )[0] )[1], PanwDataPorts::power( array() ) ),
+    array( 2, 'PA-9500 Series Firewall Electrical Specifications',
+        array( 'Power Supplies: 0 All PA-9500 Series firewalls | 1 PAN-PWR-1200W-AC-A | 1 PAN-PWR-1200W-DC-A | 0 Up to two load sharing AC or DC power supplies.', 'Power Consumption: 0 PA-9530 | 1 Maximum—1066 W | 0 Measured at 25 C.' ),
+        array( 'Component', 'Quantity', 'Idle (Watts)' ), array( array( 'Fan Assembly', '15', '1,095W' ) ), 'AC / DC',
+        'Power Consumption: 0 PA-9510 and PA-9520 | 1 Maximum—770W | 1 Average | 2 48 VDC input — 400 W | 0 Measured at 25 C.', '' ),
+    'hardware: the specifications - lines of a cell with their depth, the lines of the model only, a table with more columns, AC / DC by the electrical specifications' );
+
 // one drawing per model of a shared table (back-panel-9820 / back-panel-9850): not widened to the group of the table
 $two = PanwDataHardware::assign( array( 'name' => 'PA-9800 Series', 'models' => array( 'PA-9820', 'PA-9850' ),
     'front' => array( array( 'url' => 'https://x/a/front-panel-9820.png', 'label' => 'Front Panel', 'models' => array() ) ),
@@ -711,6 +740,18 @@ $l3410 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3410' ) )['rows'
 eq( array( $l3410['back'], $l3410['shared_back'], array_column( array_filter( $l3410['parts'], function( $c ) { return $c['panel'] === 'back'; } ), 'name' ), $l3410['names']['pa-3200-series-back-1.png'] ?? null ),
     array( array( 'pa-3200-series-back-1.png' ), array( 'PA-3220', 'PA-3250', 'PA-3260', 'PA-3410' ), array( 'System drive', 'Exhaust fan tray', 'Power supply inputs' ), 'back-panel-3200' ),
     'hardware: "like" - the back panel of another model (drawing, shared, the components of the reference, the name of the drawing)' );
+// a marker with a name of its own: a component the reference has no row for (its number is ours); the specifications of the model
+file_put_contents( $ov . '/drawings/front-panel-3260.json', json_encode( array( 'pins' => array( array( 'n' => 1, 'x' => 20, 'y' => 70 ), array( 'n' => 40, 'x' => 50, 'y' => 50, 'name' => 'Ejector levers', 'summary' => 'two' ),
+    array( 'n' => 5, 'x' => 50, 'y' => 50, 'name' => 'not taken: the table has a 5' ) ) ) ) );
+PanwDataHardware::$overridesDir = $ov . '/./.';
+$n3260 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3260' ) )['rows'][0];
+eq( array( array_values( array_filter( $n3260['parts'], function( $c ) { return $c['item'] === '40'; } ) ), array_map( function( $x ) { return $x['n'] . '>' . implode( '+', $x['items'] ); }, $n3260['pins']['front'] ),
+        count( array_filter( $n3260['parts'], function( $c ) { return $c['panel'] === 'front' && $c['item'] === '5'; } ) ) ),
+    array( array( array( 'panel' => 'front', 'item' => '40', 'name' => 'Ejector levers', 'category' => 'Other', 'summary' => 'two', 'text' => '', 'own' => TRUE ) ), array( '1>1', '40>40', '5>5' ), 1 ),
+    'hardware: a marker with a name is a component of our own (a drawing without a table); a number of the table stays the row of the table' );
+eq( array( $n3260['power'], array_map( function( $i ) { return $i['name'] . ': ' . implode( ' | ', array_column( $i['lines'], 't' ) ); }, $n3260['specs'][0]['items'] ), $n3260['specs'][0]['kind'], basename( $n3260['specs'][0]['page'] ) ),
+    array( 'AC / DC', array( 'Input voltage: AC power supplies—100 to 240VAC | DC power supplies—-48 to -60VDC', 'Power consumption: PA-3260 | Maximum—240W' ), 'electrical', 'electrical-specs-pa-3200-series.html' ),
+    'hardware: the specifications of the reference per model (read with the update), AC / DC' );
 mkdir( $tmp . '/no-overrides' );
 PanwDataHardware::$overridesDir = $tmp . '/no-overrides';
 eq( PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0]['pins'], array(), 'hardware: without a file no markers' );

@@ -70,10 +70,18 @@ PA-7500 has another name of the chapter (`…-module-and-interface-card-descript
 for the drawings of the PA-5400 / PA-7000 cards exist. Open:
 
 * PA-7500: look at the cards after the next update, marker files for their drawings (MPC, NPC, DPC, SFC)
-* PA-7000 20GXM NPC / 20GQXM NPC: the pages have no table of components (drawing only)
-* the DC drawings of PA-7050 / PA-7080 and the power supply drawings of PA-7500 carry no call-outs - no markers possible
+* PA-7000 20GXM NPC / 20GQXM NPC: no table of components in the reference - components of our own by the labels of the drawing
 * the slot numbers of the front panel are not linked with the cards yet (front panel item "Networking Cards" -> the tab
   of the NC)
+
+AC / DC and specifications (2026-12-20): AC / DC buttons for PA-7050 / PA-7080, the pages of the specifications read
+with the update (`specOf()`, `PanwDataPorts::specs()` / `specsForModel()` / `power()`). Built from the form of the
+PA-3400 / PA-3500 / PA-7500 pages (table "Specification | Value", cells with paragraphs and bullets). Open:
+
+* look at the specifications of every family after the first update with them (other forms of table, pages not found
+  by their address)
+* a filter / column "power" in the table of the hardware and in the explorer
+* key values out of the specifications (maximum power, weight, rack units) as fields of their own
 
 Open after step 3:
 

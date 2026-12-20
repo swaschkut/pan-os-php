@@ -418,6 +418,16 @@ details.panw-req summary { font-weight: 600; cursor: pointer; }
 .panw-req-ok { color: var(--ok); } .panw-req-over { color: var(--warn); }
 .panw-model-figures { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; margin: 8px 0; }
 .panw-model-figures:empty { display: none; }
+.panw-model-supply { margin: 0 0 8px; }
+.panw-model-specs { margin-top: 14px; }
+.panw-model-specs details { border-top: 1px solid var(--line); padding: 6px 0; }
+.panw-model-specs summary { cursor: pointer; }
+.panw-spec { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.panw-spec th, .panw-spec td { text-align: left; vertical-align: top; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); }
+.panw-spec tbody th { width: 28%; font-weight: 600; }
+.panw-spec-line.d1 { padding-left: 14px; }
+.panw-spec-line.d2 { padding-left: 28px; }
+.panw-spec-line.d3, .panw-spec-line.d4 { padding-left: 42px; }
 .panw-model-figure { display: flex; flex-direction: column; }
 .panw-model-figure b { font-size: 22px; }
 /* tab PANW data: a text of several lines (the end-of-life policy: paragraphs, list items) */

@@ -72,6 +72,15 @@ markers where a marker file exists. The API: `cards` (id `card:<key>`, label, ti
 card as `parts` of panel `card:<key>`. Comes with the next **Update** of Hardware. The cards are shown for the models
 the chapter names (PA-5450 of the PA-5400 Series); a drawing of a card in one chassis (SMC of the PA-7080) for that model.
 
+**AC / DC**: a panel the reference draws with AC and with DC power supplies (PA-7050, PA-7080) shows one drawing at a
+time - buttons **AC power** / **DC power**. The table of components is the one of the AC model.
+
+**Specifications**: the update reads the pages of the specifications of a hardware reference (electrical - power
+supplies, input voltage, power consumption, current -, physical, environmental, miscellaneous, and the power of the
+cards of a chassis). A model shows them as a block **Specifications** (electrical opened); where a value is given per
+model, only the lines of this model. The API: `specs` (kind, title, page, items: name + lines, or columns + rows) and
+`power` ("AC / DC", "AC", "DC" - by the electrical specifications; empty before the first update with them).
+
 **Which drawing belongs to which model**: the reference shows one drawing per group of models and often names only one
 of them. A drawing belongs to the models of the component table of its panel - found by the file name of the picture
 (`pa-5540-5550-front-view`), the title of its page, the text before it. A drawing named after the family is the one of

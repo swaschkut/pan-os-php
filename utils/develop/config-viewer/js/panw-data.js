@@ -268,6 +268,9 @@ function panwModelCard(sourceId, r, close, opts) {
     let chosen = opts.part ? parts.filter(c => c.panel + ':' + c.item === opts.part) : [];
     let placing = false;
     let placed = 0;
+    // a panel the reference draws twice - with AC and with DC power supplies (the name of the drawing says so): one at a time
+    const supplyOf = (n) => { const m = /(^|[-_])(ac|dc)([-_.]|$)/i.exec(String((r.names || {})[n] || n)); return m ? m[2].toUpperCase() : ''; };
+    let supply = opts.supply === 'DC' ? 'DC' : 'AC';
     const tabs = el('div', { class: 'tabs panw-model-tabs' });
     const stage = el('div', { class: 'panw-model-stage' });
     const guide = el('div', { class: 'panw-model-guide' });
@@ -301,10 +304,17 @@ function panwModelCard(sourceId, r, close, opts) {
         tabs.replaceChildren(...views.map(v => el('button', { type: 'button', class: v === view ? 'on' : '', text: v.label, onclick: () => { view = v; chosen = []; draw(); } })));
         if (!view) { stage.replaceChildren(el('p', { class: 'muted', text: 'No picture and no component of this model in the data (a family with a PDF only, or a chassis).' })); guide.replaceChildren(); detail.replaceChildren(); return; }
         const mine = parts.filter(c => c.panel === view.side);
-        stage.replaceChildren(...view.files.map(canvas),
+        const both = ['AC', 'DC'].every(k => view.files.some(n => supplyOf(n) === k));
+        const files = both ? view.files.filter(n => ['', supply].includes(supplyOf(n))) : view.files;
+        // (replaceChildren writes a null as the text "null": only nodes)
+        stage.replaceChildren(...[
+            both ? el('div', { class: 'tabs panw-model-supply' }, ['AC', 'DC'].flatMap(k => [el('button', { type: 'button', class: k === supply ? 'on' : '', text: k + ' power',
+                title: 'the drawing of the model with ' + k + ' power supplies', onclick: () => { supply = k; draw(); } })])) : null,
+            ...files.map(canvas),
+            both && supply === 'DC' ? el('p', { class: 'muted', text: 'The table of components of the hardware reference is the one of the AC model - the DC model has DC power supplies / DC power entry modules in their place.' }) : null,
             view.note ? el('p', { class: 'muted', text: view.note }) : null,
             view.shared.length > 1 ? el('p', { class: 'panw-model-shared' }, el('b', { text: 'Shared drawing' }), ' \u00b7 ' + view.shared.join(' / ')) : null,
-            view.files.length && !view.exact && view.id !== 'product' ? el('p', { class: 'muted', text: 'The reference names no model for this drawing - it is the one of the family.' }) : null);
+            view.files.length && !view.exact && view.id !== 'product' ? el('p', { class: 'muted', text: 'The reference names no model for this drawing - it is the one of the family.' }) : null].filter(Boolean));
         guide.replaceChildren(el('div', { class: 'row' }, el('h3', { text: view.side === 'front' ? 'Front panel components' : view.side === 'back' ? 'Back panel components' : (view.title || view.label) + ' components' }), el('span', { class: 'grow' }),
             chosen.length ? el('button', { type: 'button', text: 'All', onclick: () => { chosen = []; draw(); } }) : null),
             mine.length === 0 ? el('p', { class: 'muted', text: 'The hardware reference has no table of the components of this ' + (view.side === 'front' || view.side === 'back' ? 'panel' : 'card') + ' (or one of another form).' })
@@ -333,17 +343,36 @@ function panwModelCard(sourceId, r, close, opts) {
     const link = (l) => l && /^https:\/\//.test(l.url || '') ? el('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.text || 'open' }) : null;
     return el('div', { class: 'card panw-model' },
         el('div', { class: 'row' }, el('h3', { text: r.model }), el('span', { class: 'muted', text: r.family + ' \u00b7 ' + r.kind + (r.reviewed ? ' \u00b7 data reviewed ' + r.reviewed : '') }), el('span', { class: 'badge', text: r.state }),
+            r.power ? el('span', { class: 'badge', title: 'power supplies (electrical specifications of the hardware reference)', text: String(r.power) + ' power' }) : null,
             el('span', { class: 'grow' }), close ? el('button', { type: 'button', text: 'Close', onclick: close }) : null),
         eol ? el('div', { class: 'panw-model-eol' }, [['End of sale', r.end_of_sale], ['End of life', r.end_of_life], ['Last supported OS', r.last_os], ['Replacement', r.replacement]]
             .filter(x => x[1]).map(x => el('span', {}, el('span', { class: 'muted', text: x[0] + ' ' }), el('b', { text: String(x[1]) })))) : null,
         figures, list(r.notes).map(n => el('p', { class: 'panw-model-note', text: String(n) })),
         tabs, el('div', { class: 'panw-model-body' }, el('div', { class: 'panw-model-left' }, stage, detail), guide),
+        panwModelSpecs(r),
         el('div', { class: 'row panw-model-foot' }, el('span', { class: 'muted', text: 'Drawings and components: hardware reference of Palo Alto Networks. Some drawings cover several models - read the list of this model.' }),
             el('span', { class: 'grow' }),
             opts.place ? el('button', { type: 'button', class: 'small', text: 'Marker positions', title: 'click on a drawing: its position in percent, for lib/resources/panw-hardware/drawings/<picture>.json',
                 onclick: () => { placing = !placing; placeBox.hidden = !placing; if (placing && !placeBox.textContent) placeBox.textContent = 'Click on a drawing - one line per click for "pins" of lib/resources/panw-hardware/drawings/<picture>.json\n'; draw(); } }) : null,
             opts.links === false ? null : list(r.links).slice(0, 4).map(link)),
         placeBox);
+}
+
+// the specifications of a model (hardware reference: electrical - power supplies AC / DC, input voltage, power consumption -,
+// physical, environmental, miscellaneous): a block per page, opened: electrical. None in the data: nothing
+function panwModelSpecs(r) {
+    const specs = (Array.isArray(r.specs) ? r.specs : []).filter(s => s && typeof s === 'object');
+    if (!specs.length) return null;
+    const order = ['electrical', 'physical', 'environmental', 'miscellaneous'];
+    specs.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+    const lines = (ls) => el('div', { class: 'panw-spec-lines' }, (Array.isArray(ls) ? ls : []).map(l => el('div', { class: 'panw-spec-line d' + Math.max(0, Math.min(4, Number(l.d) || 0)), text: String(l.t || '') })));
+    return el('div', { class: 'panw-model-specs' }, el('h3', { text: 'Specifications' }), specs.map((s, i) => el('details', { open: s.kind === 'electrical' && specs.findIndex(x => x.kind === 'electrical') === i },
+        el('summary', {}, el('b', { text: String(s.title || s.kind) }), el('span', { class: 'muted', text: '  ' + String(s.kind || '') })),
+        Array.isArray(s.items)
+            ? el('table', { class: 'panw-spec' }, el('tbody', {}, s.items.map(it => el('tr', {}, el('th', { text: String(it.name || '') }), el('td', {}, lines(it.lines))))))
+            : el('table', { class: 'panw-spec' }, el('thead', {}, el('tr', {}, (s.columns || []).map(c => el('th', { text: String(c) })))),
+                el('tbody', {}, (s.rows || []).map(row => el('tr', {}, (row || []).map(c => el('td', { text: String(c) })))))),
+        /^https:\/\//.test(s.page || '') ? el('p', {}, el('a', { href: s.page, target: '_blank', rel: 'noopener noreferrer', text: 'Hardware reference' })) : null)));
 }
 
 // the explorer of the hardware (the second view of the source "hardware", #page=panw-data&source=hardware&view=explorer):
