@@ -19,6 +19,9 @@ Decisions:
 
 Open:
 
+* product lines: the size tiers of one licence (Prisma Access site add-ons 25 / 50 / 250 Mbps ...) are rows of their own -
+  one row with the tiers as values?
+
 * the catalogue: licences without an entry (Prisma Access, Cortex, SD-WAN / ION, VM-Series credits ...) show the name of
   the list only - extend `licences.json` where the content is known
 * support levels: what Standard / Premium / Platinum / 4-hour / partner enabled cover (the vendor's support page)

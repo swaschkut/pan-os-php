@@ -1440,10 +1440,30 @@ $ov = array_column( $t['rows'], null, 'licence' );
 eq( array( array_keys( $t['columns'] )[0], array_keys( $ov ), $ov['Advanced Threat Prevention']['replaces'], $ov['Advanced Threat Prevention']['bundles'], $ov['Advanced Threat Prevention']['usd_from'],
         $ov['Precision AI Network Security bundle']['includes'], $ov['Advanced WildFire']['code'], PanwData::table( $tmp . '/cache-pl', 'licences' )['rows'][0]['models'],
         array_column( PanwData::table( $tmp . '/cache-pl', 'licences', array( 'q' => 'antivirus' ) )['rows'], 'licence' ), PanwData::table( $tmp . '/cache-pl', 'licences', array( 'kind' => 'Support' ) )['total'] ),
-    array( 'licence', array( 'Precision AI Network Security bundle', 'Advanced DNS Security', 'Advanced Threat Prevention', 'Advanced URL Filtering', 'Advanced WildFire', 'Premium Support' ),
+    array( 'family', array( 'Precision AI Network Security bundle', 'Advanced DNS Security', 'Advanced Threat Prevention', 'Advanced URL Filtering', 'Advanced WildFire', 'Premium Support' ),
         'Threat Prevention', array( 'Precision AI Network Security bundle' ), 200.0, array( 'Advanced Threat Prevention', 'Advanced URL Filtering', 'Advanced WildFire', 'Advanced DNS Security' ), 'AWF',
         array( 'PA-9410', 'PA-9420', 'PA-9450' ), array( 'Advanced Threat Prevention', 'Threat Prevention' ), 1 ),
     'licences: the overview (the default view) - one row per licence of the part numbers the filters leave: what it covers, what it replaced, its bundles, its models, the price of one year' );
+// the whole list: a product line (Prisma Access, XSIAM ...) one row per licence - its part number without term / renewal
+// / HA / lab, a short name from its description; family filter (series of the firewalls / product line); a product
+// written with one blank before the model ("Partner Enabled 4-Hour Premium Support PA-9410") is split
+file_put_contents( $plSite . '/lists.example.org/a/list-3.txt', $priceList( 1, array(
+    array( 'Subscription', 'Prisma Access', 'Prisma Access', 'PAN-PRISMA-ACCESS-MU-ENTERPRISE', 'Prisma Access User Enterprise Edition includes private app access, per user per year', 175 ),
+    array( 'Subscription', 'Prisma Access', 'Prisma Access', 'PAN-PRISMA-ACCESS-MU-ENTERPRISE-3YR', 'Prisma Access User Enterprise Edition includes private app access, 3 years', 470 ),
+    array( 'Subscription', 'Prisma Access', 'Prisma Access', 'PAN-PRISMA-ACCESS-MU-ENTERPRISE-LAB', 'Prisma Access User Enterprise Edition for LAB, per user', 35 ),
+    array( 'Subscription', 'Prisma Access', 'Prisma Access', 'PAN-PRISMA-ACCESS-CASB', 'Prisma Access NG-CASB add-on (users), per user per year', 140 ),
+    array( 'Subscription', 'XSIAM', 'XSIAM', 'PAN-XSIAM-BASE-GB', 'XSIAM Base daily ingestion in GB', 400 ),
+    array( 'Support', '', 'Partner Enabled 4-Hour Premium Support PA-9410', 'PAN-SVC-B4HR-9410', '1 year (12 months), term.', 66 ) ) ) );
+PanwData::update( $tmp . '/cache-pl3', 'licences', $plFetch, array( 'start' => array( 'https://lists.example.org/a/list-3.txt' ) ) );
+$ov3 = PanwData::table( $tmp . '/cache-pl3', 'licences', array( 'family' => 'Prisma Access' ) );
+$sup3 = PanwData::table( $tmp . '/cache-pl3', 'licences', array( 'view' => 'part numbers', 'q' => 'PAN-SVC-B4HR-9410' ) )['rows'][0];
+eq( array( array_map( function( $r ) { return $r['family'] . ' | ' . $r['product'] . ' | ' . $r['licence'] . ' | ' . $r['code'] . ' | ' . $r['skus'] . ' | ' . $r['usd_from']; }, $ov3['rows'] ),
+        PanwData::table( $tmp . '/cache-pl3', 'licences' )['total'], array_column( PanwData::table( $tmp . '/cache-pl3', 'licences' )['choices']['family'], 'label' ),
+        array( $sup3['model'], $sup3['product'], $sup3['code'], $sup3['family'] ), PanwData::table( $tmp . '/cache-pl3', 'licences', array( 'family' => 'PA-9400 Series', 'kind' => 'Support' ) )['total'] ),
+    array( array( 'Prisma Access | Prisma Access | Prisma Access NG-CASB add-on (users) | PAN-PRISMA-ACCESS-CASB | 1 | 140', 'Prisma Access | Prisma Access | Prisma Access User Enterprise Edition includes private app access | PAN-PRISMA-ACCESS-MU-ENTERPRISE | 2 | 175' ),
+        11, array( 'PA-9000 Series (1)', 'PA-9400 Series (61)', 'Prisma Access (4)', 'XSIAM (1)' ), array( 'PA-9410', 'Partner Enabled 4-Hour Premium Support', 'B4HR', 'PA-9400 Series' ), 2 ),
+    'licences: the whole list - a licence of a product line per part number (term / lab not apart), family filter and its values, a product and model in one field split' );
+
 // the model: itself (PA-941 is not PA-9410), "PA-94*" every model that starts so; -3Y as -3YR
 eq( array( PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'PA-941' ) )['total'], PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'pa-9410' ) )['total'],
         PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'PA-94*' ) )['total'], $an( 'PAN-PA-9410-SAAS-INLINE-3Y-R', 'PA-9410' ), $an( 'PAN-SVC-4HR-PLAT-9410', 'PA-9410', '4-hr Platinum Support', 'Support' ) ),

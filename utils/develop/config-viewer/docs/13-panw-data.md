@@ -141,7 +141,11 @@ the licences of a model can be read:
 
 * view **overview** (default): one row per licence - what it covers, what it replaced (Threat Prevention ->
   Advanced Threat Prevention ...), the bundles it is part of (for a bundle: the licences it holds), the models it is
-  sold for and the list price of one year. With the filter **Model** (`PA-440`): the licences of that model.
+  sold for and the list price of one year. With the filter **Model** (`PA-440`): the licences of that model. The
+  licences of the firewalls / appliances are one row each for all models; every other product line of the list
+  (Prisma Access, XSIAM, Cortex XDR, CloudGenix ...) has one row per licence (its part number without term, renewal,
+  HA pair, lab) with a short name, the description and its price. The filter **Family** chooses a series of the
+  firewalls (PA-400 Series) or a product line (Prisma Access).
 * view **part numbers**: every part number with model, licence, kind (subscription, bundle, support, hardware, spare,
   lab, accessory, service), term, renewal, HA pair, lab / NFR, the list prices and its description.
 * view **matrix**: model x licence - per model the price of its main product and of every licence and support level for

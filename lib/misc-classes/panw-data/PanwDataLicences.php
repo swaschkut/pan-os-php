@@ -83,7 +83,7 @@ class PanwDataLicences extends PanwDataSource
 
     public function columns(): array
     {
-        return array( 'model' => 'Model', 'licence' => 'Licence', 'kind' => 'Kind', 'sku' => 'Part number', 'term' => 'Term (years)', 'renewal' => 'Renewal', 'ha' => 'HA pair',
+        return array( 'family' => 'Family', 'model' => 'Model', 'licence' => 'Licence', 'kind' => 'Kind', 'sku' => 'Part number', 'term' => 'Term (years)', 'renewal' => 'Renewal', 'ha' => 'HA pair',
             'variant' => 'Variant', 'usd' => 'USD', 'cad' => 'CAD', 'includes' => 'Includes', 'description' => 'Description', 'change' => 'Lists', 'source' => 'Source' );
     }
 
@@ -91,6 +91,7 @@ class PanwDataLicences extends PanwDataSource
     {
         return array( 'view' => array( 'label' => 'View', 'kind' => 'choice', 'choices' => array( 'overview', 'part numbers', 'matrix' ) ),
             'q' => array( 'label' => 'Search (e.g. PA-440, PAN-PA-440-ATP, wildfire)', 'kind' => 'text' ),
+            'family' => array( 'label' => 'Family (series / product line)', 'kind' => 'choice', 'choices' => array(), 'list' => TRUE ),
             'model' => array( 'label' => 'Model (PA-440; PA-4*: every model that starts so)', 'kind' => 'text' ),
             'licence' => array( 'label' => 'Licence', 'kind' => 'text' ),
             'kind' => array( 'label' => 'Kind', 'kind' => 'choice', 'choices' => array( 'Subscription', 'Bundle', 'Support', 'Hardware', 'Spare', 'Lab', 'Accessory', 'Service', 'Other' ) ),
@@ -273,11 +274,63 @@ class PanwDataLicences extends PanwDataSource
             $price = array();
             foreach( $columns as $i => $cur )
                 $price[$cur] = isset( $prices[$i] ) && preg_match( '/\d/', $prices[$i] ) ? (float)preg_replace( '/[^0-9.]/', '', $prices[$i] ) : null;
-            $rows[] = array( 'group' => $f[0], 'product' => implode( ' ', array_slice( $f, 1, $at - 2 ) ), 'model' => $f[$at - 1], 'sku' => $f[$at],
+            list( $product, $model ) = self::productModel( implode( ' ', array_slice( $f, 1, $at - 2 ) ), $f[$at - 1] );
+            $rows[] = array( 'group' => $f[0], 'product' => $product, 'model' => $model, 'sku' => $f[$at],
                 'description' => mb_substr( trim( (string)preg_replace( '/\s+/u', ' ', implode( ' ', array_merge( $desc, array_slice( $f, $at + 1 ) ) ) ) ), 0, self::TEXT_MAX ), 'prices' => $price );
             $desc = array();
         }
         return array( 'columns' => $columns, 'effective' => $effective, 'rows' => $rows, 'skipped' => $skipped );
+    }
+
+    /**
+     * product and model of a row: a product written with only one blank before the model is one field ("Partner Enabled
+     * 4-Hour Premium Support PA-440", no product) - the last word is the model, the rest the product
+     */
+    public static function productModel( string $product, string $model ): array
+    {
+        if( $product === '' && preg_match( '/^(.+\S)\s+(\S+)$/', $model, $m ) )
+            return array( $m[1], $m[2] );
+        return array( $product, $model );
+    }
+
+    /** a firewall / appliance (a model of the hardware: PA-440, M-700, WF-500, PRA-25), not a product line (Prisma Access, XSIAM) */
+    public static function isDevice( string $model ): bool
+    {
+        return (bool)preg_match( '/^(PA|M|WF|PRA)-\d/i', $model );
+    }
+
+    /**
+     * the family of a part number: the series of a firewall / appliance (PA-400 Series), else the product line of the list
+     * (its column Model: Prisma Access, XSIAM, CloudGenix ...)
+     */
+    public static function family( string $model ): string
+    {
+        return self::isDevice( $model ) ? self::series( $model ) : ( $model !== '' ? $model : 'Other' );
+    }
+
+    /** a short name of a licence of a product line: its description up to the first sentence / comma (not in brackets) */
+    public static function shortName( string $description, string $sku ): string
+    {
+        $d = trim( $description );
+        $depth = 0;
+        $len = mb_strlen( $d );
+        for( $i = 0; $i < $len; $i++ )
+        {
+            $c = mb_substr( $d, $i, 1 );
+            if( $c === '(' )
+                $depth++;
+            elseif( $c === ')' )
+                $depth = max( 0, $depth - 1 );
+            elseif( $depth === 0 && ( $c === ',' || $c === ';' || ( $c === '.' && ( $i + 1 >= $len || mb_substr( $d, $i + 1, 1 ) === ' ' ) ) ) && $i >= 8 )
+            {
+                $d = mb_substr( $d, 0, $i );
+                break;
+            }
+        }
+        $d = trim( $d );
+        if( mb_strlen( $d ) > 100 )
+            $d = rtrim( mb_substr( $d, 0, 97 ) ) . '...';
+        return $d !== '' ? $d : $sku;
     }
 
     /** our catalogue of licences: key (the licence part of a part number) => array( name, kind, includes, replaces, replaced_by ) */
@@ -404,7 +457,9 @@ class PanwDataLicences extends PanwDataSource
         // the term of a subscription / support without "-3YR": the description says it, else one year
         if( $term === 0 && in_array( $kind, array( 'Subscription', 'Bundle', 'Support' ), TRUE ) )
             $term = preg_match( '/\b(\d)[\s-]*years?\b/i', $description, $m ) ? (int)$m[1] : 1;
-        return array( 'code' => $base, 'kind' => $kind, 'licence' => $licence, 'term' => $term, 'renewal' => $renewal, 'ha' => $ha, 'variant' => $variant, 'includes' => $includes );
+        // the part number without term, renewal, HA pair, lab / NFR: one licence of a product line
+        $plain = (string)preg_replace( '/-(LAB|NFR)\d?$/', '', $rest );
+        return array( 'code' => $base, 'kind' => $kind, 'licence' => $licence, 'term' => $term, 'renewal' => $renewal, 'ha' => $ha, 'variant' => $variant, 'includes' => $includes, 'base' => $plain );
     }
 
     public function allRows( string $dir ): array
@@ -423,6 +478,8 @@ class PanwDataLicences extends PanwDataSource
         {
             if( !is_array( $r ) || !is_string( $r['sku'] ?? null ) )
                 continue;
+            // (data of an update before the split of product and model: split here)
+            list( $r['product'], $r['model'] ) = self::productModel( (string)( $r['product'] ?? '' ), (string)( $r['model'] ?? '' ) );
             $a = self::analyse( $r['sku'], (string)( $r['model'] ?? '' ), (string)( $r['product'] ?? '' ), (string)( $r['group'] ?? '' ), (string)( $r['description'] ?? '' ) );
             $in = array_map( 'strval', array_keys( (array)( $r['prices'] ?? array() ) ) );
             $of = $lists[(string)( $r['list'] ?? '' )] ?? null;
@@ -435,7 +492,8 @@ class PanwDataLicences extends PanwDataSource
                 elseif( isset( $r['prices']['1']['USD'], $r['prices']['2']['USD'] ) && abs( $r['prices']['1']['USD'] - $r['prices']['2']['USD'] ) > 0.005 )
                     $change = 'price changed';
             }
-            $rows[] = array( 'model' => (string)( $r['model'] ?? '' ), 'licence' => $a['licence'], 'kind' => $a['kind'], 'sku' => $r['sku'], 'code' => $a['code'],
+            $rows[] = array( 'family' => self::family( (string)( $r['model'] ?? '' ) ), 'product' => (string)( $r['product'] ?? '' ), 'base' => $a['base'],
+                'model' => (string)( $r['model'] ?? '' ), 'licence' => $a['licence'], 'kind' => $a['kind'], 'sku' => $r['sku'], 'code' => $a['code'],
                 'term' => $a['term'] > 0 ? (string)$a['term'] : '', 'renewal' => $a['renewal'] ? 'yes' : 'no', 'ha' => $a['ha'] ? 'yes' : '', 'variant' => $a['variant'],
                 'usd' => is_numeric( $mine['USD'] ?? null ) ? (float)$mine['USD'] : null, 'cad' => is_numeric( $mine['CAD'] ?? null ) ? (float)$mine['CAD'] : null, 'includes' => $a['includes'], 'description' => (string)( $r['description'] ?? '' ),
                 'change' => $change, 'prices' => (array)( $r['prices'] ?? array() ),
@@ -450,7 +508,7 @@ class PanwDataLicences extends PanwDataSource
     /** the columns of the overview (view "overview") */
     public static function overviewColumns(): array
     {
-        return array( 'licence' => 'Licence', 'kind' => 'Kind', 'code' => 'Part number key', 'includes' => 'Includes', 'replaces' => 'Replaces', 'replaced_by' => 'Replaced by',
+        return array( 'family' => 'Family', 'product' => 'Product', 'licence' => 'Licence', 'kind' => 'Kind', 'code' => 'Part number key', 'description' => 'Description', 'includes' => 'Includes', 'replaces' => 'Replaces', 'replaced_by' => 'Replaced by',
             'bundles' => 'Part of bundle', 'models' => 'Models', 'usd_from' => 'USD / year from', 'usd_to' => 'USD / year to', 'usd_ha_from' => 'USD / year HA device from',
             'usd_ha_to' => 'USD / year HA device to', 'skus' => 'Part numbers', 'source' => 'Source' );
     }
@@ -505,10 +563,15 @@ class PanwDataLicences extends PanwDataSource
             // lab / NFR part numbers: in the view "part numbers" only
             if( !in_array( $r['kind'], array( 'Subscription', 'Bundle', 'Support' ), TRUE ) || $r['licence'] === '' || $r['variant'] !== '' )
                 continue;
-            $k = $r['kind'] . '|' . $r['licence'];
+            // a licence of the firewalls / appliances: one row for all models (Advanced Threat Prevention); a licence of a
+            // product line (Prisma Access, XSIAM ...): one row per part number without term / renewal / HA / lab
+            $device = self::isDevice( $r['model'] );
+            $k = $device ? $r['kind'] . '|' . $r['licence'] : $r['kind'] . '|' . $r['model'] . '|' . $r['base'];
             if( !isset( $by[$k] ) )
-                $by[$k] = array( 'licence' => $r['licence'], 'kind' => $r['kind'], 'code' => isset( $cat[$r['code']] ) || in_array( $r['kind'], array( 'Bundle', 'Support' ), TRUE ) ? $r['code'] : '', 'includes' => array(),
-                    'models' => array(), 'usd' => array(), 'usd_ha' => array(), 'skus' => 0, 'source' => $r['source'] );
+                $by[$k] = array( 'family' => $device ? 'Firewalls / appliances' : $r['family'], 'product' => $device ? '' : $r['product'],
+                    'licence' => $device ? $r['licence'] : self::shortName( $r['description'], $r['base'] ), 'kind' => $r['kind'],
+                    'code' => $device ? ( isset( $cat[$r['code']] ) || in_array( $r['kind'], array( 'Bundle', 'Support' ), TRUE ) ? $r['code'] : '' ) : $r['base'],
+                    'description' => $device ? '' : $r['description'], 'includes' => array(), 'models' => array(), 'usd' => array(), 'usd_ha' => array(), 'skus' => 0, 'source' => $r['source'] );
             $by[$k]['skus']++;
             if( $by[$k]['code'] === '' && isset( $cat[$r['code']] ) && $cat[$r['code']]['name'] === $r['licence'] )
                 $by[$k]['code'] = $r['code'];
@@ -533,14 +596,17 @@ class PanwDataLicences extends PanwDataSource
             $e = $cat[$b['code']] ?? array();
             $models = array_keys( $b['models'] );
             usort( $models, 'strnatcasecmp' );
-            $rows[] = array( 'licence' => $b['licence'], 'kind' => $b['kind'], 'code' => $b['code'], 'includes' => $b['includes'],
+            $rows[] = array( 'family' => $b['family'], 'product' => $b['product'], 'licence' => $b['licence'], 'kind' => $b['kind'], 'code' => $b['code'], 'description' => $b['description'], 'includes' => $b['includes'],
                 'replaces' => $name( $e['replaces'] ?? null ), 'replaced_by' => $name( $e['replaced_by'] ?? null ),
                 'bundles' => array_keys( $bundles[strtolower( $b['licence'] )] ?? array() ), 'models' => array_slice( $models, 0, self::MODELS_MAX ),
                 'usd_from' => count( $b['usd'] ) ? min( $b['usd'] ) : null, 'usd_to' => count( $b['usd'] ) ? max( $b['usd'] ) : null,
                 'usd_ha_from' => count( $b['usd_ha'] ) ? min( $b['usd_ha'] ) : null, 'usd_ha_to' => count( $b['usd_ha'] ) ? max( $b['usd_ha'] ) : null, 'skus' => $b['skus'], 'source' => $b['source'] );
         }
         $order = array( 'Bundle' => 0, 'Subscription' => 1, 'Support' => 2 );
-        usort( $rows, function( $a, $b ) use ( $order ) { return array( $order[$a['kind']], -count( $a['models'] ), $a['licence'] ) <=> array( $order[$b['kind']], -count( $b['models'] ), $b['licence'] ); } );
+        // the licences of the firewalls / appliances first, then the product lines by name
+        usort( $rows, function( $a, $b ) use ( $order ) {
+            return array( $a['family'] !== 'Firewalls / appliances', strtolower( $a['family'] ), $order[$a['kind']], -count( $a['models'] ), strtolower( $a['product'] . ' ' . $a['licence'] ) )
+                <=> array( $b['family'] !== 'Firewalls / appliances', strtolower( $b['family'] ), $order[$b['kind']], -count( $b['models'] ), strtolower( $b['product'] . ' ' . $b['licence'] ) ); } );
         return $rows;
     }
 
@@ -794,8 +860,26 @@ class PanwDataLicences extends PanwDataSource
             'warnings' => $warnings );
     }
 
+    /** the values of the filter family: the series of the firewalls / appliances, then the product lines (with their number of part numbers) */
+    public function choices( string $dir ): array
+    {
+        $n = array();
+        foreach( $this->allRows( $dir ) as $r )
+            $n[$r['family']] = ( $n[$r['family']] ?? 0 ) + 1;
+        $out = array();
+        foreach( $n as $f => $count )
+            $out[] = array( 'value' => $f, 'label' => $f . ' (' . $count . ')', 'group' => preg_match( '/^(PA|M|WF|PRA)-\d+ Series$/', $f ) ? 'Firewalls / appliances' : 'Product lines' );
+        usort( $out, function( $a, $b ) { return array( $a['group'] !== 'Firewalls / appliances', $a['value'] ) <=> array( $b['group'] !== 'Firewalls / appliances', $b['value'] ); } );
+        return array( 'family' => $out );
+    }
+
     public function match( array $row, array $filter ): bool
     {
+        // family: the value of the list (a series / a product line)
+        $v = trim( (string)( $filter['family'] ?? '' ) );
+        if( $v !== '' && strcasecmp( (string)( $row['family'] ?? '' ), $v ) !== 0 )
+            return FALSE;
+        unset( $filter['family'] );
         // model: the model itself (PA-410 is not PA-410R), with a "*" at its end every model that starts so
         $v = trim( (string)( $filter['model'] ?? '' ) );
         if( $v !== '' && ( substr( $v, -1 ) === '*' ? stripos( (string)$row['model'], rtrim( $v, '*' ) ) !== 0 : strcasecmp( (string)$row['model'], $v ) !== 0 ) )
