@@ -605,6 +605,20 @@ $fam = PanwDataHardware::assign( array( 'name' => 'PA-9400 Series', 'models' => 
 eq( array( array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $fam['front'] ), array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $fam['back'] ), $fam['parts'][1]['models'], $fam['models'] ),
     array( array( 'PA-9410 PA-9420', 'PA-9450', 'PA-9460 PA-9470 PA-9480', 'PA-94R', '' ), array( 'PA-9460', 'PA-9470 PA-9450' ), array( 'PA-9410', 'PA-9420' ), array( 'PA-9420', 'PA-9410', 'PA-9450', 'PA-9460', 'PA-9470', 'PA-9480', 'PA-94R' ) ),
     'hardware: a picture belongs to the group of its component table (by file name, page title, text); the group of its own panel first; the family name is no model; a table without models inherits; a picture shown in the sections of two models is for both; views from the top / bottom / side are left out' );
+// PoE models: the full names of the vendor (PA-9510-POE, PA-94R-POE-D-5G) - from the data and from the pages of the tables; a
+// short name of a text / of older data is replaced, a table of an overview page that cannot say which model is left out
+eq( PanwDataHardware::modelsIn( 'The PA-9510-POE, PA-94R-POE-D-5G and PA-96R-POE-5G; PA-415-5G; the PA-9500 Series' ), array( 'PA-9510-POE', 'PA-94R-POE-D-5G', 'PA-96R-POE-5G', 'PA-415-5G' ), 'hardware: models with -POE / -D / -5G' );
+$poe = PanwDataHardware::assign( array( 'name' => 'PA-90R Series', 'models' => array( 'PA-94R', 'PA-92R-5G' ),
+    'front' => array( array( 'url' => 'https://x/a/pa-94r-poe-5g-front.png', 'label' => 'Components', 'models' => array() ), array( 'url' => 'https://x/a/pa-94r-poe-d-5g-front.png', 'label' => 'Components', 'models' => array() ) ),
+    'back' => array(),
+    'parts' => array( array( 'panel' => 'front', 'models' => array( 'PA-94R' ), 'page' => 'https://x/a/pa-90r-series-firewall-components.html', 'entries' => array( 1 ) ),
+        array( 'panel' => 'front', 'models' => array( 'PA-94R' ), 'page' => 'https://x/a/pa-94r-poe-components.html', 'entries' => array( 2 ) ),
+        array( 'panel' => 'front', 'models' => array( 'PA-94R' ), 'page' => 'https://x/a/pa-94r-poe-d-5g-components.html', 'entries' => array( 3 ) ),
+        array( 'panel' => 'front', 'models' => array( 'PA-92R-5G' ), 'page' => 'https://x/a/pa-90r-series-firewall-components.html', 'entries' => array( 4 ) ) ) ) );
+eq( array( $poe['models'], array_map( function( $s ) { return implode( ' ', $s['models'] ) . ':' . $s['entries'][0]; }, $poe['parts'] ), array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $poe['front'] ) ),
+    array( array( 'PA-94R-POE', 'PA-94R-POE-D-5G', 'PA-92R-5G' ), array( 'PA-94R-POE:2', 'PA-94R-POE-D-5G:3', 'PA-92R-5G:4' ), array( 'PA-94R-POE', 'PA-94R-POE-D-5G' ) ),
+    'hardware: PoE models by their full names - models, tables (by their page), drawings (by their file name)' );
+
 // a product picture on black: white, cut to the device (needs the GD extension - without it nothing changes)
 if( function_exists( 'imagecreatetruecolor' ) )
 {
@@ -657,7 +671,7 @@ eq( array( $l3410['back'], $l3410['shared_back'], array_column( array_filter( $l
 mkdir( $tmp . '/no-overrides' );
 PanwDataHardware::$overridesDir = $tmp . '/no-overrides';
 eq( PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0]['pins'], array(), 'hardware: without a file no markers' );
-// the files pan-os-php ships: every one a JSON object with markers n / x / y in 0-100, numbers once per drawing
+// the files pan-os-php ships: every one a JSON object with markers n / x / y in 0-100 (a drawing may show a number twice)
 PanwDataHardware::$overridesDir = null;
 $bad = array();
 $shipped = (array)glob( __DIR__ . '/../lib/resources/panw-hardware/drawings/*.json' );
@@ -667,7 +681,7 @@ foreach( $shipped as $file )
     $ns = array();
     foreach( (array)( $j['pins'] ?? array( 'x' ) ) as $pin )
     {
-        if( !is_array( $pin ) || !isset( $pin['n'], $pin['x'], $pin['y'] ) || $pin['x'] < 0 || $pin['x'] > 100 || $pin['y'] < 0 || $pin['y'] > 100 || isset( $ns[$pin['n']] ) )
+        if( !is_array( $pin ) || !isset( $pin['n'], $pin['x'], $pin['y'] ) || $pin['x'] < 0 || $pin['x'] > 100 || $pin['y'] < 0 || $pin['y'] > 100 )
             $bad[basename( $file )] = TRUE;
         $ns[$pin['n'] ?? ''] = TRUE;
     }

@@ -422,10 +422,21 @@ class PanwDataProductComparison extends PanwDataSource
     {
         $d = $this->data( $dir );
         $out = array();
+        $hw = $this->otherDir( 'hardware' );
+        $hwRows = $hw !== null ? PanwData::source( 'hardware' )->allRows( $hw ) : array();
+        $isHw = array();
+        foreach( $hwRows as $r )
+            $isHw[self::key( $r['model'] )] = TRUE;
         foreach( $d['products'] as $k => $p )
+        {
+            // a product without a value that came from a name of the hardware source which is no model there any more
+            // (PA-1510, PA-54R: the vendor names them PA-1510-POE, PA-54R-POE): not offered
+            if( $hw !== null && count( (array)( $p['values'] ?? array() ) ) === 0 && !isset( $isHw[$k] ) && preg_match( '/^pa-/', (string)$k ) )
+                continue;
             $out[$k] = array( 'name' => $p['name'], 'group' => $p['series'] !== '' ? $p['series'] : 'Other', 'compare' => $k, 'hardware' => null, 'vm' => null );
-        if( ( $hw = $this->otherDir( 'hardware' ) ) !== null )
-            foreach( PanwData::source( 'hardware' )->allRows( $hw ) as $r )
+        }
+        if( $hw !== null )
+            foreach( $hwRows as $r )
             {
                 $k = self::key( $r['model'] );
                 // PA-1510 of the hardware is pa-1510-poe of the comparison

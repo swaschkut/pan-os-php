@@ -53,7 +53,7 @@ class PanwDataHardware extends PanwDataSource
     const PAGER_MAX = 6;        // pages followed (next) when the start page links no front panel page
     const KINDS = array( 'PA' => 'Firewall', 'M' => 'Panorama / Log Collector (M)', 'WF' => 'WildFire appliance', 'ION' => 'Prisma SD-WAN ION' );
     const STATES = array( 'current', 'announced', 'end of sale', 'end of life' );
-    const MODEL_RE = '/(?<![A-Za-z0-9-])((?:PA|M|WF)-\d{2,4}R?(?:-5G)?(?:-B)?)(?![A-Za-z0-9])(?!\s+(?:Series|series|Firewall Series))|\bION\s+\d{4}H?(?:-S)?\b/';
+    const MODEL_RE = '/(?<![A-Za-z0-9-])((?:PA|M|WF)-\d{2,4}R?(?:-POE)?(?:-D)?(?:-5G)?(?:-B)?)(?![A-Za-z0-9])(?!\s+(?:Series|series|Firewall Series))|\bION\s+\d{4}H?(?:-S)?\b/';
 
     /** @var array dir => rows */
     private static $rowCache = array();
@@ -679,11 +679,18 @@ class PanwDataHardware extends PanwDataSource
         $out = array();
         foreach( (array)$tokens as $t )
         {
-            // the model of that name, else the longest model the name starts with (pa-54r-poe-d-5g: PA-54R)
+            // the model of that name, else the longest model the name starts with (pa-54r-poe-5g: PA-54R-POE)
             $best = null;
             foreach( $known as $k )
                 if( ( strcasecmp( $k, 'PA-' . $t ) === 0 || stripos( 'PA-' . $t . '-', $k . '-' ) === 0 ) && ( $best === null || strlen( $k ) > strlen( $best ) ) )
                     $best = $k;
+            // else the one PoE model of that number (pa-1510-front-view: PA-1510-POE)
+            if( $best === null )
+            {
+                $poe = array_values( array_filter( $known, function( $k ) use ( $t ) { return stripos( $k, 'PA-' . $t . '-POE' ) === 0; } ) );
+                if( count( $poe ) === 1 )
+                    $best = $poe[0];
+            }
             if( $best !== null && !in_array( $best, $out, TRUE ) )
                 $out[] = $best;
         }
@@ -704,6 +711,58 @@ class PanwDataHardware extends PanwDataSource
         if( self::prefix( (string)$f['name'] ) !== 'PA' )
             return $f;
         $pseudo = function( string $m ) use ( $f ): bool { return $m === $f['name'] || $m . ' Series' === $f['name'] || (bool)preg_match( '/ Series$/', $m ); };
+        // PoE models: the vendor names them PA-1510-POE, PA-54R-POE, PA-54R-POE-D-5G - a text (and data of an older update)
+        // may say PA-1510 / PA-54R. The full names: the ones the data has, and the ones the pages of the component tables
+        // are named after (pa-54r-poe-d-5g-components). A short name is replaced by its full names - in a table by the
+        // ones its page names; a table of an overview page that cannot say which one is left out
+        $ofPage = function( string $page ): array {
+            $out = array();
+            if( preg_match_all( '/pa-(\d{2,4}r?-poe(?:-d)?(?:-5g)?)(?![a-z0-9])/', strtolower( pathinfo( (string)parse_url( $page, PHP_URL_PATH ), PATHINFO_FILENAME ) ), $m ) )
+                foreach( $m[1] as $v )
+                    $out[] = 'PA-' . strtoupper( $v );
+            return $out;
+        };
+        $full = array();
+        $names = (array)$f['models'];
+        foreach( (array)( $f['parts'] ?? array() ) as $sec )
+            $names = array_merge( $names, (array)( $sec['models'] ?? array() ), $ofPage( (string)( $sec['page'] ?? '' ) ) );
+        foreach( array_unique( $names ) as $m )
+            if( is_string( $m ) && preg_match( '/^(PA-\d{2,4}R?)-POE/', $m, $mm ) )
+                $full[$mm[1]][$m] = TRUE;
+        if( count( $full ) )
+        {
+            $long = function( array $models, array $prefer = array() ) use ( $full ): array {
+                $out = array();
+                foreach( $models as $m )
+                {
+                    $to = isset( $full[$m] ) ? ( count( array_intersect( array_keys( $full[$m] ), $prefer ) ) ? array_values( array_intersect( array_keys( $full[$m] ), $prefer ) ) : array_keys( $full[$m] ) ) : array( $m );
+                    foreach( $to as $t )
+                        if( !in_array( $t, $out, TRUE ) )
+                            $out[] = $t;
+                }
+                return $out;
+            };
+            $named = array();
+            foreach( (array)( $f['parts'] ?? array() ) as $sec )
+                foreach( $ofPage( (string)( $sec['page'] ?? '' ) ) as $m )
+                    $named[$m] = TRUE;
+            $parts = array();
+            foreach( (array)( $f['parts'] ?? array() ) as $sec )
+            {
+                $short = array_values( array_filter( (array)( $sec['models'] ?? array() ), function( $m ) use ( $full ) { return isset( $full[$m] ); } ) );
+                $here = $ofPage( (string)( $sec['page'] ?? '' ) );
+                // an overview page: its tables come again on the page of each model
+                if( count( $short ) && count( $here ) === 0 && count( array_filter( $short, function( $m ) use ( $full, $named ) { return count( array_intersect_key( $full[$m], $named ) ) > 0; } ) ) === count( $short ) )
+                    continue;
+                $sec['models'] = $long( (array)( $sec['models'] ?? array() ), $here );
+                $parts[] = $sec;
+            }
+            $f['parts'] = $parts;
+            $f['models'] = $long( (array)$f['models'] );
+            foreach( array( 'front', 'back' ) as $side )
+                foreach( (array)( $f[$side] ?? array() ) as $i => $p )
+                    $f[$side][$i]['models'] = $long( (array)( $p['models'] ?? array() ) );
+        }
         $last = array();
         foreach( (array)( $f['parts'] ?? array() ) as $i => $sec )
         {
