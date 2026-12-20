@@ -622,7 +622,7 @@ eq( PanwDataHardware::whiten( $tmp . '/no-such-file.png' ), null, 'hardware: whi
 $ov = $tmp . '/overrides';
 mkdir( $ov . '/drawings', 0700, TRUE );
 mkdir( $ov . '/models', 0700, TRUE );
-file_put_contents( $ov . '/drawings/pa-3200-series-front-1.json', json_encode( array( 'pins' => array( array( 'n' => 1, 'x' => 20.5, 'y' => 70, 'items' => array( '1', '2' ) ),
+file_put_contents( $ov . '/drawings/front-panel-3260.json', json_encode( array( 'pins' => array( array( 'n' => 1, 'x' => 20.5, 'y' => 70, 'items' => array( '1', '2' ) ),
     array( 'n' => 3, 'x' => 60, 'y' => 70 ), array( 'n' => 5, 'x' => 80.1234567, 'y' => 70 ), array( 'n' => 9, 'x' => 140, 'y' => 5 ) ) ) ) );
 file_put_contents( $ov . '/models/pa-3220.json', json_encode( array( 'reviewed' => '2026-12-19', 'notes' => array( 'A note.', 7 ),
     'parts' => array( 'front:5' => array( 'text' => 'Our own sentence.' ), 'back:2' => array( 'hide' => TRUE ) ) ) ) );
@@ -633,13 +633,24 @@ eq( array( array_map( function( $x ) { return $x['n'] . '@' . $x['x'] . ',' . $x
         array_column( array_filter( $o3220['parts'], function( $c ) { return $c['panel'] === 'back' || $c['item'] === '5'; } ), 'text', 'name' ), $o3220['missing'] ),
     array( array( '1@20.5,70>1+2 pa-3200-series-front-1.png', '5@80.123,70>5 pa-3200-series-front-1.png' ), '2026-12-19', array( 'A note.' ),
         array( 'HA1-A and HA1-B ports' => 'Our own sentence.', 'System drive' => 'One 240GB solid-state drive (SSD) for the system files and logs.', 'Power supply inputs' => 'Two power supplies (AC or DC). The second one is for redundancy.' ),
-        array( 'drawings/pa-3200-series-front-1.json: a marker needs n, x and y (0-100)' ) ),
+        array( 'drawings/front-panel-3260.json: a marker needs n, x and y (0-100)' ) ),
     'hardware: overrides - the markers of a drawing (only of components the model has: no QSFP+ on a PA-3220; a position outside 0-100 is reported), a text of our own, a hidden component, notes, the review date' );
 eq( array( PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3250' ) )['rows'][0]['missing'], PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3000' ) )['rows'][0]['missing'], PanwData::table( $root9, 'hardware', array( 'q' => 'M-200' ) )['rows'][0]['missing'],
         PanwDataHardware::override( '../../etc/passwd' ), PanwDataHardware::modelKey( 'PA-1510-POE' ) ),
-    array( array( 'models/pa-3250.json is no JSON object', 'drawings/pa-3200-series-front-1.json: a marker needs n, x and y (0-100)' ),
+    array( array( 'models/pa-3250.json is no JSON object', 'drawings/front-panel-3260.json: a marker needs n, x and y (0-100)' ),
         array( 'no front panel drawing', 'no components (no panel table in the hardware reference, or a table of another form)' ), array(), null, 'pa-1510-poe' ),
     'hardware: the check of the data - a broken file, a firewall without drawing / components; an appliance is not checked; only files of the folder' );
+// a marker file is named after the picture of the vendor (the same in every installation), not after the file of the cache
+eq( $o3220['names'], array( 'pa-3200-series-front-1.png' => 'front-panel-3260', 'pa-3200-series-back-1.png' => 'back-panel-3200' ), 'hardware: the names of the drawings at the vendor' );
+// a panel that is the one of another model: its drawings and components
+unlink( $ov . '/models/pa-3250.json' );
+file_put_contents( $ov . '/models/pa-3410.json', json_encode( array( 'like' => array( 'back' => 'PA-3220' ) ) ) );
+// (the rows are kept per folder within one process)
+PanwDataHardware::$overridesDir = $ov . '/.';
+$l3410 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3410' ) )['rows'][0];
+eq( array( $l3410['back'], $l3410['shared_back'], array_column( array_filter( $l3410['parts'], function( $c ) { return $c['panel'] === 'back'; } ), 'name' ), $l3410['names']['pa-3200-series-back-1.png'] ?? null ),
+    array( array( 'pa-3200-series-back-1.png' ), array( 'PA-3220', 'PA-3250', 'PA-3260', 'PA-3410' ), array( 'System drive', 'Exhaust fan tray', 'Power supply inputs' ), 'back-panel-3200' ),
+    'hardware: "like" - the back panel of another model (drawing, shared, the components of the reference, the name of the drawing)' );
 PanwDataHardware::$overridesDir = null;
 eq( PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0]['pins'], array(), 'hardware: without a file no markers' );
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' search=PA-3260' );

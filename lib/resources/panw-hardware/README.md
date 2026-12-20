@@ -6,8 +6,10 @@ request - no update of the data is needed after a change. Reader: `PanwDataHardw
 
 ## drawings/<picture>.json - the markers of a drawing
 
-`<picture>`: the file name of the drawing in the PANW data in lower case, without its ending (e.g.
-`pa-3200-series-front-1`). One file per drawing - models that share a drawing share it.
+`<picture>`: the name of the picture **at the vendor**, in lower case, without its ending (`pa-1420-front` for
+`…/hardware/pa-1400/PA-1420-front.png`; other characters than `a-z 0-9 . _ -` become `-`). It is the same in every
+installation - the file name in the cache of the PANW data (`pa-1400-series-front-1.png`) is not. The rows of the source
+carry it (`names`: cache file => name). One file per drawing - models that share a drawing share it.
 
 ```json
 {
@@ -43,6 +45,17 @@ request - no update of the data is needed after a change. Reader: `PanwDataHardw
 * `notes`: shown above the views (e.g. two vendor documents that differ)
 * `parts`: per `<panel>:<item>` a name / category / summary / text of our own instead of the one of the reference, or
   `hide`
+
+The drawings of the vendor carry numbered call-outs already (a disc with the item number and a line to the component):
+a marker sits on that disc, with its number. The files of this folder were made from the drawings of the PANW data of
+2026-12-18 - the discs found in the picture, the number of every disc checked by eye. A drawing the vendor replaces by
+another file has no markers until its file is added.
+
+## models/<model key>.json - "like"
+
+`"like": { "back": "PA-5220" }` (or `"front"`): the panel of this model is the one of that model - its drawings and its
+components are shown for this model too. For a panel the reference shows and lists for one model only although the
+others have the same (PA-5250 / PA-5260 / PA-5280: decided by the maintainer 2026-12-20).
 
 A file that is no JSON object, and a marker without a valid position, show up in the data check of the explorer
 (administrators) and in the row (`missing`).

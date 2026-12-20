@@ -41,6 +41,7 @@ RUN apt-get update --fix-missing \
     php$php_var-yaml \
     php$php_var-ldap \
     php$php_var-sqlite3 \
+    php$php_var-gd \
     python3 \
     python3-pandas \
     python3-bs4 \

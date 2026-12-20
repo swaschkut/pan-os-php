@@ -287,7 +287,7 @@ function panwModelCard(sourceId, r, close, opts) {
         if (placing) img.addEventListener('click', (ev) => {
             ev.stopImmediatePropagation();
             const q = img.getBoundingClientRect();
-            placeBox.textContent += n.replace(/\.[a-z]+$/, '') + '.json:  { "n": "' + (++placed) + '", "x": ' + (100 * (ev.clientX - q.left) / q.width).toFixed(2)
+            placeBox.textContent += ((r.names || {})[n] || n.replace(/\.[a-z]+$/, '')) + '.json:  { "n": "' + (++placed) + '", "x": ' + (100 * (ev.clientX - q.left) / q.width).toFixed(2)
                 + ', "y": ' + (100 * (ev.clientY - q.top) / q.height).toFixed(2) + ', "items": ["' + placed + '"] },\n';
         }, true);
         return box;

@@ -86,9 +86,10 @@ prepared per model. Address: `#page=panw-data&source=hardware&view=explorer[&mod
   against one limit, the documents of the vendor; "Change model" at the top.
 * **Markers on a drawing**: buttons over the drawing, one per component or group of components - a click selects the
   components in the list and shows their description; a click in the list lights the marker. The vendor pages give the
-  drawing and the table, not the position of a component in the picture: positions are files of our own in
-  `lib/resources/panw-hardware/drawings/` (see its `README.md`). Without a file the drawing and the list are shown
-  without markers. Administrators: the button **Marker positions** of a model - every click on the drawing prints one
+  drawing with numbered call-outs and the table, not the position of a call-out in the picture: positions are files of
+  our own in `lib/resources/panw-hardware/drawings/` (see its `README.md`), one per drawing, named after the picture of
+  the vendor - a marker sits on the call-out. pan-os-php ships them for the current firewall families; without a file
+  the drawing and the list are shown without markers. Administrators: the button **Marker positions** of a model - every click on the drawing prints one
   line (x / y in percent) for that file.
 * **Texts of our own, notes, review date** per model: `lib/resources/panw-hardware/models/<key>.json`.
 * **Data check** (administrators): the models with gaps - no front panel drawing, no components, a broken file, a marker

@@ -795,6 +795,8 @@ class PanwDataHardware extends PanwDataSource
                     'end_of_sale' => (string)( $e['end_of_sale'] ?? '' ), 'end_of_life' => (string)( $e['end_of_life'] ?? '' ),
                     'last_os' => str_replace( "\n", ' ', (string)( $e['last_os'] ?? '' ) ), 'replacement' => str_replace( "\n", ', ', (string)( $e['replacement'] ?? '' ) ),
                     'front' => $front, 'front_exact' => $frontExact, 'picture' => (string)( $f['picture']['file'] ?? '' ), 'links' => $mlinks,
+                    // file => the name of the drawing at the vendor (the name of its marker file: the same in every installation)
+                    'names' => self::drawingNames( array_merge( (array)( $f['front'] ?? array() ), (array)( $f['back'] ?? array() ) ), array_merge( $front, $back ) ),
                     // the back panel, the models that share the drawings of this one (front / back), every component of the
                     // panel tables with the number of the drawing
                     'back' => $back, 'back_exact' => $backExact, 'shared' => $shared, 'shared_back' => $sharedBack,
@@ -838,6 +840,30 @@ class PanwDataHardware extends PanwDataSource
                 $r['picture'] = '';
         }
         unset( $r );
+        // a panel that is the one of another model (models/<key>.json: "like": { "back": "PA-5220" }) - where the reference
+        // shows and lists it for that model only: its drawings and components
+        $byModel = array();
+        foreach( $rows as $i => $r )
+            $byModel[$r['model']] = $i;
+        foreach( $rows as &$r )
+        {
+            $own = self::override( 'models/' . self::modelKey( (string)$r['model'] ) . '.json' ) ?? array();
+            foreach( array( 'front' => 'shared', 'back' => 'shared_back' ) as $side => $shared )
+            {
+                $from = is_array( $own['like'] ?? null ) && is_string( $own['like'][$side] ?? null ) ? ( $byModel[$own['like'][$side]] ?? null ) : null;
+                if( $from === null || $rows[$from]['model'] === $r['model'] )
+                    continue;
+                $src = $rows[$from];
+                $r[$side] = $src[$side];
+                $r['names'] = (array)( $r['names'] ?? array() ) + (array)( $src['names'] ?? array() );
+                $r[$side . '_exact'] = $src[$side . '_exact'];
+                $r[$shared] = array_values( array_unique( array_merge( count( $src[$shared] ) ? $src[$shared] : array( $src['model'] ), array( $r['model'] ) ) ) );
+                $r['parts'] = array_values( array_merge( array_filter( $r['parts'], function( $c ) use ( $side ) { return $c['panel'] !== $side; } ),
+                    array_filter( $src['parts'], function( $c ) use ( $side ) { return $c['panel'] === $side; } ) ) );
+                usort( $r['parts'], function( $a, $b ) { return strcmp( $b['panel'], $a['panel'] ); } );
+            }
+        }
+        unset( $r );
         foreach( $rows as &$r )
             $r = self::withOverrides( $r );
         unset( $r );
@@ -858,6 +884,16 @@ class PanwDataHardware extends PanwDataSource
         return is_array( $j ) ? $j : array( '_error' => $path . ' is no JSON object' );
     }
 
+    /** file => the name of the picture at the vendor in lower case without its ending (pa-1420-front), for $files */
+    private static function drawingNames( array $pictures, array $files ): array
+    {
+        $out = array();
+        foreach( $pictures as $p )
+            if( in_array( $p['file'] ?? null, $files, TRUE ) )
+                $out[$p['file']] = (string)preg_replace( '/[^a-z0-9._-]+/', '-', strtolower( pathinfo( (string)parse_url( (string)( $p['url'] ?? '' ), PHP_URL_PATH ), PATHINFO_FILENAME ) ) );
+        return $out;
+    }
+
     /** the key of a model for the overrides and links: lower case, other characters "-" (PA-1510-POE -> pa-1510-poe) */
     public static function modelKey( string $model ): string
     {
@@ -866,7 +902,8 @@ class PanwDataHardware extends PanwDataSource
 
     /**
      * a row with what no page of the vendor gives (the files of lib/resources/panw-hardware, read with every request - no
-     * update needed): pins (panel => list of n / x / y / items / file: the markers of a drawing, drawings/<picture>.json;
+     * update needed): pins (panel => list of n / x / y / items / file: the markers of a drawing, drawings/<name>.json -
+     * <name>: the name of the picture at the vendor, row.names;
      * only markers of components the model has), texts of our own for a component / hidden components, notes, reviewed
      * (models/<key>.json), and missing: what a firewall page lacks (the check of the data)
      */
@@ -900,7 +937,8 @@ class PanwDataHardware extends PanwDataSource
             $items = array_column( array_filter( $parts, function( $c ) use ( $panel ) { return $c['panel'] === $panel; } ), 'item' );
             foreach( (array)( $r[$panel] ?? array() ) as $file )
             {
-                $d = self::override( 'drawings/' . strtolower( pathinfo( $file, PATHINFO_FILENAME ) ) . '.json' ) ?? array();
+                $name = (string)( $r['names'][$file] ?? '' ) !== '' ? $r['names'][$file] : strtolower( pathinfo( $file, PATHINFO_FILENAME ) );
+                $d = self::override( 'drawings/' . $name . '.json' ) ?? array();
                 if( isset( $d['_error'] ) )
                     $missing[] = $d['_error'];
                 foreach( (array)( $d['pins'] ?? array() ) as $pin )
@@ -908,7 +946,7 @@ class PanwDataHardware extends PanwDataSource
                     if( !is_array( $pin ) || !isset( $pin['n'], $pin['x'], $pin['y'] ) || !is_scalar( $pin['n'] ) || !is_numeric( $pin['x'] ) || !is_numeric( $pin['y'] )
                         || $pin['x'] < 0 || $pin['x'] > 100 || $pin['y'] < 0 || $pin['y'] > 100 )
                     {
-                        $missing[] = 'drawings/' . strtolower( pathinfo( $file, PATHINFO_FILENAME ) ) . '.json: a marker needs n, x and y (0-100)';
+                        $missing[] = 'drawings/' . $name . '.json: a marker needs n, x and y (0-100)';
                         continue;
                     }
                     // a marker for components this model does not have (a shared drawing): not shown
@@ -938,7 +976,7 @@ class PanwDataHardware extends PanwDataSource
         $search = $row;
         $search['links'] = implode( ' ', array_map( function( $l ) { return $l['text']; }, $row['links'] ) );
         $search['front'] = $search['picture'] = '';
-        unset( $search['port_list'], $search['parts'], $search['back'], $search['shared'], $search['shared_back'], $search['pins'], $search['notes'], $search['reviewed'], $search['missing'] );
+        unset( $search['names'], $search['port_list'], $search['parts'], $search['back'], $search['shared'], $search['shared_back'], $search['pins'], $search['notes'], $search['reviewed'], $search['missing'] );
         return parent::match( $search, $filter );
     }
 }
