@@ -686,6 +686,17 @@ eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gi
 $asked = array();
 PanwData::update( $root9, 'hardware', $fetch9, array( 'full' => TRUE ) );
 eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif|svg)$/', $u ); } ) ), 9, 'hardware: full - every picture again' );
+// an update that cannot read the pages of one family (time-out): what the last update had of it stays
+$metaF = PanwData::update( $root9, 'hardware', function( string $url ) use ( $fetch9 ) {
+    if( strpos( $url, 'front-panel-3200-series' ) !== FALSE )
+        throw new RuntimeException( $url . ': Operation timed out' );
+    return $fetch9( $url );
+} );
+$kept = PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3200 Series' ) )['rows'];
+eq( array( array_column( $kept, 'model' ), $kept[0]['front'], $kept[0]['back'], count( $kept[0]['parts'] ), is_file( $root9 . '/hardware/data/pa-3200-series-front-1.png' ),
+        count( array_filter( (array)$metaF['warnings'], function( $w ) { return (bool)preg_match( '/^PA-3200 Series: .*Operation timed out - models, drawings and components of the last update kept$/', $w ); } ) ) ),
+    array( array( 'PA-3220', 'PA-3250', 'PA-3260' ), array( 'pa-3200-series-front-1.png' ), array( 'pa-3200-series-back-1.png' ), 7, TRUE, 1 ),
+    'hardware: the pages of a family cannot be read - its models, drawings and components of the last update stay, the update says so' );
 // a picture that is gone: removed from the cache
 $fp = $hw . '/docs.paloaltonetworks.com' . $B . 'pa-3400-hardware-reference/pa-3400-series-overview/front-panel-3400-series.html';
 file_put_contents( $fp, str_replace( '<figure class="fig"><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png" class="image lazy"></figure>', '', (string)file_get_contents( $fp ) ) );

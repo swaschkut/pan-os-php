@@ -174,7 +174,32 @@ class PanwDataHardware extends PanwDataSource
             }
             catch( RuntimeException $e )
             {
-                $warnings[] = $f['name'] . ': ' . $e->getMessage();
+                // the pages of this family could not be read (time-out, no name resolution): what the last update had of
+                // it stays - its models, drawings and components are not lost by one failed run
+                $was = null;
+                foreach( (array)( $prev['families'] ?? array() ) as $o )
+                    if( is_array( $o ) && ( $o['key'] ?? null ) === $f['key'] )
+                        $was = $o;
+                $kept = 0;
+                if( $was !== null )
+                {
+                    foreach( array( 'front', 'back' ) as $side )
+                        foreach( (array)( $was[$side] ?? array() ) as $p )
+                            if( is_array( $p ) && isset( $p['file'], $p['url'] ) && is_file( $dir . '/data/' . $p['file'] ) )
+                            {
+                                $f[$side][] = $p;
+                                $used[$p['file']] = TRUE;
+                                $pictures++;
+                                $kept++;
+                            }
+                    foreach( array( 'ports', 'parts' ) as $k )
+                        $f[$k] = array_values( array_filter( (array)( $was[$k] ?? array() ), 'is_array' ) );
+                    foreach( (array)( $was['models'] ?? array() ) as $m )
+                        if( is_string( $m ) )
+                            $f['models'][$m] = TRUE;
+                    $kept += count( $f['parts'] ) + count( (array)( $was['models'] ?? array() ) );
+                }
+                $warnings[] = $f['name'] . ': ' . $e->getMessage() . ( $kept > 0 ? ' - models, drawings and components of the last update kept' : '' );
                 continue;
             }
             if( count( array_filter( array_keys( $pages ), function( $u ) { return self::panelOf( $u ) === 'front'; } ) ) === 0 )
