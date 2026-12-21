@@ -37,6 +37,12 @@
  * the parent. config-folder=<folder> (default: the deepest folder), config-type=<type> (default: addresses).
  * Numbers and folder names only - no objects.
  *
+ * area=zpp (only when named): the zone protection profiles the configuration API gives per place
+ * (GET /config/network/v1/zone-protection-profiles?folder=… | snippet=…): HTTP code, number, per profile its NAME and
+ * the folder / snippet it belongs to, for "best-practice" the names of its fields. zpp-places=<kind>:<name>,… (default
+ * snippet:predefined-snippet,folder:All,folder:ngfw-shared). Answers: is "best-practice" a predefined profile of SCM,
+ * and where does the API keep it. Profile names and folder names only - no values.
+ *
  * area=dlp-pages (only when named): the list of the data patterns of the public DLP API page by page (which page size
  * it uses, what every page brings, rows with the same id / name and the fields they differ in) against the one
  * answer of the API of the DLP pages - numbers and field names only. About 30 requests.
@@ -78,11 +84,12 @@ $supportedArguments['area'] = array('niceName' => 'area', 'shortHelp' => 'only t
 $supportedArguments['dlp-host'] = array('niceName' => 'dlp-host', 'shortHelp' => 'host of the Enterprise DLP API (default api.dlp.paloaltonetworks.com)', 'argDesc' => '[host]');
 $supportedArguments['config-folder'] = array('niceName' => 'config-folder', 'shortHelp' => 'area config-pages: the folder whose list is measured (default: the deepest folder of the tenant)', 'argDesc' => '[folder]');
 $supportedArguments['config-type'] = array('niceName' => 'config-type', 'shortHelp' => 'area config-pages: the list, e.g. addresses, address-groups, services, tags (default: addresses) - or a path /config/<x>/v1/<type>', 'argDesc' => '[type]');
+$supportedArguments['zpp-places'] = array('niceName' => 'zpp-places', 'shortHelp' => 'area zpp: the places, <folder|snippet>:<name>,… (default snippet:predefined-snippet,folder:All,folder:ngfw-shared)', 'argDesc' => '[kind:name,...]');
 $supportedArguments['cie-host'] = array('niceName' => 'cie-host', 'shortHelp' => 'area cie-ui: host of the Cloud Identity Engine pages of the region, e.g. directory-sync.de.apps.paloaltonetworks.com', 'argDesc' => '[host]');
 $supportedArguments['cie-instance'] = array('niceName' => 'cie-instance', 'shortHelp' => 'area cie-ui: the value of instance= in the requests of the CIE page (optional)', 'argDesc' => '[id]');
 $supportedArguments['debugapi'] = array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls');
 $supportedArguments['help'] = array('niceName' => 'help', 'shortHelp' => 'this message');
-$usage = "php " . basename(__FILE__) . " in=scm-api://<TSG> [area=instances,dlp,dlp-ui,cie,cie-ui,iam] [dlp-host=<host>] [cie-host=<host>] [cie-instance=<id>] | area=config-pages [config-folder=<folder>] [config-type=addresses]";
+$usage = "php " . basename(__FILE__) . " in=scm-api://<TSG> [area=instances,dlp,dlp-ui,cie,cie-ui,iam] [dlp-host=<host>] [cie-host=<host>] [cie-instance=<id>] | area=config-pages [config-folder=<folder>] [config-type=addresses] | area=zpp [zpp-places=snippet:predefined-snippet,folder:All]";
 
 $util = new UTIL("custom", $argv, $argc, __FILE__, $supportedArguments, $usage);
 $util->utilInit();
@@ -94,8 +101,8 @@ if( !is_object($connector) || get_class($connector) !== "PanSCMAPIConnector" )
 
 $areas = isset(PH::$args['area']) ? array_filter(array_map('trim', explode(',', strtolower((string)PH::$args['area'])))) : array('instances', 'dlp', 'dlp-ui', 'cie', 'cie-ui', 'iam');
 foreach( $areas as $a )
-    if( !in_array($a, array('instances', 'dlp', 'dlp-ui', 'dlp-pages', 'config-pages', 'cie', 'cie-auth', 'cie-ui', 'iam'), TRUE) )
-        derr("area=" . $a . ": instances, dlp, dlp-ui, dlp-pages, config-pages, cie, cie-ui or iam", null, FALSE);
+    if( !in_array($a, array('instances', 'dlp', 'dlp-ui', 'dlp-pages', 'config-pages', 'zpp', 'cie', 'cie-auth', 'cie-ui', 'iam'), TRUE) )
+        derr("area=" . $a . ": instances, dlp, dlp-ui, dlp-pages, config-pages, zpp, cie, cie-ui or iam", null, FALSE);
 $cieHost = isset(PH::$args['cie-host']) ? preg_replace('#^https?://#', '', rtrim((string)PH::$args['cie-host'], '/')) : '';
 if( $cieHost !== '' && !preg_match('/^[A-Za-z0-9.-]{1,200}$/', $cieHost) )
     derr("cie-host: a host name", null, FALSE);
@@ -494,6 +501,43 @@ if( in_array('config-pages', $areas, TRUE) )
         }
     }
     $ok['config-pages'] = 1;
+    PH::print_stdout();
+}
+
+// area=zpp: the zone protection profiles of the configuration API per place - their names and the folder / snippet
+// they belong to (is "best-practice" a predefined profile, and where is it kept); no values
+if( in_array('zpp', $areas, TRUE) )
+{
+    PH::print_stdout("Zone protection profiles (" . $scm . "/config/network/v1/zone-protection-profiles)");
+    $places = isset(PH::$args['zpp-places']) ? array_filter(array_map('trim', explode(',', (string)PH::$args['zpp-places'])))
+        : array('snippet:predefined-snippet', 'folder:All', 'folder:ngfw-shared');
+    $bestPractice = array();
+    foreach( $places as $place )
+    {
+        if( !preg_match('/^(folder|snippet|device):(.{1,200})$/', $place, $m) )
+            derr("zpp-places: <folder|snippet|device>:<name>, not '" . $place . "'", null, FALSE);
+        $r = $get($scm . "/config/network/v1/zone-protection-profiles?" . $m[1] . "=" . rawurlencode($m[2]) . "&limit=500&offset=0");
+        $line('zpp', $place, $r);
+        $rows = is_array($r[1]) && isset($r[1]['data']) && is_array($r[1]['data']) ? $r[1]['data'] : array();
+        foreach( $rows as $e )
+        {
+            if( !is_array($e) )
+                continue;
+            $owner = '(no owner)';
+            foreach( array('snippet', 'folder', 'device') as $k )
+                if( isset($e[$k]) && is_scalar($e[$k]) && $e[$k] !== '' )
+                {
+                    $owner = $k . ':' . $e[$k];
+                    break;
+                }
+            $name = isset($e['name']) && is_scalar($e['name']) ? (string)$e['name'] : '(no name)';
+            PH::print_stdout(sprintf("          %-48s %s", $name, $owner));
+            if( $name === 'best-practice' )
+                $bestPractice[$owner] = array_keys($e);
+        }
+    }
+    PH::print_stdout(count($bestPractice) ? "   best-practice: " . implode('; ', array_map(function( $o, $k ) { return $o . " - fields: " . implode(', ', $k); }, array_keys($bestPractice), $bestPractice))
+        : "   best-practice: in none of these answers");
     PH::print_stdout();
 }
 
