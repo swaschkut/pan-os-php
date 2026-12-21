@@ -115,6 +115,7 @@ class SCMCommon
      */
     public static function networkNode( DOMElement $xml )
     {
+        self::repairNetworkDevice( $xml );
         $direct = DH::findFirstElement( 'network', $xml );
         if( $direct !== FALSE )
             return $direct;
@@ -125,6 +126,113 @@ class SCMCommon
             if( $e instanceof DOMElement && $e->nodeName === 'entry' && $e->getAttribute( 'name' ) === self::NETWORK_DEVICE )
                 return DH::findFirstElement( 'network', $e );
         return FALSE;
+    }
+
+    /**
+     * a folder / snippet / device of SCM: its devices/entry without a name (as pan-os-php wrote it before 2.1.63 for a
+     * network object of a folder that had no network part yet - the zone protection profiles of the SCM import) gets
+     * the name SCM uses, localhost.localdomain; is there one of that name already, the content of the entry without a
+     * name is moved into it (an entry of the same tag and name that is there already stays, the other one is dropped).
+     * Done once while loading, so the next save writes the place of SCM. TRUE: something was repaired.
+     */
+    public static function repairNetworkDevice( DOMElement $xml ): bool
+    {
+        $devices = DH::findFirstElement( 'devices', $xml );
+        if( $devices === FALSE )
+            return FALSE;
+        $named = null;
+        $unnamed = array();
+        foreach( $devices->childNodes as $e )
+            if( $e instanceof DOMElement && $e->nodeName === 'entry' )
+            {
+                if( !$e->hasAttribute( 'name' ) )
+                    $unnamed[] = $e;
+                elseif( $named === null && $e->getAttribute( 'name' ) === self::NETWORK_DEVICE )
+                    $named = $e;
+            }
+        if( count( $unnamed ) === 0 )
+            return FALSE;
+        foreach( $unnamed as $e )
+        {
+            if( $named === null )
+            {
+                $e->setAttribute( 'name', self::NETWORK_DEVICE );
+                $named = $e;
+                continue;
+            }
+            self::mergeXml( $named, $e );
+            $devices->removeChild( $e );
+        }
+        $where = $xml->getAttribute( 'name' );
+        mwarning( "SCM '" . $where . "': devices/entry without a name - read as '" . self::NETWORK_DEVICE . "' (written so on the next save)", null, false );
+        return TRUE;
+    }
+
+    /**
+     * the children of $from into $into: an element with a name attribute is added unless $into has one of the same tag and
+     * name (that one stays); an element without a name is merged into the first one of the same tag of $into, or added
+     */
+    private static function mergeXml( DOMElement $into, DOMElement $from ): void
+    {
+        foreach( iterator_to_array( $from->childNodes ) as $c )
+        {
+            if( !$c instanceof DOMElement )
+                continue;
+            $same = null;
+            foreach( $into->childNodes as $t )
+                if( $t instanceof DOMElement && $t->nodeName === $c->nodeName
+                    && ( $c->hasAttribute( 'name' ) ? $t->getAttribute( 'name' ) === $c->getAttribute( 'name' ) : !$t->hasAttribute( 'name' ) ) )
+                {
+                    $same = $t;
+                    break;
+                }
+            if( $same === null )
+                $into->appendChild( $c );
+            elseif( !$c->hasAttribute( 'name' ) )
+                self::mergeXml( $same, $c );
+        }
+    }
+
+    /**
+     * every zone of an SCM configuration (folders, snippets, cloud / on-prem devices) is bound to the zone protection profile
+     * it names (Zone::bindZoneProtectionProfile); a profile that is not found is warned once. Run when the whole
+     * configuration is there: at the end of loading a file, after an import from the SCM API.
+     * @return int zones whose profile is not found
+     */
+    public static function bindZoneProtectionProfiles( $pan ): int
+    {
+        $missing = 0;
+        $places = array();
+        foreach( array( 'getContainers', 'getSnippets', 'getDeviceClouds', 'getDeviceOnPrems' ) as $m )
+            if( method_exists( $pan, $m ) )
+                foreach( (array)$pan->$m() as $l )
+                    $places[] = $l;
+        foreach( $places as $l )
+            if( isset($l->zoneStore) && is_object( $l->zoneStore ) )
+                foreach( $l->zoneStore->zones() as $zone )
+                    if( !$zone->isTmp() && !$zone->bindZoneProtectionProfile( TRUE ) )
+                        $missing++;
+        return $missing;
+    }
+
+    /** a location of an SCM configuration that keeps its own network part: folder, snippet, cloud / on-prem device */
+    public static function isNetworkLocation( $owner ): bool
+    {
+        return $owner instanceof Container || $owner instanceof Snippet || $owner instanceof DeviceCloud || $owner instanceof DeviceOnPrem;
+    }
+
+    /**
+     * the <network> a network store of $owner writes into (createXmlRoot of the network stores): SCM folder / snippet /
+     * device - devices/entry[@name='localhost.localdomain']/network (networkNodeOrCreate); else (firewall, template) the
+     * first devices/entry of the configuration, as before
+     */
+    public static function storeNetworkRoot( $owner ): DOMElement
+    {
+        if( self::isNetworkLocation( $owner ) )
+            return self::networkNodeOrCreate( $owner->xmlroot );
+        $xml = DH::findFirstElementOrCreate( 'devices', $owner->xmlroot );
+        $xml = DH::findFirstElementOrCreate( 'entry', $xml );
+        return DH::findFirstElementOrCreate( 'network', $xml );
     }
 
     /** the <network> of a folder / snippet / device to write into (SCM place), created if missing */

@@ -883,8 +883,22 @@ class Snippet
 
 
         //
+        // Extract network related configs - before the zones (their interfaces and zone protection profiles)
+        //
+        $tmp = SCMCommon::networkNode($xml); // SCM: devices/entry[@name='localhost.localdomain']/network
+        if( $tmp !== FALSE )
+        {
+            if( $debugLoadTime )
+                PH::print_DEBUG_loadtime("network");
+            $this->network->load_from_domxml($tmp);
+            // part 2: IKE / IPsec crypto profiles and gateways, tunnels, GlobalProtect, ... (as PANConf does)
+            $this->network->load_from_domxml_2($tmp);
+        }
+
+        //
         // Extract Zone objects (SCM: zones are folder / snippet configuration; load them before the rules
-        // reference them, otherwise every zone becomes a temporary placeholder)
+        // reference them, otherwise every zone becomes a temporary placeholder) - once (they were read a second time
+        // after the policies: every zone of a snippet was there twice)
         //
         $tmp = DH::findFirstElement('zone', $xml);
         if( $tmp !== FALSE )
@@ -1273,29 +1287,7 @@ class Snippet
         $this->LogProfileStore->nestedPointOfView();
         $this->appStore->nestedPointOfView();
 
-        //
-        // Extract network related configs
-        //
-        //Todo: 20250101 - can network part be moved after vsys reading ?? - virutalsystem reading interfaces, must be done later to get address references
-        $tmp = SCMCommon::networkNode($xml); // SCM: devices/entry[@name='localhost.localdomain']/network
-        if( $tmp !== FALSE )
-        {
-            if( $debugLoadTime )
-                PH::print_DEBUG_loadtime("network");
-            $this->network->load_from_domxml($tmp);
-            // part 2: IKE / IPsec crypto profiles and gateways, tunnels, GlobalProtect, ... (as PANConf does)
-            $this->network->load_from_domxml_2($tmp);
-        }
-
-        //
-        // Extract Zone objects (SCM: every folder and snippet can hold zones; after the network part, so
-        // interfaces and zone protection profiles are known)
-        //
-        $tmp = DH::findFirstElement('zone', $xml);
-        if( $tmp !== FALSE )
-            $this->zoneStore->load_from_domxml($tmp);
-        // End of Zone objects extraction
-        //
+        // (network part and zones: read before the policies, see above)
     }
 
     public function &getXPath()

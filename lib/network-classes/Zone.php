@@ -322,16 +322,10 @@ class Zone
                     }
                     elseif( in_array( get_class($this->owner->owner), array( "DeviceCloud", "DeviceOnPrem", "Container", "Snippet" ), TRUE ) )
                     {
-                        if( isset($this->owner->owner->network) )
-                        {
-                            $tmp_zpp =  $this->owner->owner->network->zoneProtectionProfileStore->find( $this->zoneProtectionProfile );
-                            if( is_object( $tmp_zpp ) )
-                                $tmp_zpp->addReference( $this );
-                        }
-                        else
-                        {
-                            //Todo: 20260309 is it sharedgateway????
-                        }
+                        // SCM: as a template stack on Panorama - the zone's own place first, then the places it inherits
+                        // from (bindZoneProtectionProfile). Not found yet (a parent or 'All' not loaded yet, the network
+                        // part of a snippet read after its zones): bound - or warned - once the configuration is loaded
+                        $this->bindZoneProtectionProfile( FALSE );
                     }
                     else
                         mwarning("Zone-protection-profile: '".$this->zoneProtectionProfile."'  found in Zone: '".$this->name()."'. References for class: '".get_class($this->owner->owner)." not yet implemented", null, false);
@@ -506,6 +500,38 @@ class Zone
             return PH::findInTemplateScopeNetworks( $panConf, 'zoneProtectionProfileStore', $name );
 
         return $panConf->network->zoneProtectionProfileStore->find( $name );
+    }
+
+    /** @var ZoneProtectionProfile|null SCM: the zone protection profile the zone is bound to (bindZoneProtectionProfile) */
+    private $zppBound = null;
+
+    /**
+     * SCM (folder, snippet, cloud / on-prem device): the zone protection profile the zone names, looked up as SCM
+     * inherits it (PH::findInNetworkScope): the zone's own place, the snippets attached to it, its parent folder and the
+     * snippets attached to that one, ... up to 'All' and its snippets (PH::scmResolutionLevels - a snippet that is not
+     * attached is never looked at); a zone of a snippet: the snippet, then 'All' (PH::scmObjectLevels). Found: the
+     * profile gets the zone as reference. Not found and $warn: a warning, as on a firewall / Panorama.
+     * @return bool TRUE: no profile named, or found
+     */
+    public function bindZoneProtectionProfile( bool $warn ): bool
+    {
+        if( $this->zoneProtectionProfile === null || $this->zoneProtectionProfile === '' )
+            return TRUE;
+        if( $this->zppBound !== null && $this->zppBound->name() === $this->zoneProtectionProfile )
+            return TRUE;
+        $location = isset($this->owner->owner) ? $this->owner->owner : null;
+        if( !SCMCommon::isNetworkLocation( $location ) )
+            return FALSE;
+        $zpp = PH::findInNetworkScope( $location, 'zoneProtectionProfileStore', $this->zoneProtectionProfile );
+        if( is_object( $zpp ) )
+        {
+            $zpp->addReference( $this );
+            $this->zppBound = $zpp;
+            return TRUE;
+        }
+        if( $warn )
+            mwarning( "Zone '" . $this->name() . "' (" . $location->name() . "): zone-protection-profile '" . $this->zoneProtectionProfile . "' not found", null, false );
+        return FALSE;
     }
 
     public function API_setName($newname)

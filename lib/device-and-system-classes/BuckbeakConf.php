@@ -495,6 +495,9 @@ class BuckbeakConf
         foreach( $this->snippets as $snippet )
             $snippet->linkToAll( $containerAll );
 
+        // zones -> zone protection profiles: now that every folder, snippet and device is loaded (parents, 'All')
+        SCMCommon::bindZoneProtectionProfiles( $this );
+
         #$this->managedFirewallsSerials = $this->managedFirewallsStore->get_serial_from_xml($tmp, TRUE);
         if( $tmp !== false )
             $this->managedFirewallsStore->load_from_domxml($tmp, $this->debugLoadTime);

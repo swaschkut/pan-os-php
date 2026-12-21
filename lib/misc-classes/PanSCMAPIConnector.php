@@ -927,6 +927,8 @@ class PanSCMAPIConnector
         }
         elseif( $utilType == "zone" )
         {
+            // the profiles the zones name: a zone gets its reference / the warning "not found" (as on a firewall)
+            $this->typeArray[] = "zone-protection-profiles";
             $this->typeArray[] = "zones";
         }
         elseif( $utilType == "zone-protection-profile" )

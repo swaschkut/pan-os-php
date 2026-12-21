@@ -85,6 +85,11 @@ under development.
 
 ### General (former `lib/todo.txt`)
 
+- SCM: the predefined snippet `default` holds the zone protection profile `best-practice` (the API gives it in the answer
+  of folder `All`). Whether `default` is in the snippet list of `All` (`/config/setup/v1/folders`) is to be checked on a
+  tenant: if not, a zone of a folder does not find it (only snippets attached to the folder or a parent are looked at)
+  and the warning "not found" comes - then decide whether `default` is attached to `All` as `predefined-snippet` is
+  (`Container.php`)
 - optimisation:
   - template HA / device / local FW config import
   - rule-merger – Panorama based on serial – upper / lower DG
