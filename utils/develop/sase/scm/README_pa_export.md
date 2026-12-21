@@ -361,8 +361,12 @@ ordered by parent, independent of the response order.
 Every object is stored only at its owner (field `snippet`, else `folder` of the object): in
 `folders/<container>/` or `snippets/<snippet>/` (`<container>` with unsafe characters replaced by `_`). Each file
 contains `container`, `container_kind`, `inherited_skipped` (objects of other owners in that answer) and `data`
-(owned objects). Objects without owner field are kept. Inherited objects whose owner is not exported (predefined
-snippet, `container=` filter, device folders, predefined snippets) are counted per owner in
+(owned objects). Objects without owner field are kept. Objects of a predefined snippet that is not queried (without
+`config-predefined-snippets`) that the answers of the exported folders hold (e.g. the zone protection profile
+`best-practice` of the predefined snippet `default`, attached to `All`) are kept in `snippets/<snippet>/` (`"predefined":
+true`, `fetched_as` inherited; not with `container=`) - read by `in=scm-export://`, not listed in the manifest endpoints
+(compare / sync / change leave predefined content out); counted in `manifest.json` → `config.predefined_snippets_inherited`.
+Other inherited objects whose owner is not exported (`container=` filter, device folders) are counted per owner in
 `manifest.json` → `config.owners_not_exported` (each object once).
 
 **Internal UI API sections of security profiles (`config/internal/<type>.json`).** The public API returns only part

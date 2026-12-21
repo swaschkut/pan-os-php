@@ -3299,6 +3299,16 @@ class SCMPrismaAccessExport
         $orphans = array();          // owner => type => id => object (owner not in the folder / snippet list)
         $orphanSeen = array();       // owner => queried container => true (where the objects are visible)
         $notExportedIds = array();   // owner => type => objects (max. per query: every query that includes the owner returns all its objects)
+        //predefined snippets not queried (config-predefined-snippets not set): what the answers of the exported folders
+        //hold of them (inherited, e.g. the zone protection profile "best-practice" of the snippet "default" attached to
+        //All) is kept and written to snippets/<snippet>/ - no query of its own. Not with a container filter.
+        $predefinedKept = array();   // owner key => snippet name
+        if( $opt['containers'] === null )
+            foreach( $hierarchy['snippets'] as $sn )
+                if( isset($sn['type']) && $sn['type'] === 'predefined' && !isset($exported['snippet:' . $sn['name']]) )
+                    $predefinedKept['snippet:' . $sn['name']] = $sn['name'];
+        $predefinedObjects = array(); // owner key => name => ['seen' => [], 'objects' => [], 'queries' => []]
+        $this->configStats['predefined_snippets_inherited'] = array();
         $unavailable = array();    // type name|class => first container
         $deviceParam = array();    // device container => 'folder' | 'device'
 
@@ -3616,6 +3626,16 @@ class SCMPrismaAccessExport
                             $orphanSeen[$ownerKey][$qkey] = true;
                             continue;
                         }
+                        if( !isset($exported[$ownerKey]) && isset($predefinedKept[$ownerKey]) )
+                        {
+                            $predefinedObjects[$ownerKey][$name]['queries'][$qkey] = true;
+                            if( !isset($predefinedObjects[$ownerKey][$name]['seen'][$id]) )
+                            {
+                                $predefinedObjects[$ownerKey][$name]['seen'][$id] = true;
+                                $predefinedObjects[$ownerKey][$name]['objects'][] = $obj;
+                            }
+                            continue;
+                        }
                         if( !isset($exported[$ownerKey]) )
                         {
                             $notExportedQuery[$ownerKey] = ( isset($notExportedQuery[$ownerKey]) ? $notExportedQuery[$ownerKey] : 0 ) + 1;
@@ -3685,6 +3705,22 @@ class SCMPrismaAccessExport
             }
             unset( $collected );
             $collected = array();
+
+            //objects of predefined snippets the answers held: not in the manifest (compare / sync / change leave them
+            //out - predefined content cannot be changed), read by in=scm-export:// (config viewer, scm_pa_xml_to_change.php)
+            foreach( $predefinedObjects as $ownerKey => $byName )
+                foreach( $byName as $name => $info )
+                {
+                    $sn = $predefinedKept[$ownerKey];
+                    $this->writeJson( $a . "/snippets/" . self::slug($sn) . "/" . sprintf("%02d", $type['order']) . "_" . $name . ".json", array(
+                        'endpoint' => $name, 'area' => $a, 'url' => $type['path'] . "?snippet=" . $sn, 'tsg_id' => $this->tsg,
+                        'fetched_at' => date('c'), 'http_code' => 200, 'status' => 'ok', 'error' => null,
+                        'container' => $sn, 'container_kind' => 'snippet', 'predefined' => true,
+                        'fetched_as' => 'inherited - from the answers of the folders (predefined snippet, not queried)',
+                        'source_queries' => array_keys($info['queries']), 'data' => $info['objects'] ) );
+                    $this->configStats['predefined_snippets_inherited'][$ownerKey][$name] = count($info['objects']);
+                }
+            $predefinedObjects = array();
         }
 
         $this->configStats['owners_not_in_hierarchy'] = array();
@@ -3705,6 +3741,13 @@ class SCMPrismaAccessExport
                 }
             }
             $this->writeJson( $a . '/owners-not-in-hierarchy.json', $out );
+        }
+        if( count($this->configStats['predefined_snippets_inherited']) > 0 )
+        {
+            $parts = array();
+            foreach( $this->configStats['predefined_snippets_inherited'] as $owner => $byType )
+                $parts[] = substr($owner, 8) . " (" . array_sum($byType) . ")";
+            PH::print_stdout( " - [config] predefined snippets, objects the folder answers hold - kept in snippets/: " . implode(", ", $parts) );
         }
         foreach( $notExportedIds as $owner => $byType )
         {
@@ -4151,6 +4194,7 @@ class SCMPrismaAccessExport
             'owned_objects_by_type' => $owned,
             'owned_objects_by_container' => $this->configStats['containers'],
             'owners_not_exported' => $this->configStats['owners_not_exported'],
+            'predefined_snippets_inherited' => isset($this->configStats['predefined_snippets_inherited']) ? $this->configStats['predefined_snippets_inherited'] : array(),
             'types_unavailable' => array_keys($unavailableTypes),
             'folders_without_configuration' => array_keys($this->noConfigFolders),
             'position_identical' => isset($this->configStats['position_identical']) ? $this->configStats['position_identical'] : array(),
