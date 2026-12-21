@@ -497,6 +497,8 @@ class BuckbeakConf
 
         // names of a snippet that are objects of the places it is attached to (another snippet there, a parent folder)
         SCMCommon::resolveSnippetReferences( $this );
+        // variables: the definitions of each folder / snippet / device, what uses them
+        VariableUses::bind( $this );
 
         // zones -> zone protection profiles: now that every folder, snippet and device is loaded (parents, 'All')
         SCMCommon::bindZoneProtectionProfiles( $this );

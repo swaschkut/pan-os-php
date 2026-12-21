@@ -130,6 +130,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         }
         // names of a snippet that are objects of the places it is attached to (as a configuration file is loaded)
         SCMCommon::resolveSnippetReferences( $pan );
+        VariableUses::bind( $pan );
         return array_values($loaded);
     }
 

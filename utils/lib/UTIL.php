@@ -454,6 +454,7 @@ class UTIL
         'securityprofile'              => 'SecurityProfileCallContext',
         'securityprofilegroup'         => 'SecurityProfileGroupCallContext',
         'schedule'                     => 'ScheduleCallContext',
+        'variable'                     => 'VariableCallContext',
         'edl'                          => 'EDLCallContext',
         'region'                       => 'RegionCallContext',
         'application'                  => 'ApplicationCallContext',
@@ -1940,6 +1941,7 @@ class UTIL
         {
             // names of a snippet that are objects of the places it is attached to (another snippet there, a parent folder)
             SCMCommon::resolveSnippetReferences( $this->pan );
+            VariableUses::bind( $this->pan );
             SCMCommon::bindZoneProtectionProfiles( $this->pan );
         }
 
@@ -2323,6 +2325,8 @@ class UTIL
                             $this->objectsToProcess[] = array('store' => $sub->DNSPolicyStore, 'objects' => $sub->DNSPolicyStore->getall());
                         elseif( $this->utilType == 'log-profile' )
                             $this->objectsToProcess[] = array('store' => $sub->LogProfileStore, 'objects' => $sub->LogProfileStore->getall());
+                        elseif( $this->utilType == 'variable' && isset( $sub->variableStore ) && $sub->variableStore !== null )
+                            $this->objectsToProcess[] = array('store' => $sub->variableStore, 'objects' => $sub->variableStore->getAll());
 
                         $locationFound = TRUE;
                         $this->GlobalInitAction($sub);

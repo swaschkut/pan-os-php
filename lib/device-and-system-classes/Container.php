@@ -136,6 +136,9 @@ class Container
     /** @var LogProfileStore */
     public $LogProfileStore = null;
 
+    /** @var VariableStore|null the variables defined here (VariableUses::bind, once the configuration is loaded) */
+    public $variableStore = null;
+
     /** @var CertificateStore */
     public $certificateStore = null;
 

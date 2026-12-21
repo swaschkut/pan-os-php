@@ -3048,7 +3048,7 @@ class PH
 
     public static $supportedUTILTypes = array(
         "stats",
-        "address", "service", "tag", "schedule", "application", "threat", "edl", "region", "threat-rule", "dns-rule",
+        "address", "service", "tag", "schedule", "variable", "application", "threat", "edl", "region", "threat-rule", "dns-rule",
         "rule",
         "device", "securityprofile", "securityprofilegroup", "profile",
         "zone",  "interface", "virtualwire", "routing", "dhcp", "certificate", "static-route", "ssl-tls-service-profile", "certificate-profile",
@@ -3570,6 +3570,7 @@ class PH
             || $type == 'service'
             || $type == 'tag'
             || $type == 'schedule'
+            || $type == 'variable'
             || $type == 'edl'
             || $type == 'region'
             || $type == 'securityprofilegroup'

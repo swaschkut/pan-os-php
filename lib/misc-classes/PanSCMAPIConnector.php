@@ -848,6 +848,19 @@ class PanSCMAPIConnector
             $this->typeArray[] = "application-filters";
             $this->typeArray[] = "application-groups";
         }
+        elseif( $utilType == "variable" )
+        {
+            // the definitions and what uses them: rules (+ NAT), groups, address objects, zones, services
+            $this->typeArray[] = "variables";
+            $this->typeArray[] = "tags";
+            $this->typeArray[] = "addresses";
+            $this->typeArray[] = "address-groups";
+            $this->typeArray[] = "regions";
+            $this->typeArray[] = "services";
+            $this->typeArray[] = "service-groups";
+            $this->typeArray[] = "zones";
+            $this->typeArray[] = "security-rules";
+        }
         elseif( $utilType == "device" )
         {
             #mwarning("only local offline config validation", null, FALSE);

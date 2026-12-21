@@ -2236,6 +2236,7 @@ DeviceCallContext::$supportedActions['variable-set'] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $e->getMessage() );
             return;
         }
+        VariableUses::rebindFor( $object );
         $string = "variable '" . $name . "' [" . $context->arguments['type'] . "] = " . $value . " on " . get_class( $object ) . " '" . $object->name() . "'" . ( $serial !== null ? " for firewall " . $serial : "" );
         PH::ACTIONlog( $context, $string );
     },
@@ -2246,6 +2247,58 @@ DeviceCallContext::$supportedActions['variable-set'] = array(
         'serial' => array('type' => 'string', 'default' => '*nodefault*', 'help' => 'template stack: the variable of this firewall (override)'),
         'description' => array('type' => 'string', 'default' => '*nodefault*'),
     ),
+);
+
+/**
+ * SCM: the variables a folder / device uses (its rules, groups, address objects, NAT, … and those of every place of its
+ * chain: snippets, parent folders, 'All') with the value it gets (DeviceVariables::effective) - "UNDEFINED" when no
+ * place of its chain defines it; and the variables it gets but nothing of its chain uses.
+ */
+DeviceCallContext::$supportedActions['display-variable-check'] = array(
+    'name' => 'display-variable-check',
+    'MainFunction' => function( DeviceCallContext $context ) {
+        $object = $context->object;
+        if( !( $object instanceof Container || $object instanceof DeviceOnPrem || $object instanceof DeviceCloud || $object instanceof Snippet ) )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "variables of SCM folders / devices only (" . get_class( $object ) . ")" );
+            return;
+        }
+        $levels = $object instanceof Snippet ? array( $object ) : PH::scmResolutionLevels( $object );
+        $used = array();
+        foreach( $levels as $level )
+            foreach( VariableUses::usedAt( $level ) as $name => $objects )
+                $used[$name][$level->name()] = ( $used[$name][$level->name()] ?? 0 ) + count( $objects );
+        ksort( $used, SORT_NATURAL );
+        $eff = DeviceVariables::effective( $object );
+
+        $j = &PH::$JSON_TMP['sub']['object'][$object->name()]['variablecheck'];
+        $j = array( 'used' => array(), 'unused' => array() );
+        $undefined = 0;
+        PH::print_stdout( $context->padding . "- variables used by " . get_class( $object ) . " '" . $object->name() . "': " . count( $used ) );
+        foreach( $used as $name => $where )
+        {
+            $wh = array();
+            foreach( $where as $l => $n )
+                $wh[] = $l . " (" . $n . ")";
+            if( isset( $eff[$name] ) )
+                PH::print_stdout( $context->padding . "  " . $name . " [" . $eff[$name]['type'] . "] = " . $eff[$name]['value'] . "   (from " . $eff[$name]['from'] . ")   used in: " . implode( ', ', $wh ) );
+            else
+            {
+                $undefined++;
+                PH::print_stdout( $context->padding . "  " . $name . " = UNDEFINED   used in: " . implode( ', ', $wh ) );
+            }
+            $j['used'][$name] = array( 'value' => $eff[$name]['value'] ?? null, 'type' => $eff[$name]['type'] ?? null,
+                'from' => $eff[$name]['from'] ?? null, 'undefined' => !isset( $eff[$name] ), 'usedin' => $where );
+        }
+        foreach( $eff as $name => $v )
+            if( !isset( $used[$name] ) )
+                $j['unused'][$name] = array( 'value' => $v['value'], 'type' => $v['type'], 'from' => $v['from'] );
+        if( count( $j['unused'] ) )
+            PH::print_stdout( $context->padding . "- variables it gets, not used by its chain: " . implode( ', ', array_keys( $j['unused'] ) ) );
+        if( $undefined > 0 )
+            PH::ACTIONstatus( $context, "WARNING", $undefined . " variable(s) used without a value for '" . $object->name() . "'" );
+        unset( $j );
+    },
 );
 
 DeviceCallContext::$supportedActions['variable-remove'] = array(
@@ -2265,6 +2318,7 @@ DeviceCallContext::$supportedActions['variable-remove'] = array(
             PH::ACTIONstatus( $context, "SKIPPED", "variable '" . $name . "' is not set here" );
             return;
         }
+        VariableUses::rebindFor( $object );
         PH::ACTIONlog( $context, "variable '" . $name . "' removed from " . get_class( $object ) . " '" . $object->name() . "'" . ( $serial !== null ? " for firewall " . $serial : "" ) );
     },
     'args' => array(

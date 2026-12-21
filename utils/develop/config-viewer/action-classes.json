@@ -476,6 +476,9 @@
             "display-shadowrule": {
                 "class": "network"
             },
+            "display-variable-check": {
+                "class": "read"
+            },
             "displayreferences": {
                 "class": "read"
             },
@@ -2368,6 +2371,14 @@
             "exporttohtml": {
                 "class": "writes-file",
                 "file_arg": 0
+            }
+        },
+        "variable": {
+            "display": {
+                "class": "read"
+            },
+            "displayreferences": {
+                "class": "read"
             }
         },
         "virtualwire": {

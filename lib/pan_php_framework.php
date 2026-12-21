@@ -192,6 +192,7 @@ require_once $basedir . '/misc-classes/ServiceRQueryContext.php';
 require_once $basedir . '/misc-classes/TagRQueryContext.php';
 require_once $basedir . '/misc-classes/ZoneRQueryContext.php';
 require_once $basedir . '/misc-classes/ScheduleRQueryContext.php';
+require_once $basedir . '/misc-classes/VariableRQueryContext.php';
 require_once $basedir . '/misc-classes/EDLRQueryContext.php';
 
 require_once $basedir . '/misc-classes/ThreatRQueryContext.php';
@@ -245,6 +246,7 @@ require_once $basedir . '/misc-classes/PluginPackage.php';
 // encrypted plug-in packages of a run (PANOSPHP_PLUGIN_PACKAGES + PANOSPHP_LICENSE): mounted as ppp://<name>/…
 PluginPackage::bootFromEnv();
 require_once $basedir . '/misc-classes/SCMCommon.php';
+require_once $basedir . '/misc-classes/VariableUses.php';
 require_once $basedir . '/misc-classes/IKEPSKList.php';
 require_once $basedir . '/misc-classes/ChainGuard.php';
 // Panorama / firewall -> SCM import: part of the SCM migration - from the plug-in scm-migration (PANOSPHP_SCM_MIGRATION),
@@ -306,6 +308,8 @@ require_once $basedir . '/object-classes/ThreatSpyware.php';
 
 require_once $basedir . '/object-classes/ScheduleStore.php';
 require_once $basedir . '/object-classes/Schedule.php';
+require_once $basedir . '/object-classes/VariableStore.php';
+require_once $basedir . '/object-classes/Variable.php';
 
 require_once $basedir . '/object-classes/EDLStore.php';
 require_once $basedir . '/object-classes/EDL.php';

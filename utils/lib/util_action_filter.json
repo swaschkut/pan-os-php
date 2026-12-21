@@ -1021,6 +1021,26 @@
                             "fString": "(%PROP% grp-in-grp-test-1)",
                             "input": "input\/panorama-8.0-merger.xml"
                         }
+                    },
+                    "is.variable": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable ($name) - the placeholder of a rule \/ group, or an address object with a variable as value"
+                    },
+                    "is.variable.undefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable no definition serves where it is used (no folder \/ device of its place defines it)"
+                    },
+                    "is.variable.missing.on.device": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable that at least one firewall \/ deployment of its place gets no value for"
+                    },
+                    "is.variable.unattached": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable used in a snippet attached to no folder \/ device (no firewall gets a value)"
                     }
                 }
             },
@@ -2804,6 +2824,10 @@
                         "help": "define an argument with filename to also store shadow rule to an excel\/html speardsheet file"
                     }
                 }
+            },
+            "display-variable-check": {
+                "name": "display-variable-check",
+                "MainFunction": {}
             },
             "displayreferences": {
                 "name": "displayReferences",
@@ -16538,6 +16562,26 @@
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.variable": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable ($name) - the placeholder of a rule \/ group, or an address object with a variable as value"
+                    },
+                    "is.variable.undefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable no definition serves where it is used (no folder \/ device of its place defines it)"
+                    },
+                    "is.variable.missing.on.device": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable that at least one firewall \/ deployment of its place gets no value for"
+                    },
+                    "is.variable.unattached": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable used in a snippet attached to no folder \/ device (no firewall gets a value)"
                     }
                 }
             },
@@ -18522,6 +18566,104 @@
         "action": [],
         "filter": []
     },
+    "variable": {
+        "name": "variable",
+        "action": {
+            "display": {
+                "name": "display",
+                "MainFunction": {}
+            },
+            "displayreferences": {
+                "name": "displayReferences",
+                "MainFunction": {}
+            }
+        },
+        "filter": {
+            "location": {
+                "operators": {
+                    "is": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "the folder \/ snippet \/ device (template \/ template stack) of the definition"
+                    }
+                }
+            },
+            "name": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if the name of the variable is the argument (with the $: (name eq $srv-web))"
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case"
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case"
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
+                    }
+                }
+            },
+            "object": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "defined, but nothing that this definition serves uses the name (rules, groups, address objects, NAT, network, \u2026)"
+                    },
+                    "is.serving.no.device": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "no firewall \/ deployment takes its value from this definition (another one is nearer, or no device below)"
+                    }
+                }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true
+                    }
+                }
+            },
+            "type": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "ip-netmask, ip-range, ip-wildcard, fqdn, zone, port, as-number, \u2026"
+                    }
+                }
+            },
+            "value": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true
+                    }
+                }
+            }
+        }
+    },
     "vendor-migration": {
         "name": "vendor-migration",
         "action": [],
@@ -19079,6 +19221,26 @@
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.variable": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable ($name) - the placeholder of a rule \/ group, or an address object with a variable as value"
+                    },
+                    "is.variable.undefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable no definition serves where it is used (no folder \/ device of its place defines it)"
+                    },
+                    "is.variable.missing.on.device": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable that at least one firewall \/ deployment of its place gets no value for"
+                    },
+                    "is.variable.unattached": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable used in a snippet attached to no folder \/ device (no firewall gets a value)"
                     }
                 }
             },
