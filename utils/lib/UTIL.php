@@ -1937,7 +1937,11 @@ class UTIL
 
         // zones -> zone protection profiles of the folders loaded (parents and snippets are loaded before a folder)
         if( $this->configInput['type'] == 'scm-api' || $this->configInput['type'] == 'scm-export' )
+        {
+            // names of a snippet that are objects of the places it is attached to (another snippet there, a parent folder)
+            SCMCommon::resolveSnippetReferences( $this->pan );
             SCMCommon::bindZoneProtectionProfiles( $this->pan );
+        }
 
         PH::print_stdout();
         PH::print_stdout( " overall runtime: ".$overall_runtime." seconds");

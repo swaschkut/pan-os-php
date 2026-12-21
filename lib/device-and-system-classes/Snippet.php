@@ -440,10 +440,10 @@ class Snippet
      */
     /**
      * SCM: a snippet can use the objects of 'All' (every object type), as a Panorama template can use
-     * the Shared objects. The view of a snippet ends there: snippet, then 'All' - no other snippet (also
-     * not one attached to 'All'), no other folder. Called after 'All' is loaded: names the snippet could
-     * not resolve while loading (TMP objects, profile names in profile groups, profile group names in
-     * rules, CA certificates) are looked up in 'All' itself.
+     * the Shared objects. Called after 'All' is loaded: names the snippet could not resolve while loading
+     * (TMP objects, profile names in profile groups, profile group names in rules, CA certificates) are
+     * looked up in 'All' itself. The objects of the places the snippet is attached to (another snippet
+     * there, a parent folder): resolveAttachedReferences().
      *
      * @param Container|null $all
      */
@@ -501,6 +501,105 @@ class Snippet
         if( $this->certificateProfileStore !== null )
             foreach( $this->certificateProfileStore->getAll() as $certificateProfile )
                 $certificateProfile->resolveCACertificates();
+    }
+
+    /**
+     * SCM resolves the names of a snippet where it is attached: a rule / group of the snippet can use an object of
+     * another snippet attached to the same folder, of a parent folder or of its snippets (up to 'All'). pan-os-php
+     * gives a snippet no place in the folder hierarchy (linkToAll: 'All' only) - such a name stayed a TMP object (e.g.
+     * rules in one snippet, their objects in another). Called once everything is loaded: a TMP object of this snippet
+     * is looked up, for every folder / device the snippet is attached to, as SCM does (PH::scmResolutionLevels of that
+     * place, this snippet left out). All places that find it find the same object: it replaces the TMP object. They
+     * find different objects: the TMP object stays, a warning names the places. Found nowhere: stays (a value used
+     * directly, a variable).
+     *
+     * @param array $holders the folders / devices of the configuration (getAttachedSnippets)
+     * @return int TMP objects replaced
+     */
+    public function resolveAttachedReferences( array $holders ): int
+    {
+        $places = array();
+        foreach( $holders as $holder )
+            if( is_object($holder) && method_exists($holder, 'getAttachedSnippets') )
+                foreach( (array)$holder->getAttachedSnippets() as $s )
+                    if( $s === $this )
+                    {
+                        $places[] = $holder;
+                        break;
+                    }
+        if( count($places) === 0 )
+            return 0;
+
+        // the levels of each place, without this snippet
+        $levelsOf = array();
+        foreach( $places as $place )
+            $levelsOf[] = array( $place, array_values( array_filter( PH::scmResolutionLevels( $place ), function( $l ) { return $l !== $this; } ) ) );
+
+        $replaced = 0;
+        $storeClasses = self::inheritableStoreClasses();
+        foreach( get_object_vars($this) as $property => $store )
+        {
+            if( !is_object($store) || !in_array(get_class($store), $storeClasses, TRUE) )
+                continue;
+            if( !isset($store->owner) || $store->owner !== $this )
+                continue;
+
+            $objects = method_exists($store, 'all') ? $store->all() : $store->getAll();
+            // the service store keeps its placeholders apart (not in all())
+            if( method_exists($store, 'serviceTmpObjects') )
+                foreach( $store->serviceTmpObjects() as $t )
+                    if( !in_array($t, $objects, TRUE) )
+                        $objects[] = $t;
+            foreach( $objects as $tmp )
+            {
+                if( !self::isTmpObject($tmp) )
+                    continue;
+
+                $found = array();   // place name => object
+                foreach( $levelsOf as list( $place, $levels ) )
+                    foreach( $levels as $level )
+                    {
+                        if( !isset($level->$property) || !is_object($level->$property) || get_class($level->$property) !== get_class($store) )
+                            continue;
+                        if( !method_exists($level->$property, 'find') )
+                            continue;
+                        $real = $level->$property->find( $tmp->name(), null, FALSE );
+                        if( $real === null || $real === $tmp || self::isTmpObject($real) )
+                            continue;
+                        $found[$place->name()] = $real;
+                        break;
+                    }
+                if( count($found) === 0 )
+                    continue;
+
+                $distinct = array();
+                foreach( $found as $o )
+                    $distinct[spl_object_id($o)] = $o;
+                if( count($distinct) > 1 )
+                {
+                    $where = array();
+                    foreach( $found as $placeName => $o )
+                        $where[] = $placeName . " -> " . PH::getLocationString( $o );
+                    mwarning( "Snippet '" . $this->name . "': '" . $tmp->name() . "' is a different object where the snippet is attached (" . implode( ", ", $where ) . ") - left unresolved", null, FALSE );
+                    continue;
+                }
+
+                $real = reset($distinct);
+                if( !method_exists($real, 'addReference') )
+                    continue;
+                $tmp->replaceMeGlobally( $real );
+                $replaced++;
+
+                if( $tmp->owner !== $store || $tmp->countReferences() > 0 )
+                    continue;
+                if( method_exists($store, 'removeSecurityProfile') )
+                    $store->removeSecurityProfile( $tmp );
+                elseif( is_callable( array($store, 'remove') ) )
+                    $store->remove( $tmp );
+            }
+        }
+
+        return $replaced;
     }
 
     private static function isTmpObject( $o ): bool

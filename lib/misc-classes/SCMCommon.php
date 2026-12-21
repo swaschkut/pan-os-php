@@ -242,6 +242,27 @@ class SCMCommon
         return $d !== '' ? $d : null;
     }
 
+    /**
+     * SCM: the names a snippet could not resolve while loading, resolved where the snippet is attached
+     * (Snippet::resolveAttachedReferences) - once the whole configuration is loaded (file, scm-api://, scm-export://).
+     * @return int TMP objects replaced
+     */
+    public static function resolveSnippetReferences( $pan ): int
+    {
+        if( !is_object( $pan ) || !method_exists( $pan, 'getSnippets' ) )
+            return 0;
+        $holders = array();
+        foreach( array( 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems' ) as $m )
+            if( method_exists( $pan, $m ) )
+                foreach( $pan->$m() as $h )
+                    $holders[] = $h;
+        $n = 0;
+        foreach( $pan->getSnippets() as $snippet )
+            if( method_exists( $snippet, 'resolveAttachedReferences' ) )
+                $n += $snippet->resolveAttachedReferences( $holders );
+        return $n;
+    }
+
     public static function isNetworkLocation( $owner ): bool
     {
         return $owner instanceof Container || $owner instanceof Snippet || $owner instanceof DeviceCloud || $owner instanceof DeviceOnPrem;

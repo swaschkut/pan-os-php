@@ -470,6 +470,9 @@ class FawkesConf
         foreach( $this->snippets as $snippet )
             $snippet->linkToAll( $containerAll );
 
+        // names of a snippet that are objects of the places it is attached to (another snippet there, a parent folder)
+        SCMCommon::resolveSnippetReferences( $this );
+
         // zones -> zone protection profiles: now that every folder, snippet and device is loaded (parents, 'All')
         SCMCommon::bindZoneProtectionProfiles( $this );
 
