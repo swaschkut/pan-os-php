@@ -216,6 +216,32 @@ class SCMCommon
     }
 
     /** a location of an SCM configuration that keeps its own network part: folder, snippet, cloud / on-prem device */
+    /**
+     * The name the pages of Strata Cloud Manager show for a folder / snippet / device (display_name of
+     * /config/setup/v1/folders and /snippets: 'Global' for All, 'Global-Default' for the snippet default, ...). Kept as
+     * attribute display-name of its entry (saved with the configuration); none when it is the name itself.
+     */
+    public static function setDisplayName( $location, $displayName ): void
+    {
+        if( !is_object( $location ) || !isset( $location->xmlroot ) || !( $location->xmlroot instanceof DOMElement ) )
+            return;
+        if( !is_string( $displayName ) || $displayName === '' || $displayName === $location->name() )
+        {
+            if( $location->xmlroot->hasAttribute( 'display-name' ) )
+                $location->xmlroot->removeAttribute( 'display-name' );
+            return;
+        }
+        $location->xmlroot->setAttribute( 'display-name', $displayName );
+    }
+
+    public static function displayName( $location ): ?string
+    {
+        if( !is_object( $location ) || !isset( $location->xmlroot ) || !( $location->xmlroot instanceof DOMElement ) )
+            return null;
+        $d = $location->xmlroot->getAttribute( 'display-name' );
+        return $d !== '' ? $d : null;
+    }
+
     public static function isNetworkLocation( $owner ): bool
     {
         return $owner instanceof Container || $owner instanceof Snippet || $owner instanceof DeviceCloud || $owner instanceof DeviceOnPrem;

@@ -77,6 +77,13 @@ function deviceFields(row) {
 
 // ctx: what the fields of a rule need of the viewer - { ruletype (the rule type of the menu entry, .value),
 // locationInfo (kind of the configuration) }
+// SCM: a location as Strata Cloud Manager shows it - "Global (All)": the display name, the name of pan-os-php after it
+// (the value of a choice / argument stays the name)
+function locationLabel(locationInfo, name) {
+    const label = locationInfo && locationInfo.labels && typeof name === 'string' ? locationInfo.labels[name] : null;
+    return label && label !== name ? label + ' (' + name + ')' : (name || '');
+}
+
 function windowFields(kind, row, m, ctx) {
     m = m || {};
     const name = { key: 'name', label: 'Name', kind: 'text', value: row.name, needs: ['name-rename'], rename: true,
@@ -85,7 +92,7 @@ function windowFields(kind, row, m, ctx) {
         act: (o, n) => n === '' ? 'description-set' : 'description-set:' + ruleText(n) };
     const tags = { key: 'tag', label: 'Tags', kind: 'list', value: Array.isArray(m.tag) ? m.tag : [], needs: ['tag-add'], needsRemove: ['tag-remove'],
         add: t => 'tag-add:' + actArg(t), remove: t => 'tag-remove:' + actArg(t) };
-    const loc = { key: 'location', label: 'Location', kind: 'ro', value: row.location };
+    const loc = { key: 'location', label: 'Location', kind: 'ro', value: locationLabel(ctx && ctx.locationInfo, row.location) };
     if (kind === 'address')
         return [name, ['ip-netmask', 'ip-range', 'ip-wildcard', 'fqdn'].includes(row.type)
             ? { key: 'value', label: 'Type / value', kind: 'parts', value: { type: row.type, value: row.value || '' }, needs: ['value-set'],

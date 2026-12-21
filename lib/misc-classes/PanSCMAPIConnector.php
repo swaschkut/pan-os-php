@@ -325,6 +325,7 @@ class PanSCMAPIConnector
                     $sub = $pan->createDeviceCloud( $folder['name'], $parent );
             }
             $sub->setSaseID(isset($folder['id']) ? $folder['id'] : null);
+            SCMCommon::setDisplayName( $sub, $folder['display_name'] ?? null );
 
             $this->Connector_addSnippet($pan, $sub, $folder);
         }
@@ -343,6 +344,7 @@ class PanSCMAPIConnector
                 $sub = $pan->createContainer( $folder['name'], $parent );
         }
         $sub->setSaseID(isset($folder['id']) ? $folder['id'] : null);
+            SCMCommon::setDisplayName( $sub, $folder['display_name'] ?? null );
 
         $this->Connector_addSnippet($pan, $sub, $folder);
 
@@ -399,6 +401,7 @@ class PanSCMAPIConnector
             if( $sub == null )
                 $sub = $pan->createSnippet( $folder['name'] );
             $sub->setSaseID(isset($folder['id']) ? $folder['id'] : null);
+            SCMCommon::setDisplayName( $sub, $folder['display_name'] ?? null );
             if( isset($folder['type']) && $folder['type'] == "predefined" )
                 $sub->setPredefined( true );
 

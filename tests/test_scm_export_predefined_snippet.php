@@ -41,10 +41,10 @@ class StandInPredefinedSnippetConnector
     public $queried = array();
 
     const FOLDERS = array(
-        array( 'id' => 'f1', 'name' => 'All', 'parent' => '', 'type' => 'container', 'snippets' => array( 'DEF' ) ),
+        array( 'id' => 'f1', 'name' => 'All', 'display_name' => 'Global', 'parent' => '', 'type' => 'container', 'snippets' => array( 'DEF' ) ),
         array( 'id' => 'f2', 'name' => 'ngfw-shared', 'parent' => 'All', 'type' => 'container' ),
     );
-    const SNIPPETS = array( array( 'id' => 'n1', 'name' => 'DEF', 'type' => 'predefined' ) );
+    const SNIPPETS = array( array( 'id' => 'n1', 'name' => 'DEF', 'display_name' => 'Def-Shown', 'type' => 'predefined' ) );
     /** objects per owner and type - the predefined snippet answers with folder and snippet field (as the API) */
     const OWN = array(
         'zone-protection-profiles' => array(
@@ -149,7 +149,35 @@ exec( 'cd ' . escapeshellarg( $tmp ) . ' && ' . escapeshellarg( PHP_BINARY ) . '
 eq( array( $rc, preg_match( "/Snippet:DEF \\/ ZoneProtectionProfileStore:' that holds 1 objects/", implode( "\n", $out ) ) ),
     array( 0, 1 ), 'import: the snippet DEF holds its profile' );
 
-// 3. a container filter: exactly those containers, nothing kept
+// 3. config viewer: the import (XML as the viewer keeps it) - display names kept, the row of the profile has the location
+// of its snippet (before: "predefined" - its window asked there: "not found"), read only names the snippet
+$xml = $tmp . '/viewer.xml';
+exec( 'cd ' . escapeshellarg( $tmp ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' )
+    . ' type=zone ' . escapeshellarg( 'in=scm-export://' . $dir ) . ' ' . escapeshellarg( 'out=' . $xml ) . ' location=any actions=display 2>&1', $out, $rc );
+$scm = new BuckbeakConf();
+ob_start(); $scm->load_from_file( $xml ); ob_end_clean();
+eq( array( SCMCommon::displayName( $scm->findContainer( 'All' ) ), SCMCommon::displayName( $scm->findSnippet( 'DEF' ) ), SCMCommon::displayName( $scm->findContainer( 'ngfw-shared' ) ) ),
+    array( 'Global', 'Def-Shown', null ), 'display_name of folder / snippet kept in the saved configuration (attribute display-name)' );
+require_once $repo . '/utils/common/CallContext.php';
+$p = $scm->findSnippet( 'DEF' )->network->zoneProtectionProfileStore->find( 'zpp-predef' );
+eq( CallContext::readOnlyReason( $p ), "predefined snippet 'DEF' (Def-Shown) - attached to All", 'read only: the predefined snippet, its display name and folder' );
+$out = array();
+exec( 'cd ' . escapeshellarg( $tmp ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' )
+    . ' type=zone-protection-profile ' . escapeshellarg( 'in=' . $xml ) . ' location=any actions=display shadow-json 2>/dev/null', $out, $rc );
+$json = json_decode( implode( "\n", $out ), TRUE );
+require_once $repo . '/utils/develop/config-viewer/lib/ViewerAppWorker.php';
+$rowsOf = new class { use ViewerAppWorker; public static function of( array $j ) { return self::rows( $j ); } };
+$rows = array();
+foreach( $rowsOf::of( is_array( $json ) ? $json : array() ) as $r )
+    $rows[$r['name']] = $r['location'];
+ksort( $rows );
+eq( $rows, array( 'zpp-own' => 'ngfw-shared', 'zpp-predef' => 'DEF' ), 'viewer rows: the profile of the predefined snippet at its snippet (not "predefined")' );
+$out = array();
+exec( 'cd ' . escapeshellarg( $tmp ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' )
+    . ' type=zone-protection-profile ' . escapeshellarg( 'in=' . $xml ) . ' location=DEF ' . escapeshellarg( 'filter=(name eq zpp-predef)' ) . ' actions=display 2>&1', $out, $rc );
+eq( array( $rc, preg_match( "/object 'zpp-predef'/", implode( "\n", $out ) ) ), array( 0, 1 ), 'the object window asks at that location: found' );
+
+// 4. a container filter: exactly those containers, nothing kept
 list( $e2 ) = $run( 'filtered', array( 'ngfw-shared' ) );
 eq( glob( $e2->exportDir . '/config/snippets/DEF/*.json' ), array(), 'container filter: nothing of the predefined snippet written' );
 

@@ -535,7 +535,6 @@ class Snippet
             $this->predefined = TRUE;
         else
             $this->predefined = False;
-
         //
         // Extract Tag objects
         //
@@ -1364,6 +1363,31 @@ class Snippet
     public function isPredefined()
     {
         return $this->predefined;
+    }
+
+    /** the folders this snippet is attached to (names) */
+    public function attachedToFolders(): array
+    {
+        $names = array();
+        $root = $this->owner ?? null;
+        if( is_object($root) && method_exists($root, 'getContainers') )
+            foreach( $root->getContainers() as $container )
+                if( method_exists($container, 'getAttachedSnippetNames') && isset($container->getAttachedSnippetNames()[$this->name]) )
+                    $names[] = $container->name();
+        return $names;
+    }
+
+    /** "predefined snippet 'default' (Global-Default) - attached to All": where a predefined object of SCM is */
+    public function predefinedLabel(): string
+    {
+        $label = "predefined snippet '" . $this->name . "'";
+        $display = SCMCommon::displayName( $this );
+        if( $display !== null )
+            $label .= " (" . $display . ")";
+        $folders = $this->attachedToFolders();
+        if( count($folders) > 0 )
+            $label .= " - attached to " . implode(", ", $folders);
+        return $label;
     }
 
     static public $templateXml = '<entry name="temporarynamechangemeplease"></entry>';

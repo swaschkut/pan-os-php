@@ -115,7 +115,14 @@ function viewerLocations()
     $add = function( $kind, $list ) use ( &$out, $pan ) {
         foreach( is_array( $list ) ? $list : array() as $o )
             if( is_object( $o ) && method_exists( $o, 'name' ) && is_string( $o->name() ) && $o->name() !== '' )
-                $out[] = array( 'name' => $o->name(), 'kind' => $kind, 'levels' => viewerLevels( $pan, $o ) );
+            {
+                $one = array( 'name' => $o->name(), 'kind' => $kind, 'levels' => viewerLevels( $pan, $o ) );
+                // SCM: the name the pages of Strata Cloud Manager show (display_name: 'Global' for All, ...)
+                $label = SCMCommon::displayName( $o );
+                if( $label !== null )
+                    $one['label'] = $label;
+                $out[] = $one;
+            }
     };
     if( $pan instanceof PanoramaConf )
     {

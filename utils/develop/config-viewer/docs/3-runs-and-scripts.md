@@ -72,7 +72,13 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
   forwarding, threats, security profiles / URL categories, regions; SCM: regions) - pan-os-php names the types
   (`UTIL::predefinedTypes`), the page offers exactly these. Predefined objects belong to no location, so also with
   access limited to locations. They are listed at *predefined* and *any* - *shared* shows only the objects of the
-  configuration (the command line lists them at `location=shared` too).
+  configuration (the command line lists them at `location=shared` too). SCM: an object of a predefined snippet (e.g. the
+  zone protection profile `best-practice` of the snippet `default`) is in that snippet - listed with the snippet as
+  location, read only with the reason "predefined snippet 'default' (Global-Default) - attached to All".
+- **SCM display names**: Strata Cloud Manager shows a folder / snippet / device by its display name (`Global` for the
+  folder `All`, `Global-Default` for the snippet `default`). The location choice, the column *Location* and the object
+  window show "display name (name)", e.g. `Global (All)`; arguments and links keep the name. Kept with the import as
+  attribute `display-name` of the folder / snippet / device entry.
 - **Application window - Details** (custom application, application group, application filter; predefined
   applications read only): custom - category / subcategory / technology (those of the App-ID database), risk,
   description, timeouts, characteristics, content scanning, parent application, IP protocol, the default ports

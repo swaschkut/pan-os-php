@@ -267,7 +267,7 @@ async function openObject(v, r) {
         const picks = FIELD_PICKS[v.cur.window] || {};
         const fields = windowFields(v.cur.window, obj.row, obj.model, { ruletype, locationInfo }).map(f => f && !f.pick && picks[f.key] ? Object.assign(f, { pick: picks[f.key] }) : f);
         box.replaceChildren(
-            el('div', { class: 'objhead' }, el('h3', { text: (v.cur.one || v.cur.label) + ': ' + obj.row.name }), obj.row.template ? el('span', { class: 'badge', text: 'template ' + obj.row.template }) : null, el('span', { class: 'badge', text: obj.row.location }),
+            el('div', { class: 'objhead' }, el('h3', { text: (v.cur.one || v.cur.label) + ': ' + obj.row.name }), obj.row.template ? el('span', { class: 'badge', text: 'template ' + obj.row.template }) : null, el('span', { class: 'badge', text: locationLabel(locationInfo, obj.row.location) }),
                 el('button', { type: 'button', class: 'objclose', text: '✕', 'aria-label': 'close', onclick: close })),
             obj.row.readonly ? el('p', { class: 'badge', text: 'read only: ' + obj.row.readonly }) : null,
             el('table', { class: 'objfields' }, el('tbody', {}, fields.map(f => {

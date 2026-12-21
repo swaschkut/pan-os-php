@@ -258,7 +258,7 @@ async function showViewer(config, preset) {
     filterLocations();
     let locationsLoaded = false;
     let locData = null;
-    const locationInfo = { config: null, ancestor: false, version: null, predefined: [] };
+    const locationInfo = { config: null, ancestor: false, version: null, predefined: [], labels: {} };
     // Panorama, network types (zones, interfaces, routers, …): no device groups - template= picks the template /
     // template stack; location: shared (= the PANConf of the template, where the objects live) or one of its vsys
     // (what the vsys imports)
@@ -301,7 +301,8 @@ async function showViewer(config, preset) {
             // is the tooltip
             groups = [...new Set(locs.map(l => l.group || l.kind))].map(k => el('optgroup', { label: kinds[k] || k },
                 locs.filter(l => (l.group || l.kind) === k).map(l => {
-                    const o = el('option', { value: l.name, text: l.depth > 0 ? '\u00a0'.repeat(l.depth * 3 - 2) + '\u2514\u00a0' + l.name : l.name });
+                    const shown = locationLabel(locationInfo, l.name);
+                    const o = el('option', { value: l.name, text: l.depth > 0 ? '\u00a0'.repeat(l.depth * 3 - 2) + '\u2514\u00a0' + shown : shown });
                     if (l.parent) o.dataset.parent = l.parent;
                     if (l.parent) {
                         const path = [l.name];
@@ -322,7 +323,9 @@ async function showViewer(config, preset) {
         locationsLoaded = true;
         const r = await api('GET', base() + '/locations').catch(() => null);
         if (r) Object.assign(locationInfo, { config: r.config, ancestor: !!r.ancestor, version: Number.isInteger(r.version) ? r.version : null,
-            predefined: Array.isArray(r.predefined) ? r.predefined : [] });
+            predefined: Array.isArray(r.predefined) ? r.predefined : [],
+            // SCM: name -> display name (Strata Cloud Manager shows "Global" for All)
+            labels: Object.fromEntries((r.locations || []).filter(l => typeof l.label === 'string' && l.label !== '').map(l => [l.name, l.label])) });
         if (r) {
             // the rule base of this PAN-OS version: authentication (8.0 and later) / captive portal (before)
             if (!entryOffered(cur) && cur.ruletype) {
@@ -645,7 +648,7 @@ async function showViewer(config, preset) {
                 const win = cur.window && typeof r.name === 'string' && r.name !== '' && r.location;
                 const row = el('tr', win ? { class: 'clickable' + (typeof r.effective === 'string' && r.effective !== 'used' ? ' overridden' : ''), title: 'open ' + r.name, onclick: (ev) => { if (ev.target.closest('button, a')) return; run(() => openObject(viewerContext, r)); } } : {}, view.columns.map(c => {
                     if (c === 'refcount' && refs) return el('td', { class: 'refcell' }, refButton());
-                    const t = cell(r[c]);
+                    const t = c === 'location' ? locationLabel(locationInfo, cell(r[c])) : cell(r[c]);
                     // effective view: the copy a firewall of the location gets, or the one it is hidden by
                     if (c === 'effective' && t) return el('td', {}, el('span', { class: 'badge ' + (t === 'used' ? 'effused' : 'effover'), text: t }));
                     return el('td', { text: t, title: t.length > 40 ? t : null });

@@ -959,6 +959,9 @@ trait ViewerAppWorker
                 // SCM: the group of the choice (All / Prisma Access folders / containers / …), the list comes in that order
                 if( in_array( $l['group'] ?? null, array( 'all', 'prisma-access', 'container', 'on-prem', 'snippet' ), TRUE ) )
                     $one['group'] = $l['group'];
+                // SCM: the display name of the folder / snippet / device (Strata Cloud Manager shows only this one)
+                if( is_string( $l['label'] ?? null ) && $l['label'] !== '' && strlen( $l['label'] ) <= 200 )
+                    $one['label'] = $l['label'];
                 // the hierarchy of the choice: a child device group / folder / firewall below its parent
                 if( is_int( $l['depth'] ?? null ) && $l['depth'] > 0 && $l['depth'] <= 50 && is_string( $l['parent'] ?? null ) )
                 {
