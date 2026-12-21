@@ -2619,8 +2619,11 @@ class ViewerApp
                 $areas[] = $a;
         $egress = ( $x['egress'] ?? 'yes' ) === 'yes' && in_array( 'infra', $areas, TRUE );
         $cscope = array_values( array_intersect( self::SCM_CONFIG_GROUPS, explode( ',', $x['cscope'] ?? '' ) ) );
+        // config-devices always: the firewalls (device folders) hold variables / interfaces the objects and policies of
+        // their folders use ($ae1 in NAT, a zone variable) - without them those read as undefined, their definitions as
+        // unused
         return array(
-            $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . implode( ',', array_unique( $areas ) ), 'outdir=%JOB%/scm-export', 'config-internal=no' ),
+            $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . implode( ',', array_unique( $areas ) ), 'outdir=%JOB%/scm-export', 'config-internal=no', 'config-devices' ),
                 count( $cscope ) > 0 ? array( 'config-scope=' . implode( ',', $cscope ) ) : array(),
                 in_array( 'infra', $areas, TRUE ) ? array( 'egressip-key-out=%JOB%/.egress-key' ) : array(),
                 $egress ? array( 'egressip', 'egressip-env=auto' ) : array() ), TRUE ),

@@ -100,6 +100,10 @@ What runs:
   long it took last time. Taken from `manifest.json` of the export (`config.by_group`, `area_timing`) when the run is
   done; a part not read keeps its older value. An area a newer pan-os-php adds shows as "(new)", not ticked.
 - The scope is saved with the first SCM import (or *Save scope*); afterwards the owner changes it.
+- **The firewalls (device folders) are always read** (`config-devices`), with the groups of the scope: objects and
+  policies of a folder use the variables and interfaces of its firewalls (`$ae1` in NAT, zone variables) - without them
+  those read as undefined and their definitions as unused (`type=variable`, `display-variable-check`). More API calls:
+  one container per firewall.
 
 **Convert again** - the downloaded export stays with the run of an SCM import. *Convert again* in the list of runs
 runs only the conversion (`scm-export-xml`) once more on it: no download, no network, no key; the log of the attempt

@@ -697,6 +697,8 @@ eq( array( array_values( preg_grep( '/^(area|config-scope|egressip)/', $a0 ) ) =
     $bad[0], $sa[1]['import_scope']['areas'] ?? null, $sa[1]['import_scope']['egress'] ?? null ),
     array( TRUE, FALSE, 'done', array( 'area=config', 'config-scope=objects,policies' ), 'config', 400, array( 'infra', 'remote-networks' ), TRUE ),
     'scope of the SCM import: objects + policies by default, configuration only (objects, policies) with the import, saved; egress IPs add Infrastructure' );
+eq( array( in_array( 'config-devices', $a0, TRUE ), in_array( 'config-devices', $a1, TRUE ) ), array( TRUE, TRUE ),
+    'SCM import: the device folders (firewalls) always - their variables / interfaces belong to the objects and policies that use them' );
 // the conversion fails: only it again, on the export the run has (no download, no network, no key)
 $doneJid = $r[1]['jid'] ?? '';
 touch( $bin . '/fail-scm-xml' );
