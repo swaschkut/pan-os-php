@@ -536,6 +536,14 @@ if( in_array('zpp', $areas, TRUE) )
                 $bestPractice[$owner] = array_keys($e);
         }
     }
+    // the snippets of the tenant (/config/setup/v1/snippets): is the snippet a profile names ("default") one of them -
+    // pan-os-php loads an object of a snippet only when the snippet is in this list; name and type only
+    $r = $get($scm . "/config/setup/v1/snippets?limit=500&offset=0");
+    $line('zpp', "snippets (/config/setup/v1/snippets)", $r);
+    $snips = is_array($r[1]) && isset($r[1]['data']) && is_array($r[1]['data']) ? $r[1]['data'] : array();
+    foreach( $snips as $e )
+        if( is_array($e) )
+            PH::print_stdout(sprintf("          %-48s type: %s", isset($e['name']) && is_scalar($e['name']) ? (string)$e['name'] : '(no name)', isset($e['type']) && is_scalar($e['type']) ? (string)$e['type'] : '-'));
     PH::print_stdout(count($bestPractice) ? "   best-practice: " . implode('; ', array_map(function( $o, $k ) { return $o . " - fields: " . implode(', ', $k); }, array_keys($bestPractice), $bestPractice))
         : "   best-practice: in none of these answers");
     PH::print_stdout();
