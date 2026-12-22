@@ -2264,7 +2264,7 @@ class PanSCMAPIConnector
                 $profileStoreName = "AntiSpywareProfileStore";
                 $return = $this->SCM_API_internal_profile_import($type, $object, $sub, $profileStoreName);
                 if( $return === null )
-                    $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName);
+                    $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName, $type);
 
                 if( $return === "continue" )
                     continue;
@@ -2274,7 +2274,7 @@ class PanSCMAPIConnector
                 $profileStoreName = "DNSSecurityProfileStore";
                 $return = $this->SCM_API_internal_profile_import($type, $object, $sub, $profileStoreName);
                 if( $return === null )
-                    $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName);
+                    $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName, $type);
 
                 if( $return === "continue" )
                     continue;
@@ -2300,7 +2300,7 @@ class PanSCMAPIConnector
                 $profileStoreName = "VulnerabilityProfileStore";
                 $return = $this->SCM_API_internal_profile_import($type, $object, $sub, $profileStoreName);
                 if( $return === null )
-                    $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName);
+                    $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName, $type);
 
                 if( $return === "continue" )
                     continue;
@@ -2310,7 +2310,7 @@ class PanSCMAPIConnector
                 $profileStoreName = "VirusAndWildfireProfileStore";
                 $return = $this->SCM_API_internal_profile_import($type, $object, $sub, $profileStoreName);
                 if( $return === null )
-                    $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName);
+                    $return = $this->SCM_API_object_import_preperation($object, $sub, $profileStoreName, $type);
 
                 if( $return === "continue" )
                     continue;
@@ -4006,7 +4006,7 @@ class PanSCMAPIConnector
         return !( $root instanceof BuckbeakConf || $root instanceof FawkesConf );
     }
 
-    private function SCM_API_object_import_preperation($object, $sub, $profileStoreName)
+    private function SCM_API_object_import_preperation($object, $sub, $profileStoreName, $internalType = null)
     {
         if( isset( $object['id'] ) )
         {
@@ -4020,6 +4020,10 @@ class PanSCMAPIConnector
 
             // Start the conversion
             $this->SCM_API_arrayToXml($dom, $rootEntry, $object);
+
+            // no answer of the internal UI API for this profile: its sections are unknown, not default values
+            if( $internalType !== null )
+                SCMCommon::markNotRead( $rootEntry, $internalType );
 
             $this->SCM_API_SP_object_import($dom, $sub, $profileStoreName, $object);
 

@@ -75,5 +75,54 @@ $w( 'config/internal/wildfire-anti-virus-profiles.json', array( 'data' => array(
     'decoder' => array( 'entry' => array( array( '@name' => 'http', 'action' => 'reset-both', 'wildfire-action' => 'reset-both' ), array( '@name' => 'http2', 'action' => 'drop', 'wildfire-action' => 'drop' ),
         array( '@name' => 'smtp', 'action' => 'alert', 'wildfire-action' => 'default' ) ) ) ) ) ) );
 eq( $decoder(), array( 'profiles' => 1, 'http' => 'reset-both/reset-both', 'http2' => 'drop/drop', 'smtp' => 'alert/default' ), 'with config/internal: the decoder actions of the tenant' );
+
+// ---- sections that were not read: unknown (attribute scm-not-read), never a PAN-OS default value, N/A in the checks
+require_once $repo . '/lib/pan_php_framework.php';
+require_once $repo . '/utils/lib/UTIL.php';
+PH::$args = array(); PH::$argv = array();
+unlink( $dir . '/export/config/internal/wildfire-anti-virus-profiles.json' );
+$w( 'config/folders/All/75_vulnerability-protection-profiles.json', array( 'container' => 'All', 'data' => array(
+    array( 'id' => 'uuid-vp-1', 'name' => 'vp-on', 'folder' => 'All', 'cloud_inline_analysis' => TRUE, 'rules' => array(
+        array( 'name' => 'all', 'severity' => array( 'any' ), 'cve' => array( 'any' ), 'vendor_id' => array( 'any' ), 'category' => 'any', 'host' => 'any', 'threat_name' => 'any', 'packet_capture' => 'single-packet', 'action' => array( 'reset_both' => array() ) ) ) ),
+    array( 'id' => 'uuid-vp-2', 'name' => 'vp-off', 'folder' => 'All', 'cloud_inline_analysis' => FALSE, 'rules' => array() ) ) ) );
+$w( 'config/folders/All/77_dns-security-profiles.json', array( 'container' => 'All', 'data' => array( array( 'id' => 'uuid-dns-1', 'name' => 'dns-1', 'folder' => 'All', 'botnet_domains' => array( 'dns_security_categories' => array() ) ) ) ) );
+$load = function() use ( $repo, $dir ) {
+    exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=scm-export-xml in=scm-export://' . escapeshellarg( $dir . '/export' ) . ' out=' . escapeshellarg( $dir . '/out.xml' ) . ' 2>&1', $log, $rc );
+    $d = new DOMDocument();
+    $d->load( $dir . '/out.xml' );
+    $pan = new BuckbeakConf();
+    ob_start();
+    $pan->load_from_domxml( $d );
+    ob_end_clean();
+    return $pan->findContainer( 'All' );
+};
+$all = $load();
+$av = $all->VirusAndWildfireProfileStore->find( 'av-1' );
+$vp = $all->VulnerabilityProfileStore->find( 'vp-on' );
+$vpOff = $all->VulnerabilityProfileStore->find( 'vp-off' );
+$dns = $all->DNSSecurityProfileStore->find( 'dns-1' );
+eq( array( $av->scmNotRead(), $vp->scmNotRead(), $dns->scmNotRead() ), array( array( 'decoder', 'mlav-engine-filebased-enabled', 'mica-engine-wildfire-rules' ), array( 'mica-engine-vulnerability-enabled' ), array( 'advanced-dns-security-categories' ) ),
+    'not read: kept in the XML, per profile' );
+eq( array( isset( $av->additional['mlav-engine-filebased-enabled'] ), isset( $vp->additional['mica-engine-vulnerability-enabled'] ), isset( $dns->additional['botnet-domain']['advanced-dns-security-categories'] ) ), array( FALSE, FALSE, FALSE ),
+    'not read: no default values (disable / alert / default)' );
+eq( array( $av->av_actions_visibility(), $av->av_inline_ml_visibility(), $av->av_is_visibility(), $vp->vulnerability_rules_visibility(), $vp->cloud_inline_analysis_visibility(), $vp->is_visibility(), $dns->spyware_advanced_dns_security_best_practice() ),
+    array( null, null, null, TRUE, null, null, null ), 'not read: the checks are N/A - also the whole profile when the part that was read passes' );
+eq( array( $vpOff->cloud_inline_analysis_visibility(), $vpOff->is_visibility() ), array( FALSE, FALSE ), 'inline cloud analysis off (public API): fails, the unknown actions do not matter' );
+$lines = array();
+$av->getFullActionTextSPhtml( $lines, TRUE, TRUE );
+$av->mica_getFullTextHTML( $lines );
+eq( count( preg_grep( '/not read from SCM/', $lines ) ), 3, 'not read: said in the texts of the reports' );
+$f = SecurityProfileFields::describe( $av )['lists'];
+eq( array( $f['decoder']['notRead'] ?? null, $f['mlav-engine']['notRead'] ?? null, $f['rule']['notRead'] ?? null ), array( TRUE, TRUE, null ), 'not read: said in the window of the viewer' );
+ob_start();
+$av->BestPracticeSet();
+$vp->BestPracticeSet();
+ob_end_clean();
+eq( array( DH::findFirstElement( 'mlav-engine-filebased-enabled', $av->xmlroot ), DH::findFirstElement( 'mica-engine-vulnerability-enabled', $vp->xmlroot ) ), array( FALSE, FALSE ), 'set-actions: a section that was not read is not written' );
+// read: values of the tenant, no mark
+$w( 'config/internal/wildfire-anti-virus-profiles.json', array( 'data' => array( array( '@name' => 'av-1', '@uuid' => 'uuid-av-1',
+    'mlav-engine-filebased-enabled' => array( 'entry' => array( array( '@name' => 'Windows Executables', 'mlav-policy-action' => 'enable' ) ) ) ) ) ) );
+$av = $load()->VirusAndWildfireProfileStore->find( 'av-1' );
+eq( array( $av->scmNotRead(), $av->additional['mlav-engine-filebased-enabled']['Windows Executables']['mlav-policy-action'] ?? null, $av->http['action'] ?? null ), array( array(), 'enable', 'default' ), 'read: the values of the tenant, nothing marked' );
 echo "\n" . $checks . " checks, " . $failed . " failed\n";
 exit( $failed ? 1 : 0 );

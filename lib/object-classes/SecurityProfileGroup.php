@@ -668,6 +668,7 @@ class SecurityProfileGroup
     private function checkProfiles( $method, $label )
     {
         $checked = FALSE;
+        $unknown = FALSE;       // a section of a profile that was not read from SCM: never compliant
         foreach( $this->checkSlots() as $slot => $short )
         {
             if( !isset($this->secprofProfiles_obj[$slot]) )
@@ -686,10 +687,12 @@ class SecurityProfileGroup
                 return FALSE;
             if( $ret === TRUE )     // null: N/A, does not fail
                 $checked = TRUE;
+            elseif( $profile instanceof SecurityProfile2 && count( $profile->scmNotRead() ) > 0 )
+                $unknown = TRUE;
         }
         if( $method == 'is_adoption' )
             return TRUE;
-        return $checked ? TRUE : null;     // every profile N/A: N/A
+        return $checked && !$unknown ? TRUE : null;     // every profile N/A, or one not completely read: N/A
     }
 
     public function is_best_practice()

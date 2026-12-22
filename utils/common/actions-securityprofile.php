@@ -1175,12 +1175,12 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         {
                             if( $bestPractice )
                             {
-                                $lines .= $context->encloseFunction( $bpCell( PH::bpCombine( array( $object->av_actions_best_practice(), $object->wildfire_rules_best_practice() ) ),
+                                $lines .= $context->encloseFunction( $bpCell( $object->bpCombineRead( function() use ( $object ) { return array( $object->av_actions_best_practice(), $object->wildfire_rules_best_practice() ); } ),
                                     $bp_text_yes.' BP AV/WF rules set', $bp_text_no.' BP AV/WF rules' ) );
                             }
                             if( $visibility )
                             {
-                                $lines .= $context->encloseFunction( $bpCell( PH::bpCombine( array( $object->av_actions_visibility(), $object->wildfire_rules_visibility() ) ),
+                                $lines .= $context->encloseFunction( $bpCell( $object->bpCombineRead( function() use ( $object ) { return array( $object->av_actions_visibility(), $object->wildfire_rules_visibility() ); } ),
                                     $bp_text_yes.' Visibility AV/WF rules set', $bp_text_no.' Visibility AV/WF rules' ) );
                             }
                             if( $adoption )
@@ -1245,7 +1245,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 $string_adns_security = array();
                 $string_dns_whitelist = array();
                 $string_mica_engine = array();
-                if( !empty( $object->additional ) )
+                if( !empty( $object->additional ) || ( $object instanceof SecurityProfile2 && count( $object->scmNotRead() ) > 0 ) )
                 {
                     if( !empty( $object->additional['botnet-domain'] ) )
                     {
@@ -1342,6 +1342,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         || !empty( $object->additional['mica-engine-vulnerability-enabled'] )
                         || !empty( $object->additional['mlav-engine-filebased-enabled'] )
                         || !empty( $object->additional['mica-engine-wildfire-rules'] )
+                        || ( $object instanceof SecurityProfile2 && count( $object->scmNotRead() ) > 0 )
                     )
                     {
                         $object->mica_getFullTextHTML( $string_mica_engine, $bestPractice, $visibility, $bp_NOT_sign, $visible_NOT_sign);
@@ -1414,12 +1415,12 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         {
                             if( $bestPractice )
                             {
-                                $lines .= $context->encloseFunction( $bpCell( PH::bpCombine( array( $object->spyware_dns_security_best_practice(), $object->spyware_advanced_dns_security_best_practice() ) ),
+                                $lines .= $context->encloseFunction( $bpCell( $object->bpCombineRead( function() use ( $object ) { return array( $object->spyware_dns_security_best_practice(), $object->spyware_advanced_dns_security_best_practice() ); } ),
                                     $bp_text_yes.' BP AS dns_security set', $bp_text_no.' BP AS dns_security' ) );
                             }
                             if( $visibility )
                             {
-                                $lines .= $context->encloseFunction( $bpCell( PH::bpCombine( array( $object->spyware_dns_security_visibility(), $object->spyware_advanced_dns_security_visibility() ) ),
+                                $lines .= $context->encloseFunction( $bpCell( $object->bpCombineRead( function() use ( $object ) { return array( $object->spyware_dns_security_visibility(), $object->spyware_advanced_dns_security_visibility() ); } ),
                                     $bp_text_yes.' Visibility AS dns_security set', $bp_text_no.' Visibility AS dns_security' ) );
                             }
                         }
@@ -2326,7 +2327,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( $tmp_check === null )     // not listed in the BP JSON: not checked
                 {
                     $info['actions'] = 'N/A';
-                    $info['actions_detail'] = 'N/A';
+                    $info['actions_detail'] = $object->isScmNotRead( 'decoder' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                 }
                 elseif( $tmp_check )
                     $info['actions'] = $info['count'];
@@ -2351,7 +2352,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( $tmp_check === null )     // not listed in the BP JSON: not checked
                 {
                     $info['bp_actions'] = 'N/A';
-                    $info['bp_actions_detail'] = 'N/A';
+                    $info['bp_actions_detail'] = $object->isScmNotRead( 'decoder' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                 }
                 elseif( $tmp_check )
                     $info['bp_actions'] = $info['count'];
@@ -2388,7 +2389,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     else
                     {
                         $info['inline_ml'] = 'N/A';
-                        $info['inline_ml_detail'] = 'N/A';
+                        $info['inline_ml_detail'] = $object->isScmNotRead( 'mica-engine-vulnerability-enabled' ) || $object->isScmNotRead( 'local-deep-learning' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                         if (get_class($object) == "VirusAndWildfireProfile")
                         {
                             $info['av_inline_ml'] = 'N/A';
@@ -2468,7 +2469,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     else
                     {
                         $info['bp_inline_ml'] = 'N/A';
-                        $info['bp_inline_ml_detail'] = 'N/A';
+                        $info['bp_inline_ml_detail'] = $object->isScmNotRead( 'mica-engine-vulnerability-enabled' ) || $object->isScmNotRead( 'local-deep-learning' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                         if (get_class($object) == "VirusAndWildfireProfile")
                         {
                             $info['bp_av_inline_ml'] = 'N/A';
@@ -2548,7 +2549,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         if( $check === null )
                         {
                             $info[$pre . $col] = 'N/A';
-                            $info[$pre . $col . '_detail'] = 'N/A';
+                            $info[$pre . $col . '_detail'] = $object->isScmNotRead( $part == 'av' ? 'mlav-engine-filebased-enabled' : 'mica-engine-wildfire-rules' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                         }
                         elseif( $check )
                         {
@@ -2909,7 +2910,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( $tmp_check === null )     // not listed in the BP JSON: not checked
                 {
                     $info['adns_security'] = 'N/A';
-                    $info['adns_security_detail'] = 'N/A';
+                    $info['adns_security_detail'] = $object->isScmNotRead( 'advanced-dns-security-categories' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                 }
                 elseif( $tmp_check )
                     $info['adns_security'] = $info['count'];
@@ -2929,7 +2930,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( $tmp_check === null )     // not listed in the BP JSON: not checked
                 {
                     $info['bp_adns_security'] = 'N/A';
-                    $info['bp_adns_security_detail'] = 'N/A';
+                    $info['bp_adns_security_detail'] = $object->isScmNotRead( 'advanced-dns-security-categories' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                 }
                 elseif( $tmp_check )
                     $info['bp_adns_security'] = $info['count'];

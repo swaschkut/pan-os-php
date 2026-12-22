@@ -114,6 +114,58 @@ class SecurityProfile2
         return self::bpFeatureSupportedInVersion( $feature, $version );
     }
 
+    /** @var bool a check met a section that was not read from SCM (bpCombineRead()) */
+    private $notReadMet = false;
+    /** @var bool local-deep-learning is checked although it was not read (is anything asked for?) */
+    private $ldlRaw = false;
+
+    /**
+     * TRUE: SCM has this section only in its internal UI API and it was not read (SCMCommon::markNotRead()) - its values
+     * are unknown. A section that is in the XML (set later) counts as read.
+     */
+    public function isScmNotRead( string $section ): bool
+    {
+        return isset( $this->xmlroot ) && $this->xmlroot instanceof DOMElement && $this->xmlroot->hasAttribute( SCMCommon::NOT_READ_ATTRIBUTE )
+            && in_array( $section, explode( ' ', $this->xmlroot->getAttribute( SCMCommon::NOT_READ_ATTRIBUTE ) ), TRUE )
+            && $this->xmlroot->getElementsByTagName( $section )->length === 0;
+    }
+
+    /** the sections that were not read from SCM */
+    public function scmNotRead(): array
+    {
+        $out = array();
+        if( isset( $this->xmlroot ) && $this->xmlroot instanceof DOMElement && $this->xmlroot->hasAttribute( SCMCommon::NOT_READ_ATTRIBUTE ) )
+            foreach( explode( ' ', $this->xmlroot->getAttribute( SCMCommon::NOT_READ_ATTRIBUTE ) ) as $section )
+                if( $section !== '' && $this->isScmNotRead( $section ) )
+                    $out[] = $section;
+        return $out;
+    }
+
+    const SCM_NOT_READ_TEXT = '[not read from SCM - internal UI API]';
+
+    /** a check that can not say anything: the section was not read from SCM -> null (N/A) */
+    protected function scmNotReadNA(): ?bool
+    {
+        $this->notReadMet = true;
+        return null;
+    }
+
+    /**
+     * PH::bpCombine() of the parts of a profile; a part that was not read from SCM is unknown: the profile fails when
+     * a part that was read fails, else it is N/A - never compliant
+     * @param callable $parts returns the results (evaluated here)
+     */
+    public function bpCombineRead( callable $parts ): ?bool
+    {
+        $before = $this->notReadMet;
+        $this->notReadMet = false;
+        $ret = PH::bpCombine( $parts() );
+        if( $ret === TRUE && $this->notReadMet )
+            $ret = null;
+        $this->notReadMet = $before || $this->notReadMet;
+        return $ret;
+    }
+
     /** the $bpFeatureMinVersion key of the inline-ML (cloud-inline) setting of a profile type; null: none */
     public static function cloud_inline_feature( $secprof_type ): ?string
     {
@@ -166,6 +218,8 @@ class SecurityProfile2
         // not listed in the BP JSON: not checked -> N/A
         if( !self::cloud_inline_listed( $check_array ) )
             return null;
+        if( $this->inlineNotRead() )
+            return $this->scmNotReadNA();
 
         if( isset($this->cloud_inline_analysis_enabled) && $this->cloud_inline_analysis_enabled )
         {
@@ -272,7 +326,33 @@ class SecurityProfile2
             }
         }
 
+        if( $bp_set && $this->localDeepLearningNotRead( 'bp' ) )
+            return $this->scmNotReadNA();
+
         return $bp_set;
+    }
+
+    /** the inline settings the check of this profile type needs were not read from SCM */
+    private function inlineNotRead(): bool
+    {
+        $av = in_array( $this->secprof_type, array( 'virus', 'virus-and-wildfire-analysis' ), TRUE ) && $this->isScmNotRead( 'mlav-engine-filebased-enabled' );
+        // inline cloud analysis is off (read from the public API): the check fails, whatever the actions are
+        if( $av || empty( $this->cloud_inline_analysis_enabled ) )
+            return $av;
+        return ( in_array( $this->secprof_type, array( 'wildfire', 'virus-and-wildfire-analysis' ), TRUE ) && $this->isScmNotRead( 'mica-engine-wildfire-rules' ) )
+            || ( $this->secprof_type === 'vulnerability' && $this->isScmNotRead( 'mica-engine-vulnerability-enabled' ) );
+    }
+
+    /** anti-spyware: the BP JSON asks for local-deep-learning, and it was not read from SCM */
+    private function localDeepLearningNotRead( string $section ): bool
+    {
+        if( $this->secprof_type !== 'spyware' || !$this->isScmNotRead( 'local-deep-learning' ) )
+            return FALSE;
+        // no element complies when the list allows every setting: nothing is asked for
+        $this->ldlRaw = true;
+        $asked = $this->inlineML_localDeepLearningComplies( $section ) === FALSE;
+        $this->ldlRaw = false;
+        return $asked;
     }
 
     /**
@@ -319,6 +399,8 @@ class SecurityProfile2
         // not listed in the visibility JSON: not checked -> N/A
         if( !self::cloud_inline_listed( $check_array ) )
             return null;
+        if( $this->inlineNotRead() )
+            return $this->scmNotReadNA();
 
         if( isset($this->cloud_inline_analysis_enabled) && $this->cloud_inline_analysis_enabled )
         {
@@ -438,6 +520,9 @@ class SecurityProfile2
             }
         }
 
+        if( $bp_set && $this->localDeepLearningNotRead( 'visibility' ) )
+            return $this->scmNotReadNA();
+
         return $bp_set;
     }
 
@@ -452,6 +537,10 @@ class SecurityProfile2
             $bestPractice = false;
             $visibility = false;
         }
+
+        foreach( array( 'mlav-engine-filebased-enabled', 'mica-engine-wildfire-rules', 'mica-engine-vulnerability-enabled', 'local-deep-learning' ) as $section )
+            if( $this->isScmNotRead( $section ) )
+                $string_mica_engine[] = $section . ": " . self::SCM_NOT_READ_TEXT;
 
         if( !empty( $this->additional['mica-engine-spyware-enabled'] ) )
         {
@@ -889,6 +978,9 @@ class SecurityProfile2
 
     public function botnet_getFullTextHTML(&$string_dns_list, &$string_dns_sinkhole, &$string_dns_security, &$string_adns_security, &$string_dns_whitelist, $bestPractice = false, $visibility = false, $bp_NOT_sign = "", $visible_NOT_sign = "")
     {
+        if( $string_adns_security !== null && $this->isScmNotRead( 'advanced-dns-security-categories' ) )
+            $string_adns_security[] = "advanced-dns-security-categories: " . self::SCM_NOT_READ_TEXT;
+
         if( isset($this->additional['botnet-domain']) )
         {
             foreach( $this->additional['botnet-domain'] as $type => $threat )
@@ -1381,7 +1473,10 @@ class SecurityProfile2
 
         $node = DH::findFirstElement( $container, $this->xmlroot );
         if( $node === FALSE )
+        {
+            $this->scmNotReadWarning( $container );
             return FALSE;
+        }
 
         $changed = FALSE;
         foreach( $node->childNodes as $entry )
@@ -1418,6 +1513,15 @@ class SecurityProfile2
         }
 
         return $changed;
+    }
+
+    /** set-actions: a section that was not read from SCM is not written (its values would be overwritten unseen) */
+    protected function scmNotReadWarning( string $section ): bool
+    {
+        if( !$this->isScmNotRead( $section ) )
+            return FALSE;
+        mwarning( "'".$this->name()."' ".$section.": not read from SCM (internal UI API) - not changed", null, FALSE );
+        return TRUE;
     }
 
     /** the value a new inline-ML entry gets from the BP JSON condition: a positive value as it is, a negated one: $fallback */
@@ -1505,6 +1609,8 @@ class SecurityProfile2
         $t = self::$localDeepLearningTypes[$secprof_type];
         if( !$this->bpFeatureSupported( $t['feature'] ) || !$this->localDeepLearningSupported( $secprof_type, $detector ) )
             return null;
+        if( !$this->ldlRaw && $this->isScmNotRead( 'local-deep-learning' ) )
+            return null;
         $ret = null;
         foreach( self::inlineML_localDeepLearningEntries( $this->bp_visibility_JSON( $section, $secprof_type ) ) as $entry )
         {
@@ -1547,7 +1653,7 @@ class SecurityProfile2
     public function inlineML_localDeepLearningSetFromJSON( string $section, string $secprof_type = 'spyware' ): bool
     {
         $t = self::$localDeepLearningTypes[$secprof_type];
-        if( !$this->bpFeatureSupported( $t['feature'] ) )
+        if( !$this->bpFeatureSupported( $t['feature'] ) || $this->scmNotReadWarning( 'local-deep-learning' ) )
             return FALSE;
         $container = DH::findFirstElement( $t['container'], $this->xmlroot );
         if( $container === FALSE )

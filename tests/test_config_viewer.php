@@ -2464,6 +2464,13 @@ $dEnv = $dataEnvM->invoke( new ViewerApp( $data ), $pid )['PANOSPHP_DLP_PREDEFIN
 $dr6 = $bob->call( 'POST', 'central/dlp/runs', array( 'kid' => 'nokey' ) );
 // the run that reads it from a tenant, when it is done: the reference is put in place, the export of the tenant is not kept
 $alice->call( 'DELETE', 'central/dlp' );
+// SCM import: the security profiles that could not be read completely are said at the finished run
+$nrFile = $data . '/not-read.xml';
+file_put_contents( $nrFile, '<config><entry name="a"/><entry name="av-1" scm-not-read="decoder"><x/></entry><entry name="vp-1" scm-not-read="mica-engine-vulnerability-enabled"/></config>' );
+$nrNote = (string)ViewerApp::scmNotReadNote( $nrFile );
+file_put_contents( $nrFile, '<config><entry name="a"/></config>' );
+eq( array( strpos( $nrNote, '2 security profiles not read completely (av-1, vp-1)' ), ViewerApp::scmNotReadNote( $nrFile ) ), array( 0, null ), 'SCM import: profiles not read completely - a text at the run' );
+unlink( $nrFile );
 $dj = array( 'id' => 0, 'pid' => ViewerApp::SYSTEM_PID, 'jid' => str_repeat( 'd', 32 ), 'type' => 'dlpref', 'state' => 'done', 'user_id' => 1, 'args' => '["x-dlpref-target=1234567890"]' );
 $djDir = $data . '/projects/' . ViewerApp::SYSTEM_PID . '/jobs/' . $dj['jid'];
 mkdir( $djDir . '/scm-export/1234567890/20260101-000000/dlp', 0700, TRUE );

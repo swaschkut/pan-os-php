@@ -2845,6 +2845,9 @@ class ViewerApp
             . ( $role !== null ? ' (role ' . $role . ')' : '' ) . ( $again ? ' - converted again' : '' ) );
         if( in_array( $kind, array( 'panos', 'scm' ), TRUE ) )
             $this->bindSet( $p['pid'], $kind, $host, $role );
+        // the run is done, but not everything could be read: said at the run (state done, with a text)
+        if( $kind === 'scm' && ( $note = self::scmNotReadNote( $out ) ) !== null )
+            $this->q( 'UPDATE jobs SET error = ? WHERE id = ?', array( $note, $j['id'] ) );
         // the SCM import reads the Prisma Access areas as well (scm-export area=config,infra): a state of their pages
         if( $kind === 'scm' && preg_match( '/^[0-9]{1,20}$/', $host ) && !$again )
         {
@@ -2862,6 +2865,29 @@ class ViewerApp
             // the egress IPs (scm-export egressip with the api_key of the tenant, prod8 / prod6 / prod): a state of Egress IP
             $this->egressFromExport( $p, $dir, $host, $j['jid'], $u['name'] ?? '?' );
         }
+    }
+
+    /**
+     * the security profiles of an SCM configuration with sections that were not read (attribute scm-not-read,
+     * SCMCommon::markNotRead()): a text for the user, null: none
+     */
+    public static function scmNotReadNote( string $file ): ?string
+    {
+        $names = array();
+        $n = 0;
+        $r = new XMLReader();
+        if( !@$r->open( $file, null, LIBXML_NONET | LIBXML_PARSEHUGE ) )
+            return null;
+        while( @$r->read() )
+            if( $r->nodeType === XMLReader::ELEMENT && $r->localName === 'entry' && $r->getAttribute( 'scm-not-read' ) !== null )
+            {
+                $n++;
+                if( count( $names ) < 5 )
+                    $names[] = (string)$r->getAttribute( 'name' );
+            }
+        $r->close();
+        return $n === 0 ? null : $n . ' security profile' . ( $n === 1 ? '' : 's' ) . ' not read completely (' . implode( ', ', $names ) . ( $n > count( $names ) ? ', …' : '' )
+            . '): AV decoder / inline ML / advanced DNS settings unknown - the internal UI API of SCM gave no answer for them (run.log: [config internal])';
     }
 
     /**

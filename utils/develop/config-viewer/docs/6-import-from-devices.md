@@ -107,6 +107,8 @@ What runs:
   at *Account, My API keys*, SCM key, **UI API host**. To find it: open SCM in the browser, developer tools, Network, filter `v9.2` - paste the address of one request to
   `/api/config/v9.2/...`, the host is taken from it (only hosts of `paloaltonetworks.com`: the token goes there). A wrong
   host does not stop the import; the log of the run then says `[config internal] ... error(s)`.
+  Profiles without an answer (host refused, profiles of a firewall folder, of a snippet attached nowhere) are marked: the
+  run says how many, the object window and the reports say *not read from SCM*, their checks are N/A - never a default value.
 - **The firewalls (device folders) are always read** (`config-devices`), with the groups of the scope: objects and
   policies of a folder use the variables and interfaces of its firewalls (`$ae1` in NAT, zone variables) - without them
   those read as undefined and their definitions as unused (`type=variable`, `display-variable-check`). More API calls:

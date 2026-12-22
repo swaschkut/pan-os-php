@@ -508,6 +508,10 @@ async function openObject(v, r) {
             for (const k of L.known || []) if (!names.includes(k)) names.push(k);
             const key = 'spd-' + list;
             parts.push(el('h4', { text: list }));
+            if (L.notRead) {
+                parts.push(el('p', { class: 'muted', text: 'not read from SCM: only the internal UI API of SCM returns these settings, and it gave no answer for this profile - the values are unknown (log of the import: "[config internal]"; a new import reads them)' }));
+                continue;
+            }
             const rows = names.map(n => {
                 const e = (L.entries || {})[n] || {};
                 return el('tr', {}, el('td', { text: n }),

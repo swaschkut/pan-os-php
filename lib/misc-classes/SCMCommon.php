@@ -35,6 +35,30 @@ class SCMCommon
         'virus-and-wildfire-analysis' => array('decoder', 'mlav-engine-filebased-enabled', 'cloud-inline-analysis', 'mica-engine-wildfire-rules'),
     );
 
+    /**
+     * SCM resource => sections of the profile XML only the internal UI API returns. A profile loaded without its internal
+     * answer (host refused, firewall folder, snippet attached nowhere) names the missing ones in the attribute
+     * scm-not-read of its entry: they are unknown - not PAN-OS default values (SecurityProfile2::isScmNotRead())
+     */
+    const INTERNAL_ONLY_SECTIONS = array(
+        'vulnerability-protection-profiles' => array('mica-engine-vulnerability-enabled'),
+        'anti-spyware-profiles' => array('local-deep-learning'),
+        'dns-security-profiles' => array('advanced-dns-security-categories'),
+        'wildfire-anti-virus-profiles' => array('decoder', 'mlav-engine-filebased-enabled', 'mica-engine-wildfire-rules'),
+    );
+    const NOT_READ_ATTRIBUTE = 'scm-not-read';
+
+    /** marks the sections of INTERNAL_ONLY_SECTIONS the entry does not have */
+    public static function markNotRead( DOMElement $entry, string $resource ): void
+    {
+        $missing = array();
+        foreach( self::INTERNAL_ONLY_SECTIONS[$resource] ?? array() as $section )
+            if( $entry->getElementsByTagName( $section )->length === 0 )
+                $missing[] = $section;
+        if( count( $missing ) > 0 )
+            $entry->setAttribute( self::NOT_READ_ATTRIBUTE, implode( ' ', $missing ) );
+    }
+
     /** XML profile type => SCM resource / internal UI API prefix */
     const INTERNAL_GAP_RESOURCES = array(
         'vulnerability' => 'vulnerability-protection-profiles',

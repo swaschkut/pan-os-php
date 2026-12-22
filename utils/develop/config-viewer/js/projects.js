@@ -165,7 +165,7 @@ async function showProject(pid) {
                 if (!x) return;
                 if (x.state === 'queued' || x.state === 'running') { importStatus.className = 'muted'; importStatus.textContent = 'import ' + x.state + ' …'; return; }
                 clearInterval(t); importBtn.disabled = false;
-                if (x.state === 'done') { importStatus.className = 'ok'; importStatus.textContent = 'import done - a new version'; message('import done - a new version'); await showProject(pid); }
+                if (x.state === 'done') { importStatus.className = 'ok'; importStatus.textContent = 'import done - a new version'; const note = 'import done - a new version' + (x.error ? '. Attention: ' + x.error : ''); await showProject(pid); message(note, x.error ? 'error' : undefined); }
                 else { importStatus.className = 'error'; importStatus.textContent = 'import ' + x.state + ': ' + (x.error || 'see Runs and project files'); }
             }, 2000);
             state.timers.push(t);

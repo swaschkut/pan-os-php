@@ -460,6 +460,9 @@ class SecurityProfileFields
                 $fields[$f] = array( 'kind' => $fd[0], 'choices' => $fd[1], 'default' => $fd[2] );
             $out['lists'][$list] = array( 'fields' => $fields, 'fixed' => !empty( $def['fixed'] ), 'known' => !empty( $def['fixed'] ) ? self::known( $def, $profile ) : null,
                 'entries' => self::entries( $profile, $list ) );
+            // SCM: only its internal UI API has this list and it was not read - unknown, not "not set"
+            if( $profile instanceof SecurityProfile2 && $profile->isScmNotRead( $def['path'] ) )
+                $out['lists'][$list]['notRead'] = TRUE;
         }
         foreach( self::options()[$type] ?? array() as $opt => $od )
         {

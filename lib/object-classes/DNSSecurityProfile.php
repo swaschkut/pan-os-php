@@ -133,12 +133,12 @@ class DNSSecurityProfile extends SecurityProfile2
 
     public function is_best_practice(): ?bool
     {
-        return PH::bpCombine( array( $this->spyware_dnslist_best_practice(), $this->spyware_dns_security_best_practice(), $this->spyware_advanced_dns_security_best_practice() ) );
+        return $this->bpCombineRead( function() { return array( $this->spyware_dnslist_best_practice(), $this->spyware_dns_security_best_practice(), $this->spyware_advanced_dns_security_best_practice() ); } );
     }
 
     public function is_visibility(): ?bool
     {
-        return PH::bpCombine( array( $this->spyware_dnslist_visibility(), $this->spyware_dns_security_visibility(), $this->spyware_advanced_dns_security_visibility() ) );
+        return $this->bpCombineRead( function() { return array( $this->spyware_dnslist_visibility(), $this->spyware_dns_security_visibility(), $this->spyware_advanced_dns_security_visibility() ); } );
     }
 
     /**
