@@ -257,7 +257,8 @@ A run stopped for memory is shown as **out of memory**, with the limit per run. 
 viewer runs on: `VIEWER_RUN_MEMORY=4g` in `.env` next to `panosphp-viewer` (default `2g`), then
 `./panosphp-viewer restart`. With Docker Desktop, give the VM more memory than that (Settings → Resources).
 
-When a run is done: **Result files** to download (e.g. `out.xml`, `set-commands.txt`, `run.log`), and
+When a run is done: **Result files** to download (e.g. `out.xml`, `set-commands.txt`, `run.log`; all together: *Download
+all as zip*), and
 **Result as new version** - in this project or in another one. A click on the name opens a text, XML or HTML result
 file in a new tab: text with a search, XML also as a tree (**Tree**: the first 10 levels open and close, "open to
 level" 1 - 10 - at most 3000 elements at once, the others by a click), HTML (`exportToExcel`, security profile overviews, …) as the page itself - in a sandbox: its scripts run,

@@ -1094,6 +1094,69 @@ trait ViewerAppJobs
         throw new ViewerException( 'not found', 404 );
     }
 
+    /**
+     * every result file of a finished run as one zip, with the folders of the run - for an SCM import its whole export
+     * (scm-export/<TSG>/<time>/…, usable again with in=scm-export://<folder>), run.log and out.xml. Also for a run of
+     * before: the files stay with the run until it is deleted. The same files as in the list (jobFiles(): nothing
+     * hidden, no key store, no sensitive result), logs / texts without the paths of the server.
+     * @return array{path:string,name:string,files:int}
+     */
+    public function jobZip( array $user, $pid, $jid ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        self::needUnlimited( $p, 'a run' );
+        $j = $this->jobRow( $p, $jid );
+        if( !in_array( $j['state'], array( 'done', 'failed' ), TRUE ) )
+            throw new ViewerException( 'the run is not finished', 409 );
+        $files = $this->jobFiles( $p, $j['jid'] );
+        if( count( $files ) === 0 )
+            throw new ViewerException( 'the run has no result files', 404 );
+        self::needZip();
+        $tmp = $this->dataDir . '/central/run-zip';
+        if( !is_dir( $tmp ) && !mkdir( $tmp, 0700, TRUE ) )
+            throw new ViewerException( 'the folder of the zip can not be made', 500 );
+        // zips of before (cut off while they were made): not kept
+        foreach( (array)glob( $tmp . '/*' ) as $old )
+            if( is_file( $old ) && time() - (int)filemtime( $old ) > 3600 )
+                @unlink( $old );
+        $free = disk_free_space( $tmp );
+        if( $free !== FALSE && array_sum( array_column( $files, 'size' ) ) > $free )
+            throw new ViewerException( 'not enough free disk space for the zip', 507 );
+        // a large export: thousands of files
+        set_time_limit( 600 );
+        $path = $tmp . '/' . bin2hex( random_bytes( 8 ) ) . '.zip';
+        $dir = $this->jobDir( $p, $j['jid'] );
+        $zip = new ZipArchive();
+        $ok = $zip->open( $path, ZipArchive::CREATE | ZipArchive::EXCL ) === TRUE;
+        $left = array();
+        foreach( $ok ? $files : array() as $f )
+        {
+            // as jobFile(): a result as it is, a log / text without the paths of the server
+            if( preg_match( '/\.(xml|html?|json|csv)$/i', $f['name'] ) )
+                $ok = $zip->addFile( $dir . '/' . $f['name'], $f['name'] );
+            elseif( $f['size'] > self::JOB_FILE_MAX )
+                $left[] = $f['name'];
+            else
+                $ok = $zip->addFromString( $f['name'], $this->hidePaths( (string)file_get_contents( $dir . '/' . $f['name'] ) ) );
+            if( !$ok )
+                break;
+        }
+        if( $ok && count( $left ) > 0 )
+            $ok = $zip->addFromString( 'NOT-IN-THIS-ZIP.txt', "too large (more than " . ( self::JOB_FILE_MAX / 1048576 ) . " MB):\n" . implode( "\n", $left ) . "\n" );
+        if( !$ok || !$zip->close() )
+        {
+            if( is_file( $path ) )
+                unlink( $path );
+            throw new ViewerException( 'the zip can not be written', 500 );
+        }
+        // SCM: named by the tenant and the time of the export
+        $name = 'run-' . $j['type'] . '-' . substr( $j['jid'], 0, 8 );
+        foreach( $files as $f )
+            if( preg_match( '#^scm-export/([0-9]{1,20})/([0-9]{8}-[0-9]{6})/#', $f['name'], $m ) )
+                $name = 'scm-export-' . $m[1] . '-' . $m[2];
+        return array( 'path' => $path, 'name' => preg_replace( '/[^A-Za-z0-9._-]/', '_', $name ) . '.zip', 'files' => count( $files ) - count( $left ) );
+    }
+
     /** the result file of a stats run with its figures (type=stats … json-to-folder debugapi) */
     const STATS_RESULT_FILE = 'json/debugAPI_string.json';
 

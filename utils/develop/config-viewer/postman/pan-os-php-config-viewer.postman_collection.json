@@ -2573,6 +2573,28 @@
           "response": []
         },
         {
+          "name": "all files of a run as zip",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/runs/{{jid}}/zip",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "runs",
+                "{{jid}}",
+                "zip"
+              ]
+            },
+            "description": "Read. All result files of a finished run as one zip - for an SCM import its whole export (JSON), `run.log` and `out.xml`."
+          },
+          "response": []
+        },
+        {
           "name": "diff view of a diff run",
           "request": {
             "method": "GET",

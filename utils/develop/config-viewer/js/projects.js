@@ -517,6 +517,9 @@ async function showProject(pid) {
                                 if (openFiles.has(r.jid)) openFiles.delete(r.jid); else openFiles.add(r.jid);
                                 await drawRuns();
                             }) }), ' ',
+                            // an SCM import: its whole export (JSON), run.log and out.xml as one zip - as long as the run exists
+                            r.type === 'import' && r.state === 'done' && (r.args || []).some(a => a.startsWith('x-import-target=scm:'))
+                                ? [el('a', { class: 'button', href: API + '/' + base + '/runs/' + r.jid + '/zip', title: 'all files of this SCM export (JSON), run.log and the converted configuration as one zip', text: 'Download zip' }), ' '] : null,
                             // the figures of this stats run compared with another one (e.g. the same playbook with two images)
                             // the result configuration of this run in a diff with the one of another run (pick two)
                             canWrite && r.has_result && r.cid && runs.filter(x => x.has_result).length > 1
@@ -560,7 +563,10 @@ async function showProject(pid) {
                         sl.map(f => el('span', { class: 'filelink' }, el('a', { href: API + '/' + base + '/runs/' + r.jid + '/sensitive/' + encodeURIComponent(f.name), text: f.name,
                             onclick: (ev) => { if (!confirm(f.name + ' can be downloaded ONCE - it is removed afterwards. Keep it safe. Download now?')) { ev.preventDefault(); return; } setTimeout(() => refreshRuns(), 1500); } }),
                             el('span', { class: 'muted', text: ' ' + fmtSize(f.size) + ', until ' + fmtTime(f.expires) })))) : null;
-                    return [row, el('tr', {}, el('td', { colspan: 7, class: 'wrap' }, sens, fl.length === 0 ? el('span', { class: 'muted', text: 'no files' }) :
+                    return [row, el('tr', {}, el('td', { colspan: 7, class: 'wrap' }, sens,
+                        fl.length > 1 ? el('p', {}, el('a', { class: 'button', href: API + '/' + base + '/runs/' + r.jid + '/zip', text: 'Download all as zip' }),
+                            el('span', { class: 'muted', text: ' ' + fl.length + ' files, ' + fmtSize(fl.reduce((n, f) => n + f.size, 0)) + ' before compression' })) : null,
+                        fl.length === 0 ? el('span', { class: 'muted', text: 'no files' }) :
                         // a text file opens in a tab of its own (js/run-file.js), with its download next to it; other files download
                         fl.map(f => { const dl = API + '/' + base + '/runs/' + r.jid + '/files/' + f.name.split('/').map(encodeURIComponent).join('/');
                             return el('span', { class: 'filelink' },

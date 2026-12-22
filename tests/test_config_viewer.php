@@ -1818,6 +1818,36 @@ eq( array( status( $r ), is_string( $r[1] ) ? ( strpos( $r[1], 'adoption' ) !== 
 $log = $alice->call( 'GET', $run . '/files/run.log' );
 eq( array( status( $log ), strpos( is_string( $log[1] ) ? $log[1] : json_encode( $log[1] ), $data ) ), array( 200, FALSE ), 'runs: no server path in the log' );
 eq( status( $alice->call( 'GET', $run . '/files/' . rawurlencode( '../../viewer.sqlite' ) ) ), 404, 'runs: no file outside the run (encoded ..)' );
+// all files of a run as one zip: here with an SCM export in it; nothing hidden (key store, sensitive), no path of the server
+$zipDir = $data . '/projects/' . explode( '/', $run )[1] . '/jobs/' . basename( $run );
+$zipOf = function( $body ) use ( $data ) {
+    file_put_contents( $data . '/t.zip', (string)$body );
+    $z = new ZipArchive();
+    $l = array();
+    if( $z->open( $data . '/t.zip' ) === TRUE )
+        for( $i = 0; $i < $z->numFiles; $i++ )
+            $l[$z->getNameIndex( $i )] = $z->getFromIndex( $i );
+    ksort( $l );
+    unlink( $data . '/t.zip' );
+    return $l;
+};
+$plain = $alice->call( 'GET', $run . '/zip' );
+mkdir( $zipDir . '/scm-export/1234567890/20261222-100000/config/folders/All', 0700, TRUE );
+mkdir( $zipDir . '/.sensitive', 0700, TRUE );
+file_put_contents( $zipDir . '/scm-export/1234567890/20261222-100000/manifest.json', '{"format_version":6}' );
+file_put_contents( $zipDir . '/scm-export/1234567890/20261222-100000/config/folders/All/20_addresses.json', '{"data":[]}' );
+file_put_contents( $zipDir . '/.sensitive/psk-list.csv', 'secret' );
+file_put_contents( $zipDir . '/.panconfkeystore', 'secret' );
+file_put_contents( $zipDir . '/extra.log', 'at ' . $zipDir . '/x' );
+$zr = $alice->call( 'GET', $run . '/zip' );
+$zl = $zipOf( $zr[1] );
+$listed = array_column( $alice->call( 'GET', $run )[1]['files'] ?? array(), 'name' );
+sort( $listed );
+eq( array( status( $plain ), status( $zr ), array_keys( $zl ) === $listed, count( preg_grep( '#(^|/)\.#', array_keys( $zl ) ) ), $zl['scm-export/1234567890/20261222-100000/config/folders/All/20_addresses.json'] ?? null,
+    strpos( (string)( $zl['extra.log'] ?? '' ), 'at <data>' ) === 0, glob( $data . '/central/run-zip/*' ) ),
+    array( 200, 200, TRUE, 0, '{"data":[]}', TRUE, array() ), 'runs: all files as one zip - the files of the list, nothing hidden, no path of the server, no copy stays' );
+eq( array( status( $bob->call( 'GET', $run . '/zip' ) ), status( $alice->call( 'GET', dirname( $run ) . '/' . str_repeat( 'a', 32 ) . '/zip' ) ) ), array( 404, 404 ), 'runs: zip only for members of the project, only of a run of it' );
+exec( 'rm -rf ' . escapeshellarg( $zipDir . '/scm-export' ) . ' ' . escapeshellarg( $zipDir . '/.sensitive' ) . ' ' . escapeshellarg( $zipDir . '/.panconfkeystore' ) . ' ' . escapeshellarg( $zipDir . '/extra.log' ) );
 eq( status( $alice->call( 'GET', $run . '/files/nosuchfile' ) ), 404, 'runs: unknown file' );
 eq( count( $alice->call( 'GET', $J . '/runs' )[1]['runs'] ?? array() ), 1, 'runs: list' );
 eq( status( $bob->call( 'GET', $run ) ), 404, 'runs: other user' );

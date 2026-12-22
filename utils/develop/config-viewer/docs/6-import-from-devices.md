@@ -115,6 +115,11 @@ What runs:
   those read as undefined and their definitions as unused (`type=variable`, `display-variable-check`). More API calls:
   one container per firewall.
 
+**Download zip** - all files of an SCM import in one zip: the export as JSON (`scm-export/<TSG>/<time>/`), `run.log` and
+`out.xml`. In the list of runs at the run of the import, also for imports of before, as long as the run is not deleted.
+Unpacked, the folder of the export can be read again: `in=scm-export://<folder>`. The zip holds the configuration of the
+tenant: keep it like a configuration file. Every other run has *Download all as zip* under *Result files*.
+
 **Convert again** - the downloaded export stays with the run of an SCM import. *Convert again* in the list of runs
 runs only the conversion (`scm-export-xml`) once more on it: no download, no network, no key; the log of the attempt
 before stays as `run-1.log`. When it works the configuration becomes a new version. For a failed conversion (keep the

@@ -39,7 +39,7 @@
  *   GET|POST projects/<pid>/tokens, DELETE projects/<pid>/tokens/<tid>                (API tokens for scripts)
  *   GET|POST projects/<pid>/configs, DELETE projects/<pid>/configs/<cid>, GET …/<cid>/download
  *   GET …/<cid>/<resource>[/<name>], POST …/<cid>/<resource>/actions            (REST per type, e.g. addresses, rules)
- *   POST …/<cid>/stats/runs; GET projects/<pid>/runs[/<jid>[/files/<name>]], DELETE projects/<pid>/runs/<jid>   (jobs)
+ *   POST …/<cid>/stats/runs; GET projects/<pid>/runs[/<jid>[/files/<name>|/zip]], DELETE projects/<pid>/runs/<jid>   (jobs)
  *   GET …/<cid>/objects, GET …/<cid>/status, POST …/<cid>/change, POST …/<cid>/undo, POST …/<cid>/save, POST …/<cid>/discard
  *   POST mcp                                       (MCP server, Streamable HTTP, API token only: lib/ViewerMcp.php)
  *   GET ssh, POST ssh/sessions {kid | host, port, user, password; transcript, cols, rows}, GET ssh/sessions/<sid>/output?since=&wait=,
@@ -1050,6 +1050,7 @@ try
         // runs (jobs): …/projects/<pid>/runs                      GET  list
         //              …/projects/<pid>/runs/<jid>                GET  state + result files, DELETE cancel / delete
         //              …/projects/<pid>/runs/<jid>/files/<name…>  GET  one result file
+        //              …/projects/<pid>/runs/<jid>/zip            GET  all result files as one zip
         //              …/projects/<pid>/runs/<jid>/stats-compare?other=<jid>  GET  two stats runs compared
         //              …/projects/<pid>/runs/<jid>/diff-view  GET  the differences of a diff run, by object
         //              …/projects/<pid>/exports[?cid=]           GET  the exports (runs of type export) with what was exported
@@ -1126,6 +1127,24 @@ try
                     . "img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" );
                 header( 'Content-Length: ' . strlen( $f['content'] ) );
                 print $f['content'];
+                exit;
+            }
+            // all result files of a run as one zip (an SCM import: its whole export)
+            if( $n == 5 && $method === 'GET' && $route[4] === 'zip' )
+            {
+                $d = $app->jobZip( $user, $pid, $route[3] );
+                // removed before it is sent: nothing stays when the download is cut off
+                $size = filesize( $d['path'] );
+                $h = fopen( $d['path'], 'rb' );
+                unlink( $d['path'] );
+                $viewerAudit['download'] = TRUE;
+                viewerAudit( 200 );
+                header( 'Content-Type: application/zip' );
+                header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+                header( 'X-Content-Type-Options: nosniff' );
+                header( 'Cache-Control: no-store' );
+                header( 'Content-Length: ' . $size );
+                fpassthru( $h );
                 exit;
             }
             if( $n >= 6 && $method === 'GET' && $route[4] === 'files' )
@@ -1224,7 +1243,7 @@ catch( ViewerException $e )
 {
     $code = $e->getCode();
     // a refused download is logged as well
-    if( $viewerAudit['method'] === 'GET' && preg_match( '#/download$|/runs/[0-9a-f]+/(files|sensitive)/#', $viewerAudit['route'] ) )
+    if( $viewerAudit['method'] === 'GET' && preg_match( '#/download$|/runs/[0-9a-f]+/((files|sensitive)/|zip$)#', $viewerAudit['route'] ) )
         $viewerAudit['download'] = TRUE;
     viewerOut( array( 'error' => $e->getMessage() ) + ( $e instanceof ViewerDetailException ? array( 'details' => $e->details ) : array() )
         + ( $e instanceof ViewerFieldException ? array( 'fields' => (object)$e->fields ) : array() ), $code >= 400 && $code < 600 ? $code : 400 );
