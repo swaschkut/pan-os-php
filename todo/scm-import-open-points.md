@@ -10,7 +10,7 @@ Four points left from the SCM config import of the config viewer (`type=scm-expo
 
 | # | Point | What is missing for the user | Next step | Order |
 |---|---|---|---|---|
-| 1 | internal UI API: 0 entries, an error per folder | AV decoder, inline ML, inline cloud analysis, advanced DNS | find the reason with a new run | 1 |
+| 1 | internal UI API: 0 entries, an error per folder | AV decoder, inline ML, inline cloud analysis, advanced DNS | **built**, open: check with a tenant | 1 |
 | 2 | `certificates`, `certificate-profiles` | - | **built**, open: check with a tenant | 2 |
 | 3 | `sdwan-rules` not converted | SD-WAN rules in the XML / viewer | look at the 16 objects, then decide | 3 |
 | 4 | subinterfaces of a firewall: `ethernet-interface param missing` | layer 2 / layer 3 subinterfaces of NGFW devices | check the parameter with a probe, then build | 4 |
@@ -28,17 +28,20 @@ Four points left from the SCM config import of the config viewer (`type=scm-expo
 **Consequence:** the sections only this API returns are missing. They are marked as not read
 (`scm-not-read`), not shown as "disabled"; best practice checks of them are N/A.
 
-**Assumed:** the default host is not the one of these tenants. Or a failure of SCM at that time.
+**Reason (checked in the browser 2026-12-22, one tenant):** the pages of SCM ask `paas-5.prod.eu`, the export asked the
+default host `paas-3.prod.eu`. The API works, the host was the wrong one.
 
 **To do**
 
-- [ ] New import with `f1cdb634` or later: the line now ends with the text of the first error.
-- [ ] `uiApiHost()` treats "the Subscription Service refused / failed" and "it names no host" the same. Print which one
-      it was, with the HTTP code.
-- [ ] Error `ENOTFOUND paas-cfgserv`: try the other known hosts of the region (seen: paas-2 and paas-3 of prod.eu,
-      paas-1 of prod.aus) and keep the first that answers. Only hosts from a fixed list: the token is sent there.
-- [ ] Same first error in every folder: stop after the first folders instead of asking all of them for all four types.
-- [ ] No host works: say in the log and the checklist which field to set (`ui-api-host=`, "UI API host" of the SCM key).
+- [x] The line of a type ends with the text of the first error (`f1cdb634`).
+- [x] The log says "refused" (with the HTTP code) or "names none" for the Subscription Service.
+- [x] No host from it: ask the known hosts (`UI_API_HOST_RANGES`, a fixed list: the token is sent there) for the
+      anti-spyware profiles of folder All, take the one that answers with entries.
+- [x] `ENOTFOUND paas-cfgserv`: stop after the first folder.
+- [x] No host works: the log names the field to set.
+- [ ] New import of the three tenants: host `found`, entries in the four lines.
+- [ ] Why does the Subscription Service give no host for them: role of the service account, or no `paas_api_url`?
+- [ ] Hosts of other regions are not known: add them to the list when seen.
 
 **Done when** the four lines show entries on one of these tenants, or the log names the reason and what to do.
 

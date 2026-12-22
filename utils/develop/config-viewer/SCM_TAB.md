@@ -149,5 +149,5 @@ A page shows endpoints of one area of `scm_pa_export.php` (`ViewerApp::SCM_PA_PA
 - **Compare** (button tab, per endpoint when its card is opened, at most 1000 keys / changes per list shown): two states with `SCMPrismaAccessCompare` - the same as `scm_pa_compare.php` on the CLI:
   added / removed entries (by their key field), changed fields (path: old -> new).
 - the internal UI API (PAA, explicit proxy, GP portal / clientless) is region specific: scm_pa_export.php
-  the host is found with the run (Subscription Service), `ui-api-host=` overrides it - in the viewer the *UI API host* of the SCM key (Account, My API keys);
+  the host is found with the run (Subscription Service, else the known hosts are asked), `ui-api-host=` overrides it - in the viewer the *UI API host* of the SCM key (Account, My API keys);
   otherwise these endpoints are "not available".

@@ -139,8 +139,8 @@ elseif( count(array_intersect( $areas, array( SCMPrismaAccessExport::AREA_EP, SC
 {
     // the host belongs to the tenant: the Subscription Service names it
     $export->uiApiHost = $connector->uiApiHost();
-    PH::print_stdout( " * internal UI API host: " . $export->uiApiHost . ( $connector->uiApiHostSource === 'default'
-        ? " (default - the Subscription Service names none for this tenant; another one: ui-api-host=)" : " (" . $connector->uiApiHostSource . ")" ) );
+    PH::print_stdout( " * internal UI API host: " . $export->uiApiHost . " (" . $connector->uiApiHostText() . ")"
+        . ( $connector->uiApiHostSource === 'default' ? " - enter it: ui-api-host= / 'UI API host' of the SCM key" : "" ) );
 }
 if( isset(PH::$args['dlp-api-host']) && PH::$args['dlp-api-host'] !== "" )
 {

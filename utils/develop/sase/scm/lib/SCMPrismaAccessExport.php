@@ -3828,6 +3828,9 @@ class SCMPrismaAccessExport
                     // not reachable / not accepted (wrong region host, no permission): no further folders
                     if( count($queried) == 0 && in_array($r['http_code'], array(0, 401, 403, 404), TRUE) )
                         break;
+                    // the host does not have the configuration of this tenant: the same answer for every folder
+                    if( strpos( (string)json_encode( $r['errors'] ), 'ENOTFOUND paas-cfgserv' ) !== FALSE )
+                        break;
                     continue;
                 }
                 $queried[] = $folder;

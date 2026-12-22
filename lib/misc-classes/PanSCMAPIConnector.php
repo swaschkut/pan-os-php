@@ -4068,14 +4068,25 @@ class PanSCMAPIConnector
 
     /** @var string|null host of the internal UI API of this tenant (uiApiHost()), null: not asked yet */
     private $uiApiHostFound = null;
-    /** @var string where the host comes from: 'given' (shadow-scmuiapihost=), 'tenant' (Subscription Service), 'default' */
+    /**
+     * @var string where the host comes from: 'given' (shadow-scmuiapihost=), 'tenant' (Subscription Service), 'found' (one
+     * of the known hosts answers with the configuration of the tenant), 'default'
+     */
     public $uiApiHostSource = 'default';
+    /** @var string why the Subscription Service gave no host (refused with HTTP code / names none), '' = it gave one */
+    public $uiApiHostNote = '';
+    /**
+     * hosts asked when the Subscription Service gives none: prefix => highest number (paas-<n>.<prefix>.panorama...).
+     * A fixed list: the token of the service account is sent there. A number that does not exist only fails to resolve.
+     */
+    const UI_API_HOST_RANGES = array( 'prod.eu' => 10, 'prod' => 15, 'prod.aus' => 3 );
 
     /**
      * host of the internal UI API of the tenant: the one given (shadow-scmuiapihost=), else the one the Subscription
      * Service names (GET /subscription/v1/instances: runtime_attributes.paas_api_url of the instance - the pages of
      * Strata Cloud Manager read the same field), else the default host. It belongs to the tenant, not only to its
-     * region (seen: paas-2 and paas-3 of prod.eu, paas-1 of prod.aus). Asked once per run.
+     * region (seen: paas-2, paas-3 and paas-5 of prod.eu, paas-1 of prod.aus). The Subscription Service gives none: the
+     * known hosts are asked (uiApiHostProbe()) - only the one of the tenant has its configuration. Asked once per run.
      */
     public function uiApiHost(): string
     {
@@ -4089,10 +4100,87 @@ class PanSCMAPIConnector
             $api = strpos( (string)$this->url_api, '://qa.' ) !== FALSE ? rtrim( $this->url_api, '/' ) : 'https://api.sase.paloaltonetworks.com';
             $r = $this->sendSCMAPIRequest( "GET", $api . "/subscription/v1/instances", false, FALSE );
             $host = $r['errors'] === null && $r['http_code'] < 400 && is_array( $r['json'] ) ? self::uiApiHostOfInstances( $r['json'] ) : null;
-            $this->uiApiHostSource = $host !== null ? 'tenant' : 'default';
+            $this->uiApiHostSource = 'tenant';
+            if( $host === null )
+            {
+                $this->uiApiHostNote = $r['errors'] !== null || $r['http_code'] >= 400
+                    ? "the Subscription Service refused the question: " . substr( $r['errors'] !== null ? self::errorText( $r['errors'] ) : 'HTTP ' . $r['http_code'], 0, 200 )
+                    : "the Subscription Service names none for this tenant";
+                $host = self::uiApiHostOfProbe( $this->uiApiHostProbe( self::uiApiHostCandidates() ) );
+                $this->uiApiHostSource = $host !== null ? 'found' : 'default';
+            }
             $this->uiApiHostFound = $host ?? self::UI_API_HOST_DEFAULT;
         }
         return $this->uiApiHostFound;
+    }
+
+    /** where the host comes from, as text for the log */
+    public function uiApiHostText(): string
+    {
+        if( $this->uiApiHostSource === 'found' )
+            return "found: it has the configuration of this tenant; " . $this->uiApiHostNote;
+        if( $this->uiApiHostSource === 'default' )
+            return "default, probably not the host of this tenant - " . $this->uiApiHostNote . ", none of the " . count( self::uiApiHostCandidates() ) . " known hosts has its configuration";
+        return $this->uiApiHostSource === 'tenant' ? "named by the Subscription Service" : $this->uiApiHostSource;
+    }
+
+    /** @return string[] the known hosts, the default host first */
+    public static function uiApiHostCandidates(): array
+    {
+        $hosts = array( self::UI_API_HOST_DEFAULT );
+        foreach( self::UI_API_HOST_RANGES as $prefix => $max )
+            for( $n = 1; $n <= $max; $n++ )
+                $hosts[] = "paas-" . $n . "." . $prefix . ".panorama.paloaltonetworks.com";
+        return array_values( array_unique( $hosts ) );
+    }
+
+    /**
+     * the host whose answer holds entries: anti-spyware profiles of folder All, every tenant has the predefined ones.
+     * Another host answers HTTP 500 (it does not find the configuration service of the tenant), an empty list proves nothing.
+     * @param array $answers host => array( http_code, json )
+     */
+    public static function uiApiHostOfProbe( array $answers ): ?string
+    {
+        foreach( $answers as $host => $a )
+            if( (int)$a['http_code'] === 200 && is_array( $a['json'] ) && ( $a['json']['@status'] ?? '' ) === 'success'
+                && is_array( $a['json']['result']['entry'] ?? null ) && count( $a['json']['result']['entry'] ) > 0 )
+                return $host;
+        return null;
+    }
+
+    /**
+     * one read (GET) per host, all at the same time, each at most 20 seconds. Not sendSCMAPIRequest(): a host that is not
+     * the one of the tenant may refuse the token - that must neither stop the run nor renew the token.
+     * @return array host => array( http_code, json )
+     */
+    protected function uiApiHostProbe( array $hosts ): array
+    {
+        $this->getAccessToken();
+        $mh = curl_multi_init();
+        $handles = array();
+        foreach( $hosts as $host )
+        {
+            $ch = curl_init( "https://" . $host . "/api/config/v9.2/Objects/" . self::INTERNAL_PROFILE_TYPES['anti-spyware-profiles'] . "?folder=All&type=container" );
+            curl_setopt_array( $ch, array( CURLOPT_HTTPHEADER => array( "Authorization: Bearer " . $this->access_token ), CURLOPT_RETURNTRANSFER => TRUE,
+                CURLOPT_SSL_VERIFYPEER => FALSE, CURLOPT_FOLLOWLOCATION => FALSE, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 20 ) );
+            curl_multi_add_handle( $mh, $ch );
+            $handles[$host] = $ch;
+        }
+        do
+        {
+            $status = curl_multi_exec( $mh, $active );
+            if( $active && curl_multi_select( $mh, 1.0 ) === -1 )
+                usleep( 50000 );
+        }
+        while( $active && $status === CURLM_OK );
+        $answers = array();
+        foreach( $handles as $host => $ch )
+        {
+            $answers[$host] = array( 'http_code' => (int)curl_getinfo( $ch, CURLINFO_HTTP_CODE ), 'json' => json_decode( (string)curl_multi_getcontent( $ch ), TRUE ) );
+            curl_multi_remove_handle( $mh, $ch );
+        }
+        curl_multi_close( $mh );
+        return $answers;
     }
 
     /**

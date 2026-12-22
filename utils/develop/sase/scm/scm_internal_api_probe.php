@@ -55,8 +55,7 @@ if( !is_object($connector) || get_class($connector) !== "PanSCMAPIConnector" )
     derr("argument in=scm-api://<TSG> is required", null, FALSE);
 
 $host = isset(PH::$args['host']) ? PH::$args['host'] : $connector->uiApiHost();
-PH::print_stdout( " - host: " . $host . " (" . ( isset(PH::$args['host']) ? "given" : ( $connector->uiApiHostSource === 'tenant'
-    ? "found: Subscription Service, runtime_attributes.paas_api_url of the tenant" : "default - the Subscription Service names none" ) ) . ")" );
+PH::print_stdout( " - host: " . $host . " (" . ( isset(PH::$args['host']) ? "given" : $connector->uiApiHostText() ) . ")" );
 $base = "https://" . $host;
 
 $EP = rawurlencode("Mobile Users Explicit Proxy");
