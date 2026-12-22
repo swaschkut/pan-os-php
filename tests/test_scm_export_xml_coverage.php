@@ -21,6 +21,7 @@
  * type=scm-export-xml: what of the export has to be in the XML (synthetic export)
  * - a group of a snippet with a member of 'All' (loaded after the snippet): the member
  *   stays in the group, the reference is resolved; a member that exists nowhere stays by name and is reported
+ * - zones named by a rule of the same place (folder, snippet)
  * - decryption profiles, HIP objects, HIP profiles; the HIP profiles of security rules
  * - profiles of the same name in a parent and a child folder: both
  * - the coverage at the end: per type the objects of the export that are not in the XML, types not converted
@@ -88,6 +89,13 @@ $rule = function( $name ) {
 };
 $w( 'folders/All/60_security-rules-pre', 'folder', 'All', array( $rule( 'r-hip' ) ) );
 $w( 'snippets/snip-obj/60_security-rules-pre', 'snippet', 'snip-obj', array( $rule( 's-hip' ) ) );
+// zones used by a rule of the same place, and one no rule uses
+foreach( array( 'folder' => 'All', 'snippet' => 'snip-obj' ) as $k => $c )
+{
+    $w( $k . 's/' . $c . '/40_zones', $k, $c, array( array( 'name' => 'z-used', 'network' => array( 'layer3' => array( 'ethernet1/1' ) ) ),
+        array( 'name' => 'z-free', 'network' => array( 'layer3' => array( 'ethernet1/2' ) ) ) ) );
+    $w( $k . 's/' . $c . '/60_security-rules-pre', $k, $c, array( array( 'from' => array( 'z-used' ), 'to' => array( 'z-used' ) ) + $rule( $k === 'folder' ? 'r-hip' : 's-hip' ) ) );
+}
 $w( 'folders/All/89_pbf-rules-pre', 'folder', 'All', array( array( 'name' => 'pbf-1', 'from' => array( 'any' ) ) ) );
 
 list( $rc, $out ) = $run( 'type=scm-export-xml in=scm-export://' . escapeshellarg( $export ) . ' out=scm.xml' );
@@ -111,6 +119,8 @@ eq( array( $texts( "//container/entry[@name='All']/profiles/decryption/entry[@na
         $texts( "//container/entry[@name='OBJ']/profiles/decryption/entry[@name='dec-same']/ssl-protocol-settings/min-version" ),
         $texts( "//decryption/entry/ssl-forward-proxy/block-expired-certificate" ), strpos( $out, 'decryption profile' ) ),
     array( array( 'tls1-0', 'no' ), array( 'tls1-2' ), array( 'yes', 'yes' ), FALSE ), 'decryption profiles: parent and child folder, no warning of the decryption rule' );
+eq( array( $texts( "//container/entry[@name='All']/zone/entry[@name='z-used']/network/layer3/member" ), $xp->query( "//snippet/entry[@name='snip-obj']/zone/entry | //snippets/entry[@name='snip-obj']/zone/entry" )->length ),
+    array( array( 'ethernet1/1' ), 2 ), 'zones named by a rule of the same place: in the XML (folder and snippet)' );
 $same = array();
 foreach( array( 'fb-same' => 'file-blocking', 'url-same' => 'url-filtering' ) as $n => $tag )
     $same[$n] = $xp->query( "//profiles/" . $tag . "/entry[@name='" . $n . "']" )->length;

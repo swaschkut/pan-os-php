@@ -90,8 +90,10 @@ class PanSCMExportConnector extends PanSCMAPIConnector
     /** UTIL types whose SCM types together cover everything the loader knows */
     // order: referenced types first (log forwarding / zone protection profiles, tags) - the objects that refer to
     // them get their references while loading
-    const ALL_UTIL_TYPES = array( 'log-profile', 'zone-protection-profile', 'tag', 'application', 'upload', 'rule', 'profile',
-        'schedule', 'zone', 'securityprofile', 'securityprofilegroup', 'address', 'service', 'device', 'network' );
+    // zone before every step that loads rules (tag, rule, ..): a rule naming a zone not loaded yet makes a placeholder
+    // of that name, and the zone itself was then left out as already there
+    const ALL_UTIL_TYPES = array( 'log-profile', 'zone-protection-profile', 'zone', 'tag', 'application', 'upload', 'rule', 'profile',
+        'schedule', 'securityprofile', 'securityprofilegroup', 'address', 'service', 'device', 'network' );
 
     /**
      * the whole export into a BuckbeakConf (all containers, all types the loader knows) - e.g. as the original for
