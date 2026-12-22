@@ -1731,7 +1731,7 @@ class PanSCMAPIConnector
         finally
         {
             // still unknown: the member stays in the group by its name (a placeholder, as a configuration file is
-            // loaded) - a snippet is loaded before the folder it is attached to, whose objects its groups may use.
+            // loaded) - a snippet is loaded before the folder 'All', whose objects its groups may use.
             // SCMCommon::resolveSnippetReferences() replaces the placeholders once everything is loaded,
             // reportUnresolvedMembers() names what is left
             foreach( $pendingMembers as list( $store, $sub, $group, $member ) )

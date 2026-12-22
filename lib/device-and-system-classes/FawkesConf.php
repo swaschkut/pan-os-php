@@ -465,12 +465,7 @@ class FawkesConf
         // end of DeviceCloud
         //
 
-        // snippets are loaded before 'All': link them to 'All' now (they can use every 'All' object)
-        $containerAll = $this->findContainer( "All" );
-        foreach( $this->snippets as $snippet )
-            $snippet->linkToAll( $containerAll );
-
-        // names of a snippet that are objects of the places it is attached to (another snippet there, a parent folder)
+        // snippets are loaded before the folders: the names they use of 'All' and of the snippets attached to 'All'
         SCMCommon::resolveSnippetReferences( $this );
         // variables: the definitions of each folder / snippet / device, what uses them
         VariableUses::bind( $this );

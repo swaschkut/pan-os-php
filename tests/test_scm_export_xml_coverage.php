@@ -19,7 +19,7 @@
 
 /**
  * type=scm-export-xml: what of the export has to be in the XML (synthetic export)
- * - a group of a snippet with a member of the folder the snippet is attached to (loaded after the snippet): the member
+ * - a group of a snippet with a member of 'All' (loaded after the snippet): the member
  *   stays in the group, the reference is resolved; a member that exists nowhere stays by name and is reported
  * - decryption profiles, HIP objects, HIP profiles; the HIP profiles of security rules
  * - profiles of the same name in a parent and a child folder: both
@@ -103,7 +103,7 @@ $texts = function( string $q ) use ( $xp ) {
 };
 
 eq( array( $texts( "//entry[@name='sg-snip']/members/member" ), $texts( "//entry[@name='ag-snip']/static/member" ) ),
-    array( array( 'svc-snip', 'svc-all' ), array( 'h-snip', 'h-all' ) ), 'groups of a snippet: the members of the folder it is attached to (service and address group)' );
+    array( array( 'svc-snip', 'svc-all' ), array( 'h-snip', 'h-all' ) ), 'groups of a snippet: the members of All (service and address group)' );
 eq( array( $texts( "//entry[@name='sg-gone']/members/member" ), strpos( $out, "service-groups 'sg-gone' (snip-obj): member 'svc-nowhere' not found" ) !== FALSE,
         strpos( $out, "member 'svc-all'" ), strpos( $out, "member 'h-all'" ) ),
     array( array( 'svc-snip', 'svc-nowhere' ), TRUE, FALSE, FALSE ), 'a member that exists nowhere stays in the group by name and is reported - only this one' );

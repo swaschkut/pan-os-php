@@ -267,37 +267,65 @@ class SCMCommon
     }
 
     /**
-     * SCM: the names a snippet could not resolve while loading, resolved where the snippet is attached
-     * (Snippet::resolveAttachedReferences) - once the whole configuration is loaded (file, scm-api://, scm-export://).
+     * SCM: the names the snippets use, resolved once the whole configuration is loaded (Snippet::resolveReferences) -
+     * the same for a file, scm-api:// and scm-export://.
      * @return int TMP objects replaced
      */
     public static function resolveSnippetReferences( $pan ): int
     {
         if( !is_object( $pan ) || !method_exists( $pan, 'getSnippets' ) )
             return 0;
-        $holders = array();
-        foreach( array( 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems' ) as $m )
+        $places = array();
+        foreach( array( 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems', 'getSnippets' ) as $m )
             if( method_exists( $pan, $m ) )
                 foreach( $pan->$m() as $h )
-                    $holders[] = $h;
+                    $places[] = $h;
+        Snippet::$attachments++;
         $n = 0;
         foreach( $pan->getSnippets() as $snippet )
+            $n += $snippet->resolveReferences( $places );
+        return $n;
+    }
+
+    /**
+     * is this object of a folder / device used by a snippet that refers to another object of the same name: the folder
+     * overrides the object of the snippet, of 'All' or of a global snippet (Snippet::effectiveObjects)
+     */
+    public static function overridesObjectOfSnippet( $object ): bool
+    {
+        $location = $object::findLocationOwner( $object );
+        if( $location === null || $location instanceof Snippet || !isset( $location->owner ) || !is_object( $location->owner ) || !method_exists( $location->owner, 'getSnippets' ) )
+            return FALSE;
+        $property = null;
+        foreach( get_object_vars( $location ) as $k => $v )
+            if( $v === $object->owner )
+                $property = $k;
+        if( $property === null )
+            return FALSE;
+
+        $all = $location->owner->findContainer( 'All' );
+        $snippets = array();   // the snippets that refer to an object of this name
+        foreach( array_merge( $all !== null ? array( $all ) : array(), $location->owner->getSnippets() ) as $place )
         {
-            if( method_exists( $snippet, 'resolveAttachedReferences' ) )
-                $n += $snippet->resolveAttachedReferences( $holders );
-            // HIP profiles named by the rules of the snippet have no placeholder: looked up where it is attached
-            if( isset( $snippet->securityRules ) && is_object( $snippet->securityRules ) )
+            if( $place === $location || !isset( $place->$property ) || !is_object( $place->$property ) )
+                continue;
+            $base = $place->$property->find( $object->name(), null, FALSE );
+            if( !is_object( $base ) || $base === $object || !method_exists( $base, 'getReferences' ) )
+                continue;
+            foreach( $base->getReferences() as $ref )
             {
-                $places = array();
-                foreach( $holders as $h )
-                    if( method_exists( $h, 'getAttachedSnippets' ) && in_array( $snippet, (array)$h->getAttachedSnippets(), TRUE ) )
-                        $places[] = $h;
-                foreach( $snippet->securityRules->rules() as $rule )
-                    if( count( $places ) > 0 && method_exists( $rule, 'extract_hip_references_from_domxml' ) )
-                        $rule->extract_hip_references_from_domxml( $places );
+                $user = $object::findLocationOwner( $ref );
+                if( $user instanceof Snippet )
+                    $snippets[spl_object_id( $user )] = $user;
             }
         }
-        return $n;
+        foreach( $snippets as $snippet )
+        {
+            $e = $snippet->effectiveObjects( $property, $object->name() );
+            if( $e !== null && in_array( $object, $e['at'], TRUE ) )
+                return TRUE;
+        }
+        return FALSE;
     }
 
     public static function isNetworkLocation( $owner ): bool

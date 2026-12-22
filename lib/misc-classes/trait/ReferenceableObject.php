@@ -702,13 +702,16 @@ trait ReferenceableObject
      *   is never used via override.
      *
      * Firewall (vsys / shared): no override across levels -> FALSE.
-     * SCM (Container / DeviceCloud / DeviceOnPrem / Snippet): previous behaviour (nearest copy up).
+     * SCM (Container / DeviceCloud / DeviceOnPrem / Snippet): nearest copy up; also a folder that overrides an object a
+     *   snippet attached there (or below) refers to (SCMCommon::overridesObjectOfSnippet).
      * Referencers that are groups count conservatively, without checking whether the group is in use.
      */
     public function isUsedViaSameNameOverride(): bool
     {
         $info = $this->getSameNameOverrideInfo();
-        return count($info['usedVia']) > 0;
+        if( count($info['usedVia']) > 0 )
+            return TRUE;
+        return $info['mode'] == 'scm' && SCMCommon::overridesObjectOfSnippet( $this );
     }
 
     /**
@@ -919,7 +922,7 @@ trait ReferenceableObject
     {
         $info = $this->getSameNameOverrideInfo();
         if( count($info['usedVia']) == 0 )
-            return FALSE;
+            return $info['mode'] == 'scm' && SCMCommon::overridesObjectOfSnippet( $this );
 
         if( $info['mode'] != 'panorama' )
             return TRUE;   // SCM: previous behaviour

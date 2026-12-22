@@ -1174,6 +1174,7 @@ class DeviceOnPrem
                 DH::createElement($snippetsXMLNode, 'member', $snippetObj->name());
 
             $snippetObj->addReference($this);
+            Snippet::$attachments++;
         }
     }
 

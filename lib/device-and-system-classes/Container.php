@@ -1371,6 +1371,7 @@ class Container
             }
 
             $snippetObj->addReference($this);
+            Snippet::$attachments++;
         }
     }
 

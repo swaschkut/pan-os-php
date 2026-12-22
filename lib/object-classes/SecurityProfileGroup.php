@@ -241,7 +241,7 @@ class SecurityProfileGroup
                         }
                         else
                         {
-                            // SCM snippet: the profile can be in 'All', which is loaded later (Snippet::linkToAll())
+                            // SCM snippet: the profile can be in 'All', which is loaded later (Snippet::resolveReferences())
                             if( get_class( $this->owner->owner ) !== "Snippet" )
                                 mwarning( "SecProfGroup: '".$this->name()."' SecurityProfile: '".$tmp_type->nodeValue."' of StoreName: '".$tmp_store_name."' not found.", null, false );
 

@@ -509,7 +509,7 @@ class Zone
      * SCM (folder, snippet, cloud / on-prem device): the zone protection profile the zone names, looked up as SCM
      * inherits it (PH::findInNetworkScope): the zone's own place, the snippets attached to it, its parent folder and the
      * snippets attached to that one, ... up to 'All' and its snippets (PH::scmResolutionLevels - a snippet that is not
-     * attached is never looked at); a zone of a snippet: the snippet, then 'All' (PH::scmObjectLevels). Found: the
+     * attached is never looked at); a zone of a snippet: the snippet, 'All', the snippets attached to 'All' (PH::scmObjectLevels). Found: the
      * profile gets the zone as reference. Not found and $warn: a warning, as on a firewall / Panorama.
      * @return bool TRUE: no profile named, or found
      */

@@ -128,7 +128,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
             // one entry per container (the static folder list and the folder answer overlap)
             $loaded[get_class($sub) . "|" . $sub->name()] = $sub->name();
         }
-        // names of a snippet that are objects of the places it is attached to (as a configuration file is loaded)
+        // the names the snippets use of 'All' and of the snippets attached to 'All' (as a configuration file is loaded)
         SCMCommon::resolveSnippetReferences( $pan );
         $this->reportUnresolvedMembers();
         VariableUses::bind( $pan );

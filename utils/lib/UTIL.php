@@ -1943,7 +1943,7 @@ class UTIL
         // zones -> zone protection profiles of the folders loaded (parents and snippets are loaded before a folder)
         if( $this->configInput['type'] == 'scm-api' || $this->configInput['type'] == 'scm-export' )
         {
-            // names of a snippet that are objects of the places it is attached to (another snippet there, a parent folder)
+            // the names the snippets use of 'All' and of the snippets attached to 'All'
             SCMCommon::resolveSnippetReferences( $this->pan );
             if( is_object( $this->sase_connector ) && method_exists( $this->sase_connector, 'reportUnresolvedMembers' ) )
                 $this->sase_connector->reportUnresolvedMembers();

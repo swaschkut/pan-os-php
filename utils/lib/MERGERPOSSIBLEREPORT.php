@@ -260,7 +260,7 @@ class MERGERPOSSIBLEREPORT extends MERGER
         $stores = array();
         if( $this->isScmReport() )
         {
-            // SCM: folder / device / snippet chain, a snippet also uses 'All'
+            // SCM: folder / device / snippet chain, a snippet also uses 'All' and the snippets attached to it
             foreach( PH::scmObjectLevels( $l['loc'] ) as $level )
                 if( isset($level->certificateStore) && $level->certificateStore !== null )
                     $stores[] = $level->certificateStore;

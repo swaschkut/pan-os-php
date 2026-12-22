@@ -2560,8 +2560,9 @@ class PH
 
     /**
      * SCM: locations a name used by an object stored in $location is looked up in.
-     * Folder / device: as scmResolutionLevels(). Snippet: the snippet itself, then 'All' - the view of a
-     * snippet ends there (no other snippet, also not the ones attached to 'All'; no predefined-snippet).
+     * Folder / device: as scmResolutionLevels(). Snippet: the snippet itself, then 'All', then the snippets attached to
+     * 'All' (global snippets; predefined-snippet last) - not the folder it is attached to, not the other snippets there
+     * (a folder can only override an object that exists on one of these levels: Snippet::effectiveObject).
      */
     public static function scmObjectLevels( $location ): array
     {
@@ -2570,8 +2571,10 @@ class PH
 
         $levels = array( $location );
         $all = ( isset($location->owner) && method_exists($location->owner, 'findContainer') ) ? $location->owner->findContainer( 'All' ) : null;
-        if( $all !== null && $all !== $location )
-            $levels[] = $all;
+        if( $all !== null )
+            foreach( self::scmResolutionLevels( $all ) as $level )
+                if( $level !== $location )
+                    $levels[] = $level;
 
         return $levels;
     }
@@ -2718,6 +2721,14 @@ class PH
 
     public static function resolveNameForFirewalls( string $storeProperty, string $name, $location )
     {
+        // SCM snippet: its own objects, 'All' and the global snippets, as the folders it is attached to override them
+        if( $location instanceof Snippet )
+        {
+            $found = $location->effectiveObject( $storeProperty, $name );
+            if( $found !== null )
+                return $found;
+        }
+
         $levels = self::firewallResolutionLevels($location);
 
         $copies = array();

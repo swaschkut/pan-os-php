@@ -2105,7 +2105,9 @@ class RuleCallContext extends CallContext
         // else the member itself; an external dynamic list has no value here ('EDL'), an object without one
         // 'unresolved' (not in the configuration) / '---'
         $valueOf = function( $member ) use ( $rule ) {
-            $tmp_member = $rule->owner->owner->addressStore->find( $member->name() );
+            $location = $rule->owner->owner;
+            $tmp_member = $location instanceof Snippet ? PH::resolveNameForFirewalls( 'addressStore', $member->name(), $location )
+                : $location->addressStore->find( $member->name() );
             if( $tmp_member === null )
                 $tmp_member = $member;
             if( method_exists( $tmp_member, 'isEDL' ) && $tmp_member->isEDL() )
