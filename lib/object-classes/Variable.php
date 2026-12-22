@@ -40,12 +40,46 @@ class Variable
     protected $value = '';
     protected $description = '';
 
+    /** @var array[] lists of what uses the variable, each shared by all definitions it serves (VariableUses::bind) */
+    private $userLists = array();
+
     public function __construct( string $name, $owner, ?DOMElement $xml = null )
     {
         $this->name = $name;
         $this->owner = $owner;
+        // made from $userLists when they are read: __get()
+        unset( $this->refrules );
         if( $xml !== null )
             $this->load_from_domxml( $xml );
+    }
+
+    /** the users of a place, as references of this definition - the list is kept as it is, thousands of firewalls share it */
+    public function addUsers( array $users ): void
+    {
+        if( array_key_exists( 'refrules', get_object_vars( $this ) ) )
+            foreach( $users as $u )
+                $this->addReference( $u );
+        else
+            $this->userLists[] = $users;
+    }
+
+    /** the references (ReferenceableObject::$refrules), made from the lists the first time they are read */
+    public function &__get( $property )
+    {
+        if( $property !== 'refrules' )
+            derr( "Variable: no property '" . $property . "'" );
+        $refs = array();
+        foreach( $this->userLists as $list )
+            foreach( $list as $u )
+                $refs[spl_object_id( $u )] = $u;
+        $this->userLists = array();
+        $this->refrules = $refs;
+        return $this->refrules;
+    }
+
+    public function __isset( $property )
+    {
+        return $property === 'refrules';
     }
 
     public function load_from_domxml( DOMElement $xml ): void

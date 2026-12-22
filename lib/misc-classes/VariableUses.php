@@ -48,6 +48,31 @@ class VariableUses
     /** @var WeakMap|null configuration => array( 'holders' => [], 'chains' => [spl => levels] ) */
     private static $scope = null;
 
+    /** @var WeakMap|null Panorama loaded / changed, its variables not bound yet: needed() does it */
+    private static $pending = null;
+
+    /**
+     * Panorama: the variables are bound when something asks for them, not with every load - nothing else than
+     * type=variable, the variable check and "where used" of a variable needs them (its uses are places in the XML, no
+     * object of a rule), and a Panorama can have thousands of firewalls with overrides
+     */
+    private static function later( PanoramaConf $pan ): int
+    {
+        if( self::$pending === null )
+            self::$pending = new WeakMap();
+        self::$pending[$pan] = TRUE;
+        return 0;
+    }
+
+    /** the variables of a Panorama are asked for: bound now, when bind() has left it for later */
+    private static function needed( $pan ): void
+    {
+        if( self::$pending === null || !is_object( $pan ) || !isset( self::$pending[$pan] ) )
+            return;
+        unset( self::$pending[$pan] );
+        self::bindPanorama( $pan );
+    }
+
     /** a name of a variable in a text: "$x", "$x/24" -> "$x"; null when it is not one */
     public static function variableName( $text ): ?string
     {
@@ -110,6 +135,7 @@ class VariableUses
     /** the variable names used at a place: name => objects */
     public static function usedAt( $location ): array
     {
+        self::needed( self::rootOf( $location ) );
         if( self::$usesAt === null || !is_object( $location ) || !isset( self::$usesAt[$location] ) )
             return array();
         return self::$usesAt[$location];
@@ -118,6 +144,7 @@ class VariableUses
     /** the folders / devices (SCM) of the configuration of $object, as bind() saw them */
     public static function holders( $pan ): array
     {
+        self::needed( $pan );
         return ( self::$scope !== null && is_object( $pan ) && isset( self::$scope[$pan] ) ) ? self::$scope[$pan]['holders'] : array();
     }
 
@@ -129,6 +156,7 @@ class VariableUses
     {
         $location = $variable->location();
         $pan = self::rootOf( $location );
+        self::needed( $pan );
         if( $pan === null || self::$scope === null || !isset( self::$scope[$pan] ) )
             return array();
         $out = array();
@@ -145,13 +173,13 @@ class VariableUses
 
     /**
      * SCM: stores of the variables, uses bound to their definitions. Again after a change of variables
-     * (variable-set / variable-remove): the stores are read again, the references made anew.
-     * @return int uses found
+     * (variable-set / variable-remove): the stores are read again, the references made anew. Panorama: later().
+     * @return int uses found (Panorama: 0, they are looked for when they are needed)
      */
     public static function bind( $pan ): int
     {
         if( $pan instanceof PanoramaConf )
-            return self::bindPanorama( $pan );
+            return self::later( $pan );
         if( !is_object( $pan ) || !method_exists( $pan, 'getSnippets' ) || !method_exists( $pan, 'getContainers' ) )
             return 0;
 
@@ -243,17 +271,27 @@ class VariableUses
         $count = 0;
         foreach( $places as $place )
         {
+            // per name, not per use: a template with thousands of "$..." uses only some names, and serves up to every firewall
             $at = array();
             foreach( $usesOf( $place ) as list( $name, $object ) )
+                $at[$name][] = $object;
+
+            $served = $servedBy[spl_object_id( $place )] ?? array();
+            $deploying = FALSE;
+            foreach( $served as $h )
+                if( self::isDeploying( $h ) )
+                {
+                    $deploying = TRUE;
+                    break;
+                }
+
+            foreach( $at as $name => $objects )
             {
+                $name = (string)$name;
                 $definitions = array();
                 $missing = array();
-                $served = $servedBy[spl_object_id( $place )] ?? array();
-                $deploying = FALSE;
                 foreach( $served as $h )
                 {
-                    if( self::isDeploying( $h ) )
-                        $deploying = TRUE;
                     $def = self::nearest( $chains[spl_object_id( $h )], $name );
                     if( $def !== null )
                         $definitions[spl_object_id( $def )] = $def;
@@ -269,16 +307,21 @@ class VariableUses
                 }
 
                 // 'unattached': no firewall can get a value (a snippet attached nowhere, a template in no stack)
-                self::$uses[$object] = array( 'name' => $name, 'location' => $place, 'definitions' => array_values( $definitions ),
+                $use = array( 'name' => $name, 'location' => $place, 'definitions' => array_values( $definitions ),
                     'missing' => $missing, 'unattached' => !$deploying );
-                $at[$name][] = $object;
-                $count++;
-
-                $users = self::isPlaceholder( $object ) ? $object->getReferences() : array( $object );
-                foreach( $definitions as $def )
-                    foreach( $users as $u )
+                $users = array();
+                foreach( $objects as $object )
+                {
+                    self::$uses[$object] = $use;
+                    $count++;
+                    foreach( self::isPlaceholder( $object ) ? $object->getReferences() : array( $object ) as $u )
                         if( is_object( $u ) )
-                            $def->addReference( $u );
+                            $users[] = $u;
+                }
+                // one list for all definitions (Variable::addUsers): not a reference per use and firewall
+                if( count( $users ) > 0 )
+                    foreach( $definitions as $def )
+                        $def->addUsers( $users );
             }
             self::$usesAt[$place] = $at;
         }
@@ -295,6 +338,7 @@ class VariableUses
     public static function chainOf( $object ): array
     {
         $pan = self::rootOf( $object );
+        self::needed( $pan );
         if( $pan !== null && self::$scope !== null && isset( self::$scope[$pan] ) && isset( self::$scope[$pan]['chains'][spl_object_id( $object )] ) )
             return self::$scope[$pan]['chains'][spl_object_id( $object )];
         return array( $object );

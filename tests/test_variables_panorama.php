@@ -76,6 +76,9 @@ file_put_contents( $file, $xml );
 
 $pan = new PanoramaConf();
 ob_start(); $pan->load_from_file( $file ); ob_end_clean();
+// a load does not look for the variables (thousands of firewalls with overrides), the first question does
+eq( array( $pan->findTemplate( 'T1' )->variableStore, count( VariableUses::placesOf( $pan ) ) > 0, $pan->findTemplate( 'T1' )->variableStore !== null ), array( null, TRUE, TRUE ),
+    'load: the variables of a Panorama are bound when they are asked for' );
 $at = function( $place ) use ( $pan ) {
     $p = $pan->findTemplate( $place ) ?? $pan->findTemplateStack( $place );
     if( $p === null && $pan->managedFirewallsStore !== null )

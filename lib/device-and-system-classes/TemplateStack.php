@@ -40,7 +40,7 @@ class TemplateStack
 
     public $xmlroot = null;
 
-    /** @var VariableStore|null the variables defined here (VariableUses::bind, once the configuration is loaded) */
+    /** @var VariableStore|null the variables defined here (made when they are asked for: VariableUses::placesOf / chainOf / usedAt) */
     public $variableStore = null;
 
     public $FirewallsSerials = array();
