@@ -833,6 +833,9 @@ class PanSCMAPIConnector
 
             $this->typeArray[] = "profile-groups";
 
+            // before the rules that name them
+            foreach( array_keys( self::PROFILE_XML_TYPES ) as $t )
+                $this->typeArray[] = $t;
 
             $this->typeArray[] = "security-rules";
             #$this->typeArray[] = "authentication-rules"; //problems reading config also in Shared
@@ -892,7 +895,8 @@ class PanSCMAPIConnector
             $this->typeArray[] = "wildfire-anti-virus-profiles";
             $this->typeArray[] = "vulnerability-protection-profiles";
             // where the profiles are used (references: profile groups, security rules) and the decryption rules
-            // (actions=url-category-table: used by, not decrypted)
+            // (actions=url-category-table: used by, not decrypted), with the decryption profiles they name
+            $this->typeArray[] = "decryption-profiles";
             $this->typeArray[] = "profile-groups";
             $this->typeArray[] = "security-rules";
             $this->typeArray[] = "decryption-rules";
@@ -900,6 +904,14 @@ class PanSCMAPIConnector
             //Todo: missing:
             //ai-security-profiles
             //header-insertion-profiles
+        }
+        elseif( $utilType == "profile" )
+        {
+            // type=profile: decryption profiles, HIP objects, HIP profiles and the rules that name them
+            foreach( array_keys( self::PROFILE_XML_TYPES ) as $t )
+                $this->typeArray[] = $t;
+            $this->typeArray[] = "security-rules";
+            $this->typeArray[] = "decryption-rules";
         }
         elseif( $utilType == "securityprofilegroup" )
         {
@@ -960,9 +972,6 @@ class PanSCMAPIConnector
             derr("PAN-OS-PHP connection method 'scm-api://' - do not yet support this UTIL type: '" . $utilType . "'", null, FALSE);
         }
 
-        #"hip-objects",
-        #"hip-profiles",
-
         ######
         #"profile-groups",
 
@@ -971,7 +980,6 @@ class PanSCMAPIConnector
         #"vulnerability-protection-profile",
         #"dns-security-profiles",
         #"file-blocking-profiles",
-        #"decryption-profiles",
 
         // external dynamic lists next to the addresses (rules refer to them), NAT rules next to the security rules
         // (they refer to addresses / services - the mergers must see these references)
@@ -1033,6 +1041,12 @@ class PanSCMAPIConnector
             return "url-access-profiles";
         elseif( get_class($object) == "customURLProfile" )
             return "url-categories";
+        elseif( get_class($object) == "DecryptionProfile" )
+            return "decryption-profiles";
+        elseif( get_class($object) == "HipObjectsProfile" )
+            return "hip-objects";
+        elseif( get_class($object) == "HipProfilesProfile" )
+            return "hip-profiles";
         elseif( get_class($object) == "VirusAndWildfireProfile" )
             return "wildfire-anti-virus-profiles";
         elseif( get_class($object) == "VulnerabilityProfile" )
@@ -1055,9 +1069,6 @@ class PanSCMAPIConnector
         elseif( get_class($object) == "LogProfile" )
             return "log-forwarding-profiles";
 
-        #"hip-objects",
-        #"hip-profiles",
-
         ######
         #"profile-groups",
 
@@ -1066,7 +1077,6 @@ class PanSCMAPIConnector
         #"vulnerability-protection-profile",
         #"dns-security-profiles",
         #"file-blocking-profiles",
-        #"decryption-profiles",
 
         return $this->typeArray;
     }
@@ -1149,7 +1159,7 @@ class PanSCMAPIConnector
             $url .= "/config/device/v1/" . $type . "?".$foldertype."=" . urlencode( $folderName );
         elseif( $type !== null
             && ( strpos( $type, "-rules") !== FALSE || strpos( $type, "-profiles") !== FALSE || strpos( $type, "profile-groups") !== FALSE || $type === "url-categories" )
-            && $type !== "log-forwarding-profiles"
+            && $type !== "log-forwarding-profiles" && $type !== "hip-profiles"
         )
             $url .= "/config/security/v1/" . $type . "?".$foldertype."=" . $folderName;
         else
@@ -1720,18 +1730,94 @@ class PanSCMAPIConnector
         }
         finally
         {
+            // still unknown: the member stays in the group by its name (a placeholder, as a configuration file is
+            // loaded) - a snippet is loaded before the folder it is attached to, whose objects its groups may use.
+            // SCMCommon::resolveSnippetReferences() replaces the placeholders once everything is loaded,
+            // reportUnresolvedMembers() names what is left
             foreach( $pendingMembers as list( $store, $sub, $group, $member ) )
             {
                 $o = $sub->$store->find( $member );
-                if( $o !== null )
-                    $group->addMember( $o );
-                else
-                    PH::print_stdout( "         x " . $type . " '" . $group->name() . "' (" . $folder . "): member '" . $member . "' not found - not in the group" );
+                if( $o === null )
+                {
+                    $o = $sub->$store->findOrCreate( $member );
+                    $this->placeholderMembers[] = array( $type, $sub, $group, $member );
+                }
+                $group->addMember( $o );
             }
             if( $skippedDynamic !== array() )
                 PH::print_stdout( "         x " . $type . " (" . $folder . "): dynamic address groups without members: " . implode( ', ', $skippedDynamic ) );
         }
         return null;
+    }
+
+    /** @var array[] group members not found while their group was loaded: [type, location, group, member name] */
+    private $placeholderMembers = array();
+
+    /**
+     * the members of address / service groups that are still placeholders after everything is loaded and
+     * SCMCommon::resolveSnippetReferences() - they stay in the group by name
+     * @return int
+     */
+    public function reportUnresolvedMembers(): int
+    {
+        $n = 0;
+        foreach( $this->placeholderMembers as list( $type, $sub, $group, $member ) )
+            foreach( $group->members() as $o )
+            {
+                if( $o->name() !== $member )
+                    continue;
+                if( ( method_exists( $o, 'isTmpAddr' ) && $o->isTmpAddr() ) || ( method_exists( $o, 'isTmpSrv' ) && $o->isTmpSrv() ) )
+                {
+                    $n++;
+                    PH::print_stdout( "         x " . $type . " '" . $group->name() . "' (" . $sub->name() . "): member '" . $member . "' not found - in the group by its name only" );
+                }
+                break;
+            }
+        $this->placeholderMembers = array();
+        return $n;
+    }
+
+    /** profile types whose SCM fields follow the PAN-OS XML => store of the location (SCM_API_profile_import) */
+    const PROFILE_XML_TYPES = array( 'decryption-profiles' => 'DecryptionProfileStore',
+        'hip-objects' => 'HipObjectsProfileStore', 'hip-profiles' => 'HipProfilesProfileStore' );
+
+    /**
+     * decryption profile / HIP object / HIP profile of SCM into the XML of its location (profiles/decryption,
+     * profiles/hip-objects, profiles/hip-profiles) and its store: the fields as jsonToXml() writes them (key_name ->
+     * key-name, TRUE / FALSE -> yes / no, numbers stay numbers)
+     */
+    private function SCM_API_profile_import( $type, $object, $sub )
+    {
+        $storeName = self::PROFILE_XML_TYPES[$type];
+        if( !isset( $object['name'] ) || !is_scalar( $object['name'] ) || !isset( $sub->$storeName ) )
+            return null;
+        $store = $sub->$storeName;
+        // a placeholder of this name (a rule loaded before) is no profile
+        $known = $store->find( (string)$object['name'], null, FALSE );
+        if( $known !== null && !$known->isTmp() )
+            return null;
+        if( $store->xmlroot === null )
+            $store->createXmlRoot();
+
+        $entry = $store->xmlroot->ownerDocument->createElement( 'entry' );
+        $entry->setAttribute( 'name', (string)$object['name'] );
+        self::jsonToXml( $entry, array_diff_key( $object, array_flip( self::NETWORK_XML_SKIP ) ) );
+
+        $class = $store->type;
+        $profile = new $class( (string)$object['name'], $store );
+        $profile->load_from_domxml( $entry );
+        $profile->owner = null;
+        if( $known !== null )
+        {
+            $store->removeSecurityProfile( $known );
+            $store->addSecurityProfile( $profile );
+            $known->replaceMeGlobally( $profile );
+        }
+        else
+            $store->addSecurityProfile( $profile );
+        if( isset( $object['id'] ) )
+            $profile->setSaseID( $object['id'] );
+        return $profile;
     }
 
     private function importConfigObjects( $baseSub, $folder, $type, $jsonArray, array &$pendingMembers, array &$skippedDynamic )
@@ -2073,15 +2159,9 @@ class PanSCMAPIConnector
                 // custom applications only (the answer also contains the predefined catalog: folder 'predefined')
                 $this->SCM_API_app_import( $type, $object, $sub );
             }
-            elseif( $type === "hip-objects" )
+            elseif( isset( self::PROFILE_XML_TYPES[$type] ) )
             {
-                //pan-os-php has no newhip-objects method
-                PH::print_stdout($type . " - not implemented yet");
-            }
-            elseif( $type === "hip-profiles" )
-            {
-                //pan-os-php has no newhip-profiles method
-                PH::print_stdout($type . " - not implemented yet");
+                $this->SCM_API_profile_import( $type, $object, $sub );
             }
             elseif( $type === "log-forwarding-profiles" )
             {
@@ -2195,21 +2275,14 @@ class PanSCMAPIConnector
                 if( isset($object['disabled']) )
                     if( $object['disabled'] == "true" )
                         $tmp_rule->setDisabled(TRUE);
-                if( isset($object['source_hip']) )
-                    foreach( $object['source_hip'] as $obj )
-                    {
-                        if( $obj === "any" )
-                            continue;
-                        #$tmp_rule->setHipProfile($obj);
-                    }
-                if( isset($object['destination_hip']) )
-                    foreach( $object['destination_hip'] as $obj )
-                    {
-                        if( $obj === "any" )
-                            continue;
-                        //destination-hip not implemented in pan-os-php
-                        #$tmp_rule->setHipProfile($obj);
-                    }
+                // HIP profiles of the rule (source-hip / destination-hip): without them the rule looked open for every
+                // endpoint
+                $hipFields = array();
+                foreach( array( 'source_hip' => 'source-hip', 'destination_hip' => 'destination-hip' ) as $k => $tag )
+                    if( isset( $object[$k] ) && is_array( $object[$k] ) && $object[$k] !== array() && $object[$k] !== array( 'any' ) )
+                        $hipFields[$tag] = $object[$k];
+                if( $hipFields !== array() )
+                    $tmp_rule->setHipFieldsXml( $hipFields );
                 if( isset($object['profile_setting']['group']) )
                 {
                     foreach( $object['profile_setting']['group'] as $entry )
@@ -2593,7 +2666,7 @@ class PanSCMAPIConnector
         if( $type === "nat-rules" )
             return "/config/network/v1/";
         if( $type === "url-categories" || ( ( strpos( (string)$type, "-rules" ) !== FALSE || strpos( (string)$type, "-profiles" ) !== FALSE
-                || strpos( (string)$type, "profile-groups" ) !== FALSE ) && $type !== "log-forwarding-profiles" ) )
+                || strpos( (string)$type, "profile-groups" ) !== FALSE ) && $type !== "log-forwarding-profiles" && $type !== "hip-profiles" ) )
             return "/config/security/v1/";
         return "/config/objects/v1/";
     }
@@ -3993,17 +4066,14 @@ class PanSCMAPIConnector
     }
 
     /**
-     * a profile of this name is already loaded here or in a parent (folder answers contain the inherited objects as
-     * well) - a pan-os-php predefined profile (predefined.xml, PAN-OS content) does not count: SCM profiles with the
-     * name of a PAN-OS predefined profile (e.g. 'default' created as copy by the Panorama import) are loaded
+     * a profile of this name is already loaded in this location. A profile of the same name in a parent folder does not
+     * count (inherited objects in the answer of a folder are left out by their owner before): SCM allows the same name
+     * in a parent and a child folder, the nearer one is used - before, the one of the child folder was not loaded and
+     * its rules showed the profile of the parent. A pan-os-php predefined profile (predefined.xml) does not count either.
      */
     public static function SCM_profileAlreadyLoaded( $sub, $profileStoreName, $name )
     {
-        $f = $sub->$profileStoreName->find( $name );
-        if( $f === null )
-            return FALSE;
-        $root = is_object($f->owner) ? $f->owner->owner : null;
-        return !( $root instanceof BuckbeakConf || $root instanceof FawkesConf );
+        return $sub->$profileStoreName->find( $name, null, FALSE ) !== null;
     }
 
     private function SCM_API_object_import_preperation($object, $sub, $profileStoreName, $internalType = null)

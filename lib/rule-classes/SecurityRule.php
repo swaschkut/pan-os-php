@@ -993,8 +993,12 @@ class SecurityRule extends RuleWithUserID
         return array( 'source-hip', 'destination-hip' );
     }
 
-    /** reads the members of the HIP fields and references the HIP profiles they name */
-    public function extract_hip_references_from_domxml(): void
+    /**
+     * reads the members of the HIP fields and references the HIP profiles they name
+     * @param array $places SCM, a rule of a snippet: the places the snippet is attached to - a profile the snippet does
+     * not hold is looked up there
+     */
+    public function extract_hip_references_from_domxml( array $places = array() ): void
     {
         $this->hipProfileFields = array();
         if( $this->xmlroot === null )
@@ -1019,6 +1023,9 @@ class SecurityRule extends RuleWithUserID
                 if( $store !== null && $name !== 'any' && $name !== 'no-hip' )
                 {
                     $found = $store->find( $name );
+                    foreach( $places as $place )
+                        if( $found === null && isset( $place->HipProfilesProfileStore ) )
+                            $found = $place->HipProfilesProfileStore->find( $name );
                     if( is_object($found) && $found instanceof HipProfilesProfile )
                     {
                         $object = $found;
@@ -1029,6 +1036,29 @@ class SecurityRule extends RuleWithUserID
             }
             $this->hipProfileFields[$field] = $entries;
         }
+    }
+
+    /**
+     * writes the HIP fields of the rule as they are and reads them again (import of an SCM rule)
+     * @param array $fields field ('source-hip', 'destination-hip') => names
+     */
+    public function setHipFieldsXml( array $fields ): void
+    {
+        foreach( $fields as $field => $names )
+        {
+            if( !in_array( $field, $this->hipProfileFieldNames(), TRUE ) )
+                continue;
+            $node = DH::findFirstElementOrCreate( $field, $this->xmlroot );
+            DH::clearDomNodeChilds( $node );
+            foreach( $names as $name )
+                DH::createElement( $node, 'member', (string)$name );
+            if( $field === 'source-hip' )
+            {
+                $this->hipprofroot = $node;
+                $this->extract_hip_profile_from_domxml();
+            }
+        }
+        $this->extract_hip_references_from_domxml();
     }
 
     /** @return HipProfilesProfile[] the HIP profile objects used by this rule (all HIP fields) */

@@ -693,7 +693,7 @@ trait ViewerAppJobs
         // the file: <type>[-<rule / profile / device type>]-<action>.<format>, in the folder of the run
         $kind = '';
         foreach( $query as $q )
-            if( preg_match( '/^(ruletype|securityprofiletype|devicetype)=([a-z0-9-]+)$/', $q, $m ) && $m[2] !== 'any' )
+            if( preg_match( '/^(ruletype|securityprofiletype|profiletype|devicetype)=([a-z0-9-]+)$/', $q, $m ) && $m[2] !== 'any' )
                 $kind = '-' . $m[2];
         $file = null;
         if( $def['file'] )
@@ -705,7 +705,7 @@ trait ViewerAppJobs
         $args = array_merge( $query, array( 'actions=' . $action . ( count( $values ) ? ':' . implode( ',', $values ) : '' ) ) );
         $show = array( 'type' => $type, 'action' => $action, 'file' => $file, 'format' => $def['format'], 'args' => $named );
         foreach( $query as $q )
-            if( preg_match( '/^(location|template|ruletype|securityprofiletype|devicetype|filter)=(.*)$/s', $q, $m ) )
+            if( preg_match( '/^(location|template|ruletype|securityprofiletype|profiletype|devicetype|filter)=(.*)$/s', $q, $m ) )
                 $show[$m[1]] = $m[2];
         return array( $args, array( 'export' => $show ) );
     }

@@ -147,19 +147,78 @@ class Profile
         PH::print_stdout( "     * " . get_class($this) . " '" . $this->name() . "'" );
         PH::$JSON_TMP['sub']['object'][$this->name()]['name'] = $this->name();
         PH::$JSON_TMP['sub']['object'][$this->name()]['type'] = get_class($this);
-        /*
-        //Todo: continue for display
-        foreach( $this->tmp_url_prof_array as $url_type )
-        {
-            PH::print_stdout( "       ".PH::boldText( strtoupper( $url_type ) ) );
-            foreach( $this->$url_type as $member )
-            {
-                PH::print_stdout( "         - ".$member );
-            }
-        }*/
-
+        self::displaySettings( $this->name(), $this->settings() );
 
         PH::print_stdout();
+    }
+
+    /**
+     * the settings of the profile as in its XML: element below the entry => value, or for an element with settings
+     * below it a list "path: value" (e.g. ssl-forward-proxy => ["block-expired-certificate: yes", …], vendor =>
+     * ["Vendor A/product: Product 1, Product 2"]). Shown by display (type=profile, config viewer).
+     * @return array
+     */
+    public function settings(): array
+    {
+        return self::settingsOf( $this->xmlroot );
+    }
+
+    /** @see settings() */
+    public static function settingsOf( $entry ): array
+    {
+        if( !$entry instanceof DOMElement )
+            return array();
+        $children = function( DOMElement $n ) {
+            $c = array();
+            foreach( $n->childNodes as $x )
+                if( $x instanceof DOMElement )
+                    $c[] = $x;
+            return $c;
+        };
+        $walk = function( DOMElement $n, string $path ) use ( &$walk, $children ) {
+            $kids = $children( $n );
+            if( count( $kids ) === 0 )
+                return array( array( $path, trim( $n->textContent ) ) );
+            $out = array();
+            $members = array();
+            foreach( $kids as $k )
+            {
+                if( $k->nodeName === 'member' )
+                {
+                    $members[] = trim( $k->textContent );
+                    continue;
+                }
+                $name = $k->nodeName === 'entry' ? $k->getAttribute( 'name' ) : $k->nodeName;
+                foreach( $walk( $k, $path === '' ? $name : $path . '/' . $name ) as $x )
+                    $out[] = $x;
+            }
+            if( count( $members ) > 0 )
+                array_unshift( $out, array( $path, implode( ', ', $members ) ) );
+            return $out;
+        };
+        $ret = array();
+        foreach( $children( $entry ) as $c )
+        {
+            $rows = $walk( $c, '' );
+            if( count( $rows ) === 1 && $rows[0][0] === '' )
+                $ret[$c->nodeName] = $rows[0][1];
+            else
+                $ret[$c->nodeName] = array_map( function( $r ) { return $r[1] === '' ? $r[0] : ( $r[0] === '' ? $r[1] : $r[0] . ': ' . $r[1] ); }, $rows );
+        }
+        return $ret;
+    }
+
+    /** the settings for display: text and JSON (an element named as a key display uses gets the prefix "setting-") */
+    public static function displaySettings( string $objectName, array $settings ): void
+    {
+        foreach( $settings as $k => $v )
+        {
+            PH::print_stdout( "       " . $k . ": " . ( is_array( $v ) ? "" : $v ) );
+            if( is_array( $v ) )
+                foreach( $v as $line )
+                    PH::print_stdout( "         - " . $line );
+            PH::$JSON_TMP['sub']['object'][$objectName][ in_array( $k, array( 'name', 'type' ), TRUE ) ? 'setting-' . $k : $k ] = $v;
+        }
     }
 
     static public $templatexml = '<entry name="**temporarynamechangeme**"></entry>';

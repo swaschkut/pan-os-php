@@ -97,6 +97,17 @@ const VIEWER_MENU = [
     ['Objects', 'security-profiles', 'Security Profiles', 'securityprofile'],
     ['Objects', 'security-profile-groups', 'Security Profile Groups', 'securityprofilegroup'],
     ['Objects', 'log-forwarding', 'Log Forwarding', 'log-profile'],
+    ['Objects', 'decryption-profiles', 'Decryption Profiles', 'profile', { profiletype: 'decryption', one: 'Decryption profile', classes: ['DecryptionProfile'] }],
+    ['Objects', 'hip-objects', 'HIP Objects', 'profile', { profiletype: 'hip-objects', one: 'HIP object', classes: ['HipObjectsProfile'] }],
+    ['Objects', 'hip-profiles', 'HIP Profiles', 'profile', { profiletype: 'hip-profiles', one: 'HIP profile', classes: ['HipProfilesProfile'] }],
+    ['Objects', 'data-patterns', 'Data Patterns', 'profile', { profiletype: 'data-objects', one: 'Data pattern', classes: ['DataObjectsProfile'] }],
+    ['Objects', 'packet-broker-profiles', 'Packet Broker Profiles', 'profile', { profiletype: 'packet-broker', one: 'Packet broker profile', classes: ['PacketBrokerProfile'] }],
+    ['Objects', 'gtp-profiles', 'GTP Profiles', 'profile', { profiletype: 'gtp', one: 'GTP profile', classes: ['GTPProfile'] }],
+    ['Objects', 'sdwan-path-quality', 'SD-WAN Path Quality', 'profile', { profiletype: 'sdwan-path-quality', one: 'SD-WAN path quality profile', classes: ['SDWanPathQualityProfile'] }],
+    ['Objects', 'sdwan-saas-quality', 'SD-WAN SaaS Quality', 'profile', { profiletype: 'sdwan-saas-quality', one: 'SD-WAN SaaS quality profile', classes: ['SDWanSaasQualityProfile'] }],
+    ['Objects', 'sdwan-traffic-distribution', 'SD-WAN Traffic Distribution', 'profile', { profiletype: 'sdwan-traffic-distribution', one: 'SD-WAN traffic distribution profile', classes: ['SDWanTrafficDistributionProfile'] }],
+    ['Objects', 'sdwan-error-correction', 'SD-WAN Error Correction', 'profile', { profiletype: 'sdwan-error-correction', one: 'SD-WAN error correction profile', classes: ['SDWanErrorCorrectionProfile'] }],
+    ['Objects', 'variables', 'Variables', 'variable'],
     ['Objects', 'threats', 'Threats', 'threat'],
     ['Policies', 'rule-security', 'Security', 'rule', { ruletype: 'security', window: 'rule', one: 'Security rule' }],
     ['Policies', 'rule-nat', 'NAT', 'rule', { ruletype: 'nat', window: 'rule', one: 'NAT rule' }],
@@ -130,6 +141,7 @@ const VIEWER_MENU = [
     ['Device', 'devices', 'Devices', 'device'],
     ['Device', 'certificates', 'Certificates', 'certificate'],
     ['Device', 'certificate-profiles', 'Certificate Profiles', 'certificate-profile'],
+    ['Device', 'scep-profiles', 'SCEP', 'profile', { profiletype: 'scep', one: 'SCEP profile', classes: ['SCEPProfile'] }],
     ['Device', 'ssl-tls-profiles', 'SSL/TLS Service Profiles', 'ssl-tls-service-profile'],
     // DNS rules are comparable to the threat rules (no policies): both under Other
     ['Other', 'threat-rules', 'Threat Rules', 'threat-rule'],
@@ -203,7 +215,7 @@ async function showViewer(config, preset) {
                 onclick: () => run(() => showSystem(viewerContext)) }))].filter(x => x), ...VIEWER_MENU_SECTIONS.map(sec => {
             const list = entries.filter(e => e.section === sec && (entryOffered(e) || e.id === cur.id));
             return list.length === 0 ? null : el('div', { class: 'vsec' }, el('div', { class: 'vsechead', text: sec }),
-                list.map(e => el('button', { type: 'button', class: 'ventry' + (e.id === cur.id ? ' on' : ''), text: e.label, title: e.type + (e.ruletype ? ' / ' + e.ruletype : '') + (e.filter ? ' - ' + e.filter : ''),
+                list.map(e => el('button', { type: 'button', class: 'ventry' + (e.id === cur.id ? ' on' : ''), text: e.label, title: e.type + (e.ruletype ? ' / ' + e.ruletype : '') + (e.profiletype ? ' / ' + e.profiletype : '') + (e.filter ? ' - ' + e.filter : ''),
                     onclick: () => run(async () => { if (e.id === cur.id && !cur.noBase) return; cur = e; state.viewerEntry[pid] = e.id; filter.value = ''; typeChanged(); drawMenu(); await load(false); }) })));
         }).filter(x => x));
     }
@@ -500,6 +512,7 @@ async function showViewer(config, preset) {
         if (type.value === 'rule') q.set('ruletype', ruletype.value);
         if (type.value === 'securityprofile') q.set('securityprofiletype', sptype.value);
         if (type.value === 'device') q.set('devicetype', devtype.value);
+        if (type.value === 'profile' && cur.profiletype) q.set('profiletype', cur.profiletype);
         if (view.template) q.set('template', view.template);
         const extra = (state.extraCols || {})[type.value] || [];
         if (extra.length) q.set('columns', extra.join('|'));
@@ -676,6 +689,7 @@ async function showViewer(config, preset) {
         if (profile) q.set('profile', profile);
         if (cur.type === 'rule') q.set('ruletype', ruletype.value);
         if (cur.type === 'securityprofile') q.set('securityprofiletype', spTypeOf({ type: cls }));
+        if (cur.type === 'profile' && cur.profiletype) q.set('profiletype', cur.profiletype);
         return api('GET', base() + '/object?' + q.toString());
     }
 

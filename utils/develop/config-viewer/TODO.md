@@ -94,20 +94,25 @@ Compared with the PAN-OS menus Objects / Policies / Network / Device (screenshot
 | Area | pan-os-php today | Viewer: what is needed |
 |---|---|---|
 | ~~Regions~~ | built 2026-11-25: type=region (custom and predefined), menu entry "Regions" with a window | - |
-| HIP Objects / HIP Profiles | loaded (`HipObjectsProfileStore` / `HipProfilesProfileStore`); `type=profile profiletype=hip-objects / hip-profiles` | menu entries type=profile + profiletype (as securityprofiletype) |
-| Decryption Profile | loaded (`DecryptionProfileStore`); `type=profile profiletype=decryption` | as above |
-| Custom Objects > Data Patterns | loaded (`DataObjectsProfileStore`, `<profiles><data-objects>`), not in `PROFILEUTIL::$profileTypeStores` | pan-os-php: profiletype `data-objects`; then menu entry |
+| ~~HIP Objects / HIP Profiles, Decryption Profile, Data Patterns~~ | built 2026-12-22: menu entries (type=profile, one per profiletype), list and window with the settings, references, XML | read only: change actions are missing in pan-os-php |
 | Custom Objects > Spyware / Vulnerability | not loaded: ThreatStore has only the predefined threats of predefined.xml; `<threats><spyware|vulnerability>` of shared / vsys / device group / container is not read | pan-os-php: load the custom signatures (Threat with "custom"), type=threat filter `object is.custom`, references (exceptions in profiles) |
 | Security Profiles > DoS Protection | not loaded (`DoSProtectionProfile` in SecurityProfileStore with xpathRoot `XYZ`) | pan-os-php: load `<profiles><dos-protection>`, references from DoS rules; then profiletype |
 | Dynamic User Groups | not loaded (only in ConfigObjectSplit / the container template) | pan-os-php: new class + store (filter on tags as a dynamic address group), references from rules (source user) |
 | Authentication (objects) | not loaded (`<authentication-object>`, authentication enforcement) | pan-os-php: new class + store, references from authentication rules |
 | Devices (objects, IoT device objects) | not loaded - not the same as the managed devices of type=device | pan-os-php: new class + store; low priority |
-| more: GTP, SCEP, Packet Broker, SD-WAN Path Quality / SaaS Quality / Traffic Distribution / Error Correction | loaded (stores of VirtualSystem / Container), not in `type=profile` | add to `PROFILEUTIL::$profileTypeStores`; SD-WAN link management as a submenu |
+| ~~more: GTP, SCEP, Packet Broker, SD-WAN Path Quality / SaaS Quality / Traffic Distribution / Error Correction~~ | built 2026-12-22: profiletypes of type=profile and menu entries | SD-WAN link management as a submenu |
 
 SCM: the same areas exist in SCM (folders / snippets); for each one check on pan.dev the resource of the Config API
 (regions, dynamic-user-groups, hip-objects, hip-profiles, decryption-profiles, authentication enforcement, data
 patterns (DLP), custom spyware / vulnerability signatures, DoS protection) and add it to `SCM_RESOURCES` /
-PanSCMAPIConnector (today hip-* and decryption are commented out there).
+PanSCMAPIConnector. Built 2026-12-22: decryption-profiles, hip-objects, hip-profiles are loaded into the XML.
+`type=scm-export-xml` prints at its end per type what of the export is not in the XML. Not converted yet (exported only):
+
+* objects: regions (read, not written), dynamic-user-groups, http-server-profiles, syslog-server-profiles, auto-tag-actions, ai-security-profiles
+* policies: authentication-rules, app-override-rules, pbf-rules, qos-policy-rules, sdwan-rules
+* identity: all 17 types (certificates, authentication / server profiles, local users, MFA, …)
+* network: 29 types (interfaces except tunnel, routers, routing profiles, DNS proxy, QoS / SD-WAN / LLDP profiles, …)
+* device: the match lists of the log settings
 
 **Policies**
 

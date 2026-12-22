@@ -44,7 +44,7 @@ function exportBox(o) {
             if (o.dirty() && !confirm('The export runs on the saved version - the unsaved changes are not in it. Export anyway?')) return;
             const q = o.query();
             const body = { action: action.value, args: {} };
-            for (const k of ['type', 'location', 'filter', 'ruletype', 'securityprofiletype', 'devicetype', 'template']) if (q.get(k)) body[k] = q.get(k);
+            for (const k of ['type', 'location', 'filter', 'ruletype', 'securityprofiletype', 'profiletype', 'devicetype', 'template']) if (q.get(k)) body[k] = q.get(k);
             for (const [n, read] of readers) { const v = read(); if (Array.isArray(v) ? v.length : v !== '') body.args[n] = v; }
             await api('POST', 'projects/' + o.pid + '/configs/' + o.cid() + '/export/runs', body);
             message('export queued - its file is in the tab "Exports" of the project');

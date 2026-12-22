@@ -567,6 +567,33 @@ eq( array( $locsAt( 'shared' ), $locsAt( 'any' ), $locsAt( 'predefined' ) ), arr
 $r = $alice->call( 'GET', $RO . '/object?type=securityprofile&securityprofiletype=virus&location=predefined&name=default' );
 eq( array( status( $r ), $r[1]['row']['readonly'] ?? null, strpos( (string)( $r[1]['xml'] ?? '' ), '<entry name="default"' ) === 0, array_key_exists( 'history', $r[1] ?? array() ) ? $r[1]['history'] : 'x' ),
     array( 200, 'predefined', TRUE, null ), 'predefined: the window of a predefined virus profile - read only, XML of predefined.xml, no history' );
+// the other profiles (type=profile, one menu entry per profiletype): decryption profile, HIP object / profile, data
+// pattern - each list holds its kind only, the columns and the window show the settings
+$prXml = str_replace( '</service-group>', '</service-group><profiles><decryption><entry name="same"><ssl-protocol-settings><min-version>tls1-2</min-version></ssl-protocol-settings></entry></decryption>'
+    . '<hip-objects><entry name="same"><host-info><criteria><managed>yes</managed></criteria></host-info></entry></hip-objects>'
+    . '<hip-profiles><entry name="hip-1"><match>"same"</match></entry></hip-profiles>'
+    . '<data-objects><entry name="dp-1"><description>synthetic</description></entry></data-objects></profiles>'
+    . '<rulebase><decryption><rules><entry name="d-1"><from><member>any</member></from><to><member>any</member></to><source><member>any</member></source>'
+    . '<destination><member>any</member></destination><service><member>any</member></service><category><member>any</member></category><source-user><member>any</member></source-user>'
+    . '<action>decrypt</action><type><ssl-forward-proxy/></type><profile>same</profile></entry></rules></decryption></rulebase>', file_get_contents( $here . '/input/group-members.xml' ) );
+$r = $alice->call( 'POST', $roP . '/configs', null, array( 'profiles.xml', $prXml ) );
+$PR = $roP . '/configs/' . ( $r[1]['cid'] ?? '' );
+$prList = array();
+foreach( array( 'decryption', 'hip-objects', 'hip-profiles', 'data-objects', 'gtp' ) as $pt )
+    $prList[$pt] = array_column( $alice->call( 'GET', $PR . '/objects?type=profile&profiletype=' . $pt . '&location=any' )[1]['rows'] ?? array( array( 'name' => 'no answer' ) ), 'type', 'name' );
+eq( $prList, array( 'decryption' => array( 'same' => 'DecryptionProfile' ), 'hip-objects' => array( 'same' => 'HipObjectsProfile' ), 'hip-profiles' => array( 'hip-1' => 'HipProfilesProfile' ),
+    'data-objects' => array( 'dp-1' => 'DataObjectsProfile' ), 'gtp' => array() ), 'type=profile: every profiletype lists its kind only' );
+$r = $alice->call( 'GET', $PR . '/object?type=profile&profiletype=decryption&location=vsys1&name=same' );
+$r2 = $alice->call( 'GET', $PR . '/object?type=profile&profiletype=hip-objects&location=vsys1&name=same' );
+eq( array( status( $r ), $r[1]['row']['ssl-protocol-settings'] ?? null, status( $r2 ), $r2[1]['row']['host-info'] ?? null, strpos( (string)( $r[1]['xml'] ?? '' ), '<min-version>tls1-2</min-version>' ) !== FALSE ),
+    array( 200, array( 'min-version: tls1-2' ), 200, array( 'criteria/managed: yes' ), TRUE ), 'type=profile: the window has the settings and the XML of this kind (the same name in two kinds)' );
+$r = $alice->call( 'GET', $PR . '/references?type=profile&profiletype=decryption&location=vsys1&name=same' );
+eq( array( status( $r ), strpos( json_encode( $r[1] ), '"d-1"' ) !== FALSE ), array( 200, TRUE ), 'type=profile: the references of a decryption profile name its decryption rule' );
+eq( status( $alice->call( 'GET', $PR . '/objects?type=profile&profiletype=nope&location=any' ) ), 400, 'type=profile: unknown profiletype - 400' );
+preg_match_all( "/^        '([a-z-]+)' => '\w+ProfileStore',$/m", (string)file_get_contents( $here . '/../utils/lib/PROFILEUTIL.php' ), $prTypes );
+eq( array( count( $prTypes[1] ) >= 11, array_values( array_diff( $prTypes[1], ViewerApp::PROFILETYPES ) ), array_values( array_diff( ViewerApp::PROFILECLASSES, ViewerApp::PROFILETYPES ) ),
+    array_values( array_filter( $prTypes[1], function( $t ) use ( $viewer ) { return strpos( (string)file_get_contents( $viewer . '/app.js' ), "profiletype: '" . $t . "'" ) === FALSE; } ) ) ),
+    array( TRUE, array(), array(), array() ), 'type=profile: the viewer knows every profiletype of pan-os-php and has a menu entry for it' );
 eq( status( $alice->call( 'DELETE', $roP ) ), 200, 'read only: the test project removed (its worker stops)' );
 for( $i = 0; $i < 50 && count( glob( $data . '/projects/*/work/*.pid' ) ) > 1; $i++ )
     usleep( 100000 );

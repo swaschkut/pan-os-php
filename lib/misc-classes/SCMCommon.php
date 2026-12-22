@@ -282,8 +282,21 @@ class SCMCommon
                     $holders[] = $h;
         $n = 0;
         foreach( $pan->getSnippets() as $snippet )
+        {
             if( method_exists( $snippet, 'resolveAttachedReferences' ) )
                 $n += $snippet->resolveAttachedReferences( $holders );
+            // HIP profiles named by the rules of the snippet have no placeholder: looked up where it is attached
+            if( isset( $snippet->securityRules ) && is_object( $snippet->securityRules ) )
+            {
+                $places = array();
+                foreach( $holders as $h )
+                    if( method_exists( $h, 'getAttachedSnippets' ) && in_array( $snippet, (array)$h->getAttachedSnippets(), TRUE ) )
+                        $places[] = $h;
+                foreach( $snippet->securityRules->rules() as $rule )
+                    if( count( $places ) > 0 && method_exists( $rule, 'extract_hip_references_from_domxml' ) )
+                        $rule->extract_hip_references_from_domxml( $places );
+            }
+        }
         return $n;
     }
 

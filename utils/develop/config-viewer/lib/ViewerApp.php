@@ -136,8 +136,16 @@ class ViewerApp
         return $own === $st || ( $own === 'virus-and-wildfire-analysis' && in_array( $st, array( 'virus', 'wildfire-analysis' ), TRUE ) );
     }
 
+    /** type=profile: profiletype (PROFILEUTIL::$profileTypeStores) by the class of a profile */
+    const PROFILECLASSES = array( 'DecryptionProfile' => 'decryption', 'HipObjectsProfile' => 'hip-objects', 'HipProfilesProfile' => 'hip-profiles',
+        'DataObjectsProfile' => 'data-objects', 'GTPProfile' => 'gtp', 'SCEPProfile' => 'scep', 'PacketBrokerProfile' => 'packet-broker',
+        'SDWanPathQualityProfile' => 'sdwan-path-quality', 'SDWanSaasQualityProfile' => 'sdwan-saas-quality',
+        'SDWanTrafficDistributionProfile' => 'sdwan-traffic-distribution', 'SDWanErrorCorrectionProfile' => 'sdwan-error-correction' );
+    const PROFILETYPES = array( 'any', 'decryption', 'hip-objects', 'hip-profiles', 'data-objects', 'gtp', 'scep', 'packet-broker',
+        'sdwan-path-quality', 'sdwan-saas-quality', 'sdwan-traffic-distribution', 'sdwan-error-correction' );
+
     /** types a grant limited to locations (scope) can use: their objects live in a location (device group, vsys, shared, SCM folder) */
-    const SCOPE_TYPES = array( 'address', 'service', 'tag', 'rule', 'schedule', 'securityprofile', 'securityprofilegroup', 'edl', 'log-profile', 'region' );
+    const SCOPE_TYPES = array( 'address', 'service', 'tag', 'rule', 'schedule', 'securityprofile', 'securityprofilegroup', 'edl', 'log-profile', 'region', 'profile' );
     /** REST resource name of a type, where "<type>s" does not fit */
     const RESOURCES = array( 'address' => 'addresses', 'securityprofile' => 'security-profiles', 'securityprofilegroup' => 'security-profile-groups',
         'routing' => 'routing', 'dhcp' => 'dhcp', 'virtualwire' => 'virtual-wires' );
@@ -3662,6 +3670,14 @@ class ViewerApp
             if( !in_array( $st, self::SPTYPES, TRUE ) )
                 throw new ViewerException( 'unknown securityprofiletype', 400 );
             $args[] = 'securityprofiletype=' . $st;
+        }
+        // the other profiles (PROFILEUTIL): one kind per menu entry
+        if( $type === 'profile' )
+        {
+            $pt = $in['profiletype'] ?? 'any';
+            if( !in_array( $pt, self::PROFILETYPES, TRUE ) )
+                throw new ViewerException( 'profiletype: ' . implode( ', ', self::PROFILETYPES ), 400 );
+            $args[] = 'profiletype=' . $pt;
         }
         // devices: device groups, templates, template stacks, managed firewalls, … (before: only the default of
         // pan-os-php, the device groups)

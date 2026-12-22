@@ -154,19 +154,15 @@ class DecryptionProfile
         PH::$JSON_TMP['sub']['object'][$this->name()]['name'] = $this->name();
         PH::$JSON_TMP['sub']['object'][$this->name()]['type'] = get_class($this);
 
-        /*
-        //Todo: continue for PH::print_stdout( ); out
-        foreach( $this->tmp_url_prof_array as $url_type )
-        {
-            PH::print_stdout(  "       ".PH::boldText( strtoupper( $url_type ) ) );
-            foreach( $this->$url_type as $member )
-            {
-                PH::print_stdout(  "         - ".$member );
-            }
-        }*/
-
+        Profile::displaySettings( $this->name(), $this->settings() );
 
         PH::print_stdout( "");
+    }
+
+    /** the settings of the profile as in its XML - Profile::settingsOf() */
+    public function settings(): array
+    {
+        return Profile::settingsOf( $this->xmlroot );
     }
 
     static public $templatexml = '<entry name="**temporarynamechangeme**"></entry>';

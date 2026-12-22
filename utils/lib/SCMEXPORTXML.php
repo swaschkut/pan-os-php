@@ -83,6 +83,7 @@ class SCMEXPORTXML extends UTIL
         $loaded = $connector->loadAll($pan);
         PH::print_stdout();
         PH::print_stdout( " - " . count($loaded) . " container(s) loaded" );
+        PanSCMExportConnector::printCoverage( $connector->coverage($pan) );
 
         if( file_exists($out) && is_file($out) )
             unlink($out);

@@ -383,15 +383,9 @@ ProfileCallContext::$supportedActions['display'] = array(
         PH::$JSON_TMP['sub']['object'][$object->name()]['name'] = $object->name();
         PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = get_class($object);
 
-        if( get_class($object) == "HipProfilesProfile" && $object->xmlroot !== null )
-        {
-            $match = DH::findFirstElement('match', $object->xmlroot);
-            if( $match !== FALSE )
-            {
-                PH::print_stdout( "        match: " . $match->textContent );
-                PH::$JSON_TMP['sub']['object'][$object->name()]['match'] = $match->textContent;
-            }
-        }
+        // the settings of the profile (HIP profile: match, decryption profile: protocol settings, …)
+        if( method_exists( $object, 'settings' ) )
+            Profile::displaySettings( $object->name(), $object->settings() );
     },
 );
 

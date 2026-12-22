@@ -470,6 +470,9 @@ function viewerTypeOf( $o )
         return array( 'type' => 'rule', 'ruletype' => $rules[$c] );
     if( isset( $profiles[$c] ) )
         return array( 'type' => 'securityprofile', 'securityprofiletype' => $profiles[$c] );
+    // decryption profile, HIP object / profile, … (type=profile)
+    if( isset( ViewerApp::PROFILECLASSES[$c] ) )
+        return array( 'type' => 'profile', 'profiletype' => ViewerApp::PROFILECLASSES[$c] );
     if( isset( $plain[$c] ) )
         return array( 'type' => $plain[$c] );
     return null;

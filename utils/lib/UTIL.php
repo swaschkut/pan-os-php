@@ -1945,6 +1945,8 @@ class UTIL
         {
             // names of a snippet that are objects of the places it is attached to (another snippet there, a parent folder)
             SCMCommon::resolveSnippetReferences( $this->pan );
+            if( is_object( $this->sase_connector ) && method_exists( $this->sase_connector, 'reportUnresolvedMembers' ) )
+                $this->sase_connector->reportUnresolvedMembers();
             VariableUses::bind( $this->pan );
             SCMCommon::bindZoneProtectionProfiles( $this->pan );
         }

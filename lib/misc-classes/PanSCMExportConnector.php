@@ -90,7 +90,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
     /** UTIL types whose SCM types together cover everything the loader knows */
     // order: referenced types first (log forwarding / zone protection profiles, tags) - the objects that refer to
     // them get their references while loading
-    const ALL_UTIL_TYPES = array( 'log-profile', 'zone-protection-profile', 'tag', 'application', 'upload', 'rule',
+    const ALL_UTIL_TYPES = array( 'log-profile', 'zone-protection-profile', 'tag', 'application', 'upload', 'rule', 'profile',
         'schedule', 'zone', 'securityprofile', 'securityprofilegroup', 'address', 'service', 'device', 'network' );
 
     /**
@@ -130,9 +130,116 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         }
         // names of a snippet that are objects of the places it is attached to (as a configuration file is loaded)
         SCMCommon::resolveSnippetReferences( $pan );
+        $this->reportUnresolvedMembers();
         VariableUses::bind( $pan );
         return array_values($loaded);
     }
+
+    /**
+     * what of the export arrived in the loaded configuration: per type the objects of the export (config/folders,
+     * config/snippets, config/devices) and how many of them the XML holds - found by their SCM id (@uuid), else by name
+     * at the place of the type (variables, network objects). Not counted: predefined objects, the places of snippets in
+     * a rule list. Types without objects in the export are left out.
+     * @return array type => ['exported' => n, 'loaded' => n, 'read' => bool (the loader reads this type), 'missing' => [location/name, …]]
+     */
+    public function coverage( BuckbeakConf $pan ): array
+    {
+        $ids = array();
+        $xp = new DOMXPath( $pan->xmldoc );
+        foreach( $xp->query( '//entry/@uuid' ) as $a )
+            $ids[$a->nodeValue] = TRUE;
+        $nameHere = function( $location, array $path, $name ) {
+            if( !is_object( $location ) || !isset( $location->xmlroot ) || !$location->xmlroot instanceof DOMElement )
+                return FALSE;
+            $node = $location->xmlroot;
+            foreach( $path as $tag )
+                if( ( $node = DH::findFirstElement( $tag, $node ) ) === FALSE )
+                    return FALSE;
+            return DH::findFirstElementByNameAttr( 'entry', $name, $node ) !== null;
+        };
+
+        $types = array();
+        foreach( $this->files as $kind => $containers )
+            foreach( $containers as $dirName => $files )
+            {
+                $location = null;
+                foreach( $files as $key => $file )
+                {
+                    $type = preg_replace( '/-rules-(pre|post)$/', '-rules', $key );
+                    $r = $this->readFile( $file );
+                    if( $r === null )
+                        continue;
+                    foreach( $r['data'] as $o )
+                    {
+                        if( !is_array( $o ) )
+                            continue;
+                        if( ( $o['folder'] ?? null ) === 'predefined' || in_array( $o['snippet'] ?? null, array( 'predefined', 'predefined-snippet' ), TRUE ) )
+                            continue;
+                        $isRule = strpos( $type, '-rules' ) !== FALSE;
+                        if( $isRule && array_diff( array_keys( $o ), array( 'id', 'name', 'folder', 'snippet', 'device', 'position', 'policy_type' ) ) === array() )
+                            continue;
+                        $name = isset( $o['name'] ) && is_scalar( $o['name'] ) ? (string)$o['name'] : '';
+                        $owner = (string)( $o['snippet'] ?? $o['folder'] ?? $o['device'] ?? $dirName );
+                        if( $location === null )
+                        {
+                            $n = self::OWNER_ALIASES[$owner] ?? $owner;
+                            foreach( $kind === 'snippet' ? array( 'findSnippet' ) : array( 'findContainer', 'findDeviceCloud', 'findDeviceOnPrem' ) as $m )
+                                if( $location === null )
+                                    $location = $pan->$m( $n );
+                        }
+                        if( !isset( $types[$type] ) )
+                            $types[$type] = array( 'exported' => 0, 'loaded' => 0, 'read' => isset( $this->typesRead[$type] ), 'missing' => array() );
+                        $types[$type]['exported']++;
+
+                        $there = isset( $o['id'] ) && isset( $ids[(string)$o['id']] );
+                        if( !$there && $type === 'variables' )
+                            $there = $nameHere( $location, array( 'variable' ), $name );
+                        elseif( !$there && isset( self::NETWORK_XML_TYPES[$type] ) && $location !== null && isset( $location->xmlroot ) )
+                        {
+                            $network = SCMCommon::networkNode( $location->xmlroot );
+                            $there = is_object( $network ) && $nameHere( (object)array( 'xmlroot' => $network ), self::NETWORK_XML_TYPES[$type], $name );
+                        }
+                        elseif( !$there && in_array( $type, self::DEVICE_SETTINGS_TYPES, TRUE ) && $location !== null && isset( $location->xmlroot ) )
+                        {
+                            $settings = DH::findFirstElement( 'device-settings', $location->xmlroot );
+                            $there = $settings !== FALSE && DH::findFirstElement( $type, $settings ) !== FALSE;
+                        }
+                        if( $there )
+                            $types[$type]['loaded']++;
+                        else
+                            $types[$type]['missing'][] = $owner . ( $name !== '' ? "/" . $name : "" );
+                    }
+                }
+            }
+        ksort( $types );
+        return $types;
+    }
+
+    /** prints coverage(): the types that are not (or not completely) in the XML, then the number of complete ones */
+    public static function printCoverage( array $types, int $maxNames = 5 ): void
+    {
+        $complete = 0;
+        PH::print_stdout( " - objects of the export in the XML (type: in the XML / in the export):" );
+        foreach( $types as $type => $t )
+        {
+            if( $t['loaded'] === $t['exported'] )
+            {
+                $complete++;
+                continue;
+            }
+            $line = "     x " . $type . ": " . $t['loaded'] . " / " . $t['exported'];
+            if( !$t['read'] )
+                $line .= " - type not converted";
+            else
+                $line .= " - missing: " . implode( ", ", array_slice( $t['missing'], 0, $maxNames ) )
+                    . ( count( $t['missing'] ) > $maxNames ? ", … (+" . ( count( $t['missing'] ) - $maxNames ) . ")" : "" );
+            PH::print_stdout( $line );
+        }
+        PH::print_stdout( "     " . $complete . " type(s) complete, " . ( count( $types ) - $complete ) . " type(s) not or not completely in the XML" );
+    }
+
+    /** @var array type => TRUE: the types the loader asked for */
+    private $typesRead = array();
 
     /** @var array type => uuid => internal UI API entry (config/internal/<type>.json), FALSE = not in the export */
     private $internalEntries = array();
@@ -217,6 +324,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
     {
         if( $type === null || $folderName === null )
             return null;
+        $this->typesRead[$type] = TRUE;
         $kind = $foldertype == "snippet" ? "snippet" : ( $foldertype == "device" ? "device" : "folder" );
         $key = strpos($type, "-rules") !== FALSE ? $type . "-" . $prePost : $type;
         // the export writes every folder (also the cloud folders Mobile Users, Remote Networks, Service Connections -
