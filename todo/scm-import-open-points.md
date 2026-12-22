@@ -1,0 +1,117 @@
+# SCM import – open points after the runs of 2026-12-22
+
+**Status:** documented, nothing of it built yet
+**Code reference:** `beta` `f1cdb634`
+**Files:** `utils/develop/sase/scm/lib/SCMPrismaAccessExport.php` (export), `lib/misc-classes/PanSCMExportConnector.php`,
+`lib/misc-classes/PanSCMAPIConnector.php` (export → XML)
+
+Four points left from the SCM config import of the config viewer (`type=scm-export`, then `type=scm-export-xml`).
+"Seen" is what the run logs show; "assumed" has to be checked first.
+
+| # | Point | What is missing for the user | Next step | Order |
+|---|---|---|---|---|
+| 1 | internal UI API: 0 entries, an error per folder | AV decoder, inline ML, inline cloud analysis, advanced DNS | find the reason with a new run | 1 |
+| 2 | `certificates` not converted | certificates in the XML / viewer | build | 2 |
+| 3 | `sdwan-rules` not converted | SD-WAN rules in the XML / viewer | look at the 16 objects, then decide | 3 |
+| 4 | subinterfaces of a firewall: `ethernet-interface param missing` | layer 2 / layer 3 subinterfaces of NGFW devices | check the parameter with a probe, then build | 4 |
+| 5 | other types not converted | single network / BGP / identity objects | only when a report needs them | later |
+
+## 1. Internal UI API: 0 entries
+
+**Seen**
+
+- `[config internal] <type> ... 0 entries from 0 folder(s), 9 error(s)` for all four profile types, on two tenants.
+- Both runs used the default host: "the Subscription Service names none for this tenant".
+- A third tenant, same host, other areas: `API_I00002 ... getaddrinfo ENOTFOUND paas-cfgserv-…`: the host answers,
+  but does not find the configuration service of the tenant.
+
+**Consequence:** the sections only this API returns are missing. They are marked as not read
+(`scm-not-read`), not shown as "disabled"; best practice checks of them are N/A.
+
+**Assumed:** the default host is not the one of these tenants. Or a failure of SCM at that time.
+
+**To do**
+
+- [ ] New import with `f1cdb634` or later: the line now ends with the text of the first error.
+- [ ] `uiApiHost()` treats "the Subscription Service refused / failed" and "it names no host" the same. Print which one
+      it was, with the HTTP code.
+- [ ] Error `ENOTFOUND paas-cfgserv`: try the other known hosts of the region (seen: paas-2 and paas-3 of prod.eu,
+      paas-1 of prod.aus) and keep the first that answers. Only hosts from a fixed list: the token is sent there.
+- [ ] Same first error in every folder: stop after the first folders instead of asking all of them for all four types.
+- [ ] No host works: say in the log and the checklist which field to set (`ui-api-host=`, "UI API host" of the SCM key).
+
+**Done when** the four lines show entries on one of these tenants, or the log names the reason and what to do.
+
+## 2. Certificates
+
+**Seen:** `certificates: 0 / 232` and `0 / 45`, `certificate-profiles: 0 / 1` - exported, not converted.
+
+**There already:** `Certificate` / `CertificateStore` and `CertificateProfile` / `CertificateProfileStore`, the stores in
+folder, snippet, cloud and device; the expiry and chain checks work on them.
+
+**To do**
+
+- [ ] Look at the fields of the API answer (synthetic copy for the test) and map them to the PAN-OS entry.
+- [ ] Read the types in `PanSCMAPIConnector`: certificates before certificate profiles, before what names them.
+- [ ] How many of the 232 are of the tenant, how many predefined? Predefined ones as the other predefined objects.
+- [ ] `trusted-certificate-authorities`: decide whether they are needed (thousands of rows, almost all predefined).
+- [ ] The API returns no private key: the entry must not look as if it had one (upload, migration, report).
+- [ ] Test in `tests/test_scm_export_xml_coverage.php`; `type=certificate` lists them with the expiry date.
+
+**Done when** `certificates` and `certificate-profiles` are gone from the list "not converted" and `type=certificate`
+works on the XML of an import.
+
+## 3. SD-WAN rules
+
+**Seen:** `sdwan-rules: 0 / 16` on both tenants - the same number.
+
+**Assumed:** the same number on two different tenants points to default rules of SCM, not to rules someone made. Then
+converting them brings nothing for a report.
+
+**There already:** class `SDWanRule`; folder, snippet and cloud load a rule base `sdwan` from the XML.
+
+**To do**
+
+- [ ] Look at the 16 objects in `config/*/*/91_sdwan-rules-pre.json` / `-post.json`: owner (folder / snippet), name,
+      place of a snippet or a real rule.
+- [ ] Only defaults: count them as predefined in the list, do not convert.
+- [ ] Real rules: convert as the decryption rules (`SCM_API_xml_import`), with pre / post and the four SD-WAN profile
+      types they name.
+
+PBF, QoS, application override and authentication rules did not occur in these tenants: not before SD-WAN.
+
+## 4. Subinterfaces of a firewall
+
+**Seen:** `layer2-subinterfaces` and `layer3-subinterfaces`, only for the two device folders:
+`CH_0001: ethernet-interface param missing`. Folders and snippets answer without it.
+
+**Assumed:** for a device the API wants the parent interface in the query (`ethernet-interface=ethernet1/1`), one query
+per parent. The overview of the Network Services API on pan.dev does not mention such a parameter; the pages of the
+two list operations are not checked yet.
+
+**To do**
+
+- [ ] Probe (read only), one firewall: the query with `ethernet-interface=<name of an exported ethernet interface>`;
+      also `ethernet_interface=`. Which one answers, and is an aggregate interface (`ae1`) accepted?
+- [ ] Export: for a device ask per parent interface - after `ethernet-interfaces` and `aggregate-interfaces`, which are
+      read before; only layer 2 / layer 3 parents. No parent: no query.
+- [ ] One answer per parent: join them by id, one file per type as today.
+- [ ] Conversion: the subinterfaces are entries below their parent (`layer3/units/entry`), so together with
+      `ethernet-interfaces` (not converted yet, see 5).
+
+**Done when** the export of a tenant with NGFW devices has no `CH_0001` line and lists the subinterfaces.
+
+## 5. Other types not converted
+
+Seen with one to six objects each: `ethernet-interfaces`, `interface-management-profiles`, `logical-routers`,
+`bgp-address-family-profiles`, `bgp-redistribution-profiles`, `bgp-route-map-redistributions`, `qos-profiles`,
+`authentication-profiles`.
+
+Together they are the network view of a firewall managed by SCM. Sensible as one step (interfaces, then management
+profiles, then logical router with BGP), not type by type - when a report needs it.
+
+## Not ours
+
+HTTP 500 for `general-settings`, `service-settings`, `authentication-settings`, `session-settings`, `tcp-settings`,
+`content-id-settings`, `vpn-settings`, `route-access-lists`, `route-prefix-lists`: the API answers with a server error for
+every container. The export asks 8 containers, then leaves the type out and lists it in the checklist.
