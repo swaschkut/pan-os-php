@@ -15,6 +15,7 @@ Four points left from the SCM config import of the config viewer (`type=scm-expo
 | 3 | `sdwan-rules` not converted | SD-WAN rules in the XML / viewer | look at the 16 objects, then decide | 3 |
 | 4 | subinterfaces of a firewall: `ethernet-interface param missing` | layer 2 / layer 3 subinterfaces of NGFW devices | check the parameter with a probe, then build | 4 |
 | 5 | other types not converted | single network / BGP / identity objects | only when a report needs them | later |
+| 6 | `securityprofiletype=spyware` lists the DNS security profiles as well | config viewer: two kinds of profiles in one list | left as it is (2026-12-22), proposal below | later |
 
 ## 1. Internal UI API: 0 entries
 
@@ -30,6 +31,10 @@ Four points left from the SCM config import of the config viewer (`type=scm-expo
 
 **Reason (checked in the browser 2026-12-22, one tenant):** the pages of SCM ask `paas-5.prod.eu`, the export asked the
 default host `paas-3.prod.eu`. The API works, the host was the wrong one.
+
+**Second tenant (run of 2026-12-22, `f1cdb634`, before the host search):** the same answer for all four types,
+`HTTP 500 API_I00002 ... ENOTFOUND paas-cfgserv-…`, also from the default host. The token was accepted, no permission error.
+Its right host is not known yet.
 
 **To do**
 
@@ -119,3 +124,26 @@ profiles, then logical router with BGP), not type by type - when a report needs 
 HTTP 500 for `general-settings`, `service-settings`, `authentication-settings`, `session-settings`, `tcp-settings`,
 `content-id-settings`, `vpn-settings`, `route-access-lists`, `route-prefix-lists`: the API answers with a server error for
 every container. The export asks 8 containers, then leaves the type out and lists it in the checklist.
+
+## 6. `securityprofiletype=spyware` on SCM: anti-spyware and DNS security
+
+**Status:** documented, stays as it is (decision 2026-12-22)
+
+**Seen:** the config viewer, SCM configuration, security profiles, type `spyware`: the list holds the anti-spyware and the
+DNS security profiles.
+
+**Not a fault of the model:** a DNS security profile of SCM has its own class (`DNSSecurityProfile`), its own store and its
+own type (`dns-security`). `securityprofiletype=dns-security` lists only them.
+
+**Reason:** `SECURITYPROFILEUTIL::location_filter_object()` adds them on purpose. On Panorama / firewall the DNS part is
+inside the anti-spyware profile; the playbooks (`visibility.json`, `best-practice_SP.json`, `best-practice-set.json`, ...)
+use `securityprofiletype=spyware` for both. Without the addition they would skip the DNS part of SCM without a message.
+The same for `virus` and `wildfire-analysis`: both select `virus-and-wildfire-analysis` on SCM.
+
+**Proposal, when it is changed**
+
+- Config viewer (list, export, actions of the list): `spyware` = anti-spyware only; its SCM list of types has
+  `dns-security` as an entry of its own.
+- Playbooks and command line: as today.
+- Not proposed: exact everywhere and `spyware,dns-security` in the playbooks - playbooks of others would lose the DNS
+  checks on SCM without a message.
