@@ -440,6 +440,8 @@ UTIL:
 * config viewer | all files of a run as one zip: "Download zip" at an SCM import (the whole export as JSON, run.log, out.xml - also for imports of before, as long as the run exists), "Download all as zip" under the result files of every run; API: GET projects/<pid>/runs/<jid>/zip
 * SCM import (in=scm-api://, type=scm-export-xml, config viewer) | converted as well: ethernet / aggregate / loopback / VLAN interfaces, layer 2 and layer 3 subinterfaces (below their parent), interface management profiles, logical and virtual routers, routing profiles (BGP, OSPF authentication, route maps, access / prefix / AS path / community lists), authentication profiles
 BUGFIX:
+* type=scm-export / SCM import | five NGFW device settings were asked with a wrong name of the API and were always "not available": management interface, service routes, login banner (message of the day), session timeouts, update schedules
+* SCM import (in=scm-api://) | NGFW device settings were not read when the answer of the API is a plain list
 * type=scm-export | BGP authentication profiles were asked with a wrong name of the API (bgp-authentication-profiles, now bgp-auth-profiles) and were always "not available"
 * SCM import | the places of snippets in the list of SD-WAN rules are no longer counted as SD-WAN rules that are not converted
 * SCM (in=scm-api://, type=scm-export-xml, config viewer SCM import) | security rules: users / groups (source_user) were not read - a rule limited to users looked open for every user. Import a project again (or "Convert again" at the run) to get them

@@ -1185,7 +1185,7 @@ class PanSCMAPIConnector
             $url .= "/config/setup/v1/" . $type . "?".$foldertype."=" . urlencode( $folderName );
         // NGFW device settings
         elseif( in_array( $type, self::DEVICE_SETTINGS_TYPES, TRUE ) )
-            $url .= "/config/device/v1/" . $type . "?".$foldertype."=" . urlencode( $folderName );
+            $url .= "/config/device/v1/" . ( self::TYPE_API_NAMES[$type] ?? $type ) . "?".$foldertype."=" . urlencode( $folderName );
         elseif( isset( self::CERTIFICATE_XML_TYPES[$type] ) || isset( self::LOCATION_XML_TYPES[$type] ) )
             $url .= "/config/identity/v1/" . $type . "?".$foldertype."=" . urlencode( $folderName );
         elseif( $type !== null
@@ -1224,6 +1224,9 @@ class PanSCMAPIConnector
 
         $jsonArray = $this->curl_request_SCM( $url );
 
+        // NGFW device settings: the answer is the list itself, without "data"
+        if( is_array( $jsonArray ) && !isset( $jsonArray['data'] ) && in_array( $type, self::DEVICE_SETTINGS_TYPES, TRUE ) && array_is_list( $jsonArray ) )
+            $jsonArray = array( 'data' => $jsonArray, 'total' => count( $jsonArray ), 'limit' => $this->global_limit );
 
         //first time working
         //https://api.strata.paloaltonetworks.com/config/setup/v1/folders?limit=200&offset=0
@@ -1640,7 +1643,10 @@ class PanSCMAPIConnector
     const NETWORK_VPN_TYPES = array( 'ike-crypto-profiles', 'ipsec-crypto-profiles', 'tunnel-interfaces', 'ike-gateways', 'ipsec-tunnels' );
 
     /** SCM type => last part of its API path, when it is not the name of the type */
-    const TYPE_API_NAMES = array( 'bgp-authentication-profiles' => 'bgp-auth-profiles' );
+    const TYPE_API_NAMES = array( 'bgp-authentication-profiles' => 'bgp-auth-profiles',
+        'management-interface-settings' => 'management-interface', 'service-route-settings' => 'service-route',
+        'login-banner-settings' => 'motd-banner-settings', 'session-timeouts-settings' => 'session-timeouts',
+        'update-schedule-settings' => 'update-schedule' );
 
     /** SCM types written as an entry below the folder / snippet / device itself (no store of pan-os-php): type => tag */
     const LOCATION_XML_TYPES = array( 'authentication-profiles' => 'authentication-profile' );

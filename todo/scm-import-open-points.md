@@ -137,10 +137,9 @@ pan.dev and the PAN-OS definitions of `pan-os-codegen`), so the entries are writ
 - [ ] Check with an import of a tenant that has routers.
 - [ ] Not converted: `authentication-sequences`, server profiles (LDAP, RADIUS, TACACS+, Kerberos, SAML), `dhcp-interfaces`,
       `dns-proxies`, `qos-profiles`, `lldp-profiles`.
-- [ ] Device settings asked with a name the public API description does not have, always "not available":
-      `management-interface-settings` (there: `management-interface`), `service-route-settings` (`service-route`),
-      `session-timeouts-settings` (`session-timeouts`), `update-schedule-settings` (`update-schedule`),
-      `login-banner-settings` (`motd-banner-settings`). Compare the answers first, then rename.
+- [x] Five device settings were asked with a name the API does not have: management interface, service routes, session
+      timeouts, update schedules, login banner. The names of the API are in `PanSCMAPIConnector::TYPE_API_NAMES`; the
+      types, the files of the export and the sections of the config viewer keep their names. Open: check with a tenant.
 
 ## Not ours
 

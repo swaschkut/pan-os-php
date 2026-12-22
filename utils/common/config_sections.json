@@ -343,7 +343,7 @@
       "group": "System"
     },
     "scm-management-interface-settings": {
-      "description": "SCM NGFW device setting (/config/device/v1/management-interface-settings): management interface: IP, permitted IP, services",
+      "description": "SCM NGFW device setting (/config/device/v1/management-interface): management interface: IP, permitted IP, services",
       "path": "device-settings/management-interface-settings",
       "kind": "settings",
       "scope": [
@@ -363,7 +363,7 @@
       "group": "System"
     },
     "scm-service-route-settings": {
-      "description": "SCM NGFW device setting (/config/device/v1/service-route-settings): service routes",
+      "description": "SCM NGFW device setting (/config/device/v1/service-route): service routes",
       "path": "device-settings/service-route-settings",
       "kind": "settings",
       "scope": [
@@ -383,7 +383,7 @@
       "group": "Management"
     },
     "scm-login-banner-settings": {
-      "description": "SCM NGFW device setting (/config/device/v1/login-banner-settings): login banner",
+      "description": "SCM NGFW device setting (/config/device/v1/motd-banner-settings): message of the day, banner",
       "path": "device-settings/login-banner-settings",
       "kind": "settings",
       "scope": [
@@ -403,7 +403,7 @@
       "group": "System"
     },
     "scm-session-timeouts-settings": {
-      "description": "SCM NGFW device setting (/config/device/v1/session-timeouts-settings): session timeouts",
+      "description": "SCM NGFW device setting (/config/device/v1/session-timeouts): session timeouts",
       "path": "device-settings/session-timeouts-settings",
       "kind": "settings",
       "scope": [
@@ -443,7 +443,7 @@
       "group": "System"
     },
     "scm-update-schedule-settings": {
-      "description": "SCM NGFW device setting (/config/device/v1/update-schedule-settings): dynamic updates schedules",
+      "description": "SCM NGFW device setting (/config/device/v1/update-schedule): dynamic updates schedules",
       "path": "device-settings/update-schedule-settings",
       "kind": "settings",
       "scope": [

@@ -78,6 +78,9 @@ class MockSettingsConnector extends PanSCMAPIConnector
             $data = $this->answers['setup'][$type] ?? array();
         else
             $data = $this->answers['device'][$type][$q['folder'] ?? $q['device'] ?? $q['snippet'] ?? ''] ?? array();
+        // as the public API description of the device settings: the list itself, no "data"
+        if( strpos( $p['path'], '/config/device/' ) !== FALSE )
+            return $data;
         return array( 'data' => $data, 'total' => count( $data ), 'limit' => 10000, 'offset' => 0 );
     }
 }
@@ -95,8 +98,16 @@ $c->answers = array(
         'service-settings' => array( 'ngfw-shared' => array( array( 'id' => 's1', 'folder' => 'ngfw-shared',
             'services' => array( 'dns_setting' => array( 'servers' => array( 'primary' => '192.0.2.53' ) ), 'ntp_servers' => array( 'primary_ntp_server' => array( 'ntp_server_address' => '0.pool.ntp.org',
                 'authentication_type' => array( 'symmetric_key' => array( 'key_id' => 1, 'algorithm' => array( 'sha1' => array( 'authentication_key' => 'synthetic-key' ) ) ) ) ) ) ) ) ) ),
-        'management-interface-settings' => array( 'ngfw-shared' => array( array( 'id' => 'm1', 'folder' => 'ngfw-shared',
-            'permitted_ip' => array( array( 'name' => '10.0.0.0/8', 'description' => 'mgmt' ) ), 'service' => array( 'disable_telnet' => TRUE ) ) ) ),
+        // the names of the API, not those of the types
+        'management-interface' => array( 'ngfw-shared' => array( array( 'id' => 'm1', 'folder' => 'ngfw-shared', 'management_interface' => array(
+            'permitted_ip' => array( array( 'name' => '10.0.0.0/8', 'description' => 'mgmt' ) ), 'service' => array( 'disable_telnet' => TRUE ) ) ) ) ),
+        'service-route' => array( 'ngfw-shared' => array( array( 'id' => 'r1', 'folder' => 'ngfw-shared', 'route' => array(
+            'service' => array( array( 'name' => 'dns', 'source' => array( 'interface' => 'ethernet1/1', 'address' => '192.0.2.1/24' ) ) ) ) ) ) ),
+        'motd-banner-settings' => array( 'ngfw-shared' => array( array( 'id' => 'b1', 'folder' => 'ngfw-shared', 'motd_and_banner' => array( 'motd_enable' => TRUE, 'message' => 'synthetic message' ) ) ) ),
+        'session-timeouts' => array( 'ngfw-shared' => array( array( 'id' => 't1', 'folder' => 'ngfw-shared', 'session_timeouts' => array( 'timeout_tcp' => 3600 ) ) ) ),
+        'update-schedule' => array( 'ngfw-shared' => array( array( 'id' => 'u1', 'folder' => 'ngfw-shared', 'update_schedule' => array(
+            'threats' => array( 'recurring' => array( 'daily' => array( 'at' => '02:00', 'action' => 'download-and-install' ), 'threshold' => 24 ) ),
+            'wildfire' => array( 'recurring' => array( 'real_time' => array() ) ) ) ) ) ),
     ),
 );
 $folders = array_values( array_unique( array_merge( PanSCMAPIConnector::$folderArray, $c->getSnippetsavailable( $pan ), $c->getFolderavailable( $pan ) ) ) );
@@ -114,10 +125,24 @@ $sv = section( $out, 'scm-service-settings', array( 'location=ngfw-shared' ) );
 $m = section( $out, 'scm-management-interface-settings', array( 'location=ngfw-shared' ) );
 eq( array( $g['scm-general-settings']['general.hostname'] ?? null, $g['scm-general-settings']['general.login-banner'] ?? null,
     $sv['scm-service-settings']['services.ntp-servers.primary-ntp-server.authentication-type.symmetric-key.algorithm.sha1.authentication-key'] ?? null,
-    $m['scm-management-interface-settings']['permitted-ip[10.0.0.0/8].description'] ?? null, $m['scm-management-interface-settings']['service.disable-telnet'] ?? null,
+    $m['scm-management-interface-settings']['management-interface.permitted-ip[10.0.0.0/8].description'] ?? null, $m['scm-management-interface-settings']['management-interface.service.disable-telnet'] ?? null,
     section( $out, 'scm-general-settings', array( 'location=All' ) ) ),
     array( 'fw-scm', 'synthetic banner', '*** hidden ***', 'mgmt', 'yes', array() ),
     'SCM: NGFW device settings of a folder (general, services - the NTP key hidden, management interface), not in another folder' );
+$o = array();
+foreach( array( 'service-route', 'login-banner', 'session-timeouts', 'update-schedule' ) as $t )
+    $o += section( $out, 'scm-' . $t . '-settings', array( 'location=ngfw-shared' ) );
+eq( array( $o['scm-service-route-settings']['route.service[dns].source.interface'] ?? null, $o['scm-login-banner-settings']['motd-and-banner.message'] ?? null,
+    $o['scm-session-timeouts-settings']['session-timeouts.timeout-tcp'] ?? null, $o['scm-update-schedule-settings']['update-schedule.threats.recurring.daily.at'] ?? null,
+    array_key_exists( 'update-schedule.wildfire.recurring.real-time', $o['scm-update-schedule-settings'] ?? array() ) ),
+    array( 'ethernet1/1', 'synthetic message', '3600', '02:00', TRUE ), 'SCM: service routes, banner, session timeouts, update schedules' );
+// type=scm-export asks the same names of the API; the files keep the name of the type
+require_once $repo . '/utils/develop/sase/scm/lib/SCMPrismaAccessExport.php';
+$paths = array_column( SCMPrismaAccessExport::getConfigTypes(), 'path', 'name' );
+eq( array( $paths['management-interface-settings'] ?? null, $paths['service-route-settings'] ?? null, $paths['login-banner-settings'] ?? null, $paths['session-timeouts-settings'] ?? null,
+    $paths['update-schedule-settings'] ?? null, $paths['general-settings'] ?? null, $paths['bgp-authentication-profiles'] ?? null ),
+    array( '/config/device/v1/management-interface', '/config/device/v1/service-route', '/config/device/v1/motd-banner-settings', '/config/device/v1/session-timeouts',
+        '/config/device/v1/update-schedule', '/config/device/v1/general-settings', '/config/network/v1/bgp-auth-profiles' ), 'type=scm-export: the names of the API' );
 @unlink( $out );
 
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
