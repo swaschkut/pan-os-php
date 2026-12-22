@@ -212,6 +212,16 @@ if( in_array('instances', $areas, TRUE) )
         ksort($apps); ksort($assocApps);
         PH::print_stdout("   products (app_id): " . implode(", ", array_map(function($k, $v){ return $k . " x" . $v; }, array_keys($apps), $apps)));
         PH::print_stdout("   fields of an instance: " . implode(", ", array_keys($fields)));
+        // per product: region, platform region and the host its url names (no id) - which host the internal UI API of
+        // the tenant region has is not known; these values are what it could follow from (todo/scm-pa-export-next-steps.md, 8)
+        foreach( $list as $inst )
+            if( is_array($inst) )
+            {
+                $val = function( $k ) use ( $inst ) { return isset($inst[$k]) && is_scalar($inst[$k]) && preg_match('/^[A-Za-z0-9 _.-]{1,60}$/', (string)$inst[$k]) ? (string)$inst[$k] : ( isset($inst[$k]) && $inst[$k] !== '' && $inst[$k] !== null ? '(set)' : '-' ); };
+                $u = isset($inst['url']) && is_string($inst['url']) && $inst['url'] !== '' ? (string)parse_url( strpos($inst['url'], '://') === FALSE ? 'https://' . $inst['url'] : $inst['url'], PHP_URL_HOST ) : '';
+                PH::print_stdout("   - " . str_pad($val('app_id'), 24) . " region " . str_pad($val('region'), 10) . " platform_region " . str_pad($val('platform_region'), 10)
+                    . " url host " . ( $u !== '' && preg_match('/^[A-Za-z0-9.-]{1,200}$/', $u) ? $u : ( isset($inst['url']) && $inst['url'] !== '' && $inst['url'] !== null ? '(not a host)' : '-' ) ) );
+            }
         if( count($assocFields) > 0 )
         {
             PH::print_stdout("   fields of an association: " . implode(", ", array_keys($assocFields)));

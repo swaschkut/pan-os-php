@@ -367,6 +367,10 @@ class ViewerApp
         // TOKEN_KEY_PERMS); NULL = the general setting of the user (users.token_key_perms)
         if( !in_array( 'token_perms', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE user_keys ADD COLUMN token_perms TEXT' );
+        // SCM: the host of the internal UI API of the tenant region (security profile sections the public API does not
+        // return: AV decoder, inline ML, ...); NULL = the default host (EU)
+        if( !in_array( 'ui_host', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE user_keys ADD COLUMN ui_host TEXT' );
         // … in general for all keys of the user (off = empty) …
         $cols = array_column( $this->db->query( 'PRAGMA table_info(users)' )->fetchAll(), 'name' );
         if( !in_array( 'token_key_perms', $cols, TRUE ) )
@@ -2592,10 +2596,10 @@ class ViewerApp
                 throw new ViewerException( 'unknown page of the SCM tab' );
             // all: every area of the pages and the egress IPs (as the SCM import, without the configuration)
             if( $page === 'all' )
-                return array( $step( 'scm-export', array( 'in=scm-api://' . $k['target'], 'area=' . implode( ',', self::scmPaAreas() ), 'outdir=%JOB%/scm-export',
-                    'egressip-key-out=%JOB%/.egress-key', 'egressip', 'egressip-env=auto' ), TRUE ) );
+                return array( $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . implode( ',', self::scmPaAreas() ), 'outdir=%JOB%/scm-export',
+                    'egressip-key-out=%JOB%/.egress-key', 'egressip', 'egressip-env=auto' ), self::uiHostArgs( $k ) ), TRUE ) );
             $area = self::SCM_PA_PAGES[$page]['area'];
-            return array( $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . $area, 'outdir=%JOB%/scm-export' ),
+            return array( $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . $area, 'outdir=%JOB%/scm-export' ), self::uiHostArgs( $k ),
                 $area === 'infra' ? array( 'egressip-key-out=%JOB%/.egress-key' ) : array(),
                 $area === 'cie' && in_array( 'x-scmpa-ciegroups=1', $args, TRUE ) ? array( 'cie-groups' ) : array() ), TRUE ) );
         }
@@ -2621,13 +2625,23 @@ class ViewerApp
         $cscope = array_values( array_intersect( self::SCM_CONFIG_GROUPS, explode( ',', $x['cscope'] ?? '' ) ) );
         // config-devices always: the firewalls (device folders) hold variables / interfaces the objects and policies of
         // their folders use ($ae1 in NAT, a zone variable) - without them those read as undefined, their definitions as
-        // unused
+        // unused. The security profile sections only the internal UI API returns (AV decoder actions, inline ML, inline
+        // cloud analysis, rule action default, advanced DNS) are read as well (config/internal/, host of the tenant region:
+        // UI API host of the SCM key) - refused (other region, token not accepted): the import goes on without them,
+        // run.log says so ("[config internal] … error(s)")
         return array(
-            $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . implode( ',', array_unique( $areas ) ), 'outdir=%JOB%/scm-export', 'config-internal=no', 'config-devices' ),
+            $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . implode( ',', array_unique( $areas ) ), 'outdir=%JOB%/scm-export', 'config-devices' ),
+                self::uiHostArgs( $k ),
                 count( $cscope ) > 0 ? array( 'config-scope=' . implode( ',', $cscope ) ) : array(),
                 in_array( 'infra', $areas, TRUE ) ? array( 'egressip-key-out=%JOB%/.egress-key' ) : array(),
                 $egress ? array( 'egressip', 'egressip-env=auto' ) : array() ), TRUE ),
             $step( 'scm-export-xml', array( 'in=scm-export://%JOB%/scm-export/' . $k['target'], 'out=%JOB%/out.xml' ), FALSE ) );
+    }
+
+    /** ui-api-host= of an SCM key (the host of the internal UI API of the tenant region), none: the default host */
+    private static function uiHostArgs( array $k ): array
+    {
+        return ( $k['kind'] ?? '' ) === 'scm' && is_string( $k['ui_host'] ?? null ) && $k['ui_host'] !== '' ? array( 'ui-api-host=' . $k['ui_host'] ) : array();
     }
 
     // ------------------------------------------------------------------ App-ID database / MaxMind data
@@ -2957,7 +2971,7 @@ class ViewerApp
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
     const AUDIT_FIELDS = array( 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
         'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
-        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw', 'csp', 'perms', 'parts', 'csp_perms', 'csp_ids', 'full', 'ssh', 'transcript' );
+        'kid', 'source', 'target', 'ui_host', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw', 'csp', 'perms', 'parts', 'csp_perms', 'csp_ids', 'full', 'ssh', 'transcript' );
 
     /** one line of the audit log; old lines are removed after PANOSPHP_VIEWER_AUDIT_DAYS (default 365) */
     public function auditWrite( ?string $user, ?string $token, string $ip, ?string $pid, string $method, string $route, int $status, array $detail = array() ): void

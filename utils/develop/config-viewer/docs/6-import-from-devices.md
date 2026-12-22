@@ -100,6 +100,12 @@ What runs:
   long it took last time. Taken from `manifest.json` of the export (`config.by_group`, `area_timing`) when the run is
   done; a part not read keeps its older value. An area a newer pan-os-php adds shows as "(new)", not ticked.
 - The scope is saved with the first SCM import (or *Save scope*); afterwards the owner changes it.
+- **Security profiles: the internal UI API of SCM is read as well.** The public API has no AV decoder actions, inline ML,
+  inline cloud analysis, rule action `default` and advanced DNS categories - without them the viewer shows "not set".
+  Its host depends on the region of the tenant: *Account, My API keys*, SCM key, **UI API host** (empty: the EU host).
+  To find it: open SCM in the browser, developer tools, Network, filter `v9.2` - paste the address of one request to
+  `/api/config/v9.2/...`, the host is taken from it (only hosts of `paloaltonetworks.com`: the token goes there). A wrong
+  host does not stop the import; the log of the run then says `[config internal] ... error(s)`.
 - **The firewalls (device folders) are always read** (`config-devices`), with the groups of the scope: objects and
   policies of a folder use the variables and interfaces of its firewalls (`$ae1` in NAT, zone variables) - without them
   those read as undefined and their definitions as unused (`type=variable`, `display-variable-check`). More API calls:

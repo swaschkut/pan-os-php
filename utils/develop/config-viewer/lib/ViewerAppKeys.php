@@ -504,13 +504,34 @@ trait ViewerAppKeys
     }
 
     /** the API keys / entries of the user - never the secret, only its last 4 characters; 'refused': why an import can not use it now */
+    /**
+     * the host of the internal UI API of an SCM tenant (region specific, e.g. paas-3.prod.eu.panorama.paloaltonetworks.com):
+     * a host name of paloaltonetworks.com only - the token of the service account is sent to it. Empty: null (default host)
+     */
+    public static function uiHost( $v ): ?string
+    {
+        if( $v === null )
+            return null;
+        if( !is_string( $v ) )
+            throw new ViewerException( 'ui_host: a host name', 400 );
+        // the address of a whole request as copied from the browser: its host only
+        $v = strtolower( (string)preg_replace( '#^(?:https?://)?([^/?\#]*).*$#is', '$1', trim( $v ) ) );
+        if( $v === '' )
+            return null;
+        if( strlen( $v ) > 200 || !preg_match( '/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+paloaltonetworks\.com$/', $v ) )
+            throw new ViewerException( 'ui_host: a host name of paloaltonetworks.com (the host of the requests to /api/config/v9.2/... in the browser developer tools, e.g. paas-3.prod.eu.panorama.paloaltonetworks.com) - the token of the service account is sent to it', 400 );
+        return $v;
+    }
+
     public function keyList( array $user ): array
     {
         if( isset( $user['token'] ) )
             throw new ViewerException( 'not found', 404 );
         $out = array();
-        foreach( $this->q( 'SELECT kid, kind, target, port, label, hint, created, last_used, token_perms FROM user_keys WHERE user_id = ? ORDER BY kind, target', array( $user['id'] ) )->fetchAll() as $k )
+        foreach( $this->q( 'SELECT kid, kind, target, port, label, hint, created, last_used, token_perms, ui_host FROM user_keys WHERE user_id = ? ORDER BY kind, target', array( $user['id'] ) )->fetchAll() as $k )
             $out[] = array( 'kid' => $k['kid'], 'kind' => $k['kind'], 'target' => $k['target'], 'port' => $k['port'] !== null ? (int)$k['port'] : null, 'label' => $k['label'],
+                // SCM: the host of the internal UI API (null: the default host)
+                'ui_host' => $k['kind'] === 'scm' ? ( $k['ui_host'] ?? null ) : null,
                 'hint' => '…' . $k['hint'], 'created' => (int)$k['created'], 'last_used' => $k['last_used'] !== null ? (int)$k['last_used'] : null,
                 'import' => in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ),
                 'refused' => in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) ? $this->networkRefusal( $k['kind'], $k['target'], $user ) : null,
@@ -532,7 +553,7 @@ trait ViewerAppKeys
 
     /**
      * a new entry of the user (or a new secret for the same one): panos - target, port (optional), key; scm - target
-     * (TSG), client_id, client_secret; egressip - target (TSG), key; named / other - target (the entry name), key
+     * (TSG), client_id, client_secret, ui_host (optional, uiHost()); egressip - target (TSG), key; named / other - target (the entry name), key
      */
     public function keyAdd( array $user, array $in ): array
     {
@@ -568,7 +589,10 @@ trait ViewerAppKeys
             $secret = self::keySecret( $in['key'] ?? null, 'key', in_array( $kind, array( 'named', 'other', 'ldap' ), TRUE ) );
         if( !in_array( $kind, array( 'named', 'other', 'ldap', 'ssh' ), TRUE ) && strlen( $secret ) < 8 )
             throw new ViewerException( 'key: at least 8 characters', 400 );
+        $uiHost = $kind === 'scm' && array_key_exists( 'ui_host', $in ) ? self::uiHost( $in['ui_host'] ) : null;
         $this->keyStore( $user, $kind, $target, $port, self::str( $in['label'] ?? '' ), $secret );
+        if( $kind === 'scm' && array_key_exists( 'ui_host', $in ) )
+            $this->q( 'UPDATE user_keys SET ui_host = ? WHERE user_id = ? AND kind = ? AND target = ?', array( $uiHost, $user['id'], $kind, $target ) );
         foreach( $this->keyList( $user ) as $k )
             if( $k['kind'] === $kind && $k['target'] === $target )
                 return $k;
@@ -1008,7 +1032,8 @@ trait ViewerAppKeys
             else
                 $port = (int)$in['port'];
         }
-        $this->q( 'UPDATE user_keys SET label = ?, port = ? WHERE id = ?', array( $label, $port, $k['id'] ) );
+        $uiHost = $k['kind'] === 'scm' && array_key_exists( 'ui_host', $in ) ? self::uiHost( $in['ui_host'] ) : ( $k['ui_host'] ?? null );
+        $this->q( 'UPDATE user_keys SET label = ?, port = ?, ui_host = ? WHERE id = ?', array( $label, $port, $uiHost, $k['id'] ) );
         // API tokens: this key's own setting (a list) or null = the general setting of the user
         if( array_key_exists( 'token_perms', $in ) )
         {

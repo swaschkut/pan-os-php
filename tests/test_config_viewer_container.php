@@ -699,6 +699,20 @@ eq( array( array_values( preg_grep( '/^(area|config-scope|egressip)/', $a0 ) ) =
     'scope of the SCM import: objects + policies by default, configuration only (objects, policies) with the import, saved; egress IPs add Infrastructure' );
 eq( array( in_array( 'config-devices', $a0, TRUE ), in_array( 'config-devices', $a1, TRUE ) ), array( TRUE, TRUE ),
     'SCM import: the device folders (firewalls) always - their variables / interfaces belong to the objects and policies that use them' );
+// the security profile sections of the internal UI API (AV decoder, inline ML ...) are read with the import; the host
+// of the tenant region: the UI API host of the SCM key (a host of paloaltonetworks.com only - the token goes there)
+$uiBad = call( 'PUT', 'keys/' . $skid, array( 'ui_host' => 'evil.example.com' ) );
+$uiOk = call( 'PUT', 'keys/' . $skid, array( 'ui_host' => 'https://paas-9.prod.xx.panorama.paloaltonetworks.com/api/config/v9.2/configByPath?type=container&folder=All' ) );
+$uiListed = array_column( call( 'GET', 'keys' )[1]['keys'] ?? array(), 'ui_host', 'kid' )[$skid] ?? null;
+@unlink( $bin . '/import.log' );
+waitRun( $P . '/runs/' . ( $imp( array( 'kid' => $skid ) )[1]['jid'] ?? '' ) );
+$il = array_map( function( $l ) { return json_decode( $l, TRUE ); }, file( $bin . '/import.log', FILE_IGNORE_NEW_LINES ) ?: array() );
+$a2 = $il[0][3] ?? array();
+call( 'PUT', 'keys/' . $skid, array( 'ui_host' => '' ) );
+eq( array( in_array( 'config-internal=no', $a0, TRUE ), preg_grep( '/^ui-api-host=/', $a0 ) === array(), $uiBad[0], $uiListed, array_values( preg_grep( '/^ui-api-host=/', $a2 ) ),
+        array_column( call( 'GET', 'keys' )[1]['keys'] ?? array(), 'ui_host', 'kid' )[$skid] ?? null ),
+    array( FALSE, TRUE, 400, 'paas-9.prod.xx.panorama.paloaltonetworks.com', array( 'ui-api-host=paas-9.prod.xx.panorama.paloaltonetworks.com' ), null ),
+    'SCM import: the internal UI API is read (no config-internal=no); the UI API host of the SCM key (paloaltonetworks.com only) as ui-api-host=' );
 // the conversion fails: only it again, on the export the run has (no download, no network, no key)
 $doneJid = $r[1]['jid'] ?? '';
 touch( $bin . '/fail-scm-xml' );

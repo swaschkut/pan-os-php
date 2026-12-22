@@ -2339,7 +2339,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     if( empty( $info['actions_detail'] ) )
                     {
                         if( $isSCM )
-                            $info['actions_detail'] = "[SCM no export - missing settings]";
+                            $info['actions_detail'] = "[SCM: decoder actions not in the export - internal UI API not read or refused (UI API host of the tenant region: SCM key of the config viewer / ui-api-host=)]";
                         else
                             $info['actions_detail'] = "[missing settings]";
                     }
@@ -2364,7 +2364,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     if( empty( $info['bp_actions_detail'] ) )
                     {
                         if( $isSCM )
-                            $info['bp_actions_detail'] = "[SCM no export - missing settings]";
+                            $info['bp_actions_detail'] = "[SCM: decoder actions not in the export - internal UI API not read or refused (UI API host of the tenant region: SCM key of the config viewer / ui-api-host=)]";
                         else
                             $info['bp_actions_detail'] = "[missing settings]";
                     }
