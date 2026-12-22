@@ -12,9 +12,9 @@ Four points left from the SCM config import of the config viewer (`type=scm-expo
 |---|---|---|---|---|
 | 1 | internal UI API: 0 entries, an error per folder | AV decoder, inline ML, inline cloud analysis, advanced DNS | **built**, open: check with a tenant | 1 |
 | 2 | `certificates`, `certificate-profiles` | - | **built**, open: check with a tenant | 2 |
-| 3 | `sdwan-rules` not converted | SD-WAN rules in the XML / viewer | look at the 16 objects, then decide | 3 |
+| 3 | `sdwan-rules` not converted | SD-WAN rules in the XML / viewer | **done**: places of snippets, no rules | 3 |
 | 4 | subinterfaces of a firewall: `ethernet-interface param missing` | layer 2 / layer 3 subinterfaces of NGFW devices | check the parameter with a probe, then build | 4 |
-| 5 | other types not converted | single network / BGP / identity objects | only when a report needs them | later |
+| 5 | network view: interfaces, routers, BGP, authentication profiles | - | **built**, open: check with a tenant | - |
 | 6 | `securityprofiletype=spyware` lists the DNS security profiles as well | config viewer: two kinds of profiles in one list | left as it is (2026-12-22), proposal below | later |
 
 ## 1. Internal UI API: 0 entries
@@ -79,9 +79,12 @@ converting them brings nothing for a report.
 
 **There already:** class `SDWanRule`; folder, snippet and cloud load a rule base `sdwan` from the XML.
 
-**To do**
+**Checked:** no rules. The list holds the places of the attached snippets (`snippet_ref`) and an element with their number
+(`count`). Counted as places now, as in the other rule lists. Real SD-WAN rules are still not converted.
 
-- [ ] Look at the 16 objects in `config/*/*/91_sdwan-rules-pre.json` / `-post.json`: owner (folder / snippet), name,
+**To do, when real rules are seen**
+
+- [x] Look at the 16 objects in `config/*/*/91_sdwan-rules-pre.json` / `-post.json`: owner (folder / snippet), name,
       place of a snippet or a real rule.
 - [ ] Only defaults: count them as predefined in the list, do not convert.
 - [ ] Real rules: convert as the decryption rules (`SCM_API_xml_import`), with pre / post and the four SD-WAN profile
@@ -110,14 +113,34 @@ two list operations are not checked yet.
 
 **Done when** the export of a tenant with NGFW devices has no `CH_0001` line and lists the subinterfaces.
 
-## 5. Other types not converted
+## 5. Interfaces, routers, routing profiles, authentication profiles
 
-Seen with one to six objects each: `ethernet-interfaces`, `interface-management-profiles`, `logical-routers`,
-`bgp-address-family-profiles`, `bgp-redistribution-profiles`, `bgp-route-map-redistributions`, `qos-profiles`,
-`authentication-profiles`.
+**Built.** The fields of the API follow the PAN-OS XML (compared field by field with the public API description of
+pan.dev and the PAN-OS definitions of `pan-os-codegen`), so the entries are written as they come, at the place of PAN-OS:
 
-Together they are the network view of a firewall managed by SCM. Sensible as one step (interfaces, then management
-profiles, then logical router with BGP), not type by type - when a report needs it.
+| SCM type | place |
+|---|---|
+| `interface-management-profiles` | `network/profiles/interface-management-profile` |
+| `ethernet-interfaces`, `aggregate-interfaces` | `network/interface/ethernet`, `…/aggregate-ethernet` |
+| `layer2-subinterfaces`, `layer3-subinterfaces` | `…/entry[parent]/layer2 or layer3/units` |
+| `loopback-interfaces`, `vlan-interfaces` | `network/interface/loopback/units`, `…/vlan/units` |
+| `logical-routers`, `virtual-routers` | `network/logical-router`, `network/virtual-router` |
+| BGP, OSPF authentication, route maps, lists | `network/routing-profile/…` |
+| `authentication-profiles` | `authentication-profile` of the folder / snippet / device |
+
+- The physical port of an interface that is a variable (`$wan`) stays as `default-value`, a tag PAN-OS does not have.
+- `type=routing` reads the VRF `default` of a logical router only (as for a firewall).
+- No store for routing profiles and authentication profiles: in the XML, not in a list of the config viewer.
+
+**To do**
+
+- [ ] Check with an import of a tenant that has routers.
+- [ ] Not converted: `authentication-sequences`, server profiles (LDAP, RADIUS, TACACS+, Kerberos, SAML), `dhcp-interfaces`,
+      `dns-proxies`, `qos-profiles`, `lldp-profiles`.
+- [ ] Device settings asked with a name the public API description does not have, always "not available":
+      `management-interface-settings` (there: `management-interface`), `service-route-settings` (`service-route`),
+      `session-timeouts-settings` (`session-timeouts`), `update-schedule-settings` (`update-schedule`),
+      `login-banner-settings` (`motd-banner-settings`). Compare the answers first, then rename.
 
 ## Not ours
 

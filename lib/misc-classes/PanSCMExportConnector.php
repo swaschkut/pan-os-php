@@ -93,7 +93,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
     // zone and application (filters, groups) before every step that loads rules (tag, rule, ..): a rule naming an object
     // not loaded yet makes a placeholder of that name, and the object itself was then left out as already there
     const ALL_UTIL_TYPES = array( 'log-profile', 'zone-protection-profile', 'zone', 'application', 'tag', 'upload', 'rule', 'profile',
-        'schedule', 'securityprofile', 'securityprofilegroup', 'address', 'service', 'device', 'network', 'certificate' );
+        'schedule', 'securityprofile', 'securityprofilegroup', 'address', 'service', 'device', 'network', 'certificate', 'authentication' );
 
     /**
      * the whole export into a BuckbeakConf (all containers, all types the loader knows) - e.g. as the original for
@@ -190,7 +190,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
                         if( ( $o['folder'] ?? null ) === 'predefined' || in_array( $o['snippet'] ?? null, array( 'predefined', 'predefined-snippet' ), TRUE ) )
                             continue;
                         $isRule = strpos( $type, '-rules' ) !== FALSE;
-                        if( $isRule && array_diff( array_keys( $o ), array( 'id', 'name', 'folder', 'snippet', 'device', 'position', 'policy_type' ) ) === array() )
+                        if( $isRule && self::isSnippetPlace( $o ) )
                             continue;
                         $name = isset( $o['name'] ) && is_scalar( $o['name'] ) ? (string)$o['name'] : '';
                         $owner = (string)( $o['snippet'] ?? $o['folder'] ?? $o['device'] ?? $dirName );
@@ -211,8 +211,16 @@ class PanSCMExportConnector extends PanSCMAPIConnector
                         elseif( !$there && isset( self::NETWORK_XML_TYPES[$type] ) && $location !== null && isset( $location->xmlroot ) )
                         {
                             $network = SCMCommon::networkNode( $location->xmlroot );
-                            $there = is_object( $network ) && $nameHere( (object)array( 'xmlroot' => $network ), self::NETWORK_XML_TYPES[$type], $name );
+                            if( is_object( $network ) && preg_match( '/^(layer[23])-subinterfaces$/', $type, $m ) )
+                            {
+                                foreach( $xp->query( 'interface/*/entry/' . $m[1] . '/units/entry', $network ) as $e )
+                                    $there = $there || $e->getAttribute( 'name' ) === $name;
+                            }
+                            else
+                                $there = is_object( $network ) && $nameHere( (object)array( 'xmlroot' => $network ), self::NETWORK_XML_TYPES[$type], $name );
                         }
+                        elseif( !$there && isset( self::LOCATION_XML_TYPES[$type] ) )
+                            $there = $nameHere( $location, array( self::LOCATION_XML_TYPES[$type] ), $name );
                         elseif( !$there && in_array( $type, self::DEVICE_SETTINGS_TYPES, TRUE ) && $location !== null && isset( $location->xmlroot ) )
                         {
                             $settings = DH::findFirstElement( 'device-settings', $location->xmlroot );

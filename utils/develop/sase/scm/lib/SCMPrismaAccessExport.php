@@ -2995,6 +2995,8 @@ class SCMPrismaAccessExport
         foreach( $t as $i => &$type )
         {
             $type['order'] = $i + 1;
+            if( isset( PanSCMAPIConnector::TYPE_API_NAMES[$type['name']] ) )
+                $type['path'] = dirname( $type['path'] ) . '/' . PanSCMAPIConnector::TYPE_API_NAMES[$type['name']];
             $type['heavy'] = in_array( $type['name'], self::CONFIG_HEAVY_TYPES, TRUE );
         }
         return $t;

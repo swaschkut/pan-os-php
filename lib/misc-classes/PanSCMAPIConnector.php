@@ -881,7 +881,7 @@ class PanSCMAPIConnector
         {
             // IKE / IPsec of the NGFW folders, snippets and devices (/config/network/v1) - into <network> of the XML,
             // read by the loader as on a firewall (scm-export-xml: "network"; the UTIL types need the referenced ones too)
-            foreach( array_keys( self::NETWORK_XML_TYPES ) as $t )
+            foreach( $utilType === "network" ? array_keys( self::NETWORK_XML_TYPES ) : self::NETWORK_VPN_TYPES as $t )
                 $this->typeArray[] = $t;
         }
         elseif( $utilType == "custom" )
@@ -970,6 +970,11 @@ class PanSCMAPIConnector
         elseif( $utilType == "edl" )
         {
             $this->typeArray[] = "external-dynamic-lists";
+        }
+        elseif( $utilType == "authentication" )
+        {
+            foreach( array_keys( self::LOCATION_XML_TYPES ) as $t )
+                $this->typeArray[] = $t;
         }
         elseif( $utilType == "certificate" || $utilType == "certificate-profile" )
         {
@@ -1181,7 +1186,7 @@ class PanSCMAPIConnector
         // NGFW device settings
         elseif( in_array( $type, self::DEVICE_SETTINGS_TYPES, TRUE ) )
             $url .= "/config/device/v1/" . $type . "?".$foldertype."=" . urlencode( $folderName );
-        elseif( isset( self::CERTIFICATE_XML_TYPES[$type] ) )
+        elseif( isset( self::CERTIFICATE_XML_TYPES[$type] ) || isset( self::LOCATION_XML_TYPES[$type] ) )
             $url .= "/config/identity/v1/" . $type . "?".$foldertype."=" . urlencode( $folderName );
         elseif( $type !== null
             && ( strpos( $type, "-rules") !== FALSE || strpos( $type, "-profiles") !== FALSE || strpos( $type, "profile-groups") !== FALSE || $type === "url-categories" )
@@ -1406,7 +1411,7 @@ class PanSCMAPIConnector
         //Fawkes
         #$url .= "/sse/config/v1/" . $type . "?folder=" . $folder;
         //Buckbeak
-        $url .= "/config/network/v1/" . $type . "?".$foldertype."=" . $folderName;
+        $url .= "/config/network/v1/" . ( self::TYPE_API_NAMES[$type] ?? $type ) . "?".$foldertype."=" . $folderName;
 
 
         $url .= "&limit=" . $this->global_limit;
@@ -1600,14 +1605,45 @@ class PanSCMAPIConnector
     /**
      * network objects of SCM (/config/network/v1/<type>) => their place below <network> of a folder / snippet / device,
      * as on a firewall; in this order (an entry refers to the ones before it: gateway -> IKE crypto profile, tunnel
-     * interface; tunnel -> gateway, IPsec crypto profile, tunnel interface)
+     * interface; tunnel -> gateway, IPsec crypto profile, tunnel interface; interface -> management profile; router ->
+     * interfaces, routing profiles)
      */
     const NETWORK_XML_TYPES = array(
+        'interface-management-profiles' => array( 'profiles', 'interface-management-profile' ),
+        'ethernet-interfaces' => array( 'interface', 'ethernet' ),
+        'aggregate-interfaces' => array( 'interface', 'aggregate-ethernet' ),
+        // subinterfaces: below their parent interface, see subinterfaceNode()
+        'layer2-subinterfaces' => array( 'interface' ),
+        'layer3-subinterfaces' => array( 'interface' ),
+        'loopback-interfaces' => array( 'interface', 'loopback', 'units' ),
+        'vlan-interfaces' => array( 'interface', 'vlan', 'units' ),
         'ike-crypto-profiles' => array( 'ike', 'crypto-profiles', 'ike-crypto-profiles' ),
         'ipsec-crypto-profiles' => array( 'ike', 'crypto-profiles', 'ipsec-crypto-profiles' ),
         'tunnel-interfaces' => array( 'interface', 'tunnel', 'units' ),
         'ike-gateways' => array( 'ike', 'gateway' ),
-        'ipsec-tunnels' => array( 'tunnel', 'ipsec' ) );
+        'ipsec-tunnels' => array( 'tunnel', 'ipsec' ),
+        'route-access-lists' => array( 'routing-profile', 'filters', 'access-list' ),
+        'route-prefix-lists' => array( 'routing-profile', 'filters', 'prefix-list' ),
+        'route-path-access-lists' => array( 'routing-profile', 'filters', 'as-path-access-list' ),
+        'route-community-lists' => array( 'routing-profile', 'filters', 'community-list' ),
+        'bgp-route-maps' => array( 'routing-profile', 'filters', 'route-maps', 'bgp', 'bgp-entry' ),
+        'bgp-route-map-redistributions' => array( 'routing-profile', 'filters', 'route-maps', 'redistribution', 'redist-entry' ),
+        'bgp-address-family-profiles' => array( 'routing-profile', 'bgp', 'address-family-profile' ),
+        'bgp-authentication-profiles' => array( 'routing-profile', 'bgp', 'auth-profile' ),
+        'bgp-filtering-profiles' => array( 'routing-profile', 'bgp', 'filtering-profile' ),
+        'bgp-redistribution-profiles' => array( 'routing-profile', 'bgp', 'redistribution-profile' ),
+        'ospf-auth-profiles' => array( 'routing-profile', 'ospf', 'auth-profile' ),
+        'logical-routers' => array( 'logical-router' ),
+        'virtual-routers' => array( 'virtual-router' ) );
+
+    /** the types type=ike-gateway / ike-profile / ipsec-profile / ipsec-tunnel need (in=scm-api://) */
+    const NETWORK_VPN_TYPES = array( 'ike-crypto-profiles', 'ipsec-crypto-profiles', 'tunnel-interfaces', 'ike-gateways', 'ipsec-tunnels' );
+
+    /** SCM type => last part of its API path, when it is not the name of the type */
+    const TYPE_API_NAMES = array( 'bgp-authentication-profiles' => 'bgp-auth-profiles' );
+
+    /** SCM types written as an entry below the folder / snippet / device itself (no store of pan-os-php): type => tag */
+    const LOCATION_XML_TYPES = array( 'authentication-profiles' => 'authentication-profile' );
 
     /** fields of an SCM answer that are not part of the PAN-OS entry */
     const NETWORK_XML_SKIP = array( 'id', 'name', 'folder', 'snippet', 'device', 'overridden' );
@@ -1628,22 +1664,94 @@ class PanSCMAPIConnector
         foreach( self::NETWORK_XML_TYPES[$type] as $tag )
             $node = DH::findFirstElementOrCreate( $tag, $node );
         $name = (string)$object['name'];
+        if( $type === 'layer2-subinterfaces' || $type === 'layer3-subinterfaces' )
+        {
+            $node = self::subinterfaceNode( $node, $type === 'layer2-subinterfaces' ? 'layer2' : 'layer3', $name, $object['parent_interface'] ?? null );
+            unset( $object['parent_interface'] );
+            // the VLAN of a subinterface is its <tag> on PAN-OS
+            if( isset( $object['vlan_tag'] ) && !isset( $object['tag'] ) )
+                $object['tag'] = $object['vlan_tag'];
+            unset( $object['vlan_tag'] );
+        }
         foreach( $node->childNodes as $c )
             if( $c instanceof DOMElement && $c->nodeName === 'entry' && $c->getAttribute( 'name' ) === $name )
                 return null;
 
         $fields = array_diff_key( $object, array_flip( self::NETWORK_XML_SKIP ) );
-        // interfaces: the IPs as <ip><entry name="…"/></ip> - SCM answers a list of texts or of objects with a name
-        if( $type === 'tunnel-interfaces' && isset( $fields['ip'] ) && is_array( $fields['ip'] ) )
-            foreach( $fields['ip'] as $i => $ip )
-                if( is_scalar( $ip ) )
-                    $fields['ip'][$i] = array( 'name' => (string)$ip );
+        // interfaces: the IPs as <ip><entry name="…"/></ip> - SCM answers a list of texts or of objects with a name;
+        // the same for the permitted IPs of a management profile
+        self::textsAsEntries( $fields, 'ip' );
+        self::textsAsEntries( $fields, 'permitted_ip' );
+        if( isset( $fields['layer3'] ) && is_array( $fields['layer3'] ) )
+            self::textsAsEntries( $fields['layer3'], 'ip' );
 
         $entry = $node->ownerDocument->createElement( 'entry' );
         $entry->setAttribute( 'name', $name );
         $node->appendChild( $entry );
         self::jsonToXml( $entry, $fields );
+        // the one tag of these types PAN-OS writes with "_"
+        foreach( iterator_to_array( $entry->getElementsByTagName( 'num-prefixes' ) ) as $n )
+        {
+            $u = $node->ownerDocument->createElement( 'num_prefixes' );
+            $u->appendChild( $node->ownerDocument->createTextNode( $n->textContent ) );
+            $n->parentNode->replaceChild( $u, $n );
+        }
         return $entry;
+    }
+
+    /** $fields[$key] a list of texts: a list of objects with a name (jsonToXml: <entry name="…"/>) */
+    private static function textsAsEntries( array &$fields, string $key ): void
+    {
+        if( isset( $fields[$key] ) && is_array( $fields[$key] ) )
+            foreach( $fields[$key] as $i => $v )
+                if( is_int( $i ) && is_scalar( $v ) )
+                    $fields[$key][$i] = array( 'name' => (string)$v );
+    }
+
+    /**
+     * the place of a subinterface: ethernet | aggregate-ethernet/entry[@name=<parent>]/<layer2|layer3>/units. The
+     * parent is found by its name; it is not in this folder (e.g. defined in a snippet): an entry with only its name is
+     * made, so that the subinterface is not lost.
+     */
+    private static function subinterfaceNode( DOMElement $interface, string $layer, string $name, $parent ): DOMElement
+    {
+        $parent = is_scalar( $parent ) && (string)$parent !== '' ? (string)$parent : (string)preg_replace( '/\.[^.]*$/', '', $name );
+        $entry = null;
+        foreach( array( 'ethernet', 'aggregate-ethernet' ) as $kind )
+            if( $entry === null && ( $root = DH::findFirstElement( $kind, $interface ) ) !== FALSE )
+                $entry = DH::findFirstElementByNameAttr( 'entry', $parent, $root );
+        if( !$entry instanceof DOMElement )
+        {
+            $root = DH::findFirstElementOrCreate( preg_match( '/^ae[0-9]+$/', $parent ) ? 'aggregate-ethernet' : 'ethernet', $interface );
+            $entry = $root->ownerDocument->createElement( 'entry' );
+            $entry->setAttribute( 'name', $parent );
+            $root->appendChild( $entry );
+        }
+        return DH::findFirstElementOrCreate( 'units', DH::findFirstElementOrCreate( $layer, $entry ) );
+    }
+
+    /** an object of LOCATION_XML_TYPES into the XML of its folder / snippet / device, with the fields as jsonToXml() writes them */
+    private function SCM_API_location_import( $type, $object, $sub )
+    {
+        if( !isset( $sub->xmlroot ) || !$sub->xmlroot instanceof DOMElement || !isset( $object['name'] ) || !is_scalar( $object['name'] ) )
+            return null;
+        $root = DH::findFirstElementOrCreate( self::LOCATION_XML_TYPES[$type], $sub->xmlroot );
+        if( DH::findFirstElementByNameAttr( 'entry', (string)$object['name'], $root ) !== null )
+            return null;
+        $entry = $root->ownerDocument->createElement( 'entry' );
+        $entry->setAttribute( 'name', (string)$object['name'] );
+        $root->appendChild( $entry );
+        self::jsonToXml( $entry, array_diff_key( $object, array_flip( self::NETWORK_XML_SKIP ) ) );
+        return $entry;
+    }
+
+    /**
+     * an element of a rule list that is no rule: the place of a snippet attached to the folder (id, name, folder, …
+     * only; SD-WAN rules: "snippet_ref", with a further element that holds only the "count" of its rules)
+     */
+    public static function isSnippetPlace( array $object ): bool
+    {
+        return array_diff( array_keys( $object ), array( 'id', 'name', 'folder', 'snippet', 'device', 'position', 'policy_type', 'snippet_ref', 'count' ) ) === array();
     }
 
     /** NGFW device settings of SCM (/config/device/v1/<type>), loaded with utilType device */
@@ -2008,8 +2116,7 @@ class PanSCMAPIConnector
             // a rule list of a folder / device: SCM lists the snippets attached there in it, in the rule order - an
             // element with id, name ( the snippet ), folder and policy_type only. It is the place of the rules of that
             // snippet, no rule ( before: loaded as a rule - a security rule "allow any to any" that does not exist )
-            if( strpos( (string)$type, '-rules' ) !== FALSE && isset( $object['name'] )
-                && array_diff( array_keys( $object ), array( 'id', 'name', 'folder', 'snippet', 'device', 'position', 'policy_type' ) ) === array() )
+            if( strpos( (string)$type, '-rules' ) !== FALSE && isset( $object['name'] ) && self::isSnippetPlace( $object ) )
             {
                 $storeVar = array( 'security-rules' => 'securityRules', 'nat-rules' => 'natRules', 'decryption-rules' => 'decryptionRules' )[$type] ?? null;
                 $post = isset( $object['position'] ) && $object['position'] === 'post';
@@ -2294,6 +2401,10 @@ class PanSCMAPIConnector
             elseif( isset( self::PROFILE_XML_TYPES[$type] ) )
             {
                 $this->SCM_API_profile_import( $type, $object, $sub );
+            }
+            elseif( isset( self::LOCATION_XML_TYPES[$type] ) )
+            {
+                $this->SCM_API_location_import( $type, $object, $sub );
             }
             elseif( isset( self::CERTIFICATE_XML_TYPES[$type] ) )
             {
