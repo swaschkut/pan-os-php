@@ -1918,6 +1918,35 @@ class PanSCMAPIConnector
         return $out;
     }
 
+    /** stores of security profiles whose entry has a description (SCM_API_SP_object_import()) */
+    const PROFILE_STORES_DESCRIPTION = array( 'AntiSpywareProfileStore', 'DNSSecurityProfileStore', 'FileBlockingProfileStore', 'VulnerabilityProfileStore',
+        'VirusAndWildfireProfileStore', 'URLProfileStore', 'SaasSecurityProfileStore' );
+
+    /** tags and description of an address group / a service of SCM */
+    private static function importTagsDescription( array $object, $sub, $target ): void
+    {
+        if( isset( $object['description'] ) && ( $d = self::scmText( $object['description'] ) ) !== null && $d !== '' )
+            $target->setDescription( $d );
+        foreach( is_array( $object['tag'] ?? null ) ? $object['tag'] : array() as $tag )
+            $target->tags->addTag( $sub->tagStore->findOrCreate( $tag ) );
+    }
+
+    /** fields of a web security rule (policy_type Internet) that a PAN-OS security rule does not have */
+    const WEB_RULE_FIELDS = array( 'allow_url_category', 'allow_web_application', 'block_url_category', 'block_web_application' );
+
+    /** @return string[] the fields of WEB_RULE_FIELDS the rule uses */
+    private static function webRuleFields( array $object ): array
+    {
+        return array_values( array_filter( self::WEB_RULE_FIELDS, function( $k ) use ( $object ) { return !empty( $object[$k] ); } ) );
+    }
+
+    /** a web security rule that names only what it blocks */
+    private static function webRuleBlocksOnly( array $object ): bool
+    {
+        $f = self::webRuleFields( $object );
+        return $f !== array() && count( preg_grep( '/^allow_/', $f ) ) === 0;
+    }
+
     private function importConfigObjects( $baseSub, $folder, $type, $jsonArray, array &$pendingMembers, array &$skippedDynamic )
     {
         foreach( $jsonArray['data'] as $object )
@@ -2096,6 +2125,7 @@ class PanSCMAPIConnector
                                 $pendingMembers[] = array( 'addressStore', $sub, $tmp_addressgroup, $member );
                         }
 
+                        self::importTagsDescription( $object, $sub, $tmp_addressgroup );
                         $tmp_addressgroup->setSaseID( $object['id'] );
                     }
                     elseif( isset($object['dynamic']) )
@@ -2115,6 +2145,7 @@ class PanSCMAPIConnector
                         $tmp_addressgroup = $sub->addressStore->newAddressGroupDynamic($object['name']);
                         DH::createElement( DH::findFirstElementOrCreate('dynamic', $tmp_addressgroup->xmlroot), 'filter', $filter );
                         $tmp_addressgroup->load_from_domxml( $tmp_addressgroup->xmlroot );
+                        self::importTagsDescription( $object, $sub, $tmp_addressgroup );
                         $tmp_addressgroup->setSaseID( $object['id'] );
                         if( count( $tmp_addressgroup->members() ) == 0 )
                             $skippedDynamic[] = $object['name'] . " (filter " . $filter . ": no address of the configuration matches)";
@@ -2140,11 +2171,14 @@ class PanSCMAPIConnector
                     foreach( $object['protocol'] as $prot => $entry )
                     {
                         $tmp_service = $sub->serviceStore->newService($object['name'], $prot, $entry['port']);
+                        if( isset($entry['source_port']) && is_scalar($entry['source_port']) && (string)$entry['source_port'] !== '' )
+                            $tmp_service->setSourcePort( (string)$entry['source_port'] );
+                        foreach( array( 'timeout' => 'timeout', 'halfclose_timeout' => 'halfclose', 'timewait_timeout' => 'timewait' ) as $k => $which )
+                            if( isset($entry['override'][$k]) && is_numeric($entry['override'][$k]) )
+                                $tmp_service->setTimeoutGeneral( $which, (string)$entry['override'][$k] );
                     }
 
-                    if( isset($object['description']) )
-                        if( is_string($object['description']) )
-                            $tmp_service->setDescription($object['description']);
+                    self::importTagsDescription( $object, $sub, $tmp_service );
                     $tmp_service->setSaseID( $object['id'] );
                 }
             }
@@ -2299,6 +2333,12 @@ class PanSCMAPIConnector
 
                 if( isset($object['action']) )
                     $tmp_rule->setAction($object['action']);
+                elseif( self::webRuleBlocksOnly( $object ) )
+                    // web security rule that only blocks, without a field "action": a new rule is "allow"
+                    $tmp_rule->setAction('deny');
+                if( ( $tmp_web = self::webRuleFields( $object ) ) !== array() )
+                    mwarning( "SCM: web security rule '" . $object['name'] . "' of '" . $folder . "': " . implode( ', ', $tmp_web )
+                        . " - no field of a PAN-OS rule, not in the configuration: the rule looks wider than it is", null, FALSE );
                 if( isset($object['from']) )
                     foreach( $object['from'] as $obj )
                     {
@@ -2341,13 +2381,11 @@ class PanSCMAPIConnector
                         $tmp_addr = $sub->serviceStore->findOrCreate($obj, null, TRUE);
                         $tmp_rule->services->add($tmp_addr);
                     }
-                if( isset($object['source-user']) )
-                    foreach( $object['source-user'] as $obj )
-                    {
-                        if( $obj === "any" )
-                            continue;
-                        $tmp_rule->userID_addUser($obj);
-                    }
+                // users / groups of the rule: the API names the field source_user (before: read as "source-user" - every
+                // rule looked open for every user)
+                $tmp_users = $object['source_user'] ?? $object['source-user'] ?? null;
+                if( is_array($tmp_users) && $tmp_users !== array() && $tmp_users !== array( 'any' ) )
+                    $tmp_rule->userID_setUsersXml( $tmp_users );
                 if( isset($object['application']) )
                     foreach( $object['application'] as $obj )
                     {
@@ -2641,6 +2679,8 @@ class PanSCMAPIConnector
             //SCM-API
 
             $bodyArray['description'] = $object->description();
+            foreach( $object->tags->getAll() as $tag )
+                $bodyArray['tag'][] = $tag->name();
 
             $memberArray = $object->members();
             if( !$object->isDynamic() )
@@ -2671,6 +2711,16 @@ class PanSCMAPIConnector
                 $bodyArray['protocol']['tcp']['port'] = $object->getDestPort();
             elseif( $object->isUdp() )
                 $bodyArray['protocol']['udp']['port'] = $object->getDestPort();
+            // a PUT replaces the whole object: without them the source port and the timeouts would be gone in SCM
+            if( isset( $bodyArray['protocol'] ) )
+            {
+                $prot = $object->isTcp() ? 'tcp' : 'udp';
+                if( (string)$object->getSourcePort() !== '' )
+                    $bodyArray['protocol'][$prot]['source_port'] = $object->getSourcePort();
+                foreach( array( 'timeout' => $object->getTimeout(), 'halfclose_timeout' => $object->getHalfcloseTimeout(), 'timewait_timeout' => $object->getTimewaitTimeout() ) as $k => $v )
+                    if( (string)$v !== '' && ( $prot === 'tcp' || $k === 'timeout' ) )
+                        $bodyArray['protocol'][$prot]['override'][$k] = (int)$v;
+            }
 
             return $bodyArray;
         }
@@ -3919,7 +3969,7 @@ class PanSCMAPIConnector
                 $members( $entry, 'members', $v );
             elseif( isset($flags[$k]) )
                 DH::createElement( $entry, $flags[$k], $v ? 'yes' : 'no' );
-            elseif( $type == 'application-filters' && in_array($k, array('category', 'sub_category', 'technology', 'risk', 'saas_certifications', 'saas_risk', 'exclude'), TRUE) )
+            elseif( $type == 'application-filters' && in_array($k, array('category', 'sub_category', 'subcategory', 'technology', 'risk', 'saas_certifications', 'saas_risk', 'exclude'), TRUE) )
                 $members( $entry, $k == 'sub_category' ? 'subcategory' : str_replace('_', '-', $k), $v );
             elseif( $type == 'application-filters' && $k == 'tagging' && is_array($v) )
             {
@@ -4046,6 +4096,12 @@ class PanSCMAPIConnector
         $this->SCM_API_arrayToXml( $dom, $root, $data );
         if( isset($object['description']) && ( $tmp_desc = self::scmText( $object['description'] ) ) !== null && $tmp_desc !== '' )
             DH::createElement( $root, 'description', $tmp_desc );
+        // the description of a list is a field of its type (type/ip/description), as on PAN-OS
+        if( $type === 'external-dynamic-lists' && is_array( $data['type'] ?? null ) && ( $tmp_type = DH::findFirstElement( 'type', $root ) ) !== FALSE )
+            foreach( $data['type'] as $k => $v )
+                if( is_array($v) && isset($v['description']) && ( $tmp_desc = self::scmText( $v['description'] ) ) !== null && $tmp_desc !== ''
+                    && ( $tmp_kind = DH::findFirstElement( str_replace( '_', '-', $k ), $tmp_type ) ) !== FALSE )
+                    $tmp_kind->appendChild( $dom->createElement( 'description' ) )->appendChild( $dom->createTextNode( $tmp_desc ) );
         $node = $sub->xmlroot->ownerDocument->importNode( $root, TRUE );
 
         if( $type === 'nat-rules' )
@@ -4412,7 +4468,10 @@ class PanSCMAPIConnector
             $ownerDocument = $sub->$storeType->xmlroot->ownerDocument;
 
         $tmpNode = $ownerDocument->importNode($dom->firstChild, true);
-
+        // the description of a security profile is no tag of the generic conversion (URL categories: below)
+        if( in_array( $storeType, self::PROFILE_STORES_DESCRIPTION, TRUE ) && isset($object['description']) && ( $d = self::scmText( $object['description'] ) ) !== null
+            && $d !== '' && DH::findFirstElement( 'description', $tmpNode ) === FALSE )
+            $tmpNode->appendChild( $ownerDocument->createElement( 'description' ) )->appendChild( $ownerDocument->createTextNode( $d ) );
 
         if( $storeType == 'AntiSpywareProfileStore' )
             $newProf = new AntiSpywareProfile('dummy', $sub->$storeType);

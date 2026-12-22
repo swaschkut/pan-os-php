@@ -140,6 +140,24 @@ class RuleWithUserID extends Rule
     }
 
 
+    /**
+     * the users / groups of the rule as given (UTF-8, as they are in the XML; also known-user, unknown, pre-logon)
+     * @param string[] $users
+     */
+    function userID_setUsersXml( array $users ): void
+    {
+        $root = DH::findFirstElementOrCreate( 'source-user', $this->xmlroot );
+        DH::clearDomNodeChilds( $root );
+        foreach( $users as $u )
+            if( is_scalar( $u ) && (string)$u !== '' )
+                $root->appendChild( $root->ownerDocument->createElement( 'member' ) )->appendChild( $root->ownerDocument->createTextNode( (string)$u ) );
+        $this->_users = array();
+        $this->_userIDType = self::__UserIDType_Any;
+        if( DH::firstChildElement( $root ) === FALSE )
+            $root->appendChild( $root->ownerDocument->createElement( 'member', 'any' ) );
+        $this->userID_loadUsersFromXml();
+    }
+
     function userID_addUser($newUser)
     {
         $tmpRoot = DH::findFirstElementOrCreate('source-user', $this->xmlroot);
