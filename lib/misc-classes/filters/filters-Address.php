@@ -82,7 +82,8 @@ RQuery::$defaultFilters['address']['object']['operators']['is.dynamic'] = array(
 );
 RQuery::$defaultFilters['address']['object']['operators']['is.tmp'] = array(
     'Function' => function (AddressRQueryContext $context) {
-        return $context->object->isTmpAddr() == TRUE;
+        // a variable ($name) is no missing object: (object is.variable)
+        return $context->object->isTmpAddr() == TRUE && !VariableUses::isVariablePlaceholder( $context->object );
     },
     'arg' => FALSE,
     'ci' => array(

@@ -28,7 +28,7 @@ VariableCallContext::$supportedActions['display'] = array(
     'name' => 'display',
     'MainFunction' => function( VariableCallContext $context ) {
         $v = $context->object;
-        $where = PH::getLocationString( $v->location() );
+        $where = VariableUses::placeLabel( $v->location() );
         PH::print_stdout( $context->padding . "* Variable '" . $v->name() . "' [" . $v->type() . "] = " . $v->value()
             . ( $v->description() !== '' ? "   desc: '" . $v->description() . "'" : '' ) . "   (" . ( $where !== FALSE ? $where : '-' ) . ")" );
 

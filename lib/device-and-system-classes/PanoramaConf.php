@@ -1820,6 +1820,9 @@ class PanoramaConf
 
         // with "ancestor-objects-take-precedence yes" rebind references to the highest same-name copy
         $this->applyAncestorObjectsPrecedence();
+
+        // variables: the definitions of the templates / template stacks / firewall overrides, what uses them
+        VariableUses::bind( $this );
     }
 
 

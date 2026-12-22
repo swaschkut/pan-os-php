@@ -84,7 +84,8 @@ RQuery::$defaultFilters['service']['object']['operators']['is.missconfigured'] =
 
 RQuery::$defaultFilters['service']['object']['operators']['is.tmp'] = array(
     'Function' => function (ServiceRQueryContext $context) {
-        return $context->object->isTmpSrv();
+        // a variable ($name) is no missing object: (object is.variable)
+        return $context->object->isTmpSrv() && !VariableUses::isVariablePlaceholder( $context->object );
     },
     'arg' => FALSE,
     'ci' => array(

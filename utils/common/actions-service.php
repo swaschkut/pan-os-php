@@ -1398,6 +1398,14 @@ ServiceCallContext::$supportedActions[] = array(
                 PH::print_stdout( $tmp_txt );
             }
         }
+        elseif( VariableUses::isVariablePlaceholder( $object ) )
+        {
+            // a variable ($name, type port): the value it gets and where from
+            $value = VariableUses::valueText( $object );
+            PH::print_stdout( "     * " . get_class($object) . " '{$object->name()}'     type: 'variable'  value: '" . $value . "'" );
+            PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = 'variable';
+            PH::$JSON_TMP['sub']['object'][$object->name()]['value'] = $value;
+        }
         else
         {
             $tmp_txt = "";

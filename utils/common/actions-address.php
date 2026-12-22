@@ -1815,9 +1815,13 @@ AddressCallContext::$supportedActions[] = array(
                 $tag_string = "tag: '".$toStringInline."'";
             }
 
-            PH::print_stdout( $context->padding . "* " . get_class($object) . " '{$object->name()}'  type: '{$object->type()}'  value: '{$object->value()}'  desc: '{$object->description()}' IPcount: '{$object->getIPcount()}' $tag_string" );
-            PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = $object->type();
-            PH::$JSON_TMP['sub']['object'][$object->name()]['value'] = $object->value();
+            // a variable ($name): type "variable", the value it gets and where from (VariableUses)
+            $isVar = VariableUses::isVariablePlaceholder( $object );
+            $type = $isVar ? 'variable' : $object->type();
+            $value = $isVar ? VariableUses::valueText( $object ) : $object->value();
+            PH::print_stdout( $context->padding . "* " . get_class($object) . " '{$object->name()}'  type: '{$type}'  value: '{$value}'  desc: '{$object->description()}' IPcount: '{$object->getIPcount()}' $tag_string" );
+            PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = $type;
+            PH::$JSON_TMP['sub']['object'][$object->name()]['value'] = $value;
             PH::$JSON_TMP['sub']['object'][$object->name()]['tag'] = $tag_string;
             PH::$JSON_TMP['sub']['object'][$object->name()]['description'] = $object->description();
             PH::$JSON_TMP['sub']['object'][$object->name()]['ipcount'] = $object->getIPcount();

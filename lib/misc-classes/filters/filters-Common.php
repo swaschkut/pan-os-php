@@ -711,7 +711,8 @@ RQuery::registerFilter( array(
         // objects that are never temporary ( DNS / threat rule of a profile, security profile group ) have no isTmp()
         if( !is_object($context->object) || !method_exists($context->object, 'isTmp') )
             return FALSE;
-        return $context->object->isTmp();
+        // a variable ($name, e.g. a zone variable of SCM) is no missing object: (object is.variable)
+        return $context->object->isTmp() && !VariableUses::isVariablePlaceholder( $context->object );
     },
     'arg' => FALSE,
     'ci' => array(

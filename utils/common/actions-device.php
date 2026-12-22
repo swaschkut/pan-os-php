@@ -2250,20 +2250,22 @@ DeviceCallContext::$supportedActions['variable-set'] = array(
 );
 
 /**
- * SCM: the variables a folder / device uses (its rules, groups, address objects, NAT, … and those of every place of its
- * chain: snippets, parent folders, 'All') with the value it gets (DeviceVariables::effective) - "UNDEFINED" when no
- * place of its chain defines it; and the variables it gets but nothing of its chain uses.
+ * The variables a folder / device uses - SCM: its rules, groups, address objects, NAT, … and those of every place of its
+ * chain (snippets, parent folders, 'All'); Panorama (firewall / template stack / template): the template configuration
+ * of its chain (its stack, the templates of the stack) - with the value it gets (DeviceVariables::effective),
+ * "UNDEFINED" when no place of its chain defines it; and the variables it gets but nothing of its chain uses.
  */
 DeviceCallContext::$supportedActions['display-variable-check'] = array(
     'name' => 'display-variable-check',
     'MainFunction' => function( DeviceCallContext $context ) {
         $object = $context->object;
-        if( !( $object instanceof Container || $object instanceof DeviceOnPrem || $object instanceof DeviceCloud || $object instanceof Snippet ) )
+        if( !( $object instanceof Container || $object instanceof DeviceOnPrem || $object instanceof DeviceCloud || $object instanceof Snippet
+            || $object instanceof ManagedDevice || $object instanceof TemplateStack || $object instanceof Template ) )
         {
-            PH::ACTIONstatus( $context, "SKIPPED", "variables of SCM folders / devices only (" . get_class( $object ) . ")" );
+            PH::ACTIONstatus( $context, "SKIPPED", "variables of SCM folders / devices and Panorama templates / template stacks / firewalls only (" . get_class( $object ) . ")" );
             return;
         }
-        $levels = $object instanceof Snippet ? array( $object ) : PH::scmResolutionLevels( $object );
+        $levels = VariableUses::chainOf( $object );
         $used = array();
         foreach( $levels as $level )
             foreach( VariableUses::usedAt( $level ) as $name => $objects )

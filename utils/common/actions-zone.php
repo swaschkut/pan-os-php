@@ -468,7 +468,9 @@ ZoneCallContext::$supportedActions['display'] = array(
     'MainFunction' => function (ZoneCallContext $context) {
         /** @var Zone $object */
         $object = $context->object;
-        $tmp_txt = "     * " . get_class($object) . " '{$object->name()}'   ( type: " . $object->type . " )";
+        // a variable ($name, type zone): the zone it gets and where from
+        $isVar = VariableUses::isVariablePlaceholder( $object );
+        $tmp_txt = "     * " . get_class($object) . " '{$object->name()}'   ( type: " . ( $isVar ? "variable = " . VariableUses::valueText( $object ) : $object->type ) . " )";
         if( $object->zoneProtectionProfile !== null )
             $tmp_txt .= ", ZPP: " . $object->zoneProtectionProfile;
         if( $object->logsetting !== null )
@@ -479,6 +481,11 @@ ZoneCallContext::$supportedActions['display'] = array(
 
         PH::$JSON_TMP['sub']['object'][$object->name()]['name'] = $object->name();
         PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = get_class($object);
+        if( $isVar )
+        {
+            PH::$JSON_TMP['sub']['object'][$object->name()]['variable'] = TRUE;
+            PH::$JSON_TMP['sub']['object'][$object->name()]['value'] = VariableUses::valueText( $object );
+        }
         PH::$JSON_TMP['sub']['object'][$object->name()]['zpp'] = $object->zoneProtectionProfile;
         PH::$JSON_TMP['sub']['object'][$object->name()]['log'] = $object->logsetting;
 

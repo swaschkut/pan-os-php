@@ -74,6 +74,39 @@ class VariableUses
         return $u !== null && !$u['unattached'] && count( $u['definitions'] ) === 0;
     }
 
+    /**
+     * the placeholder of a variable (TMP address / zone / service "$name" of a rule / group): shown and filtered as type
+     * "variable", not "tmp" - is.tmp means a missing object. Inside it stays the placeholder it is (no value to compute
+     * with, not saved).
+     */
+    public static function isVariablePlaceholder( $object ): bool
+    {
+        return self::of( $object ) !== null && self::isPlaceholder( $object );
+    }
+
+    /**
+     * the value a use gets, for display: "10.0.0.1 (from folder-a)"; several values: "differs per firewall: v1 (from
+     * A), v2 (from B)"; none: "UNDEFINED" / "unattached"
+     */
+    public static function valueText( $object ): string
+    {
+        $u = self::of( $object );
+        if( $u === null )
+            return '';
+        $byValue = array();
+        foreach( $u['definitions'] as $d )
+            $byValue[$d->value()][] = self::placeLabel( $d->location() );
+        if( count( $byValue ) === 0 )
+            return $u['unattached'] ? 'unattached' : 'UNDEFINED';
+        $parts = array();
+        foreach( $byValue as $v => $from )
+            $parts[] = $v . " (from " . implode( ', ', array_unique( $from ) ) . ")";
+        $text = count( $parts ) === 1 ? $parts[0] : 'differs per firewall: ' . implode( ', ', $parts );
+        if( count( $u['missing'] ) > 0 )
+            $text .= "; no value on " . implode( ', ', $u['missing'] );
+        return $text;
+    }
+
     /** the variable names used at a place: name => objects */
     public static function usedAt( $location ): array
     {
@@ -117,14 +150,10 @@ class VariableUses
      */
     public static function bind( $pan ): int
     {
+        if( $pan instanceof PanoramaConf )
+            return self::bindPanorama( $pan );
         if( !is_object( $pan ) || !method_exists( $pan, 'getSnippets' ) || !method_exists( $pan, 'getContainers' ) )
             return 0;
-        if( self::$uses === null )
-        {
-            self::$uses = new WeakMap();
-            self::$usesAt = new WeakMap();
-            self::$scope = new WeakMap();
-        }
 
         $holders = array();
         foreach( array( 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems' ) as $m )
@@ -132,7 +161,6 @@ class VariableUses
                 foreach( $pan->$m() as $h )
                     $holders[] = $h;
         $places = array_merge( $holders, $pan->getSnippets() );
-
         foreach( $places as $place )
             if( property_exists( $place, 'variableStore' ) )
                 $place->variableStore = new VariableStore( $place, isset( $place->xmlroot ) && $place->xmlroot instanceof DOMElement ? $place->xmlroot : null );
@@ -140,9 +168,73 @@ class VariableUses
         $chains = array();
         foreach( $holders as $h )
             $chains[spl_object_id( $h )] = PH::scmResolutionLevels( $h );
+
+        return self::bindWith( $pan, $places, $holders, $chains, function( $place ) {
+            return array_merge( self::usesOf( $place ), self::xmlUsesOf( $place, FALSE ) );
+        } );
+    }
+
+    /**
+     * Panorama: the variables of the templates, template stacks and the overrides of a firewall in its stack
+     * (template-stack/entry/devices/entry[@name=serial]/variable - its ManagedDevice). A firewall takes the nearest of
+     * its chain: its override, its stack, the templates of the stack in their order (DeviceVariables::effective); a
+     * stack: itself, its templates; a template: itself. Uses: every "$…" in the XML of a template / stack (text, or the
+     * name of an entry - an interface address <ip><entry name="$ip"/>); a template in no stack serves no firewall
+     * (unattached).
+     */
+    public static function bindPanorama( PanoramaConf $pan ): int
+    {
+        $templates = method_exists( $pan, 'getTemplates' ) ? $pan->getTemplates() : array();
+        $stacks = method_exists( $pan, 'getTemplatesStacks' ) ? $pan->getTemplatesStacks() : array();
+        $devices = array();
+        if( isset( $pan->managedFirewallsStore ) && is_object( $pan->managedFirewallsStore ) )
+            foreach( $pan->managedFirewallsStore->getAll() as $d )
+                if( $d instanceof ManagedDevice && DeviceVariables::stackOf( $d ) !== null )
+                    $devices[] = $d;
+
+        foreach( $templates as $t )
+            $t->variableStore = new VariableStore( $t, $t->xmlroot instanceof DOMElement ? $t->xmlroot : null );
+        foreach( $stacks as $st )
+            $st->variableStore = new VariableStore( $st, $st->xmlroot instanceof DOMElement ? $st->xmlroot : null );
+        foreach( $devices as $d )
+            $d->variableStore = new VariableStore( $d, DeviceVariables::holder( $d ) );
+
+        $chainOfStack = function( TemplateStack $st ) {
+            $c = array( $st );
+            foreach( array_values( $st->templates ) as $t )
+                if( is_object( $t ) )
+                    $c[] = $t;
+            return $c;
+        };
+        $chains = array();
+        foreach( $devices as $d )
+            $chains[spl_object_id( $d )] = array_merge( array( $d ), $chainOfStack( DeviceVariables::stackOf( $d ) ) );
+        foreach( $stacks as $st )
+            $chains[spl_object_id( $st )] = $chainOfStack( $st );
+        foreach( $templates as $t )
+            $chains[spl_object_id( $t )] = array( $t );
+        $holders = array_merge( $devices, $stacks, $templates );
+
+        return self::bindWith( $pan, array_merge( $templates, $stacks, $devices ), $holders, $chains, function( $place ) {
+            return $place instanceof ManagedDevice ? array() : self::xmlUsesOf( $place, TRUE );
+        } );
+    }
+
+    /**
+     * the common part: each use of each place bound to the nearest definition of every holder whose chain holds the
+     * place. $usesOf( place ) -> list of array( name, object ).
+     */
+    private static function bindWith( $pan, array $places, array $holders, array $chains, callable $usesOf ): int
+    {
+        if( self::$uses === null )
+        {
+            self::$uses = new WeakMap();
+            self::$usesAt = new WeakMap();
+            self::$scope = new WeakMap();
+        }
         self::$scope[$pan] = array( 'holders' => $holders, 'chains' => $chains );
 
-        // the folders / devices each place serves (its chain holds the place)
+        // the holders each place serves (their chain holds the place)
         $servedBy = array();
         foreach( $holders as $h )
             foreach( $chains[spl_object_id( $h )] as $level )
@@ -152,13 +244,16 @@ class VariableUses
         foreach( $places as $place )
         {
             $at = array();
-            foreach( array_merge( self::usesOf( $place ), self::xmlUsesOf( $place ) ) as list( $name, $object ) )
+            foreach( $usesOf( $place ) as list( $name, $object ) )
             {
                 $definitions = array();
                 $missing = array();
                 $served = $servedBy[spl_object_id( $place )] ?? array();
+                $deploying = FALSE;
                 foreach( $served as $h )
                 {
+                    if( self::isDeploying( $h ) )
+                        $deploying = TRUE;
                     $def = self::nearest( $chains[spl_object_id( $h )], $name );
                     if( $def !== null )
                         $definitions[spl_object_id( $def )] = $def;
@@ -173,9 +268,9 @@ class VariableUses
                         $definitions[spl_object_id( $own )] = $own;
                 }
 
-                // 'unattached': a snippet attached to no folder / device - no firewall gets a value, nothing is missing
+                // 'unattached': no firewall can get a value (a snippet attached nowhere, a template in no stack)
                 self::$uses[$object] = array( 'name' => $name, 'location' => $place, 'definitions' => array_values( $definitions ),
-                    'missing' => $missing, 'unattached' => count( $served ) === 0 );
+                    'missing' => $missing, 'unattached' => !$deploying );
                 $at[$name][] = $object;
                 $count++;
 
@@ -190,32 +285,56 @@ class VariableUses
         return $count;
     }
 
+    /** the holders (SCM: folders / devices; Panorama: firewalls / stacks / templates) of a configuration, as bind() saw them */
+    public static function placesOf( $pan ): array
+    {
+        return self::holders( $pan );
+    }
+
+    /** the chain of a holder (nearest first), as bind() saw it; the place itself for one that is no holder */
+    public static function chainOf( $object ): array
+    {
+        $pan = self::rootOf( $object );
+        if( $pan !== null && self::$scope !== null && isset( self::$scope[$pan] ) && isset( self::$scope[$pan]['chains'][spl_object_id( $object )] ) )
+            return self::$scope[$pan]['chains'][spl_object_id( $object )];
+        return array( $object );
+    }
+
     /**
      * the text uses of a place: every element of its XML (not <variable>) whose text is "$…" and that no placeholder /
      * address object stands for - NAT (to-interface, interface), network, device settings. One VariableXmlUse each.
      */
-    private static function xmlUsesOf( $place ): array
+    private static function xmlUsesOf( $place, bool $all ): array
     {
         $out = array();
         if( !isset( $place->xmlroot ) || !$place->xmlroot instanceof DOMElement )
             return $out;
         $xp = new DOMXPath( $place->xmlroot->ownerDocument );
-        foreach( $xp->query( './/*[starts-with(normalize-space(text()), "$")]', $place->xmlroot ) as $el )
+        // text "$…"; Panorama also the name of an entry ("$…": <ip><entry name="$ip"/> of an interface)
+        $q = './/*[starts-with(normalize-space(text()), "$")]' . ( $all ? ' | .//entry[starts-with(@name, "$")]' : '' );
+        foreach( $xp->query( $q, $place->xmlroot ) as $el )
         {
-            if( !$el instanceof DOMElement || DH::firstChildElement( $el ) !== FALSE )
+            if( !$el instanceof DOMElement )
                 continue;
-            $name = self::variableName( $el->textContent );
+            $byName = $el->nodeName === 'entry' && strpos( $el->getAttribute( 'name' ), '$' ) === 0 && trim( $el->textContent ) === '';
+            if( !$byName && DH::firstChildElement( $el ) !== FALSE )
+                continue;
+            $name = self::variableName( $byName ? $el->getAttribute( 'name' ) : $el->textContent );
             if( $name === null )
                 continue;
             $parent = $el->parentNode;
-            if( $el->nodeName === 'member' && $parent instanceof DOMElement && in_array( $parent->nodeName, self::OBJECT_LISTS, TRUE ) )
+            // SCM: a member of a rule / group stands for an object - its placeholder is the use (usesOf)
+            if( !$all && $el->nodeName === 'member' && $parent instanceof DOMElement && in_array( $parent->nodeName, self::OBJECT_LISTS, TRUE ) )
                 continue;
             $skip = FALSE;
             for( $p = $el; $p instanceof DOMElement && $p !== $place->xmlroot; $p = $p->parentNode )
             {
                 if( $p->nodeName === 'variable' )
                     $skip = TRUE;
-                if( $p->nodeName === 'address' && in_array( $el->nodeName, self::ADDRESS_VALUES, TRUE ) )
+                if( !$all && $p->nodeName === 'address' && in_array( $el->nodeName, self::ADDRESS_VALUES, TRUE ) )
+                    $skip = TRUE;
+                // Panorama: the overrides of the firewalls in a stack are definitions (<devices><entry><variable>)
+                if( $p->nodeName === 'devices' && $place instanceof TemplateStack && $p->parentNode === $place->xmlroot )
                     $skip = TRUE;
                 // the entry of another place inside this one (not in an SCM export - safety)
                 if( $p !== $el && $p->nodeName === 'entry' && $p->parentNode instanceof DOMElement && in_array( $p->parentNode->nodeName, array( 'snippet', 'container', 'device' ), TRUE ) )
@@ -231,15 +350,28 @@ class VariableUses
     public static function rebindFor( $location ): void
     {
         $pan = self::rootOf( $location );
-        if( $pan instanceof BuckbeakConf || $pan instanceof FawkesConf )
+        if( $pan instanceof BuckbeakConf || $pan instanceof FawkesConf || $pan instanceof PanoramaConf )
             self::bind( $pan );
+    }
+
+    /** where a definition / use is: SCM the folder / snippet / device; Panorama "template T1", "template stack TS1", "firewall 0011…" */
+    public static function placeLabel( $place ): string
+    {
+        if( $place instanceof Template )
+            return "template " . $place->name();
+        if( $place instanceof TemplateStack )
+            return "template stack " . $place->name();
+        if( $place instanceof ManagedDevice )
+            return "firewall " . $place->name();
+        $l = is_object( $place ) ? PH::getLocationString( $place ) : FALSE;
+        return $l !== FALSE ? (string)$l : '-';
     }
 
     /** a text for a reference of a variable: the rule / group / address object, or the place in the XML */
     public static function referenceLabel( $ref ): string
     {
         if( $ref instanceof VariableXmlUse )
-            return $ref->name() . " [" . PH::getLocationString( $ref->owner ) . "]";
+            return $ref->name() . " [" . self::placeLabel( $ref->owner ) . "]";
         // the rule of a rule container (source / destination / from / to / service)
         $o = ( is_object( $ref ) && isset( $ref->owner ) && is_object( $ref->owner ) && $ref->owner instanceof Rule ) ? $ref->owner : $ref;
         $where = is_object( $o ) ? PH::getLocationString( $o ) : FALSE;
@@ -298,7 +430,13 @@ class VariableUses
 
     private static function isDevice( $h ): bool
     {
-        return $h instanceof DeviceOnPrem || $h instanceof DeviceCloud;
+        return $h instanceof DeviceOnPrem || $h instanceof DeviceCloud || $h instanceof ManagedDevice;
+    }
+
+    /** a holder a value reaches a firewall through: SCM every folder / device; Panorama a stack or a firewall */
+    private static function isDeploying( $h ): bool
+    {
+        return !( $h instanceof Template );
     }
 
     /** the first definition of $name in a chain of places, nearest first */

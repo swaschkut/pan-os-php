@@ -203,6 +203,21 @@ $n = $names( $out );
 sort( $n );
 eq( $n, array( '$h', '$h', '$h', '$nowhere', 'a-var' ), 'type=address (object is.variable): the placeholders and the address object with a variable value' );
 
+// type "variable" instead of "tmp": the value each use gets and where from; is.tmp only the missing objects
+list( $rc, $out ) = $run( 'type=address in=' . escapeshellarg( $xml ) . ' location=F2 ' . escapeshellarg( 'filter=(object is.variable)' ) . ' actions=display' );
+eq( preg_match( "/Address '\\\$h'  type: 'variable'  value: '192\\.0\\.2\\.1 \\(from All\\)'/", $out ), 1, 'display: type variable, the value of F2 and where from' );
+list( $rc, $out ) = $run( 'type=address in=' . escapeshellarg( $xml ) . ' location=S ' . escapeshellarg( 'filter=(object is.variable)' ) . ' actions=display' );
+eq( array( preg_match( "/Address '\\\$h'  type: 'variable'  value: '192\\.0\\.2\\.1 \\(from All\\), 192\\.0\\.2\\.9 \\(from 001122334455\\)'|differs per firewall/", $out ),
+    preg_match( "/Address '\\\$nowhere'  type: 'variable'  value: 'UNDEFINED'/", $out ) ), array( 1, 1 ),
+    'display: a value that differs per firewall (F1 from All, its firewall its own), an undefined one' );
+list( $rc, $out ) = $run( 'type=zone in=' . escapeshellarg( $xml ) . ' location=S ' . escapeshellarg( 'filter=(object is.variable)' ) . ' actions=display' );
+eq( preg_match( "/Zone '\\\$z'   \\( type: variable = zone-f1 \\(from F1\\) \\)/", $out ), 1, 'zone variable: the zone it gets and where from' );
+foreach( array( 'address', 'zone' ) as $t )
+{
+    list( $rc, $out ) = $run( 'type=' . $t . ' in=' . escapeshellarg( $xml ) . ' location=any ' . escapeshellarg( 'filter=(object is.tmp)' ) . ' actions=display' );
+    eq( array( $rc, preg_grep( '/^\$/', $names( $out ) ) ), array( 0, array() ), 'type=' . $t . ' (object is.tmp): a variable is no missing object' );
+}
+
 // 4. type=device actions=display-variable-check: the value the firewall gets for each name its chain uses
 list( $rc, $out ) = $run( 'type=device devicetype=deviceonprem in=' . escapeshellarg( $xml ) . ' ' . escapeshellarg( 'filter=(name eq 001122334455)' ) . ' actions=display-variable-check' );
 eq( array( preg_match( '/\$h \[ip-netmask\] = 192\.0\.2\.9\s+\(from this deviceonprem\)/', $out ), preg_match( '/\$z \[zone\] = zone-f1\s+\(from folder F1\)/', $out ),

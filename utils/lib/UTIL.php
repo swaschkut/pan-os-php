@@ -1755,6 +1755,10 @@ class UTIL
                 # predefined: the predefined objects of the type (location_filter_object) - a type without predefined
                 # objects lists nothing
             }
+            elseif( $this->utilType == 'variable' && $this->pan instanceof PanoramaConf )
+            {
+                # Panorama variables: a template / template stack / firewall (serial) - location_filter_object
+            }
             else
             {
                 $this->sub = $this->pan->findSubSystemByName($this->location);
@@ -2043,6 +2047,21 @@ class UTIL
                 else
                     // the global init of the actions (e.g. application display: its counters) - as for every location
                     self::GlobalInitAction( $this->pan );
+                continue;
+            }
+
+            // Panorama: variables are defined in templates, template stacks and the overrides of a firewall in its stack -
+            // not in device groups: location=any, or the name of the template / stack / the serial of the firewall
+            if( $this->utilType == 'variable' && $this->pan instanceof PanoramaConf )
+            {
+                foreach( VariableUses::placesOf( $this->pan ) as $place )
+                    if( isset( $place->variableStore ) && $place->variableStore !== null && ( $location == 'any' || $place->name() === $location ) )
+                    {
+                        $this->objectsToProcess[] = array( 'store' => $place->variableStore, 'objects' => $place->variableStore->getAll() );
+                        $locationFound = TRUE;
+                    }
+                if( !$locationFound && $location != 'any' )
+                    $this->locationNotFound( $location );
                 continue;
             }
 
