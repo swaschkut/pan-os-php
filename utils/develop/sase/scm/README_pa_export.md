@@ -419,6 +419,11 @@ fewer different ids than `total` (pages without an order can repeat entries and 
 order of the ids (`sort=id`) - console `! … different ids … read again`. The console shows per type
 the number of objects received and the time. Measured on a large tenant: the time goes into the number of requests
 (about 3 - 4 s per answer), not into the data - an empty type costs as much as a full one.
+Up to 8 types are read at the same time; `config-parallel` is the limit of the requests of all of them together. The
+files, the manifest and the console follow in the order of the types - the export is the same as with
+`config-parallel=1`, a line of the console comes when the types before it are done. The time of a type overlaps with the
+others; `config.by_group` holds the share of each group in the whole time.
+
 HTTP 429 (rate limit): the export lowers `config-parallel` once to 8 for the rest of the run (console `! HTTP 429 …`,
 warning, `manifest.json` → `config.parallel_lowered`); lower it further by hand if 429 answers stay frequent.
 A type whose first 8 queries all answer HTTP 5xx (on some tenants route-access-lists, route-prefix-lists and the device
@@ -432,7 +437,7 @@ not queried: the type is not available in the folders below them`; measured: 28 
 nothing). A leaf query that failed otherwise (HTTP 5xx, timeout) still leads to direct queries of the folders above.
 Predefined entries every folder answer holds (owners outside the hierarchy, objects without a folder / snippet field)
 count as visible everywhere in the leaf check.
-Answers are fetched in chunks of 2 × `config-parallel` while they are processed, so memory stays bounded (console:
+Answers are fetched in chunks of 2 × `config-parallel` (of all types together) while they are processed, so memory stays bounded (console:
 peak memory per type). Objects of owners that are not exported (predefined, filtered) are only counted
 (`owners_not_exported`: per owner the maximum of one answer – every answer that includes an owner contains all of its
 objects). Owners `snippet:predefined` / `folder:predefined` (`PREDEFINED_OWNERS`) are predefined content and only counted. The

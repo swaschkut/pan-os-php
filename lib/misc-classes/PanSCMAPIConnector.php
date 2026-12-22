@@ -3214,6 +3214,36 @@ class PanSCMAPIConnector
     /** @var int number of HTTP requests sent by getSCMResourceAllParallel() (statistics) */
     public $parallelRequests = 0;
 
+    /** @var CurlMultiHandle|null the requests on the way of every getSCMResourceAllParallel() that runs */
+    private $multi = null;
+    /** @var int number of these requests - $parallel of getSCMResourceAllParallel() is the limit of all together */
+    private $multiRunning = 0;
+    /** @var array (int)handle id => curl_multi_info_read() of the requests answered, not taken yet by their caller */
+    private $multiAnswered = array();
+
+    /** the requests on the way go on; the answered ones are kept for the call they belong to */
+    private function multiRead(): void
+    {
+        do {
+            $status = curl_multi_exec( $this->multi, $active );
+        } while( $status === CURLM_CALL_MULTI_PERFORM );
+        while( ( $info = curl_multi_info_read( $this->multi ) ) !== FALSE )
+            $this->multiAnswered[(int)$info['handle']] = $info;
+    }
+
+    /** waits (at most a second) until something arrives for one of the requests on the way */
+    public function waitForAnswers(): void
+    {
+        if( $this->multi === null || $this->multiRunning === 0 )
+        {
+            usleep( 100000 );
+            return;
+        }
+        $this->multiRead();
+        if( count( $this->multiAnswered ) === 0 && curl_multi_select( $this->multi, 1.0 ) === -1 )
+            usleep( 20000 );
+    }
+
     /**
      * GET all entries of several SCM API list endpoints in parallel (curl_multi, limit/offset pagination)
      *
@@ -3223,6 +3253,9 @@ class PanSCMAPIConnector
      * - HTTP 429 / 5xx / curl errors: retried up to 4 times with backoff (Retry-After honoured)
      * - first page answers 400 / 403 or no list: the URL is fetched again sequentially with getSCMResourceAll()
      *   (retry without limit / offset, single object answers)
+     *
+     * Called in a fiber: suspended while its requests are on the way, so several calls run at the same time (they share
+     * the limit $parallel); the caller of the fibers waits with waitForAnswers().
      *
      * @param string[] $urls key => path incl. query (or absolute URL)
      * @param int $limit page size
@@ -3245,7 +3278,10 @@ class PanSCMAPIConnector
             $queue[] = array( $key, 0, 0, 0 );
         }
 
-        $mh = curl_multi_init();
+        if( $this->multi === null )
+            $this->multi = curl_multi_init();
+        $mh = $this->multi;
+        $inFiber = Fiber::getCurrent() !== null;
         $running = array();    // (int)handle id => [handle, key, offset, attempt, token]
         $tokenAttempts = array();   // key|offset => requests repeated with a new token
         $tokenTextUntil = 0;
@@ -3256,7 +3292,7 @@ class PanSCMAPIConnector
             $now = microtime(TRUE);
             foreach( $queue as $i => $job )
             {
-                if( count($running) >= $parallel )
+                if( $this->multiRunning >= $parallel )
                     break;
                 if( $job[3] > $now )
                     continue;
@@ -3283,23 +3319,27 @@ class PanSCMAPIConnector
                 curl_multi_add_handle( $mh, $ch );
                 $running[(int)$ch] = array( $ch, $key, $offset, $attempt, $this->access_token );
                 $this->parallelRequests++;
+                $this->multiRunning++;
             }
             $queue = array_values( $queue );
 
-            if( count($running) == 0 )
+            $this->multiRead();
+            $answered = array_intersect_key( $this->multiAnswered, $running );
+            if( count($answered) == 0 )
             {
-                usleep( 200000 );
+                if( $inFiber )
+                    Fiber::suspend();
+                elseif( count($running) == 0 )
+                    usleep( 200000 );
+                else
+                    $this->waitForAnswers();
                 continue;
             }
 
-            do {
-                $status = curl_multi_exec( $mh, $active );
-            } while( $status === CURLM_CALL_MULTI_PERFORM );
-            if( $active )
-                curl_multi_select( $mh, 1.0 );
-
-            while( ( $info = curl_multi_info_read($mh) ) !== FALSE )
+            foreach( $answered as $id => $info )
             {
+                unset( $this->multiAnswered[$id] );
+                $this->multiRunning--;
                 $ch = $info['handle'];
                 list( , $key, $offset, $attempt, $token ) = $running[(int)$ch];
                 unset( $running[(int)$ch] );
@@ -3387,8 +3427,6 @@ class PanSCMAPIConnector
                     $queue[] = array( $key, $offset + count($entries), 0, 0 );
             }
         }
-        curl_multi_close( $mh );
-
         foreach( $urls as $key => $u )
         {
             if( isset($sequential[$key]) )

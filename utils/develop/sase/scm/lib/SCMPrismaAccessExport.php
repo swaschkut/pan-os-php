@@ -3289,7 +3289,6 @@ class SCMPrismaAccessExport
         foreach( $hierarchy['folders'] as $f )
             $folderInfo[$f['name']] = $f;
 
-        $collected = array();      // ckey => name => ['objects' => [], 'seen' => [], 'status' => [], 'queries' => [], 'inherited' => 0, 'errors' => []]
         $knownOwners = array();
         foreach( $hierarchy['folders'] as $f )
             $knownOwners['folder:' . $f['name']] = true;
@@ -3317,19 +3316,26 @@ class SCMPrismaAccessExport
                     $predefinedKept['snippet:' . $sn['name']] = $sn['name'];
         if( $opt['containers'] === null )
             $predefinedKept['snippet:predefined'] = 'predefined';
-        $predefinedObjects = array(); // owner key => name => ['seen' => [], 'objects' => [], 'queries' => []]
         $this->configStats['predefined_snippets_inherited'] = array();
         $unavailable = array();    // type name|class => first container
         $deviceParam = array();    // device container => 'folder' | 'device'
 
-        foreach( $types as $type )
+        // the types are read at the same time (configTypesParallel()), each by this function in a fiber of its own: while it
+        // waits for answers the others go on. What it collects is its own; the files, the manifest and the console lines
+        // follow in the order of the types (below) - the export is the same as with one type after the other.
+        $readType = function( $type ) use ( $containers, $mode, $folderInfo, $hierarchy, $exported, $knownOwners, $ownerAlias, $predefinedKept, &$unavailable, &$deviceParam )
         {
+            $collected = array();      // ckey => name => ['objects' => [], 'seen' => [], 'status' => [], 'queries' => [], 'inherited' => 0, 'errors' => []]
+            $orphans = array();
+            $orphanSeen = array();
+            $notExportedIds = array();
+            $predefinedObjects = array(); // owner key => name => ['seen' => [], 'objects' => [], 'queries' => []]
             $eligible = array();
             foreach( $containers as $c )
                 if( self::configTypeEligible($c, $type) && !( $c['kind'] == 'folder' && isset($this->noConfigFolders[$c['name']]) ) )
                     $eligible[$c['kind'] . ":" . $c['name']] = $c;
             if( count($eligible) == 0 )
-                continue;
+                return null;
 
             //leaf plan per type: variables are overridden per folder (an override hides the parent value in the
             //child answer) -> every folder; rule bases of attached snippets are not part of the folder answer
@@ -3337,11 +3343,11 @@ class SCMPrismaAccessExport
             $typeMode = ( $mode == 'leaf' && in_array($type['name'], self::CONFIG_ALL_MODE_TYPES, TRUE) ) ? 'all' : $mode;
             $queries = $typeMode == 'all' ? self::queryPlanAll($eligible)
                 : self::queryPlanLeaf( $eligible, $folderInfo, FALSE );
-            PH::print_stdout( " - [config " . sprintf("%03d", $type['order']) . "] " . $type['name'] . " ... " . count($queries) . " quer" . ( count($queries) == 1 ? "y" : "ies" ) . " for " . count($eligible) . " container(s)" );
+            $this->configSay( " - [config " . sprintf("%03d", $type['order']) . "] " . $type['name'] . " ... " . count($queries) . " quer" . ( count($queries) == 1 ? "y" : "ies" ) . " for " . count($eligible) . " container(s)" );
 
             $typeStart = microtime(TRUE);
             $typeObjects = 0;
-            $typeQueriesBefore = $this->configStats['queries'];
+            $typeQueries = 0;
             $positionIds = array();      // queried container => pre|post => sorted ids
             $positionHasField = array(); // queried container => objects carry a position field
             foreach( self::rulePositions($type) as $position )
@@ -3382,10 +3388,6 @@ class SCMPrismaAccessExport
                 foreach( $jobs as $i => $j )
                     if( !isset($prefetched[$i]) && !isset($unavailable[$type['name'] . "|" . $j['class']]) )
                         $restUrls[$i] = $j['url'];
-                //fetched in chunks while processing: only a few answers in memory at a time
-                //(every leaf answer repeats all inherited objects - hundreds of thousands per type)
-                $chunkSize = max( 4, $this->configParallel * 2 );
-
                 //queue of the queries; at the end direct queries for containers whose covering (leaf) queries failed
                 $queue = array_keys( $posQueries );
                 $failedCover = array();      // container => covered only by failed queries so far
@@ -3427,7 +3429,7 @@ class SCMPrismaAccessExport
                         if( $typeOk == 0 && $typeServerError > 0 )
                         {
                             if( count($failedCover) > 0 )
-                                PH::print_stdout( "     no direct queries: every query of this type answered HTTP 5xx (server error, not a missing container)" );
+                                $this->configSay( "     no direct queries: every query of this type answered HTTP 5xx (server error, not a missing container)" );
                             break;
                         }
                         $notAvailableBelow = 0;
@@ -3459,10 +3461,10 @@ class SCMPrismaAccessExport
                             $queue[] = $fi;
                         }
                         if( $notAvailableBelow > 0 )
-                            PH::print_stdout( "     " . $notAvailableBelow . " folder(s) not queried: the type is not available in the folders below them" );
+                            $this->configSay( "     " . $notAvailableBelow . " folder(s) not queried: the type is not available in the folders below them" );
                         if( count($queue) == 0 )
                             break;
-                        PH::print_stdout( "     " . count($queue) . " direct quer" . ( count($queue) == 1 ? "y" : "ies" ) . " (the leaf queries that cover these containers failed)" );
+                        $this->configSay( "     " . count($queue) . " direct quer" . ( count($queue) == 1 ? "y" : "ies" ) . " (the leaf queries that cover these containers failed)" );
                     }
                     $i = array_shift( $queue );
                     $q = $posQueries[$i];
@@ -3472,6 +3474,10 @@ class SCMPrismaAccessExport
 
                     if( !isset($prefetched[$i]) && isset($restUrls[$i]) )
                     {
+                        //fetched in chunks while processing: only a few answers in memory at a time (every leaf answer
+                        //repeats all inherited objects - hundreds of thousands per type); the types read at the same time
+                        //share this number
+                        $chunkSize = max( 4, (int)ceil( $this->configParallel * 2 / max( 1, $this->configTypesRunning ) ) );
                         //until a query of this type answered: small chunks, so a type that answers HTTP 5xx everywhere
                         //stops after CONFIG_SERVER_ERROR_ABORT queries
                         $chunk = array_slice( $restUrls, 0, $typeOk == 0 ? min( $chunkSize, self::CONFIG_SERVER_ERROR_ABORT ) : $chunkSize, TRUE );
@@ -3493,6 +3499,7 @@ class SCMPrismaAccessExport
                     $result = $prefetched[$i];
                     unset( $prefetched[$i] );
                     $this->configStats['queries']++;
+                    $typeQueries++;
 
                     //device folders: "folder=<serial>", fallback "device=<serial>"
                     if( $c['device'] && !isset($deviceParam[$c['name']]) && $result['errors'] !== null && in_array($result['http_code'], array(400, 404), TRUE) )
@@ -3500,6 +3507,7 @@ class SCMPrismaAccessExport
                         $altUrl = $type['path'] . "?device=" . rawurlencode($c['name']) . ( $position !== null ? "&position=" . $position : "" );
                         $alt = $this->connector->getSCMResourceAll( $altUrl );
                         $this->configStats['queries']++;
+                        $typeQueries++;
                         if( $alt['errors'] === null )
                         {
                             $deviceParam[$c['name']] = 'device';
@@ -3531,7 +3539,7 @@ class SCMPrismaAccessExport
                         $queue = array();
                         $leafCheckDone = true;
                         $this->configStats['server_error_types'][$name] = array( 'http_code' => $result['http_code'], 'queried' => $typeServerError, 'not_queried' => $skippedNow );
-                        PH::print_stdout( "     ! the first " . $typeServerError . " queries answered HTTP " . $result['http_code'] . " - " . $skippedNow . " container(s) not queried (type answers with a server error)" );
+                        $this->configSay( "     ! the first " . $typeServerError . " queries answered HTTP " . $result['http_code'] . " - " . $skippedNow . " container(s) not queried (type answers with a server error)" );
                     }
                     if( $result['errors'] !== null )
                     {
@@ -3546,7 +3554,7 @@ class SCMPrismaAccessExport
                             if( !isset($this->noConfigFolders[$c['name']]) )
                             {
                                 $this->noConfigFolders[$c['name']] = $msg;
-                                PH::print_stdout( "     ! folder '" . $c['name'] . "' has no configuration (API: doesn't exist) - not queried any more" );
+                                $this->configSay( "     ! folder '" . $c['name'] . "' has no configuration (API: doesn't exist) - not queried any more" );
                             }
                         }
                         //type not allowed in this folder (validation answer of the API)
@@ -3562,7 +3570,7 @@ class SCMPrismaAccessExport
                             if( $ck !== $qkey )
                                 $failedCover[$ck] = ( isset($failedCover[$ck]) && $failedCover[$ck] === 'error' ) || $status !== 'unavailable' ? 'error' : 'unavailable';
                         if( $status == 'error' )
-                            PH::print_stdout( "     x ERROR " . $name . " " . $qkey . ": " . $msg );
+                            $this->configSay( "     x ERROR " . $name . " " . $qkey . ": " . $msg );
                         continue;
                     }
 
@@ -3609,7 +3617,7 @@ class SCMPrismaAccessExport
                             $ownerKey = $qkey;
                             $namesByOwner[self::NO_OWNER][ isset($obj['name']) && is_scalar($obj['name']) ? "n:" . $obj['name'] : "i:" . ( isset($obj['id']) ? (string)$obj['id'] : md5( json_encode($obj) ) ) ] = true;
                             if( $mode == 'leaf' )
-                                $this->warnings[] = "config " . $name . ": object without folder / snippet field in the answer for " . $qkey . " - stored there";
+                                $this->configWarn( "config " . $name . ": object without folder / snippet field in the answer for " . $qkey . " - stored there" );
                         }
                         if( isset($ownerAlias[$ownerKey]) )
                         {
@@ -3668,17 +3676,32 @@ class SCMPrismaAccessExport
                 if( isset($byPos['pre'], $byPos['post']) && count($byPos['pre']) > 0 && $byPos['pre'] === $byPos['post'] && !isset($positionHasField[$qk]) )
                 {
                     $this->configStats['position_identical'][$type['name']][] = $qk;
-                    $this->warnings[] = "config " . $type['name'] . ": answers for pre and post of " . $qk . " are identical (" . count($byPos['pre']) . " rules) - the API seems to ignore 'position' here, both files contain the same rules";
+                    $this->configWarn( "config " . $type['name'] . ": answers for pre and post of " . $qk . " are identical (" . count($byPos['pre']) . " rules) - the API seems to ignore 'position' here, both files contain the same rules" );
                 }
-            PH::print_stdout( "     " . $typeObjects . " objects received, " . round( microtime(TRUE) - $typeStart, 1 ) . "s, peak memory " . round( memory_get_peak_usage(TRUE) / 1048576 ) . " MB" );
-            //what each group of the config area costs (the config viewer shows it at the scope of the SCM import)
+            $this->configSay( "     " . $typeObjects . " objects received, " . round( microtime(TRUE) - $typeStart, 1 ) . "s, peak memory " . round( memory_get_peak_usage(TRUE) / 1048576 ) . " MB" );
+            $result = compact( 'eligible', 'collected', 'predefinedObjects', 'orphans', 'orphanSeen', 'notExportedIds', 'typeQueries', 'typeObjects' );
+            return $result;
+        };
+
+        // one type read: what it cost, its files
+        $writeType = function( $type, $read ) use ( $a, &$orphans, &$orphanSeen, &$notExportedIds, &$unavailable, &$deviceParam, $predefinedKept )
+        {
+            foreach( array( 'orphans' => &$orphans, 'orphanSeen' => &$orphanSeen, 'notExportedIds' => &$notExportedIds ) as $k => &$all )
+                foreach( $read[$k] as $owner => $byKey )
+                    $all[$owner] = ( isset($all[$owner]) ? $all[$owner] : array() ) + $byKey;
+            unset( $all );
+            $eligible = $read['eligible'];
+            $collected = $read['collected'];
+            $predefinedObjects = $read['predefinedObjects'];
+
+            //what each group of the config area costs (the config viewer shows it at the scope of the SCM import);
+            //'seconds': below, when all types are read
             $g = $type['group'];
             if( !isset($this->configStats['by_group'][$g]) )
                 $this->configStats['by_group'][$g] = array( 'types' => 0, 'seconds' => 0.0, 'api_queries' => 0, 'objects_received' => 0 );
             $this->configStats['by_group'][$g]['types']++;
-            $this->configStats['by_group'][$g]['seconds'] = round( $this->configStats['by_group'][$g]['seconds'] + microtime(TRUE) - $typeStart, 1 );
-            $this->configStats['by_group'][$g]['api_queries'] += $this->configStats['queries'] - $typeQueriesBefore;
-            $this->configStats['by_group'][$g]['objects_received'] += $typeObjects;
+            $this->configStats['by_group'][$g]['api_queries'] += $read['typeQueries'];
+            $this->configStats['by_group'][$g]['objects_received'] += $read['typeObjects'];
 
             //one file per exported container and type
             foreach( $eligible as $ck => $c )
@@ -3714,8 +3737,6 @@ class SCMPrismaAccessExport
                     }
                 }
             }
-            unset( $collected );
-            $collected = array();
 
             //objects of predefined snippets the answers held: not in the manifest (compare / sync / change leave them
             //out - predefined content cannot be changed), read by in=scm-export:// (config viewer, scm_pa_xml_to_change.php)
@@ -3731,8 +3752,24 @@ class SCMPrismaAccessExport
                         'source_queries' => array_keys($info['queries']), 'data' => $info['objects'] ) );
                     $this->configStats['predefined_snippets_inherited'][$ownerKey][$name] = count($info['objects']);
                 }
-            $predefinedObjects = array();
-        }
+        };
+
+        $typesStart = microtime(TRUE);
+        $this->configTypesParallel( $types, $readType, $writeType );
+        //the types run at the same time: the time of a group is its share of the API queries
+        $seconds = microtime(TRUE) - $typesStart;
+        foreach( isset($this->configStats['by_group']) ? $this->configStats['by_group'] : array() as $g => $v )
+            $this->configStats['by_group'][$g]['seconds'] = round( $seconds * $v['api_queries'] / max( 1, $this->configStats['queries'] ), 1 );
+        //in the order of the names, not of the answers
+        foreach( array( 'leaf_check', 'server_error_types', 'position_identical', 'owner_aliases', 'inherited_by_owner' ) as $k )
+            if( isset($this->configStats[$k]) )
+            {
+                foreach( $this->configStats[$k] as &$v )
+                    if( is_array($v) && in_array( $k, array( 'owner_aliases', 'inherited_by_owner' ), TRUE ) )
+                        ksort( $v );
+                unset( $v );
+                ksort( $this->configStats[$k] );
+            }
 
         $this->configStats['owners_not_in_hierarchy'] = array();
         if( count($orphans) > 0 )
@@ -3972,7 +4009,7 @@ class SCMPrismaAccessExport
             $n = count($state['checked']);
             $d = count($state['direct']);
             $this->configStats['leaf_check'][$name] = array( 'checked' => $n, 'complete' => $n - $d, 'queried_directly' => array_keys($state['direct']) );
-            PH::print_stdout( "     leaf check: " . $n . " folder(s) in between, " . ( $n - $d ) . " complete by count"
+            $this->configSay( "     leaf check: " . $n . " folder(s) in between, " . ( $n - $d ) . " complete by count"
                 . ( $d ? ", " . $d . " queried directly - count differs: " . implode(", ", $state['differs']) : "" ) );
         }
         return $direct;
@@ -4015,13 +4052,108 @@ class SCMPrismaAccessExport
         $seen = property_exists($this->connector, 'rateLimitedAnswers') ? (int)$this->connector->rateLimitedAnswers : 0;
         if( $seen > $this->rateLimitSeen && $this->configParallel > self::CONFIG_PARALLEL_AFTER_429 )
         {
-            PH::print_stdout( "     ! HTTP 429 (rate limit): " . $this->configParallel . " -> " . self::CONFIG_PARALLEL_AFTER_429 . " requests in parallel for the rest of the export" );
-            $this->warnings[] = "config: HTTP 429 (rate limit) - requests in parallel lowered from " . $this->configParallel . " to " . self::CONFIG_PARALLEL_AFTER_429;
+            $this->configSay( "     ! HTTP 429 (rate limit): " . $this->configParallel . " -> " . self::CONFIG_PARALLEL_AFTER_429 . " requests in parallel for the rest of the export" );
+            $this->configWarn( "config: HTTP 429 (rate limit) - requests in parallel lowered from " . $this->configParallel . " to " . self::CONFIG_PARALLEL_AFTER_429 );
             $this->configStats['parallel_lowered'] = array( 'from' => $this->configParallel, 'to' => self::CONFIG_PARALLEL_AFTER_429 );
             $this->configParallel = self::CONFIG_PARALLEL_AFTER_429;
         }
         $this->rateLimitSeen = $seen;
         $this->configStats['rate_limited_answers'] = $seen;
+    }
+
+    /** config area: types read at the same time; the API queries of all of them together stay within configParallel */
+    const CONFIG_TYPES_PARALLEL = 8;
+    /** config area: types read and not written yet (a slow type before them) - no further ones are started above this */
+    const CONFIG_TYPES_WAITING = 24;
+
+    /** @var int config area: types read at the moment */
+    private $configTypesRunning = 1;
+    /** @var stdClass|null the type that runs at the moment: its console lines and warnings (written in the order of the types) */
+    private $configJob = null;
+
+    private function configSay( $text )
+    {
+        if( $this->configJob !== null )
+            $this->configJob->out[] = $text;
+        else
+            PH::print_stdout( $text );
+    }
+
+    private function configWarn( $text )
+    {
+        if( $this->configJob !== null )
+            $this->configJob->warnings[] = $text;
+        else
+            $this->warnings[] = $text;
+    }
+
+    /**
+     * reads several types at the same time: $read( type ) runs in a fiber, the connector suspends it while its requests
+     * are on the way (PanSCMAPIConnector::getSCMResourceAllParallel()). $write( type, result ) is called in the order of
+     * $types. The first type runs alone: it finds the folders without configuration, the others leave them out then.
+     * config-parallel=1: one type after the other.
+     */
+    private function configTypesParallel( $types, $read, $write )
+    {
+        $types = array_values( $types );
+        $jobs = array();
+        $next = 0;         // type to start
+        $toWrite = 0;      // type to write
+        $slots = $this->configParallel > 1 ? self::CONFIG_TYPES_PARALLEL : 1;
+        while( $toWrite < count($types) )
+        {
+            $running = array();
+            foreach( $jobs as $i => $job )
+                if( !$job->fiber->isTerminated() )
+                    $running[$i] = $job;
+            while( $next < count($types) && count($running) < ( $toWrite == 0 ? 1 : $slots ) && count($jobs) < $slots + self::CONFIG_TYPES_WAITING )
+            {
+                $job = new stdClass();
+                $job->fiber = new Fiber( $read );
+                $job->out = array();
+                $job->warnings = array();
+                $jobs[$next] = $job;
+                $running[$next] = $job;
+                $next++;
+            }
+            $this->configTypesRunning = count($running);
+            $ended = FALSE;
+            foreach( $running as $i => $job )
+            {
+                $this->configJob = $job;
+                try
+                {
+                    if( !$job->fiber->isStarted() )
+                        $job->fiber->start( $types[$i] );
+                    else
+                        $job->fiber->resume();
+                }
+                finally
+                {
+                    $this->configJob = null;
+                }
+                if( $job->fiber->isTerminated() )
+                    $ended = TRUE;
+            }
+            while( isset($jobs[$toWrite]) && $jobs[$toWrite]->fiber->isTerminated() )
+            {
+                $job = $jobs[$toWrite];
+                unset( $jobs[$toWrite], $running[$toWrite] );
+                foreach( $job->out as $text )
+                    PH::print_stdout( $text );
+                foreach( $job->warnings as $text )
+                    $this->warnings[] = $text;
+                $result = $job->fiber->getReturn();
+                if( $result !== null )
+                    $write( $types[$toWrite], $result );
+                unset( $job, $result );
+                $toWrite++;
+            }
+            //every type waits for answers
+            if( !$ended && count($running) > 0 && method_exists($this->connector, 'waitForAnswers') )
+                $this->connector->waitForAnswers();
+        }
+        $this->configTypesRunning = 1;
     }
 
     /** @var string[] warnings of exportConfig() */
