@@ -1765,21 +1765,14 @@ AddressCallContext::$supportedActions[] = array(
         {
             if( $object->isDynamic() )
             {
-                $tag_string = "";
-                if( count($object->tags->tags()) > 0 )
-                {
-                    $toStringInline = $object->tags->toString_inline();
-                    TAG::revertreplaceNamewith( $toStringInline );
-                    $tag_string = "tag: '".$toStringInline."'";
-                }
-
+                // the label is for the text only - in the JSON output (list of the config viewer) the key says it
+                $tag_string = count($object->tags->tags()) > 0 ? "tag: '" . $object->tags->namesText() . "'" : "";
 
                 $tmpFilter = $object->filter;
                 TAG::revertreplaceNamewith( $tmpFilter );
                 PH::print_stdout( $context->padding . "* " . get_class($object) . " '{$object->name()}' (DYNAMIC)  ({$object->count()} members)  desc: '{$object->description()}' $tag_string filter: '{$tmpFilter}" );
                 PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = get_class($object)." (DYNAMIC)";
 
-                PH::$JSON_TMP['sub']['object'][$object->name()]['tag'] = $tag_string;
                 PH::$JSON_TMP['sub']['object'][$object->name()]['filter'] = $object->filter;
             }
             else
@@ -1788,6 +1781,7 @@ AddressCallContext::$supportedActions[] = array(
                 PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = get_class($object);
             }
 
+            PH::$JSON_TMP['sub']['object'][$object->name()]['tag'] = $object->tags->namesText();
             PH::$JSON_TMP['sub']['object'][$object->name()]['memberscount'] = $object->count();
             PH::$JSON_TMP['sub']['object'][$object->name()]['description'] = $object->description();
 
@@ -1807,13 +1801,7 @@ AddressCallContext::$supportedActions[] = array(
         }
         elseif( $object->isAddress() )
         {
-            $tag_string = "";
-            if( count($object->tags->tags()) > 0 )
-            {
-                $toStringInline = $object->tags->toString_inline();
-                TAG::revertreplaceNamewith( $toStringInline );
-                $tag_string = "tag: '".$toStringInline."'";
-            }
+            $tag_string = count($object->tags->tags()) > 0 ? "tag: '" . $object->tags->namesText() . "'" : "";
 
             // a variable ($name): type "variable", the value it gets and where from (VariableUses)
             $isVar = VariableUses::isVariablePlaceholder( $object );
@@ -1822,7 +1810,7 @@ AddressCallContext::$supportedActions[] = array(
             PH::print_stdout( $context->padding . "* " . get_class($object) . " '{$object->name()}'  type: '{$type}'  value: '{$value}'  desc: '{$object->description()}' IPcount: '{$object->getIPcount()}' $tag_string" );
             PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = $type;
             PH::$JSON_TMP['sub']['object'][$object->name()]['value'] = $value;
-            PH::$JSON_TMP['sub']['object'][$object->name()]['tag'] = $tag_string;
+            PH::$JSON_TMP['sub']['object'][$object->name()]['tag'] = $object->tags->namesText();
             PH::$JSON_TMP['sub']['object'][$object->name()]['description'] = $object->description();
             PH::$JSON_TMP['sub']['object'][$object->name()]['ipcount'] = $object->getIPcount();
         }

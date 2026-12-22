@@ -1352,6 +1352,7 @@ ServiceCallContext::$supportedActions[] = array(
 
         PH::$JSON_TMP['sub']['object'][$object->name()]['name'] = $object->name();
         PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = get_class($object);
+        PH::$JSON_TMP['sub']['object'][$object->name()]['tag'] = $object->tags->namesText();
 
 
         if( $object->isGroup() )
