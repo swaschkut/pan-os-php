@@ -343,7 +343,7 @@ function keyEdit(k, tr) {
     const key = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'empty = keep' });
     const cid = el('input', { autocomplete: 'off', spellcheck: false, placeholder: 'client id (empty = keep)' });
     const sec = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'client secret' });
-    const uiHost = el('input', { autocomplete: 'off', spellcheck: false, value: k.ui_host || '', placeholder: 'empty = default (EU)' });
+    const uiHost = el('input', { autocomplete: 'off', spellcheck: false, value: k.ui_host || '', placeholder: 'empty = found automatically' });
     const form = el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
         const body = { label: label.value.trim() };
         if (k.kind === 'panos' || k.kind === 'ssh') body.port = port.value;
@@ -352,7 +352,7 @@ function keyEdit(k, tr) {
         await api('PUT', 'keys/' + k.kid, body);
         await showAccount(); message('key changed');
     }); } }, field('Label', label), k.kind === 'panos' || k.kind === 'ssh' ? field('Port', port) : null,
-        k.kind === 'scm' ? [field('New client id', cid), field('New client secret', sec), field('UI API host (region of the tenant)', uiHost)] : field('New ' + (k.kind === 'ldap' || k.kind === 'ssh' ? 'password' : k.kind === 'named' || k.kind === 'other' ? 'value' : 'API key') + ' (optional)', key),
+        k.kind === 'scm' ? [field('New client id', cid), field('New client secret', sec), field('UI API host (optional)', uiHost)] : field('New ' + (k.kind === 'ldap' || k.kind === 'ssh' ? 'password' : k.kind === 'named' || k.kind === 'other' ? 'value' : 'API key') + ' (optional)', key),
         el('button', { class: 'primary', type: 'submit', text: 'Save' }), el('button', { type: 'button', text: 'Cancel', onclick: () => run(showAccount) }));
     tr.replaceChildren(el('td', { text: k.target }), el('td', { colspan: 7 }, form));
     label.focus();
@@ -462,9 +462,9 @@ async function showAccount() {
         const kKey = el('input', { type: 'password', autocomplete: 'new-password' });
         const kId = el('input', { autocomplete: 'off', spellcheck: false }), kSecret = el('input', { type: 'password', autocomplete: 'new-password' });
         // SCM: the host of the internal UI API of the tenant region (AV decoder actions, inline ML, ... of the security
-        // profiles) - empty: the default host (EU)
-        const kUiHost = el('input', { autocomplete: 'off', spellcheck: false, placeholder: 'empty = paas-3.prod.eu.panorama.paloaltonetworks.com' });
-        const fUiHost = field('UI API host (region of the tenant, optional)', kUiHost);
+        // profiles) - empty: found with the run (Subscription Service)
+        const kUiHost = el('input', { autocomplete: 'off', spellcheck: false, placeholder: 'empty = found automatically' });
+        const fUiHost = field('UI API host (optional)', kUiHost);
         const fTarget = field('Host name / IP address', kTarget), fNamed = field('Entry', kNamed), fPort = field('Port', kPort);
         const fKey = field('API key', kKey), fId = field('Client id', kId), fSecret = field('Client secret', kSecret);
         // SCM: the CSV of a service account (download in SCM: client_id,client_secret) - read here in the browser only (the
@@ -582,7 +582,7 @@ async function showAccount() {
             table(['Kind', 'Target', 'Label', 'Key', 'Saved', 'Last used', 'Import', 'API tokens', ''], ks.keys.map(k => el('tr', {},
                 el('td', { text: kindName[k.kind] || k.kind }),
                 el('td', {}, (k.kind === 'scm' || k.kind === 'egressip' ? 'TSG ' : '') + k.target + (k.port ? ':' + k.port : ''),
-                    k.kind === 'scm' ? el('div', { class: 'muted', text: 'UI API: ' + (k.ui_host || 'default (EU)') }) : null), el('td', { text: k.label }),
+                    k.kind === 'scm' ? el('div', { class: 'muted', text: 'UI API: ' + (k.ui_host || 'automatic') }) : null), el('td', { text: k.label }),
                 el('td', { text: k.hint }), el('td', { text: fmtTime(k.created) }), el('td', { text: fmtTime(k.last_used) }),
                 el('td', { class: 'wrap' }, !k.import ? el('span', { class: 'muted', text: 'stored (not for imports)' }) : k.refused ? el('span', { class: 'muted', text: k.refused }) : el('span', { class: 'badge', text: 'yes' })),
                 el('td', {}, k.import ? keyTokenSelect(k) : el('span', { class: 'muted', text: '-' })),

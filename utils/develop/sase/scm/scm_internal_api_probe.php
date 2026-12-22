@@ -41,7 +41,7 @@ PH::print_stdout();
 
 $supportedArguments = array();
 $supportedArguments['in'] = array('niceName' => 'in', 'shortHelp' => 'in=scm-api://<TSG>', 'argDesc' => 'scm-api://[TSG]');
-$supportedArguments['host'] = array('niceName' => 'host', 'shortHelp' => 'internal UI API host (default paas-3.prod.eu.panorama.paloaltonetworks.com)', 'argDesc' => '[host]');
+$supportedArguments['host'] = array('niceName' => 'host', 'shortHelp' => 'internal UI API host (default: the one the Subscription Service names for the tenant, else paas-3.prod.eu.panorama.paloaltonetworks.com)', 'argDesc' => '[host]');
 $supportedArguments['debugapi'] = array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls');
 $supportedArguments['help'] = array('niceName' => 'help', 'shortHelp' => 'this message');
 $usage = "php " . basename(__FILE__) . " in=scm-api://<TSG> [host=<UI API host>]";
@@ -54,7 +54,9 @@ $connector = $util->pan->connector;
 if( !is_object($connector) || get_class($connector) !== "PanSCMAPIConnector" )
     derr("argument in=scm-api://<TSG> is required", null, FALSE);
 
-$host = isset(PH::$args['host']) ? PH::$args['host'] : "paas-3.prod.eu.panorama.paloaltonetworks.com";
+$host = isset(PH::$args['host']) ? PH::$args['host'] : $connector->uiApiHost();
+PH::print_stdout( " - host: " . $host . " (" . ( isset(PH::$args['host']) ? "given" : ( $connector->uiApiHostSource === 'tenant'
+    ? "found: Subscription Service, runtime_attributes.paas_api_url of the tenant" : "default - the Subscription Service names none" ) ) . ")" );
 $base = "https://" . $host;
 
 $EP = rawurlencode("Mobile Users Explicit Proxy");
@@ -118,7 +120,7 @@ foreach( $probes as $label => $path )
 PH::print_stdout();
 PH::print_stdout($ok > 0
     ? "the internal UI API accepts the service account token (see which variant answered 200)"
-    : "no answer with HTTP 2xx - the internal UI API does not accept the service account token (UI session only)");
+    : "no answer with HTTP 2xx - the host is not the one of this tenant (host=, browser developer tools: requests to /api/config/v9.2/...), or the internal UI API does not accept the service account token");
 PH::print_stdout();
 PH::print_stdout("************* END OF SCRIPT " . basename(__FILE__) . " ************");
 PH::print_stdout();

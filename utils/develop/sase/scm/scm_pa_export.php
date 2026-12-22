@@ -56,7 +56,7 @@ $supportedArguments['dlp-predefined-full'] = Array('niceName' => 'dlp-predefined
 $supportedArguments['dlp-predefined-update'] = Array('niceName' => 'dlp-predefined-update', 'shortHelp' => 'dlp area: write the reference dlp_predefined.json of pan-os-php from the predefined entries of this tenant (for the maintainer, on demand)');
 $supportedArguments['dlp-predefined-out'] = Array('niceName' => 'dlp-predefined-out', 'shortHelp' => 'dlp area, with dlp-predefined-update: write the reference into this file instead (the config viewer: the reference of the installation)', 'argDesc' => '[file]');
 $supportedArguments['cie-groups'] = Array('niceName' => 'cie-groups', 'shortHelp' => 'cie area: also read the groups of the directories (cie/05_groups.json) - a large directory takes minutes; default: only how many groups a directory has');
-$supportedArguments['ui-api-host'] = Array('niceName' => 'ui-api-host', 'shortHelp' => 'explicit-proxy area and config-internal: internal UI API host of the tenant region (default ' . SCMPrismaAccessExport::UI_API_HOST_DEFAULT . ', see browser developer tools: requests to /api/config/v9.2/...)', 'argDesc' => '[host]');
+$supportedArguments['ui-api-host'] = Array('niceName' => 'ui-api-host', 'shortHelp' => 'explicit-proxy area and config-internal: internal UI API host of the tenant (default: the one the Subscription Service names for the tenant, else ' . SCMPrismaAccessExport::UI_API_HOST_DEFAULT . '; see browser developer tools: requests to /api/config/v9.2/...)', 'argDesc' => '[host]');
 $supportedArguments['egressip'] = Array('niceName' => 'egressip', 'shortHelp' => 'also download the egress IPs via the Prisma Access egress-IP API (API key from .panconfkeystore egressip_tsg_id<TSG_ID>, else api_key of shared-infrastructure-settings, else asked for)');
 $supportedArguments['egressip-env'] = Array('niceName' => 'egressip-env', 'shortHelp' => 'egress-IP API host api.<env>.datapath.prismaaccess.com: prod8 (default) | prod6 | prod (older tenants) | another prod<N> | auto (prod8, on HTTP 401 / 403 prod6, then prod)', 'argDesc' => 'prod8|prod6|prod|prod<N>|auto');
 $supportedArguments['egressip-key-out'] = Array('niceName' => 'egressip-key-out', 'shortHelp' => 'write the egress-IP API key the SCM API gives in shared-infrastructure-settings (api_key; area infra) into this file (chmod 600, only the key) - e.g. for the key store of the config viewer; the export files keep it redacted', 'argDesc' => '[file]');
@@ -134,6 +134,14 @@ if( $export->configOptions['types'] !== null )
 }
 if( isset(PH::$args['ui-api-host']) && PH::$args['ui-api-host'] !== "" )
     $export->uiApiHost = preg_replace( '#^https?://#', '', rtrim(PH::$args['ui-api-host'], "/") );
+elseif( count(array_intersect( $areas, array( SCMPrismaAccessExport::AREA_EP, SCMPrismaAccessExport::AREA_MU, SCMPrismaAccessExport::AREA_TENANT ) )) > 0
+    || ( in_array( SCMPrismaAccessExport::AREA_CONFIG, $areas, TRUE ) && $export->configOptions['internal'] ) )
+{
+    // the host belongs to the tenant: the Subscription Service names it
+    $export->uiApiHost = $connector->uiApiHost();
+    PH::print_stdout( " * internal UI API host: " . $export->uiApiHost . ( $connector->uiApiHostSource === 'default'
+        ? " (default - the Subscription Service names none for this tenant; another one: ui-api-host=)" : " (" . $connector->uiApiHostSource . ")" ) );
+}
 if( isset(PH::$args['dlp-api-host']) && PH::$args['dlp-api-host'] !== "" )
 {
     $export->dlpApiHost = preg_replace( '#^https?://#', '', rtrim(PH::$args['dlp-api-host'], "/") );

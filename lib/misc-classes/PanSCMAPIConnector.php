@@ -3830,6 +3830,66 @@ class PanSCMAPIConnector
         return TRUE;
     }
 
+    /** @var string|null host of the internal UI API of this tenant (uiApiHost()), null: not asked yet */
+    private $uiApiHostFound = null;
+    /** @var string where the host comes from: 'given' (shadow-scmuiapihost=), 'tenant' (Subscription Service), 'default' */
+    public $uiApiHostSource = 'default';
+
+    /**
+     * host of the internal UI API of the tenant: the one given (shadow-scmuiapihost=), else the one the Subscription
+     * Service names (GET /subscription/v1/instances: runtime_attributes.paas_api_url of the instance - the pages of
+     * Strata Cloud Manager read the same field), else the default host. It belongs to the tenant, not only to its
+     * region (seen: paas-2 and paas-3 of prod.eu, paas-1 of prod.aus). Asked once per run.
+     */
+    public function uiApiHost(): string
+    {
+        if( PH::$shadow_scm_ui_api_host !== null )
+        {
+            $this->uiApiHostSource = 'given';
+            return PH::$shadow_scm_ui_api_host;
+        }
+        if( $this->uiApiHostFound === null )
+        {
+            $api = strpos( (string)$this->url_api, '://qa.' ) !== FALSE ? rtrim( $this->url_api, '/' ) : 'https://api.sase.paloaltonetworks.com';
+            $r = $this->sendSCMAPIRequest( "GET", $api . "/subscription/v1/instances", false, FALSE );
+            $host = $r['errors'] === null && $r['http_code'] < 400 && is_array( $r['json'] ) ? self::uiApiHostOfInstances( $r['json'] ) : null;
+            $this->uiApiHostSource = $host !== null ? 'tenant' : 'default';
+            $this->uiApiHostFound = $host ?? self::UI_API_HOST_DEFAULT;
+        }
+        return $this->uiApiHostFound;
+    }
+
+    /**
+     * the host of the internal UI API an answer of GET /subscription/v1/instances names, null: none. prisma_access
+     * first, then strata_cloud_manager, then any other product. Only hosts of paloaltonetworks.com: the token of the
+     * service account is sent there.
+     */
+    public static function uiApiHostOfInstances( array $answer ): ?string
+    {
+        $list = is_array( $answer['items'] ?? null ) ? $answer['items'] : ( is_array( $answer['data'] ?? null ) ? $answer['data'] : $answer );
+        $found = array();
+        foreach( $list as $i )
+        {
+            if( !is_array( $i ) )
+                continue;
+            $ra = $i['runtime_attributes'] ?? null;
+            if( is_string( $ra ) )
+                $ra = json_decode( $ra, TRUE );
+            $url = is_array( $ra ) ? ( $ra['paas_api_url'] ?? null ) : null;
+            if( !is_string( $url ) || $url === '' )
+                continue;
+            $host = strtolower( (string)parse_url( strpos( $url, '://' ) === FALSE ? 'https://' . $url : $url, PHP_URL_HOST ) );
+            if( !preg_match( '/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+paloaltonetworks\.com$/', $host ) )
+                continue;
+            $app = is_string( $i['app_id'] ?? null ) ? $i['app_id'] : '';
+            $rank = $app === 'prisma_access' ? 0 : ( $app === 'strata_cloud_manager' ? 1 : 2 );
+            if( !isset( $found[$rank] ) )
+                $found[$rank] = $host;
+        }
+        ksort( $found );
+        return count( $found ) > 0 ? reset( $found ) : null;
+    }
+
     /**
      * internal entry of a security profile by uuid; the internal answer of the folder being loaded is read once per
      * type and folder
@@ -3843,7 +3903,7 @@ class PanSCMAPIConnector
         $cacheKey = $folderName . "|" . $folderType;
         if( !isset($this->internalProfileCache[$type][$cacheKey]) )
         {
-            $host = PH::$shadow_scm_ui_api_host !== null ? PH::$shadow_scm_ui_api_host : self::UI_API_HOST_DEFAULT;
+            $host = $this->uiApiHost();
             $url = "https://" . $host . "/api/config/v9.2/Objects/" . self::INTERNAL_PROFILE_TYPES[$type]
                 . "?" . http_build_query( array( 'folder' => $folderName, 'type' => $folderType ), '', '&', PHP_QUERY_RFC3986 );
             $r = $this->sendSCMAPIRequest( "GET", $url, false, FALSE );

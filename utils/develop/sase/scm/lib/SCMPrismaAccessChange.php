@@ -71,7 +71,7 @@ class SCMPrismaAccessChange
     public $tsg;
     public $outdir;
     public $runDir;
-    public $options = array( 'parallel' => 8, 'page_size' => 1000, 'ui_api_host' => SCMPrismaAccessExport::UI_API_HOST_DEFAULT,
+    public $options = array( 'parallel' => 8, 'page_size' => 1000, 'ui_api_host' => null,
         'psk_list' => null, 'secret_list' => null );
 
     /** value of a secret field in the change file: the apply takes the cleartext from psk-list / secret-list */
@@ -476,10 +476,18 @@ class SCMPrismaAccessChange
         return in_array( $folder, SCMPrismaAccessExport::PA_DEPLOYMENT_FOLDERS, TRUE ) ? 'cloud' : 'container';
     }
 
+    /** host of the internal UI API: ui-api-host=, else the one of the tenant (PanSCMAPIConnector::uiApiHost()) */
+    private function uiApiHost()
+    {
+        if( $this->options['ui_api_host'] === null )
+            $this->options['ui_api_host'] = is_object( $this->connector ) && method_exists( $this->connector, 'uiApiHost' ) ? $this->connector->uiApiHost() : SCMPrismaAccessExport::UI_API_HOST_DEFAULT;
+        return $this->options['ui_api_host'];
+    }
+
     /** live entry of the internal UI API; null = not found, false = error */
     public function internalGet( $prefix, $folder, $name )
     {
-        $url = "https://" . $this->options['ui_api_host'] . "/api/config/v9.2/Objects/" . self::INTERNAL_TYPES[$prefix] . "?"
+        $url = "https://" . $this->uiApiHost() . "/api/config/v9.2/Objects/" . self::INTERNAL_TYPES[$prefix] . "?"
             . http_build_query( array( 'folder' => $folder, 'type' => $this->internalFolderType($folder), 'name' => $name ), '', '&', PHP_QUERY_RFC3986 );
         $r = $this->connector->sendSCMAPIRequest( "GET", $url, false, FALSE );
         if( $r['http_code'] == 404 )
@@ -564,7 +572,7 @@ class SCMPrismaAccessChange
             if( $live === false )
             {
                 $r['status'] = $execute ? 'failed' : 'error';
-                $r['message'] = 'internal UI API not reachable / not accepted (host ' . $this->options['ui_api_host'] . ')';
+                $r['message'] = 'internal UI API not reachable / not accepted (host ' . $this->uiApiHost() . ')';
                 $results[] = $r;
                 continue;
             }
@@ -623,7 +631,7 @@ class SCMPrismaAccessChange
             $body = array( 'operations' => array( array( 'payload' => array( 'entry' => $entry ), 'command' => 'edit',
                 'prefix' => $in['prefix'], 'subPath' => "entry[@name=" . $q . "]", 'isNewOnly' => 'no',
                 'folder' => $folder, 'type' => $this->internalFolderType($folder) ) ) );
-            $url = "https://" . $this->options['ui_api_host'] . "/api/config/v9.2/multiConfigure";
+            $url = "https://" . $this->uiApiHost() . "/api/config/v9.2/multiConfigure";
             $answer = $this->connector->sendSCMAPIRequest( "POST", $url, json_encode( $body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), FALSE );
             $ok = $answer['errors'] === null && is_array($answer['json']) && isset($answer['json']['@status']) && $answer['json']['@status'] == 'success';
             $r['status'] = $ok ? 'done' : 'failed';
