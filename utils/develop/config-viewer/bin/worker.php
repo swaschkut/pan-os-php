@@ -650,8 +650,12 @@ function viewerReferences( $type, array $args, $name, $profile = null )
 
 // ---- history on object level (git step 2, lib/ViewerGit.php): one commit per change on refs/viewer/work/<version>
 
-/** the repository of the project and the first commit of the loaded version (when it has none yet) */
-function viewerHistoryStart( string $configFile ): void
+/**
+ * history on object level (git): started when the configuration is loaded and requests are answered already. The first
+ * commit of a version that was never opened holds every object - on a large configuration it takes longer than the
+ * load itself -: a child writes it, nobody waits. What a change needs of it: viewerHistoryReady().
+ */
+function viewerHistoryStart( string $configFile, $server ): void
 {
     $GLOBALS['viewerHistory'] = array( 'commits' => 0 );
     $h = &$GLOBALS['viewerHistory'];
@@ -669,16 +673,68 @@ function viewerHistoryStart( string $configFile ): void
             return;
         }
         $key = basename( $configFile, '.xml' );
-        $t = microtime( TRUE );
+        // a loaded version starts without unsaved changes: no work ref of an earlier load
+        $git->deleteRef( 'refs/viewer/work/' . $key );
+        $h += array( 'git' => $git, 'key' => $key, 'head' => $git->ref( 'refs/viewer/versions/' . $key ) );
+        if( $h['head'] !== null )
+            return;
+        $child = pcntl_fork();
+        if( $child === 0 )
+        {
+            $GLOBALS['viewerIsChild'] = TRUE;
+            fclose( $server );
+            try
+            {
+                $t = microtime( TRUE );
+                $state = ConfigObjectSplit::state( UTIL::$sharedConfig['pan']->xmldoc );
+                $sha = viewerHistoryFirst( $git, $key, $state );
+                viewerLog( sprintf( 'history: %s, %d objects, %.2f s (in the background)', substr( $sha, 0, 12 ), count( $state['entries'] ), microtime( TRUE ) - $t ) );
+            }
+            catch( Throwable $e ) { viewerLog( 'history: ' . $e->getMessage() ); }
+            posix_kill( getmypid(), SIGKILL );
+        }
+        if( $child > 0 )
+            $h['child'] = $child;
+    }
+    catch( Throwable $e )
+    {
+        $h = array( 'commits' => 0, 'error' => $e->getMessage() );
+        viewerLog( 'history: ' . $e->getMessage() );
+    }
+}
+
+/** the first commit of a version: every object of it */
+function viewerHistoryFirst( ViewerGit $git, string $key, array $state ): string
+{
+    return $git->commit( 'refs/viewer/versions/' . $key, null, ConfigObjectSplit::files( $state ), array(),
+        "version " . $key . "\n\nVersion: " . $key . "\n", 'config-viewer', time(), TRUE );
+}
+
+/**
+ * before the first change on the memory: the first commit is there (waits for the child that writes it) and the state
+ * of the objects before the change is known. Must run before the memory changes.
+ */
+function viewerHistoryReady(): void
+{
+    $h = &$GLOBALS['viewerHistory'];
+    if( !isset( $h['git'] ) || isset( $h['state'] ) )
+        return;
+    try
+    {
+        if( isset( $h['child'] ) )
+        {
+            // -1: the child ended before and is reaped already
+            pcntl_waitpid( $h['child'], $st );
+            unset( $h['child'] );
+        }
         $state = ConfigObjectSplit::state( UTIL::$sharedConfig['pan']->xmldoc );
-        $head = $git->ref( 'refs/viewer/versions/' . $key );
-        if( $head === null )
-            $head = $git->commit( 'refs/viewer/versions/' . $key, null, ConfigObjectSplit::files( $state ), array(),
-                "version " . $key . "\n\nVersion: " . $key . "\n", 'config-viewer', time(), TRUE );
-        // a loaded version starts without unsaved changes: its work ref begins at the version again
-        $git->setRef( 'refs/viewer/work/' . $key, $head );
-        $h += array( 'git' => $git, 'key' => $key, 'head' => $head, 'state' => $state );
-        viewerLog( sprintf( 'history: %s, %d objects, %.2f s', substr( $head, 0, 12 ), count( $state['entries'] ), microtime( TRUE ) - $t ) );
+        if( $h['head'] === null )
+            $h['head'] = $h['git']->ref( 'refs/viewer/versions/' . $h['key'] );
+        // the child did not get there (e.g. killed): written here
+        if( $h['head'] === null )
+            $h['head'] = viewerHistoryFirst( $h['git'], $h['key'], $state );
+        $h['git']->setRef( 'refs/viewer/work/' . $h['key'], $h['head'] );
+        $h['state'] = $state;
     }
     catch( Throwable $e )
     {
@@ -1084,7 +1140,6 @@ if( !$first['ok'] || UTIL::$sharedConfig['pan'] === null )
     viewerLog( 'configuration can not be loaded: ' . ( $first['error'] ?? '' ) );
     exit( 6 );
 }
-viewerHistoryStart( $configFile );
 
 viewerUnlink( $sockFile );
 $old = umask( 0177 );
@@ -1100,6 +1155,8 @@ pcntl_signal( SIGUSR1, SIG_DFL );
 pcntl_async_signals( TRUE );
 foreach( array( SIGTERM, SIGINT, SIGHUP ) as $sig )
     pcntl_signal( $sig, function() { if( !$GLOBALS['viewerIsChild'] ) exit( 0 ); posix_kill( getmypid(), SIGKILL ); } );
+// the first commit of the history after the socket is there: the web part does not wait for it
+viewerHistoryStart( $configFile, $server );
 $lastUsed = time();
 $lastAutosave = time();
 $trials = array();
@@ -1239,6 +1296,7 @@ while( TRUE )
             continue;
         }
         // 2. the real run on the memory
+        viewerHistoryReady();
         try
         {
             $r = viewerDecode( viewerRun( $type, $args ) );
