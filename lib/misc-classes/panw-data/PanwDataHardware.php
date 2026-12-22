@@ -811,6 +811,18 @@ class PanwDataHardware extends PanwDataSource
      */
     public static function assign( array $f ): array
     {
+        // Prisma SD-WAN ION: a picture is for the model its name names (ion-3200h-front-panel: ION 3200H, ion-3200-parts:
+        // ION 3200, ion1200-base-model-parts: ION 1200; a variant - cellular, 5G - is the same model); a name without one:
+        // every model of the family
+        if( self::prefix( (string)$f['name'] ) === 'ION' )
+        {
+            foreach( array( 'front', 'back' ) as $side )
+                foreach( (array)( $f[$side] ?? array() ) as $i => $p )
+                    if( preg_match( '/^ion-?(\d{4})(h|-s)?(?![0-9])/', strtolower( pathinfo( (string)parse_url( (string)( $p['url'] ?? '' ), PHP_URL_PATH ), PATHINFO_FILENAME ) ), $mm )
+                        && in_array( $model = 'ION ' . $mm[1] . strtoupper( $mm[2] ?? '' ), (array)$f['models'], TRUE ) )
+                        $f[$side][$i]['models'] = array( $model );
+            return $f;
+        }
         if( self::prefix( (string)$f['name'] ) !== 'PA' )
             return $f;
         $pseudo = function( string $m ) use ( $f ): bool { return $m === $f['name'] || $m . ' Series' === $f['name'] || (bool)preg_match( '/ Series$/', $m ); };
@@ -966,6 +978,11 @@ class PanwDataHardware extends PanwDataSource
             if( !in_array( $m, $families[$home]['models'], TRUE ) )
                 $families[$home]['models'][] = $m;
         }
+        // a model that has a family of its own is not one of another family (the hardware reference of the ION 1200-S names
+        // the ION 1200 as well)
+        $names = array_flip( array_column( $families, 'name' ) );
+        foreach( $families as $i => $f )
+            $families[$i]['models'] = array_values( array_filter( (array)$f['models'], function( $m ) use ( $f, $names ) { return $m === $f['name'] || !isset( $names[$m] ); } ) );
         $rows = array();
         foreach( $families as $f )
         {

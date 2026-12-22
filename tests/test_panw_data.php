@@ -586,6 +586,36 @@ eq( $ports, array(
 $r3440 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3440' ) )['rows'][0];
 eq( array( PanwDataPorts::counts( $r3440['port_list'] ), $r3440['port_list'][2]['physical'], $r3440['port_list'][0]['source'] ),
     array( array( 'RJ-45 (copper)' => 8, 'SFP+ (10G)' => 4, 'QSFP28 (100G)' => 2 ), 2, 'page' ), 'hardware: the port list (physical ports by connector, breakout counted once)' );
+// the port numbers at the start of the text are no count ("Ports 1 through 8 Eight …"), "Ports 23 and 24 Two …", a text per
+// model without "firewall —" ("PA-9550 Two SFP … (Ports 13 and 14) PA-9560 Four SFP … (Ports 17 through 20)")
+$rowText = function( string $model, array $rows ): string {
+    $entries = array();
+    foreach( $rows as $r )
+        foreach( PanwDataPorts::row( $r[0], $r[1] ) as $e )
+            $entries[] = $e;
+    return PanwDataPorts::text( PanwDataPorts::forModel( $model, array( array( 'models' => array(), 'entries' => $entries ) ) ) );
+};
+$newRows = array( array( 'Copper RJ-45 Ports', 'Ports 1 through 8 Eight 10Mbps/100Mbps/1Gbps/10Gbps RJ-45 ports. Port 1 is used for Zero Touch Provisioning (ZTP).' ),
+    array( 'SFP/SFP+ Ports', 'Ports 9 through 20 Twelve 1Gbps/10Gbps SFP/SFP+ ports.' ),
+    array( 'QSFP28 Ports', 'Ports 21 and 22 Two 40Gbps/100Gbps QSFP28 ports.' ) );
+$perModel = array( array( 'SFP Ports', 'PA-9550 Two SFP 1Gbps ports for network traffic. (Ports 13 and 14) PA-9560 Four SFP 1Gbps ports for network traffic. (Ports 17 through 20)' ) );
+eq( array( $rowText( 'PA-9510', $newRows ), $rowText( 'PA-9550', $perModel ), $rowText( 'PA-9560', $perModel ) ),
+    array( "ethernet1/1-1/8: 8x RJ-45 10M/100M/1G/10G (port 1: ZTP)\nethernet1/9-1/20: 12x SFP+ 1G/10G\nethernet1/21-1/22: 2x QSFP28 40G/100G",
+        'ethernet1/13-1/14: 2x SFP 1G', 'ethernet1/17-1/20: 4x SFP 1G' ),
+    'hardware: data ports - port numbers before the count are no count, "Ports 23 and 24", a text per model without "firewall"' );
+// Prisma SD-WAN ION: a picture is for the model its name names (a variant is the same model); a model with a family of
+// its own is not one of another family
+$ion = PanwDataHardware::assign( array( 'name' => 'ION 9300', 'models' => array( 'ION 9300', 'ION 9300H' ), 'parts' => array(),
+    'front' => array( array( 'url' => 'https://x/ion-9300-parts.png', 'models' => array() ), array( 'url' => 'https://x/ion-9300h-c5g-ww-front-panel.jpg', 'models' => array() ),
+        array( 'url' => 'https://x/cgnx-led.png', 'models' => array() ) ), 'back' => array() ) );
+$build = new ReflectionMethod( 'PanwDataHardware', 'build' );
+$build->setAccessible( TRUE );
+$ionRows = $build->invoke( null, array(
+    array( 'key' => 'ion-9100-s', 'name' => 'ION 9100-S', 'kind' => 'Prisma SD-WAN ION', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array( 'ION 9100-S', 'ION 9100' ), 'front' => array(), 'back' => array(), 'parts' => array() ),
+    array( 'key' => 'ion-9100', 'name' => 'ION 9100', 'kind' => 'Prisma SD-WAN ION', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array( 'ION 9100' ), 'front' => array(), 'back' => array(), 'parts' => array() ) ), array() );
+eq( array( array_column( $ion['front'], 'models' ), array_map( function( $r ) { return $r['family'] . ': ' . $r['model']; }, $ionRows ) ),
+    array( array( array( 'ION 9300' ), array( 'ION 9300H' ), array() ), array( 'ION 9100-S: ION 9100-S', 'ION 9100: ION 9100' ) ),
+    'hardware: ION - the pictures per model by their names, a model with a family of its own only there' );
 // every component of the panel tables per model: the number of the drawing, category, a short form, front and back
 $r3260 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3260' ) )['rows'][0];
 eq( array_map( function( $c ) { return $c['panel'] . ' ' . $c['item'] . ' | ' . $c['name'] . ' | ' . $c['category'] . ' | ' . $c['summary']; }, array_values( array_filter( $r3260['parts'], function( $c ) { return strpos( $c['panel'], 'card:' ) !== 0; } ) ) ), array(

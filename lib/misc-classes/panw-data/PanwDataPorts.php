@@ -479,8 +479,10 @@ class PanwDataPorts
         if( preg_match( '/\(?\s*((?:PA-[A-Z0-9-]+(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)?)+)\s+only\b/i', $desc, $m ) )
             $only = PanwDataHardware::modelsIn( $m[1] );
         $notes = self::notes( $desc );
-        // "PA-3220 firewall — Ports 13 through 16 are … PA-3250 and PA-3260 firewalls — Ports 13 through 20 are …"
-        $parts = preg_split( '/((?:PA-[A-Z0-9-]+)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+)PA-[A-Z0-9-]+)*)\s+(?:firewalls?|models?)\s*[—–:-]\s*/i', $desc, -1, PREG_SPLIT_DELIM_CAPTURE );
+        $words = implode( '|', array_map( function( $w ) { return preg_quote( $w, '/' ); }, array_keys( self::WORDS ) ) );
+        // "PA-3220 firewall — Ports 13 through 16 are … PA-3250 and PA-3260 firewalls — Ports 13 through 20 are …", and
+        // "PA-550 Two SFP 1Gbps ports … (Ports 13 and 14) PA-560 Four SFP 1Gbps ports … (Ports 17 through 20)"
+        $parts = preg_split( '/((?:PA-[A-Z0-9-]+)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+)PA-[A-Z0-9-]+)*)\s+(?:(?:firewalls?|models?)\s*[—–:-]\s*|(?=(?:' . $words . ')\s))/i', $desc, -1, PREG_SPLIT_DELIM_CAPTURE );
         $segments = array();
         if( count( $parts ) > 1 )
         {
@@ -489,13 +491,20 @@ class PanwDataPorts
         }
         else
             $segments[] = array( $only, $desc );
-        $range = preg_match( '/\b(\d+)\s*(?:through|to|-|–)\s*(\d+)\b/i', $component, $r ) ? array( (int)$r[1], (int)$r[2] )
-            : ( preg_match( '/\bports?\s+(\d+)\s*(?:through|to|-|–)\s*(\d+)\b/i', $desc, $r ) ? array( (int)$r[1], (int)$r[2] ) : null );
+        $range = preg_match( '/\b(\d+)\s*(?:through|to|-|–)\s*(\d+)\b/i', $component, $r ) ? array( (int)$r[1], (int)$r[2] ) : null;
         if( $range === null && preg_match( '/\bport\s+(\d+)\b/i', $component, $r ) )
             $range = array( (int)$r[1], (int)$r[1] );
         $out = array();
         foreach( $segments as list( $models, $text ) )
         {
+            // the port numbers of the row: of its component, else the ones its text starts with or names in brackets
+            // ("Ports 1 through 8 Eight …", "Ports 23 and 24 Two …", "… (Ports 13 and 14)"), else the first range of
+            // the text of the model (of the description)
+            $own = $range;
+            if( $own === null && preg_match( '/(?:^\s*|\(\s*)ports?\s+(\d+)\s*(?:through|to|-|–|and)\s*(\d+)\b/i', $text, $r ) )
+                $own = array( (int)$r[1], (int)$r[2] );
+            if( $own === null && preg_match( '/\bports?\s+(\d+)\s*(?:through|to|-|–)\s*(\d+)\b/i', count( $segments ) > 1 ? $text : $desc, $r ) )
+                $own = array( (int)$r[1], (int)$r[2] );
             $subs = array();
             if( preg_match_all( '/\bports?\s+(\d+)\s*(?:through|to|-|–)\s*(\d+)\s+(?:are|is)\s+(.+?)(?=,?\s+and\s+ports?\s+\d|\.\s|\.$|;|$)/i', $text, $sm, PREG_SET_ORDER ) )
                 foreach( $sm as $s )
@@ -503,16 +512,17 @@ class PanwDataPorts
             if( count( $subs ) === 0 )
             {
                 $count = null;
-                // the first number (word or digits) before the connector: "Twelve RJ-45 …", "(PA-3260 only) Two QSFP+ …"
-                $words = implode( '|', array_map( function( $w ) { return preg_quote( $w, '/' ); }, array_keys( self::WORDS ) ) );
-                if( preg_match( '/(?<![\w-])(' . $words . '|\d{1,2})\s+(?:[\w\/+().-]+\s+){0,4}?(?:RJ-?45|SFP|QSFP|ports?|combo|copper|ethernet)/i', $text, $cm ) )
+                // the first number (word or digits) before the connector: "Twelve RJ-45 …", "(PA-3260 only) Two QSFP+ …" -
+                // not a port number ("Ports 1 through 8 Eight …": eight, not one)
+                $plain = (string)preg_replace( '/\bports?\s+\d+\s*(?:through|to|-|–|and)\s*\d+\b/i', ' ', $text );
+                if( preg_match( '/(?<![\w-])(' . $words . '|\d{1,2})\s+(?:[\w\/+().-]+\s+){0,4}?(?:RJ-?45|SFP|QSFP|ports?|combo|copper|ethernet)/i', $plain, $cm ) )
                     $count = self::number( $cm[1] );
                 $types = $baseTypes;
                 // "SFP ports … SFP (1Gbps) or SFP+ (10Gbps)": both (a copper port stays copper)
                 foreach( self::types( $text ) as $t )
                     if( !in_array( $t, $types, TRUE ) && $t !== 'RJ-45' && !in_array( 'RJ-45', $baseTypes, TRUE ) )
                         $types[] = $t;
-                $out[] = self::entry( $models, $range, $count, $types, self::speeds( $text ), $notes );
+                $out[] = self::entry( $models, $own, $count, $types, self::speeds( $text ), $notes );
             }
             else
                 foreach( $subs as list( $from, $to, $what ) )

@@ -57,6 +57,11 @@ a marker sits on that disc, with its number. The files of this folder were made 
 2026-12-18 - the discs found in the picture, the number of every disc checked by eye. A drawing the vendor replaces by
 another file has no markers until its file is added.
 
+The drawings of Prisma SD-WAN ION carry outlined call-outs (a circle line with a black number) below the device: the
+markers sit on them (ION 5200, ION 9200, ION 1200, ION 1200-S, ION 3200, ION 3200H - PANW data of 2026-12-20). The
+drawings of the variants (cellular, 5G) have none: their tables number the components differently from the table of the
+model, which is the one shown.
+
 ## models/<model key>.json - "like"
 
 `"like": { "back": "PA-5220" }` (or `"front"`): the panel of this model is the one of that model - its drawings and its
