@@ -93,7 +93,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
     // zone and application (filters, groups) before every step that loads rules (tag, rule, ..): a rule naming an object
     // not loaded yet makes a placeholder of that name, and the object itself was then left out as already there
     const ALL_UTIL_TYPES = array( 'log-profile', 'zone-protection-profile', 'zone', 'application', 'tag', 'upload', 'rule', 'profile',
-        'schedule', 'securityprofile', 'securityprofilegroup', 'address', 'service', 'device', 'network' );
+        'schedule', 'securityprofile', 'securityprofilegroup', 'address', 'service', 'device', 'network', 'certificate' );
 
     /**
      * the whole export into a BuckbeakConf (all containers, all types the loader knows) - e.g. as the original for

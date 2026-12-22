@@ -971,6 +971,12 @@ class PanSCMAPIConnector
         {
             $this->typeArray[] = "external-dynamic-lists";
         }
+        elseif( $utilType == "certificate" || $utilType == "certificate-profile" )
+        {
+            // the certificates before the profiles that name them as CA
+            foreach( array_keys( self::CERTIFICATE_XML_TYPES ) as $t )
+                $this->typeArray[] = $t;
+        }
         else
         {
             derr("PAN-OS-PHP connection method 'scm-api://' - do not yet support this UTIL type: '" . $utilType . "'", null, FALSE);
@@ -1068,6 +1074,10 @@ class PanSCMAPIConnector
             return "zones";
         elseif( get_class($object) == "ZoneProtectionProfile" )
             return "zone-protection-profiles";
+        elseif( get_class($object) == "Certificate" )
+            return "certificates";
+        elseif( get_class($object) == "CertificateProfile" )
+            return "certificate-profiles";
 
 
         elseif( get_class($object) == "LogProfile" )
@@ -1171,6 +1181,8 @@ class PanSCMAPIConnector
         // NGFW device settings
         elseif( in_array( $type, self::DEVICE_SETTINGS_TYPES, TRUE ) )
             $url .= "/config/device/v1/" . $type . "?".$foldertype."=" . urlencode( $folderName );
+        elseif( isset( self::CERTIFICATE_XML_TYPES[$type] ) )
+            $url .= "/config/identity/v1/" . $type . "?".$foldertype."=" . urlencode( $folderName );
         elseif( $type !== null
             && ( strpos( $type, "-rules") !== FALSE || strpos( $type, "-profiles") !== FALSE || strpos( $type, "profile-groups") !== FALSE || $type === "url-categories" )
             && $type !== "log-forwarding-profiles" && $type !== "hip-profiles"
@@ -1834,6 +1846,78 @@ class PanSCMAPIConnector
         return $profile;
     }
 
+    /** certificates and certificate profiles (Identity Services API): SCM type => [tag below the location, store, class] */
+    const CERTIFICATE_XML_TYPES = array(
+        'certificates' => array( 'certificate', 'certificateStore', 'Certificate' ),
+        'certificate-profiles' => array( 'certificate-profile', 'certificateProfileStore', 'CertificateProfile' ) );
+
+    /** the names of PAN-OS that are not the SCM name with "-" instead of "_" */
+    const CERTIFICATE_XML_NAMES = array( 'ca_certificates' => 'CA', 'ocsp_verify_cert' => 'ocsp-verify-certificate' );
+
+    /**
+     * a certificate / certificate profile of SCM as the PAN-OS entry of its folder / snippet / device. The API gives the
+     * certificate only (public_key), never its private key: the entry has no <private-key>.
+     */
+    private function SCM_API_certificate_import( $type, $object, $sub )
+    {
+        list( $tag, $storeName, $class ) = self::CERTIFICATE_XML_TYPES[$type];
+        if( !isset( $object['name'] ) || !is_scalar( $object['name'] ) || (string)$object['name'] === '' || !isset( $sub->$storeName ) )
+            return null;
+        $store = $sub->$storeName;
+        if( $store->find( (string)$object['name'], null, FALSE ) !== null )
+            return null;
+        if( $store->xmlroot === null )
+            $store->xmlroot = DH::findFirstElementOrCreate( $tag, $sub->xmlroot );
+
+        $fields = array_diff_key( $object, array_flip( self::NETWORK_XML_SKIP ), array( 'private_key' => TRUE ) );
+        $fields = array_filter( $fields, function( $v ) { return $v !== null && $v !== '' && $v !== array(); } );
+        if( isset( $fields['public_key'] ) && is_string( $fields['public_key'] ) )
+            $fields['public_key'] = self::certificatePem( $fields['public_key'] );
+
+        $entry = $store->xmlroot->ownerDocument->createElement( 'entry' );
+        $entry->setAttribute( 'name', (string)$object['name'] );
+        self::jsonToXml( $entry, self::renameKeys( $fields, self::CERTIFICATE_XML_NAMES ) );
+
+        $new = new $class( (string)$object['name'], $store );
+        $new->load_from_domxml( $entry );
+        $new->owner = null;
+        if( $class === 'Certificate' )
+            $store->addCertificate( $new );
+        else
+        {
+            $store->addCertificateProfile( $new );
+            // the CA certificates: this location and the ones above it (a snippet: again when all is loaded)
+            $new->resolveCACertificates();
+        }
+        if( isset( $object['id'] ) )
+            $new->setSaseID( $object['id'] );
+        return $new;
+    }
+
+    /** the certificate as PEM text: the answer can be PEM, or its base64 body only */
+    public static function certificatePem( string $text ): string
+    {
+        $text = trim( str_replace( "\r", '', $text ) );
+        if( strpos( $text, '-----BEGIN' ) !== FALSE )
+            return $text;
+        $raw = base64_decode( preg_replace( '/\s+/', '', $text ), TRUE );
+        if( $raw === FALSE || $raw === '' )
+            return $text;
+        if( strpos( $raw, '-----BEGIN CERTIFICATE' ) !== FALSE )
+            return trim( str_replace( "\r", '', $raw ) );
+        // DER: an ASN.1 sequence
+        return $raw[0] === "\x30" ? "-----BEGIN CERTIFICATE-----\n" . chunk_split( base64_encode( $raw ), 64, "\n" ) . "-----END CERTIFICATE-----" : $text;
+    }
+
+    /** keys renamed at every depth */
+    private static function renameKeys( array $value, array $names ): array
+    {
+        $out = array();
+        foreach( $value as $k => $v )
+            $out[is_string( $k ) && isset( $names[$k] ) ? $names[$k] : $k] = is_array( $v ) ? self::renameKeys( $v, $names ) : $v;
+        return $out;
+    }
+
     private function importConfigObjects( $baseSub, $folder, $type, $jsonArray, array &$pendingMembers, array &$skippedDynamic )
     {
         foreach( $jsonArray['data'] as $object )
@@ -2176,6 +2260,10 @@ class PanSCMAPIConnector
             elseif( isset( self::PROFILE_XML_TYPES[$type] ) )
             {
                 $this->SCM_API_profile_import( $type, $object, $sub );
+            }
+            elseif( isset( self::CERTIFICATE_XML_TYPES[$type] ) )
+            {
+                $this->SCM_API_certificate_import( $type, $object, $sub );
             }
             elseif( $type === "log-forwarding-profiles" )
             {

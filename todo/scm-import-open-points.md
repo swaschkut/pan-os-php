@@ -1,6 +1,6 @@
 # SCM import – open points after the runs of 2026-12-22
 
-**Status:** documented, nothing of it built yet
+**Status:** certificates and certificate profiles built (2026-12-22), the rest documented
 **Code reference:** `beta` `f1cdb634`
 **Files:** `utils/develop/sase/scm/lib/SCMPrismaAccessExport.php` (export), `lib/misc-classes/PanSCMExportConnector.php`,
 `lib/misc-classes/PanSCMAPIConnector.php` (export → XML)
@@ -11,7 +11,7 @@ Four points left from the SCM config import of the config viewer (`type=scm-expo
 | # | Point | What is missing for the user | Next step | Order |
 |---|---|---|---|---|
 | 1 | internal UI API: 0 entries, an error per folder | AV decoder, inline ML, inline cloud analysis, advanced DNS | find the reason with a new run | 1 |
-| 2 | `certificates` not converted | certificates in the XML / viewer | build | 2 |
+| 2 | `certificates`, `certificate-profiles` | - | **built**, open: check with a tenant | 2 |
 | 3 | `sdwan-rules` not converted | SD-WAN rules in the XML / viewer | look at the 16 objects, then decide | 3 |
 | 4 | subinterfaces of a firewall: `ethernet-interface param missing` | layer 2 / layer 3 subinterfaces of NGFW devices | check the parameter with a probe, then build | 4 |
 | 5 | other types not converted | single network / BGP / identity objects | only when a report needs them | later |
@@ -51,12 +51,13 @@ folder, snippet, cloud and device; the expiry and chain checks work on them.
 
 **To do**
 
-- [ ] Look at the fields of the API answer (synthetic copy for the test) and map them to the PAN-OS entry.
-- [ ] Read the types in `PanSCMAPIConnector`: certificates before certificate profiles, before what names them.
+- [x] Look at the fields of the API answer (synthetic copy for the test) and map them to the PAN-OS entry.
+- [x] Read the types in `PanSCMAPIConnector`: certificates before certificate profiles, before what names them.
+- [ ] Form of `public_key` in a real answer (PEM or base64 - both are read).
 - [ ] How many of the 232 are of the tenant, how many predefined? Predefined ones as the other predefined objects.
 - [ ] `trusted-certificate-authorities`: decide whether they are needed (thousands of rows, almost all predefined).
-- [ ] The API returns no private key: the entry must not look as if it had one (upload, migration, report).
-- [ ] Test in `tests/test_scm_export_xml_coverage.php`; `type=certificate` lists them with the expiry date.
+- [x] The API returns no private key: the entry must not look as if it had one (upload, migration, report).
+- [x] Test: `tests/test_scm_certificates.php`; `type=certificate` lists them with the expiry date.
 
 **Done when** `certificates` and `certificate-profiles` are gone from the list "not converted" and `type=certificate`
 works on the XML of an import.
