@@ -366,6 +366,8 @@ contains `container`, `container_kind`, `inherited_skipped` (objects of other ow
 `best-practice` of the predefined snippet `default`, attached to `All`) are kept in `snippets/<snippet>/` (`"predefined":
 true`, `fetched_as` inherited; not with `container=`) - read by `in=scm-export://`, not listed in the manifest endpoints
 (compare / sync / change leave predefined content out); counted in `manifest.json` → `config.predefined_snippets_inherited`.
+The same for the security / decryption profiles and profile groups of the owner `predefined` (e.g. `best-practice`):
+`snippets/predefined/`; its other objects (regions, certificate authorities, …) are counted only.
 Other inherited objects whose owner is not exported (`container=` filter, device folders) are counted per owner in
 `manifest.json` → `config.owners_not_exported` (each object once).
 

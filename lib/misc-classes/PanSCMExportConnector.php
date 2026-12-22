@@ -90,9 +90,9 @@ class PanSCMExportConnector extends PanSCMAPIConnector
     /** UTIL types whose SCM types together cover everything the loader knows */
     // order: referenced types first (log forwarding / zone protection profiles, tags) - the objects that refer to
     // them get their references while loading
-    // zone before every step that loads rules (tag, rule, ..): a rule naming a zone not loaded yet makes a placeholder
-    // of that name, and the zone itself was then left out as already there
-    const ALL_UTIL_TYPES = array( 'log-profile', 'zone-protection-profile', 'zone', 'tag', 'application', 'upload', 'rule', 'profile',
+    // zone and application (filters, groups) before every step that loads rules (tag, rule, ..): a rule naming an object
+    // not loaded yet makes a placeholder of that name, and the object itself was then left out as already there
+    const ALL_UTIL_TYPES = array( 'log-profile', 'zone-protection-profile', 'zone', 'application', 'tag', 'upload', 'rule', 'profile',
         'schedule', 'securityprofile', 'securityprofilegroup', 'address', 'service', 'device', 'network' );
 
     /**
@@ -105,8 +105,20 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         $folders = PanSCMAPIConnector::$folderArray;
         $folders = array_merge( $folders, $this->getSnippetsavailable($pan) );
         $folders = array_merge( $folders, $this->getFolderavailable($pan) );
+        // objects of the owner "predefined", the snippet list of the tenant does not name their snippet
+        if( isset( $this->files['snippet']['predefined'] ) && $pan->findSnippet( 'predefined-snippet' ) === null )
+        {
+            $pan->createSnippet( 'predefined-snippet' )->setPredefined( true );
+            $folders[] = 'predefined-snippet';
+        }
         $folders = array_values(array_unique($folders));
         // parents and attached snippets before a folder (PanSCMAPIConnector::loadOrder)
+        // the predefined objects of SCM are available everywhere: attached to 'All' in memory only, as a file is loaded
+        // (Container::load_from_domxml) - without it a profile group / decryption rule did not find 'best-practice'
+        $all = $pan->findContainer( 'All' );
+        $predefined = $pan->findSnippet( 'predefined-snippet' );
+        if( $all !== null && $predefined !== null && !in_array( $predefined, (array)$all->getAttachedSnippets(), TRUE ) )
+            $all->addSnippet( $predefined, FALSE );
         $folders = PanSCMAPIConnector::loadOrder( $pan, $folders );
         $loaded = array();
         foreach( $folders as $folder )
@@ -342,10 +354,21 @@ class PanSCMExportConnector extends PanSCMAPIConnector
                     elseif( strpos($type, "-rules") !== FALSE && $prePost == "pre" && isset($this->files[$k][$n][$type]) )
                         $file = $this->files[$k][$n][$type];
                 }
-        if( $file === null )
+        // the owner "predefined" of the API is the snippet predefined-snippet; its own query answers without these objects
+        $more = $kind == 'snippet' && $folderName === 'predefined-snippet' ? ( $this->files['snippet']['predefined'][$key] ?? null ) : null;
+        if( $file === null && $more === null )
             return null;
         PH::print_stdout( "       - " . $type . ( strpos($type, "-rules") !== FALSE ? " (" . $prePost . ")" : "" ) . " - " . $foldertype . " - " . $folderName . " [export]" );
-        $r = $this->readFile( $file );
+        $r = $file !== null ? $this->readFile( $file ) : null;
+        if( $more !== null && ( $m = $this->readFile( $more ) ) !== null )
+        {
+            $data = $r !== null ? $r['data'] : array();
+            $ids = array_flip( array_filter( array_column( $data, 'id' ), 'is_scalar' ) );
+            foreach( $m['data'] as $o )
+                if( is_array( $o ) && !( isset( $o['id'] ) && isset( $ids[$o['id']] ) ) )
+                    $data[] = $o;
+            $r = array( 'data' => $data, 'total' => count( $data ), 'limit' => count( $data ) + 1, 'offset' => 0 );
+        }
         // objects of the folder "Prisma Access" carry the former owner name "Shared": they belong to this folder
         if( $r !== null )
             foreach( $r['data'] as $i => $e )

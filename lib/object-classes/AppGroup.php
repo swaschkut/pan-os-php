@@ -95,7 +95,9 @@ class AppGroup extends App
         }
         ksort( $this->groupapps );
 
-        $this->rewriteMembersXML();
+        // the same name (a placeholder replaced by its object): the XML and its order stay
+        if( $new === null || $new->name() !== $old->name() )
+            $this->rewriteMembersXML();
 
         return TRUE;
     }

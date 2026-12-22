@@ -50,12 +50,15 @@ class StandInPredefinedSnippetConnector
         'zone-protection-profiles' => array(
             'snippet:DEF' => array( array( 'id' => 'p1', 'name' => 'zpp-predef', 'folder' => 'All', 'snippet' => 'DEF' ) ),
             'folder:ngfw-shared' => array( array( 'id' => 'p2', 'name' => 'zpp-own', 'folder' => 'ngfw-shared' ) ) ),
+        // the owner "predefined": only the folder answers hold its objects
+        'decryption-profiles' => array( 'snippet:predefined' => array( array( 'id' => 'd1', 'name' => 'dec-bp', 'snippet' => 'predefined' ) ) ),
+        'regions' => array( 'snippet:predefined' => array( array( 'id' => 'g1', 'name' => 'region-x', 'snippet' => 'predefined' ) ) ),
         'zones' => array(
             'folder:ngfw-shared' => array(
                 array( 'id' => 'z1', 'name' => 'z-predef', 'folder' => 'ngfw-shared', 'network' => array( 'layer3' => array(), 'zone_protection_profile' => 'zpp-predef' ) ),
                 array( 'id' => 'z2', 'name' => 'z-own', 'folder' => 'ngfw-shared', 'network' => array( 'layer3' => array(), 'zone_protection_profile' => 'zpp-own' ) ) ) ),
     );
-    const CHAIN = array( 'All' => array( 'folder:All', 'snippet:DEF' ), 'ngfw-shared' => array( 'folder:ngfw-shared', 'folder:All', 'snippet:DEF' ) );
+    const CHAIN = array( 'All' => array( 'folder:All', 'snippet:DEF', 'snippet:predefined' ), 'ngfw-shared' => array( 'folder:ngfw-shared', 'folder:All', 'snippet:DEF', 'snippet:predefined' ) );
 
     private function answer( $data, $limit )
     {
@@ -103,7 +106,7 @@ $run = function( $label, $containers = null ) use ( $tmp ) {
     $con = new StandInPredefinedSnippetConnector();
     $e = new SCMPrismaAccessExport( $con, '1234567890', $tmp . '/' . $label, null, array( SCMPrismaAccessExport::AREA_CONFIG ) );
     $opt = $e->configOptions;
-    $opt['types'] = array( 'zone-protection-profiles', 'zones' );
+    $opt['types'] = array( 'zone-protection-profiles', 'zones', 'decryption-profiles', 'regions' );
     $opt['internal'] = FALSE;
     $opt['parallel'] = 1;
     $opt['containers'] = $containers;
@@ -134,8 +137,8 @@ $m = json_decode( (string)file_get_contents( $dir . '/manifest.json' ), TRUE );
 eq( count( array_filter( $m['endpoints'], function( $x ) { return ( $x['container'] ?? null ) === 'DEF'; } ) ), 0,
     'manifest: no endpoint of the predefined snippet (compare / sync / change leave it out)' );
 eq( array( $m['config']['owners_not_exported'] ?? null, $m['config']['predefined_snippets_inherited'] ?? null ),
-    array( array(), array( 'snippet:DEF' => array( 'zone-protection-profiles' => 1 ) ) ),
-    'manifest: kept objects are not counted as not exported - config.predefined_snippets_inherited' );
+    array( array( 'snippet:predefined' => 1 ), array( 'snippet:DEF' => array( 'zone-protection-profiles' => 1 ), 'snippet:predefined' => array( 'decryption-profiles' => 1 ) ) ),
+    'manifest: kept objects are not counted as not exported - config.predefined_snippets_inherited; of the owner "predefined" the profiles are kept, the regions counted' );
 
 // 2. the import of the export (config viewer: scm-export-xml / in=scm-export://): the zone finds the profile of the
 // predefined snippet attached to All - no warning

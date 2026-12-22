@@ -161,6 +161,10 @@ class PanSCMAPIConnector
                     $visit( $b, $nameOf[spl_object_id( $b )] ?? $b->name(), $depth + 1 );
             $out[] = $name;
         };
+        // the predefined objects first: profile groups and rules everywhere name them (e.g. the profiles 'best-practice')
+        foreach( $subs as list( $name, $o ) )
+            if( $o !== null && $name === 'predefined-snippet' )
+                $visit( $o, $name, 0 );
         foreach( $subs as list( $name, $o ) )
         {
             if( $o === null )
@@ -1094,16 +1098,26 @@ class PanSCMAPIConnector
             PH::print_stdout();
         }
 
-        $header = array("Authorization: Bearer {$this->access_token}");
+        for( $attempt = 0; ; $attempt++ )
+        {
+            $token = $this->access_token;
+            $header = array("Authorization: Bearer {$token}");
 
-        $this->curlRequest( $url, $header );
+            $this->curlRequest( $url, $header );
 
 
-        $response = curl_exec($this->_curl_handle);
-        $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
-        $curlError = $response === false ? curl_error($this->_curl_handle) : null;
+            $response = curl_exec($this->_curl_handle);
+            $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
+            $curlError = $response === false ? curl_error($this->_curl_handle) : null;
 
-        $jsonArray = ( $response !== false && $response !== '' ) ? json_decode($response, TRUE) : null;
+            $jsonArray = ( $response !== false && $response !== '' ) ? json_decode($response, TRUE) : null;
+            if( !isset( self::$tokenRetryWait[$attempt] ) || !self::isTokenError( self::errorsOf( $jsonArray, $httpCode, $response, $curlError ) ) )
+                break;
+            $this->tokenRetryText( self::$tokenRetryWait[$attempt], $url );
+            sleep( self::$tokenRetryWait[$attempt] );
+            $this->dropAccessToken( $token );
+            $this->getAccessToken();
+        }
         // stops on tenant-wide errors (connection, token, IP allow list) and on '_errors'; others are reported
         $this->displayCurlResponse($response, $url, $jsonArray, $httpCode, $curlError);
 
@@ -2897,6 +2911,18 @@ class PanSCMAPIConnector
         // every form of error of the APIs (errorsOf): '_errors', 'error' (e.g. NETWORK_IP_RESTRICTED), OAuth, HTTP, curl
         $errors = self::errorsOf( $jsonArray, $httpCode, $response, $curlError );
 
+        // the token is refused: nothing was read or written - the same request with a new token
+        if( isset( self::$tokenRetryWait[$this->tokenAttempt] ) && $errors !== null && self::isTokenError( $errors ) )
+        {
+            $refused = $this->access_token;
+            $this->tokenRetryText( self::$tokenRetryWait[$this->tokenAttempt], $url );
+            sleep( self::$tokenRetryWait[$this->tokenAttempt] );
+            $this->dropAccessToken( $refused );
+            $this->tokenAttempt++;
+            return $this->sendSCMAPIRequest( $requestMethod, $url, $body, $exitOnError, $extraHeaders );
+        }
+        $this->tokenAttempt = 0;
+
         // tenant-wide errors (IP allow list, token): every further request fails the same way - stop with the reason
         // (connection errors are returned: the callers retry them)
         if( $errors !== null && $curlError === null && self::isFatalError( $errors ) )
@@ -3132,7 +3158,9 @@ class PanSCMAPIConnector
         }
 
         $mh = curl_multi_init();
-        $running = array();    // (int)handle id => [handle, key, offset, attempt]
+        $running = array();    // (int)handle id => [handle, key, offset, attempt, token]
+        $tokenAttempts = array();   // key|offset => requests repeated with a new token
+        $tokenTextUntil = 0;
 
         while( count($queue) > 0 || count($running) > 0 )
         {
@@ -3165,7 +3193,7 @@ class PanSCMAPIConnector
                 curl_setopt( $ch, CURLOPT_HEADER, TRUE );
                 curl_setopt( $ch, CURLOPT_TIMEOUT, 300 );
                 curl_multi_add_handle( $mh, $ch );
-                $running[(int)$ch] = array( $ch, $key, $offset, $attempt );
+                $running[(int)$ch] = array( $ch, $key, $offset, $attempt, $this->access_token );
                 $this->parallelRequests++;
             }
             $queue = array_values( $queue );
@@ -3185,7 +3213,7 @@ class PanSCMAPIConnector
             while( ( $info = curl_multi_info_read($mh) ) !== FALSE )
             {
                 $ch = $info['handle'];
-                list( , $key, $offset, $attempt ) = $running[(int)$ch];
+                list( , $key, $offset, $attempt, $token ) = $running[(int)$ch];
                 unset( $running[(int)$ch] );
 
                 $raw = curl_multi_getcontent( $ch );
@@ -3213,6 +3241,19 @@ class PanSCMAPIConnector
                 }
 
                 $answerErrors = self::errorsOf( $json, $httpCode, $body, $curlError );
+                // the token is refused: the same request again with a new one (one message for the requests running together)
+                $n = $tokenAttempts[$key . '|' . $offset] ?? 0;
+                if( isset( self::$tokenRetryWait[$n] ) && $answerErrors !== null && self::isTokenError( $answerErrors ) )
+                {
+                    $tokenAttempts[$key . '|' . $offset] = $n + 1;
+                    $wait = self::$tokenRetryWait[$n];
+                    if( microtime(TRUE) >= $tokenTextUntil )
+                        $this->tokenRetryText( $wait, $urls[$key] );
+                    $tokenTextUntil = microtime(TRUE) + $wait;
+                    $this->dropAccessToken( $token );
+                    $queue[] = array( $key, $offset, $attempt, microtime(TRUE) + $wait );
+                    continue;
+                }
                 // tenant-wide errors (IP allow list, token): stop with the reason (connection errors are retried)
                 if( $answerErrors !== null && $curlError === null && self::isFatalError( $answerErrors ) )
                     derr( self::errorText( $answerErrors, $urls[$key] ), null, FALSE );
@@ -3515,6 +3556,7 @@ class PanSCMAPIConnector
         'invalid_client' => 'client_id / client_secret of the service account are not valid (pan-os-php type=key-manager add=scm-service-account file=…)',
         'invalid_scope' => 'the service account has no access to this TSG (tsg_id) - or the tenant is not in the production environment (QA: shadow-saseapiqa)',
         'HTTP 401' => 'the access token is not accepted - service account / TSG',
+        'AUTHN_INVALID_TOKEN' => 'the API refused the access token, also new ones - problem of the API (try again later) or of the service account',
         'HTTP 403' => 'the role of the service account does not allow this (Strata Cloud Manager: Identity & Access, roles of the service account)',
         'ACCESS_DENIED' => 'the role of the service account does not allow this (Strata Cloud Manager: Identity & Access, roles of the service account)',
         'HTTP 429' => 'too many requests - rate limit of the API, try again later',
@@ -3570,6 +3612,33 @@ class PanSCMAPIConnector
                 return TRUE;
         }
         return FALSE;
+    }
+
+    /** @var int sendSCMAPIRequest(): the current request was repeated so often with a new token */
+    private $tokenAttempt = 0;
+
+    /** seconds to wait before a request is repeated with a new access token */
+    public static $tokenRetryWait = array( 2, 10, 30 );
+
+    /** the API refuses the access token (AUTHN_INVALID_TOKEN, expired): it also happens with a token just issued */
+    public static function isTokenError( $errors ): bool
+    {
+        foreach( (array)$errors as $e )
+            if( is_array( $e ) && ( stripos( (string)( $e['code'] ?? '' ), 'INVALID_TOKEN' ) !== FALSE || stripos( (string)( $e['code'] ?? '' ), 'TOKEN_EXPIRED' ) !== FALSE ) )
+                return TRUE;
+        return FALSE;
+    }
+
+    /** the token of a refused request is not used again: getAccessToken() asks for a new one (not when another request did so already) */
+    private function dropAccessToken( $refused ): void
+    {
+        if( $this->access_token === $refused )
+            $this->access_token = null;
+    }
+
+    private function tokenRetryText( $wait, $url ): void
+    {
+        PH::print_stdout( "     ! access token refused by the API - new token, again in " . $wait . "s: " . self::urlWithoutQuerySecrets( $url ) );
     }
 
     private function displayCurlResponse( $response, $url, $jsonArray = null, $httpCode = 0, $curlError = null )
@@ -3700,7 +3769,9 @@ class PanSCMAPIConnector
             return;
         if( isset($object['folder']) && $object['folder'] === 'predefined' )
             return;
-        if( $sub->appStore->find($object['name'], null, false) !== null )
+        // a placeholder ( a group or a rule loaded before names it ) is replaced by the object, it does not hide it
+        $placeholder = $sub->appStore->find($object['name'], null, false);
+        if( $placeholder !== null && !$placeholder->isTmp() )
             return;
 
         $tags = array( 'application-groups' => 'application-group', 'application-filters' => 'application-filter', 'applications' => 'application' );
@@ -3778,10 +3849,14 @@ class PanSCMAPIConnector
             $store->apps_custom[$app->name()] = $app;
         }
         $app->xmlroot = $entry;
+        if( $placeholder !== null )
+            $store->remove( $placeholder );
         $store->addApp( $app );
         $app->load_from_domxml( $entry );
         if( isset($object['id']) && method_exists($app, 'setSaseID') )
             $app->setSaseID( $object['id'] );
+        if( $placeholder !== null )
+            $placeholder->replaceMeGlobally( $app );
     }
 
     /**

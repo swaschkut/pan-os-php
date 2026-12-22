@@ -1159,6 +1159,10 @@ class AppStore extends ObjStore
      */
     public function remove( $Obj )
     {
+        // a placeholder (name only): nothing in the XML
+        if( $Obj->isTmp() )
+            return parent::remove( $Obj );
+
         if( $Obj->isApplicationCustom() || $Obj->isApplicationFilter() || $Obj->isApplicationGroup() )
         {
             $ret = parent::remove( $Obj );

@@ -3016,6 +3016,14 @@ class SCMPrismaAccessExport
     /** owners of predefined content - not in the folder / snippet list, never exported (counted only) */
     const PREDEFINED_OWNERS = array( 'snippet:predefined', 'folder:predefined' );
 
+    /**
+     * types whose objects of the owner "predefined" are kept (config/snippets/predefined/, no query of their own): what
+     * profile groups and rules of the tenant name, e.g. the profiles "best-practice". The rest (regions, certificate
+     * authorities, ...) is counted only.
+     */
+    const PREDEFINED_KEPT_TYPES = array( 'anti-spyware-profiles', 'vulnerability-protection-profiles', 'wildfire-anti-virus-profiles',
+        'dns-security-profiles', 'file-blocking-profiles', 'url-access-profiles', 'decryption-profiles', 'profile-groups' );
+
     /** leaf count check: names of objects without a folder / snippet field (predefined entries, visible everywhere) */
     const NO_OWNER = '(no owner)';
 
@@ -3307,6 +3315,8 @@ class SCMPrismaAccessExport
             foreach( $hierarchy['snippets'] as $sn )
                 if( isset($sn['type']) && $sn['type'] === 'predefined' && !isset($exported['snippet:' . $sn['name']]) )
                     $predefinedKept['snippet:' . $sn['name']] = $sn['name'];
+        if( $opt['containers'] === null )
+            $predefinedKept['snippet:predefined'] = 'predefined';
         $predefinedObjects = array(); // owner key => name => ['seen' => [], 'objects' => [], 'queries' => []]
         $this->configStats['predefined_snippets_inherited'] = array();
         $unavailable = array();    // type name|class => first container
@@ -3626,7 +3636,8 @@ class SCMPrismaAccessExport
                             $orphanSeen[$ownerKey][$qkey] = true;
                             continue;
                         }
-                        if( !isset($exported[$ownerKey]) && isset($predefinedKept[$ownerKey]) )
+                        if( !isset($exported[$ownerKey]) && isset($predefinedKept[$ownerKey])
+                            && ( $ownerKey !== 'snippet:predefined' || in_array( $type['name'], self::PREDEFINED_KEPT_TYPES, TRUE ) ) )
                         {
                             $predefinedObjects[$ownerKey][$name]['queries'][$qkey] = true;
                             if( !isset($predefinedObjects[$ownerKey][$name]['seen'][$id]) )
@@ -3830,7 +3841,7 @@ class SCMPrismaAccessExport
             $this->configStats['internal'][$type] = array( 'entries' => count($byUuid), 'folders' => count($queried), 'errors' => count($errors) );
             PH::print_stdout( " - [config internal] " . $type . " ... " . count($byUuid) . " entr" . ( count($byUuid) == 1 ? "y" : "ies" )
                 . " from " . count($queried) . " folder(s)" . ( count($errors) > 0 ? ", " . count($errors) . " error(s) (host " . $this->uiApiHost
-                . " - region specific host: ui-api-host=<host>; config-internal=no to skip)" : "" ) . ", " . round( microtime(TRUE) - $start, 1 ) . "s" );
+                . " - region specific host: ui-api-host=<host>; config-internal=no to skip): " . substr( PanSCMAPIConnector::errorText( reset( $errors ) ), 0, 300 ) : "" ) . ", " . round( microtime(TRUE) - $start, 1 ) . "s" );
         }
     }
 

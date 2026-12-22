@@ -21,7 +21,8 @@
  * type=scm-export-xml: what of the export has to be in the XML (synthetic export)
  * - a group of a snippet with a member of 'All' (loaded after the snippet): the member
  *   stays in the group, the reference is resolved; a member that exists nowhere stays by name and is reported
- * - zones named by a rule of the same place (folder, snippet)
+ * - zones, application filters and groups named by a rule of the same place, a group named by a group before it
+ * - the predefined profiles 'best-practice' (owner "predefined", config/snippets/predefined/) named by a profile group and a decryption rule
  * - decryption profiles, HIP objects, HIP profiles; the HIP profiles of security rules
  * - profiles of the same name in a parent and a child folder: both
  * - the coverage at the end: per type the objects of the export that are not in the XML, types not converted
@@ -96,6 +97,17 @@ foreach( array( 'folder' => 'All', 'snippet' => 'snip-obj' ) as $k => $c )
         array( 'name' => 'z-free', 'network' => array( 'layer3' => array( 'ethernet1/2' ) ) ) ) );
     $w( $k . 's/' . $c . '/60_security-rules-pre', $k, $c, array( array( 'from' => array( 'z-used' ), 'to' => array( 'z-used' ) ) + $rule( $k === 'folder' ? 'r-hip' : 's-hip' ) ) );
 }
+// application filter / groups used by a rule of the same snippet; the outer group names the inner one before it is loaded
+$w( 'snippets/snip-obj/29_application-filters', 'snippet', 'snip-obj', array( array( 'name' => 'af-used', 'category' => array( 'media' ) ) ) );
+$w( 'snippets/snip-obj/30_application-groups', 'snippet', 'snip-obj', array( array( 'name' => 'ag-outer', 'members' => array( 'ag-inner', 'af-used' ) ), array( 'name' => 'ag-inner', 'members' => array( 'ssl' ) ) ) );
+$w( 'snippets/snip-obj/60_security-rules-pre', 'snippet', 'snip-obj', array( array( 'from' => array( 'z-used' ), 'to' => array( 'z-used' ), 'application' => array( 'af-used', 'ag-outer' ) ) + $rule( 's-hip' ) ) );
+// the profiles of the owner "predefined"
+$w( 'snippets/predefined/75_vulnerability-protection-profiles', 'snippet', 'predefined', array( array( 'name' => 'best-practice', 'rules' => array() ) ) );
+$w( 'snippets/predefined/80_decryption-profiles', 'snippet', 'predefined', array( array( 'name' => 'best-practice' ) ) );
+$w( 'folders/OBJ/83_profile-groups', 'folder', 'OBJ', array( array( 'name' => 'pg-same', 'file_blocking' => array( 'fb-same' ), 'vulnerability' => array( 'best-practice' ) ) ) );
+$w( 'folders/OBJ/61_decryption-rules-pre', 'folder', 'OBJ', array( array( 'name' => 'd-obj', 'from' => array( 'any' ), 'to' => array( 'any' ), 'source' => array( 'any' ),
+    'destination' => array( 'any' ), 'service' => array( 'any' ), 'category' => array( 'any' ), 'source_user' => array( 'any' ), 'action' => 'decrypt', 'profile' => 'best-practice',
+    'type' => array( 'ssl_forward_proxy' => new stdClass() ) ) ) );
 $w( 'folders/All/89_pbf-rules-pre', 'folder', 'All', array( array( 'name' => 'pbf-1', 'from' => array( 'any' ) ) ) );
 
 list( $rc, $out ) = $run( 'type=scm-export-xml in=scm-export://' . escapeshellarg( $export ) . ' out=scm.xml' );
@@ -121,6 +133,10 @@ eq( array( $texts( "//container/entry[@name='All']/profiles/decryption/entry[@na
     array( array( 'tls1-0', 'no' ), array( 'tls1-2' ), array( 'yes', 'yes' ), FALSE ), 'decryption profiles: parent and child folder, no warning of the decryption rule' );
 eq( array( $texts( "//container/entry[@name='All']/zone/entry[@name='z-used']/network/layer3/member" ), $xp->query( "//snippet/entry[@name='snip-obj']/zone/entry | //snippets/entry[@name='snip-obj']/zone/entry" )->length ),
     array( array( 'ethernet1/1' ), 2 ), 'zones named by a rule of the same place: in the XML (folder and snippet)' );
+eq( array( $xp->query( "//application-filter/entry[@name='af-used']" )->length, $texts( "//application-group/entry[@name='ag-outer']/members/member" ), $xp->query( "//application-group/entry[@name='ag-inner']" )->length ),
+    array( 1, array( 'ag-inner', 'af-used' ), 1 ), 'application filter and groups named by a rule / a group before them: in the XML, once' );
+eq( array( $xp->query( "//entry[@name='predefined-snippet']/profiles/*/entry[@name='best-practice']" )->length, strpos( $out, "'best-practice'" ) ), array( 2, FALSE ),
+    'predefined profiles: found by the profile group and the decryption rule, no warning' );
 $same = array();
 foreach( array( 'fb-same' => 'file-blocking', 'url-same' => 'url-filtering' ) as $n => $tag )
     $same[$n] = $xp->query( "//profiles/" . $tag . "/entry[@name='" . $n . "']" )->length;
