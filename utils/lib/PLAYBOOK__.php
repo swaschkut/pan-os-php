@@ -28,6 +28,23 @@ class PLAYBOOK__
     public $outputformatset = false;
     public $outputformatscmjsonFile = null;
     public $subprocessMode = false;
+
+    /**
+     * inmemory: the configuration is loaded once and every step works on it in this process (UTIL::$sharedConfig, as
+     * the config viewer does) - no stage file is read and written per step, the configuration is saved once at the
+     * end. Set commands (outputformatset): not one comparison per step, but one per run of steps that write into the
+     * same file - a copy of the configuration when the run of steps starts, compared with it when it ends.
+     */
+    public $inMemory = false;
+    /** inmemory: file of the configuration in memory (the in= the steps get), the copy the set commands are compared with, their file */
+    private $memIn = null;
+    private $memBefore = null;
+    private $memSetFile = FALSE;
+    private $memConfigType = null;
+    /** inmemory: the step before wrote XML the objects in memory do not know (type=device: create actions) - the objects are built again from the XML before the next step */
+    private $memRebuild = FALSE;
+    /** inmemory: types whose actions write XML without the objects of pan-os-php (the next step must see what they created) */
+    const MEMORY_REBUILD_TYPES = array( 'device' );
     // continue-on-error (argument or top-level key of the playbook): a failing step is reported, the run goes on with the
     // stage file of the step before; the failed steps are listed at the end and in playbook-failed-steps.json
     public $continueOnError = false;
@@ -57,6 +74,7 @@ class PLAYBOOK__
         $this->supportedArguments['debugapi'] = array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls when they happen');
         $this->supportedArguments['debugmemory'] = array('niceName' => 'DebugMemory', 'shortHelp' => 'prints memory usage information after each playbook step');
         $this->supportedArguments['subprocess'] = array('niceName' => 'subprocess', 'shortHelp' => 'run each playbook step as a separate PHP process (slower but uses less memory)');
+        $this->supportedArguments['inmemory'] = array('niceName' => 'inmemory', 'shortHelp' => 'load the configuration once and run every step on it in this process: no stage file per step, the configuration is saved once at the end (much faster on a large configuration; needs the memory of one loaded configuration, with outputformatset of two). Set commands are calculated once per run of steps that write into the same outputformatset file. Steps that work on the file itself (xml-issue, html-merger, tsf, diff, …) or name their own in= / out= run as without it. Not with subprocess / continue-on-error, not for in=api://');
         $this->supportedArguments['continue-on-error'] = array('niceName' => 'continue-on-error', 'shortHelp' => 'a failing step does not end the playbook: it is reported, the next step goes on with the configuration of the step before; the failed steps are listed at the end and in playbook-failed-steps.json (also the top-level key "continue-on-error": true of the playbook). Every step runs as its own process');
         $this->supportedArguments['memorythreshold'] = array('niceName' => 'memorythreshold', 'shortHelp' => 'memory threshold in MB before switching to subprocess mode (e.g., memorythreshold=512)', 'argDesc' => 'memorythreshold=MB');
         $this->supportedArguments['outputformatset'] = array('niceName' => 'outputformatset', 'shortHelp' => 'get all PAN-OS set commands about the task the UTIL script is doing. outputformatset=FILENAME -> store set commands in file', 'argDesc' => 'outputformatset');
@@ -162,6 +180,9 @@ class PLAYBOOK__
 
         if( isset(PH::$args['memorythreshold']) )
             $this->memoryThreshold = intval(PH::$args['memorythreshold']) * 1024 * 1024; // Convert MB to bytes
+
+        if( isset(PH::$args['inmemory']) )
+            $this->inMemory = TRUE;
 
         if( isset(PH::$args['projectfolder']) )
         {
@@ -322,6 +343,21 @@ class PLAYBOOK__
         $failedSteps = array();
         $stepCount = 0;
 
+        // inmemory: one process holds the configuration - not with a process per step, not for an API input
+        if( $this->inMemory && ( $this->subprocessMode || $this->isAPI || $input === null || strpos( (string)$input, '://' ) !== FALSE ) )
+        {
+            PH::print_stdout( "inmemory: not used - it needs a configuration file as in= and no subprocess / continue-on-error" );
+            $this->inMemory = FALSE;
+        }
+        if( $this->inMemory )
+        {
+            PH::print_stdout( "inmemory: the configuration is loaded once, every step works on it in memory; it is saved once at the end" );
+            // a step never becomes its own process on the way (it would not see the configuration in memory)
+            $this->memoryThreshold = 0;
+        }
+        // types that work on the file itself or on no configuration: they run as without inmemory
+        $memoryFileTypes = array_merge( $in_exclude, array_diff( $out_exclude, array( 'stats' ) ), array( 'xml-issue', 'playbook', 'playbook-validation' ) );
+
         $this->isSCM = self::inputIsSCM( $input );
         if( $this->isSCM )
             PH::print_stdout( "SCM configuration: SCM variants of the playbook steps are used" );
@@ -444,12 +480,79 @@ class PLAYBOOK__
             if( $script == "html-merger" )
                 $arguments[] = "json_playbook=".$jsonFile;
 
+            // inmemory: does this step work on the configuration in memory? Not a type that works on the file, not a
+            // step that names its own in= / out=
+            $memStep = $this->inMemory && !in_array( $script, $memoryFileTypes ) && !isset( PH::SCM_SCRIPT_TYPES[$script] );
+            foreach( $arguments as $entry )
+                if( strpos( $entry, 'in=' ) === 0 || strpos( $entry, 'out=' ) === 0 )
+                    $memStep = FALSE;
+            if( $this->inMemory && !$memStep && UTIL::$sharedConfig !== null )
+            {
+                // this step reads a file: the configuration in memory becomes the stage file it gets
+                $this->memorySetCommands();
+                $out = $stage_name.$out_counter.".xml";
+                $out_counter = $out_counter+10;
+                $stageFiles[$out] = TRUE;
+                $this->memorySave( $out );
+            }
+
             ###############################################################################
             //IN / OUT specification
             ###############################################################################
             //what to do with playbook, stats, all script which do not need output
 
-            if( $key == 0 )
+            if( $memStep )
+            {
+                // the configuration: loaded once from the input (first step) or from the stage file of the step before
+                if( UTIL::$sharedConfig === null )
+                {
+                    $this->memIn = ( $key == 0 || $out === "" || $out === "/dev/null" ) ? $input : $out;
+                    $in = $this->memIn;
+                    $doc = new DOMDocument();
+                    PH::print_stdout( " - inmemory: reading XML file from disk... ".$this->memIn );
+                    if( !file_exists( $this->memIn ) || !$doc->load( $this->memIn, XML_PARSE_BIG_LINES ) )
+                        derr( "inmemory: error while reading xml config file '".$this->memIn."'", null, FALSE );
+                    UTIL::$sharedConfig = array( 'xmlDoc' => $doc, 'pan' => null );
+                    unset( $doc );
+                }
+                // set commands: the file of this step (its own outputformatset=, else the one of the playbook); steps
+                // one after the other with the same file are one comparison
+                $setFile = FALSE;
+                foreach( $arguments as $akey => $entry )
+                    if( $entry === 'outputformatset' || strpos( $entry, 'outputformatset=' ) === 0 )
+                    {
+                        $setFile = $entry === 'outputformatset' ? null : substr( $entry, 16 );
+                        if( $setFile !== null && $this->projectFolder !== null && strpos( $setFile, $this->projectFolder ) === FALSE )
+                            $setFile = $this->projectFolder."/".$setFile;
+                        unset( $arguments[$akey] );
+                    }
+                if( $setFile !== $this->memSetFile )
+                {
+                    $this->memorySetCommands();
+                    $this->memSetFile = $setFile;
+                    if( $setFile !== FALSE )
+                        $this->memBefore = UTIL::$sharedConfig['xmlDoc']->cloneNode( TRUE );
+                }
+                // the step before created objects as XML only (type=device): the objects are built again from the XML in
+                // memory - no file is read, nothing is compared
+                if( $this->memRebuild && UTIL::$sharedConfig['pan'] !== null )
+                {
+                    PH::print_stdout( " - inmemory: the step before wrote XML directly - the objects are built again from the configuration in memory" );
+                    // the objects are released as after a step without inmemory (their references among each other and to
+                    // the predefined objects) - the XML stays, it belongs to UTIL::$sharedConfig
+                    $oldPan = UTIL::$sharedConfig['pan'];
+                    UTIL::$sharedConfig['pan'] = null;
+                    if( method_exists( $oldPan, 'cleanupMemory' ) )
+                        $oldPan->cleanupMemory();
+                    unset( $oldPan );
+                    PH::clearGlobalMemory( TRUE, $this->debugMemory );
+                }
+                $this->memRebuild = FALSE;
+                $arguments[] = "in=".$this->memIn;
+                $arguments[] = "out=/dev/null";
+                $arguments = array_values( $arguments );
+            }
+            elseif( $key == 0 )
             {
                 $out_counter = 0;
                 $in = $input;
@@ -489,7 +592,7 @@ class PLAYBOOK__
             }
 
             $inSupplied = FALSE;    // the playbook gives this step $in: the stage file it may remove after the step
-            if( !in_array( $script, $in_exclude ) )
+            if( !$memStep && !in_array( $script, $in_exclude ) )
             {
                 $IN_inarray = false;
                 foreach($arguments as $entry)
@@ -507,7 +610,7 @@ class PLAYBOOK__
 
 
             $outSupplied = FALSE;   // the playbook gives this step its stage file as out=: the next step reads it
-            if( !in_array( $script, $out_exclude ) && !$this->isAPI )
+            if( !$memStep && !in_array( $script, $out_exclude ) && !$this->isAPI )
             {
                 $OUT_inarray = false;
                 $IN_API_inarray = false;
@@ -553,8 +656,31 @@ class PLAYBOOK__
             $stepCount++;
             $stepLine = $tool." ".implode( " ", array_filter( PH::$argv, function( $a ) { return $a !== '' && strpos( $a, 'in=' ) !== 0 && strpos( $a, 'out=' ) !== 0; } ) );
 
+            if( $memStep )
+            {
+                // on the configuration in memory (UTIL::$sharedConfig): nothing is loaded, nothing is saved, the
+                // configuration stays for the next step
+                $util = PH::callPANOSPHP( $script, PH::$argv, $argc, $PHP_FILE );
+                if( isset( $util->configType ) && $util->configType !== null )
+                    $this->memConfigType = $util->configType;
+                if( in_array( $script, self::MEMORY_REBUILD_TYPES, TRUE ) )
+                    $this->memRebuild = TRUE;
+                unset( $util );
+                $this->display_container_memory_usage($currentContainerTotalMemory, $memMBtotal);
+
+                PH::print_stdout();
+                PH::print_stdout( "############################################################################");
+                PH::print_stdout();
+                if( $SLEEP_inarray )
+                    sleep(5);
+                continue;
+            }
+
             // Check if we should use subprocess mode
-            $useSubprocess = $this->subprocessMode;
+            // inmemory: a step that works on the file runs as its own process - the memory it needed (a whole
+            // configuration, with outputformatset two) is free again before the configuration is loaded for the steps
+            // in memory
+            $useSubprocess = $this->subprocessMode || $this->inMemory;
 
             // If memory threshold is set, check current memory usage
             if( !$useSubprocess && $this->memoryThreshold > 0 )
@@ -742,6 +868,18 @@ class PLAYBOOK__
         }
         */
 
+        // inmemory: the set commands of the last run of steps, the configuration into a stage file (copied to out= below)
+        if( $this->inMemory && UTIL::$sharedConfig !== null )
+        {
+            $this->memorySetCommands();
+            $out = $stage_name.$out_counter.".xml";
+            $stageFiles[$out] = TRUE;
+            if( $finaloutput != null && $finaloutput !== "/dev/null" )
+                $this->memorySave( $out );
+            else
+                UTIL::$sharedConfig = null;
+        }
+
         // continue-on-error: the failed steps at the end and as JSON (next to the output, else in the project folder / here)
         if( $this->continueOnError )
         {
@@ -796,6 +934,62 @@ class PLAYBOOK__
         {
             self::printCOMMENTS( $details['footer-comment'] );
         }
+    }
+
+    /**
+     * inmemory: the set commands of the steps since the copy $this->memBefore was taken - one comparison of that copy
+     * with the configuration in memory, appended to their file (as UTIL does it for one step)
+     */
+    private function memorySetCommands()
+    {
+        $before = $this->memBefore;
+        $file = $this->memSetFile;
+        $this->memBefore = null;
+        $this->memSetFile = FALSE;
+        if( $before === null || $file === FALSE || UTIL::$sharedConfig === null || UTIL::$sharedConfig['pan'] === null )
+            return;
+        $pan = UTIL::$sharedConfig['pan'];
+        PH::print_stdout( " * inmemory: set commands of the steps".( $file !== null ? " into ".$file : "" )." - please wait for calculation" );
+        $utilDiff = new DIFF( "custom", array(), array(), "" );
+        $utilDiff->outputFormatSet = TRUE;
+        $utilDiff->outputformatsetFile = $file;
+        $utilDiff->pan = $pan;
+        $utilDiff->configType = $this->memConfigType;
+        if( $this->debugAPI )
+            $utilDiff->debugAPI = TRUE;
+        // as UTIL: the document itself when its first element is the configuration, else a copy of the configuration
+        $doc = UTIL::$sharedConfig['xmlDoc'];
+        $root = DH::firstChildElement( $doc );
+        if( $root === FALSE || !$root->isSameNode( $pan->xmlroot ) )
+        {
+            $doc = new DOMDocument();
+            $doc->appendChild( $doc->importNode( $pan->xmlroot, TRUE ) );
+        }
+        if( PH::$shadow_multivsys )
+            $utilDiff->runDiff( $before, $doc, TRUE );
+        else
+            $utilDiff->runDiff( $before, $doc );
+        $utilDiff->display_outputformatset();
+        unset( $utilDiff, $before, $doc );
+    }
+
+    /** inmemory: the configuration in memory into $file; the memory is free for a step that reads the file */
+    private function memorySave( $file )
+    {
+        $dir = dirname( $file );
+        if( !is_dir( $dir ) && !mkdir( $dir, 0755, TRUE ) )
+            derr( "inmemory: not possible to create ".$dir, null, FALSE );
+        $pan = UTIL::$sharedConfig['pan'];
+        PH::print_stdout( " - inmemory: saving the configuration to ".$file );
+        if( $pan !== null )
+            $pan->save_to_file( $file, FALSE );
+        else
+            UTIL::$sharedConfig['xmlDoc']->save( $file );
+        if( $pan !== null && method_exists( $pan, 'cleanupMemory' ) )
+            $pan->cleanupMemory();
+        UTIL::$sharedConfig = null;
+        unset( $pan );
+        PH::clearGlobalMemory( TRUE, $this->debugMemory );
     }
 
     function endOfScript()

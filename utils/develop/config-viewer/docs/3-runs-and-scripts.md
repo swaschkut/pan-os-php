@@ -242,6 +242,8 @@ playbook is checked like an upload); the file that was opened stays as it is - t
 
 **Large configurations** need a lot of memory. Under **Options for large configurations** (playbook runs):
 
+- **Configuration in memory** (`inmemory`) - the configuration is loaded once and every step works on it; much faster
+  on a large configuration, the same result. Not together with "Every step its own process".
 - **Every step its own process** (`subprocess`) - needs the least memory, slower.
 - **Own process above … MB** (`memorythreshold`) - only when the run already uses more than this.
 - **Memory use in run.log** (`debugmemory`) - to see what each step needs.

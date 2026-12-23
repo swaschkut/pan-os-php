@@ -378,10 +378,14 @@ async function showProject(pid) {
         // playbook options for large configurations (type=playbook: subprocess, memorythreshold, debugmemory, removestagefiles)
         const oSub = el('input', { type: 'checkbox' }), oThr = el('input', { type: 'number', min: 64, max: 1048576, step: 64, placeholder: 'MB', class: 'narrow' });
         const oDbg = el('input', { type: 'checkbox' }), oRm = el('input', { type: 'checkbox' });
+        // inmemory: one process holds the configuration - not together with a process per step
+        const oMem = el('input', { type: 'checkbox', onchange: () => { if (oMem.checked) oSub.checked = false; } });
+        oSub.addEventListener('change', () => { if (oSub.checked) oMem.checked = false; });
         const pbOpts = el('details', { class: 'pbopts' }, el('summary', { text: 'Options for large configurations' }),
-            el('div', { class: 'row' }, field('Every step its own process (subprocess)', oSub), field('Own process above (memorythreshold, MB)', oThr),
+            el('div', { class: 'row' }, field('Configuration in memory (inmemory)', oMem), field('Every step its own process (subprocess)', oSub), field('Own process above (memorythreshold, MB)', oThr),
                 field('Memory use in run.log (debugmemory)', oDbg), field('Remove stage files (removestagefiles)', oRm)),
-            el('p', { class: 'muted', text: 'subprocess: every step runs as its own PHP process, its memory is free again afterwards - slower, needs least memory. memorythreshold: only steps that start while the run uses more than this many MB run as their own process. The memory a run may use at all is set by the administrator of the computer (VIEWER_RUN_MEMORY).' }));
+            el('p', { class: 'muted', text: 'inmemory: the configuration is loaded once and every step works on it in memory, it is saved once at the end - much faster on a large configuration, the same result (it needs the memory of one loaded configuration, with set commands of a second copy of its XML). '
+                + 'subprocess: every step runs as its own PHP process, its memory is free again afterwards - slower, needs least memory. memorythreshold: only steps that start while the run uses more than this many MB run as their own process. The memory a run may use at all is set by the administrator of the computer (VIEWER_RUN_MEMORY).' }));
         // a second playbook whose steps run after the first, in the same run (e.g. stats and security profile overviews of the result)
         const rThen = el('select', { title: 'the steps of this playbook run after the first one, in the same run - e.g. the stats and the security profile overviews of the result' },
             el('option', { value: '', text: '- none -' }), ownPb.map(f => el('option', { value: f.fid, text: f.name })));
@@ -589,6 +593,7 @@ async function showProject(pid) {
                     if (!rPlaybook.value) throw new Error('choose a playbook (upload one under "Project files")');
                     if (rPlaybook.value.startsWith('predefined:')) body.predefined = rPlaybook.value.slice(11); else body.playbook = rPlaybook.value;
                     if (rThen.value) body.then = rThen.value;
+                    if (oMem.checked) body.inmemory = true;
                     if (oSub.checked) body.subprocess = true;
                     if (oThr.value) body.memorythreshold = oThr.value;
                     if (oDbg.checked) body.debugmemory = true;

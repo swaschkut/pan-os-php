@@ -2126,8 +2126,10 @@ class ViewerApp
      *   memorythreshold   MB: a step runs as its own process when the run uses more than this (memory of the container)
      *   debugmemory       memory use after every step in run.log
      *   removestagefiles  remove a stage file once the next step has written its own (less disk / page cache)
+     *   inmemory          the configuration is loaded once, every step works on it in memory, it is saved once at the
+     *                     end - much faster on a large configuration; not together with subprocess
      */
-    const PLAYBOOK_OPTIONS = array( 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles' );
+    const PLAYBOOK_OPTIONS = array( 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'inmemory' );
 
     public static function playbookOptions( array $in ): array
     {
@@ -2140,9 +2142,11 @@ class ViewerApp
             throw new ViewerException( $k . ': true or false', 400 );
         };
         $out = array();
-        foreach( array( 'subprocess', 'debugmemory', 'removestagefiles' ) as $k )
+        foreach( array( 'subprocess', 'debugmemory', 'removestagefiles', 'inmemory' ) as $k )
             if( $flag( $k ) )
                 $out[] = $k;
+        if( in_array( 'inmemory', $out, TRUE ) && in_array( 'subprocess', $out, TRUE ) )
+            throw new ViewerException( 'inmemory and subprocess: only one of them (one process holds the configuration, or every step is its own process)', 400 );
         $mb = $in['memorythreshold'] ?? null;
         if( $mb !== null && $mb !== '' && $mb !== 0 && $mb !== '0' )
         {
@@ -3046,7 +3050,7 @@ class ViewerApp
 
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
     const AUDIT_FIELDS = array( 'sync', 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
-        'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
+        'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'inmemory', 'other', 'setcommands', 'noruleordercheck', 'xpath',
         'kid', 'source', 'target', 'ui_host', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw', 'csp', 'perms', 'parts', 'csp_perms', 'csp_ids', 'full', 'ssh', 'transcript' );
 
     /** one line of the audit log; old lines are removed after PANOSPHP_VIEWER_AUDIT_DAYS (default 365) */

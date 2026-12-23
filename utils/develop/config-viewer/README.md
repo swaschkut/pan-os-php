@@ -435,7 +435,8 @@ result files. `POST …/runs/<jid>/save` takes `out.xml` as a new version.
 
 **Large configurations.** The run body takes the memory options of `type=playbook` (all optional, checked):
 `subprocess` (true: every step its own PHP process), `memorythreshold` (MB, 64 - 1048576: a step runs as its own process
-when the container uses more), `debugmemory` (true: memory use per step in `run.log`), `removestagefiles` (true). The
+when the container uses more), `debugmemory` (true: memory use per step in `run.log`), `removestagefiles` (true),
+`inmemory` (true: the configuration is loaded once and stays in memory for every step - faster; not with `subprocess`). The
 page offers them under "Options for large configurations". What they do: [utils/api/v1/playbook/README.md](../../api/v1/playbook/README.md).
 The memory one run may use is the limit of its container - compose: `VIEWER_RUN_MEMORY` in `.env` (default `2g`; also
 `VIEWER_RUN_CPUS`, `VIEWER_RUN_TIMEOUT` in seconds; a comment after the value is fine), then `./panosphp-viewer restart`.

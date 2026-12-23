@@ -452,6 +452,10 @@ $r = call( 'POST', $P . '/configs/' . $cid . '/playbook/runs', array( 'playbook'
 $r = waitRun( $P . '/runs/' . ( $r[1]['jid'] ?? '' ) );
 eq( array( $r[1]['state'] ?? null, array_slice( $r[1]['args'] ?? array(), 4 ) ), array( 'done', array( 'subprocess', 'debugmemory', 'removestagefiles', 'memorythreshold=512' ) ),
     'playbook options: subprocess, memorythreshold, debugmemory, removestagefiles - the run works with them' );
+$ri = call( 'POST', $P . '/configs/' . $cid . '/playbook/runs', array( 'playbook' => $pb, 'inmemory' => TRUE ) );
+$rm = waitRun( $P . '/runs/' . ( $ri[1]['jid'] ?? '' ) );
+eq( array( $rm[1]['state'] ?? null, array_slice( $rm[1]['args'] ?? array(), 4 ), call( 'POST', $P . '/configs/' . $cid . '/playbook/runs', array( 'playbook' => $pb, 'inmemory' => TRUE, 'subprocess' => TRUE ) )[0] ),
+    array( 'done', array( 'inmemory' ), 400 ), 'playbook option inmemory: the run works with it; not together with subprocess' );
 $log = (string)call( 'GET', $P . '/runs/' . $r[1]['jid'] . '/files/run.log' )[1];
 eq( strpos( $log, 'Running step as subprocess' ) !== FALSE, TRUE, 'playbook options: the steps ran as subprocesses (debugmemory in run.log)' );
 foreach( array( array( 'memorythreshold' => '10' ), array( 'memorythreshold' => 'x' ), array( 'subprocess' => 'yes' ) ) as $bad )
