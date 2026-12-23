@@ -33,7 +33,7 @@ function eq( $actual, $expected, $msg )
 
 // ---- plug-ins: the example plug-in and three that must be refused
 $plugins = $data . '-plugins';
-foreach( array( 'example', 'wrongapi', 'othername', 'badargs', 'mig', 'pg', 'badpage', 'badtable', 'ap', 'badappr', 'sec', 'img', 'badimg', 'mx' ) as $d )
+foreach( array( 'example', 'wrongapi', 'othername', 'badargs', 'mig', 'pg', 'badpage', 'badtable', 'ap', 'badappr', 'sec', 'img', 'badimg', 'badexp', 'mx' ) as $d )
     mkdir( $plugins . '/' . $d, 0700, TRUE );
 copy( $viewer . '/examples/plugins/example/plugin.php', $plugins . '/example/plugin.php' );
 file_put_contents( $plugins . '/wrongapi/plugin.php', "<?php return array( 'api' => 99, 'name' => 'wrongapi' );" );
@@ -47,9 +47,14 @@ foreach( array( 'badenv' => "'PANOSPHP_VIEWER_DATA' => '/tmp'", 'badenv2' => "'P
 // a run type that can use another pan-os-php image (field of kind "image"); two such fields are refused
 file_put_contents( $plugins . '/img/plugin.php', "<?php return array( 'api' => 1, 'name' => 'img', 'runs' => array( 'show' => array( 'tool' => 'address',
     'fields' => array( array( 'name' => 'release', 'kind' => 'image', 'label' => 'Release' ) ),
+    // raw data its HTML result may ask for
+    'exports' => array( 'spg' => array( 'title' => 'Profile groups', 'type' => 'securityprofilegroup', 'fields' => array( 'TotalUse' ) ), 'defaults' => array( 'type' => 'rule', 'ruletype' => 'defaultsecurity' ) ),
     'args' => function( \$run ) { return array( 'location=shared', 'actions=exportToExcel:addresses-' . ( \$run->image() !== '' ? \$run->image() : 'viewer' ) . '.html' ); } ) ) );" );
 file_put_contents( $plugins . '/badimg/plugin.php', "<?php return array( 'api' => 1, 'name' => 'badimg', 'runs' => array( 'r' => array( 'tool' => 'address',
     'fields' => array( array( 'name' => 'a', 'kind' => 'image' ), array( 'name' => 'b', 'kind' => 'image' ) ), 'args' => function( \$run ) { return array(); } ) ) );" );
+// an export of a run type names a type and its kind, nothing else gets through (here: a filter hidden in the type)
+file_put_contents( $plugins . '/badexp/plugin.php', "<?php return array( 'api' => 1, 'name' => 'badexp', 'runs' => array( 'r' => array( 'tool' => 'address',
+    'exports' => array( 'x' => array( 'type' => 'address filter=(name eq a)' ) ), 'args' => function( \$run ) { return array(); } ) ) );" );
 file_put_contents( $plugins . '/badargs/plugin.php', "<?php return array( 'api' => 1, 'name' => 'badargs', 'runs' => array(
     'in' => array( 'tool' => 'address', 'args' => function( \$run ) { return array( 'in=/etc/passwd' ); } ),
     'out' => array( 'tool' => 'address', 'args' => function( \$run ) { return array( 'actions=display', 'out=/tmp/x.xml' ); } ) ) );" );
@@ -2862,7 +2867,7 @@ eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-
 eq( array( $m['kinds'] ?? null, $m['runs']['example-tag-rules']['fields'][0]['kind'] ?? null, $m['runs']['example-tag-rules']['result'] ?? null ),
     array( array( 'example-taglist' => 'tag list (JSON)', 'mig-source' => 'source' ), 'file:example-taglist', TRUE ), 'plug-ins: file kind and fields in meta' );
 eq( array( $m['rawKinds'] ?? null, $m['runs']['mig-import']['input'] ?? null, $m['runs']['mig-import']['fields'][0]['options'] ?? null ), array( array( 'mig-source' ), 'none', array( 'ciscoswitch' => 'Cisco switch', 'ciscoisr' => 'Cisco router' ) ), 'plug-ins: raw kind, run without a version, options in meta' );
-eq( array( array_keys( $m['errors'] ?? array() ), strpos( $m['errors']['wrongapi'] ?? '', '"api"' ) !== FALSE ), array( array( 'badappr', 'badenv', 'badenv2', 'badimg', 'badpage', 'badtable', 'othername', 'wrongapi' ), TRUE ), 'plug-ins: refused ones are named to the admin with the reason (also: env of the viewer, path with ..)' );
+eq( array( array_keys( $m['errors'] ?? array() ), strpos( $m['errors']['wrongapi'] ?? '', '"api"' ) !== FALSE ), array( array( 'badappr', 'badenv', 'badenv2', 'badexp', 'badimg', 'badpage', 'badtable', 'othername', 'wrongapi' ), TRUE ), 'plug-ins: refused ones are named to the admin with the reason (also: env of the viewer, path with ..)' );
 eq( array_key_exists( 'errors', $bob->call( 'GET', 'meta' )[1]['plugins'] ?? array( 'errors' => 1 ) ), FALSE, 'plug-ins: no reasons for other users' );
 $r = $alice->call( 'POST', 'projects', array( 'name' => 'Plug-ins' ) );
 $PL = 'projects/' . $r[1]['pid'];
@@ -2882,6 +2887,10 @@ eq( array( $r[1]['state'] ?? null, in_array( 'addresses.html', array_column( $r[
 eq( status( $alice->call( 'POST', $PL . '/runs/' . $r[1]['jid'] . '/save' ) ), 409, 'plug-ins: a run type without a result configuration can not become a version' );
 eq( status( $alice->call( 'POST', $PLC . '/example-export/runs', array( 'location' => 'a;b' ) ) ), 400, 'plug-ins: field checked' );
 // a run with another pan-os-php image: chosen by name from the list of the installation, never an image reference
+eq( $m['runs']['img-show']['exports'] ?? null, array(
+    'spg' => array( 'title' => 'Profile groups', 'query' => array( 'action' => 'exportToExcel', 'location' => 'any', 'type' => 'securityprofilegroup', 'args' => array( 'additionalFields' => array( 'TotalUse' ) ) ) ),
+    'defaults' => array( 'title' => 'rule', 'query' => array( 'action' => 'exportToExcel', 'location' => 'any', 'type' => 'rule', 'ruletype' => 'defaultsecurity', 'args' => array() ) ) ),
+    'raw data of a run type: the declared exports in meta, as the export of a version takes them' );
 eq( array( $m['images'] ?? null, $m['runs']['img-show']['fields'][0]['kind'] ?? null ), array( array( 'beta', 'main' ), 'image' ), 'another image: the names of the installation and the field in meta (no image reference)' );
 foreach( array( array( 'alpha', 'a name that is not in the list' ), array( 'example.test/pan-os-php:beta', 'an image reference' ), array( array( 'beta' ), 'a list' ) ) as $bad )
     eq( status( $alice->call( 'POST', $PLC . '/img-show/runs', array( 'release' => $bad[0] ) ) ), 400, 'another image: ' . $bad[1] . ' is refused' );

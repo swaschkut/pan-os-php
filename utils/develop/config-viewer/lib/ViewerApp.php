@@ -1718,7 +1718,8 @@ class ViewerApp
             if( !$on )
                 continue;
             foreach( $p['runs'] as $name => $r )
-                $out['runs'][$name] = array( 'title' => $r['title'], 'fields' => $r['fields'], 'bp' => $r['bp'], 'result' => $r['result'] !== null, 'input' => $r['input'] );
+                $out['runs'][$name] = array( 'title' => $r['title'], 'fields' => $r['fields'], 'bp' => $r['bp'], 'result' => $r['result'] !== null, 'input' => $r['input'],
+                    'exports' => (object)( $r['exports'] ?? array() ) );
             foreach( $p['pages'] ?? array() as $name => $pg )
                 $out['pages'][$name] = array( 'title' => $pg['title'], 'plugin' => $p['name'], 'types' => $pg['types'], 'scope' => $pg['scope'] ?? 'project',
                     'anchor' => $pg['anchor'] ?? null, 'params' => array_keys( $pg['params'] ?? array() ) );

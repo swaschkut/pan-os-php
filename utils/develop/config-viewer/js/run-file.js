@@ -105,6 +105,91 @@ const RUN_FILE_MARKS_MAX = 5000;
 // lines shown at most with "only matching lines"
 const RUN_FILE_LINES_MAX = 20000;
 
+// ---- raw data for an HTML result: a run type of a plug-in declares exports (plugin.php 'exports': name => type, title,
+// …), its page shows a button per name next to the data. The page stays in its sandbox: it can only send one of these
+// names (postMessage) - no type, filter or path. The viewer starts the export ("Export as file", read only) on the
+// version the run ran on and answers with the state; "open" shows the file in a tab of the viewer.
+//   page -> viewer  { panosphp: 'run-file', do: 'hello' | 'export' | 'open', key: <name> }
+//   viewer -> page  { panosphp: 'run-file', exports: { <name>: { title, state: '' | running | done | failed } } }
+const RUN_FILE_EXPORT_POLL = 3000;
+// the started export of a declared query (the meta of the run of type export)
+function runFileSameExport(x, q) {
+    const kind = k => (x && x[k]) || 'any', want = k => q[k] || 'any';
+    return !!x && x.type === q.type && String(x.action).toLowerCase() === q.action.toLowerCase() && !x.filter
+        && kind('location') === want('location') && (x.template || '') === (q.template || '')
+        && ['ruletype', 'securityprofiletype', 'devicetype'].every(k => kind(k) === want(k))
+        && (((x.args || {}).additionalFields || '*NONE*') === (((q.args || {}).additionalFields || []).join('|') || '*NONE*'));
+}
+async function runFileSourceData(p, r, base, frame, head) {
+    const plug = (state.meta.plugins || {}).runs || {};
+    const declared = Object.prototype.hasOwnProperty.call(plug, r.type) ? plug[r.type].exports || {} : {};
+    const names = Object.keys(declared);
+    if (!names.length || !r.cid) return;
+    // the exports there are already; no right to see them (access limited to types / locations): no buttons
+    let list;
+    try { list = (await api('GET', base + '/exports?cid=' + encodeURIComponent(r.cid))).exports || []; } catch (e) { return; }
+    const open = ['waiting', 'queued', 'running'];
+    const jobs = {};
+    // the newest export of a name (the list is newest first) - a failed one is started again by the next click
+    const take = () => names.forEach(n => {
+        const x = list.find(e => runFileSameExport(e.export, declared[n].query));
+        if (x) jobs[n] = x;
+    });
+    take();
+    const links = el('span', { class: 'muted' });
+    head.append(el('div', { class: 'row' }, links));
+    const stateOf = n => !jobs[n] ? '' : open.includes(jobs[n].state) ? 'running' : jobs[n].state === 'done' ? 'done' : 'failed';
+    const fileOf = n => { const x = jobs[n]; return x && x.export && (x.files || []).some(f => f.name === x.export.file) ? x.export.file : null; };
+    let talks = false, timer = null;
+    const tell = () => {
+        const out = {};
+        names.forEach(n => { out[n] = { title: declared[n].title, state: stateOf(n) }; });
+        // the sandbox has no origin to name; the message holds titles and states only
+        if (talks && frame.contentWindow) frame.contentWindow.postMessage({ panosphp: 'run-file', exports: out }, '*');
+        const done = names.filter(n => stateOf(n) === 'done' && fileOf(n));
+        links.replaceChildren(...(done.length ? ['Source data: ', ...done.flatMap((n, i) => [i ? ', ' : '',
+            el('a', { href: runFileLink(p.pid, jobs[n].jid, fileOf(n)), target: '_blank', rel: 'noopener', text: declared[n].title })])] : []));
+    };
+    const poll = () => {
+        if (timer || !names.some(n => stateOf(n) === 'running')) return;
+        timer = setTimeout(async () => {
+            timer = null;
+            if (!frame.isConnected) return;
+            try { list = (await api('GET', base + '/exports?cid=' + encodeURIComponent(r.cid))).exports || []; take(); } catch (e) { /* the next round */ }
+            tell();
+            poll();
+        }, RUN_FILE_EXPORT_POLL);
+    };
+    const busy = new Set();
+    const onMessage = ev => {
+        if (!frame.isConnected && talks) { window.removeEventListener('message', onMessage); return; }
+        const m = ev.data;
+        if (ev.source !== frame.contentWindow || !m || m.panosphp !== 'run-file') return;
+        if (m.do === 'hello') { talks = true; tell(); poll(); return; }
+        if (typeof m.key !== 'string' || !names.includes(m.key)) return;
+        if (m.do === 'export' && !busy.has(m.key) && !['running', 'done'].includes(stateOf(m.key))) {
+            busy.add(m.key);
+            run(async () => {
+                try {
+                    const j = await api('POST', base + '/configs/' + encodeURIComponent(r.cid) + '/export/runs', declared[m.key].query);
+                    jobs[m.key] = { jid: j.jid, state: j.state || 'queued' };
+                } catch (e) {
+                    jobs[m.key] = { state: 'failed' };
+                    throw e;
+                } finally {
+                    busy.delete(m.key);
+                    tell();
+                    poll();
+                }
+            });
+        }
+        // only for a click in the page (the browser passes it on to the viewer) - never a tab by itself
+        if (m.do === 'open' && fileOf(m.key) && (!navigator.userActivation || navigator.userActivation.isActive))
+            window.open(runFileLink(p.pid, jobs[m.key].jid, fileOf(m.key)), '_blank', 'noopener');
+    };
+    window.addEventListener('message', onMessage);
+}
+
 async function showRunFile(pid, jid, name, q0) {
     const base = 'projects/' + encodeURIComponent(pid);
     const p = await api('GET', base);
@@ -122,7 +207,9 @@ async function showRunFile(pid, jid, name, q0) {
         const view = API + '/' + base + '/runs/' + r.jid + '/view/' + f.name.split('/').map(encodeURIComponent).join('/');
         head.append(el('div', { class: 'row' }, el('a', { href: url, text: 'Download' }),
             el('span', { class: 'muted', text: 'shown in a sandbox: its scripts run, links to other pages and the network do not' })));
-        main.replaceChildren(head, el('iframe', { src: view, sandbox: 'allow-scripts', title: f.name, class: 'htmlframe' }));
+        const frame = el('iframe', { src: view, sandbox: 'allow-scripts', title: f.name, class: 'htmlframe' });
+        await runFileSourceData(p, r, base, frame, head);
+        main.replaceChildren(head, frame);
         return;
     }
     if (!runFileIsText(f.name) || f.size > RUN_FILE_VIEW_MAX) {

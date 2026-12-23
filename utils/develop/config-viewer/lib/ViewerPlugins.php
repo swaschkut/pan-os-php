@@ -254,8 +254,14 @@ class ViewerPlugins
             $approval = $r['approval'] ?? null;
             if( $approval !== null && ( !is_string( $approval ) || !preg_match( '#^[a-z][a-z0-9-]{0,30}/[a-z][a-z0-9_-]{0,30}$#', $approval ) ) )
                 throw new Exception( 'run ' . $run . ': "approval" must be <page>/<block>' );
+            // the raw data an HTML result of the run may ask for (js/run-file.js): name => an export of the version of the run
+            $exports = array();
+            foreach( (array)( $r['exports'] ?? array() ) as $k => $e )
+                $exports[self::exportName( $run, $k )] = self::checkExport( $run . ': export ' . $k, $e );
+            if( count( $exports ) > 40 )
+                throw new Exception( 'run ' . $run . ': 40 "exports" at most' );
             $out['runs'][$name . '-' . $run] = array( 'plugin' => $name, 'feature' => $out['feature'], 'input' => $input, 'tool' => $r['tool'], 'title' => self::text( $r['title'] ?? $run, 'title', 80 ), 'fields' => $fields,
-                'bp' => !empty( $r['bp'] ), 'result' => $result, 'args' => $r['args'], 'env' => $env, 'approval' => $approval,
+                'bp' => !empty( $r['bp'] ), 'result' => $result, 'args' => $r['args'], 'env' => $env, 'approval' => $approval, 'exports' => $exports,
                 'imageField' => count( $imageFields ) ? $imageFields[0]['name'] : null );
         }
         foreach( (array)( $p['playbookTypes'] ?? array() ) as $t )
@@ -290,6 +296,42 @@ class ViewerPlugins
     }
 
     /** a project type (interface 2): title, roles (name => title, kind panos | scm, write) */
+    private static function exportName( string $run, $k ): string
+    {
+        if( !is_string( $k ) || !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $k ) )
+            throw new Exception( 'run ' . $run . ': "exports" need a lower case name' );
+        return $k;
+    }
+
+    /**
+     * an export a run declares: 'title', 'type' (pan-os-php type), optional 'ruletype' / 'securityprofiletype' /
+     * 'devicetype' / 'template', 'fields' (additionalFields of the action). Always exportToExcel on every location; the
+     * values themselves are checked when the export is started, as for "Export as file" (ViewerApp::exportArgs).
+     * @return array title, query (what POST …/configs/<cid>/export/runs takes)
+     */
+    private static function checkExport( string $where, $e ): array
+    {
+        if( !is_array( $e ) || !is_string( $e['type'] ?? null ) )
+            throw new Exception( 'run ' . $where . ': "type" and "title" are needed' );
+        $query = array( 'action' => 'exportToExcel', 'location' => 'any' );
+        foreach( array( 'type', 'ruletype', 'securityprofiletype', 'devicetype', 'template' ) as $k )
+            if( isset( $e[$k] ) )
+            {
+                if( !is_string( $e[$k] ) || !preg_match( '/^[a-z][a-z-]{0,40}$/', $e[$k] ) )
+                    throw new Exception( 'run ' . $where . ': "' . $k . '": lower case letters and -' );
+                $query[$k] = $e[$k];
+            }
+        $fields = array();
+        foreach( (array)( $e['fields'] ?? array() ) as $f )
+        {
+            if( !is_string( $f ) || !preg_match( '/^[A-Za-z][A-Za-z-]{0,40}$/', $f ) )
+                throw new Exception( 'run ' . $where . ': "fields" are names of additional fields' );
+            $fields[] = $f;
+        }
+        $query['args'] = count( $fields ) ? array( 'additionalFields' => $fields ) : array();
+        return array( 'title' => self::text( $e['title'] ?? $e['type'], 'title', 80 ), 'query' => $query );
+    }
+
     private static function checkProjectType( string $plugin, ?string $feature, $type, $t ): array
     {
         if( !is_string( $type ) || !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $type ) || !is_array( $t ) )

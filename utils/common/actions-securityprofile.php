@@ -1820,6 +1820,41 @@ SecurityProfileCallContext::$commonActionFunctions['SPR-zones']= array(
     }
 );
 
+/**
+ * log forwarding per location and log forwarding profile: the rules of a rule store that match the filter, by the
+ * profile they use. 'name' '' = rules without a profile; 'location' = where the profile is defined, '' = the profile is
+ * not in the configuration (or there is none).
+ *
+ * @return array location => list of array( name, location, rules )
+ */
+SecurityProfileCallContext::$commonActionFunctions['SPR-logprofiles']= array(
+    'name' => 'SPR-logprofiles',
+    'MainFunction' => function (SecurityProfileCallContext $context, $ruleFilter, $ruleStore = 'securityRules')
+    {
+        $nameOf = SecurityProfileCallContext::$commonActionFunctions['SPR-location-name']['MainFunction'];
+        $out = array();
+        foreach( SecurityProfileCallContext::$commonActionFunctions['SPR-locations']['MainFunction']( $context ) as $owner )
+        {
+            if( !isset( $owner->$ruleStore ) || !is_object( $owner->$ruleStore ) )
+                continue;
+            $list = array();
+            foreach( $owner->$ruleStore->rules( $ruleFilter ) as $rule )
+            {
+                $name = (string)$rule->logSetting();
+                if( !isset( $list[$name] ) )
+                {
+                    $profile = $name === '' ? null : $rule->logSettingObj();
+                    $list[$name] = array( 'name' => $name, 'location' => $profile === null ? '' : $nameOf( $profile->owner->owner ), 'rules' => 0 );
+                }
+                $list[$name]['rules']++;
+            }
+            if( count( $list ) > 0 )
+                $out[$nameOf( $owner )] = array_values( $list );
+        }
+        return $out;
+    }
+);
+
 SecurityProfileCallContext::$commonActionFunctions['SPR-filter']= array(
     'name' => 'SPR-filter',
     'MainFunction' => function (SecurityProfileCallContext $context, $ruleFilter, $perLocation = FALSE, $ruleStore = 'securityRules')
@@ -2036,6 +2071,24 @@ SecurityProfileCallContext::$supportedActions[] = array(
             $dnssec_blank_at = $f($context, $ruleFilter." and !(secprof dnssec-profile.is.set)", TRUE);
             $dnssec_blank = array_sum( $dnssec_blank_at );
 
+            // the same for the disabled allow rules and for the default rules (allow, enabled), and log forwarding by
+            // profile - for the pages of $exportSPPages
+            $blank_filters = array( 'sec-av' => 'av', 'sec-as' => 'as', 'sec-vp' => 'vuln', 'sec-url' => 'url', 'sec-fb' => 'file', 'sec-wf' => 'wf',
+                'sec-avwf' => 'avwf', 'sec-dnssec' => 'dnssec' );
+            $blank_disabled_at = array();
+            $blank_default_at = array();
+            foreach( $blank_filters as $sectionId => $type )
+            {
+                $blank_disabled_at[$sectionId] = $f($context, "(action is.allow) and (rule is.disabled) and !(secprof ".$type."-profile.is.set)", TRUE);
+                $blank_default_at[$sectionId] = $f($context, $ruleFilter." and !(secprof ".$type."-profile.is.set)", TRUE, 'defaultSecurityRules');
+            }
+            $l = SecurityProfileCallContext::$commonActionFunctions['SPR-logprofiles']['MainFunction'];
+            $logprofiles_at = array(
+                'enabled' => $l($context, "(rule is.enabled)"),
+                'disabled' => $l($context, "(rule is.disabled)"),
+                'default' => $l($context, $ruleFilter, 'defaultSecurityRules'),
+            );
+
             // decryption rules (enabled) and those with a log forwarding profile, per location - for the pages of
             // $exportSPPages (log forwarding of decryption rules)
             $decryption_at = $f($context, "(rule is.enabled)", TRUE, 'decryptionRules');
@@ -2248,35 +2301,48 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 $info['profile'] = $object->name();
 
             $info['count'] = 0;
-            // count_at: the same count per location of the rules (for the pages of $exportSPPages; not part of the page of exportSPtoHTML)
+            // for the pages of $exportSPPages, not part of the page of exportSPtoHTML - rules per location of the rules:
+            // count_at (the rules of 'count'), count_disabled_at (disabled allow rules), count_default_at (default rules:
+            // allow, enabled)
             $info['count_at'] = array();
+            $info['count_disabled_at'] = array();
+            $info['count_default_at'] = array();
             $countRule = function( $rule ) use ( &$info ) {
-                $info['count']++;
+                $class = get_class( $rule );
+                if( ( $class !== "SecurityRule" && $class !== "DefaultSecurityRule" ) || !$rule->actionIsAllow() )
+                    return;
+                if( $class === "DefaultSecurityRule" )
+                {
+                    if( !$rule->isEnabled() )
+                        return;
+                    $at = 'count_default_at';
+                }
+                elseif( $rule->isEnabled() )
+                {
+                    $info['count']++;
+                    $at = 'count_at';
+                }
+                else
+                    $at = 'count_disabled_at';
                 $owner = $rule->owner->owner;
                 $name = method_exists( $owner, 'isPanorama' ) && ( $owner->isPanorama() || $owner->isFirewall() ) ? '' : (string)$owner->name();
                 $name = $name === '' ? 'shared' : $name;
-                $info['count_at'][$name] = ( $info['count_at'][$name] ?? 0 ) + 1;
+                $info[$at][$name] = ( $info[$at][$name] ?? 0 ) + 1;
             };
             foreach( $object->refrules as $rule )
             {
                 /** @var SecurityRule|SecurityProfileGroup $rule */
-                if( get_class($rule) == "SecurityRule" )
-                {
-                    if( $rule->isEnabled() && $rule->actionIsAllow() )
-                        $countRule( $rule );
-                }
-                elseif( get_class($rule) == "SecurityProfileGroup" )
-                {
+                if( get_class($rule) == "SecurityProfileGroup" )
                     foreach( $rule->refrules as $rule2 )
-                    {
-                        if( get_class($rule2) == "SecurityRule" )
-                        {
-                            if( $rule2->isEnabled() && $rule2->actionIsAllow() )
-                                $countRule( $rule2 );
-                        }
-                    }
-                }
+                        $countRule( $rule2 );
+                else
+                    $countRule( $rule );
             }
+
+            // the checks below write 'count' (passed), 0 (not passed) or 'N/A' into the numbers: they run with the count 1,
+            // so that 'passed' is known for a profile without rules as well - the numbers are set after the checks
+            $ruleCount = $info['count'];
+            $info['count'] = 1;
 
             $tmp_check = $object->is_visibility();
             if( $tmp_check === null )     // not listed in the BP JSON: not checked
@@ -3098,6 +3164,16 @@ SecurityProfileCallContext::$supportedActions[] = array(
 
 
 
+            // passed: number => TRUE / FALSE (without 'N/A'), for the pages of $exportSPPages; the numbers with the real count
+            $info['passed'] = array();
+            foreach( $info as $key => $value )
+                if( $key !== 'count' && is_int( $value ) )
+                {
+                    $info['passed'][$key] = $value === 1;
+                    $info[$key] = $value * $ruleCount;
+                }
+            $info['count'] = $ruleCount;
+
             // rules_reasons / bp_rules_reasons: why the rules of the profile fail, one reason per line (e.g. "no rule covers
             // severity: medium") - for the pages of $exportSPPages; not part of the page of exportSPtoHTML
             if( get_class($object) == "AntiSpywareProfile" )
@@ -3147,6 +3223,14 @@ SecurityProfileCallContext::$supportedActions[] = array(
         $sections['sec-vp']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $vp_blank, "count_at" => $vp_blank_at, "visible" => 0], $blankDefaults);
         $sections['sec-fb']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $fb_blank, "count_at" => $fb_blank_at, "visible" => 0], $blankDefaults);
         $sections['sec-url']['rows'][] = array_merge(["location" => "N/A", "profile" => "blank", "count" => $url_blank, "count_at" => $url_blank_at, "visible" => 0], $blankDefaults);
+
+        // the rows of the rules without a profile: disabled allow rules and default rules per location
+        foreach( $sections as $sectionId => $section )
+        {
+            $last = array_key_last( $section['rows'] );
+            $sections[$sectionId]['rows'][$last]['count_disabled_at'] = $blank_disabled_at[$sectionId] ?? array();
+            $sections[$sectionId]['rows'][$last]['count_default_at'] = $blank_default_at[$sectionId] ?? array();
+        }
 
         // --- MOCK INFRAS DATA SET ---
         $network_zone_protection = [
@@ -3205,6 +3289,8 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 'decryption' => array( 'rules' => $decryption_at ?? array(), 'lfp' => $decryption_lfp_at ?? array() ),
                 // zone protection per location and zone (SPR-zones)
                 'zones' => $zones_at ?? array(),
+                // log forwarding per location and profile (SPR-logprofiles): security rules enabled / disabled, default rules
+                'logprofiles' => $logprofiles_at ?? array(),
                 'isSCM' => $isSCM,
                 // the diagram of pan-os-php (d3, createCoxcombChart, font Lato) - the BP JSON editor uses it as well
                 'diagram' => dirname( __FILE__ ) . '/html/diagram',
@@ -3217,7 +3303,8 @@ SecurityProfileCallContext::$supportedActions[] = array(
         // the page of exportSPtoHTML stays as it is: without the data only the other pages use
         foreach( $sections as $sectionId => $section )
             foreach( $section['rows'] as $rowId => $row )
-                unset( $sections[$sectionId]['rows'][$rowId]['count_at'], $sections[$sectionId]['rows'][$rowId]['rules_reasons'], $sections[$sectionId]['rows'][$rowId]['bp_rules_reasons'] );
+                unset( $sections[$sectionId]['rows'][$rowId]['count_at'], $sections[$sectionId]['rows'][$rowId]['count_disabled_at'],
+                    $sections[$sectionId]['rows'][$rowId]['count_default_at'], $sections[$sectionId]['rows'][$rowId]['passed'], $sections[$sectionId]['rows'][$rowId]['rules_reasons'], $sections[$sectionId]['rows'][$rowId]['bp_rules_reasons'] );
 
         // the overview at the top (visibility / best-practice / adoption): the diagram of pan-os-php
         // (utils/common/html/diagram, as in the BP JSON editor) with every value at the start, the table by a button
