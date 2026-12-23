@@ -446,6 +446,34 @@ async function showViewer(config, preset) {
     // on the saved version, its file in the tab "Exports" of the project; not with access limited to locations / types
     const exportEl = exportBox({ pid, cid: () => state.config.cid, type: () => type.value, query: () => query(), dirty: () => !!(lastStatus && lastStatus.dirty), allowed: !p.scope && !p.types });
     const heading = el('h3', { class: 'vheading' });
+    // a project of an SCM tenant: the list shown read again from SCM alone - of every location or of the chosen one; the
+    // rest of the configuration stays as in the last import; the result is a new version (POST …/import/runs {sync})
+    const syncOne = el('input', { type: 'checkbox' });
+    const syncOneField = el('label', { class: 'syncone', title: 'only the folder / snippet / device chosen under Location - a few queries instead of one per folder' }, syncOne, ' only this location');
+    const syncBtn = el('button', { type: 'button', text: 'Sync from SCM', title: 'reads this list again from the SCM tenant (read only, with your API key of the tenant) - everything else stays as in the last import; the result is a new version',
+        onclick: () => run(async () => {
+            const one = syncOne.checked && location.value && location.value !== 'any';
+            if (!confirm('Read "' + cur.label + '" of ' + (one ? location.value : 'every folder / snippet / device') + ' again from SCM?\n\nEverything else stays as in the last import. The result is a new version'
+                + (lastStatus && lastStatus.dirty ? ' - the unsaved changes of this version are not in it.' : '.'))) return;
+            const job = await api('POST', 'projects/' + pid + '/import/runs', Object.assign({ sync: true, type: cur.type }, cur.type === 'rule' ? { ruletype: ruletype.value } : {}, one ? { location: location.value } : {}));
+            syncBtn.disabled = true;
+            message('sync queued - it becomes a new version when it is done (Runs and project files)');
+            const t = setInterval(async () => {
+                const x = await api('GET', 'projects/' + pid + '/runs/' + job.jid).catch(() => null);
+                if (!x || x.state === 'queued' || x.state === 'running') return;
+                clearInterval(t); syncBtn.disabled = false;
+                if (x.state === 'done') message('sync done - a new version of the project: open it from the project (Configuration versions)' + (x.error ? '. Attention: ' + x.error : ''), x.error ? 'error' : undefined);
+                else message('sync ' + x.state + ': ' + (x.error || 'see Runs and project files'), 'error');
+            }, 2000);
+            state.timers.push(t);
+        }) });
+    const syncBox = el('span', { class: 'syncbox', hidden: true }, syncBtn, syncOneField);
+    const syncShow = () => {
+        const s = p.scm_sync;
+        syncBox.hidden = !(s && canWrite && !(p.types || p.scope) && s.types.includes(cur.type) && (cur.type !== 'rule' || s.ruletypes.includes(ruletype.value)));
+        syncOneField.hidden = !location.value || location.value === 'any' || location.value === 'predefined';
+        if (syncOneField.hidden) syncOne.checked = false;
+    };
     const info = el('span', { class: 'muted' });
     const tableWrap = el('div', { class: 'tablewrap' });
     const pager = el('div', { class: 'pager' });
@@ -492,6 +520,7 @@ async function showViewer(config, preset) {
         drawExtra();
         exportEl.draw();
         heading.textContent = cur.section + ' › ' + cur.label;
+        syncShow();
         action.value = '';
         actionChanged();
     }
@@ -741,12 +770,13 @@ async function showViewer(config, preset) {
         el('div', { class: 'viewer' }, menu, el('div', { class: 'vmain' },
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(() => load(false)); } },
                 tplField, field('Location', el('div', { class: 'locpick' }, locFilter, location, locCount)), dgScopeField, sameNameField, spField, devField, el('label', { class: 'grow' }, 'pan-os-php filter (runs on the server)', filterBox),
-                el('button', { class: 'primary', type: 'submit', text: 'Show' }), el('button', { type: 'button', text: 'Reload', onclick: () => run(() => load(true)) })),
+                el('button', { class: 'primary', type: 'submit', text: 'Show' }), el('button', { type: 'button', text: 'Reload', onclick: () => run(() => load(true)) }), syncBox),
             heading,
             el('div', { class: 'row' }, field('Quick filter (in the browser)', quick), extraBox, exportEl, info),
             tableWrap, pager, changesCard, changeBox)));
     // a new location / device group scope / same-name choice / profile or device type: the list at once (no "Show")
     for (const sel of [tplSel, location, dgScope, sameName, sptype, devtype]) if (sel) sel.addEventListener('change', () => { view.page = 1; run(() => load(false)); });
+    location.addEventListener('change', syncShow);
     drawMenu();
     typeChanged();
     if (preset) {

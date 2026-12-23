@@ -120,6 +120,22 @@ What runs:
 Unpacked, the folder of the export can be read again: `in=scm-export://<folder>`. The zip holds the configuration of the
 tenant: keep it like a configuration file. Every other run has *Download all as zip* under *Result files*.
 
+**Sync from SCM** - one list read again instead of the whole tenant. An import asks SCM once per type and per folder /
+snippet / device; a tenant with some hundred folders takes half an hour. In a version of an SCM tenant the list shown
+(Addresses, Services, Tags, a rule base, Security Profiles, Zones, Interfaces, …) has the button *Sync from SCM*: only the
+SCM types of this list are read (`type=scm-export config-sync=<type>`), with *only this location* ticked only of the
+folder / snippet / device chosen under Location (`container=`). Everything else comes from the export of the newest
+import of the project (`config-base=`); the result is converted as an import and becomes a **new version** - its note
+says "sync of address of <location>, the rest from run …". API: `POST projects/<pid>/import/runs {sync: true, type,
+ruletype?, location?}` (your API key of the tenant is taken when `kid` is not given).
+
+- Needs an SCM import of the project whose run is still there (its export); the next sync builds on the sync before.
+- The version is a mixed state: what the other lists show is as old as their last import / sync. A rule that names an
+  object created since then shows the name without the object - sync that list too, or run an import.
+- *only this location* reads what this folder / snippet / device owns, not what it inherits.
+- Read only, with network and key as an import; one import or sync of a project at a time. The time a sync takes is not
+  shown at the scope of the SCM import (it is not the time of a group).
+
 **Convert again** - the downloaded export stays with the run of an SCM import. *Convert again* in the list of runs
 runs only the conversion (`scm-export-xml`) once more on it: no download, no network, no key; the log of the attempt
 before stays as `run-1.log`. When it works the configuration becomes a new version. For a failed conversion (keep the

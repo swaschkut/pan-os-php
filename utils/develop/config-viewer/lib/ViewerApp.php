@@ -1087,6 +1087,8 @@ class ViewerApp
             'binding' => !empty( $p['bind_kind'] ) ? array( 'kind' => $p['bind_kind'], 'target' => $p['bind_target'] ?? null ) : null,
             'import_scope' => self::scopeOf( $p ), 'import_scope_default' => self::DEFAULT_SCOPE, 'import_timing' => self::timingOf( $p ),
             'scm_areas' => self::scmPaAreas(), 'scm_config_groups' => self::SCM_CONFIG_GROUPS,
+            // a project of an SCM tenant: the lists the viewer can read again alone ("Sync from SCM", syncCheck())
+            'scm_sync' => ( $p['bind_kind'] ?? null ) === 'scm' ? self::syncLists() : null,
             'four_eyes' => !empty( $p['approval_four_eyes'] ),
             'type' => !empty( $p['ptype'] ) ? array( 'key' => $p['ptype'], 'roles' => array_values( self::rolesOf( $p ) ) ) : null );
     }
@@ -1211,6 +1213,13 @@ class ViewerApp
     }
 
     // ------------------------------------------------------------------ scope of the SCM import
+
+    /** the lists with a sync: pan-os-php types and, for rules, rule types (SCMPrismaAccessExport::CONFIG_SYNC_AREAS) */
+    private static function syncLists(): array
+    {
+        require_once dirname( __FILE__ ) . '/../../sase/scm/lib/SCMPrismaAccessExport.php';
+        return array( 'types' => array_keys( SCMPrismaAccessExport::CONFIG_SYNC_AREAS ), 'ruletypes' => array_keys( SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES ) );
+    }
 
     /** groups of the config area (scm_pa_export.php config-scope=, SCMPrismaAccessExport::CONFIG_GROUPS) */
     const SCM_CONFIG_GROUPS = array( 'objects', 'policies', 'network', 'identity', 'device' );
@@ -2462,7 +2471,7 @@ class ViewerApp
         $type = $j['type'];
         $x = array();
         foreach( $args as $a )
-            if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope|full|start)=(.*)$/', $a, $m ) )
+            if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope|full|start|sync|syncloc|syncbase)=(.*)$/', $a, $m ) )
                 $x[$m[1]] = $m[2];
         $projectDir = $this->dataDir . '/projects/' . $j['pid'];
         $step = function( string $tool, array $raw, bool $network, array $rawEnv = array() ) use ( $jobDir, $projectDir, $j ) {
@@ -2624,6 +2633,20 @@ class ViewerApp
             return array( $step( 'maxmind-update', array(), TRUE, array( 'PANOSPHP_GEOIP_DIR' => '%JOB%/geoip' ) ) );
         if( $k['kind'] === 'panos' )
             return array( $step( 'upload', array( 'in=api://' . $k['target'] . ( ( $x['source'] ?? '' ) === 'running' ? '/running-config' : '' ), 'out=%JOB%/out.xml' ), TRUE ) );
+        // a sync: only the SCM types of one list (config-sync=), of every location or of one (container=) - what it does
+        // not read from the export of an earlier import of this project (config-base=, read only): the export of this
+        // run holds the whole configuration again, converted as after an import
+        if( $type === 'import' && isset( $x['sync'] ) )
+        {
+            if( !preg_match( '/^[a-z-]{1,40}(:[a-z]{1,30})?$/', $x['sync'] ) || !preg_match( '/^[0-9a-f]{32}$/', (string)( $x['syncbase'] ?? '' ) )
+                || !preg_match( '/^[0-9]{1,20}$/', (string)$k['target'] ) || count( glob( $projectDir . '/jobs/' . $x['syncbase'] . '/scm-export/' . $k['target'] . '/*/manifest.json' ) ?: array() ) === 0 )
+                throw new ViewerException( 'the export of the import this sync builds on (run ' . substr( (string)( $x['syncbase'] ?? '' ), 0, 8 ) . ') is not there any more - run an import' );
+            return array(
+                $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=config', 'outdir=%JOB%/scm-export', 'config-devices', 'config-sync=' . $x['sync'],
+                    'config-base=%PROJECT%/jobs/' . $x['syncbase'] . '/scm-export/' . $k['target'] ),
+                    isset( $x['syncloc'] ) && $x['syncloc'] !== '' ? array( 'container=' . $x['syncloc'] ) : array(), self::uiHostArgs( $k ) ), TRUE ),
+                $step( 'scm-export-xml', array( 'in=scm-export://%JOB%/scm-export/' . $k['target'], 'out=%JOB%/out.xml' ), FALSE ) );
+        }
         // SCM: the areas of the scope of the run (a run queued before the scope existed: every area + egress IPs)
         $areas = array( 'config' );
         foreach( explode( ',', $x['areas'] ?? implode( ',', array_merge( array( 'config' ), self::scmPaAreas() ) ) ) as $a )
@@ -2849,15 +2872,19 @@ class ViewerApp
         list( $kind, $host ) = array_pad( explode( ':', $target, 2 ), 2, '' );
         $role = self::runRole( $j );
         $again = in_array( 'x-import-again=yes', (array)json_decode( $j['args'], TRUE ), TRUE );
+        // a sync: what was read now, the rest from the import it builds on
+        $sx = $this->jobArgsX( $j );
+        $sync = isset( $sx['sync'] ) ? ' - sync of ' . $sx['sync'] . ( isset( $sx['syncloc'] ) ? ' of ' . $sx['syncloc'] : '' ) . ', the rest from run ' . substr( (string)( $sx['syncbase'] ?? '' ), 0, 8 ) : '';
         $this->configInsert( $p, $u, ( $kind === 'scm' ? 'scm-' . $host : $host ) . '.xml', $file, null, 'import run ' . substr( $j['jid'], 0, 8 ) . ' from ' . $target
-            . ( $role !== null ? ' (role ' . $role . ')' : '' ) . ( $again ? ' - converted again' : '' ) );
+            . ( $role !== null ? ' (role ' . $role . ')' : '' ) . $sync . ( $again ? ' - converted again' : '' ) );
         if( in_array( $kind, array( 'panos', 'scm' ), TRUE ) )
             $this->bindSet( $p['pid'], $kind, $host, $role );
         // the run is done, but not everything could be read: said at the run (state done, with a text)
         if( $kind === 'scm' && ( $note = self::scmNotReadNote( $out ) ) !== null )
             $this->q( 'UPDATE jobs SET error = ? WHERE id = ?', array( $note, $j['id'] ) );
         // the SCM import reads the Prisma Access areas as well (scm-export area=config,infra): a state of their pages
-        if( $kind === 'scm' && preg_match( '/^[0-9]{1,20}$/', $host ) && !$again )
+        // not after a sync: it read a part of the configuration only (its time is not the time of a group)
+        if( $kind === 'scm' && preg_match( '/^[0-9]{1,20}$/', $host ) && !$again && $sync === '' )
         {
             // what the parts cost (shown at the scope of the SCM import)
             $manifests = glob( $dir . '/scm-export/' . $host . '/*/manifest.json' ) ?: array();
@@ -3003,7 +3030,7 @@ class ViewerApp
     // ------------------------------------------------------------------ audit log
 
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
-    const AUDIT_FIELDS = array( 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
+    const AUDIT_FIELDS = array( 'sync', 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
         'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
         'kid', 'source', 'target', 'ui_host', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw', 'csp', 'perms', 'parts', 'csp_perms', 'csp_ids', 'full', 'ssh', 'transcript' );
 

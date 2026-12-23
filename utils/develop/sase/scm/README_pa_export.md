@@ -60,6 +60,8 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
 | `config-scope=` | config: groups `identity`, `objects`, `network`, `policies`, `device` (default: all) |
 | `config-mode=leaf\|all` | config: `leaf` (default) queries the deepest folders and every snippet, checks every folder in between by count and queries it directly if the count differs - complete; `all` queries every container directly (slow: every answer repeats all inherited objects) |
 | `config-types=` | config: comma separated types, e.g. `addresses,security-rules` (default: all) |
+| `config-sync=` | config: the SCM types of one list of pan-os-php / the config viewer: `address`, `service`, `tag`, `rule`, `rule:nat`, `securityprofile`, `zone`, `interface`, `routing`, … (instead of `config-types=`) - see *Sync* below |
+| `config-base=` | config: sync - an earlier export of the same tenant (`<outdir>/<TSG_ID>` = its newest export, or `<outdir>/<TSG_ID>/<timestamp>`); what this run does not read is taken from it |
 | `config-parallel=N` | config: concurrent API requests (default `16`, `1` = one after the other); HTTP 429 / 5xx are retried with backoff; after an HTTP 429 the rest of the export runs with 8 |
 | `config-page-size=N` | config: entries per API page (default `10000`, the largest page the configuration API answers; if the server returns fewer, the next offsets follow the received count; a page size refused with HTTP 400 is read again with pages of 1000) |
 | `config-heavy-types` | config: also export `applications` – skipped by default because every folder answer contains the complete predefined catalog (~100,000 objects, with SaaS applications ~1,000,000); `config-types=applications` (best with `container=`) exports it as well |
@@ -461,6 +463,29 @@ API refuses that (HTTP 400 / 404), `device=<serial>` is used for that device. An
 `Mobile Users Container`, `Mobile Users Explicit Proxy`): only the groups `objects` and `policies` are exported in the
 config area – their network / identity settings are exported by the areas `remote-networks`, `service-connections`
 and `mobile-users`.
+
+**Sync** (`config-base=`) - a part of the configuration read again, the rest from an earlier export. The time of an
+export grows with types x containers (a query each, about 7 - 9 queries per second with `config-parallel=16`); a sync
+asks only for what changed:
+
+```
+# the addresses and address groups of every folder / snippet / device
+php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> area=config outdir=export config-sync=address config-base=export/<TSG_ID>
+# the NAT rules of one folder
+php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> area=config outdir=export config-sync=rule:nat container="Branches" config-base=export/<TSG_ID>
+```
+
+The new export folder holds the whole configuration again (`in=scm-export://`, `scm_pa_compare.php`, …). Per file
+(one container, one type): read now - the new file, also an empty one (objects deleted in SCM are gone); read now with
+an error while the base has it - the file of the base stays (console, `config_sync.kept_on_error`); not read now - the
+file of the base, but not of a container the tenant does not have any more. The hierarchy (folders, snippets, devices)
+is always read. `manifest.json`: `config_sync` (base, types, containers, files taken over), the endpoints of the files
+of the base carry `from_base`.
+
+- The result is a **mixed state**: a rule read now can name an address that was created after the base and is not read
+  (it shows as a name without an object). Sync the lists that belong together, or run a whole export.
+- `container=` reads the objects the named folder / snippet / device **owns**; what it inherits stays as in the base.
+  With `container=` the security profile sections of the internal UI API (one file for all folders) stay as in the base.
 
 **Types** (pan.dev, not pan-os-php's own list – so the verification can find gaps), in import order, per group
 (`config-scope=`):

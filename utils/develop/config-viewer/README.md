@@ -329,7 +329,7 @@ A self-signed certificate: switch off "SSL certificate verification" in the Post
 | `projects/<pid>/configs/<cid>/ldap-users/runs` | POST | write | users of the security rules of a version against the LDAP of a query (`qid`, `action` `show` / `remove`): `type=rule actions=user-check-ldap`; `remove` → result configuration (`…/save`) |
 | `projects/<pid>/runs/<jid>/convert` | POST | write (no token) | a failed SCM import: only the conversion (`scm-export-xml`) again on the export the run has - no network, no key; the run is queued again (old log → `run-<n>.log`), its result becomes a new version |
 | `projects/<pid>/network` | PUT | owner | network for the runs of the project (`enabled`); works only while the administrator allows it |
-| `projects/<pid>/import/runs` | POST | write | import from a device with an own key: `kid`, `source` (`candidate` / `running`, PAN-OS) → a new version when done; see `docs/6-import-from-devices.md` |
+| `projects/<pid>/import/runs` | POST | write | import from a device with an own key: `kid`, `source` (`candidate` / `running`, PAN-OS) → a new version when done; SCM, one list only: `sync: true`, `type`, `ruletype`, `location` (the rest from the newest import); see `docs/6-import-from-devices.md` |
 | `users/<name>/password` | POST | admin | a new password for the user, made by the viewer → `password` (shown once) |
 | `users/<name>` | DELETE | admin | delete a user and the projects the user owns |
 | `users/<name>` | PUT | admin | what the user may beyond projects: `network`, `conntest`, `update` (start the update of the viewer) - true / false; `hosts` (own allow list) |

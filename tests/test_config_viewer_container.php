@@ -738,6 +738,33 @@ $busy = call( 'POST', $P . '/runs/' . $doneJid . '/convert' )[0];
 $r = waitRun( $P . '/runs/' . $fjid );
 eq( array( $again[0], $busy, $r[1]['state'] ?? null, count( call( 'GET', $P . '/configs' )[1]['configs'] ?? array() ), in_array( 'x-import-again=yes', $r[1]['args'] ?? array(), TRUE ) ),
     array( 202, 409, 'done', $nVers + 2, TRUE ), 'convert again: also a done SCM import - a new version; not while another import is queued' );
+// a sync: one list of the viewer read again from the SCM tenant, of every location or of one - the rest from the export
+// of the newest import of the project (config-base=, the project folder is read only in the container); a new version
+$sl = call( 'GET', $P )[1]['scm_sync'] ?? null;
+$syncBad = array( $imp( array( 'sync' => TRUE, 'type' => 'gp-portal' ) )[0], $imp( array( 'sync' => TRUE, 'type' => 'rule', 'ruletype' => 'dos' ) )[0],
+    $imp( array( 'sync' => TRUE, 'type' => 'address', 'location' => 'A,B' ) )[0] );
+$nVers = count( call( 'GET', $P . '/configs' )[1]['configs'] ?? array() );
+@unlink( $bin . '/import.log' );
+$sy = $imp( array( 'sync' => TRUE, 'type' => 'address', 'location' => 'OBJ' ) );
+$r = waitRun( $P . '/runs/' . ( $sy[1]['jid'] ?? '' ) );
+$il = array_map( function( $l ) { return json_decode( $l, TRUE ); }, file( $bin . '/import.log', FILE_IGNORE_NEW_LINES ) ?: array() );
+$sa = $il[0][3] ?? array();
+$vers = call( 'GET', $P . '/configs' )[1]['configs'] ?? array();
+$newest = array_reduce( $vers, function( $c, $v ) { return $c === null || $v['created'] >= $c['created'] ? $v : $c; } );
+eq( array( in_array( 'address', $sl['types'] ?? array(), TRUE ), in_array( 'nat', $sl['ruletypes'] ?? array(), TRUE ), $syncBad, $sy[0],
+        array_values( preg_grep( '/^x-import-sync/', $sy[1]['args'] ?? array() ) ), $r[1]['state'] ?? null, array_column( $il, 0 ), array_column( $il, 1 ),
+        array_values( preg_grep( '/^(area|config-sync|config-base|container|config-scope|egressip)/', $sa ) ), count( $vers ),
+        (bool)preg_match( '/ - sync of address of OBJ, the rest from run ' . substr( $fjid, 0, 8 ) . '$/', (string)( $newest['note'] ?? $newest['source'] ?? $newest['how'] ?? json_encode( $newest ) ) ) ),
+    array( TRUE, TRUE, array( 400, 400, 400 ), 202, array( 'x-import-sync=address', 'x-import-syncloc=OBJ', 'x-import-syncbase=' . $fjid ), 'done', array( 'scm-export', 'scm-export-xml' ), array( 'bridge', 'none' ),
+        array( 'area=config', 'config-sync=address', 'config-base=' . $data . '/projects/' . $pid . '/jobs/' . $fjid . '/scm-export/1234567890', 'container=OBJ' ), $nVers + 1, TRUE ),
+    'sync: one list of one location - config-sync / container / config-base (the export of the newest import, in the project folder the run reads), no scope; a new version that says so' );
+@unlink( $bin . '/import.log' );
+$sy2 = $imp( array( 'sync' => TRUE, 'type' => 'rule', 'ruletype' => 'nat' ) );
+waitRun( $P . '/runs/' . ( $sy2[1]['jid'] ?? '' ) );
+$il = array_map( function( $l ) { return json_decode( $l, TRUE ); }, file( $bin . '/import.log', FILE_IGNORE_NEW_LINES ) ?: array() );
+eq( array_values( preg_grep( '/^(config-sync|config-base|container)/', $il[0][3] ?? array() ) ),
+    array( 'config-sync=rule:nat', 'config-base=' . $data . '/projects/' . $pid . '/jobs/' . ( $sy[1]['jid'] ?? '' ) . '/scm-export/1234567890' ),
+    'sync: a rule type of every location; it builds on the sync before (its export holds the whole configuration)' );
 $bnd = call( 'GET', $P )[1]['binding'] ?? null;
 $r = $imp( array( 'kid' => $kid ) );
 eq( array( $bnd, $r[0] ), array( array( 'kind' => 'scm', 'target' => '1234567890' ), 403 ), 'binding: the SCM tenant by its import, a firewall refused' );

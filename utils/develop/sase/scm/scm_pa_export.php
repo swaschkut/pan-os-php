@@ -44,6 +44,8 @@ $supportedArguments['mu-folder'] = Array('niceName' => 'mu-folder', 'shortHelp' 
 $supportedArguments['container'] = Array('niceName' => 'container', 'shortHelp' => 'config area: comma separated folder / snippet names to export (default: all containers; the hierarchy is always exported)', 'argDesc' => '[name1,name2]');
 $supportedArguments['config-types'] = Array('niceName' => 'config-types', 'shortHelp' => 'config area: comma separated object types, e.g. addresses,security-rules (default: all)', 'argDesc' => '[type1,type2]');
 $supportedArguments['config-scope'] = Array('niceName' => 'config-scope', 'shortHelp' => 'config area: comma separated groups ' . implode(",", SCMPrismaAccessExport::CONFIG_GROUPS) . ' (default: all)', 'argDesc' => '[group1,group2]');
+$supportedArguments['config-sync'] = Array('niceName' => 'config-sync', 'shortHelp' => 'config area: only the SCM types of one list of pan-os-php / the config viewer: ' . implode(",", array_keys(SCMPrismaAccessExport::CONFIG_SYNC_AREAS)) . '; one rule type: rule:security|' . implode("|", array_slice(array_keys(SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES), 1)) . ' - with config-base= a sync', 'argDesc' => '[type]');
+$supportedArguments['config-base'] = Array('niceName' => 'config-base', 'shortHelp' => 'config area, sync: an earlier export folder of the same tenant (<outdir>/<TSG_ID>[/<timestamp>]) - what this run does not read (config-sync= / config-types= / container=) is taken from it, the new export folder holds the whole configuration again', 'argDesc' => '[directory]');
 $supportedArguments['config-mode'] = Array('niceName' => 'config-mode', 'shortHelp' => 'config area: leaf (default: the deepest folders and every snippet are queried, every folder in between is checked by count and queried directly if its count differs - complete) | all (every container is queried directly - slow)', 'argDesc' => 'leaf|all');
 $supportedArguments['config-devices'] = Array('niceName' => 'config-devices', 'shortHelp' => 'config area: also export device folders (type cloud / on-prem)');
 $supportedArguments['config-parallel'] = Array('niceName' => 'config-parallel', 'shortHelp' => 'config area: concurrent API requests (default 16, lowered to 8 after HTTP 429; 1 = sequential)', 'argDesc' => 'N');
@@ -119,6 +121,30 @@ $export->configOptions = array(
     'parallel' => isset(PH::$args['config-parallel']) ? (int)PH::$args['config-parallel'] : 16,
     'page_size' => isset(PH::$args['config-page-size']) ? (int)PH::$args['config-page-size'] : 10000,
 );
+// sync: the types of one list (config-sync=), the rest of the configuration from an earlier export (config-base=)
+if( isset(PH::$args['config-sync']) && PH::$args['config-sync'] !== "" )
+{
+    if( $export->configOptions['types'] !== null )
+        derr( "config-sync and config-types: only one of them", null, FALSE );
+    $export->configOptions['types'] = SCMPrismaAccessExport::configSyncTypes( PH::$args['config-sync'] );
+    if( $export->configOptions['types'] === null )
+        derr( "config-sync: unknown type '" . PH::$args['config-sync'] . "' - supported: " . implode(",", array_keys(SCMPrismaAccessExport::CONFIG_SYNC_AREAS))
+            . "; rule:" . implode("|", array_keys(SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES)), null, FALSE );
+}
+$configBase = null;
+if( isset(PH::$args['config-base']) && PH::$args['config-base'] !== "" )
+{
+    if( !in_array( SCMPrismaAccessExport::AREA_CONFIG, $areas, TRUE ) )
+        derr( "config-base: needs area=config", null, FALSE );
+    $configBase = SCMPrismaAccessExport::configBaseDir( PH::$args['config-base'] );
+    if( $configBase === null )
+        derr( "config-base: '" . PH::$args['config-base'] . "' is no export folder with a config area (manifest.json, config/)", null, FALSE );
+    $export->configOptions['base'] = $configBase;
+    // some containers only: the security profile sections of the internal UI API are one file for all folders - the
+    // one of the base stays
+    if( $export->configOptions['containers'] !== null )
+        $export->configOptions['internal'] = FALSE;
+}
 if( !in_array($export->configOptions['mode'], array('leaf', 'all'), TRUE) )
     derr( "config-mode must be leaf or all", null, FALSE );
 if( $export->configOptions['scope'] !== null )
@@ -229,9 +255,23 @@ if( count($secretStats) > 0 )
 
 $manifest = $export->writeManifest( PH::frameworkVersion(), $mappings, $secretStats );
 
+// sync: what this run did not read, from the earlier export - the folder holds the whole configuration again
+$configSync = $configBase !== null ? $export->mergeConfigBase( $configBase ) : null;
+
 ########################################################################################################################
 
 PH::print_stdout();
+if( $configSync !== null )
+{
+    PH::print_stdout( " * sync: read now: " . ( $export->configOptions['types'] !== null ? implode( ", ", $export->configOptions['types'] ) : "every type" )
+        . ( $export->configOptions['containers'] !== null ? " of " . implode( ", ", $export->configOptions['containers'] ) : " of every folder / snippet" )
+        . " - " . $configSync['from_base'] . " file(s) of the rest from the export " . $configSync['base'] );
+    if( count( $configSync['kept_on_error'] ) > 0 )
+        PH::print_stdout( "   ! " . count( $configSync['kept_on_error'] ) . " file(s) answered with an error now - the ones of the export " . $configSync['base'] . " stay: "
+            . implode( ", ", array_slice( $configSync['kept_on_error'], 0, 5 ) ) . ( count( $configSync['kept_on_error'] ) > 5 ? ", …" : "" ) );
+    if( count( $configSync['containers_gone'] ) > 0 )
+        PH::print_stdout( "   ! not in the tenant any more, left out: " . implode( ", ", $configSync['containers_gone'] ) );
+}
 if( $manifest['infra'] !== null )
     PH::print_stdout( " * infra: subnet " . json_encode($manifest['infra']['infrastructure_subnet']) . " | AS " . json_encode($manifest['infra']['infra_bgp_as']) . " | internal DNS servers: " . count($manifest['infra']['internal_dns_servers']) );
 if( isset($manifest['ip_mapping'][SCMPrismaAccessExport::AREA_RN]) )

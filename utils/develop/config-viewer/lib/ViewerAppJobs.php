@@ -57,9 +57,15 @@ trait ViewerAppJobs
             // user; becomes a new version. Needs: network for runs (administrator), network of this project (owner),
             // the target allowed by the lists of the administrator, write permission.
             $this->projectGet( $user, $pid, 'write' );
+            // a sync: one list (type) of the SCM tenant, of every location or of one - the rest from the last import
+            $sync = !empty( $in['sync'] ) && $in['sync'] !== 'false' ? $this->syncCheck( $user, $p, $in ) : null;
+            if( $sync !== null && self::str( $in['kid'] ?? '' ) === '' )
+                $in['kid'] = $sync['kid'];
             $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k || !in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) )
                 throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama or an SCM tenant (Account, My API keys)', 400 );
+            if( $sync !== null && ( $k['kind'] !== 'scm' || (string)$k['target'] !== $sync['tsg'] ) )
+                throw new ViewerException( 'kid: a sync needs one of your API keys of the SCM tenant TSG ' . $sync['tsg'], 400 );
             // an API token: only with the permission "read" of the token for this key, unlocked by the user (todo/mcp-server.md, step 4)
             $this->tokenKeyCheck( $user, $k, 'read' );
             // the order of the reasons: installation, project, target
@@ -86,7 +92,14 @@ trait ViewerAppJobs
                 $args[] = 'x-role=' . $role;
             // SCM: the scope of the import - given with the import (chosen the first time / changed by the owner) or the
             // one of the project; fixed in the arguments of the run
-            if( $k['kind'] === 'scm' )
+            if( $sync !== null )
+            {
+                $args[] = 'x-import-sync=' . $sync['area'];
+                if( $sync['location'] !== null )
+                    $args[] = 'x-import-syncloc=' . $sync['location'];
+                $args[] = 'x-import-syncbase=' . $sync['base'];
+            }
+            elseif( $k['kind'] === 'scm' )
             {
                 if( isset( $in['scope'] ) )
                 {
@@ -926,6 +939,50 @@ trait ViewerAppJobs
         if( count( $add ) )
             $args[] = 'additionalMatch=' . implode( ',', array_values( array_unique( $add ) ) );
         return array_merge( $args, $report );
+    }
+
+    /**
+     * a sync (POST …/import/runs {sync: true, type, ruletype?, location?}): one list of the config viewer - a pan-os-php
+     * type, for rules its rule type - read again from the SCM tenant, of every folder / snippet / device or only of
+     * $in['location']; everything else comes from the export of the newest import of this project (scm-export
+     * config-sync= config-base=). The result is a new version. Returns area, location, base (run), tsg, kid (the
+     * user's key of the tenant, when none is given).
+     */
+    private function syncCheck( array $user, array $p, array $in ): array
+    {
+        require_once dirname( __FILE__ ) . '/../../sase/scm/lib/SCMPrismaAccessExport.php';
+        $type = self::str( $in['type'] ?? '' );
+        $ruletype = $type === 'rule' ? self::str( $in['ruletype'] ?? '' ) : '';
+        $area = $type . ( $ruletype !== '' ? ':' . $ruletype : '' );
+        if( !preg_match( '/^[a-z-]{1,40}(:[a-z]{1,30})?$/', $area ) || SCMPrismaAccessExport::configSyncTypes( $area ) === null )
+            throw new ViewerException( 'no sync for this list (' . $area . '): SCM has no type for it or the import does not read it - type: '
+                . implode( ', ', array_keys( SCMPrismaAccessExport::CONFIG_SYNC_AREAS ) ) . '; ruletype: ' . implode( ', ', array_keys( SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES ) ), 400 );
+        $location = self::str( $in['location'] ?? '' );
+        if( $location === '' || $location === 'any' )
+            $location = null;
+        elseif( strlen( $location ) > 200 || preg_match( '/[\x00-\x1f,]/', $location ) )
+            throw new ViewerException( 'location: the name of one folder / snippet / device', 400 );
+        // the newest import of the project whose export is still there: what the sync does not read comes from it
+        $base = null;
+        $tsg = null;
+        foreach( $this->q( "SELECT jid, args FROM jobs WHERE project_id = ? AND type = 'import' AND state = 'done' ORDER BY id DESC", array( $p['id'] ) )->fetchAll() as $j )
+        {
+            $t = self::runTarget( $j );
+            if( $t === null || $t[0] !== 'scm' || !preg_match( '/^[0-9]{1,20}$/', (string)$t[1] ) )
+                continue;
+            if( count( glob( $this->jobDir( $p, $j['jid'] ) . '/scm-export/' . $t[1] . '/*/manifest.json' ) ?: array() ) > 0 )
+            {
+                $base = $j['jid'];
+                $tsg = (string)$t[1];
+                break;
+            }
+        }
+        if( $base === null )
+            throw new ViewerException( 'a sync needs an SCM import of this project whose export is still there (Runs and project files) - run an import first', 409 );
+        $k = $this->q( "SELECT kid FROM user_keys WHERE user_id = ? AND kind = 'scm' AND target = ? ORDER BY id LIMIT 1", array( $user['id'], $tsg ) )->fetch();
+        if( !$k && self::str( $in['kid'] ?? '' ) === '' )
+            throw new ViewerException( 'you have no API key of the SCM tenant TSG ' . $tsg . ' - add one under Account, My API keys', 400 );
+        return array( 'area' => $area, 'location' => $location, 'base' => $base, 'tsg' => $tsg, 'kid' => $k ? $k['kid'] : null );
     }
 
     /**

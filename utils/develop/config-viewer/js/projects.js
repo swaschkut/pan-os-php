@@ -505,6 +505,8 @@ async function showProject(pid) {
                             : r.type === 'ldap-discover' ? 'LDAP servers of ' + ((r.args || []).find(a => a.startsWith('x-ldap-discover-target=')) || '').slice(23)
                             : r.type === 'ldap' ? 'LDAP ' + ((r.args || []).find(a => a.startsWith('x-ldap-target=')) || '').slice(14).replace(/^auto:/, 'automatic: ')
                             : r.type === 'import' ? 'from ' + ((r.args || []).find(a => a.startsWith('x-import-target=')) || '').slice(16).replace(/^panos:/, '').replace(/^scm:/, 'SCM TSG ')
+                                + ((r.args || []).some(a => a.startsWith('x-import-sync=')) ? ' - sync of ' + ((r.args || []).find(a => a.startsWith('x-import-sync=')) || '').slice(14)
+                                    + ((r.args || []).some(a => a.startsWith('x-import-syncloc=')) ? ' of ' + ((r.args || []).find(a => a.startsWith('x-import-syncloc=')) || '').slice(17) : '') : '')
                             : r.type === 'psk-list' ? [r.cid ? (configs.configs.find(c => c.cid === r.cid) || { name: '(deleted version)' }).name : null,
                                 (r.args || []).some(a => a.startsWith('x-psk-target=')) ? 'firewalls of SCM TSG ' + ((r.args || []).find(a => a.startsWith('x-psk-target=')) || '').slice(17) : null].filter(Boolean).join(' + ')
                             : !r.cid ? '-' : (configs.configs.find(c => c.cid === r.cid) || { name: '(deleted version)' }).name }),

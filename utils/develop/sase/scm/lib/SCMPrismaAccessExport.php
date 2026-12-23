@@ -3037,6 +3037,189 @@ class SCMPrismaAccessExport
     const OWNER_ALIASES = array( 'folder:Shared' => 'folder:Prisma Access' );
 
     /**
+     * sync of a part of the config area (config-sync=<area>, with config-base=): pan-os-php type (the list of the config
+     * viewer) => the SCM types the list shows. A rule type alone: config-sync=rule:<rule type>.
+     */
+    const CONFIG_SYNC_AREAS = array(
+        'address' => array( 'addresses', 'address-groups' ),
+        'service' => array( 'services', 'service-groups' ),
+        'tag' => array( 'tags' ),
+        'region' => array( 'regions' ),
+        'edl' => array( 'external-dynamic-lists' ),
+        'schedule' => array( 'schedules' ),
+        'application' => array( 'application-filters', 'application-groups' ),
+        'securityprofile' => array( 'url-categories', 'anti-spyware-profiles', 'vulnerability-protection-profiles', 'wildfire-anti-virus-profiles',
+            'dns-security-profiles', 'file-blocking-profiles', 'url-access-profiles', 'saas-security-profiles', 'ai-security-profiles' ),
+        'securityprofilegroup' => array( 'profile-groups' ),
+        'profile' => array( 'decryption-profiles', 'hip-objects', 'hip-profiles', 'sdwan-path-quality-profiles', 'sdwan-saas-quality-profiles',
+            'sdwan-traffic-distribution-profiles', 'sdwan-error-correction-profiles' ),
+        'log-profile' => array( 'log-forwarding-profiles' ),
+        'variable' => array( 'variables' ),
+        'rule' => array( 'security-rules', 'decryption-rules', 'authentication-rules', 'app-override-rules', 'nat-rules', 'pbf-rules', 'qos-policy-rules', 'sdwan-rules' ),
+        'zone' => array( 'zones', 'zone-protection-profiles' ),
+        'zone-protection-profile' => array( 'zone-protection-profiles' ),
+        'interface' => array( 'interface-management-profiles', 'ethernet-interfaces', 'aggregate-interfaces', 'layer2-subinterfaces', 'layer3-subinterfaces',
+            'loopback-interfaces', 'tunnel-interfaces', 'vlan-interfaces' ),
+        'interface-management-profile' => array( 'interface-management-profiles' ),
+        'routing' => array( 'logical-routers', 'virtual-routers', 'route-access-lists', 'route-prefix-lists', 'route-community-lists', 'route-path-access-lists',
+            'bgp-route-maps', 'bgp-route-map-redistributions', 'bgp-address-family-profiles', 'bgp-authentication-profiles', 'bgp-filtering-profiles',
+            'bgp-redistribution-profiles', 'ospf-auth-profiles' ),
+        'static-route' => array( 'logical-routers', 'virtual-routers' ),
+        'ike-gateway' => array( 'ike-crypto-profiles', 'ike-gateways' ),
+        'ike-profile' => array( 'ike-crypto-profiles' ),
+        'ipsec-profile' => array( 'ipsec-crypto-profiles' ),
+        'ipsec-tunnel' => array( 'ipsec-crypto-profiles', 'tunnel-interfaces', 'ike-gateways', 'ipsec-tunnels' ),
+        'certificate' => array( 'certificates', 'certificate-profiles' ),
+        'certificate-profile' => array( 'certificates', 'certificate-profiles' ),
+        'authentication' => array( 'authentication-profiles' ),
+        'config-section' => array( 'general-settings', 'management-interface-settings', 'service-settings', 'service-route-settings', 'authentication-settings',
+            'session-settings', 'session-timeouts-settings', 'tcp-settings', 'content-id-settings', 'update-schedule-settings', 'vpn-settings', 'login-banner-settings' ),
+    );
+
+    /** rule type of pan-os-php (ruletype=) => SCM type */
+    const CONFIG_SYNC_RULETYPES = array( 'security' => 'security-rules', 'decryption' => 'decryption-rules', 'authentication' => 'authentication-rules',
+        'appoverride' => 'app-override-rules', 'nat' => 'nat-rules', 'pbf' => 'pbf-rules', 'qos' => 'qos-policy-rules', 'sdwan' => 'sdwan-rules' );
+
+    /**
+     * the SCM types of config-sync=<area>[:<rule type>]; null: no such area / rule type
+     * @return string[]|null
+     */
+    public static function configSyncTypes( $area )
+    {
+        $parts = explode( ':', (string)$area, 2 );
+        if( !isset( self::CONFIG_SYNC_AREAS[$parts[0]] ) )
+            return null;
+        if( isset( $parts[1] ) && $parts[1] !== '' )
+            return $parts[0] === 'rule' && isset( self::CONFIG_SYNC_RULETYPES[$parts[1]] ) ? array( self::CONFIG_SYNC_RULETYPES[$parts[1]] ) : null;
+        return self::CONFIG_SYNC_AREAS[$parts[0]];
+    }
+
+    /** the export folder config-base= names: the folder itself (manifest.json) or the newest export below it (<TSG>/<time>) */
+    public static function configBaseDir( $dir )
+    {
+        $dir = rtrim( (string)$dir, "/" );
+        for( $i = 0; $i < 2 && is_dir( $dir ) && !is_file( $dir . "/manifest.json" ); $i++ )
+        {
+            $subs = array();
+            foreach( glob( $dir . "/*", GLOB_ONLYDIR ) ?: array() as $d )
+                if( is_file( $d . "/manifest.json" ) ? is_dir( $d . "/config" ) : count( glob( $d . "/*/manifest.json" ) ?: array() ) > 0 )
+                    $subs[] = $d;
+            if( count( $subs ) == 0 )
+                break;
+            sort( $subs );
+            $dir = end( $subs );
+        }
+        return is_file( $dir . "/manifest.json" ) && is_dir( $dir . "/config" ) ? $dir : null;
+    }
+
+    /**
+     * sync (config-base=): this export read a part of the config area (some types and / or some containers) - what it
+     * did not read is taken from the earlier export $baseDir of the same tenant, so this folder holds the whole
+     * configuration again (in=scm-export://). Per file (one container, one type):
+     * - read now: the new file, also an empty one (objects deleted in SCM are gone)
+     * - read now with an error, in the base without: the file of the base stays (named in kept_on_error)
+     * - not read now: the file of the base; not of a container the tenant does not have any more
+     * The hierarchy (folders, snippets, devices) is always the new one. manifest.json: the endpoints of the base files
+     * are added, config_sync says what was read and what was taken over.
+     * @return array ['base' => …, 'from_base' => n, 'kept_on_error' => [file, …], 'containers_gone' => [name, …]]
+     */
+    public function mergeConfigBase( $baseDir )
+    {
+        $a = self::AREA_CONFIG;
+        $base = json_decode( (string)file_get_contents( $baseDir . "/manifest.json" ), TRUE );
+        if( !is_array( $base ) || (string)( isset( $base['tsg_id'] ) ? $base['tsg_id'] : '' ) !== (string)$this->tsg )
+            derr( "config-base: '" . $baseDir . "' is no export of the tenant " . $this->tsg, null, FALSE );
+        // the containers of the tenant now (a predefined snippet that is not queried keeps its folder as well)
+        $now = array( 'folders' => array(), 'snippets' => array( 'predefined' => TRUE ) );
+        foreach( isset( $this->configHierarchy['folders'] ) ? $this->configHierarchy['folders'] : array() as $f )
+            $now['folders'][self::slug( $f['name'] )] = TRUE;
+        foreach( isset( $this->configHierarchy['snippets'] ) ? $this->configHierarchy['snippets'] : array() as $sn )
+            $now['snippets'][self::slug( $sn['name'] )] = TRUE;
+
+        $stripped = function( $file ) { return preg_replace( '/^\d+_/', '', basename( $file ) ); };
+        $status = function( $file ) {
+            $j = json_decode( (string)@file_get_contents( $file ), TRUE );
+            return is_array( $j ) && isset( $j['status'] ) ? (string)$j['status'] : null;
+        };
+        $out = array( 'base' => basename( $baseDir ), 'from_base' => 0, 'kept_on_error' => array(), 'containers_gone' => array() );
+        $taken = array();   // file of the base (relative) => file here
+        $walk = function( $rel ) use ( &$walk, $baseDir, $a, $now, $stripped, $status, &$out, &$taken )
+        {
+            $here = $this->exportDir . "/" . $rel;
+            $names = array();
+            foreach( is_dir( $here ) ? scandir( $here ) : array() as $n )
+                if( $n !== '.' && $n !== '..' && is_file( $here . "/" . $n ) )
+                    $names[$stripped( $n )] = $n;
+            foreach( scandir( $baseDir . "/" . $rel ) as $n )
+            {
+                if( $n === '.' || $n === '..' || is_link( $baseDir . "/" . $rel . "/" . $n ) )
+                    continue;
+                $from = $baseDir . "/" . $rel . "/" . $n;
+                if( is_dir( $from ) )
+                {
+                    // config/folders/<container>, config/snippets/<container>: only of a container there is now
+                    if( preg_match( '#^' . preg_quote( $a, '#' ) . '/(folders|snippets)$#', $rel, $m ) && !isset( $now[$m[1]][$n] ) )
+                    {
+                        $out['containers_gone'][] = $n;
+                        continue;
+                    }
+                    $walk( $rel . "/" . $n );
+                    continue;
+                }
+                $key = $stripped( $n );
+                if( isset( $names[$key] ) )
+                {
+                    // read now - with an error and the base has it: the base stays
+                    $to = $here . "/" . $names[$key];
+                    if( substr( $n, -5 ) !== '.json' || $status( $to ) !== 'error' || $status( $from ) !== 'ok' )
+                        continue;
+                    $out['kept_on_error'][] = $rel . "/" . $names[$key];
+                }
+                else
+                {
+                    if( !is_dir( $here ) && !mkdir( $here, 0700, TRUE ) )
+                        derr( "config-base: not possible to create " . $here, null, FALSE );
+                    $to = $here . "/" . $n;
+                    $out['from_base']++;
+                }
+                if( !copy( $from, $to ) )
+                    derr( "config-base: not possible to copy " . $rel . "/" . $n, null, FALSE );
+                $taken[$rel . "/" . $n] = substr( $to, strlen( $this->exportDir ) + 1 );
+            }
+        };
+        if( is_dir( $baseDir . "/" . $a ) )
+            $walk( $a );
+
+        // the manifest: the endpoints of the files taken from the base instead of / besides the ones read now
+        $file = $this->exportDir . "/manifest.json";
+        $manifest = json_decode( (string)file_get_contents( $file ), TRUE );
+        if( is_array( $manifest ) )
+        {
+            $byFile = array();
+            foreach( isset( $manifest['endpoints'] ) && is_array( $manifest['endpoints'] ) ? $manifest['endpoints'] : array() as $i => $e )
+                if( isset( $e['file'] ) )
+                    $byFile[$e['file']] = $i;
+            foreach( isset( $base['endpoints'] ) && is_array( $base['endpoints'] ) ? $base['endpoints'] : array() as $e )
+            {
+                if( !isset( $e['file'], $taken[$e['file']] ) )
+                    continue;
+                $e['file'] = $taken[$e['file']];
+                $e['from_base'] = $out['base'];
+                if( isset( $byFile[$e['file']] ) )
+                    $manifest['endpoints'][$byFile[$e['file']]] = $e;
+                else
+                    $manifest['endpoints'][] = $e;
+            }
+            $manifest['config_sync'] = $out + array(
+                'types' => isset( $this->configOptions['types'] ) ? $this->configOptions['types'] : null,
+                'containers' => isset( $this->configOptions['containers'] ) ? $this->configOptions['containers'] : null,
+                'base_created_at' => isset( $base['created_at'] ) ? $base['created_at'] : ( isset( $base['exported_at'] ) ? $base['exported_at'] : null ) );
+            file_put_contents( $file, json_encode( $manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+        }
+        return $out;
+    }
+
+    /**
      * config types of the given groups (null = all)
      */
     public static function configTypesForScope( $scope )
@@ -3250,6 +3433,9 @@ class SCMPrismaAccessExport
         }
         if( $opt['containers'] !== null )
             $containers = array_values( array_filter( $containers, function($c) use( $opt ){ return in_array($c['name'], $opt['containers'], TRUE); } ) );
+        // a sync of some containers (config-base=): none of them is one of the tenant - nothing would be read
+        if( $opt['containers'] !== null && count($containers) == 0 && !empty($opt['base']) )
+            derr( "container: none of '" . implode( "', '", $opt['containers'] ) . "' is a folder / snippet / device of the tenant", null, FALSE );
 
         $types = self::configTypesForScope( isset($opt['scope']) ? $opt['scope'] : null );
         if( $opt['types'] !== null )
