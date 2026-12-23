@@ -2618,6 +2618,9 @@ class Rule
             return array();
         if( $this->isNatRule() )
             return array();
+        // rule types without an application (authentication, DoS, …)
+        if( !isset( $this->apps ) || !is_object( $this->apps ) )
+            return array();
 
         if( $this->apps->isAny() )
             return array( 'application-default' );

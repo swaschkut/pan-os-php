@@ -2303,6 +2303,9 @@ class RuleCallContext extends CallContext
     public function ServiceCount( $rule, $type = "both" )
     {
         $calculatedCounter = "";
+        // rule types without service objects (application override, tunnel inspection, SD-WAN, packet broker)
+        if( get_class($rule) !== "NatRule" && !is_object( $rule->services ) )
+            return $calculatedCounter;
         if( get_class($rule) === "NatRule" )
         {
             /** @var NatRule $rule */
@@ -2585,6 +2588,9 @@ class RuleCallContext extends CallContext
 
         /** @var SecurityRule $rule */
         if( $rule->isDecryptionRule() || $rule->isNatRule() || $rule->isAuthenticationRule() || $rule->isCaptivePortalRule() )
+            return array( '' );
+        // rule types without an application (DoS, …)
+        if( !$rule->isAppOverrideRule() && ( !isset( $rule->apps ) || !is_object( $rule->apps ) ) )
             return array( '' );
         if( !$rule->isAppOverrideRule() && $rule->apps->isAny() )
         {
