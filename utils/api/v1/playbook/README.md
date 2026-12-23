@@ -62,6 +62,39 @@ cores): 23.5 minutes and up to 5.9 GB without options, **2.3 minutes** and 3.5 G
 configuration (byte for byte) and the same 161,000 set commands. Of the 2.3 minutes the 30 steps on rules, profiles and
 zones take 14 seconds; the rest is `xml-issue` on the file, three `type=device` steps and three comparisons.
 
+## A page of a plug-in for the whole run (`report=`)
+
+With `inmemory` a plug-in can write one document for the run - e.g. a change plan from the set commands of all steps:
+
+```bash
+php pan-os-php.php type=playbook in=config.xml out=applied.xml json=plugin:<playbook> inmemory \
+    outputformatset=set-commands.txt report=<name>:<file> loadplugin=/path/plugin/actions-playbook.php
+```
+
+| Argument | What |
+|---|---|
+| `report=<name>:<file>` | the page `<name>` a plug-in registered, written to `<file>` (a plain file name, in the project folder) when the last step is done - before the configuration is saved. Needs `inmemory`; a name no plug-in registered stops the run before the first step |
+| `report-options=<json>` | options for the page: a JSON object, or a file with one |
+| `json=plugin:<name>` | a playbook a plug-in registered, instead of a JSON file |
+| `loadplugin=<file>` | the PHP file of the plug-in (also `PANOSPHP_LOADPLUGIN`, as for the actions of a type) |
+
+The plug-in file registers both:
+
+```php
+PLAYBOOK__::$playbooks['my-playbook'] = json_decode( file_get_contents( __DIR__ . '/playbook.json' ), TRUE );
+PLAYBOOK__::$reportPages['my-page'] = function( array $data ): string { return '<html>…</html>'; };
+```
+
+A page that needs the statistics of every location registers `array( 'page' => function, 'stats' => 'all' )` - on a
+large Panorama these take minutes; the default is the whole configuration only (`'none'`: no statistics).
+
+`$data`: `input`, `output`, `projectfolder`, `file`, `options`, `playbook`, `commands`, `setcommands` (outputformatset
+file => its lines, every file of the run), `setfile` (the file of the playbook itself), `statsBefore` / `statsAfter`
+(the statistic blocks of the configuration before the first step in memory and after the last: `[0]` the whole
+configuration, with `'stats' => 'all'` then shared and every device group, or every vsys), `pan` and `xmlDoc` (the configuration after the last step),
+`configType`, `diagram` (folder of the adoption diagram of pan-os-php). The statistics after the run are those of the
+saved configuration loaded again.
+
 ## Large configurations: memory
 
 A large Panorama configuration is loaded once per step and can need several GB. Without options, all steps run in one

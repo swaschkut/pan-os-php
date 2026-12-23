@@ -95,5 +95,36 @@ $log = implode( "\n", $out );
 eq( array( $rc, strpos( $log, 'inmemory: not used' ) !== FALSE, strpos( $log, 'Using the configuration already loaded in memory' ) === FALSE, is_file( $tmp . '/sub.xml' ) ), array( 0, TRUE, TRUE, TRUE ),
     'inmemory with subprocess: not used, and the log says so' );
 
+// ---- report=<name>:<file>: the page of a plug-in for the whole run - the set commands of every file, the statistics
+// before the first step and after the last, the configuration in memory
+$plugin = $tmp . '/page.php';
+file_put_contents( $plugin, '<?php PLAYBOOK__::$reportPages["test-page"] = array( "stats" => "all", "page" => function( array $d ): string {
+    $first = function( array $blocks ) { return isset( $blocks[0]["percentage"]["visibility"] ) ? $blocks[0]["percentage"]["visibility"] : null; };
+    return json_encode( array( "set" => array_map( "count", array_combine( array_map( "basename", array_keys( $d["setcommands"] ) ), $d["setcommands"] ) ),
+        "before" => count( $d["statsBefore"] ), "after" => count( $d["statsAfter"] ), "same" => $first( $d["statsBefore"] ) === $first( $d["statsAfter"] ),
+        "hasVisibility" => is_array( $first( $d["statsAfter"] ) ), "pan" => get_class( $d["pan"] ), "options" => $d["options"], "steps" => count( $d["commands"] ),
+        "file" => basename( $d["file"] ), "diagram" => is_file( $d["diagram"] . "/diagram_script.js" ), "setfile" => basename( (string)$d["setfile"] ), "doc" => $d["xmlDoc"] instanceof DOMDocument ) );
+} );
+PLAYBOOK__::$reportPages["plain-page"] = function( array $d ): string { return json_encode( array( count( $d["statsBefore"] ), count( $d["statsAfter"] ) ) ); };
+PLAYBOOK__::$playbooks["own"] = json_decode( file_get_contents( "' . $visibility . '" ), TRUE );' );
+$r = $run( 'report', $repo . '/tests/input/panorama-8.1.xml', $visibility, array( 'inmemory', 'report=test-page:page.json', 'loadplugin=' . $plugin, 'report-options={"customer":"ACME"}' ) );
+$page = json_decode( (string)@file_get_contents( $r['dir'] . '/page.json' ), TRUE );
+$plain = $run( 'report-plain', $repo . '/tests/input/panorama-8.1.xml', $visibility, array( 'inmemory' ) );
+eq( array( $r['rc'], count( $page['set'] ?? array() ) >= 2, ( $page['set']['set.txt'] ?? 0 ) === count( $lines( $plain['dir'] . '/set.txt' ) ), ( $page['before'] ?? 0 ) >= 2, ( $page['before'] ?? 0 ) === ( $page['after'] ?? -1 ),
+    $page['same'] ?? null, $page['hasVisibility'] ?? null, $page['pan'] ?? null, $page['options'] ?? null, ( $page['steps'] ?? 0 ) > 20 && ( $page['steps'] ?? 0 ) <= $steps, $page['file'] ?? null, $page['diagram'] ?? null, $page['setfile'] ?? null, $page['doc'] ?? null,
+    $xml( $r['dir'] . '/applied.xml' ) === $xml( $plain['dir'] . '/applied.xml' ) ),
+    array( 0, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, 'PanoramaConf', array( 'customer' => 'ACME' ), TRUE, 'page.json', TRUE, 'set.txt', TRUE, TRUE ),
+    'report=: the page gets every set-command file, the statistics before and after (they differ: the playbook changed the configuration), the configuration, its options; the run itself is unchanged' );
+$r2 = $run( 'report-own', $repo . '/tests/input/panorama-8.1.xml', 'plugin:own', array( 'inmemory', 'report=plain-page:plain.json', 'loadplugin=' . $plugin ) );
+eq( array( $r2['rc'], json_decode( (string)@file_get_contents( $r2['dir'] . '/plain.json' ), TRUE ), $xml( $r2['dir'] . '/applied.xml' ) === $xml( $plain['dir'] . '/applied.xml' ) ), array( 0, array( 1, 1 ), TRUE ),
+    'json=plugin:<name>: the playbook a plug-in registered gives the same configuration; a page without "stats" gets the statistics of the whole configuration only' );
+$out = array();
+exec( 'cd ' . escapeshellarg( $tmp ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=playbook in=' . escapeshellarg( $repo . '/tests/input/panorama-8.1.xml' )
+    . ' out=' . escapeshellarg( $tmp . '/no.xml' ) . ' json=' . escapeshellarg( $visibility ) . ' projectfolder=' . escapeshellarg( $tmp . '/no' ) . ' inmemory report=other-page:x.html loadplugin=' . escapeshellarg( $plugin ) . ' 2>&1', $out, $rc1 );
+exec( 'cd ' . escapeshellarg( $tmp ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=playbook in=' . escapeshellarg( $repo . '/tests/input/panorama-8.1.xml' )
+    . ' out=' . escapeshellarg( $tmp . '/no.xml' ) . ' json=' . escapeshellarg( $visibility ) . ' projectfolder=' . escapeshellarg( $tmp . '/no' ) . ' report=test-page:x.html loadplugin=' . escapeshellarg( $plugin ) . ' 2>&1', $out2, $rc2 );
+eq( array( $rc1 !== 0, strpos( implode( "\n", $out ), "no page 'other-page'" ) !== FALSE, $rc2 !== 0, strpos( implode( "\n", $out2 ), "needs 'inmemory'" ) !== FALSE, is_file( $tmp . '/no.xml' ) ),
+    array( TRUE, TRUE, TRUE, TRUE, FALSE ), 'report=: a page no plug-in registered, and a report without inmemory, stop before the first step' );
+
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n" . implode( "\n", $failed ) . ( count( $failed ) ? "\n" : '' );
 exit( count( $failed ) ? 1 : 0 );
