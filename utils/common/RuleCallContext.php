@@ -2587,17 +2587,14 @@ class RuleCallContext extends CallContext
         /** @var SecurityRule $rule */
         if( $rule->isDecryptionRule() || $rule->isNatRule() || $rule->isAuthenticationRule() || $rule->isCaptivePortalRule() )
             return array( '' );
-        if( $rule->isAppOverrideRule() )
-            return $rule->application();
-
-        if( $rule->apps->isAny() )
+        if( !$rule->isAppOverrideRule() && $rule->apps->isAny() )
         {
             return array( 'any' );
         }
 
         $app_array = array();
 
-        $applications = $rule->apps->getAll();
+        $applications = $rule->isAppOverrideRule() ? array( $rule->application() ) : $rule->apps->getAll();
         foreach( $applications as $app )
         {
             /** @var App $app */

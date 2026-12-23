@@ -18,7 +18,7 @@
  */
 
 /**
- * The source / destination / service of a rule as a tree: every member of the rule, a group with its members, nested as
+ * The source / destination / application / service of a rule as a tree: every member of the rule, a group with its members, nested as
  * deep as the configuration is - which object belongs to which group is kept (the ..._resolved_nested_* columns of
  * exportToExcel list the objects of all groups together, each once). Every name is resolved as the firewalls of the
  * rule's location receive it (PH::resolveNameForFirewalls()).
@@ -36,7 +36,7 @@ class RuleMemberTree
     /** a group that contains itself was met: the node depends on where it was reached from and is not kept */
     private $loop = FALSE;
 
-    /** @return array side ('source', 'destination', 'service', NAT: 'source-translation', 'destination-translation') => nodes */
+    /** @return array side ('source', 'destination', 'application', 'service', NAT: 'source-translation', 'destination-translation') => nodes */
     public function of( $rule ): array
     {
         $location = $rule->owner->owner;
@@ -50,14 +50,34 @@ class RuleMemberTree
             else
                 $out[$side] = $this->nodes( $rule->$side->getAll(), 'addressStore', $location );
         }
+        $apps = isset( $rule->apps ) && is_object( $rule->apps );
+        if( $apps )
+            $out['application'] = $rule->apps->isAny() ? array( self::node( 'any', 'any', 'any' ) ) : $this->nodes( $rule->apps->getAll(), 'appStore', $location );
         if( isset( $rule->services ) && is_object( $rule->services ) )
         {
             if( $rule->services->isAny() )
                 $out['service'] = array( self::node( 'any', 'any', 'any' ) );
             elseif( $rule->services->isApplicationDefault() )
-                $out['service'] = array( self::node( 'application-default', 'application-default', 'application-default' ) );
+            {
+                // the ports of the applications of the rule, each port once with the applications it is for (any: no list)
+                $ports = array();
+                if( $apps && !$rule->apps->isAny() )
+                    self::defaultPorts( $out['application'], $ports );
+                ksort( $ports, SORT_NATURAL );
+                $children = array();
+                foreach( $ports as $port => $names )
+                    $children[] = self::node( (string)$port, 'default port', (string)$port, '', ( count( $names ) === 1 ? 'application: ' : count( $names ) . ' applications: ' ) . implode( ', ', $names ) );
+                $out['service'] = array( count( $children ) > 0 ? self::node( 'application-default', 'application-default', '', '', '', $children )
+                    : self::node( 'application-default', 'application-default', 'application-default' ) );
+            }
             else
                 $out['service'] = $this->nodes( $rule->services->getAll(), 'serviceStore', $location );
+        }
+        if( $rule->isAppOverrideRule() )
+        {
+            if( is_object( $rule->application() ) )
+                $out['application'] = $this->nodes( array( $rule->application() ), 'appStore', $location );
+            $out['service'] = array( self::node( $rule->protocol() . '/' . $rule->ports(), 'port in the rule', $rule->protocol() . '/' . $rule->ports() ) );
         }
         if( $rule->isNatRule() )
         {
@@ -87,12 +107,15 @@ class RuleMemberTree
             $where = $o->isPanorama() || $o->isFirewall() ? 'shared' : (string)$o->name();
         }
 
-        if( !method_exists( $object, 'isGroup' ) || !$object->isGroup() )
+        $isApp = $object instanceof App;
+        if( $isApp ? !$object->isApplicationGroup() && !$object->isApplicationFilter() && !$object->isContainer() : !method_exists( $object, 'isGroup' ) || !$object->isGroup() )
             return $this->leaf( $object, $where );
+        if( $isApp && $object->isPredefined() )
+            $where = 'predefined';
 
         $id = spl_object_id( $object );
         $dynamic = method_exists( $object, 'isDynamic' ) && $object->isDynamic();
-        $type = $store === 'serviceStore' ? 'service-group' : ( $dynamic ? 'dynamic address-group' : 'address-group' );
+        $type = $isApp ? ( $object->isApplicationGroup() ? 'application-group' : ( $object->isApplicationFilter() ? 'application-filter' : 'application-container' ) ) : ( $store === 'serviceStore' ? 'service-group' : ( $dynamic ? 'dynamic address-group' : 'address-group' ) );
         if( isset( $path[$id] ) )
         {
             $this->loop = TRUE;
@@ -106,7 +129,7 @@ class RuleMemberTree
         $before = $this->loop;
         $this->loop = FALSE;
         $children = array();
-        foreach( $object->membersForLocation( $location ) as $member )
+        foreach( $isApp ? self::appMembers( $object, $location ) : $object->membersForLocation( $location ) as $member )
             $children[] = $this->resolve( $member, $store, $location, $path );
         $note = $dynamic ? 'filter: ' . trim( (string)$object->filter ) : '';
         if( count( $children ) === 0 )
@@ -118,9 +141,52 @@ class RuleMemberTree
         return $node;
     }
 
+    /** the members of an application group (resolved again for the location), filter or container (facebook: facebook-base, …) */
+    private static function appMembers( App $app, $location ): array
+    {
+        if( $app->isApplicationGroup() )
+            return array_map( function( $a ) use ( $location ) { return PH::resolveNameForFirewalls( 'appStore', $a->name(), $location ) ?? $a; }, array_values( (array)$app->groupApps() ) );
+        if( $app->isApplicationFilter() )
+            // the applications themselves: the ones of a container match on their own
+            return array_filter( $app->filteredApps(), function( $a ) { return !$a->isApplicationGroup() && !$a->isContainer() && !$a->isTmp(); } );
+        return array_values( (array)$app->containerApps() );
+    }
+
+    /** collects the default ports of the applications of the nodes: port => names */
+    private static function defaultPorts( array $nodes, array &$ports ): void
+    {
+        foreach( $nodes as $n )
+            if( $n['children'] !== null )
+                self::defaultPorts( $n['children'], $ports );
+            elseif( $n['value'] !== '' )
+                foreach( explode( ', ', $n['value'] ) as $port )
+                    $ports[$port][$n['name']] = $n['name'];
+    }
+
+    /** the default ports of an application: "tcp/80, tcp/8080", "icmp type 8", "ip protocol 50" */
+    private static function appPorts( App $app ): string
+    {
+        $ports = array();
+        $app->getAppServiceDefault( FALSE, $ports );
+        $ports = array_keys( $ports );
+        foreach( array( 'icmp', 'icmp6' ) as $k )
+            if( isset( $app->$k ) || isset( $app->{$k . 'sub'} ) )
+                $ports[] = $k . ( isset( $app->{$k . 'sub'} ) ? ' type ' . $app->{$k . 'sub'} : '' );
+        if( isset( $app->proto ) )
+            $ports[] = 'ip protocol ' . $app->proto;
+        return implode( ', ', $ports );
+    }
+
     private function leaf( $object, string $where ): array
     {
         $name = $object->name();
+        if( $object instanceof App )
+        {
+            if( $object->isTmp() )
+                return self::node( $name, 'missing', '', '', 'not in the configuration / App-ID database' );
+            $ports = self::appPorts( $object );
+            return self::node( $name, $object->isApplicationCustom() ? 'application-custom' : 'application', $ports, $object->isPredefined() ? 'predefined' : $where, $ports === '' ? 'no default port' : '' );
+        }
         if( VariableUses::isVariablePlaceholder( $object ) )
             return self::node( $name, 'variable', VariableUses::valueText( $object ), $where );
 

@@ -130,7 +130,7 @@ object or value there is a list of its own:
 pan-os-php type=rule in=scm-export://export/<TSG> location=any actions=exportResolvedToExcel:rules-resolved.xlsx
 ```
 
-One row per rule, side (`source`, `destination`, `service`; NAT also `source-translation`, `destination-translation`) and
+One row per rule, side (`source`, `destination`, `application`, `service`; NAT also `source-translation`, `destination-translation`) and
 object:
 
 | rule | side | rule member | group path | group | object | value |
@@ -138,9 +138,17 @@ object:
 | r1 | source | G-ALL | G-ALL > G-WEB | G-WEB | web-2 | 10.1.1.11 |
 | r1 | source | G-ALL | G-ALL > G-DB | G-DB | web-2 | 10.1.1.11 |
 | r1 | source | mgmt | | | mgmt | 10.9.0.0/24 |
+| r1 | application | APPS | APPS > facebook | facebook | facebook-base | tcp/80, tcp/443, udp/443 |
+| r1 | service | application-default | application-default | application-default | tcp/443 | tcp/443 |
 
 An object in two groups has two rows. `rule member` is what the rule itself names, `level` the number of groups in
 between. `object type` = `missing`: the object is not in the configuration. The file name must end with `.xlsx`.
+
+Applications: an application group, an application filter and a container (`facebook`: `facebook-base`, `facebook-chat`,
+…) are groups; the value of an application are its default ports. The applications of a filter come from the App-ID
+database of pan-os-php, not from the content version of the firewall. Service `application-default`: one row per default
+port of the applications of the rule, the note lists the applications with this port (application `any`: one row
+`application-default`). An application override rule shows its application and its protocol / port.
 
 ### Options of the export action
 

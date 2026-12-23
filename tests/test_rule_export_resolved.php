@@ -115,6 +115,38 @@ eq( array( $of( $rows, 'r-special', 'service', array( 'value' ) ), $of( $rows, '
 eq( array( $of( $rows, 'n1', 'source', array( 'group', 'object' ) ), $of( $rows, 'n1', 'service', array( 'object' ) ), $of( $rows, 'n1', 'destination-translation', array( 'object', 'value' ) ) ),
     array( array( 'G-WEB | web-1', 'G-WEB | web-2' ), array( 'udp-53' ), array( 'db-1 | 10.2.0.5' ) ), 'NAT rule with its translation' );
 
+// applications: group in a group, filter, container, custom, missing; application-default: a row per default port
+$sec = function( string $n, array $apps, string $svc ): string {
+    return '<entry name="' . $n . '"><from><member>a</member></from><to><member>b</member></to><source><member>any</member></source><destination><member>any</member></destination><application><member>'
+        . implode( '</member><member>', $apps ) . '</member></application><service><member>' . $svc . '</member></service><action>allow</action></entry>';
+};
+$ag = function( string $n, array $m ): string { return '<entry name="' . $n . '"><members><member>' . implode( '</member><member>', $m ) . '</member></members></entry>'; };
+file_put_contents( $dir . '/app.xml', '<config version="11.1.0"><shared/><devices><entry name="localhost.localdomain"><network/><vsys><entry name="vsys1">'
+    . '<application><entry name="my-app"><category>test-cat</category><subcategory>database</subcategory><technology>client-server</technology><risk>2</risk><default><port><member>tcp/9000-9001</member></port></default></entry></application>'
+    . '<application-group>' . $ag( 'AG-IN', array( 'ssl', 'my-app' ) ) . $ag( 'AG', array( 'AG-IN', 'web-browsing', 'AF' ) ) . '</application-group>'
+    . '<application-filter><entry name="AF"><category><member>test-cat</member></category></entry></application-filter>'
+    . '<rulebase><security><rules>' . $sec( 'a1', array( 'AG', 'dns', 'ping', 'no-such-app' ), 'application-default' ) . $sec( 'a2', array( 'any' ), 'application-default' ) . '</rules></security>'
+    . '<application-override><rules><entry name="o1"><from><member>a</member></from><to><member>b</member></to><source><member>any</member></source><destination><member>any</member></destination><protocol>tcp</protocol><port>8443</port><application>my-app</application></entry></rules></application-override>'
+    . '</rulebase></entry></vsys></entry></devices></config>' );
+list( $rc, $log ) = $run( 'app.xml', 'location=any ruletype=any', 'app.xlsx' );
+$rows = $read( $dir . '/app.xlsx' );
+$c = array( 'rule member', 'group path', 'object', 'object type', 'value', 'object location' );
+$got = $of( $rows, 'a1', 'application', $c );
+sort( $got );
+$dns = array_values( preg_grep( '/^dns /', $got ) );
+eq( array( $rc, array_values( array_diff( $got, $dns ) ) ), array( 0, array( 'AG | AG > AF | my-app | application-custom | tcp/9000-9001 | vsys1', 'AG | AG > AG-IN | my-app | application-custom | tcp/9000-9001 | vsys1',
+    'AG | AG > AG-IN | ssl | application | tcp/443 | predefined', 'AG | AG | web-browsing | application | tcp/80 | predefined', 'no-such-app |  | no-such-app | missing |  | ', 'ping |  | ping | application | icmp type 8 | predefined' ) ),
+    'applications: nested group, filter, custom application, missing application, default ports' );
+eq( count( $dns ) > 1 && count( preg_grep( '/^dns \| dns \| dns-/', $dns ) ) === count( $dns ), TRUE, 'an application container: its applications' );
+$got = $of( $rows, 'a1', 'service', array( 'rule member', 'value', 'note' ) );
+eq( array( count( array_unique( $got ) ) === count( $got ), array_values( preg_grep( '#tcp/(80|443|9000)|icmp#', $got ) ) ), array( TRUE, array( 'application-default | icmp type 8 | application: ping', 'application-default | tcp/80 | application: web-browsing',
+    'application-default | tcp/443 | application: ssl', 'application-default | tcp/9000-9001 | application: my-app' ) ), 'application-default: each default port once, with its applications' );
+eq( array( $of( $rows, 'a2', 'application', array( 'object' ) ), $of( $rows, 'a2', 'service', array( 'object', 'value' ) ) ), array( array( 'any' ), array( 'application-default | application-default' ) ), 'application any: no list of ports' );
+eq( array( $of( $rows, 'o1', 'application', array( 'object', 'value' ) ), $of( $rows, 'o1', 'service', array( 'object type', 'value' ) ) ), array( array( 'my-app | tcp/9000-9001' ), array( 'port in the rule | tcp/8443' ) ), 'application override rule: application, protocol / port' );
+$o = array();
+exec( 'cd ' . escapeshellarg( $dir ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' -d memory_limit=512M ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=rule in=app.xml location=any ruletype=appoverride actions=exportToHtml:ov.html,ResolveApplicationSummary 2>&1', $o, $rc );
+eq( array( $rc, strpos( (string)@file_get_contents( $dir . '/ov.html' ), 'my-app,test-cat' ) !== FALSE ), array( 0, TRUE ), 'exportToHtml ResolveApplicationSummary of an application override rule (before: endless recursion)' );
+
 // Panorama: the member of a shared group is the copy of the device group of the rule; per location of the rule
 $dg = function( string $n, string $o, string $r ) { return '<entry name="' . $n . '"><devices/>' . $o . '<pre-rulebase><security><rules>' . $r . '</rules></security></pre-rulebase></entry>'; };
 file_put_contents( $dir . '/p.xml', '<config version="11.1.0"><mgt-config><devices/></mgt-config><readonly><devices><entry name="localhost.localdomain"><device-group><entry name="DG1"/><entry name="DG2"/></device-group></entry></devices></readonly><shared><address>'

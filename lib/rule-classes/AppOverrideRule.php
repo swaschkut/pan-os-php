@@ -238,9 +238,10 @@ class AppOverrideRule extends Rule
         DH::setDomNodeText($portRoot, $this->_ports);
     }
 
+    /** @return App|null */
     public function application()
     {
-        return $this->application();
+        return $this->_app;
     }
 
     /** @param App|null $app
