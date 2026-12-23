@@ -118,6 +118,14 @@ eq( array( $r['rc'], count( $page['set'] ?? array() ) >= 2, ( $page['set']['set.
 $r2 = $run( 'report-own', $repo . '/tests/input/panorama-8.1.xml', 'plugin:own', array( 'inmemory', 'report=plain-page:plain.json', 'loadplugin=' . $plugin ) );
 eq( array( $r2['rc'], json_decode( (string)@file_get_contents( $r2['dir'] . '/plain.json' ), TRUE ), $xml( $r2['dir'] . '/applied.xml' ) === $xml( $plain['dir'] . '/applied.xml' ) ), array( 0, array( 1, 1 ), TRUE ),
     'json=plugin:<name>: the playbook a plug-in registered gives the same configuration; a page without "stats" gets the statistics of the whole configuration only' );
+// Strata Cloud Manager: the page gets the statistics of the tenant too (as type=securityprofile takes them)
+if( is_file( $repo . '/tests/input/SCM-import.xml' ) )
+{
+    $rs = $run( 'report-scm', $repo . '/tests/input/SCM-import.xml', $visibility, array( 'inmemory', 'report=test-page:page.json', 'loadplugin=' . $plugin ) );
+    $ps = json_decode( (string)@file_get_contents( $rs['dir'] . '/page.json' ), TRUE );
+    eq( array( $rs['rc'], ( $ps['before'] ?? 0 ) >= 2, ( $ps['before'] ?? 0 ) === ( $ps['after'] ?? -1 ), $ps['hasVisibility'] ?? null, $ps['same'] ?? null, $ps['pan'] ?? null ),
+        array( 0, TRUE, TRUE, TRUE, FALSE, 'BuckbeakConf' ), 'report= on an SCM configuration: statistics before and after for the tenant, its folders and snippets' );
+}
 $out = array();
 exec( 'cd ' . escapeshellarg( $tmp ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=playbook in=' . escapeshellarg( $repo . '/tests/input/panorama-8.1.xml' )
     . ' out=' . escapeshellarg( $tmp . '/no.xml' ) . ' json=' . escapeshellarg( $visibility ) . ' projectfolder=' . escapeshellarg( $tmp . '/no' ) . ' inmemory report=other-page:x.html loadplugin=' . escapeshellarg( $plugin ) . ' 2>&1', $out, $rc1 );

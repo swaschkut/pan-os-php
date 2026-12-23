@@ -47,7 +47,7 @@ class PLAYBOOK__
      *   'setcommands' (outputformatset file => its lines, in the order the files were first written)
      *   'statsBefore' / 'statsAfter' (the statistic blocks of display_bp_statistics() before the first step in memory
      *                 and after the last: [0] the whole configuration; with 'stats' => 'all' then, on a Panorama,
-     *                 shared and every device group, on a firewall every vsys)
+     *                 shared and every device group, on a firewall every vsys, on SCM every folder and snippet)
      *   'setfile' (the outputformatset file of the playbook itself - the steps without one of their own - or null)
      *   'pan' (the configuration after the last step), 'xmlDoc' (its DOMDocument), 'configType', 'diagram' (folder of the diagram of pan-os-php)
      */
@@ -1110,7 +1110,8 @@ class PLAYBOOK__
 
     /**
      * the statistic blocks of the configuration in memory, as type=securityprofile takes them for its pages
-     * (display_bp_statistics(): the whole configuration; 'all': then, Panorama: shared and every device group; firewall: every vsys)
+     * (display_bp_statistics(): the whole configuration; 'all': then, Panorama: shared and every device group; firewall: every vsys;
+     * SCM: every folder and snippet)
      */
     private static function memoryStatistics( $which = 'full' )
     {
@@ -1141,6 +1142,18 @@ class PLAYBOOK__
                 if( $all )
                     foreach( $pan->getVirtualSystems() as $vsys )
                         $vsys->display_bp_statistics( TRUE, "display" );
+            }
+            elseif( ( method_exists( $pan, 'isBuckbeak' ) && $pan->isBuckbeak() ) || ( method_exists( $pan, 'isFawkes' ) && $pan->isFawkes() ) )
+            {
+                // Strata Cloud Manager, as type=securityprofile takes them (bp-stats): the whole tenant, then folders and snippets
+                $pan->display_bp_statistics( TRUE, "display", FALSE, TRUE );
+                if( $all )
+                {
+                    foreach( $pan->getContainers() as $container )
+                        $container->display_bp_statistics( TRUE, "display", FALSE, TRUE );
+                    foreach( $pan->getSnippets() as $snippet )
+                        $snippet->display_bp_statistics( TRUE, "display", FALSE, TRUE );
+                }
             }
         }
         finally
