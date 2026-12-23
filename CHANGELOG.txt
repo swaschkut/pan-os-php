@@ -456,6 +456,7 @@ UTIL:
 * config viewer | playbook runs: option "Configuration in memory" (inmemory) under "Options for large configurations"
 * type=playbook | report=<name>:<file> (with inmemory): a page of a plug-in for the whole run - it gets the set commands of every file, the statistics before the first and after the last step and the configuration in memory (PLAYBOOK__::$reportPages); json=plugin:<name>: a playbook a plug-in registered (PLAYBOOK__::$playbooks); report-options=, loadplugin=
 * type=playbook | report=: the statistics before and after the run also for a Strata Cloud Manager configuration (the tenant; with 'stats' => 'all' every folder and snippet)
+* type=playbook | outputformatscmjson= on a configuration that is not SCM: a note and no file, instead of an error after the whole run (a plug-in run can name the file for every configuration)
 BUGFIX:
 * SCM configuration file | a rule / group of a folder naming an object of a parent folder took the placeholder of a snippet attached to the folder, when a rule of the snippet names the same object: no value, wrong location (straight from SCM it was right)
 * type=html-merger | an empty first / last line of a cell stays, so the lines of two columns stay side by side; a line break of a multi-line description is one line break, not two

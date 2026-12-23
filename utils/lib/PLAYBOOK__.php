@@ -1031,6 +1031,14 @@ class PLAYBOOK__
             copy( $out, $output );
         }
 
+        // outputformatscmjson= on a configuration that is not SCM (a Panorama, a firewall): nothing to write - said here,
+        // not as an error after the whole run is done (a plug-in run names the file for every configuration)
+        if( $this->outputformatscmjsonFile !== null && $finaloutput != null && $finaloutput !== "/dev/null" && !$this->isAPI && !self::isScmFile( $input ) )
+        {
+            PH::print_stdout();
+            PH::print_stdout( " - outputformatscmjson: '".$input."' is not an SCM configuration - no SCM API requests are written (".$this->outputformatscmjsonFile.")" );
+            $this->outputformatscmjsonFile = null;
+        }
         if( $this->outputformatscmjsonFile !== null && $finaloutput != null && $finaloutput !== "/dev/null" && !$this->isAPI )
         {
             PH::print_stdout();
@@ -1086,6 +1094,25 @@ class PLAYBOOK__
             $utilDiff->runDiff( $before, $doc );
         $utilDiff->display_outputformatset();
         unset( $utilDiff, $before, $doc );
+    }
+
+    /** is the file an SCM configuration (its first element carries the attribute buckbeak, as SCMCHANGES asks for it) ? */
+    private static function isScmFile( $file )
+    {
+        if( !is_string( $file ) || !is_file( $file ) )
+            return FALSE;
+        $reader = new XMLReader();
+        if( !@$reader->open( $file ) )
+            return FALSE;
+        $scm = FALSE;
+        while( @$reader->read() )
+            if( $reader->nodeType === XMLReader::ELEMENT )
+            {
+                $scm = $reader->getAttribute( 'buckbeak' ) !== null;
+                break;
+            }
+        $reader->close();
+        return $scm;
     }
 
     /** the files of loadplugin= and PANOSPHP_LOADPLUGIN, as UTIL::loadplugin() loads them for a step */

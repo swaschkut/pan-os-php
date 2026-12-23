@@ -118,6 +118,19 @@ eq( array( $r['rc'], count( $page['set'] ?? array() ) >= 2, ( $page['set']['set.
 $r2 = $run( 'report-own', $repo . '/tests/input/panorama-8.1.xml', 'plugin:own', array( 'inmemory', 'report=plain-page:plain.json', 'loadplugin=' . $plugin ) );
 eq( array( $r2['rc'], json_decode( (string)@file_get_contents( $r2['dir'] . '/plain.json' ), TRUE ), $xml( $r2['dir'] . '/applied.xml' ) === $xml( $plain['dir'] . '/applied.xml' ) ), array( 0, array( 1, 1 ), TRUE ),
     'json=plugin:<name>: the playbook a plug-in registered gives the same configuration; a page without "stats" gets the statistics of the whole configuration only' );
+// outputformatscmjson= (SCM API requests of the run): written for an SCM configuration; on a Panorama the run ends
+// well and says that there is nothing to write
+$rp = $run( 'scmjson-panorama', $repo . '/tests/input/panorama-8.1.xml', $visibility, array( 'inmemory', 'outputformatscmjson=scm-changes.json' ) );
+eq( array( $rp['rc'], is_file( $rp['dir'] . '/scm-changes.json' ), strpos( $rp['log'], 'is not an SCM configuration - no SCM API requests are written' ) !== FALSE,
+    $xml( $rp['dir'] . '/applied.xml' ) === $xml( $plain['dir'] . '/applied.xml' ) ), array( 0, FALSE, TRUE, TRUE ), 'outputformatscmjson= on a Panorama: no file, a note, the run and its result as without it' );
+if( is_file( $repo . '/tests/input/SCM-import.xml' ) )
+{
+    $rj = $run( 'scmjson-scm', $repo . '/tests/input/SCM-import.xml', $visibility, array( 'inmemory', 'outputformatscmjson=scm-changes.json' ) );
+    $cj = json_decode( (string)@file_get_contents( $rj['dir'] . '/scm-changes.json' ), TRUE );
+    eq( array( $rj['rc'], $cj['format'] ?? null, count( $cj['requests'] ?? array() ) > 5, isset( $cj['requests'][0]['method'], $cj['requests'][0]['object'] ) ), array( 0, 'pan-os-php-scm-changes', TRUE, TRUE ),
+        'outputformatscmjson= on an SCM configuration with inmemory: the SCM API requests of the run' );
+}
+
 // Strata Cloud Manager: the page gets the statistics of the tenant too (as type=securityprofile takes them)
 if( is_file( $repo . '/tests/input/SCM-import.xml' ) )
 {
