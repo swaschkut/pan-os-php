@@ -1913,6 +1913,11 @@ $r = $alice->call( 'GET', $e1 . '/view/rule-security-exporttohtml.html' );
 eq( status( $r ), 200, 'exports: HTML shown in the result view' );
 $r = waitRun( $alice, $e2 );
 eq( array( $r[1]['state'] ?? null, in_array( 'address-exporttoexcel.html', array_column( $r[1]['files'] ?? array(), 'name' ), TRUE ) ), array( 'done', TRUE ), 'exports: Excel export written' );
+$r = $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'rule', 'action' => 'exportResolvedToExcel', 'location' => 'any', 'ruletype' => 'security' ) );
+$rx = waitRun( $alice, $X . '/runs/' . ( $r[1]['jid'] ?? '' ) );
+eq( array( status( $r ), $rx[1]['state'] ?? null, in_array( 'rule-security-exportresolvedtoexcel.xlsx', array_column( $rx[1]['files'] ?? array(), 'name' ), TRUE ),
+    substr( (string)$alice->call( 'GET', $X . '/runs/' . $r[1]['jid'] . '/files/rule-security-exportresolvedtoexcel.xlsx' )[1], 0, 2 ) ), array( 202, 'done', TRUE, 'PK' ), 'exports: rules resolved as an Excel workbook (.xlsx)' );
+eq( status( $alice->call( 'DELETE', $X . '/runs/' . $r[1]['jid'] ) ), 200, 'exports: workbook deleted' );
 $r = $alice->call( 'POST', $XC . '/export/runs', array( 'type' => 'securityprofile', 'action' => 'exportsptohtml', 'location' => 'any', 'securityprofiletype' => 'any' ) );
 eq( status( $r ), 202, 'exports: report of the security profiles queued' );
 $r = waitRun( $alice, $X . '/runs/' . $r[1]['jid'] );

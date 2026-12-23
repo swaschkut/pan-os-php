@@ -3525,7 +3525,7 @@ class ViewerApp
      * another argument of a file / path / folder, the deny list of playbooks; fields that need a live device or are a
      * secret (EXPORT_FIELDS_NOT) are not among the choices.
      *
-     * @return array action => array( 'args' => [ name, default, help, choices? ], 'format' => html | csv, 'file' => bool )
+     * @return array action => array( 'args' => [ name, default, help, choices? ], 'format' => html | csv | xlsx, 'file' => bool )
      */
     private function exportActions( string $type, array $def ): array
     {
@@ -3558,7 +3558,7 @@ class ViewerApp
             }
             if( $deny )
                 continue;
-            $out[$name] = array( 'args' => $args, 'format' => in_array( strtolower( $name ), self::EXPORT_CSV, TRUE ) ? 'csv' : 'html', 'file' => $fileAt !== null );
+            $out[$name] = array( 'args' => $args, 'format' => self::EXPORT_FORMAT[strtolower( $name )] ?? 'html', 'file' => $fileAt !== null );
         }
         ksort( $out );
         return $out;
@@ -3566,8 +3566,8 @@ class ViewerApp
 
     /** export fields that need a live device (hit count, application seen) or show a secret - never in an export */
     const EXPORT_FIELDS_NOT = array( 'HitCount', 'ApplicationSeen', 'PSKcleartext' );
-    /** export actions that write CSV (the others: HTML) */
-    const EXPORT_CSV = array( 'display-ancestor-precedence-impact' );
+    /** export actions that do not write HTML: the format (= file extension) */
+    const EXPORT_FORMAT = array( 'display-ancestor-precedence-impact' => 'csv', 'exportresolvedtoexcel' => 'xlsx' );
 
     public static function resourceName( string $type ): string
     {

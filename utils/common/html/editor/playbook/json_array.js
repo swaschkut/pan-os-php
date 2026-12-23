@@ -9196,6 +9196,19 @@ var subjectObject =
                     }
                 }
             },
+            "exportresolvedtoexcel": {
+                "name": "exportResolvedToExcel",
+                "GlobalInitFunction": {},
+                "MainFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*",
+                        "help": "Excel workbook (.xlsx) for filtering: one row per rule, side (source \/ destination \/ service) and object - with the member the rule names, the path of the groups down to the object, the group it is a member of, its type, value and location.\nAn object in two groups has two rows. exportToExcel \/ exportToHtml with ResolveAddressSummary list the objects of all groups of a rule together in one cell"
+                    }
+                }
+            },
             "exporttoexcel": {
                 "name": "exportToExcel",
                 "GlobalInitFunction": {},

@@ -6108,6 +6108,39 @@ RuleCallContext::$supportedActions[] = array(
 RuleCallContext::$supportedActions[] = array_merge(RuleCallContext::$supportedActions[array_key_last(RuleCallContext::$supportedActions)], array('name' => 'exportToHtml'));
 
 RuleCallContext::$supportedActions[] = array(
+    'name' => 'exportResolvedToExcel',
+    'GlobalInitFunction' => function (RuleCallContext $context) {
+        $context->ruleList = array();
+    },
+    'MainFunction' => function (RuleCallContext $context) {
+        $context->ruleList[] = $context->object;
+    },
+    'GlobalFinishFunction' => function (RuleCallContext $context) {
+        $filename = $context->arguments['filename'];
+        if( strtolower( pathinfo( $filename, PATHINFO_EXTENSION ) ) !== 'xlsx' )
+            derr( "exportResolvedToExcel writes an Excel workbook - the file name must end with .xlsx, given: '" . $filename . "'", null, FALSE );
+        if( isset( $_SERVER['REQUEST_METHOD'] ) )
+            $filename = "project/html/".$filename;
+
+        $tree = new RuleMemberTree();
+        $xlsx = new XlsxWriter( $filename, 'rules resolved', RuleMemberTree::COLUMNS );
+        $rows = 0;
+        foreach( $context->ruleList as $i => $rule )
+            foreach( $tree->rows( $rule, $i + 1 ) as $row )
+            {
+                $xlsx->row( $row );
+                $rows++;
+            }
+        $xlsx->close();
+        PH::print_stdout( " * " . count( $context->ruleList ) . " rule(s), " . $rows . " row(s) written to " . $filename );
+    },
+    'args' => array(
+        'filename' => array('type' => 'string', 'default' => '*nodefault*',
+            'help' => "Excel workbook (.xlsx) for filtering: one row per rule, side (source / destination / service) and object - with the member the rule names, the path of the groups down to the object, the group it is a member of, its type, value and location.\n" .
+                "An object in two groups has two rows. exportToExcel / exportToHtml with ResolveAddressSummary list the objects of all groups of a rule together in one cell") )
+);
+
+RuleCallContext::$supportedActions[] = array(
     'name' => 'clone',
     'MainFunction' => function (RuleCallContext $context) {
         $rule = $context->object;

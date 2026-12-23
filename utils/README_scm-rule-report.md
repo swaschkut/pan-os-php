@@ -121,6 +121,27 @@ pan-os-php type=rule in=scm-export://export/<TSG> location=any \
 
 The action name is case insensitive (`exporttohtml` = `exportToHtml`). A `/` in the file name is written `//`.
 
+### Which object belongs to which group: `exportResolvedToExcel`
+
+`ResolveAddressSummary` lists the objects of all groups of a rule together in one cell. For filtering in Excel by group,
+object or value there is a list of its own:
+
+```bash
+pan-os-php type=rule in=scm-export://export/<TSG> location=any actions=exportResolvedToExcel:rules-resolved.xlsx
+```
+
+One row per rule, side (`source`, `destination`, `service`; NAT also `source-translation`, `destination-translation`) and
+object:
+
+| rule | side | rule member | group path | group | object | value |
+|---|---|---|---|---|---|---|
+| r1 | source | G-ALL | G-ALL > G-WEB | G-WEB | web-2 | 10.1.1.11 |
+| r1 | source | G-ALL | G-ALL > G-DB | G-DB | web-2 | 10.1.1.11 |
+| r1 | source | mgmt | | | mgmt | 10.9.0.0/24 |
+
+An object in two groups has two rows. `rule member` is what the rule itself names, `level` the number of groups in
+between. `object type` = `missing`: the object is not in the configuration. The file name must end with `.xlsx`.
+
 ### Options of the export action
 
 | Option | Adds |

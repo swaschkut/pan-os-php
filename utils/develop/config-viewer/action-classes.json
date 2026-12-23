@@ -1404,6 +1404,10 @@
             "enabled-set-fastapi": {
                 "class": "network"
             },
+            "exportresolvedtoexcel": {
+                "class": "writes-file",
+                "file_arg": 0
+            },
             "exporttoexcel": {
                 "class": "writes-file",
                 "file_arg": 0
