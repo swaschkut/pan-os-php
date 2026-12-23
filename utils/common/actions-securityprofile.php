@@ -4781,7 +4781,9 @@ SecurityProfileCallContext::$supportedActions['virus.alert-only-set'] = array(
     'MainFunction' => function (SecurityProfileCallContext $context) {
         $object = $context->object;
 
-        if( get_class( $object) !== "AntiVirusProfile")
+        // SCM: the antivirus part of a combined antivirus and WildFire profile as well (securityprofiletype=virus reaches
+        // these profiles; the WildFire part is done by wildfire.alert-only-set)
+        if( get_class( $object) !== "AntiVirusProfile" && get_class( $object) !== "VirusAndWildfireProfile" )
             return null;
 
         $object->av_decoder_AlertOnlySet();
@@ -5303,7 +5305,8 @@ SecurityProfileCallContext::$supportedActions['wildfire.alert-only-set'] = array
     {
         $object = $context->object;
 
-        if (get_class($object) !== "WildfireProfile")
+        // SCM: the WildFire part of a combined antivirus and WildFire profile as well
+        if (get_class($object) !== "WildfireProfile" && get_class( $object) !== "VirusAndWildfireProfile" )
             return null;
 
         $object->wf_inlineML_AlertOnlySet();

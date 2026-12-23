@@ -2884,7 +2884,8 @@ RuleCallContext::$supportedActions[] = array(
         }
 
         $LogprofName = $context->arguments['profName'];
-        $LogProfObject = $rule->owner->owner->LogProfileStore->find( $LogprofName );
+        // SCM: a rule of a snippet can use the profiles of 'All' and of the snippets attached to 'All'
+        $LogProfObject = PH::findForLocation( $rule->owner->owner, 'LogProfileStore', $LogprofName );
         if( $LogProfObject === null )
         {
             mwarning( "LogProfile: '".$LogprofName."' not available in this configuration", null, False );
@@ -2961,7 +2962,7 @@ RuleCallContext::$supportedActions[] = array(
         }
 
         // the same check as logSetting-set ( before: any name was written, also one that is no log forwarding profile )
-        if( $rule->owner->owner->LogProfileStore->find( $context->arguments['profName'] ) === null )
+        if( PH::findForLocation( $rule->owner->owner, 'LogProfileStore', $context->arguments['profName'] ) === null )
         {
             mwarning( "LogProfile: '" . $context->arguments['profName'] . "' not available in this configuration", null, False );
             return;
@@ -3029,7 +3030,8 @@ RuleCallContext::$supportedActions[] = array(
         }
 
         $secprofgroupName = $context->arguments['profName'];
-        $secprofgroupObject = $rule->owner->owner->securityProfileGroupStore->find( $secprofgroupName );
+        // SCM: a rule of a snippet can use the groups of 'All' and of the snippets attached to 'All'
+        $secprofgroupObject = PH::findForLocation( $rule->owner->owner, 'securityProfileGroupStore', $secprofgroupName );
         if( $secprofgroupObject === null )
         {
             mwarning( "SecurityProfileGroup: '".$secprofgroupName."' not available in this configuration", null, False );
@@ -3272,7 +3274,7 @@ RuleCallContext::$supportedActions[] = array(
         }
 
         // the same check as securityProfile-Group-Set ( before: also a group that the location of the rule can not see )
-        if( $rule->owner->owner->securityProfileGroupStore->find( $context->arguments['profName'] ) === null )
+        if( PH::findForLocation( $rule->owner->owner, 'securityProfileGroupStore', $context->arguments['profName'] ) === null )
         {
             mwarning( "SecurityProfileGroup: '" . $context->arguments['profName'] . "' not available in this configuration", null, False );
             return;

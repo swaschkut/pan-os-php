@@ -2567,6 +2567,30 @@ class PH
     }
 
     /**
+     * The object $name of the store $property (e.g. 'securityProfileGroupStore', 'LogProfileStore') a rule or zone of
+     * $location can use: the lookup of the location's own store, and for an SCM snippet also the objects of 'All' and
+     * of the snippets attached to 'All' (scmObjectLevels) - the store of a snippet does not look there by itself.
+     * @return object|null
+     */
+    public static function findForLocation( $location, string $property, $name )
+    {
+        if( $name === null || $name === '' || $name === FALSE || !is_object( $location ) )
+            return null;
+        $found = isset( $location->$property ) && is_object( $location->$property ) ? $location->$property->find( $name ) : null;
+        if( is_object( $found ) || !( $location instanceof Snippet ) )
+            return is_object( $found ) ? $found : null;
+        foreach( self::scmObjectLevels( $location ) as $level )
+        {
+            if( $level === $location || !isset( $level->$property ) || !is_object( $level->$property ) || !method_exists( $level->$property, 'find' ) )
+                continue;
+            $found = $level->$property->find( $name, null, FALSE );
+            if( is_object( $found ) )
+                return $found;
+        }
+        return null;
+    }
+
+    /**
      * SCM: locations a name used by an object stored in $location is looked up in.
      * Folder / device: as scmResolutionLevels(). Snippet: the snippet itself, then 'All', then the snippets attached to
      * 'All' (global snippets; predefined-snippet last) - not the folder it is attached to, not the other snippets there
