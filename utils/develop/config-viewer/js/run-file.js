@@ -120,6 +120,30 @@ function runFileSameExport(x, q) {
         && ['ruletype', 'securityprofiletype', 'devicetype'].every(k => kind(k) === want(k))
         && (((x.args || {}).additionalFields || '*NONE*') === (((q.args || {}).additionalFields || []).join('|') || '*NONE*'));
 }
+// a picture the page made (a diagram as JPG): the sandbox may not download, the viewer saves it - only a JPEG, only for a
+// click in the page (the browser passes it on)
+//   page -> viewer  { panosphp: 'run-file', do: 'save', name: <file name>, data: 'data:image/jpeg;base64,…' }
+//   viewer -> page  { panosphp: 'run-file', save: true }  the answer to 'hello': this viewer can save
+const RUN_FILE_SAVE_MAX = 30 * 1048576;
+function runFileSave(frame) {
+    const onMessage = ev => {
+        const m = ev.data;
+        if (!frame.contentWindow || ev.source !== frame.contentWindow || !m || m.panosphp !== 'run-file') return;
+        if (m.do === 'hello') { frame.contentWindow.postMessage({ panosphp: 'run-file', save: true }, '*'); return; }
+        if (m.do !== 'save' || typeof m.data !== 'string' || m.data.length > RUN_FILE_SAVE_MAX || (navigator.userActivation && !navigator.userActivation.isActive)) return;
+        const pic = /^data:image\/jpeg;base64,(\/9j\/[A-Za-z0-9+/]+={0,2})$/.exec(m.data);
+        if (!pic) return;
+        const bytes = Uint8Array.from(atob(pic[1]), ch => ch.charCodeAt(0));
+        const name = String(m.name || '').replace(/\.jpe?g$/i, '').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 120) || 'picture';
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+        const a = el('a', { href: url, download: name + '.jpg' });
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    };
+    window.addEventListener('message', onMessage);
+}
 async function runFileSourceData(p, r, base, frame, head) {
     const plug = (state.meta.plugins || {}).runs || {};
     const declared = Object.prototype.hasOwnProperty.call(plug, r.type) ? plug[r.type].exports || {} : {};
@@ -208,6 +232,7 @@ async function showRunFile(pid, jid, name, q0) {
         head.append(el('div', { class: 'row' }, el('a', { href: url, text: 'Download' }),
             el('span', { class: 'muted', text: 'shown in a sandbox: its scripts run, links to other pages and the network do not' })));
         const frame = el('iframe', { src: view, sandbox: 'allow-scripts', title: f.name, class: 'htmlframe' });
+        runFileSave(frame);
         await runFileSourceData(p, r, base, frame, head);
         main.replaceChildren(head, frame);
         return;
