@@ -774,8 +774,11 @@ class RuleCallContext extends CallContext
 
         if( $fieldName == 'application' )
         {
-            if( !$rule->isSecurityRule() && !$rule->isDefaultSecurityRule() )
+            // rule types without an application: authentication, DoS, NAT, …
+            if( !$rule->isAppOverrideRule() && ( !isset( $rule->apps ) || !is_object( $rule->apps ) ) )
                 return self::enclose('');
+            if( $rule->isAppOverrideRule() )
+                return self::enclose( is_object( $rule->application() ) ? array( $rule->application() ) : '' );
 
             if( $rule->apps->isAny() )
                 return self::enclose('any');

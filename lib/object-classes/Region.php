@@ -585,6 +585,25 @@ class Region
     }
 
     /**
+     * @return int|false number of addresses; FALSE: not known (as Address::getIPcount()) - a predefined region (country
+     * code) or a region with a geo-location only has no addresses in the configuration
+     */
+    public function getIPcount()
+    {
+        if( count( $this->members ) === 0 )
+            return FALSE;
+        $int = 0;
+        foreach( $this->members as $member )
+        {
+            $startEnd = CIDR::stringToStartEnd( $member );
+            if( $startEnd['start'] === null )
+                return FALSE;
+            $int += $startEnd['end'] - $startEnd['start'] + 1;
+        }
+        return $int;
+    }
+
+    /**
      * @return string ie: 'ip-netmask' 'ip-range'
      */
     public function type()

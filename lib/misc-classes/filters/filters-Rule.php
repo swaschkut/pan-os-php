@@ -1806,7 +1806,7 @@ RQuery::$defaultFilters['rule']['group-tag']['operators']['is.regex'] = array(
 RQuery::$defaultFilters['rule']['app']['operators']['is.any'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
-        return ($rule->isSecurityRule() || $rule->isQoSRule()) && $rule->apps->isAny();
+        return ($rule->isSecurityRule() || $rule->isQoSRule() || $rule->isPbfRule()) && $rule->apps->isAny();
     },
     'arg' => FALSE,
     'ci' => array(
@@ -1821,13 +1821,14 @@ RQuery::$defaultFilters['rule']['app']['operators']['has'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
-        return $object->apps->parentCentralStore->find( $value );
+        // a rule type without applications: not for this rule
+        return isset( $object->apps ) ? $object->apps->parentCentralStore->find( $value ) : FALSE;
     },
 );
 RQuery::$defaultFilters['rule']['app']['operators']['has.nocase'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
-        return ($rule->isSecurityRule() || $rule->isQoSRule()) && $rule->apps->hasApp($context->value, FALSE) === TRUE;
+        return isset( $rule->apps ) && $rule->apps->hasApp($context->value, FALSE) === TRUE;
     },
     'arg' => TRUE,
     'ci' => array(
@@ -1974,7 +1975,7 @@ RQuery::$defaultFilters['rule']['app']['operators']['custom.has.signature'] = ar
 );
 RQuery::$defaultFilters['rule']['app']['operators']['has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
-        if( $context->object->apps->count() == 0 )
+        if( !isset( $context->object->apps ) || $context->object->apps->count() == 0 )
             return FALSE;
 
         if( $context->value === null || !isset($context->nestedQueries[$context->value]) )

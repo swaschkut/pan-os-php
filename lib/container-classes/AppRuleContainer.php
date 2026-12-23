@@ -205,6 +205,13 @@ class AppRuleContainer extends ObjRuleContainer
 
     public function rewriteXML()
     {
+        // a PBF rule without <application> (any)
+        if( $this->xmlroot === null )
+        {
+            if( count($this->o) === 0 )
+                return;
+            $this->xmlroot = DH::findFirstElementOrCreate('application', $this->owner->xmlroot);
+        }
         DH::Hosts_to_xmlDom($this->xmlroot, $this->o);
     }
 

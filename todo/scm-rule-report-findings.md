@@ -145,4 +145,3 @@ parent folder - fixed there, for every report that resolves names.
 - R9 / R12: look at a `.xls` in Excel.
 - Run time of `type=rule in=scm-api://`: three more queries per folder / snippet (variables, application filters, groups);
   the other types that load addresses, services or rules: one more (variables). To be measured on a large tenant.
-- PBF rules: PAN-OS knows an application there, `PbfRule` does not read it - no report shows it.

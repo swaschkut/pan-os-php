@@ -48,6 +48,12 @@ class EDL
         $this->predefined = TRUE;
     }
 
+    /** @return false the addresses of a list are not in the configuration (as Address::getIPcount() for a FQDN) */
+    public function getIPcount()
+    {
+        return FALSE;
+    }
+
     /** @return bool TRUE for a predefined list of Palo Alto Networks (panw-…) */
     public function isPredefined()
     {

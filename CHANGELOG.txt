@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.63
 UTIL:
+* type=rule actions=exportToExcel / exportToHtml | the column application also for application override, PBF, QoS, tunnel inspection, SD-WAN and network packet broker rules (before: empty)
 * type=address / type=service actions=exportResolvedToExcel:<file>.xlsx | NEW: the groups as a list for filtering in Excel - one row per group and object with the member the group names and its type, the path of the groups, the group that holds the object, its type, value and location ('filter=(object is.group)' for groups only). Firewall, Panorama and SCM; the same resolving as for type=rule
 * type=rule in=scm-api:// / in=scm-export:// | also loads application filters, application groups (an export with config-heavy-types=applications: custom applications); every type with addresses, services or rules loads the variables - exportResolvedToExcel showed them as missing / UNDEFINED. An export without variables: "variables not loaded"
 * type=rule actions=exportToExcel / exportToHtml with ResolveServiceSummary | the line "timeout" also for a service the rule names directly (before: only for a member of a group)
@@ -457,6 +458,9 @@ UTIL:
 * config viewer | playbook runs: option "Configuration in memory" (inmemory) under "Options for large configurations"
 * type=playbook | report=<name>:<file> (with inmemory): a page of a plug-in for the whole run - it gets the set commands of every file, the statistics before the first and after the last step and the configuration in memory (PLAYBOOK__::$reportPages); json=plugin:<name>: a playbook a plug-in registered (PLAYBOOK__::$playbooks); report-options=, loadplugin=
 BUGFIX:
+* PBF rule | the application was not read: missing in display and reports, an application group used by a PBF rule only was unused (filter object is.unused, delete), and a new name of the group did not reach the rule. Now as for a security rule, incl. filter app has / is.any and app-Add / app-Remove
+* type=rule | filter (app has ...), (app has.from.query ...) stopped at a rule type without an application (NAT, decryption, DoS ...) with ruletype=any
+* type=address actions=exportToExcel | stopped at a group with a region (Region::getIPcount); the row of a region had too few columns. type=rule filter src.ip.count / dst.ip.count: the same with a region / external dynamic list in the rule
 * general | no warning "tried to unreference an object that is not referenced" per rule when PHP destroys the objects of a released configuration during a later load in the same process (playbook steps, inmemory, config viewer) - a reference missing on a configuration in use still warns
 * type=rule actions=exportToExcel / exportToHtml | ResolveServiceAppDefaultSummary, ResolveApplicationSummary and ResolveServiceSummary stopped at a rule type without an application (authentication, DoS, PBF) or without service objects (application override, tunnel inspection, SD-WAN, network packet broker) - empty cells now
 * SCM | a rule / group naming an object that does not exist, a value or a variable used the placeholder another snippet had made: wrong location, a variable with the value of the other snippet - every place has its own now, as for a file (SCMCommon::memberObject)

@@ -814,8 +814,12 @@ AddressCallContext::$supportedActions[] = array(
                 }
                 elseif( $object->isRegion() )
                 {
-                    //swaschkut - 20220417
-                    //what to do here?
+                    $lines .= $context->encloseFunction($object->type());
+                    $lines .= $context->encloseFunction($object->value());
+                    $lines .= $context->encloseFunction($object->description(), FALSE);
+                    $lines .= $context->encloseFunction( '---' );
+                    $lines .= $context->encloseFunction( (string)$object->getIPcount() );
+                    $lines .= $context->encloseFunction('');
                 }
 
                 if( $addWhereUsed )
