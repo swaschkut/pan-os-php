@@ -130,9 +130,13 @@ says "sync of address of <location>, the rest from run …". API: `POST projects
 ruletype?, location?}` (your API key of the tenant is taken when `kid` is not given).
 
 - Needs an SCM import of the project whose run is still there (its export); the next sync builds on the sync before.
-- The version is a mixed state: what the other lists show is as old as their last import / sync. A rule that names an
-  object created since then shows the name without the object - sync that list too, or run an import.
-- *only this location* reads what this folder / snippet / device owns, not what it inherits.
+- **What the list refers to is read as well**: a sync of the security rules also reads the addresses, services, tags,
+  applications, profile groups (and their profiles), log profiles, … the rules read name - only the lists they really
+  use, and only lists the last import has (its scope). The line next to the button names what a sync of this list can
+  read; the note of the new version and `run.log` name what it did read.
+- *only this location* asks only this folder / snippet / device. What it inherits comes with the answer: changed and new
+  objects are updated at their owners; nothing is removed there (a whole sync or an import does that).
+- The version is a mixed state for the lists the sync did not reach: they are as old as their last import / sync.
 - Read only, with network and key as an import; one import or sync of a project at a time. The time a sync takes is not
   shown at the scope of the SCM import (it is not the time of a group).
 

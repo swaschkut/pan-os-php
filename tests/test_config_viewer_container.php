@@ -751,6 +751,9 @@ $il = array_map( function( $l ) { return json_decode( $l, TRUE ); }, file( $bin 
 $sa = $il[0][3] ?? array();
 $vers = call( 'GET', $P . '/configs' )[1]['configs'] ?? array();
 $newest = array_reduce( $vers, function( $c, $v ) { return $c === null || $v['created'] >= $c['created'] ? $v : $c; } );
+eq( array( $sl['follows']['address'] ?? null, in_array( 'addresses', $sl['follows']['rule:nat'] ?? array(), TRUE ), in_array( 'profile-groups', $sl['follows']['rule:nat'] ?? array( 'profile-groups' ), TRUE ),
+    in_array( 'profile-groups', $sl['follows']['rule:security'] ?? array(), TRUE ) ), array( array( 'tags' ), TRUE, FALSE, TRUE ),
+    'sync: the project names what a sync of a list can read besides it - the lists its objects refer to (shown at the button)' );
 eq( array( in_array( 'address', $sl['types'] ?? array(), TRUE ), in_array( 'nat', $sl['ruletypes'] ?? array(), TRUE ), $syncBad, $sy[0],
         array_values( preg_grep( '/^x-import-sync/', $sy[1]['args'] ?? array() ) ), $r[1]['state'] ?? null, array_column( $il, 0 ), array_column( $il, 1 ),
         array_values( preg_grep( '/^(area|config-sync|config-base|container|config-scope|egressip)/', $sa ) ), count( $vers ),

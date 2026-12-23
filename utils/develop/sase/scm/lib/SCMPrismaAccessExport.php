@@ -3076,6 +3076,153 @@ class SCMPrismaAccessExport
             'session-settings', 'session-timeouts-settings', 'tcp-settings', 'content-id-settings', 'update-schedule-settings', 'vpn-settings', 'login-banner-settings' ),
     );
 
+    /**
+     * what an object of an SCM type can name: type => the types of the objects it refers to. A sync (config-sync=) reads
+     * the types of its list and then, step by step, the types the objects it read refer to - a rule read again shows the
+     * address it names as it is now. Rules: the types their fields name (CONFIG_RULE_TYPE_FIELDS); every other type: these
+     * types as soon as it has an object. Zones end the chain (no interfaces: a sync of rules does not read the network).
+     */
+    const CONFIG_TYPE_REFERENCES = array(
+        'addresses' => array( 'tags' ),
+        'address-groups' => array( 'addresses', 'address-groups', 'tags' ),
+        'services' => array( 'tags' ),
+        'service-groups' => array( 'services', 'service-groups', 'tags' ),
+        'application-groups' => array( 'application-filters', 'application-groups' ),
+        'profile-groups' => array( 'anti-spyware-profiles', 'vulnerability-protection-profiles', 'wildfire-anti-virus-profiles', 'dns-security-profiles',
+            'file-blocking-profiles', 'url-access-profiles', 'saas-security-profiles', 'ai-security-profiles' ),
+        'url-access-profiles' => array( 'url-categories', 'external-dynamic-lists' ),
+        'anti-spyware-profiles' => array( 'external-dynamic-lists' ),
+        'dns-security-profiles' => array( 'external-dynamic-lists' ),
+        'hip-profiles' => array( 'hip-objects' ),
+        'log-forwarding-profiles' => array( 'http-server-profiles', 'syslog-server-profiles' ),
+        'zones' => array( 'zone-protection-profiles', 'log-forwarding-profiles' ),
+        'ethernet-interfaces' => array( 'interface-management-profiles' ),
+        'aggregate-interfaces' => array( 'interface-management-profiles' ),
+        'layer3-subinterfaces' => array( 'interface-management-profiles' ),
+        'loopback-interfaces' => array( 'interface-management-profiles' ),
+        'vlan-interfaces' => array( 'interface-management-profiles' ),
+        'tunnel-interfaces' => array( 'interface-management-profiles' ),
+        'ike-gateways' => array( 'ike-crypto-profiles' ),
+        'ipsec-tunnels' => array( 'ike-gateways', 'ipsec-crypto-profiles', 'tunnel-interfaces' ),
+        'certificate-profiles' => array( 'certificates' ),
+    );
+
+    /** the fields of a rule (every rule type) that name objects: field => the SCM types of what it can name */
+    const CONFIG_RULE_FIELDS = array(
+        'from' => array( 'zones' ), 'to' => array( 'zones' ),
+        'source' => array( 'addresses', 'address-groups', 'regions', 'external-dynamic-lists' ),
+        'destination' => array( 'addresses', 'address-groups', 'regions', 'external-dynamic-lists' ),
+        'source_translation' => array( 'addresses', 'address-groups' ), 'destination_translation' => array( 'addresses', 'address-groups' ),
+        'service' => array( 'services', 'service-groups' ),
+        'application' => array( 'application-filters', 'application-groups' ),
+        'category' => array( 'url-categories', 'external-dynamic-lists' ),
+        'tag' => array( 'tags' ),
+        'profile_setting' => array( 'profile-groups' ),
+        'profile' => array( 'decryption-profiles' ),
+        'log_setting' => array( 'log-forwarding-profiles' ),
+        'schedule' => array( 'schedules' ),
+        'source_hip' => array( 'hip-profiles' ), 'destination_hip' => array( 'hip-profiles' ),
+    );
+
+    /** the fields of CONFIG_RULE_FIELDS a rule type has */
+    const CONFIG_RULE_TYPE_FIELDS = array(
+        'security-rules' => array( 'from', 'to', 'source', 'destination', 'source_hip', 'destination_hip', 'application', 'service', 'category', 'tag', 'profile_setting', 'log_setting', 'schedule' ),
+        'nat-rules' => array( 'from', 'to', 'source', 'destination', 'service', 'tag', 'source_translation', 'destination_translation' ),
+        'decryption-rules' => array( 'from', 'to', 'source', 'destination', 'source_hip', 'destination_hip', 'service', 'category', 'tag', 'profile', 'log_setting' ),
+        'authentication-rules' => array( 'from', 'to', 'source', 'destination', 'source_hip', 'destination_hip', 'service', 'category', 'tag', 'log_setting' ),
+        'app-override-rules' => array( 'from', 'to', 'source', 'destination', 'tag' ),
+        'pbf-rules' => array( 'from', 'source', 'destination', 'application', 'service', 'tag', 'schedule' ),
+        'qos-policy-rules' => array( 'from', 'to', 'source', 'destination', 'application', 'service', 'category', 'tag', 'schedule' ),
+        'sdwan-rules' => array( 'from', 'to', 'source', 'destination', 'application', 'service', 'tag' ),
+    );
+
+    /** values of a rule field that name no object */
+    const CONFIG_RULE_NO_OBJECT = array( '', 'any', 'none', 'application-default', 'service-http', 'service-https', 'default', 'best-practice', 'yes', 'no' );
+
+    /**
+     * the types a sync of config-sync=$area can read besides the ones of its list: everything its objects can refer to
+     * (CONFIG_TYPE_REFERENCES / CONFIG_RULE_FIELDS, followed to the end). What a sync really reads of them: only the
+     * types the objects it read refer to (configUsedReferences()) and that the base export has. null: no such area.
+     * @return string[]|null
+     */
+    public static function configSyncFollows( $area )
+    {
+        $own = self::configSyncTypes( $area );
+        if( $own === null )
+            return null;
+        $all = array();
+        $todo = $own;
+        while( count( $todo ) > 0 )
+        {
+            $t = array_shift( $todo );
+            $refs = isset( self::CONFIG_TYPE_REFERENCES[$t] ) ? self::CONFIG_TYPE_REFERENCES[$t] : array();
+            foreach( isset( self::CONFIG_RULE_TYPE_FIELDS[$t] ) ? self::CONFIG_RULE_TYPE_FIELDS[$t] : array() as $field )
+                $refs = array_merge( $refs, self::CONFIG_RULE_FIELDS[$field] );
+            foreach( array_unique( $refs ) as $r )
+                if( !isset( $all[$r] ) && !in_array( $r, $own, TRUE ) )
+                {
+                    $all[$r] = TRUE;
+                    $todo[] = $r;
+                }
+        }
+        return array_keys( $all );
+    }
+
+    /**
+     * the types the objects just read ($typeNames, owned objects in $this->results) refer to: a rule by its fields
+     * (a field with a value that names an object), every other type by CONFIG_TYPE_REFERENCES when it has an object
+     * @return string[]
+     */
+    public function configUsedReferences( array $typeNames )
+    {
+        $used = array();
+        $strings = function( $v ) use ( &$strings ) {
+            if( is_string( $v ) )
+                return in_array( $v, self::CONFIG_RULE_NO_OBJECT, TRUE ) ? array() : array( $v );
+            $out = array();
+            foreach( is_array( $v ) ? $v : array() as $x )
+                $out = array_merge( $out, $strings( $x ) );
+            return $out;
+        };
+        foreach( $this->results as $r )
+        {
+            if( $r['meta']['area'] !== self::AREA_CONFIG || !isset( $r['meta']['container'] ) || !is_array( $r['data'] ) || count( $r['data'] ) == 0 )
+                continue;
+            $type = preg_replace( '/-(pre|post)$/', '', $r['meta']['name'] );
+            if( !in_array( $type, $typeNames, TRUE ) )
+                continue;
+            $fields = isset( self::CONFIG_RULE_TYPE_FIELDS[$type] ) ? self::CONFIG_RULE_TYPE_FIELDS[$type] : array();
+            foreach( $fields as $field )
+            {
+                if( isset( $used[$type . "|" . $field] ) )
+                    continue;
+                foreach( $r['data'] as $rule )
+                    if( is_array( $rule ) && isset( $rule[$field] ) && count( $strings( $rule[$field] ) ) > 0 )
+                    {
+                        $used[$type . "|" . $field] = TRUE;
+                        foreach( self::CONFIG_RULE_FIELDS[$field] as $t )
+                            $used[$t] = TRUE;
+                        break;
+                    }
+            }
+            foreach( isset( self::CONFIG_TYPE_REFERENCES[$type] ) ? self::CONFIG_TYPE_REFERENCES[$type] : array() as $t )
+                $used[$t] = TRUE;
+        }
+        return array_values( array_filter( array_keys( $used ), function( $k ) { return strpos( $k, '|' ) === FALSE; } ) );
+    }
+
+    /** the types (file names without number, rule positions as one type) an export folder has in its config area */
+    public static function configTypesOfExport( $dir )
+    {
+        $types = array();
+        foreach( array_merge( glob( $dir . "/" . self::AREA_CONFIG . "/folders/*/*.json" ) ?: array(), glob( $dir . "/" . self::AREA_CONFIG . "/snippets/*/*.json" ) ?: array() ) as $f )
+            $types[preg_replace( '/-(pre|post)$/', '', preg_replace( '/^\d+_/', '', basename( $f, '.json' ) ) )] = TRUE;
+        return array_keys( $types );
+    }
+
+    /** sync of some containers: objects of other owners their answers held (owner => type[-position] => id => object) */
+    public $configInherited = array();
+
     /** rule type of pan-os-php (ruletype=) => SCM type */
     const CONFIG_SYNC_RULETYPES = array( 'security' => 'security-rules', 'decryption' => 'decryption-rules', 'authentication' => 'authentication-rules',
         'appoverride' => 'app-override-rules', 'nat' => 'nat-rules', 'pbf' => 'pbf-rules', 'qos' => 'qos-policy-rules', 'sdwan' => 'sdwan-rules' );
@@ -3121,7 +3268,9 @@ class SCMPrismaAccessExport
      * - not read now: the file of the base; not of a container the tenant does not have any more
      * The hierarchy (folders, snippets, devices) is always the new one. manifest.json: the endpoints of the base files
      * are added, config_sync says what was read and what was taken over.
-     * @return array ['base' => …, 'from_base' => n, 'kept_on_error' => [file, …], 'containers_gone' => [name, …]]
+     * A sync of some containers (container=): the objects they inherit are in their answers too - changed and new ones
+     * go into the files of their owners (inherited_updated), nothing is removed there.
+     * @return array ['base' => …, 'from_base' => n, 'kept_on_error' => [file, …], 'containers_gone' => [name, …], 'inherited_updated' => n, 'inherited_files' => [file, …]]
      */
     public function mergeConfigBase( $baseDir )
     {
@@ -3190,6 +3339,57 @@ class SCMPrismaAccessExport
         if( is_dir( $baseDir . "/" . $a ) )
             $walk( $a );
 
+        // sync of some containers: the objects they inherit, as their answers held them now, into the files of their
+        // owners - changed and new ones (by id, else by name). Nothing is removed there: an object that is missing in
+        // the answer of a folder below can be hidden by one of the same name, not deleted
+        $out['inherited_updated'] = 0;
+        $out['inherited_files'] = array();
+        $orders = array_column( self::getConfigTypes(), 'order', 'name' );
+        foreach( $this->configInherited as $owner => $byName )
+        {
+            list( $kind, $ownerName ) = explode( ':', $owner, 2 );
+            $dir = $this->exportDir . "/" . $a . "/" . $kind . "s/" . self::slug( $ownerName );
+            foreach( $byName as $name => $objs )
+            {
+                $found = glob( $dir . "/*_" . $name . ".json" ) ?: array();
+                $type = preg_replace( '/-(pre|post)$/', '', $name );
+                $file = count( $found ) > 0 ? $found[0] : $dir . "/" . sprintf( "%02d", isset( $orders[$type] ) ? $orders[$type] : 0 ) . "_" . $name . ".json";
+                $j = count( $found ) > 0 ? json_decode( (string)file_get_contents( $file ), TRUE ) : null;
+                if( !is_array( $j ) || !isset( $j['data'] ) || !is_array( $j['data'] ) )
+                    $j = array( 'endpoint' => $name, 'area' => $a, 'tsg_id' => $this->tsg, 'fetched_at' => date('c'), 'http_code' => 200, 'status' => 'ok', 'error' => null,
+                        'container' => $ownerName, 'container_kind' => $kind, 'data' => array() );
+                $at = array();
+                foreach( $j['data'] as $i => $o )
+                {
+                    if( isset( $o['id'] ) )
+                        $at['i:' . $o['id']] = $i;
+                    if( isset( $o['name'] ) && is_scalar( $o['name'] ) )
+                        $at['n:' . $o['name']] = $i;
+                }
+                $n = 0;
+                foreach( $objs as $id => $o )
+                {
+                    $i = isset( $o['id'], $at['i:' . $o['id']] ) ? $at['i:' . $o['id']] : ( isset( $o['name'] ) && is_scalar( $o['name'] ) && isset( $at['n:' . $o['name']] ) ? $at['n:' . $o['name']] : null );
+                    if( $i !== null && $j['data'][$i] == $o )
+                        continue;
+                    if( $i !== null )
+                        $j['data'][$i] = $o;
+                    else
+                        $j['data'][] = $o;
+                    $n++;
+                }
+                if( $n == 0 )
+                    continue;
+                $j['data'] = array_values( $j['data'] );
+                $j['sync_inherited'] = array( 'objects' => $n, 'at' => date('c'), 'seen_from' => isset( $this->configOptions['containers'] ) ? $this->configOptions['containers'] : null );
+                if( !is_dir( $dir ) && !mkdir( $dir, 0700, TRUE ) )
+                    derr( "config-base: not possible to create " . $dir, null, FALSE );
+                file_put_contents( $file, json_encode( $j, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+                $out['inherited_updated'] += $n;
+                $out['inherited_files'][] = substr( $file, strlen( $this->exportDir ) + 1 );
+            }
+        }
+
         // the manifest: the endpoints of the files taken from the base instead of / besides the ones read now
         $file = $this->exportDir . "/manifest.json";
         $manifest = json_decode( (string)file_get_contents( $file ), TRUE );
@@ -3211,6 +3411,8 @@ class SCMPrismaAccessExport
                     $manifest['endpoints'][] = $e;
             }
             $manifest['config_sync'] = $out + array(
+                'followed' => isset( $this->configStats['followed'] ) ? $this->configStats['followed'] : array(),
+                'followed_not_in_base' => isset( $this->configStats['followed_not_in_base'] ) ? $this->configStats['followed_not_in_base'] : array(),
                 'types' => isset( $this->configOptions['types'] ) ? $this->configOptions['types'] : null,
                 'containers' => isset( $this->configOptions['containers'] ) ? $this->configOptions['containers'] : null,
                 'base_created_at' => isset( $base['created_at'] ) ? $base['created_at'] : ( isset( $base['exported_at'] ) ? $base['exported_at'] : null ) );
@@ -3518,6 +3720,7 @@ class SCMPrismaAccessExport
             $orphanSeen = array();
             $notExportedIds = array();
             $predefinedObjects = array(); // owner key => name => ['seen' => [], 'objects' => [], 'queries' => []]
+            $inherited = array();         // owner key => name => id => object (sync of some containers, no rules)
             $eligible = array();
             foreach( $containers as $c )
                 if( self::configTypeEligible($c, $type) && !( $c['kind'] == 'folder' && isset($this->noConfigFolders[$c['name']]) ) )
@@ -3845,6 +4048,11 @@ class SCMPrismaAccessExport
                         }
                         if( !isset($exported[$ownerKey]) )
                         {
+                            // a sync of some containers: what they inherit is as it is now as well - kept for the
+                            // file of its owner (mergeConfigBase()); not rules (the rules of another folder are
+                            // no object a rule names, and their order is the one of their own answer)
+                            if( !empty($this->configOptions['base']) && $position === null )
+                                $inherited[$ownerKey][$name][$id] = $obj;
                             $notExportedQuery[$ownerKey] = ( isset($notExportedQuery[$ownerKey]) ? $notExportedQuery[$ownerKey] : 0 ) + 1;
                             continue;
                         }
@@ -3867,7 +4075,7 @@ class SCMPrismaAccessExport
                     $this->configWarn( "config " . $type['name'] . ": answers for pre and post of " . $qk . " are identical (" . count($byPos['pre']) . " rules) - the API seems to ignore 'position' here, both files contain the same rules" );
                 }
             $this->configSay( "     " . $typeObjects . " objects received, " . round( microtime(TRUE) - $typeStart, 1 ) . "s, peak memory " . round( memory_get_peak_usage(TRUE) / 1048576 ) . " MB" );
-            $result = compact( 'eligible', 'collected', 'predefinedObjects', 'orphans', 'orphanSeen', 'notExportedIds', 'typeQueries', 'typeObjects' );
+            $result = compact( 'eligible', 'collected', 'predefinedObjects', 'orphans', 'orphanSeen', 'notExportedIds', 'typeQueries', 'typeObjects', 'inherited' );
             return $result;
         };
 
@@ -3881,6 +4089,9 @@ class SCMPrismaAccessExport
             $eligible = $read['eligible'];
             $collected = $read['collected'];
             $predefinedObjects = $read['predefinedObjects'];
+            foreach( $read['inherited'] as $owner => $byName )
+                foreach( $byName as $n => $objs )
+                    $this->configInherited[$owner][$n] = ( isset($this->configInherited[$owner][$n]) ? $this->configInherited[$owner][$n] : array() ) + $objs;
 
             //what each group of the config area costs (the config viewer shows it at the scope of the SCM import);
             //'seconds': below, when all types are read
@@ -3944,6 +4155,47 @@ class SCMPrismaAccessExport
 
         $typesStart = microtime(TRUE);
         $this->configTypesParallel( $types, $readType, $writeType );
+        // a sync (config-sync=): then the types the objects just read refer to, and theirs, until nothing new is
+        // named - only types the base export has (the scope the tenant was read with)
+        $this->configStats['followed'] = array();
+        if( !empty($opt['follow']) )
+        {
+            $byName = array();
+            foreach( self::getConfigTypes() as $t )
+                $byName[$t['name']] = $t;
+            $done = array_column( $types, 'name' );
+            $inBase = !empty($opt['base']) ? self::configTypesOfExport( $opt['base'] ) : null;
+            $batch = $done;
+            $notInBase = array();
+            while( count($batch) > 0 )
+            {
+                $more = array();
+                foreach( $this->configUsedReferences( $batch ) as $n )
+                {
+                    if( in_array($n, $done, TRUE) || !isset($byName[$n]) || !empty($byName[$n]['heavy']) )
+                        continue;
+                    if( $inBase !== null && !in_array($n, $inBase, TRUE) )
+                    {
+                        $notInBase[$n] = TRUE;
+                        continue;
+                    }
+                    $more[$byName[$n]['order']] = $byName[$n];
+                }
+                if( count($more) == 0 )
+                    break;
+                ksort( $more );
+                $more = array_values( $more );
+                $batch = array_column( $more, 'name' );
+                PH::print_stdout( " - [config] sync: the objects read refer to: " . implode( ", ", $batch ) . " - read as well" );
+                $this->configTypesParallel( $more, $readType, $writeType );
+                $done = array_merge( $done, $batch );
+                $types = array_merge( $types, $more );
+                $this->configStats['followed'] = array_merge( $this->configStats['followed'], $batch );
+            }
+            if( count($notInBase) > 0 )
+                PH::print_stdout( " - [config] sync: referred to, but not in the base export (not in the scope it was read with) - not read: " . implode( ", ", array_keys($notInBase) ) );
+            $this->configStats['followed_not_in_base'] = array_keys( $notInBase );
+        }
         //the types run at the same time: the time of a group is its share of the API queries
         $seconds = microtime(TRUE) - $typesStart;
         foreach( isset($this->configStats['by_group']) ? $this->configStats['by_group'] : array() as $g => $v )

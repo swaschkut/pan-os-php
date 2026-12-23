@@ -127,6 +127,8 @@ if( isset(PH::$args['config-sync']) && PH::$args['config-sync'] !== "" )
     if( $export->configOptions['types'] !== null )
         derr( "config-sync and config-types: only one of them", null, FALSE );
     $export->configOptions['types'] = SCMPrismaAccessExport::configSyncTypes( PH::$args['config-sync'] );
+    // then the types the objects read refer to (the address a rule names), see SCMPrismaAccessExport::CONFIG_TYPE_REFERENCES
+    $export->configOptions['follow'] = TRUE;
     if( $export->configOptions['types'] === null )
         derr( "config-sync: unknown type '" . PH::$args['config-sync'] . "' - supported: " . implode(",", array_keys(SCMPrismaAccessExport::CONFIG_SYNC_AREAS))
             . "; rule:" . implode("|", array_keys(SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES)), null, FALSE );
@@ -265,7 +267,10 @@ if( $configSync !== null )
 {
     PH::print_stdout( " * sync: read now: " . ( $export->configOptions['types'] !== null ? implode( ", ", $export->configOptions['types'] ) : "every type" )
         . ( $export->configOptions['containers'] !== null ? " of " . implode( ", ", $export->configOptions['containers'] ) : " of every folder / snippet" )
+        . ( count( $export->configStats['followed'] ) > 0 ? " and what they refer to: " . implode( ", ", $export->configStats['followed'] ) : "" )
         . " - " . $configSync['from_base'] . " file(s) of the rest from the export " . $configSync['base'] );
+    if( $configSync['inherited_updated'] > 0 )
+        PH::print_stdout( "   - " . $configSync['inherited_updated'] . " inherited object(s) the answers held, changed or new: updated at their owners (" . count( $configSync['inherited_files'] ) . " file(s)); nothing is removed there" );
     if( count( $configSync['kept_on_error'] ) > 0 )
         PH::print_stdout( "   ! " . count( $configSync['kept_on_error'] ) . " file(s) answered with an error now - the ones of the export " . $configSync['base'] . " stay: "
             . implode( ", ", array_slice( $configSync['kept_on_error'], 0, 5 ) ) . ( count( $configSync['kept_on_error'] ) > 5 ? ", …" : "" ) );

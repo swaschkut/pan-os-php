@@ -482,10 +482,21 @@ file of the base, but not of a container the tenant does not have any more. The 
 is always read. `manifest.json`: `config_sync` (base, types, containers, files taken over), the endpoints of the files
 of the base carry `from_base`.
 
-- The result is a **mixed state**: a rule read now can name an address that was created after the base and is not read
-  (it shows as a name without an object). Sync the lists that belong together, or run a whole export.
-- `container=` reads the objects the named folder / snippet / device **owns**; what it inherits stays as in the base.
-  With `container=` the security profile sections of the internal UI API (one file for all folders) stay as in the base.
+- **What the objects read refer to is read as well** (`config-sync=`): after the types of the list the types its objects
+  name, and theirs, until nothing new is named - a rule read again shows the address it names as it is now. Rules: by
+  their fields (`source` / `destination`: addresses, address groups, regions, external dynamic lists; `service`;
+  `application`; `category`; `tag`; `profile_setting`: profile groups and their profiles; `log_setting`; `schedule`;
+  HIP; `from` / `to`: zones) - a field no rule read uses (only `any`) reads nothing. Other types: address groups →
+  addresses, tags; service groups → services; profile groups → the profiles; … (`CONFIG_TYPE_REFERENCES`,
+  `CONFIG_RULE_TYPE_FIELDS`). Only types the base export has (the scope the tenant was read with); the console and
+  `config_sync.followed` / `followed_not_in_base` name them. `config-types=` reads exactly the types given.
+- `container=` asks only the named folder / snippet / device. Its answer holds what it **inherits** as well: changed
+  and new objects are updated in the files of their owners (`config_sync.inherited_updated`, `sync_inherited` in the
+  file). Nothing is removed there - an object missing in the answer of a folder below can be hidden by one of the same
+  name. Rules of other folders are not taken over. The security profile sections of the internal UI API (one file for
+  all folders) stay as in the base.
+- What is not read stays as old as the base: the result is a **mixed state** for every list the sync did not reach
+  (e.g. the rules after a sync of the addresses: a rule created since then is missing).
 
 **Types** (pan.dev, not pan-os-php's own list – so the verification can find gaps), in import order, per group
 (`config-scope=`):

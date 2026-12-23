@@ -80,14 +80,15 @@ $tmp = sys_get_temp_dir() . '/scmsync-' . getmypid();
 register_shutdown_function( function() use ( $tmp ) { exec( 'rm -rf ' . escapeshellarg( $tmp ) ); } );
 
 /** an export as scm_pa_export.php runs it: $types / $containers (null: all), $base: the folder of an earlier export */
-$export = function( string $time, ?array $types, ?array $containers = null, ?string $base = null ) use ( $tmp ) {
+$export = function( string $time, ?array $types, ?array $containers = null, ?string $base = null, bool $follow = FALSE ) use ( $tmp ) {
     // as scm_pa_export.php: the base is found before the folder of this export exists
     if( $base !== null )
         $base = SCMPrismaAccessExport::configBaseDir( $base );
     $con = new SyncTenant();
     $e = new SCMPrismaAccessExport( $con, '1234567890', $tmp, null, array( SCMPrismaAccessExport::AREA_CONFIG ) );
     $opt = $e->configOptions;
-    $opt['types'] = $types ?? array( 'tags', 'addresses', 'address-groups', 'services' );
+    $opt['types'] = $types ?? array( 'tags', 'addresses', 'address-groups', 'services', 'security-rules' );
+    $opt['follow'] = $follow;
     $opt['containers'] = $containers;
     $opt['internal'] = FALSE;
     $opt['parallel'] = 1;
@@ -100,7 +101,7 @@ $export = function( string $time, ?array $types, ?array $containers = null, ?str
     $e->writeManifest( 'test' );
     $sync = $base !== null ? $e->mergeConfigBase( $base ) : null;
     ob_end_clean();
-    return array( 'dir' => $e->exportDir, 'sync' => $sync, 'queried' => $con->queried );
+    return array( 'dir' => $e->exportDir, 'sync' => $sync, 'queried' => $con->queried, 'stats' => $e->configStats );
 };
 /** the names of a type in a container of an export folder ("-": no file) */
 $names = function( string $dir, string $container, string $type, string $kind = 'folder' ) {
@@ -206,11 +207,74 @@ eq( array( $rc, $got( "//container/entry[@name='A']/address/entry/@name" ), $got
 if( $rc !== 0 )
     echo implode( "\n", array_slice( $out, -15 ) ) . "\n";
 
+// ---- a sync reads what the objects it read refer to
+$known = array_column( SCMPrismaAccessExport::getConfigTypes(), 'name' );
+$bad = array();
+foreach( SCMPrismaAccessExport::CONFIG_TYPE_REFERENCES as $t => $refs )
+    $bad = array_merge( $bad, array_diff( array_merge( array( $t ), $refs ), $known ) );
+foreach( SCMPrismaAccessExport::CONFIG_RULE_FIELDS as $refs )
+    $bad = array_merge( $bad, array_diff( $refs, $known ) );
+foreach( SCMPrismaAccessExport::CONFIG_RULE_TYPE_FIELDS as $t => $fields )
+    $bad = array_merge( $bad, array_diff( array( $t ), $known ), array_diff( $fields, array_keys( SCMPrismaAccessExport::CONFIG_RULE_FIELDS ) ) );
+$nat = SCMPrismaAccessExport::configSyncFollows( 'rule:nat' );
+$sec = SCMPrismaAccessExport::configSyncFollows( 'rule:security' );
+eq( array( $bad, SCMPrismaAccessExport::configSyncFollows( 'address' ), SCMPrismaAccessExport::configSyncFollows( 'tag' ), SCMPrismaAccessExport::configSyncFollows( 'gp-portal' ),
+    in_array( 'addresses', $nat, TRUE ), in_array( 'zones', $nat, TRUE ), in_array( 'profile-groups', $nat, TRUE ), in_array( 'profile-groups', $sec, TRUE ), in_array( 'anti-spyware-profiles', $sec, TRUE ),
+    in_array( 'ethernet-interfaces', $sec, TRUE ), in_array( 'security-rules', $sec, TRUE ) ),
+    array( array(), array( 'tags' ), array(), null, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE ),
+    'what a list refers to: only types of the export; address: tags; NAT rules: addresses and zones, no profile groups; security rules: profile groups and their profiles, no interfaces' );
+
+SyncTenant::$folders = array( 'All' => '', 'A' => 'All', 'B' => 'All' );
+$rule = function( array $more ) { return $more + array( 'from' => array( 'any' ), 'to' => array( 'any' ), 'source' => array( 'any' ), 'destination' => array( 'any' ), 'service' => array( 'application-default' ),
+    'application' => array( 'any' ), 'category' => array( 'any' ), 'action' => 'allow' ); };
+$svc = array( 'protocol' => array( 'tcp' => array( 'port' => '443' ) ) );
+SyncTenant::$own = array(
+    'folder:All' => array( 'addresses' => array( 'all-1' => array( 'ip_netmask' => '192.0.2.1/32' ), 'all-old' => array( 'ip_netmask' => '192.0.2.9/32' ) ), 'services' => array( 'svc-all' => $svc ),
+        'tags' => array( 't1' => array() ) ),
+    'folder:A' => array( 'addresses' => array( 'a-1' => array( 'ip_netmask' => '192.0.2.3/32', 'tag' => array( 't1' ) ) ), 'services' => array( 'svc-a' => $svc ),
+        'security-rules' => array( 'r1' => $rule( array( 'source' => array( 'a-1' ) ) ) ) ),
+    'folder:B' => array( 'addresses' => array( 'b-1' => array( 'ip_netmask' => '192.0.2.5/32' ) ) ) );
+$fb = $export( '20261223-130000', null );
+// since then: a new rule that names a new address; the address of All it also names has another value; a new service
+// that no rule field asks for by itself (services are read: r1 names none, r2 names svc-a)
+SyncTenant::$own['folder:A']['security-rules']['r2'] = $rule( array( 'source' => array( 'a-new', 'all-1' ), 'service' => array( 'svc-a' ) ) );
+SyncTenant::$own['folder:A']['addresses']['a-new'] = array( 'ip_netmask' => '192.0.2.77/32' );
+SyncTenant::$own['folder:All']['addresses']['all-1'] = array( 'ip_netmask' => '192.0.2.111/32' );
+SyncTenant::$own['folder:B']['addresses']['b-2'] = array( 'ip_netmask' => '192.0.2.6/32' );
+$fs = $export( '20261223-140000', SCMPrismaAccessExport::configSyncTypes( 'rule:security' ), null, $fb['dir'], TRUE );
+$value = function( string $dir, string $container, string $name ) {
+    $f = glob( $dir . '/config/folders/' . $container . '/*_addresses.json' );
+    foreach( $f ? ( json_decode( (string)file_get_contents( $f[0] ), TRUE )['data'] ?? array() ) : array() as $o )
+        if( $o['name'] === $name )
+            return $o['ip_netmask'] ?? null;
+    return null;
+};
+$m = json_decode( (string)file_get_contents( $fs['dir'] . '/manifest.json' ), TRUE );
+sort( $fs['stats']['followed'] ); sort( $fs['stats']['followed_not_in_base'] );
+eq( array( $fs['stats']['followed'], $fs['stats']['followed_not_in_base'], $names( $fs['dir'], 'A', 'addresses' ), $value( $fs['dir'], 'All', 'all-1' ), $names( $fs['dir'], 'B', 'addresses' ),
+    count( $m['config_sync']['followed'] ?? array() ) ),
+    array( array( 'address-groups', 'addresses', 'services', 'tags' ), array( 'external-dynamic-lists', 'regions', 'service-groups' ), 'a-1,a-new', '192.0.2.111/32', 'b-1,b-2', 4 ),
+    'sync of the security rules: the lists the rules read name are read as well (the new address is there, the changed one has its value), tags because the addresses name them - '
+    . 'not a list no rule names (schedules, zones: "any"), not a list the base export does not have' );
+
+// ---- one location: its answer holds what it inherits - changed and new objects of the owners are taken over
+SyncTenant::$own['folder:All']['addresses']['all-1'] = array( 'ip_netmask' => '192.0.2.222/32' );
+SyncTenant::$own['folder:All']['addresses']['all-2'] = array( 'ip_netmask' => '192.0.2.2/32' );
+unset( SyncTenant::$own['folder:All']['addresses']['all-old'] );
+SyncTenant::$own['folder:B']['addresses']['b-3'] = array( 'ip_netmask' => '192.0.2.7/32' );
+$fo = $export( '20261223-150000', SCMPrismaAccessExport::configSyncTypes( 'rule:security' ), array( 'A' ), $fs['dir'], TRUE );
+$asked = array_values( array_unique( array_map( function( $q ) { return explode( '|', $q )[1]; }, $fo['queried'] ) ) );
+$all = json_decode( (string)file_get_contents( glob( $fo['dir'] . '/config/folders/All/*_addresses.json' )[0] ), TRUE );
+eq( array( $asked, $value( $fo['dir'], 'All', 'all-1' ), $names( $fo['dir'], 'All', 'addresses' ), $names( $fo['dir'], 'B', 'addresses' ), $fo['sync']['inherited_updated'], $all['sync_inherited']['objects'] ?? null,
+    $all['sync_inherited']['seen_from'] ?? null, count( glob( $fo['dir'] . '/config/folders/All/*_security-rules*.json' ) ) === count( glob( $fs['dir'] . '/config/folders/All/*_security-rules*.json' ) ) ),
+    array( array( 'A' ), '192.0.2.222/32', 'all-1,all-2,all-old', 'b-1,b-2', 2, 2, array( 'A' ), TRUE ),
+    'sync of the rules of one folder: only this folder is asked; the objects it inherits are updated at their owner (changed, new) - none removed there, another folder untouched, no rules of other folders' );
+
 // ---- the arguments of scm_pa_export.php
 $src = (string)file_get_contents( $repo . '/utils/develop/sase/scm/scm_pa_export.php' );
-eq( array( strpos( $src, "\$supportedArguments['config-sync']" ) !== FALSE, strpos( $src, "\$supportedArguments['config-base']" ) !== FALSE, strpos( $src, 'mergeConfigBase( $configBase )' ) !== FALSE,
-    SCMPrismaAccessExport::configBaseDir( $tmp . '/1234567890' ) === $gone['dir'], SCMPrismaAccessExport::configBaseDir( $tmp . '/nothing' ) ),
-    array( TRUE, TRUE, TRUE, TRUE, null ), 'scm_pa_export.php: config-sync= and config-base= (the folder of an export or the folder of the tenant: its newest export)' );
+eq( array( strpos( $src, "\$export->configOptions['follow'] = TRUE;" ) !== FALSE, strpos( $src, "\$supportedArguments['config-sync']" ) !== FALSE, strpos( $src, "\$supportedArguments['config-base']" ) !== FALSE, strpos( $src, 'mergeConfigBase( $configBase )' ) !== FALSE,
+    SCMPrismaAccessExport::configBaseDir( $tmp . '/1234567890' ) === $fo['dir'], SCMPrismaAccessExport::configBaseDir( $tmp . '/nothing' ) ),
+    array( TRUE, TRUE, TRUE, TRUE, TRUE, null ), 'scm_pa_export.php: config-sync= (with what its objects refer to) and config-base= (the folder of an export or the folder of the tenant: its newest export)' );
 
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n" . implode( "\n", $failed ) . ( count( $failed ) ? "\n" : '' );
 exit( count( $failed ) ? 1 : 0 );

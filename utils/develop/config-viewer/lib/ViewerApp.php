@@ -1218,7 +1218,11 @@ class ViewerApp
     private static function syncLists(): array
     {
         require_once dirname( __FILE__ ) . '/../../sase/scm/lib/SCMPrismaAccessExport.php';
-        return array( 'types' => array_keys( SCMPrismaAccessExport::CONFIG_SYNC_AREAS ), 'ruletypes' => array_keys( SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES ) );
+        // follows: what a sync of a list can read besides the list - the types its objects refer to (shown at the button)
+        $follows = array();
+        foreach( array_merge( array_keys( SCMPrismaAccessExport::CONFIG_SYNC_AREAS ), array_map( function( $r ) { return 'rule:' . $r; }, array_keys( SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES ) ) ) as $a )
+            $follows[$a] = SCMPrismaAccessExport::configSyncFollows( $a );
+        return array( 'types' => array_keys( SCMPrismaAccessExport::CONFIG_SYNC_AREAS ), 'ruletypes' => array_keys( SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES ), 'follows' => $follows );
     }
 
     /** groups of the config area (scm_pa_export.php config-scope=, SCMPrismaAccessExport::CONFIG_GROUPS) */
@@ -2875,6 +2879,16 @@ class ViewerApp
         // a sync: what was read now, the rest from the import it builds on
         $sx = $this->jobArgsX( $j );
         $sync = isset( $sx['sync'] ) ? ' - sync of ' . $sx['sync'] . ( isset( $sx['syncloc'] ) ? ' of ' . $sx['syncloc'] : '' ) . ', the rest from run ' . substr( (string)( $sx['syncbase'] ?? '' ), 0, 8 ) : '';
+        // … and what the objects read referred to (manifest.json of the export: config_sync)
+        if( $sync !== '' )
+        {
+            $manifests = glob( $dir . '/scm-export/' . $host . '/*/manifest.json' ) ?: array();
+            rsort( $manifests );
+            $cs = count( $manifests ) > 0 ? ( json_decode( (string)file_get_contents( $manifests[0] ), TRUE )['config_sync'] ?? null ) : null;
+            $followed = is_array( $cs ) ? array_values( array_filter( (array)( $cs['followed'] ?? array() ), 'is_string' ) ) : array();
+            if( count( $followed ) > 0 )
+                $sync .= '; with what it refers to: ' . substr( implode( ', ', $followed ), 0, 600 );
+        }
         $this->configInsert( $p, $u, ( $kind === 'scm' ? 'scm-' . $host : $host ) . '.xml', $file, null, 'import run ' . substr( $j['jid'], 0, 8 ) . ' from ' . $target
             . ( $role !== null ? ' (role ' . $role . ')' : '' ) . $sync . ( $again ? ' - converted again' : '' ) );
         if( in_array( $kind, array( 'panos', 'scm' ), TRUE ) )

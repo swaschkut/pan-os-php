@@ -453,7 +453,11 @@ async function showViewer(config, preset) {
     const syncBtn = el('button', { type: 'button', text: 'Sync from SCM', title: 'reads this list again from the SCM tenant (read only, with your API key of the tenant) - everything else stays as in the last import; the result is a new version',
         onclick: () => run(async () => {
             const one = syncOne.checked && location.value && location.value !== 'any';
-            if (!confirm('Read "' + cur.label + '" of ' + (one ? location.value : 'every folder / snippet / device') + ' again from SCM?\n\nEverything else stays as in the last import. The result is a new version'
+            const fol = syncFollows();
+            if (!confirm('Read "' + cur.label + '" of ' + (one ? location.value : 'every folder / snippet / device') + ' again from SCM?\n\n'
+                + (fol.length ? 'Read as well, when the objects read refer to them (and the last import has them): ' + fol.join(', ') + '.\n\n' : '')
+                + (one ? 'Of this location also what it inherits: changed and new objects are updated at their owners.\n\n' : '')
+                + 'Everything else stays as in the last import. The result is a new version'
                 + (lastStatus && lastStatus.dirty ? ' - the unsaved changes of this version are not in it.' : '.'))) return;
             const job = await api('POST', 'projects/' + pid + '/import/runs', Object.assign({ sync: true, type: cur.type }, cur.type === 'rule' ? { ruletype: ruletype.value } : {}, one ? { location: location.value } : {}));
             syncBtn.disabled = true;
@@ -467,12 +471,17 @@ async function showViewer(config, preset) {
             }, 2000);
             state.timers.push(t);
         }) });
-    const syncBox = el('span', { class: 'syncbox', hidden: true }, syncBtn, syncOneField);
+    // what the sync reads besides the list: the lists its objects refer to (project.scm_sync.follows)
+    const syncFollows = () => ((p.scm_sync || {}).follows || {})[cur.type === 'rule' ? 'rule:' + ruletype.value : cur.type] || [];
+    const syncHint = el('span', { class: 'muted synchint' });
+    const syncBox = el('span', { class: 'syncbox', hidden: true }, syncBtn, syncOneField, syncHint);
     const syncShow = () => {
         const s = p.scm_sync;
         syncBox.hidden = !(s && canWrite && !(p.types || p.scope) && s.types.includes(cur.type) && (cur.type !== 'rule' || s.ruletypes.includes(ruletype.value)));
         syncOneField.hidden = !location.value || location.value === 'any' || location.value === 'predefined';
         if (syncOneField.hidden) syncOne.checked = false;
+        const fol = syncFollows();
+        syncHint.textContent = fol.length ? 'also reads what the list refers to, when used: ' + fol.join(', ') : 'refers to no other list';
     };
     const info = el('span', { class: 'muted' });
     const tableWrap = el('div', { class: 'tablewrap' });

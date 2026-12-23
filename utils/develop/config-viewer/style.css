@@ -246,7 +246,8 @@ tr.overridden td:not(:has(.badge)) { text-decoration: line-through; text-decorat
 /* location choice with a filter for long lists */
 .locpick { display: flex; flex-direction: row; align-items: center; gap: 4px; }
 .locpick .locfilter { width: 9em; }
-.syncbox { display: inline-flex; align-items: center; gap: 8px; }
+.syncbox { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.syncbox .synchint { font-size: 12px; flex-basis: 100%; }
 .syncbox[hidden] { display: none; }
 .syncbox .syncone { display: inline-flex; align-items: center; gap: 4px; font-weight: normal; }
 .locpick .loccount { font-size: 11px; white-space: nowrap; }
