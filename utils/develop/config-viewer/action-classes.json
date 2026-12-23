@@ -227,10 +227,6 @@
             "displayreferences": {
                 "class": "read"
             },
-            "exportresolvedtoexcel": {
-                "class": "writes-file",
-                "file_arg": 0
-            },
             "exporttoexcel": {
                 "class": "writes-file",
                 "file_arg": 0
@@ -1408,10 +1404,6 @@
             "enabled-set-fastapi": {
                 "class": "network"
             },
-            "exportresolvedtoexcel": {
-                "class": "writes-file",
-                "file_arg": 0
-            },
             "exporttoexcel": {
                 "class": "writes-file",
                 "file_arg": 0
@@ -2117,10 +2109,6 @@
             },
             "dstport-set": {
                 "class": "change"
-            },
-            "exportresolvedtoexcel": {
-                "class": "writes-file",
-                "file_arg": 0
             },
             "exporttoexcel": {
                 "class": "writes-file",

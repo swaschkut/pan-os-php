@@ -742,7 +742,7 @@ class RuleCallContext extends CallContext
             // as service_resolved_nested_name: rule types without services, any, application-default - no group
             if( !is_object( $rule->services ) || $rule->services->isAny() )
                 return self::enclose( '' );
-            return self::enclose( RuleMemberTree::groupLines( $rule->services->getAll(), $rule->owner->owner ) );
+            return self::enclose( GroupPath::groupLines( $rule->services->getAll(), $rule->owner->owner ) );
         }
         if( $fieldName == 'service_resolved_nested_value' )
         {
@@ -1573,7 +1573,7 @@ class RuleCallContext extends CallContext
         }
         if( $fieldName == 'src_resolved_nested_group' )
         {
-            return self::enclose( $rule->source->isAny() ? '' : RuleMemberTree::groupLines( $rule->source->getAll(), $rule->owner->owner ) );
+            return self::enclose( $rule->source->isAny() ? '' : GroupPath::groupLines( $rule->source->getAll(), $rule->owner->owner ) );
         }
         if( $fieldName == 'src_resolved_nested_value' )
         {
@@ -1625,7 +1625,7 @@ class RuleCallContext extends CallContext
         }
         if( $fieldName == 'dst_resolved_nested_group' )
         {
-            return self::enclose( $rule->destination->isAny() ? '' : RuleMemberTree::groupLines( $rule->destination->getAll(), $rule->owner->owner ) );
+            return self::enclose( $rule->destination->isAny() ? '' : GroupPath::groupLines( $rule->destination->getAll(), $rule->owner->owner ) );
         }
         if( $fieldName == 'dst_resolved_nested_value' )
         {

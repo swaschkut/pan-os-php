@@ -508,9 +508,16 @@ class ServiceStore
                                 continue;
                             }
 
-                            $f = $snippet->$storeType->find($objectName, $ref, false);
+                            // a placeholder of the snippet (it names an object it does not have) is not the object: a parent
+                            // folder can have it, else the folder gets a placeholder of its own
+                            $f = $snippet->$storeType->find($objectName, null, false);
+                            if( $f !== null && PH::isPlaceholder($f) )
+                                $f = null;
                             if ($f !== null)
+                            {
+                                $f->addReference($ref);
                                 return $f;
+                            }
                         }
                     }
                 }

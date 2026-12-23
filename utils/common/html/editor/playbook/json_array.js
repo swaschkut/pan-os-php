@@ -223,19 +223,6 @@ var subjectObject =
                 "name": "displayReferences",
                 "MainFunction": {}
             },
-            "exportresolvedtoexcel": {
-                "name": "exportResolvedToExcel",
-                "GlobalInitFunction": {},
-                "MainFunction": {},
-                "GlobalFinishFunction": {},
-                "args": {
-                    "filename": {
-                        "type": "string",
-                        "default": "*nodefault*",
-                        "help": "Excel workbook (.xlsx) for filtering: one row per address group and object - with the member the group names and its type, the path of the groups down to the object, the group that holds it, its type, value and location.\nAn object in two nested groups has two rows, an object that is no group one row - only groups: 'filter=(object is.group)'"
-                    }
-                }
-            },
             "exporttoexcel": {
                 "name": "exportToExcel",
                 "MainFunction": {},
@@ -9211,19 +9198,6 @@ var subjectObject =
                     }
                 }
             },
-            "exportresolvedtoexcel": {
-                "name": "exportResolvedToExcel",
-                "GlobalInitFunction": {},
-                "MainFunction": {},
-                "GlobalFinishFunction": {},
-                "args": {
-                    "filename": {
-                        "type": "string",
-                        "default": "*nodefault*",
-                        "help": "Excel workbook (.xlsx) for filtering: one row per rule, side (source \/ destination \/ application \/ service) and object - with the member the rule names, the path of the groups down to the object, the group it is a member of, its type, value and location.\nAn object in two groups has two rows. Application groups, filters and containers are resolved to their applications (value: default ports); service application-default: one row per default port of the applications of the rule. exportToExcel \/ exportToHtml with ResolveAddressSummary list the objects of all groups of a rule together in one cell"
-                    }
-                }
-            },
             "exporttoexcel": {
                 "name": "exportToExcel",
                 "GlobalInitFunction": {},
@@ -15928,19 +15902,6 @@ var subjectObject =
                     }
                 },
                 "help": "sets the destination port(s) of a service. Example: 'actions=dstport-set:80|443|8000-8080'"
-            },
-            "exportresolvedtoexcel": {
-                "name": "exportResolvedToExcel",
-                "GlobalInitFunction": {},
-                "MainFunction": {},
-                "GlobalFinishFunction": {},
-                "args": {
-                    "filename": {
-                        "type": "string",
-                        "default": "*nodefault*",
-                        "help": "Excel workbook (.xlsx) for filtering: one row per service group and object - with the member the group names and its type, the path of the groups down to the object, the group that holds it, its type, value and location.\nAn object in two nested groups has two rows, an object that is no group one row - only groups: 'filter=(object is.group)'"
-                    }
-                }
             },
             "exporttoexcel": {
                 "name": "exportToExcel",

@@ -52,7 +52,7 @@ pan-os-php type=scm-export in=scm-api://<TSG> area=config config-internal=no out
 |---|---|
 | `area=config` | only the configuration (no infrastructure, Remote Networks, Mobile Users settings, IAM) |
 | `config-types=` | only these object types (default: all) |
-| `config-heavy-types=applications` | also the custom applications (the API answers the whole catalog for every folder: slow); without them a custom application of a rule is `missing` in `exportResolvedToExcel` |
+| `config-heavy-types=applications` | also the custom applications (the API answers the whole catalog for every folder: slow); without them a custom application of a rule has no category / default ports in the report |
 | `config-internal=no` | without the internal UI answers of the security profiles (not needed for the report) |
 | `outdir=` | base folder of the export (default `export`) |
 | `container=` | only these folders / snippets – **not recommended for the report**, see below |
@@ -122,50 +122,6 @@ pan-os-php type=rule in=scm-export://export/<TSG> location=any \
 
 The action name is case insensitive (`exporttohtml` = `exportToHtml`). A `/` in the file name is written `//`.
 
-### Which object belongs to which group: `exportResolvedToExcel`
-
-`ResolveAddressSummary` lists the objects of all groups of a rule together in one cell. For filtering in Excel by group,
-object or value there is a list of its own:
-
-```bash
-pan-os-php type=rule in=scm-export://export/<TSG> location=any actions=exportResolvedToExcel:rules-resolved.xlsx
-```
-
-One row per rule, side (`source`, `destination`, `application`, `service`; NAT also `source-translation`, `destination-translation`) and
-object:
-
-| rule | side | rule member | group path | group | object | value |
-|---|---|---|---|---|---|---|
-| r1 | source | G-ALL | G-ALL > G-WEB | G-WEB | web-2 | 10.1.1.11 |
-| r1 | source | G-ALL | G-ALL > G-DB | G-DB | web-2 | 10.1.1.11 |
-| r1 | source | mgmt | | | mgmt | 10.9.0.0/24 |
-| r1 | application | APPS | APPS > facebook | facebook | facebook-base | tcp/80, tcp/443, udp/443 |
-| r1 | service | application-default | application-default | application-default | tcp/443 | tcp/443 |
-
-An object in two groups has two rows. `rule member` is what the rule itself names, `level` the number of groups in
-between. `object type` = `missing`: the object is not in the configuration. The file name must end with `.xlsx`.
-
-Applications: an application group, an application filter and a container (`facebook`: `facebook-base`, `facebook-chat`,
-…) are groups; the value of an application are its default ports. The applications of a filter come from the App-ID
-database of pan-os-php, not from the content version of the firewall. Service `application-default`: one row per default
-port of the applications of the rule, the note lists the applications with this port (application `any`: one row
-`application-default`). An application override rule shows its application and its protocol / port.
-
-The same for the address and service groups themselves - which member a group has, of which type, and which group holds it:
-
-```bash
-pan-os-php type=address in=scm-export://export/<TSG> location=any 'filter=(object is.group)' actions=exportResolvedToExcel:address-groups.xlsx
-pan-os-php type=service in=scm-export://export/<TSG> location=any 'filter=(object is.group)' actions=exportResolvedToExcel:service-groups.xlsx
-```
-
-| name | member | member type | group path | group | object | value |
-|---|---|---|---|---|---|---|
-| G-ALL | G-WEB | address-group | G-ALL > G-WEB | G-WEB | web-1 | 10.1.1.10 |
-| G-ALL | mgmt | ip-netmask | G-ALL | G-ALL | mgmt | 10.9.0.0/24 |
-
-`member` is what the group itself names, `group` the one that holds the object directly. Without the filter an object that
-is no group has one row. Works for firewall and Panorama configurations as well (`in=config.xml`, `in=api://…`).
-
 ### Options of the export action
 
 | Option | Adds |
@@ -196,8 +152,7 @@ pan-os-php type=address in=scm-export://export/<TSG> location=any 'filter=(objec
 | `address`, `service` | `member type` | `value` / `members` | `address` or `address-group`, `service` or `service-group` |
 | `address`, `service` | `parent of nested member` (with `NestedMembers`) | `nested members` | the group that holds the object directly |
 
-An object that one group of the rule reaches in two ways is listed once, with the first way. All ways, one row each, has
-`exportResolvedToExcel` (above). `type=html-merger` keeps the lines of the columns side by side.
+An object that one group of the rule reaches in two ways is listed once, with the first way. `type=html-merger` keeps the lines of the columns side by side.
 
 ### What happens
 

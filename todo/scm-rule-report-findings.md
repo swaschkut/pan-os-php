@@ -22,7 +22,7 @@ and 3 what the analysis found on top of it.
 | R8 | service `application-default` read from SCM becomes a placeholder service | bug, SASE loader as well | 3.1 |
 | R9 | `export-template.html` / `default.html`: `#br { mso-data-placement }` never applies (`br`) | bug, not tested in Excel | 5 |
 | R10 | `service_resolved_sum`: line `timeout` only for members of a group, not for a service the rule names | inconsistent | 5 |
-| R11 | which group a member comes from | `exportToExcel` option `ResolveGroupPath`; one row per object: `exportResolvedToExcel` | 2.5 |
+| R11 | which group a member comes from | `exportToExcel` option `ResolveGroupPath` | 2.5 |
 | R12 | `.xls` name: only the first line of a cell is visible (`nowrap`) | request, not tested in Excel | 5 |
 
 ## 2. Findings beyond the review
@@ -87,13 +87,13 @@ the rest of the row stays empty, without a message. The length of a cell (R2) is
 text (R1); a cell over the limit cut at a line break, marked in the cell and named in the output (R2); check the return
 value of every cell. Test with all four kinds of cells.
 
-### 2.5 Group reports: which group a member comes from
+### 2.5 Which group a member comes from
 
-`exportResolvedToExcel` answers it for `type=rule` (one row per object with the path of the groups). For `type=address`
-and `type=service` it is built since 2026-12-23 under the same name, on the same `RuleMemberTree` (`objectRows()`) and
-`XlsxWriter`; `exportToExcel` stays as it is.
+Built 2026-12-23 as the option `ResolveGroupPath` of `exportToExcel` / `exportToHtml` (`type=rule`, `address`,
+`service`; class `GroupPath`). A separate action `exportResolvedToExcel` (one row per object) was built the same day and
+taken out again: the result did not read well.
 
-## 3. `type=rule` straight from SCM: `exportResolvedToExcel` shows wrong rows
+## 3. `type=rule` straight from SCM: objects not resolved
 
 With `in=scm-export://` (same loader as `in=scm-api://`):
 
@@ -107,7 +107,7 @@ With `in=scm-export://` (same loader as `in=scm-api://`):
 
 ```bash
 pan-os-php type=scm-export-xml in=scm-export://export/<TSG> out=full.xml
-pan-os-php type=rule in=full.xml location=any actions=exportResolvedToExcel:rules-resolved.xlsx
+pan-os-php type=rule in=full.xml location=any 'actions=exportToExcel:rules.html,ResolveAddressSummary|ResolveServiceSummary'
 ```
 
 **To do**
@@ -118,8 +118,6 @@ pan-os-php type=rule in=full.xml location=any actions=exportResolvedToExcel:rule
   placeholder). Applications: check that the custom ones are converted (the type is commented out in one list). Only with
   2.3 for the variables. Online (`in=scm-api://`) these are more requests per folder: measure.
 - `UNDEFINED` / `missing` must not be shown for a type that was not loaded: say "not loaded" instead.
-- `utils/README_scm-rule-report.md` shows the direct call as the example for `exportResolvedToExcel`: add the way over
-  XML until this is built.
 
 ## 4. Order of work
 

@@ -6120,25 +6120,6 @@ RuleCallContext::$supportedActions[] = array(
 RuleCallContext::$supportedActions[] = array_merge(RuleCallContext::$supportedActions[array_key_last(RuleCallContext::$supportedActions)], array('name' => 'exportToHtml'));
 
 RuleCallContext::$supportedActions[] = array(
-    'name' => 'exportResolvedToExcel',
-    'GlobalInitFunction' => function (RuleCallContext $context) {
-        $context->ruleList = array();
-    },
-    'MainFunction' => function (RuleCallContext $context) {
-        $context->ruleList[] = $context->object;
-    },
-    'GlobalFinishFunction' => function (RuleCallContext $context) {
-        $tree = new RuleMemberTree();
-        RuleMemberTree::writeWorkbook( $context->arguments['filename'], 'rules resolved', RuleMemberTree::COLUMNS, $context->ruleList,
-            function( $rule, $id ) use ( $tree ) { return $tree->rows( $rule, $id ); }, 'rule(s)' );
-    },
-    'args' => array(
-        'filename' => array('type' => 'string', 'default' => '*nodefault*',
-            'help' => "Excel workbook (.xlsx) for filtering: one row per rule, side (source / destination / application / service) and object - with the member the rule names, the path of the groups down to the object, the group it is a member of, its type, value and location.\n" .
-                "An object in two groups has two rows. Application groups, filters and containers are resolved to their applications (value: default ports); service application-default: one row per default port of the applications of the rule. exportToExcel / exportToHtml with ResolveAddressSummary list the objects of all groups of a rule together in one cell") )
-);
-
-RuleCallContext::$supportedActions[] = array(
     'name' => 'clone',
     'MainFunction' => function (RuleCallContext $context) {
         $rule = $context->object;

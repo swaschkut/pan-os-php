@@ -3586,7 +3586,7 @@ class ViewerApp
     /** export fields that need a live device (hit count, application seen) or show a secret - never in an export */
     const EXPORT_FIELDS_NOT = array( 'HitCount', 'ApplicationSeen', 'PSKcleartext' );
     /** export actions that do not write HTML: the format (= file extension) */
-    const EXPORT_FORMAT = array( 'display-ancestor-precedence-impact' => 'csv', 'exportresolvedtoexcel' => 'xlsx' );
+    const EXPORT_FORMAT = array( 'display-ancestor-precedence-impact' => 'csv' );
 
     public static function resourceName( string $type ): string
     {

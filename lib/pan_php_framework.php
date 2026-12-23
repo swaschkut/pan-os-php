@@ -247,8 +247,7 @@ require_once $basedir . '/misc-classes/PluginPackage.php';
 PluginPackage::bootFromEnv();
 require_once $basedir . '/misc-classes/SCMCommon.php';
 require_once $basedir . '/misc-classes/VariableUses.php';
-require_once $basedir . '/misc-classes/XlsxWriter.php';
-require_once $basedir . '/misc-classes/RuleMemberTree.php';
+require_once $basedir . '/misc-classes/GroupPath.php';
 require_once $basedir . '/misc-classes/IKEPSKList.php';
 require_once $basedir . '/misc-classes/ChainGuard.php';
 // Panorama / firewall -> SCM import: part of the SCM migration - from the plug-in scm-migration (PANOSPHP_SCM_MIGRATION),

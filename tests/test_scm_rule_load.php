@@ -113,27 +113,6 @@ $sheet = function( string $file ): array {
     }
     return $rows;
 };
-$resolved = function( string $in ) use ( $run, $sheet, $dir ): array {
-    list( $rc, $log ) = $run( 'type=rule', 'in=' . $in, 'location=any', 'actions=exportResolvedToExcel:z.xlsx' );
-    $rows = $sheet( $dir . '/z.xlsx' );
-    if( is_file( $dir . '/z.xlsx' ) )
-        unlink( $dir . '/z.xlsx' );
-    $head = array_shift( $rows ) ?? array();
-    $out = array();
-    foreach( $rows as $r )
-    {
-        $v = array();
-        foreach( $head as $k => $h )
-            $v[$h] = $r[$k] ?? '';
-        $out[$v['rule']][$v['side']][] = implode( ' | ', array( $v['object'], $v['object type'], $v['value'], $v['object location'], $v['note'] ) );
-    }
-    foreach( $out as &$sides )
-        foreach( $sides as &$l )
-            sort( $l );
-    unset( $sides, $l );
-    ksort( $out );
-    return array( $rc, $out, $log );
-};
 $table = function( string $file ): array {
     $d = new DOMDocument();
     libxml_use_internal_errors( TRUE );
@@ -156,30 +135,59 @@ $table = function( string $file ): array {
     return $out;
 };
 
+$fields = 'ResolveAddressSummary|ResolveServiceSummary|ResolveServiceAppDefaultSummary|ResolveApplicationSummary|ResolveGroupPath';
+/** rule => column => cell, the lines of a cell sorted: the order of the members differs between the export and a file */
+$rules = function( string $in, string ...$more ) use ( $run, $table, $dir, $fields ): array {
+    list( $rc, $log ) = $run( 'type=rule', 'in=' . $in, 'location=any', 'actions=exportToExcel:r.html,' . $fields, ...$more );
+    $rows = $table( $dir . '/r.html' );
+    unlink( $dir . '/r.html' );
+    unset( $rows['BlockBadIPs'] );
+    foreach( $rows as $name => $row )
+        foreach( $row as $c => $cell )
+            if( $c !== 'ID' )
+            {
+                $l = array_values( array_filter( explode( '|', $cell ), 'strlen' ) );
+                sort( $l );
+                $rows[$name][$c] = implode( '|', $l );
+            }
+    ksort( $rows );
+    return array( $rc, array_map( function( $r ) { unset( $r['ID'] ); return $r; }, $rows ), $log );
+};
 $in = 'scm-export://' . $dir . '/a/1234567890';
-list( $rc, $r, $log ) = $resolved( $in );
+list( $rc, $r, $log ) = $rules( $in, 'out=o.xml' );
 eq( array( $rc, preg_match( "/PHP (Fatal|Warning|Deprecated|Notice)|'Any IPv4'/", $log ) ), array( 0, 0 ), 'the export is read, no PHP message, no missing predefined object' );
 eq( strpos( $log, 'SNIPPET: predefined-snippet' ) !== FALSE && strpos( $log, 'SNIPPET: predefined-snippet' ) < strpos( $log, 'SNIPPET: INIT' ), TRUE, 'predefined-snippet is loaded before the snippets attached to All' );
-$edl = 'Any IPv4 | edl | https://lists.example.com/4 | predefined-snippet | external dynamic list (ip)';
-eq( $r['r-late']['destination'] ?? null, array( '$lo | variable | 198.51.100.1/32 (from LATE) | LATE | ', '10.9.0.0/16 | ip in the rule | 10.9.0.0/16 |  | ', $edl ), 'a variable two snippets define: the value of the snippet of the rule' );
-eq( in_array( $edl, $r['r-init']['destination'] ?? array(), TRUE ), TRUE, 'snippet attached to All: predefined external dynamic list' );
-eq( $r['r-f1']['destination'] ?? null, array( 'h-p | ip-netmask | 192.0.2.77/32 | P | ' ), 'a placeholder of an attached snippet does not hide the object of a parent folder' );
-eq( array( $r['r-app']['application'] ?? null, $r['r-app']['service'] ?? null ), array( array( 'my-app | application-custom | tcp/9000 | All | ', 'ssl | application | tcp/443 | predefined | ' ),
-    array( 'tcp/443 | default port | tcp/443 |  | application: ssl', 'tcp/9000 | default port | tcp/9000 |  | application: my-app' ) ), 'application group with a custom application, service application-default' );
+eq( array( $r['r-init']['dst_resolved_nested_location'] ?? null, $r['r-init']['dst_resolved_nested_value'] ?? null ), array( 'INIT|INIT|predefined-snippet', '10.9.0.0/16|EDL|unresolved' ),
+    'snippet attached to All: predefined external dynamic list' );
+eq( $r['r-late']['dst_resolved_nested_location'] ?? null, 'LATE|LATE|predefined-snippet', 'a name without object is shown at the snippet of the rule, not at the first one that uses it' );
+eq( $r['r-f1']['dst_resolved_sum'] ?? null, '192.0.2.77', 'a placeholder of an attached snippet does not hide the object of a parent folder' );
+eq( array( $r['r-app']['service_resolved_nested_name'] ?? null, $r['r-app']['service_appdefault_resolved_sum'] ?? null, preg_match( '/my-app,business-systems/', $r['r-app']['application_resolved_sum'] ?? '' ) ),
+    array( '', 'tcp/443,ssl|tcp/9000,my-app', 1 ), 'service application-default is no service object; application group with a custom application' );
+eq( array( $r['r-init']['url_category'] ?? null, $r['r-dir']['service_resolved_sum'] ?? null, $r['r-grp']['service_resolved_sum'] ?? null ), array( 'c&2|c1|c3', 'sport:udp/68|timeout|udp/67|udp/99', 'timeout|udp/99' ),
+    'every URL category; source port; timeout for a service of the rule and for a member of a group' );
+list( , $x ) = $rules( 'o.xml' );
+/** the cells that differ: rule / column => [ one, other ] */
+$differ = function( array $a, array $b ): array {
+    $out = array();
+    foreach( array_unique( array_merge( array_keys( $a ), array_keys( $b ) ) ) as $rule )
+        foreach( array_unique( array_merge( array_keys( $a[$rule] ?? array() ), array_keys( $b[$rule] ?? array() ) ) ) as $c )
+            if( ( $a[$rule][$c] ?? null ) !== ( $b[$rule][$c] ?? null ) )
+                $out[$rule . ' / ' . $c] = array( $a[$rule][$c] ?? null, $b[$rule][$c] ?? null );
+    return $out;
+};
+eq( array( count( $r ), $differ( $r, $x ) ), array( 7, array() ), 'the same cells straight from the export and from the file saved with out=' );
 $run( 'type=scm-export-xml', 'in=' . $in, 'out=full.xml' );
-list( , $x ) = $resolved( 'full.xml' );
-unset( $x['BlockBadIPs'], $r['BlockBadIPs'] );
-eq( $r, $x, 'the same rows straight from the export and over the XML file' );
-list( , $n ) = $resolved( 'scm-export://' . $dir . '/b/1234567890' );
-eq( preg_grep( '/^\$lo/', $n['r-late']['destination'] ?? array() ), array( '$lo | variable | variables not loaded | LATE | ' ), 'an export without variables: not reported as UNDEFINED' );
+list( , $x ) = $rules( 'full.xml' );
+eq( $differ( $r, $x ), array(), 'the same cells over type=scm-export-xml' );
 
-$run( 'type=rule', 'in=' . $in, 'out=o.xml', 'location=any', 'actions=exportToExcel:r.html,ResolveAddressSummary|ResolveServiceSummary' );
-$run( 'type=rule', 'in=o.xml', 'location=any', 'actions=exportToExcel:r2.html,ResolveAddressSummary|ResolveServiceSummary' );
-$h = $table( $dir . '/r.html' );
-$h2 = $table( $dir . '/r2.html' );
-eq( array( $h['r-init']['url_category'] ?? null, $h2['r-init']['url_category'] ?? null ), array( 'c1|c&2|c3', 'c1|c&2|c3' ), 'every URL category, also in the saved file' );
-eq( array( $h['r-dir']['service_resolved_sum'] ?? null, $h2['r-dir']['service_resolved_sum'] ?? null, $h['r-grp']['service_resolved_sum'] ?? null ),
-    array( 'udp/67|udp/99|sport:udp/68|timeout', 'udp/67|udp/99|sport:udp/68|timeout', 'udp/99|timeout' ), 'source port; timeout for a service of the rule and for a member of a group' );
+// the value of a variable: of the snippet of the rule, not of the other snippet that defines it
+$values = function( string $in, string $location ) use ( $run ): string {
+    list( , $log ) = $run( 'type=address', 'in=' . $in, 'location=' . $location, 'filter=(name eq $lo)', 'actions=display' );
+    return preg_match( "/'\\\$lo' +type: 'variable' +value: '([^']*)'/", $log, $m ) ? $m[1] : 'no value: ' . substr( $log, -300 );
+};
+eq( $values( $in, 'LATE' ), '198.51.100.1/32 (from LATE)', 'a variable two snippets define: the value of the snippet of the rule' );
+eq( $values( 'scm-export://' . $dir . '/b/1234567890', 'LATE' ), 'variables not loaded', 'an export without variables: not reported as UNDEFINED' );
+
 $run( 'type=address', 'in=' . $in, 'location=any', 'filter=(object is.group)', 'actions=exportToExcel:a.html,NestedMembers' );
 $run( 'type=service', 'in=' . $in, 'location=any', 'filter=(object is.group)', 'actions=exportToExcel:s.html,NestedMembers' );
 $a = $table( $dir . '/a.html' );
@@ -205,6 +213,7 @@ eq( array( strpos( $f, 'new-svc' ) !== FALSE, strpos( $f, 'nodefault' ) ), array
 
 $run( 'type=rule', 'in=full.xml', 'location=any', 'actions=exportToExcel:r.xls,ResolveAddressSummary' );
 $xls = (string)file_get_contents( $dir . '/r.xls' );
+$run( 'type=rule', 'in=full.xml', 'location=any', 'actions=exportToExcel:r.html,ResolveAddressSummary' );
 $html = (string)file_get_contents( $dir . '/r.html' );
 eq( array( preg_match( '/^\s*br \{\s*mso-data-placement: same-cell/m', $xls ), strpos( $xls, 'td style="white-space: nowrap"' ), strpos( $xls, '<td>' ) !== FALSE, strpos( $html, 'td style="white-space: nowrap"' ) !== FALSE ),
     array( 1, FALSE, TRUE, TRUE ), '.xls: lines stay in their cell, no nowrap; .html as before' );
