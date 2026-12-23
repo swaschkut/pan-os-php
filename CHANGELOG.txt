@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.63
 UTIL:
+* type=address / type=service actions=exportResolvedToExcel:<file>.xlsx | NEW: the groups as a list for filtering in Excel - one row per group and object with the member the group names and its type, the path of the groups, the group that holds the object, its type, value and location ('filter=(object is.group)' for groups only). Firewall, Panorama and SCM; the same resolving as for type=rule
 * type=rule in=scm-api:// / in=scm-export:// | also loads application filters, application groups (an export with config-heavy-types=applications: custom applications); every type with addresses, services or rules loads the variables - exportResolvedToExcel showed them as missing / UNDEFINED. An export without variables: "variables not loaded"
 * type=rule actions=exportToExcel / exportToHtml with ResolveServiceSummary | the line "timeout" also for a service the rule names directly (before: only for a member of a group)
 * type=html-merger | the lines of a cell stay lines in the Excel cell; header fixed, filter set; a cell over the Excel limit of 32767 characters is cut at a line, marked and named in the output

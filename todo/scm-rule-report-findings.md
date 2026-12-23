@@ -22,7 +22,7 @@ and 3 what the analysis found on top of it.
 | R8 | service `application-default` read from SCM becomes a placeholder service | bug, SASE loader as well | 3.1 |
 | R9 | `export-template.html` / `default.html`: `#br { mso-data-placement }` never applies (`br`) | bug, not tested in Excel | 5 |
 | R10 | `service_resolved_sum`: line `timeout` only for members of a group, not for a service the rule names | inconsistent | 5 |
-| R11 | which group a member comes from | rules: `exportResolvedToExcel`; groups: missing | 2.5 |
+| R11 | which group a member comes from | `exportResolvedToExcel` for rules, address and service groups | 2.5 |
 | R12 | `.xls` name: only the first line of a cell is visible (`nowrap`) | request, not tested in Excel | 5 |
 
 ## 2. Findings beyond the review
@@ -90,8 +90,8 @@ value of every cell. Test with all four kinds of cells.
 ### 2.5 Group reports: which group a member comes from
 
 `exportResolvedToExcel` answers it for `type=rule` (one row per object with the path of the groups). For `type=address`
-and `type=service` there is nothing like it. **Proposal:** the same action name there, on `RuleMemberTree` (the
-resolving of groups is already independent of the rule) and `XlsxWriter`; `exportToExcel` stays as it is.
+and `type=service` it is built since 2026-12-23 under the same name, on the same `RuleMemberTree` (`objectRows()`) and
+`XlsxWriter`; `exportToExcel` stays as it is.
 
 ## 3. `type=rule` straight from SCM: `exportResolvedToExcel` shows wrong rows
 
@@ -139,10 +139,10 @@ parent folder - fixed there, for every report that resolves names.
 
 ## 6. Still open
 
-- 2.5: `exportResolvedToExcel` for `type=address` and `type=service`.
 - 2.1: `create-service` writes the default description `---`: wanted?
 - 3.2: custom applications with `in=scm-api://`: not loaded, the API answers the whole catalog for every folder. From an
   export with `config-heavy-types=applications` they are read.
 - R9 / R12: look at a `.xls` in Excel.
 - Run time of `type=rule in=scm-api://`: three more queries per folder / snippet (variables, application filters, groups);
   the other types that load addresses, services or rules: one more (variables). To be measured on a large tenant.
+- PBF rules: PAN-OS knows an application there, `PbfRule` does not read it - no report shows it.

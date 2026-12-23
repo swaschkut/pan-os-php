@@ -151,6 +151,21 @@ database of pan-os-php, not from the content version of the firewall. Service `a
 port of the applications of the rule, the note lists the applications with this port (application `any`: one row
 `application-default`). An application override rule shows its application and its protocol / port.
 
+The same for the address and service groups themselves - which member a group has, of which type, and which group holds it:
+
+```bash
+pan-os-php type=address in=scm-export://export/<TSG> location=any 'filter=(object is.group)' actions=exportResolvedToExcel:address-groups.xlsx
+pan-os-php type=service in=scm-export://export/<TSG> location=any 'filter=(object is.group)' actions=exportResolvedToExcel:service-groups.xlsx
+```
+
+| name | member | member type | group path | group | object | value |
+|---|---|---|---|---|---|---|
+| G-ALL | G-WEB | address-group | G-ALL > G-WEB | G-WEB | web-1 | 10.1.1.10 |
+| G-ALL | mgmt | ip-netmask | G-ALL | G-ALL | mgmt | 10.9.0.0/24 |
+
+`member` is what the group itself names, `group` the one that holds the object directly. Without the filter an object that
+is no group has one row. Works for firewall and Panorama configurations as well (`in=config.xml`, `in=api://…`).
+
 ### Options of the export action
 
 | Option | Adds |

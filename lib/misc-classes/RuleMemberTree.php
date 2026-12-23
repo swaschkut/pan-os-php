@@ -21,7 +21,7 @@
  * The source / destination / application / service of a rule as a tree: every member of the rule, a group with its members, nested as
  * deep as the configuration is - which object belongs to which group is kept (the ..._resolved_nested_* columns of
  * exportToExcel list the objects of all groups together, each once). Every name is resolved as the firewalls of the
- * rule's location receive it (PH::resolveNameForFirewalls()).
+ * rule's location receive it (PH::resolveNameForFirewalls()). The same for an address / service group: objectRows().
  */
 class RuleMemberTree
 {
@@ -100,12 +100,7 @@ class RuleMemberTree
 
     private function resolve( $object, string $store, $location, array $path ): array
     {
-        $where = '';
-        if( isset( $object->owner->owner ) && is_object( $object->owner->owner ) )
-        {
-            $o = $object->owner->owner;
-            $where = $o->isPanorama() || $o->isFirewall() ? 'shared' : (string)$o->name();
-        }
+        $where = self::placeOf( $object );
 
         $isApp = $object instanceof App;
         if( $isApp ? !$object->isApplicationGroup() && !$object->isApplicationFilter() && !$object->isContainer() : !method_exists( $object, 'isGroup' ) || !$object->isGroup() )
@@ -234,7 +229,7 @@ class RuleMemberTree
             $names = array_map( function( $z ) { return $z->name(); }, $rule->$side->getAll() );
             return count( $names ) > 0 ? implode( ', ', $names ) : 'any';
         };
-        $head = array( $id, $o->isPanorama() || $o->isFirewall() ? 'shared' : (string)$o->name(), $rule->isPreRule() ? 'pre' : ( $rule->isPostRule() ? 'post' : '' ),
+        $head = array( $id, self::place( $o ), $rule->isPreRule() ? 'pre' : ( $rule->isPostRule() ? 'post' : '' ),
             $rule->ruleNature(), $rule->name(), $rule->isDisabled() ? 'yes' : 'no', $rule->isSecurityRule() || $rule->isDefaultSecurityRule() ? (string)$rule->action() : '',
             $zones( 'from' ), $zones( 'to' ) );
         foreach( $this->of( $rule ) as $side => $nodes )
@@ -247,6 +242,66 @@ class RuleMemberTree
                     yield array_merge( $head, array( $side, $negated, $node['name'], implode( ' > ', $path ), count( $path ) ? end( $path ) : '', count( $path ),
                         $leaf['name'], $leaf['type'], $leaf['value'], $leaf['location'], $leaf['note'] ) );
         }
+    }
+
+    const OBJECT_COLUMNS = array( 'ID' => 6, 'location' => 18, 'name' => 30, 'type' => 20, 'member' => 30, 'member type' => 20, 'group path' => 40, 'group' => 28,
+        'level' => 7, 'object' => 30, 'object type' => 16, 'value' => 34, 'object location' => 18, 'note' => 34 );
+
+    /**
+     * an address / service object or group as a list, one row per object (every way that leads to it): values in the
+     * order of OBJECT_COLUMNS - 'member' what the group itself names, 'group path' the groups from the group down to the
+     * object, 'group' the one that holds it. Resolved as the firewalls of the location of the group receive it. An
+     * object that is no group, and a group without members: one row.
+     * @param string $store addressStore, serviceStore
+     */
+    public function objectRows( $object, string $store, int $id ): Generator
+    {
+        $o = $object->owner->owner;
+        $node = $this->resolve( $object, $store, $o, array() );
+        $head = array( $id, self::placeOf( $object ), $node['name'], $node['type'] );
+        foreach( $node['children'] === null || count( $node['children'] ) === 0 ? array( null ) : $node['children'] as $member )
+            foreach( $member === null ? array( array( array(), $node ) ) : self::flat( $member, array( $node['name'] ) ) as list( $path, $leaf ) )
+                yield array_merge( $head, array( $member['name'] ?? '', $member['type'] ?? '', implode( ' > ', $path ), count( $path ) ? end( $path ) : '', count( $path ),
+                    $leaf['name'], $leaf['type'], $leaf['value'], $leaf['location'], $leaf['note'] ) );
+    }
+
+    /**
+     * the action exportResolvedToExcel of type=rule / address / service: the rows of all objects into one workbook
+     * @param callable $rowsOf (object, number) => rows
+     */
+    public static function writeWorkbook( string $filename, string $sheet, array $columns, array $objects, callable $rowsOf, string $what ): void
+    {
+        if( strtolower( pathinfo( $filename, PATHINFO_EXTENSION ) ) !== 'xlsx' )
+            derr( "exportResolvedToExcel writes an Excel workbook - the file name must end with .xlsx, given: '" . $filename . "'", null, FALSE );
+        if( isset( $_SERVER['REQUEST_METHOD'] ) )
+            $filename = "project/html/".$filename;
+
+        $xlsx = new XlsxWriter( $filename, $sheet, $columns );
+        $rows = 0;
+        foreach( array_values( $objects ) as $i => $object )
+            foreach( $rowsOf( $object, $i + 1 ) as $row )
+            {
+                $xlsx->row( $row );
+                $rows++;
+            }
+        $xlsx->close();
+        PH::print_stdout( " * " . count( $objects ) . " " . $what . ", " . $rows . " row(s) written to " . $filename );
+    }
+
+    /** where an object is defined: the location, shared for the top of a firewall / Panorama, predefined */
+    private static function placeOf( $object ): string
+    {
+        if( !isset( $object->owner->owner ) || !is_object( $object->owner->owner ) )
+            return '';
+        foreach( array( 'isPredefinedStore', 'isPredefinedRegionStore' ) as $m )
+            if( method_exists( $object->owner, $m ) && $object->owner->$m() )
+                return 'predefined';
+        return self::place( $object->owner->owner );
+    }
+
+    private static function place( $o ): string
+    {
+        return $o->isPanorama() || $o->isFirewall() ? 'shared' : (string)$o->name();
     }
 
     private static function flat( array $node, array $path ): Generator

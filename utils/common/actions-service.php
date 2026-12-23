@@ -618,6 +618,26 @@ ServiceCallContext::$supportedActions[] = array(
 );
 ServiceCallContext::$supportedActions[] = array_merge(ServiceCallContext::$supportedActions[array_key_last(ServiceCallContext::$supportedActions)], array('name' => 'exportToHtml'));
 
+// one row per group and object, for filtering in Excel (exportToExcel with NestedMembers: the objects of a group in one cell)
+ServiceCallContext::$supportedActions[] = array(
+    'name' => 'exportResolvedToExcel',
+    'GlobalInitFunction' => function (ServiceCallContext $context) {
+        $context->objectList = array();
+    },
+    'MainFunction' => function (ServiceCallContext $context) {
+        $context->objectList[] = $context->object;
+    },
+    'GlobalFinishFunction' => function (ServiceCallContext $context) {
+        $tree = new RuleMemberTree();
+        RuleMemberTree::writeWorkbook( $context->arguments['filename'], 'service resolved', RuleMemberTree::OBJECT_COLUMNS, $context->objectList,
+            function( $object, $id ) use ( $tree ) { return $tree->objectRows( $object, 'serviceStore', $id ); }, 'object(s)' );
+    },
+    'args' => array(
+        'filename' => array('type' => 'string', 'default' => '*nodefault*',
+            'help' => "Excel workbook (.xlsx) for filtering: one row per service group and object - with the member the group names and its type, the path of the groups down to the object, the group that holds it, its type, value and location.\n" .
+                "An object in two nested groups has two rows, an object that is no group one row - only groups: 'filter=(object is.group)'") )
+);
+
 // TODO replaceByApp with file list
 
 ServiceCallContext::$supportedActions[] = array(

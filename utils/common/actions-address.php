@@ -928,6 +928,26 @@ AddressCallContext::$supportedActions[] = array(
 );
 AddressCallContext::$supportedActions[] = array_merge(AddressCallContext::$supportedActions[array_key_last(AddressCallContext::$supportedActions)], array('name' => 'exportToHtml'));
 
+// one row per group and object, for filtering in Excel (exportToExcel with NestedMembers: the objects of a group in one cell)
+AddressCallContext::$supportedActions[] = array(
+    'name' => 'exportResolvedToExcel',
+    'GlobalInitFunction' => function (AddressCallContext $context) {
+        $context->objectList = array();
+    },
+    'MainFunction' => function (AddressCallContext $context) {
+        $context->objectList[] = $context->object;
+    },
+    'GlobalFinishFunction' => function (AddressCallContext $context) {
+        $tree = new RuleMemberTree();
+        RuleMemberTree::writeWorkbook( $context->arguments['filename'], 'address resolved', RuleMemberTree::OBJECT_COLUMNS, $context->objectList,
+            function( $object, $id ) use ( $tree ) { return $tree->objectRows( $object, 'addressStore', $id ); }, 'object(s)' );
+    },
+    'args' => array(
+        'filename' => array('type' => 'string', 'default' => '*nodefault*',
+            'help' => "Excel workbook (.xlsx) for filtering: one row per address group and object - with the member the group names and its type, the path of the groups down to the object, the group that holds it, its type, value and location.\n" .
+                "An object in two nested groups has two rows, an object that is no group one row - only groups: 'filter=(object is.group)'") )
+);
+
 
 AddressCallContext::$supportedActions[] = array(
     'name' => 'replaceByMembersAndDelete',

@@ -6116,23 +6116,9 @@ RuleCallContext::$supportedActions[] = array(
         $context->ruleList[] = $context->object;
     },
     'GlobalFinishFunction' => function (RuleCallContext $context) {
-        $filename = $context->arguments['filename'];
-        if( strtolower( pathinfo( $filename, PATHINFO_EXTENSION ) ) !== 'xlsx' )
-            derr( "exportResolvedToExcel writes an Excel workbook - the file name must end with .xlsx, given: '" . $filename . "'", null, FALSE );
-        if( isset( $_SERVER['REQUEST_METHOD'] ) )
-            $filename = "project/html/".$filename;
-
         $tree = new RuleMemberTree();
-        $xlsx = new XlsxWriter( $filename, 'rules resolved', RuleMemberTree::COLUMNS );
-        $rows = 0;
-        foreach( $context->ruleList as $i => $rule )
-            foreach( $tree->rows( $rule, $i + 1 ) as $row )
-            {
-                $xlsx->row( $row );
-                $rows++;
-            }
-        $xlsx->close();
-        PH::print_stdout( " * " . count( $context->ruleList ) . " rule(s), " . $rows . " row(s) written to " . $filename );
+        RuleMemberTree::writeWorkbook( $context->arguments['filename'], 'rules resolved', RuleMemberTree::COLUMNS, $context->ruleList,
+            function( $rule, $id ) use ( $tree ) { return $tree->rows( $rule, $id ); }, 'rule(s)' );
     },
     'args' => array(
         'filename' => array('type' => 'string', 'default' => '*nodefault*',

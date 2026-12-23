@@ -18,7 +18,7 @@
  */
 
 /**
- * type=rule actions=exportResolvedToExcel:<file>.xlsx (RuleMemberTree, XlsxWriter): one row per rule, side and object
+ * type=rule / address / service actions=exportResolvedToExcel:<file>.xlsx (RuleMemberTree, XlsxWriter): one row per rule, side and object
  * with the groups that lead to it. Synthetic Panorama / firewall configurations.
  *
  *   php tests/test_rule_export_resolved.php
@@ -174,6 +174,34 @@ file_put_contents( $dir . '/scm.xml', str_replace( '<entry name="FR Datacenter">
 list( $rc, $log ) = $run( 'scm.xml', 'location=Rules-F', 'scm.xlsx' );
 eq( array( $rc, $of( $read( $dir . '/scm.xlsx' ), 'r-var', 'source', array( 'group path', 'object', 'object type', 'value', 'object location' ) ) ), array( 0, array( 'G-var | h-var | ip-netmask | 198.51.100.0/24 (from Objects-F) | Objects-F',
     'G-var | h-ok | ip-netmask | 192.0.2.7 | Objects-F', ' | $net | variable | 198.51.100.0/24 (from Objects-F) | Rules-F' ) ), 'SCM: folder hierarchy, variables' );
+
+// type=address / type=service: a list per group
+$groups = function( string $type, string $in, string $args ) use ( $repo, $dir, $read ): array {
+    $o = array();
+    exec( 'cd ' . escapeshellarg( $dir ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=' . $type . ' in=' . $in . ' ' . $args . ' actions=exportResolvedToExcel:g.xlsx 2>&1', $o, $rc );
+    $rows = $read( $dir . '/g.xlsx' );
+    if( is_file( $dir . '/g.xlsx' ) )
+        unlink( $dir . '/g.xlsx' );
+    $out = array( 'rc' => $rc );
+    foreach( $rows as $r )
+        $out[$r['location'] . '/' . $r['name']][] = implode( ' | ', array( $r['type'], $r['member'], $r['member type'], $r['group path'], $r['group'], $r['level'], $r['object'], $r['object type'], $r['value'], $r['object location'], $r['note'] ) );
+    return $out;
+};
+$r = $groups( 'address', 'fw.xml', "location=any 'filter=(object is.group)'" );
+eq( array( $r['rc'], $r['vsys1/G-ALL'] ?? null, $r['vsys1/G-DYN'] ?? null, isset( $r['vsys1/web-1'] ) ), array( 0, array(
+    'address-group | G-WEB | address-group | G-ALL > G-WEB | G-WEB | 2 | web-1 | ip-netmask | 10.1.1.10 | vsys1 | ', 'address-group | G-WEB | address-group | G-ALL > G-WEB | G-WEB | 2 | web-2 | ip-netmask | 10.1.1.11 | vsys1 | ',
+    'address-group | G-DB | address-group | G-ALL > G-DB | G-DB | 2 | db-1 | ip-netmask | 10.2.0.5 | vsys1 | ', 'address-group | G-DB | address-group | G-ALL > G-DB | G-DB | 2 | web-2 | ip-netmask | 10.1.1.11 | vsys1 | ',
+    'address-group | host-f | fqdn | G-ALL | G-ALL | 1 | host-f | fqdn | www.example.com | vsys1 | ' ),
+    array( 'dynamic address-group | tagged | ip-netmask | G-DYN | G-DYN | 1 | tagged | ip-netmask | 10.3.0.1 | vsys1 | ' ), FALSE ), 'type=address: the members of a group with their type and the group that holds them' );
+$r = $groups( 'service', 'fw.xml', 'location=any' );
+eq( array( $r['vsys1/SG'] ?? null, $r['vsys1/udp-53'] ?? null, $r['predefined/service-https'] ?? null ), array( array( 'service-group | tcp-1-5 | service | SG | SG | 1 | tcp-1-5 | service | tcp/1-5 | vsys1 | source port: 1024-65535',
+    'service-group | SG-IN | service-group | SG > SG-IN | SG-IN | 2 | udp-53 | service | udp/53 | vsys1 | ' ), array( 'service |  |  |  |  | 0 | udp-53 | service | udp/53 | vsys1 | ' ), array( 'service |  |  |  |  | 0 | service-https | service | tcp/443 | predefined | ' ) ),
+    'type=service: groups, a service that is no group, predefined service' );
+$r = $groups( 'address', 'p.xml', "location=any 'filter=(object is.group)'" );
+eq( $r['shared/G-S'] ?? null, array( 'address-group | h | ip-netmask | G-S | G-S | 1 | h | ip-netmask | 10.0.0.1 | shared | ' ), 'type=address on Panorama: resolved at the location of the group' );
+$r = $groups( 'address', 'scm.xml', "location=any 'filter=(name eq G-var)'" );
+eq( $r['Objects-F/G-var'] ?? null, array( 'address-group | h-var | ip-netmask | G-var | G-var | 1 | h-var | ip-netmask | 198.51.100.0/24 (from Objects-F) | Objects-F | value: $net',
+    'address-group | h-ok | ip-netmask | G-var | G-var | 1 | h-ok | ip-netmask | 192.0.2.7 | Objects-F | ' ), 'type=address on SCM: folder, variable as value' );
 
 list( $rc, $log ) = $run( 'fw.xml', 'location=any', 'x.html' );
 eq( array( $rc !== 0, strpos( $log, 'must end with .xlsx' ) !== FALSE, is_file( $dir . '/x.html' ) ), array( TRUE, TRUE, FALSE ), 'only .xlsx' );
