@@ -234,6 +234,14 @@ class PH
 
     public static $ignoreDestructors = FALSE;
 
+    /**
+     * TRUE while an object that is being destroyed takes itself off the objects it used (ObjRuleContainer::__destruct):
+     * a reference that is gone already is then not a warning. PHP destroys the objects of a released configuration
+     * later, during a next load - by then PH::dropPredefinedReferences() / cleanupMemory() have removed the
+     * references in one go.
+     */
+    public static $quietUnreference = FALSE;
+
     public static $useExceptions = FALSE;
     public static $doNotDisableExceptions = FALSE;
 

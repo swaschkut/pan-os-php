@@ -457,6 +457,7 @@ UTIL:
 * config viewer | playbook runs: option "Configuration in memory" (inmemory) under "Options for large configurations"
 * type=playbook | report=<name>:<file> (with inmemory): a page of a plug-in for the whole run - it gets the set commands of every file, the statistics before the first and after the last step and the configuration in memory (PLAYBOOK__::$reportPages); json=plugin:<name>: a playbook a plug-in registered (PLAYBOOK__::$playbooks); report-options=, loadplugin=
 BUGFIX:
+* general | no warning "tried to unreference an object that is not referenced" per rule when PHP destroys the objects of a released configuration during a later load in the same process (playbook steps, inmemory, config viewer) - a reference missing on a configuration in use still warns
 * type=rule actions=exportToExcel / exportToHtml | ResolveServiceAppDefaultSummary, ResolveApplicationSummary and ResolveServiceSummary stopped at a rule type without an application (authentication, DoS, PBF) or without service objects (application override, tunnel inspection, SD-WAN, network packet broker) - empty cells now
 * SCM | a rule / group naming an object that does not exist, a value or a variable used the placeholder another snippet had made: wrong location, a variable with the value of the other snippet - every place has its own now, as for a file (SCMCommon::memberObject)
 * SCM | predefined-snippet is loaded before the snippets attached to All and available to them: their rules did not find the predefined external dynamic lists

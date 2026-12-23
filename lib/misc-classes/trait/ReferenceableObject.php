@@ -78,6 +78,10 @@ trait ReferenceableObject
             return;
         }
 
+        // an object that is being destroyed: its references were removed with its configuration already
+        if( PH::$quietUnreference )
+            return;
+
         mwarning('tried to unreference an object that is not referenced:' . $this->toString() . '  against  ' . $ref->toString(), null, False);
     }
 

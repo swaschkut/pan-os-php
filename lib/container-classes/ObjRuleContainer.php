@@ -332,10 +332,21 @@ class ObjRuleContainer
         if( $this->o === null )
             return;
 
-        // remove this object from the referencers list
-        foreach( $this->o as $o )
+        // remove this object from the referencers list. The reference can be gone already: the objects of a released
+        // configuration are destroyed later (when PHP collects them, during a next load), after cleanupMemory() /
+        // PH::dropPredefinedReferences() removed the references - that is not worth a warning per rule
+        $quiet = PH::$quietUnreference;
+        PH::$quietUnreference = TRUE;
+        try
         {
-            $o->removeReference($this);
+            foreach( $this->o as $o )
+            {
+                $o->removeReference($this);
+            }
+        }
+        finally
+        {
+            PH::$quietUnreference = $quiet;
         }
 
         $this->o = null;
