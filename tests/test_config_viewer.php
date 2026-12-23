@@ -1534,7 +1534,7 @@ $bob->call( 'POST', $C2 . '/discard' );
 $meta = $alice->call( 'GET', 'meta' )[1]['types'] ?? array();
 eq( array( $meta['address']['columns'] ?? null, in_array( 'WhereUsed', $meta['tag']['columns'] ?? array( 'WhereUsed' ), TRUE ), in_array( 'PSKcleartext', $meta['ike-gateway']['columns'] ?? array(), TRUE ),
     in_array( 'ResolveAddressSummary', $meta['rule']['columns'] ?? array(), TRUE ) ),
-    array( array( 'ResolveIP', 'NestedMembers' ), FALSE, FALSE, TRUE ), 'extra columns: the additional fields of exportToExcel per type (no references, no secret, no live device)' );
+    array( array( 'ResolveIP', 'NestedMembers', 'ResolveGroupPath' ), FALSE, FALSE, TRUE ), 'extra columns: the additional fields of exportToExcel per type (no references, no secret, no live device)' );
 $r = $bob->call( 'GET', $C2 . '/objects?type=address&location=any&columns=' . urlencode( 'NestedMembers|ResolveIP' ) );
 $dyn = array_values( array_filter( $r[1]['rows'] ?? array(), function( $x ) { return ( $x['name'] ?? '' ) === 'test-dynamic'; } ) )[0] ?? array();
 eq( array( status( $r ), in_array( 'nested members', $r[1]['columns'] ?? array(), TRUE ), in_array( 'ip resolution', $r[1]['columns'] ?? array(), TRUE ), $dyn['nested members'] ?? null,

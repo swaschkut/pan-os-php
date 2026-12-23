@@ -714,7 +714,10 @@ AddressCallContext::$supportedActions[] = array(
         }
 
 
-        $headers = '<th>ID</th><th>location</th><th>name</th><th>type</th><th>value</th><th>description</th><th>Memberscount</th><th>IPcount</th><th>tags</th>';
+        // the groups the members come from
+        $addGroupPath = isset($optionalFields['ResolveGroupPath']);
+
+        $headers = '<th>ID</th><th>location</th><th>name</th><th>type</th><th>value</th>' . ( $addGroupPath ? '<th>member type</th>' : '' ) . '<th>description</th><th>Memberscount</th><th>IPcount</th><th>tags</th>';
 
         if( $addWhereUsed )
             $headers .= '<th>where used</th>';
@@ -723,7 +726,7 @@ AddressCallContext::$supportedActions[] = array(
         if( $addResolveGroupIPCoverage )
             $headers .= '<th>ip resolution</th>';
         if( $addNestedMembers )
-            $headers .= '<th>nested members</th>';
+            $headers .= '<th>nested members</th>' . ( $addGroupPath ? '<th>parent of nested member</th>' : '' );
         if( $addResolveIPNestedMembers )
             $headers .= '<th>nested members ip resolution</th>';
         if( $addResolveLocationNestedMembers )
@@ -776,6 +779,8 @@ AddressCallContext::$supportedActions[] = array(
                         $lines .= $context->encloseFunction('group-static');
                         $lines .= $context->encloseFunction($object->members());
                     }
+                    if( $addGroupPath )
+                        $lines .= $context->encloseFunction( RuleMemberTree::memberTypes( $object ) );
                     $lines .= $context->encloseFunction($object->description(), FALSE);
                     if( $object->isGroup() )
                         $lines .= $context->encloseFunction( (string)count( $object->members() ));
@@ -797,6 +802,8 @@ AddressCallContext::$supportedActions[] = array(
                     {
                         $lines .= $context->encloseFunction('tmp');
                         $lines .= $context->encloseFunction($object->value());
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction( (string)$object->getIPcount() );
@@ -806,6 +813,8 @@ AddressCallContext::$supportedActions[] = array(
                     {
                         $lines .= $context->encloseFunction($object->type());
                         $lines .= $context->encloseFunction($object->value());
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction($object->description(), FALSE);
                         $lines .= $context->encloseFunction( '---' );
                         $lines .= $context->encloseFunction( (string)$object->getIPcount() );
@@ -816,6 +825,8 @@ AddressCallContext::$supportedActions[] = array(
                 {
                     $lines .= $context->encloseFunction($object->type());
                     $lines .= $context->encloseFunction($object->value());
+                    if( $addGroupPath )
+                        $lines .= $context->encloseFunction('');
                     $lines .= $context->encloseFunction($object->description(), FALSE);
                     $lines .= $context->encloseFunction( '---' );
                     $lines .= $context->encloseFunction( (string)$object->getIPcount() );
@@ -858,9 +869,15 @@ AddressCallContext::$supportedActions[] = array(
                         $tmp_array = array();
                         $members = $object->expand(FALSE, $tmp_array, $object->owner->owner);
                         $lines .= $context->encloseFunction($members);
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction( RuleMemberTree::parentLines( $object, $object->owner->owner ) );
                     }
                     else
+                    {
                         $lines .= $context->encloseFunction('');
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction('');
+                    }
                 }
                 if( $addResolveIPNestedMembers )
                 {
@@ -919,10 +936,11 @@ AddressCallContext::$supportedActions[] = array(
             array('type' => 'pipeSeparatedList',
                 'subtype' => 'string',
                 'default' => '*NONE*',
-                'choices' => array('WhereUsed', 'UsedInLocation', 'ResolveIP', 'NestedMembers'),
+                'choices' => array('WhereUsed', 'UsedInLocation', 'ResolveIP', 'NestedMembers', 'ResolveGroupPath'),
                 'help' =>
                     "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n" .
                     "  - NestedMembers: lists all members, even the ones that may be included in nested groups\n" .
+                    "  - ResolveGroupPath : beside the members a column 'member type' (address / address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n" .
                     "  - ResolveIP\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n"

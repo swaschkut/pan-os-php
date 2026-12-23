@@ -357,7 +357,10 @@ ServiceCallContext::$supportedActions[] = array(
             $addNestedMembersCount = TRUE;
         }
 
-        $headers = '<th>ID</th><th>location</th><th>name</th><th>type</th><th>dport</th><th>sport</th><th>timeout</th><th>members</th><th>members count</th><th>description</th><th>tags</th>';
+        // the groups the members come from
+        $addGroupPath = isset($optionalFields['ResolveGroupPath']);
+
+        $headers = '<th>ID</th><th>location</th><th>name</th><th>type</th><th>dport</th><th>sport</th><th>timeout</th><th>members</th>' . ( $addGroupPath ? '<th>member type</th>' : '' ) . '<th>members count</th><th>description</th><th>tags</th>';
 
         $headers .= '<th>port.count</th><th>port.tcp.count</th><th>port.udp.count</th>';
         if( $addWhereUsed )
@@ -367,7 +370,7 @@ ServiceCallContext::$supportedActions[] = array(
         if( $addResolveGroupSRVCoverage )
             $headers .= '<th>srv resolution</th>';
         if( $addNestedMembers )
-            $headers .= '<th>nested members</th>';
+            $headers .= '<th>nested members</th>' . ( $addGroupPath ? '<th>parent of nested member</th>' : '' );
         if( $addResolveSRVNestedMembers )
             $headers .= '<th>nested members srv resolution</th>';
         if( $addResolveLocationNestedMembers )
@@ -404,6 +407,8 @@ ServiceCallContext::$supportedActions[] = array(
                     $lines .= $context->encloseFunction('');
                     $lines .= $context->encloseFunction('');
                     $lines .= $context->encloseFunction($object->members());
+                    if( $addGroupPath )
+                        $lines .= $context->encloseFunction( RuleMemberTree::memberTypes( $object ) );
                     $lines .= $context->encloseFunction( (string)count( $object->members() ));
                     $lines .= $context->encloseFunction('');
                     $lines .= $context->encloseFunction($object->tags->tags());
@@ -432,6 +437,8 @@ ServiceCallContext::$supportedActions[] = array(
                         $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction('');
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction( '---' );
                         $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction('');
@@ -447,6 +454,8 @@ ServiceCallContext::$supportedActions[] = array(
                         $lines .= $context->encloseFunction($object->getSourcePort());
                         $lines .= $context->encloseFunction($object->getTimeout());
                         $lines .= $context->encloseFunction('');
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction( '---' );
                         $lines .= $context->encloseFunction($object->description(), FALSE);
                         $lines .= $context->encloseFunction($object->tags->tags());
@@ -538,9 +547,15 @@ ServiceCallContext::$supportedActions[] = array(
                         $tmp_array = array();
                         $members = $object->expand(FALSE, $tmp_array, $object->owner->owner);
                         $lines .= $context->encloseFunction($members);
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction( RuleMemberTree::parentLines( $object, $object->owner->owner ) );
                     }
                     else
+                    {
                         $lines .= $context->encloseFunction('');
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction('');
+                    }
                 }
                 if( $addResolveSRVNestedMembers )
                 {
@@ -605,12 +620,13 @@ ServiceCallContext::$supportedActions[] = array(
             array('type' => 'pipeSeparatedList',
                 'subtype' => 'string',
                 'default' => '*NONE*',
-                'choices' => array('WhereUsed', 'UsedInLocation', 'ResolveSRV', 'NestedMembers'),
+                'choices' => array('WhereUsed', 'UsedInLocation', 'ResolveSRV', 'NestedMembers', 'ResolveGroupPath'),
                 'help' =>
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n".
                     "  - NestedMembers: lists all members, even the ones that may be included in nested groups\n" .
+                    "  - ResolveGroupPath : beside the members a column 'member type' (service / service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n" .
                     "  - ResolveSRV\n"
 
             )

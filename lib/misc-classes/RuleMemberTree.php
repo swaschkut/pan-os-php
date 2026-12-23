@@ -288,6 +288,81 @@ class RuleMemberTree
         PH::print_stdout( " * " . count( $objects ) . " " . $what . ", " . $rows . " row(s) written to " . $filename );
     }
 
+    /**
+     * the groups that lead to every object of $group, as expand() goes through it: a group is visited once, an object two
+     * nested groups hold has the first way. For the lists of exportToExcel, which name every object once - objectRows()
+     * has every way.
+     * @return array name of the object => string[] the groups: $group, …, the one that holds the object
+     */
+    public static function firstPaths( $group, $location ): array
+    {
+        $paths = array();
+        $seen = array( $group->name() => TRUE );
+        $walk = function( $g, array $path ) use ( &$walk, &$paths, &$seen, $location ) {
+            $path[] = $g->name();
+            foreach( $g->membersForLocation( $location ) as $member )
+            {
+                $name = $member->name();
+                if( !$member->isGroup() )
+                    $paths[$name] = $paths[$name] ?? $path;
+                elseif( !isset( $seen[$name] ) )
+                {
+                    $seen[$name] = TRUE;
+                    $walk( $member, $path );
+                }
+            }
+        };
+        $walk( $group, array() );
+        return $paths;
+    }
+
+    /**
+     * ..._resolved_nested_group of a rule: line for line beside ..._resolved_nested_name the groups an object comes from
+     * ("G-ALL > G-WEB"), empty for an object the rule names itself
+     * @param array $members address / service objects of the rule
+     * @return string[]
+     */
+    public static function groupLines( array $members, $location ): array
+    {
+        $lines = array();
+        foreach( $members as $member )
+        {
+            if( !$member->isGroup() )
+            {
+                $lines[] = '';
+                continue;
+            }
+            $paths = self::firstPaths( $member, $location );
+            $visited = array();
+            foreach( $member->expand( FALSE, $visited, $location ) as $object )
+                $lines[] = implode( ' > ', $paths[$object->name()] ?? array() );
+        }
+        return $lines;
+    }
+
+    /** "parent of nested member" of a group: line for line beside "nested members" the group that holds the object */
+    public static function parentLines( $group, $location ): array
+    {
+        $paths = self::firstPaths( $group, $location );
+        $visited = array();
+        $lines = array();
+        foreach( $group->expand( FALSE, $visited, $location ) as $object )
+        {
+            $path = $paths[$object->name()] ?? array();
+            $lines[] = count( $path ) ? end( $path ) : '';
+        }
+        return $lines;
+    }
+
+    /** "member type" of a group: line for line beside its members address / address-group, service / service-group, region */
+    public static function memberTypes( $group ): array
+    {
+        $types = array();
+        foreach( $group->members() as $member )
+            $types[] = ( $group instanceof ServiceGroup ? 'service' : ( method_exists( $member, 'isRegion' ) && $member->isRegion() ? 'region' : 'address' ) ) . ( $member->isGroup() ? '-group' : '' );
+        return $types;
+    }
+
     /** where an object is defined: the location, shared for the top of a firewall / Panorama, predefined */
     private static function placeOf( $object ): string
     {

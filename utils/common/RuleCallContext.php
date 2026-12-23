@@ -737,6 +737,13 @@ class RuleCallContext extends CallContext
             $strMapping = $this->ServiceResolveNameNestedSummary( $rule );
             return self::enclose($strMapping);
         }
+        if( $fieldName == 'service_resolved_nested_group' )
+        {
+            // as service_resolved_nested_name: rule types without services, any, application-default - no group
+            if( !is_object( $rule->services ) || $rule->services->isAny() )
+                return self::enclose( '' );
+            return self::enclose( RuleMemberTree::groupLines( $rule->services->getAll(), $rule->owner->owner ) );
+        }
         if( $fieldName == 'service_resolved_nested_value' )
         {
             $strMapping = $this->ServiceResolveValueNestedSummary( $rule );
@@ -1564,6 +1571,10 @@ class RuleCallContext extends CallContext
             $strMapping = array_merge( $strMapping, $unresolvedArray );
             return self::enclose($strMapping);
         }
+        if( $fieldName == 'src_resolved_nested_group' )
+        {
+            return self::enclose( $rule->source->isAny() ? '' : RuleMemberTree::groupLines( $rule->source->getAll(), $rule->owner->owner ) );
+        }
         if( $fieldName == 'src_resolved_nested_value' )
         {
             $unresolvedArray = array();
@@ -1611,6 +1622,10 @@ class RuleCallContext extends CallContext
             $strMapping = $this->AddressResolveNameNestedSummary( $rule, "destination", $unresolvedArray );
             $strMapping = array_merge( $strMapping, $unresolvedArray );
             return self::enclose($strMapping);
+        }
+        if( $fieldName == 'dst_resolved_nested_group' )
+        {
+            return self::enclose( $rule->destination->isAny() ? '' : RuleMemberTree::groupLines( $rule->destination->getAll(), $rule->owner->owner ) );
         }
         if( $fieldName == 'dst_resolved_nested_value' )
         {

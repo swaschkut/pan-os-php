@@ -5394,6 +5394,7 @@ RuleCallContext::$supportedActions[] = array(
             'src_resolved_sum' => 'src_resolved_sum',
             'src_resolved_sumOLD' => 'src_resolved_sumOLD',
             'src_resolved_nested_name' => 'src_resolved_nested_name',
+            'src_resolved_nested_group' => 'src_resolved_nested_group',
             'src_resolved_nested_value' => 'src_resolved_nested_value',
             'src_resolved_nested_location' => 'src_resolved_nested_location',
             'dst_negated' => 'destination_negated',
@@ -5403,11 +5404,13 @@ RuleCallContext::$supportedActions[] = array(
             'dst_resolved_sum' => 'dst_resolved_sum',
             'dst_resolved_sumOLD' => 'dst_resolved_sumOLD',
             'dst_resolved_nested_name' => 'dst_resolved_nested_name',
+            'dst_resolved_nested_group' => 'dst_resolved_nested_group',
             'dst_resolved_nested_value' => 'dst_resolved_nested_value',
             'dst_resolved_nested_location' => 'dst_resolved_nested_location',
             'service' => 'service',
             'service_resolved_sum' => 'service_resolved_sum',
             'service_resolved_nested_name' => 'service_resolved_nested_name',
+            'service_resolved_nested_group' => 'service_resolved_nested_group',
             'service_resolved_nested_value' => 'service_resolved_nested_value',
             'service_resolved_nested_location' => 'service_resolved_nested_location',
             'service_appdefault_resolved_sum' => 'service_appdefault_resolved_sum',
@@ -5503,6 +5506,14 @@ RuleCallContext::$supportedActions[] = array(
             'last-reset' => 'last-reset',
             'hit-count-per-firewall' => 'hit-count-per-firewall'
         );
+        // ResolveGroupPath: beside each ..._resolved_nested_name the groups the object comes from
+        $addGroupPath = isset($optionalFields['ResolveGroupPath']);
+        if( !$addGroupPath || !$addResolvedAddressSummary )
+            unset( $fields['src_resolved_nested_group'], $fields['dst_resolved_nested_group'] );
+        if( !$addGroupPath || !$addResolvedServiceSummary )
+            unset( $fields['service_resolved_nested_group'] );
+        if( $addGroupPath && !$addResolvedAddressSummary && !$addResolvedServiceSummary )
+            PH::print_stdout( " - ResolveGroupPath: no effect without ResolveAddressSummary / ResolveServiceSummary" );
 
         $hitCountFields = array( 'first-hit', 'last-hit', 'hit-count', 'rule-creation', 'rule-modification', 'last-reset', 'hit-count-per-firewall' );
 
@@ -6087,7 +6098,7 @@ RuleCallContext::$supportedActions[] = array(
             array('type' => 'pipeSeparatedList',
                 'subtype' => 'string',
                 'default' => '*NONE*',
-                'choices' => array('ResolveAddressSummary', 'ResolveAddressSummaryOLD', 'ResolveServiceSummary', 'ResolveServiceAppDefaultSummary', 'ResolveApplicationSummary', 'ResolveScheduleSummary', 'ApplicationSeen', 'HitCount', 'BestPractice', 'Visibility', 'Adoption', "Visibility-from-ZPP", "Visibility-from-LFP"),
+                'choices' => array('ResolveAddressSummary', 'ResolveAddressSummaryOLD', 'ResolveServiceSummary', 'ResolveServiceAppDefaultSummary', 'ResolveApplicationSummary', 'ResolveScheduleSummary', 'ResolveGroupPath', 'ApplicationSeen', 'HitCount', 'BestPractice', 'Visibility', 'Adoption', "Visibility-from-ZPP", "Visibility-from-LFP"),
                 'help' => "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n" .
@@ -6096,6 +6107,7 @@ RuleCallContext::$supportedActions[] = array(
                     "  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n"  .
                     "  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n" .
                     "  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n" .
+                    "  - ResolveGroupPath : with ResolveAddressSummary / ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n" .
                     "  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n" .
                     "  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n" .
                     "               and 'hit-count-per-firewall' (one line per firewall/vsys) will be listed\n" .

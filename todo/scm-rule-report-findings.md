@@ -22,7 +22,7 @@ and 3 what the analysis found on top of it.
 | R8 | service `application-default` read from SCM becomes a placeholder service | bug, SASE loader as well | 3.1 |
 | R9 | `export-template.html` / `default.html`: `#br { mso-data-placement }` never applies (`br`) | bug, not tested in Excel | 5 |
 | R10 | `service_resolved_sum`: line `timeout` only for members of a group, not for a service the rule names | inconsistent | 5 |
-| R11 | which group a member comes from | `exportResolvedToExcel` for rules, address and service groups | 2.5 |
+| R11 | which group a member comes from | `exportToExcel` option `ResolveGroupPath`; one row per object: `exportResolvedToExcel` | 2.5 |
 | R12 | `.xls` name: only the first line of a cell is visible (`nowrap`) | request, not tested in Excel | 5 |
 
 ## 2. Findings beyond the review

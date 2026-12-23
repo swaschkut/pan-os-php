@@ -175,8 +175,29 @@ is no group has one row. Works for firewall and Panorama configurations as well 
 | `ResolveServiceAppDefaultSummary` | as `ResolveServiceSummary`, `application-default` resolved to the ports of the applications |
 | `ResolveApplicationSummary` | category, sub category and risk of the applications |
 | `ResolveScheduleSummary` | expiry of the schedule |
+| `ResolveGroupPath` | with `ResolveAddressSummary` / `ResolveServiceSummary`: the groups each object comes from, see below |
 | `ResolveAddressSummaryOLD` | as `ResolveAddressSummary`, plus the former summary `src_resolved_sumOLD` / `dst_resolved_sumOLD` – for comparing only |
 | `ApplicationSeen`, `HitCount` | firewall / Panorama only (`in=api://`) – not for SCM |
+
+### The groups beside the names: `ResolveGroupPath`
+
+Adds columns to the existing reports that say, line for line, where a member comes from:
+
+```bash
+pan-os-php type=rule in=scm-export://export/<TSG> location=any \
+  'actions=exportToExcel:rules.html,ResolveAddressSummary|ResolveServiceSummary|ResolveGroupPath'
+pan-os-php type=address in=scm-export://export/<TSG> location=any 'filter=(object is.group)' \
+  'actions=exportToExcel:address-groups.html,NestedMembers|ResolveGroupPath'
+```
+
+| Type | New column | Beside | Content |
+|---|---|---|---|
+| `rule` | `src_`, `dst_`, `service_resolved_nested_group` | `..._resolved_nested_name` | the groups from the one the rule names down to the one that holds the object (`G-ALL > G-WEB`); empty: named by the rule itself |
+| `address`, `service` | `member type` | `value` / `members` | `address` or `address-group`, `service` or `service-group` |
+| `address`, `service` | `parent of nested member` (with `NestedMembers`) | `nested members` | the group that holds the object directly |
+
+An object that one group of the rule reaches in two ways is listed once, with the first way. All ways, one row each, has
+`exportResolvedToExcel` (above). `type=html-merger` keeps the lines of the columns side by side.
 
 ### What happens
 

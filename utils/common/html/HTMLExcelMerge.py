@@ -55,6 +55,8 @@ cwd = os.path.dirname(filepath)
 #print("Found directory "+cwd)
 
 elements = []
+# a line break of a cell while the page is parsed (private use character)
+LINE_MARK = '\ue000'
 
 for file_str in sorted_directory_listing_with_os_scandir(cwd):
     if file_str.endswith('.html'):
@@ -70,7 +72,8 @@ for file_str in sorted_directory_listing_with_os_scandir(cwd):
             html_file = src.read()
             print(f"File read complete for file: {srcFile}")
         # each line of a cell stays a line of the Excel cell (replaced before parsing: far fewer elements)
-        html_file = re.sub(r'<br\b[^>]*>', '\n', html_file, flags=re.IGNORECASE)
+        # The mark is no white space: an empty first / last line stays, so the lines of two columns stay side by side
+        html_file = re.sub(r'<br\b[^>]*>(\r?\n)?', LINE_MARK, html_file, flags=re.IGNORECASE)
         ##bs4 for html parsing
         soup = BeautifulSoup(html_file, features='lxml')
         ## Extract Tables
@@ -84,9 +87,9 @@ for file_str in sorted_directory_listing_with_os_scandir(cwd):
         rows = []
         for i, row in enumerate(table.find_all('tr')):
             if i == 0:
-                header = [el.text.strip() for el in row.find_all('th')]
+                header = [el.text.strip().replace(LINE_MARK, '\n') for el in row.find_all('th')]
             else:
-                rows.append([el.text.strip() for el in row.find_all('td')])
+                rows.append([el.text.strip().replace(LINE_MARK, '\n') for el in row.find_all('td')])
         cache = {}
         cache["header"] = header
         cache["rows"] = rows
