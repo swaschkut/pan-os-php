@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.63
 UTIL:
+* todo/scm-rule-report-findings.md | NEW: findings on the rules report from SCM (load order of predefined-snippet, placeholders shared between snippets, source port, html-merger, types type=rule does not load) with cause, plan and open decisions - documentation only
 * type=securityprofile actions=exportSPtoHTML | more data for the pages of plug-ins ($exportSPPages): per profile the disabled allow rules and the default security rules (allow, enabled) per location (count_disabled_at / count_default_at), the checks a profile passes also when no enabled rule uses it (passed), log forwarding per location and log forwarding profile for enabled, disabled and default rules (SPR-logprofiles). The page of exportSPtoHTML is unchanged. tests/test_spr_rules.php (new)
 * config-viewer | plug-ins: a run type can declare raw data ('exports': type, title, fields) for its HTML result - the page shows a button next to the data, the viewer exports it from the version the run ran on (exportToExcel, tab "Exports") and opens it in a tab; an export that is there already is used again. The page stays in its sandbox: it can only send the name of a declared export
 * config-viewer | an HTML result of a run in the sandbox can save a JPEG it made (the diagram of the Security Posture Review): the page hands it over, the viewer saves it (only a JPEG, only for a click)
