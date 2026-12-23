@@ -1874,7 +1874,11 @@ class UTIL
         // parents and attached snippets before a folder - its rules / groups find their objects while loading;
         // location=<folder>: with them (PanSCMAPIConnector::loadOrder)
         if( $this->configInput['type'] == 'scm-api' || $this->configInput['type'] == 'scm-export' )
+        {
+            SCMCommon::attachPredefinedSnippet( $this->pan );
             $folderArray = PanSCMAPIConnector::loadOrder( $this->pan, $folderArray, $this->objectsLocation !== "any" );
+            $this->pan->variablesNotLoaded = $this->sase_connector instanceof PanSCMExportConnector && !$this->sase_connector->hasType( 'variables' );
+        }
 
 
         //Todo: swaschkut if location is set reduce/replce $folderArray with this

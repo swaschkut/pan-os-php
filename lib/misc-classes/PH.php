@@ -2732,6 +2732,7 @@ class PH
         $levels = self::firewallResolutionLevels($location);
 
         $copies = array();
+        $placeholders = array();
         $seen = array();
         foreach( $levels as $level )
         {
@@ -2743,9 +2744,17 @@ class PH
             $seen[spl_object_id($store)] = TRUE;
 
             $found = $store->find($name, null, FALSE);
-            if( $found !== null )
+            if( $found === null )
+                continue;
+            if( self::isPlaceholder($found) )
+                $placeholders[] = $found;
+            else
                 $copies[] = $found;
         }
+        // a placeholder (a rule / group of that place names an object it does not have) is no copy: it does not hide
+        // the object of another level
+        if( count($copies) == 0 )
+            $copies = $placeholders;
 
         if( count($copies) == 0 )
         {
@@ -2759,6 +2768,15 @@ class PH
         $ancestorPrecedence = ( $root instanceof PanoramaConf ) && $root->ancestorObjectsTakePrecedence();
 
         return $ancestorPrecedence ? end($copies) : $copies[0];
+    }
+
+    /** the placeholder of a name without object (address / service / application … of type tmp) */
+    public static function isPlaceholder( $object ): bool
+    {
+        foreach( array( 'isTmpAddr', 'isTmpSrv', 'isTmp' ) as $m )
+            if( is_object($object) && method_exists($object, $m) )
+                return (bool)$object->$m();
+        return FALSE;
     }
 
     /**

@@ -70,6 +70,9 @@ class BuckbeakConf
 
     public $version = null;
 
+    /** @var bool TRUE: read from an SCM export without variables (config-types=): no statement about the value of a "$name" */
+    public $variablesNotLoaded = FALSE;
+
     public $managedFirewallsSerials = array();
     public $managedFirewallsStore;
     public $managedFirewallsSerialsModel = array();

@@ -783,6 +783,7 @@ AddressCallContext::$supportedActions[] = array(
                         $lines .= $context->encloseFunction( '---' );
 
                     $counter = 0;
+                    $tmp_array = array();
                     $members = $object->expand(FALSE, $tmp_array, $object->owner->owner);
                     foreach( $members as $member )
                         $counter += $member->getIPcount();

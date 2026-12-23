@@ -2,6 +2,10 @@ CHANGELOG
 
 2.1.63
 UTIL:
+* type=rule in=scm-api:// / in=scm-export:// | also loads application filters, application groups (an export with config-heavy-types=applications: custom applications); every type with addresses, services or rules loads the variables - exportResolvedToExcel showed them as missing / UNDEFINED. An export without variables: "variables not loaded"
+* type=rule actions=exportToExcel / exportToHtml with ResolveServiceSummary | the line "timeout" also for a service the rule names directly (before: only for a member of a group)
+* type=html-merger | the lines of a cell stay lines in the Excel cell; header fixed, filter set; a cell over the Excel limit of 32767 characters is cut at a line, marked and named in the output
+* exportToExcel to a .xls file | Excel shows all lines of a cell and one row per object (template: br instead of #br, no nowrap)
 * todo/scm-rule-report-findings.md | NEW: findings on the rules report from SCM (load order of predefined-snippet, placeholders shared between snippets, source port, html-merger, types type=rule does not load) with cause, plan and open decisions - documentation only
 * type=securityprofile actions=exportSPtoHTML | more data for the pages of plug-ins ($exportSPPages): per profile the disabled allow rules and the default security rules (allow, enabled) per location (count_disabled_at / count_default_at), the checks a profile passes also when no enabled rule uses it (passed), log forwarding per location and log forwarding profile for enabled, disabled and default rules (SPR-logprofiles). The page of exportSPtoHTML is unchanged. tests/test_spr_rules.php (new)
 * config-viewer | plug-ins: a run type can declare raw data ('exports': type, title, fields) for its HTML result - the page shows a button next to the data, the viewer exports it from the version the run ran on (exportToExcel, tab "Exports") and opens it in a tab; an export that is there already is used again. The page stays in its sandbox: it can only send the name of a declared export
@@ -452,6 +456,14 @@ UTIL:
 * config viewer | playbook runs: option "Configuration in memory" (inmemory) under "Options for large configurations"
 * type=playbook | report=<name>:<file> (with inmemory): a page of a plug-in for the whole run - it gets the set commands of every file, the statistics before the first and after the last step and the configuration in memory (PLAYBOOK__::$reportPages); json=plugin:<name>: a playbook a plug-in registered (PLAYBOOK__::$playbooks); report-options=, loadplugin=
 BUGFIX:
+* SCM | a rule / group naming an object that does not exist, a value or a variable used the placeholder another snippet had made: wrong location, a variable with the value of the other snippet - every place has its own now, as for a file (SCMCommon::memberObject)
+* SCM | predefined-snippet is loaded before the snippets attached to All and available to them: their rules did not find the predefined external dynamic lists
+* SCM / Prisma Access | service application-default of a rule was read as a service object of this name (unresolved)
+* resolving of names (reports, group members) | the placeholder of an attached snippet / a lower level hid the object of a parent folder (PH::resolveNameForFirewalls)
+* rule | setUrlCategories (security, decryption): every category overwrote the one before in the XML - a configuration read from SCM and saved kept the last one only
+* service | setSourcePort did not set the port of the object, only the XML: missing in reports read straight from SCM and in an update written to SCM; create-service without a source port wrote "*nodefault*" as source port
+* type=address / type=service actions=exportToExcel | IPcount and "nested members count" left out nested groups
+* type=html-merger | a cell Excel does not take (too long, URL over 2079 characters) left the rest of its row empty; text starting with = became a formula
 * type=rule | application override rule: AppOverrideRule::application() called itself without end (memory exhausted / process killed) - exportToExcel / exportToHtml with ResolveApplicationSummary; the summary now lists the application with its details
 * type=scm-export / SCM import | five NGFW device settings were asked with a wrong name of the API and were always "not available": management interface, service routes, login banner (message of the day), session timeouts, update schedules
 * SCM import (in=scm-api://) | NGFW device settings were not read when the answer of the API is a plain list

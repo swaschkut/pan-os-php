@@ -584,7 +584,8 @@ ServiceCallContext::$supportedActions[] = array(
                 if( $addNestedMembersCount )
                 {
                     if( $object->isGroup() )
-                    {   $resolve = array();
+                    {
+                        $tmp_array = array();
                         $members = $object->expand(FALSE, $tmp_array, $object->owner->owner);
                         $lines .= $context->encloseFunction( (string)count($members) );
                     }
@@ -1859,7 +1860,7 @@ ServiceCallContext::$supportedActions[] = array(
                 if( $sport !== "*nodefault*" )
                     $serviceStore->newService( $newName, $protocol, $port, $description, $sport );
                 else
-                    $serviceStore->newService( $newName, $protocol, $port, $description, $sport );
+                    $serviceStore->newService( $newName, $protocol, $port, $description );
             }
         }
         else

@@ -45,13 +45,14 @@ Smaller and faster – only the types the rules report loads:
 
 ```bash
 pan-os-php type=scm-export in=scm-api://<TSG> area=config config-internal=no outdir=export \
-  config-types=tags,addresses,address-groups,regions,services,service-groups,schedules,log-forwarding-profiles,anti-spyware-profiles,dns-security-profiles,file-blocking-profiles,saas-security-profiles,url-access-profiles,wildfire-anti-virus-profiles,vulnerability-protection-profiles,profile-groups,security-rules
+  config-types=tags,addresses,address-groups,regions,services,service-groups,schedules,log-forwarding-profiles,anti-spyware-profiles,dns-security-profiles,file-blocking-profiles,saas-security-profiles,url-access-profiles,wildfire-anti-virus-profiles,vulnerability-protection-profiles,profile-groups,security-rules,external-dynamic-lists,variables,application-filters,application-groups
 ```
 
 | Argument | Meaning |
 |---|---|
 | `area=config` | only the configuration (no infrastructure, Remote Networks, Mobile Users settings, IAM) |
 | `config-types=` | only these object types (default: all) |
+| `config-heavy-types=applications` | also the custom applications (the API answers the whole catalog for every folder: slow); without them a custom application of a rule is `missing` in `exportResolvedToExcel` |
 | `config-internal=no` | without the internal UI answers of the security profiles (not needed for the report) |
 | `outdir=` | base folder of the export (default `export`) |
 | `container=` | only these folders / snippets – **not recommended for the report**, see below |

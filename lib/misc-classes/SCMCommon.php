@@ -267,6 +267,42 @@ class SCMCommon
     }
 
     /**
+     * SCM: the object a rule / group of $sub names, while the configuration is loaded: the object of the name $sub can
+     * use, else a placeholder of $sub itself. Never the placeholder another place made for the same name: the name
+     * would be shown at that place, and a variable ("$name") would get the value it has there. The same for scm-api://,
+     * scm-export:// and sase-api:// as for a file, where every place has its own.
+     * @param string $storeName addressStore, serviceStore, appStore
+     * @param bool $created TRUE: no object of this name, it is a placeholder
+     */
+    public static function memberObject( $sub, string $storeName, $name, &$created = FALSE )
+    {
+        $created = FALSE;
+        $store = $sub->$storeName;
+        $o = $store->find( $name, null, TRUE );
+        if( $o !== null && !PH::isPlaceholder( $o ) )
+            return $o;
+        // a placeholder on the way hides the object of a place further up
+        if( $o !== null )
+            foreach( PH::scmObjectLevels( $sub ) as $level )
+                if( $level !== $sub && isset( $level->$storeName ) && is_object( $level->$storeName )
+                    && ( $real = $level->$storeName->find( $name, null, FALSE ) ) !== null && !PH::isPlaceholder( $real ) )
+                    return $real;
+        $created = TRUE;
+        return $store->find( $name, null, FALSE ) ?? $store->createTmp( $name );
+    }
+
+    /** SCM: the predefined objects are available everywhere: predefined-snippet attached to 'All' in memory only, as a file is loaded (Container::load_from_domxml) */
+    public static function attachPredefinedSnippet( $pan ): void
+    {
+        if( !is_object( $pan ) || !method_exists( $pan, 'findSnippet' ) || !method_exists( $pan, 'findContainer' ) )
+            return;
+        $all = $pan->findContainer( 'All' );
+        $predefined = $pan->findSnippet( 'predefined-snippet' );
+        if( $all !== null && $predefined !== null && !in_array( $predefined, (array)$all->getAttachedSnippets(), TRUE ) )
+            $all->addSnippet( $predefined, FALSE );
+    }
+
+    /**
      * SCM: the names the snippets use, resolved once the whole configuration is loaded (Snippet::resolveReferences) -
      * the same for a file, scm-api:// and scm-export://.
      * @return int TMP objects replaced

@@ -2395,7 +2395,6 @@ class RuleCallContext extends CallContext
             $resolved = PH::resolveNameForFirewalls('serviceStore', $member->name(), $location);
             if( $resolved === null )
                 $resolved = $member;
-            $isGroup = $resolved->isGroup();
 
             foreach( PH::expandForFirewalls('serviceStore', $resolved, $location) as $leaf )
             {
@@ -2413,7 +2412,7 @@ class RuleCallContext extends CallContext
                 }
 
                 /* @var Service $leaf */
-                if( $isGroup && method_exists($leaf, 'getTimeout') && $leaf->getTimeout() != '' )
+                if( method_exists($leaf, 'getTimeout') && $leaf->getTimeout() != '' )
                     $timeoutSet = true;
             }
         }

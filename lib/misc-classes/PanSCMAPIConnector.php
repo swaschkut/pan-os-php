@@ -154,7 +154,9 @@ class PanSCMAPIConnector
                 foreach( (array)$o->getAttachedSnippets() as $s )
                     if( is_object( $s ) )
                         $before[] = $s;
-            if( isset( $o->parentContainer ) && is_object( $o->parentContainer ) )
+            // 'All' is the parent of every snippet; the predefined objects name nothing of it, and with it the snippets
+            // attached to 'All' would come first
+            if( $name !== 'predefined-snippet' && isset( $o->parentContainer ) && is_object( $o->parentContainer ) )
                 $before[] = $o->parentContainer;
             foreach( $before as $b )
                 if( $withAncestors || isset( $nameOf[spl_object_id( $b )] ) )
@@ -775,6 +777,9 @@ class PanSCMAPIConnector
 
             $this->typeArray[] = "schedules";
 
+            // before the rules that name them. Not "applications": the API answers the whole catalog for every folder
+            $this->typeArray[] = "application-filters";
+            $this->typeArray[] = "application-groups";
 
             $this->typeArray[] = "security-rules";
             #$this->typeArray[] = "authentication-rules"; //problems reading config also in Shared
@@ -999,6 +1004,9 @@ class PanSCMAPIConnector
         // external dynamic lists next to the addresses (rules refer to them), NAT rules next to the security rules
         // (they refer to addresses / services - the mergers must see these references)
         $extended = array();
+        // the value of a "$name" in a rule / group / object
+        if( array_intersect( array( 'addresses', 'services', 'security-rules' ), $this->typeArray ) !== array() && !in_array( 'variables', $this->typeArray, TRUE ) )
+            $extended[] = 'variables';
         foreach( $this->typeArray as $t )
         {
             $extended[] = $t;
@@ -1876,12 +1884,9 @@ class PanSCMAPIConnector
             // reportUnresolvedMembers() names what is left
             foreach( $pendingMembers as list( $store, $sub, $group, $member ) )
             {
-                $o = $sub->$store->find( $member );
-                if( $o === null )
-                {
-                    $o = $sub->$store->findOrCreate( $member );
+                $o = SCMCommon::memberObject( $sub, $store, $member, $created );
+                if( $created )
                     $this->placeholderMembers[] = array( $type, $sub, $group, $member );
-                }
                 $group->addMember( $o );
             }
             if( $skippedDynamic !== array() )
@@ -2231,7 +2236,7 @@ class PanSCMAPIConnector
                         foreach( $object['static'] as $member )
                         {
                             $tmp_address = $sub->addressStore->find($member);
-                            if( $tmp_address !== null )
+                            if( $tmp_address !== null && !PH::isPlaceholder( $tmp_address ) )
                                 $tmp_addressgroup->addMember($tmp_address);
                             else
                                 // a group defined later in the answer (nested group): added after all groups of the answer
@@ -2315,7 +2320,7 @@ class PanSCMAPIConnector
                     foreach( $object['members'] as $member )
                     {
                         $tmp_service = $sub->serviceStore->find($member);
-                        if( $tmp_service !== null )
+                        if( $tmp_service !== null && !PH::isPlaceholder( $tmp_service ) )
                             $tmp_servicegroup->addMember($tmp_service);
                         else
                             // a group defined later in the answer (nested group): added after all groups of the answer
@@ -2478,7 +2483,7 @@ class PanSCMAPIConnector
                     {
                         if( $obj === "any" )
                             continue;
-                        $tmp_addr = $sub->addressStore->findOrCreate($obj, null, TRUE);
+                        $tmp_addr = SCMCommon::memberObject( $sub, 'addressStore', $obj );
                         $tmp_rule->source->addObject($tmp_addr);
                     }
 
@@ -2487,17 +2492,22 @@ class PanSCMAPIConnector
                     {
                         if( $obj === "any" )
                             continue;
-                        $tmp_addr = $sub->addressStore->findOrCreate($obj, null, TRUE);
+                        $tmp_addr = SCMCommon::memberObject( $sub, 'addressStore', $obj );
                         $tmp_rule->destination->addObject($tmp_addr);
                     }
                 if( isset($object['service']) )
-                    foreach( $object['service'] as $obj )
-                    {
-                        if( $obj === "any" )
-                            continue;
-                        $tmp_addr = $sub->serviceStore->findOrCreate($obj, null, TRUE);
-                        $tmp_rule->services->add($tmp_addr);
-                    }
+                {
+                    // a keyword of the rule, no service object (as ServiceRuleContainer::load_from_domxml)
+                    if( in_array( 'application-default', (array)$object['service'], TRUE ) )
+                        $tmp_rule->services->setApplicationDefault();
+                    else
+                        foreach( $object['service'] as $obj )
+                        {
+                            if( $obj === "any" )
+                                continue;
+                            $tmp_rule->services->add( SCMCommon::memberObject( $sub, 'serviceStore', $obj ) );
+                        }
+                }
                 // users / groups of the rule: the API names the field source_user (before: read as "source-user" - every
                 // rule looked open for every user)
                 $tmp_users = $object['source_user'] ?? $object['source-user'] ?? null;
@@ -2508,7 +2518,7 @@ class PanSCMAPIConnector
                     {
                         if( $obj === "any" )
                             continue;
-                        $tmp_obj = $sub->appStore->findorCreate($obj);
+                        $tmp_obj = SCMCommon::memberObject( $sub, 'appStore', $obj );
                         $tmp_rule->apps->addApp($tmp_obj);
                     }
                 if( isset($object['log_setting']) )

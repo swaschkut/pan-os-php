@@ -113,12 +113,9 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         }
         $folders = array_values(array_unique($folders));
         // parents and attached snippets before a folder (PanSCMAPIConnector::loadOrder)
-        // the predefined objects of SCM are available everywhere: attached to 'All' in memory only, as a file is loaded
-        // (Container::load_from_domxml) - without it a profile group / decryption rule did not find 'best-practice'
-        $all = $pan->findContainer( 'All' );
-        $predefined = $pan->findSnippet( 'predefined-snippet' );
-        if( $all !== null && $predefined !== null && !in_array( $predefined, (array)$all->getAttachedSnippets(), TRUE ) )
-            $all->addSnippet( $predefined, FALSE );
+        // without it a profile group / decryption rule did not find 'best-practice'
+        SCMCommon::attachPredefinedSnippet( $pan );
+        $pan->variablesNotLoaded = !$this->hasType( 'variables' );
         $folders = PanSCMAPIConnector::loadOrder( $pan, $folders );
         $loaded = array();
         foreach( $folders as $folder )
@@ -309,6 +306,29 @@ class PanSCMExportConnector extends PanSCMAPIConnector
     public function getAccessToken()
     {
         derr( "scm-export:// works offline - no SCM API access", null, FALSE );
+    }
+
+    /** does the export hold a file of this type (config-types= of the export can leave it out) */
+    public function hasType( string $type ): bool
+    {
+        foreach( $this->files as $containers )
+            foreach( $containers as $files )
+                if( isset( $files[$type] ) )
+                    return TRUE;
+        foreach( (array)( $this->manifest['endpoints'] ?? array() ) as $e )
+            if( is_array( $e ) && ( $e['area'] ?? '' ) === 'config' && ( $e['name'] ?? '' ) === $type )
+                return TRUE;
+        return FALSE;
+    }
+
+    /** custom applications (config-heavy-types=applications of the export): read from the files, no request with the whole catalog */
+    function getTypeArray( $utilType, $ruleType = "security" )
+    {
+        $types = parent::getTypeArray( $utilType, $ruleType );
+        $i = array_search( 'application-filters', $types, TRUE );
+        if( $utilType == 'rule' && $i !== FALSE && !in_array( 'applications', $types, TRUE ) && $this->hasType( 'applications' ) )
+            array_splice( $types, $i, 0, array( 'applications' ) );
+        return $types;
     }
 
     private function readFile( $file )

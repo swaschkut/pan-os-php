@@ -96,7 +96,7 @@ class VariableUses
     public static function isUndefined( $object ): bool
     {
         $u = self::of( $object );
-        return $u !== null && !$u['unattached'] && count( $u['definitions'] ) === 0;
+        return $u !== null && !$u['unattached'] && count( $u['definitions'] ) === 0 && !self::notLoaded( $u );
     }
 
     /**
@@ -122,7 +122,7 @@ class VariableUses
         foreach( $u['definitions'] as $d )
             $byValue[$d->value()][] = self::placeLabel( $d->location() );
         if( count( $byValue ) === 0 )
-            return $u['unattached'] ? 'unattached' : 'UNDEFINED';
+            return self::notLoaded( $u ) ? 'variables not loaded' : ( $u['unattached'] ? 'unattached' : 'UNDEFINED' );
         $parts = array();
         foreach( $byValue as $v => $from )
             $parts[] = $v . " (from " . implode( ', ', array_unique( $from ) ) . ")";
@@ -130,6 +130,12 @@ class VariableUses
         if( count( $u['missing'] ) > 0 )
             $text .= "; no value on " . implode( ', ', $u['missing'] );
         return $text;
+    }
+
+    /** the export the configuration was read from holds no variables: no statement about the value */
+    private static function notLoaded( array $u ): bool
+    {
+        return ( self::rootOf( $u['location'] )->variablesNotLoaded ?? FALSE ) === TRUE;
     }
 
     /** the variable names used at a place: name => objects */

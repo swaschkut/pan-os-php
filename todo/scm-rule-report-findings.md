@@ -1,6 +1,6 @@
 # SCM rules report – findings of 2026-12-23
 
-**Status:** analysed and reproduced, nothing built; decisions open (section 5)
+**Status:** built 2026-12-23 (`tests/test_scm_rule_load.php`), except the points of section 6
 **Code reference:** `beta` `c4f92e0`
 **Reproduced with:** a synthetic SCM export (`in=scm-export://`), unless a finding says "read in the code"
 
@@ -128,8 +128,21 @@ pan-os-php type=rule in=full.xml location=any actions=exportResolvedToExcel:rule
 3. R9, R12
 4. 2.5 (new action for address and service groups)
 
-## 5. Open decisions
+## 5. Decisions (2026-12-23)
 
-- R10: line `timeout` always (also for a service the rule names) or never. Proposal: always.
-- R9 / R12 change how a file of `exportToExcel` / `exportToHtml` looks in Excel (content and columns stay): wanted?
-- Own implementation with tests or the patches of the review. Proposal: own implementation.
+- R10: line `timeout` always, also for a service the rule names directly.
+- R9 / R12: built; content and columns of `exportToExcel` / `exportToHtml` stay.
+- Own implementation with tests, not the patches of the review.
+
+Found while building: `PH::resolveNameForFirewalls()` took the placeholder of an attached snippet before the object of a
+parent folder - fixed there, for every report that resolves names.
+
+## 6. Still open
+
+- 2.5: `exportResolvedToExcel` for `type=address` and `type=service`.
+- 2.1: `create-service` writes the default description `---`: wanted?
+- 3.2: custom applications with `in=scm-api://`: not loaded, the API answers the whole catalog for every folder. From an
+  export with `config-heavy-types=applications` they are read.
+- R9 / R12: look at a `.xls` in Excel.
+- Run time of `type=rule in=scm-api://`: three more queries per folder / snippet (variables, application filters, groups);
+  the other types that load addresses, services or rules: one more (variables). To be measured on a large tenant.

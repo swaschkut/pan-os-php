@@ -163,6 +163,11 @@ class ExportToHtmlHelper
     {
         #file_put_contents($filename, self::buildHtmlExport($headers, $lines, $extraJs));
 
+        // Excel opens a .xls name as a sheet: with nowrap it shows only the first line of a cell and the row cannot be
+        // resized (the lines stay in one cell: "br { mso-data-placement: same-cell; }" of the template)
+        if( preg_match( '/\.xls$/i', $filename ) )
+            $lines = str_replace( '<td style="white-space: nowrap">', '<td>', $lines );
+
         require_once dirname(__FILE__) . '/FilePutContents.php';
         FilePutContents::putContents($filename, self::buildHtmlExport($headers, $lines, $extraJs));
     }

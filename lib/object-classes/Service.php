@@ -283,10 +283,12 @@ class Service
         if( strlen($this->_sport) == 0 )
         {
             DH::findFirstElementOrCreate('source-port', $this->tcpOrUdpNode(), $newPorts);
+            $this->_sport = $newPorts;
             return TRUE;
         }
         $sportroot = DH::findFirstElementOrCreate('source-port', $this->tcpOrUdpNode());
         DH::setDomNodeText($sportroot, $newPorts);
+        $this->_sport = $newPorts;
         return TRUE;
     }
 

@@ -495,9 +495,9 @@ class DecryptionRule extends RuleWithUserID
     }
 
     /**
-     * enable or disabled logging at end
-     * @param bool $yes
-     * @return bool
+     * adds a URL category to the rule
+     * @param string $category
+     * @return bool FALSE: the rule has it already
      */
     public function setUrlCategories($category)
     {
@@ -505,8 +505,10 @@ class DecryptionRule extends RuleWithUserID
         {
             $tmp = DH::findFirstElementOrCreate('category', $this->xmlroot);
 
-            $tmp_member = DH::findFirstElementOrCreate('member', $tmp);
-            $tmp_member->textContent = $category;
+            // the first category takes the place of <member>any</member>, every other one gets its own <member>
+            if( count( $this->_urlCategories ) === 0 )
+                DH::clearDomNodeChilds( $tmp );
+            DH::createElement( $tmp, 'member', $category );
 
             $this->_urlCategories[ $category ] = $category;
 

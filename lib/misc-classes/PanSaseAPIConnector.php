@@ -1286,7 +1286,7 @@ class PanSaseAPIConnector
                     {
                         if( $obj === "any" )
                             continue;
-                        $tmp_addr = $sub->addressStore->findOrCreate($obj, null, TRUE);
+                        $tmp_addr = SCMCommon::memberObject( $sub, 'addressStore', $obj );
                         $tmp_rule->source->addObject($tmp_addr);
                     }
 
@@ -1295,17 +1295,22 @@ class PanSaseAPIConnector
                     {
                         if( $obj === "any" )
                             continue;
-                        $tmp_addr = $sub->addressStore->findOrCreate($obj, null, TRUE);
+                        $tmp_addr = SCMCommon::memberObject( $sub, 'addressStore', $obj );
                         $tmp_rule->destination->addObject($tmp_addr);
                     }
                 if( isset($object['service']) )
-                    foreach( $object['service'] as $obj )
-                    {
-                        if( $obj === "any" )
-                            continue;
-                        $tmp_addr = $sub->serviceStore->findOrCreate($obj, null, TRUE);
-                        $tmp_rule->services->add($tmp_addr);
-                    }
+                {
+                    // a keyword of the rule, no service object (as ServiceRuleContainer::load_from_domxml)
+                    if( in_array( 'application-default', (array)$object['service'], TRUE ) )
+                        $tmp_rule->services->setApplicationDefault();
+                    else
+                        foreach( $object['service'] as $obj )
+                        {
+                            if( $obj === "any" )
+                                continue;
+                            $tmp_rule->services->add( SCMCommon::memberObject( $sub, 'serviceStore', $obj ) );
+                        }
+                }
                 if( isset($object['source_user']) )
                 {
                     foreach( $object['source_user'] as $obj )
