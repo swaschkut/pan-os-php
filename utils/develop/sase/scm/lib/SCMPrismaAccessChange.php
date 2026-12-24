@@ -57,12 +57,8 @@ class SCMPrismaAccessChange
      * create / update (HAR 2026-11-14: POST /api/config/v9.2/multiConfigure, command edit, complete entry)
      * prefix => internal object type (read back: GET /api/config/v9.2/Objects/<type>?folder=&type=&name=)
      */
-    const INTERNAL_TYPES = array(
-        'profiles/vulnerability' => 'VulnerabilityProtectionSecurityProfiles',
-        'profiles/spyware' => 'AntiSpywareSecurityProfiles',
-        'profiles/dns-security' => 'DnsSecurityProfiles',
-        'profiles/virus-and-wildfire-analysis' => 'WildFireAndAntivirusSecurityProfiles',
-    );
+    // one implementation with type=scm-apply: SCMInternalProfile (types, comparison, conflict check, edit request)
+    const INTERNAL_TYPES = SCMInternalProfile::TYPES;
 
     /** folder / snippet fields only returned by the single GET, not by the list */
     const DETAIL_FIELDS = array( 'description', 'labels' );
@@ -473,7 +469,7 @@ class SCMPrismaAccessChange
 
     private function internalFolderType( $folder )
     {
-        return in_array( $folder, SCMPrismaAccessExport::PA_DEPLOYMENT_FOLDERS, TRUE ) ? 'cloud' : 'container';
+        return SCMInternalProfile::folderType( $folder );
     }
 
     /** host of the internal UI API: ui-api-host=, else the one of the tenant (PanSCMAPIConnector::uiApiHost()) */
@@ -487,69 +483,25 @@ class SCMPrismaAccessChange
     /** live entry of the internal UI API; null = not found, false = error */
     public function internalGet( $prefix, $folder, $name )
     {
-        $url = "https://" . $this->uiApiHost() . "/api/config/v9.2/Objects/" . self::INTERNAL_TYPES[$prefix] . "?"
-            . http_build_query( array( 'folder' => $folder, 'type' => $this->internalFolderType($folder), 'name' => $name ), '', '&', PHP_QUERY_RFC3986 );
+        $url = SCMInternalProfile::getUrl( $this->uiApiHost(), $prefix, $folder, $name );
         $r = $this->connector->sendSCMAPIRequest( "GET", $url, false, FALSE );
         if( $r['http_code'] == 404 )
             return null;
         if( $r['errors'] !== null || !is_array($r['json']) )
             return false;
-        $entries = isset($r['json']['result']['entry']) ? $r['json']['result']['entry'] : array();
-        if( isset($entries['@name']) )
-            $entries = array( $entries );
-        foreach( (array)$entries as $en )
-            if( is_array($en) && isset($en['@name']) && $en['@name'] === $name )
-                return $en;
-        return null;
+        return SCMInternalProfile::entryOf( $r['json'], $name );
     }
 
     /** differences between the wanted entry and the live entry (sections of the wanted entry only, @ meta data ignored) */
     public static function internalDiff( $want, $live, $path = '' )
     {
-        $diffs = array();
-        foreach( $want as $k => $v )
-        {
-            if( is_string($k) && $k !== '' && $k[0] == '@' )
-                continue;
-            if( !is_array($live) || !array_key_exists($k, $live) )
-            {
-                $diffs[] = $path . $k . " missing";
-                continue;
-            }
-            if( self::internalNorm($v) !== self::internalNorm($live[$k]) )
-                $diffs[] = $path . $k;
-        }
-        return $diffs;
-    }
-
-    private static function internalNorm( $v )
-    {
-        if( is_object($v) )
-            $v = (array)$v;
-        if( !is_array($v) )
-            return json_encode( (string)$v );
-        if( count($v) == 0 )
-            return '{}';
-        $out = array();
-        foreach( $v as $k => $x )
-            if( !( is_string($k) && $k !== '' && $k[0] == '@' && $k !== '@name' ) )
-                $out[$k] = self::internalNorm($x);
-        if( array_keys($out) !== range(0, count($out) - 1) )
-            ksort( $out );
-        return json_encode( $out );
+        return SCMInternalProfile::diff( $want, $live, $path );
     }
 
     /** PHP arrays from JSON: empty [] that stood for an empty XML element -> {} (lists are always entry / member) */
     public static function internalPayload( $v, $key = null )
     {
-        if( !is_array($v) )
-            return $v;
-        if( count($v) == 0 )
-            return ( $key === 'entry' || $key === 'member' ) ? array() : new stdClass();
-        $out = array();
-        foreach( $v as $k => $x )
-            $out[$k] = self::internalPayload( $x, is_int($k) ? $key : $k );
-        return $out;
+        return SCMInternalProfile::payload( $v, $key );
     }
 
     /**
@@ -586,32 +538,19 @@ class SCMPrismaAccessChange
             }
             // _internal.base (scm_pa_xml_to_change.php: the entry of the export the change was made on): a section
             // the change touches that differs in SCM since the export is a conflict - not overwritten
-            if( isset($in['base']) && is_array($in['base']) )
+            $p = SCMInternalProfile::plan( $in, $live );
+            if( $p['status'] == 'conflict' )
             {
-                $sectionNames = function( $list ){ return array_map( function($d){ return preg_replace('/ missing$/', '', $d); }, $list ); };
-                $touched = $sectionNames( array_merge( self::internalDiff( $in['entry'], $in['base'] ), self::internalDiff( $in['base'], $in['entry'] ) ) );
-                $drifted = $sectionNames( array_merge( self::internalDiff( $in['base'], $live ), self::internalDiff( $live, $in['base'] ) ) );
-                $conflict = array_values( array_unique( array_intersect( $touched, $drifted ) ) );
-                if( count($conflict) > 0 && count( self::internalDiff( $in['entry'], $live ) ) > 0 )
-                {
-                    $r['status'] = 'conflict';
-                    $r['sections'] = $conflict;
-                    $r['message'] = 'changed in SCM since the export: ' . implode(", ", $conflict) . ' - not overwritten (export again and rerun)';
-                    $results[] = $r;
-                    continue;
-                }
+                $r['status'] = 'conflict';
+                $r['sections'] = $p['sections'];
+                $r['message'] = 'changed in SCM since the export: ' . implode(", ", $p['sections']) . ' - not overwritten (export again and rerun)';
+                $results[] = $r;
+                continue;
             }
-            $diffs = self::internalDiff( $in['entry'], $live );
-            $r['sections'] = $diffs;
+            $r['sections'] = $p['sections'];
             // values of the differing sections (diff report)
-            $r['diff'] = array();
-            foreach( $diffs as $d )
-            {
-                $sec = preg_replace('/ missing$/', '', $d);
-                $r['diff'][$sec] = array( 'before' => is_array($live) && array_key_exists($sec, $live) ? self::internalStrip($live[$sec]) : null,
-                    'after' => isset($in['entry'][$sec]) ? self::internalStrip($in['entry'][$sec]) : null );
-            }
-            if( count($diffs) == 0 )
+            $r['diff'] = $p['diff'];
+            if( $p['status'] == 'unchanged' )
             {
                 $r['status'] = 'unchanged';
                 $results[] = $r;
@@ -623,17 +562,10 @@ class SCMPrismaAccessChange
                 $results[] = $r;
                 continue;
             }
-            $entry = self::internalPayload( $in['entry'] );
-            foreach( $live as $k => $v )
-                if( is_string($k) && $k !== '' && $k[0] == '@' )
-                    $entry[$k] = $v;
-            $q = strpos($e['name'], "'") === FALSE ? "'" . $e['name'] . "'" : '"' . $e['name'] . '"';
-            $body = array( 'operations' => array( array( 'payload' => array( 'entry' => $entry ), 'command' => 'edit',
-                'prefix' => $in['prefix'], 'subPath' => "entry[@name=" . $q . "]", 'isNewOnly' => 'no',
-                'folder' => $folder, 'type' => $this->internalFolderType($folder) ) ) );
-            $url = "https://" . $this->uiApiHost() . "/api/config/v9.2/multiConfigure";
+            $body = SCMInternalProfile::editBody( $in, $live, $e['name'], $folder );
+            $url = "https://" . $this->uiApiHost() . SCMInternalProfile::EDIT_PATH;
             $answer = $this->connector->sendSCMAPIRequest( "POST", $url, json_encode( $body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), FALSE );
-            $ok = $answer['errors'] === null && is_array($answer['json']) && isset($answer['json']['@status']) && $answer['json']['@status'] == 'success';
+            $ok = $answer['errors'] === null && SCMInternalProfile::editOk( $answer['json'] );
             $r['status'] = $ok ? 'done' : 'failed';
             $r['http_code'] = $answer['http_code'];
             if( !$ok )
@@ -648,13 +580,7 @@ class SCMPrismaAccessChange
     /** internal UI API value without meta data (@loc, @uuid, @type … - @name stays) */
     public static function internalStrip( $v )
     {
-        if( !is_array($v) )
-            return $v;
-        $out = array();
-        foreach( $v as $k => $x )
-            if( !( is_string($k) && $k !== '' && $k[0] == '@' && $k !== '@name' ) )
-                $out[$k] = self::internalStrip($x);
-        return $out;
+        return SCMInternalProfile::strip( $v );
     }
 
     /** stable id of a change request object: <config type>|<folder|snippet>|<container>|<name>[|<position>] */

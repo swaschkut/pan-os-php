@@ -246,6 +246,7 @@ require_once $basedir . '/misc-classes/PluginPackage.php';
 // encrypted plug-in packages of a run (PANOSPHP_PLUGIN_PACKAGES + PANOSPHP_LICENSE): mounted as ppp://<name>/…
 PluginPackage::bootFromEnv();
 require_once $basedir . '/misc-classes/SCMCommon.php';
+require_once $basedir . '/misc-classes/SCMInternalProfile.php';
 require_once $basedir . '/misc-classes/VariableUses.php';
 require_once $basedir . '/misc-classes/GroupPath.php';
 require_once $basedir . '/misc-classes/IKEPSKList.php';

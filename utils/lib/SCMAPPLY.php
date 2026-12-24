@@ -31,6 +31,11 @@
  *    "skip_if_missing": true (devices, which cannot be created) is skipped when the object is not in SCM
  *  - "merge_lists": {"snippets": "keep-others"}: the listed snippets go on top in this order,
  *    snippets the live folder / device has besides them stay below
+ *  - "internal" of a request (security profile sections the public API does not have): after the public request the
+ *    profile is read through the internal UI API of the tenant, and if a section differs the complete entry is written
+ *    (POST /api/config/v9.2/multiConfigure, command edit - the call of the SCM web UI) and read again to check it.
+ *    A section the change touches that was changed in SCM since ("base") is a conflict: nothing is written, the request
+ *    fails. A request with method INTERNAL has this part only. (SCMInternalProfile, shared with scm_pa_change.php)
  *  - "review": true requests are skipped unless include-review is given
  *  - a request whose dependency did not succeed is skipped
  *  - by default the run stops at the first failed request (continue-on-error to go on)
@@ -52,6 +57,8 @@ class SCMAPPLY extends UTIL
     public $scm = null;
     public $apiBase = null;
     private $curl = null;
+    /** host of the internal UI API (ui-api-host=, else asked from the tenant with the first internal part) */
+    public $uiApiHost = null;
 
     public function utilStart()
     {
@@ -66,6 +73,8 @@ class SCMAPPLY extends UTIL
             "  continue-on-error  do not stop at the first failed request (its dependents are skipped)\n" .
             "  from=SEQ           start at request SEQ (e.g. to resume a run)\n" .
             "  result=FILE        result file (default: <changes>.result.json)\n" .
+            "  ui-api-host=HOST   host of the internal UI API of the tenant, for requests with an \"internal\" part\n" .
+            "                     (default: the one the tenant names)\n" .
             "\n" .
             "  Changes go to the candidate configuration. Push them in SCM afterwards.\n";
 
@@ -90,6 +99,7 @@ class SCMAPPLY extends UTIL
         $this->supportedArguments['continue-on-error'] = array('niceName' => 'continue-on-error', 'shortHelp' => 'do not stop at the first failed request');
         $this->supportedArguments['from'] = array('niceName' => 'from', 'shortHelp' => 'start at request SEQ', 'argDesc' => '[SEQ]');
         $this->supportedArguments['result'] = array('niceName' => 'result', 'shortHelp' => 'result file', 'argDesc' => '[filename]');
+        $this->supportedArguments['ui-api-host'] = array('niceName' => 'ui-api-host', 'shortHelp' => 'host of the internal UI API of the tenant (requests with an internal part)', 'argDesc' => '[host]');
         $this->supportedArguments['apiurl'] = array('niceName' => 'apiurl', 'shortHelp' => 'testing only: other API base URL', 'argDesc' => '[url]');
         $this->supportedArguments['tokenurl'] = array('niceName' => 'tokenurl', 'shortHelp' => 'testing only: other token URL', 'argDesc' => '[url]');
         $this->supportedArguments['debugapi'] = array('niceName' => 'debugapi', 'shortHelp' => 'print every request and response');
@@ -105,6 +115,8 @@ class SCMAPPLY extends UTIL
         $this->includeReview = isset(PH::$args['include-review']);
         $this->continueOnError = isset(PH::$args['continue-on-error']);
         $this->debugAPI = isset(PH::$args['debugapi']);
+        if( isset(PH::$args['ui-api-host']) && is_string(PH::$args['ui-api-host']) )
+            $this->uiApiHost = PH::$args['ui-api-host'];
         if( isset(PH::$args['from']) )
             $this->fromSeq = (int)PH::$args['from'];
         $this->resultFile = PH::$args['result'] ?? preg_replace('/\.json$/', '', $this->changesFile) . ".result.json";
@@ -238,7 +250,9 @@ class SCMAPPLY extends UTIL
                 {
                     $result = array_merge($result, $done);
                     $result['status'] = $status[$seq] = 'ok';
-                    PH::print_stdout("   - " . $label . ": " . ($this->dryRun ? "would send " . $done['url'] : "OK " . $done['http_code']));
+                    PH::print_stdout("   - " . $label . ": " . ($this->dryRun ? "would send " . $done['url'] : "OK " . ($done['http_code'] ?? '')));
+                    if( isset($done['internal']) )
+                        PH::print_stdout("       internal UI API: " . $done['internal']['status'] . ( count($done['internal']['sections']) > 0 ? " (" . implode(", ", $done['internal']['sections']) . ")" : "" ));
                 }
             }
             catch( SCMApplyException $e )
@@ -259,6 +273,73 @@ class SCMAPPLY extends UTIL
     }
 
     private function send(array $req)
+    {
+        $res = $req['method'] == 'INTERNAL' ? array('url' => "https://" . ( $this->dryRun ? "{UI API host}" : $this->uiApiHost() ) . $req['path']) : $this->sendPublic($req);
+        if( isset($req['internal']) && empty($res['skipped_missing']) )
+            $res['internal'] = $this->internalEdit($req);
+        return $res;
+    }
+
+    protected function uiApiHost()
+    {
+        if( $this->uiApiHost === null )
+            $this->uiApiHost = $this->scm->uiApiHost();
+        return $this->uiApiHost;
+    }
+
+    /** one call of the internal UI API: array( 'http_code', 'errors', 'json' ) */
+    protected function internalRequest($method, $url, $body = null)
+    {
+        if( $this->debugAPI )
+            PH::print_stdout("     " . $method . " " . $url . ( $body !== null ? "\n     BODY: " . json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : "" ));
+        return $this->scm->sendSCMAPIRequest($method, $url, $body === null ? false : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), FALSE);
+    }
+
+    /**
+     * the 'internal' part of a request: read the live profile, do not overwrite what was changed in SCM since, write
+     * the entry when a section differs, read it again
+     * @return array 'status' ( would edit | unchanged | done ), 'sections', 'diff', 'url'
+     */
+    protected function internalEdit(array $req)
+    {
+        $in = $req['internal'];
+        $name = $req['object']['name'];
+        $folder = $req['object']['scope'];
+        if( $req['object']['scope_type'] != 'folder' || !isset(SCMInternalProfile::TYPES[$in['prefix'] ?? '']) || !is_array($in['entry'] ?? null) )
+            throw new SCMApplyException("internal part not usable: needs a profile of a folder, a known prefix and an entry");
+        if( $this->dryRun )
+            return array('status' => 'would edit', 'sections' => (array)($in['sections'] ?? array()), 'url' => "https://{UI API host}" . SCMInternalProfile::EDIT_PATH,
+                'note' => 'read through the internal UI API first: written only when a section differs, not when one was changed in SCM since');
+
+        $host = $this->uiApiHost();
+        $get = SCMInternalProfile::getUrl($host, $in['prefix'], $folder, $name);
+        $r = $this->internalRequest('GET', $get);
+        if( $r['http_code'] != 404 && ( $r['errors'] !== null || !is_array($r['json']) ) )
+            throw new SCMApplyException("internal UI API not reachable / not accepted (host " . $host . ")", array('url' => $get, 'http_code' => $r['http_code']));
+        $live = $r['http_code'] == 404 ? null : SCMInternalProfile::entryOf($r['json'], $name);
+        $p = SCMInternalProfile::plan($in, $live);
+        if( $p['status'] == 'absent' )
+            throw new SCMApplyException("internal UI API: profile not found in folder '" . $folder . "' (host " . $host . ")", array('url' => $get));
+        if( $p['status'] == 'conflict' )
+            throw new SCMApplyException("internal UI API: " . $p['message'] . " - make the changes again on the current configuration", array('url' => $get, 'internal' => $p));
+        if( $p['status'] == 'unchanged' )
+            return array('status' => 'unchanged', 'sections' => array(), 'url' => $get);
+
+        $url = "https://" . $host . SCMInternalProfile::EDIT_PATH;
+        $answer = $this->internalRequest('POST', $url, SCMInternalProfile::editBody($in, $live, $name, $folder));
+        if( $answer['errors'] !== null || !SCMInternalProfile::editOk($answer['json']) )
+            throw new SCMApplyException("internal UI API: edit refused, HTTP " . $answer['http_code'] . " "
+                . substr(is_array($answer['json']) ? json_encode($answer['json'], JSON_UNESCAPED_SLASHES) : ( is_string($answer['errors']) ? $answer['errors'] : json_encode($answer['errors']) ), 0, 500),
+                array('url' => $url, 'http_code' => $answer['http_code'], 'internal' => $p));
+        // read again: the sections have to be what was sent
+        $r = $this->internalRequest('GET', $get);
+        $left = SCMInternalProfile::diff($in['entry'], is_array($r['json']) ? SCMInternalProfile::entryOf($r['json'], $name) : null);
+        if( count($left) > 0 )
+            throw new SCMApplyException("internal UI API: the edit was accepted but these sections still differ: " . implode(", ", $left), array('url' => $url, 'internal' => $p));
+        return array('status' => 'done', 'sections' => $p['sections'], 'diff' => $p['diff'], 'url' => $url, 'http_code' => $answer['http_code']);
+    }
+
+    private function sendPublic(array $req)
     {
         $path = $req['path'];
         $id = $req['id'];

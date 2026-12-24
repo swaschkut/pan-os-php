@@ -101,6 +101,7 @@ class SCMCHANGES extends UTIL
     static public function generate($file1, $file2, $outFile = null, $schemaFile = null)
     {
         $docs = array();
+        $sides = array();
         foreach( array($file1, $file2) as $file )
         {
             if( !file_exists($file) )
@@ -110,17 +111,27 @@ class SCMCHANGES extends UTIL
                 derr("error while reading xml file '" . $file . "'", null, FALSE);
             if( !$doc->documentElement->hasAttribute('buckbeak') )
                 derr("'" . $file . "' is not an SCM configuration (in=scm-api://)", null, FALSE);
+            // the sections of security profiles the public API does not have (SCMCommon::INTERNAL_GAPS) are taken out:
+            // the public requests are made without them, their change is the 'internal' part of the request
+            $stripped = tempnam(sys_get_temp_dir(), "scm-changes-") . ".xml";
+            $sides[] = SCMInternalProfile::sides($file, $stripped);
+            $doc = new DOMDocument();
+            $doc->load($stripped, XML_PARSE_BIG_LINES);
+            @unlink($stripped);
+            @unlink(substr($stripped, 0, -4));
             $docs[] = $doc;
         }
 
         $gen = new SCMChangeGenerator($schemaFile);
         $gen->file1 = $file1;
         $gen->file2 = $file2;
-        $result = $gen->run($docs[0], $docs[1]);
-        $json = $gen->toJSON();
+        $gen->run($docs[0], $docs[1]);
+        $result = self::withInternal($gen->result(), $sides[0], $sides[1]);
+        $json = json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
 
         $s = $result['summary'];
-        PH::print_stdout(" * SCM API requests: POST " . $s['POST'] . ", PUT " . $s['PUT'] . ", DELETE " . $s['DELETE'] . " (to review: " . $s['review'] . ")");
+        PH::print_stdout(" * SCM API requests: POST " . $s['POST'] . ", PUT " . $s['PUT'] . ", DELETE " . $s['DELETE'] . " (to review: " . $s['review'] . ")"
+            . ( $s['internal'] > 0 ? "; with sections for the internal UI API: " . $s['internal'] . " (of them without a public request: " . $s['INTERNAL'] . ")" : "" ));
         foreach( $result['warnings'] as $w )
             PH::print_stdout("   - WARNING: " . $w);
         foreach( $result['requests'] as $r )
@@ -134,5 +145,84 @@ class SCMCHANGES extends UTIL
         }
 
         return $json;
+    }
+
+    /**
+     * Adds the part of the security profiles the public SCM API does not have to the requests. $orig / $new: the
+     * profiles of both files (SCMInternalProfile::sides). A profile whose internal part differs:
+     *  - its request (POST / PUT) gets 'internal': array( 'api' => 'internal-ui', 'path', 'prefix', 'sections' (the
+     *    sections that differ), 'entry' (the complete profile as the internal UI API writes it), 'base' (the entry of
+     *    the first file - type=scm-apply does not overwrite a section that was changed in SCM since) ); written by
+     *    type=scm-apply after the public request
+     *  - no public request (only internal sections changed): a request of its own, method INTERNAL
+     *  - not possible (profile of a snippet / device: the internal UI API edit works on folders; sections the import
+     *    could not read from SCM): a warning, the request is to review
+     * 'summary' gets 'INTERNAL' (requests without a public part) and 'internal' (requests with an internal part).
+     */
+    public static function withInternal(array $result, array $orig, array $new): array
+    {
+        $byKey = array();
+        $maxSeq = 0;
+        foreach( $result['requests'] as $i => $r )
+        {
+            $maxSeq = max($maxSeq, (int)$r['seq']);
+            if( $r['method'] != 'DELETE' )
+                $byKey[$r['object']['resource'] . "|" . $r['object']['scope_type'] . "|" . $r['object']['scope'] . "|" . $r['object']['name']] = $i;
+        }
+        $result['summary']['INTERNAL'] = 0;
+        $result['summary']['internal'] = 0;
+        foreach( SCMInternalProfile::changed($orig, $new) as $k )
+        {
+            list( $resource, $scopeType, $scope, $name ) = explode("|", $k, 4);
+            $np = $new[$k];
+            $op = $orig[$k] ?? null;
+            $sections = array();
+            foreach( $np['gaps'] as $section => $v )
+                if( $op === null || !array_key_exists($section, $op['gaps']) || SCMInternalProfile::comparable($op['gaps'][$section]) != SCMInternalProfile::comparable($v) )
+                    $sections[] = $section;
+            if( $op !== null )
+                foreach( array_keys($op['gaps']) as $section )
+                    if( !array_key_exists($section, $np['gaps']) )
+                        $sections[] = $section;
+            $reason = null;
+            if( $scopeType != 'folder' )
+                $reason = "sections only the internal UI API has changed (" . implode(", ", $sections) . ") - not written: it edits profiles of folders only, this one is in " . $scopeType . " '" . $scope . "'";
+            elseif( $op !== null && count( array_intersect( $op['not_read'], SCMCommon::INTERNAL_ONLY_SECTIONS[$resource] ?? array() ) ) > 0 )
+                $reason = "sections only the internal UI API has changed (" . implode(", ", $sections) . ") - not written: the import could not read " . implode(", ", $op['not_read'])
+                    . " of this profile from SCM (no internal UI API answer), an edit would overwrite values pan-os-php never saw";
+            if( $reason !== null )
+            {
+                $result['warnings'][] = $resource . " '" . $name . "' (" . $scopeType . " '" . $scope . "'): " . $reason;
+                if( isset($byKey[$k]) )
+                {
+                    $result['requests'][$byKey[$k]]['warnings'][] = $reason;
+                    if( !$result['requests'][$byKey[$k]]['review'] )
+                    {
+                        $result['requests'][$byKey[$k]]['review'] = TRUE;
+                        $result['summary']['review']++;
+                    }
+                }
+                continue;
+            }
+            $internal = array( 'api' => 'internal-ui', 'path' => SCMInternalProfile::EDIT_PATH, 'prefix' => "profiles/" . $np['type'], 'sections' => $sections, 'entry' => $np['entry'] );
+            if( $op !== null )
+                $internal['base'] = $op['entry'];
+            $result['summary']['internal']++;
+            if( isset($byKey[$k]) )
+            {
+                $result['requests'][$byKey[$k]]['internal'] = $internal;
+                continue;
+            }
+            $result['summary']['INTERNAL']++;
+            $result['requests'][] = array( 'seq' => ++$maxSeq, 'method' => 'INTERNAL', 'path' => SCMInternalProfile::EDIT_PATH, 'id' => null, 'query' => array(),
+                'merge' => FALSE, 'body' => null, 'before' => null,
+                'object' => array( 'resource' => $resource, 'name' => $name, 'scope_type' => $scopeType, 'scope' => $scope, 'position' => null, 'xpath' => null ),
+                'lookup' => array( 'name' => $name, 'folder' => $scope ), 'depends_on' => array(), 'review' => FALSE, 'warnings' => array(), 'internal' => $internal );
+        }
+        if( $result['summary']['internal'] > 0 )
+            $result['notes'][] = "Requests with 'internal': sections of security profiles the public SCM API does not have (antivirus decoder actions, inline ML, inline cloud analysis, "
+                . "rule action default, advanced DNS security) are written through the internal UI API of the tenant (POST " . SCMInternalProfile::EDIT_PATH . " on its UI API host, "
+                . "the call of the SCM web UI) after the public request - type=scm-apply does it and does not overwrite a section that was changed in SCM since.";
+        return $result;
     }
 }
