@@ -497,6 +497,8 @@ class Snippet
                     continue;
                 if( method_exists($store, 'removeSecurityProfile') )
                     $store->removeSecurityProfile( $tmp );
+                elseif( $store instanceof TagStore )
+                    $store->removeTag( $tmp );
                 elseif( is_callable( array($store, 'remove') ) )
                     $store->remove( $tmp );
             }

@@ -274,6 +274,39 @@ class TagStore extends ObjStore
         return $this->createTag($name, $ref);
     }
 
+    /**
+     * The tag a rule / object names while the configuration is loaded. Not found: as findOrCreate() a tag of that name
+     * is made - but in an SCM configuration (folder, snippet, device) it is a placeholder (TMP, no XML), not a tag
+     * object: a snippet is loaded before the folders, so a tag of 'All' that a rule of a snippet uses was made a second
+     * time in the snippet, saved with the configuration and a new object for the SCM API. The placeholder of a snippet
+     * is replaced by the tag of 'All' / of a snippet attached to 'All' once everything is loaded
+     * (Snippet::resolveReferences); a tag that exists nowhere stays a placeholder and is not written.
+     */
+    /** a placeholder for a tag that is no object of this store: no XML (Tag::isTmp), never written */
+    function createTmp($name, $ref = null)
+    {
+        $f = new Tag($name, $this);
+        $this->o[] = $f;
+        $this->nameIndex[$name] = $f;
+        if( $ref !== null )
+            $f->addReference($ref);
+
+        return $f;
+    }
+
+    function findOrCreateWhileLoading($name, $ref = null)
+    {
+        TAG::replaceNamewith( $name );
+        $f = $this->find($name, $ref, TRUE);
+        if( $f !== null )
+            return $f;
+
+        if( is_object($this->owner) && in_array( get_class($this->owner), array( 'Container', 'DeviceCloud', 'DeviceOnPrem', 'Snippet' ), TRUE ) )
+            return $this->createTmp($name, $ref);
+
+        return $this->createTag($name, $ref);
+    }
+
     function API_createTag($name, $ref = null)
     {
         $newTag = $this->createTag($name, $ref);

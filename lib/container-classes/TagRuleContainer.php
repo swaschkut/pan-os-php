@@ -231,7 +231,7 @@ class TagRuleContainer extends ObjRuleContainer
             }
             else
             {
-                $f = $this->centralStore()->findOrCreate($node->textContent, $this);
+                $f = $this->centralStore()->findOrCreateWhileLoading($node->textContent, $this);
                 $this->o[] = $f;
 
                 if( !PH::$shadow_loadreduce )
