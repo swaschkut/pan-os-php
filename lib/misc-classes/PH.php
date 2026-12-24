@@ -2349,6 +2349,7 @@ class PH
      * SCM: is the location part of Prisma Access - a Prisma Access folder (DeviceCloud: Mobile Users, Remote Networks,
      * Service Connections, …), or the folder "Prisma Access" / "Mobile Users Container" or a folder below them.
      * Prisma Access has no zone protection profile (statistics 'zone protection': N/A there).
+     * A snippet: when every folder / device it is attached to is part of Prisma Access (attached nowhere: no).
      */
     public static function scmInPrismaAccess( $location ): bool
     {
@@ -2356,6 +2357,22 @@ class PH
             return FALSE;
         if( get_class( $location ) == 'DeviceCloud' )
             return TRUE;
+        if( get_class( $location ) == 'Snippet' )
+        {
+            $root = $location->owner ?? null;
+            if( !is_object( $root ) || !method_exists( $root, 'getContainers' ) )
+                return FALSE;
+            $attached = 0;
+            foreach( array_merge( $root->getContainers(), $root->getDeviceClouds(), $root->getDeviceOnPrems() ) as $place )
+            {
+                if( !method_exists( $place, 'getAttachedSnippets' ) || !in_array( $location, $place->getAttachedSnippets(), TRUE ) )
+                    continue;
+                if( !self::scmInPrismaAccess( $place ) )
+                    return FALSE;
+                $attached++;
+            }
+            return $attached > 0;
+        }
         for( $c = $location, $i = 0; is_object( $c ) && $i < 50; $c = $c->parentContainer ?? null, $i++ )
         {
             if( !in_array( get_class( $c ), array( 'Container', 'DeviceCloud', 'DeviceOnPrem' ), TRUE ) )

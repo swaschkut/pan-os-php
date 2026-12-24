@@ -98,7 +98,8 @@ class VariableUses
     /**
      * SCM: who takes the placeholder of a variable ("$name" of a rule in a folder / snippet), and the definition each
      * of them uses - the firewalls / deployments whose chain holds the place of the use; a place that serves no device:
-     * the lowest folders it serves (those with no served folder below them).
+     * the lowest folders it serves (those with no served folder below them). Prisma Access (PH::scmInPrismaAccess: its
+     * folders and deployments) is left out - it has no zone protection profile and no zones of its own to name.
      * @return null|array list of array( 'holder' => folder / device, 'chain' => its places nearest first,
      *                    'variable' => Variable|null ) - null: no use of a variable, or no SCM configuration
      */
@@ -116,7 +117,7 @@ class VariableUses
         $chains = self::$scope[$pan]['chains'];
         $served = array();
         foreach( self::$scope[$pan]['holders'] as $h )
-            if( in_array( $place, $chains[spl_object_id( $h )], TRUE ) )
+            if( in_array( $place, $chains[spl_object_id( $h )], TRUE ) && !PH::scmInPrismaAccess( $h ) )
                 $served[] = $h;
         $takers = array_values( array_filter( $served, function( $h ) { return self::isDevice( $h ); } ) );
         if( count( $takers ) === 0 )

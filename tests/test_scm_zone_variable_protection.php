@@ -25,7 +25,10 @@
  *    the '*-all-targets' strings, the statistics 'zone protection' and 'zone protection all-targets'
  *  - a folder loads its rules before its zones: a rule that names a zone of its own folder gets that zone, not a
  *    placeholder next to it (ZoneStore::load_from_domxml)
- * Synthetic tenant: All > F1 (snippet S) > firewalls 001122334401 / 001122334402; All > F2 (snippet S2, no firewall).
+ *  - Prisma Access has no zone protection profile: its folders / deployments are no target of a variable, and a snippet
+ *    that is attached to Prisma Access only is N/A like a Prisma Access folder (PH::scmInPrismaAccess)
+ * Synthetic tenant: All > F1 (snippet S) > firewalls 001122334401 / 001122334402; All > F2 (snippet S2, no firewall);
+ * All > Prisma Access (snippets S and SP).
  *   $z: 'trust' in All, 'dmz' on 001122334402    $y: 'trust' on 001122334401 only    $w: 'lan' in F2    $nowhere: none
  *   zones: trust (F1, profile), lan (F2, profile), dmz (001122334402, no profile - given one later in the test)
  *
@@ -69,8 +72,9 @@ $w( '01_folders', array(
     array( 'id' => 'f-2', 'name' => 'F2', 'parent' => 'All', 'type' => 'container', 'snippets' => array( 'S2' ) ),
     array( 'id' => 'd-a', 'name' => $A, 'parent' => 'F1', 'type' => 'on-prem', 'serial_number' => $A ),
     array( 'id' => 'd-b', 'name' => $B, 'parent' => 'F1', 'type' => 'on-prem', 'serial_number' => $B ),
+    array( 'id' => 'f-pa', 'name' => 'Prisma Access', 'parent' => 'All', 'type' => 'container', 'snippets' => array( 'S', 'SP' ) ),
 ), FALSE );
-$w( '02_snippets', array( array( 'id' => 's-1', 'name' => 'S' ), array( 'id' => 's-2', 'name' => 'S2' ) ), FALSE );
+$w( '02_snippets', array( array( 'id' => 's-1', 'name' => 'S' ), array( 'id' => 's-2', 'name' => 'S2' ), array( 'id' => 's-3', 'name' => 'SP' ) ), FALSE );
 $w( '03_devices', array(), FALSE );
 $var = function( $name, $value, $key, $place ) { return array( 'id' => 'v-' . md5( $name . $place ), 'name' => $name, 'type' => 'zone', 'value' => $value, $key => $place ); };
 $w( 'folders/All/10_variables', array( $var( '$z', 'trust', 'folder', 'All' ) ) );
@@ -93,6 +97,7 @@ $rule = function( $n, $key, $place, $from ) {
 };
 $w( 'snippets/S/60_security-rules-pre', array( $rule( 'r-z', 'snippet', 'S', '$z' ), $rule( 'r-y', 'snippet', 'S', '$y' ), $rule( 'r-undef', 'snippet', 'S', '$nowhere' ) ) );
 $w( 'snippets/S2/60_security-rules-pre', array( $rule( 'r-w', 'snippet', 'S2', '$w' ) ) );
+$w( 'snippets/SP/60_security-rules-pre', array( $rule( 'r-pa', 'snippet', 'SP', '$z' ) ) );
 $w( 'folders/F1/60_security-rules-pre', array( $rule( 'r-direct', 'folder', 'F1', 'trust' ), $rule( 'r-any', 'folder', 'F1', 'any' ) ) );
 
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=scm-export-xml in=scm-export://' . escapeshellarg( $export ) . ' out=' . escapeshellarg( $dir . '/scm.xml' ) . ' 2>&1', $log, $rc );
@@ -156,6 +161,11 @@ eq( array( $matching( $pan, 'all.targets.has.from.query' ), $matching( $pan, 'ta
     'filters: protected on every firewall / on at least one firewall; all.has.from.query still reads the placeholder itself' );
 eq( array( $stat( $pan->findSnippet( 'S' ) ), $stat( $pan->findSnippet( 'S2' ) ), $stat( $f1 ) ), array( array( 0, 0, 3 ), array( 1, 1, 1 ), array( 1, 1, 2 ) ),
     "statistics 'zone protection' / 'zone protection all-targets' / allow rules: snippet S 0 of 3, S2 1 of 1, F1 1 of 2 (from any is never protected)" );
+
+eq( array( PH::scmInPrismaAccess( $pan->findSnippet( 'SP' ) ), PH::scmInPrismaAccess( $pan->findSnippet( 'S' ) ), PH::scmInPrismaAccess( $pan->findSnippet( 'S2' ) ),
+        $stat( $pan->findSnippet( 'SP' ) ), in_array( 'r-pa', $matching( $pan, 'all.targets.has.from.query' ), TRUE ) ),
+    array( TRUE, FALSE, FALSE, array( 'N/A', 'N/A', 1 ), FALSE ),
+    'Prisma Access: a snippet attached to it only is N/A; snippet S is attached to F1 as well - its rules are read for the two firewalls only (checks above)' );
 
 // the zone behind $z on the second firewall gets a profile: the rule is protected on every firewall
 $doc = new DOMDocument();
