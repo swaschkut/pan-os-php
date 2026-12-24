@@ -697,6 +697,10 @@ class ZoneRuleContainer extends ObjRuleContainer
      */
     public function targetsForZone($zoneName)
     {
+        $scm = $this->scmVariableTargets($zoneName);
+        if( $scm !== null )
+            return $scm;
+
         $resolved = $this->resolveTargets($zoneName);
         if( $resolved === null )
             return null;
@@ -722,6 +726,56 @@ class ZoneRuleContainer extends ObjRuleContainer
         if( count($ret) == 0 )
             $ret['---'] = array('zone' => $this->centralStore()->findOrCreate($zoneName), 'status' => 'no-target', 'candidates' => array());
 
+        return $ret;
+    }
+
+    /**
+     * SCM: a zone that is the placeholder of a variable ("$name" in a rule of a folder / snippet) has no zone protection
+     * profile itself - the zone is the one the variable names on each firewall that takes the rule. Per firewall
+     * (VariableUses::servedBy; no firewall below: per lowest folder): the value of the nearest definition, and the zone
+     * of that name in the firewall's own places (itself, its snippets, the folders above).
+     * @return null|array  name of the firewall / folder => array('zone' => Zone, 'status' => found | missing,
+     *                     'candidates' => array(zone name => Zone) or array(), 'value' => name of the zone or null);
+     *                     'missing' (no value for this firewall, or no zone of that name) carries the placeholder. null: no variable.
+     */
+    private function scmVariableTargets($zoneName)
+    {
+        if( !is_string($zoneName) || $zoneName === '' || $zoneName[0] !== '$' || !class_exists('VariableUses') )
+            return null;
+        $placeholder = null;
+        foreach( $this->o as $z )
+            if( $z !== null && $z->name() === $zoneName )
+            {
+                $placeholder = $z;
+                break;
+            }
+        if( $placeholder === null || !VariableUses::isVariablePlaceholder($placeholder) )
+            return null;
+        $served = VariableUses::servedBy($placeholder);
+        if( $served === null || count($served) == 0 )
+            return null;
+
+        $ret = array();
+        foreach( $served as $s )
+        {
+            $found = null;
+            $value = $s['variable'] !== null ? $s['variable']->value() : null;
+            if( $value !== null && $value !== '' )
+                foreach( $s['chain'] as $level )
+                {
+                    if( !isset($level->zoneStore) || !is_object($level->zoneStore) )
+                        continue;
+                    $z = $level->zoneStore->find($value);
+                    if( $z !== null && !$z->isTmp() )
+                    {
+                        $found = $z;
+                        break;
+                    }
+                }
+            // 'candidates': the zone by its name, so the '*-all-targets' columns say which zone a firewall gets
+            $ret[$s['holder']->name()] = array('zone' => $found !== null ? $found : $placeholder, 'status' => $found !== null ? 'found' : 'missing',
+                'candidates' => $found !== null ? array($value => $found) : array(), 'value' => $value);
+        }
         return $ret;
     }
 

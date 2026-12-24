@@ -24,6 +24,8 @@
  *   an object that exists only in another folder stays refused
  * - type=securityprofile virus.alert-only-set / wildfire.alert-only-set: also on the combined antivirus and WildFire
  *   profile of SCM (securityprofiletype=virus / wildfire-analysis reach it), each its part
+ * - SecurityRule::securityProfileGroup_obj(): a group set on a rule of a snippet in memory is found in 'All' (the
+ *   statistics of a playbook that runs in memory counted such a rule as without profiles)
  * Synthetic: tests/input/SCM-import.xml with objects added here.
  *
  *   php tests/test_scm_plan_snippet_combined.php
@@ -89,6 +91,29 @@ eq( array( PH::findForLocation( $s, 'securityProfileGroupStore', 'Folder-Only' )
     array( null, null, null ), 'snippet: a group that exists only in another folder is not found, nor an unknown or empty name' );
 eq( array( is_object( PH::findForLocation( $f, 'securityProfileGroupStore', 'Folder-Only' ) ), is_object( PH::findForLocation( $f, 'securityProfileGroupStore', 'Alert-Only' ) ) ), array( TRUE, TRUE ),
     'folder: as before - its own objects and those of its parents' );
+
+// a group set in memory (a playbook that runs in memory): the rule points to the group of 'All' at once
+$memRule = null;
+foreach( $s->securityRules->rules() as $r )
+    if( $r->action() === 'allow' && $r->securityProfileType() === 'none' )
+    {
+        $memRule = $r;
+        break;
+    }
+$memRule->setSecurityProfileGroup( 'Alert-Only' );
+$inAll = $memRule->securityProfileGroup_obj();
+$memRule->setSecurityProfileGroup( 'Folder-Only' );
+// the object of the name before is not kept for another name: asked again through a second rule
+$other = null;
+foreach( $s->securityRules->rules() as $r )
+    if( $r !== $memRule && $r->action() === 'allow' && $r->securityProfileType() === 'none' )
+    {
+        $other = $r;
+        break;
+    }
+$other->setSecurityProfileGroup( 'Folder-Only' );
+eq( array( is_object( $inAll ) && $inAll->name() === 'Alert-Only' && $inAll->owner->owner->name() === 'All', $other->securityProfileGroup_obj() ), array( TRUE, null ),
+    "snippet rule, group set in memory: its group object is the one of 'All'; a group of another folder gives none" );
 
 // ---- the rule actions
 list( $rc, $log, $x ) = $run( 'in.xml', 'group.xml', "type=rule location=any 'actions=securityProfile-Group-Set:Alert-Only' 'filter=!(secprof is.set) and (action is.allow)'" );

@@ -1129,7 +1129,10 @@ trait StatCollectorTrait
                 return $rules;
             return array_filter( $rules, function( $rule ) { return !PH::scmInPrismaAccess( $rule->owner->owner ); } );
         };
-        $filter_array = array('query' => $generalFilter_allow."!(from is.any) and (from all.has.from.query subquery1)", 'subquery1' => "zpp is.set" );
+        // SCM: there is no first-template-stack reading to keep - a from-zone that is a variable ("$name" in a rule of a
+        // folder / snippet) is the zone the variable names on each firewall that takes the rule, so 'zone protection'
+        // reads per firewall as 'zone protection all-targets' does (before: such a rule was never protected)
+        $filter_array = array('query' => $generalFilter_allow."!(from is.any) and (from ".( $is_SCM ? "all.targets.has.from.query" : "all.has.from.query" )." subquery1)", 'subquery1' => "zpp is.set" );
         $stdoutarray['zone protection'] = count( $notPrismaAccess( $sub_ruleStore->rules( $filter_array ) ) );
         // 'zone protection all-targets': every from-zone protected on every serial/vsys the rule is pushed to (Target honoured)
         $filter_array = array('query' => $generalFilter_allow."!(from is.any) and (from all.targets.has.from.query subquery1)", 'subquery1' => "zpp is.set" );

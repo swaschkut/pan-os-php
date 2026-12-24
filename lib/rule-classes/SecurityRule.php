@@ -628,7 +628,10 @@ class SecurityRule extends RuleWithUserID
 
         if( $this->secprofgroup_obj ==  null )
         {
-            $this->secprofgroup_obj = $this->owner->owner->securityProfileGroupStore->find( $this->secprofgroup );
+            // SCM: a rule of a snippet can use a group of 'All' / of the snippets attached to 'All' - the store of the
+            // snippet does not look there (a group set in memory, e.g. securityProfile-Group-Set in a playbook that runs
+            // in memory, was not found: the statistics counted the rule as without profiles until the file was loaded again)
+            $this->secprofgroup_obj = PH::findForLocation( $this->owner->owner, 'securityProfileGroupStore', $this->secprofgroup );
         }
         return $this->secprofgroup_obj;
     }

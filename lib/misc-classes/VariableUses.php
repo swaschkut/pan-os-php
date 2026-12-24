@@ -48,6 +48,9 @@ class VariableUses
     /** @var WeakMap|null configuration => array( 'holders' => [], 'chains' => [spl => levels] ) */
     private static $scope = null;
 
+    /** @var WeakMap|null place => array( name => servedBy() ) - made anew with every bind */
+    private static $served = null;
+
     /** @var WeakMap|null Panorama loaded / changed, its variables not bound yet: needed() does it */
     private static $pending = null;
 
@@ -90,6 +93,50 @@ class VariableUses
         if( self::$uses === null || !is_object( $object ) || !isset( self::$uses[$object] ) )
             return null;
         return self::$uses[$object];
+    }
+
+    /**
+     * SCM: who takes the placeholder of a variable ("$name" of a rule in a folder / snippet), and the definition each
+     * of them uses - the firewalls / deployments whose chain holds the place of the use; a place that serves no device:
+     * the lowest folders it serves (those with no served folder below them).
+     * @return null|array list of array( 'holder' => folder / device, 'chain' => its places nearest first,
+     *                    'variable' => Variable|null ) - null: no use of a variable, or no SCM configuration
+     */
+    public static function servedBy( $object ): ?array
+    {
+        $u = self::of( $object );
+        if( $u === null || !is_object( $u['location'] ) )
+            return null;
+        $place = $u['location'];
+        if( self::$served !== null && isset( self::$served[$place][$u['name']] ) )
+            return self::$served[$place][$u['name']];
+        $pan = self::rootOf( $place );
+        if( !( $pan instanceof BuckbeakConf || $pan instanceof FawkesConf ) || self::$scope === null || !isset( self::$scope[$pan] ) )
+            return null;
+        $chains = self::$scope[$pan]['chains'];
+        $served = array();
+        foreach( self::$scope[$pan]['holders'] as $h )
+            if( in_array( $place, $chains[spl_object_id( $h )], TRUE ) )
+                $served[] = $h;
+        $takers = array_values( array_filter( $served, function( $h ) { return self::isDevice( $h ); } ) );
+        if( count( $takers ) === 0 )
+        {
+            $above = array();
+            foreach( $served as $h )
+                foreach( $chains[spl_object_id( $h )] as $level )
+                    if( $level !== $h )
+                        $above[spl_object_id( $level )] = TRUE;
+            $takers = array_values( array_filter( $served, function( $h ) use ( $above ) { return !isset( $above[spl_object_id( $h )] ); } ) );
+        }
+        $out = array();
+        foreach( $takers as $h )
+            $out[] = array( 'holder' => $h, 'chain' => $chains[spl_object_id( $h )], 'variable' => self::nearest( $chains[spl_object_id( $h )], $u['name'] ) );
+        if( self::$served === null )
+            self::$served = new WeakMap();
+        $list = isset( self::$served[$place] ) ? self::$served[$place] : array();
+        $list[$u['name']] = $out;
+        self::$served[$place] = $list;
+        return $out;
     }
 
     /** undefined: used where a firewall / folder takes it, and no definition serves any of them */
@@ -267,6 +314,7 @@ class VariableUses
             self::$scope = new WeakMap();
         }
         self::$scope[$pan] = array( 'holders' => $holders, 'chains' => $chains );
+        self::$served = new WeakMap();
 
         // the holders each place serves (their chain holds the place)
         $servedBy = array();
