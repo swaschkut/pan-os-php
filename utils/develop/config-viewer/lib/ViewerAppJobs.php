@@ -1130,25 +1130,97 @@ trait ViewerAppJobs
             'sensitive' => $done && $p['role'] !== 'read' && !isset( $user['token'] ) ? $this->sensitiveFiles( $p, $j ) : array() );
     }
 
-    /** @return array 'name', 'content' of one result file; server paths are replaced in the content */
-    public function jobFile( array $user, $pid, $jid, string $name ): array
+    /** a result file of a finished run by its name in the list of the run: 'run' (row of the run), 'name', 'size', 'path' */
+    private function jobFileEntry( array $user, $pid, $jid, string $name ): array
     {
         $p = $this->projectGet( $user, $pid, 'read' );
         self::needUnlimited( $p, 'a run' );
         $j = $this->jobRow( $p, $jid );
         if( !in_array( $j['state'], array( 'done', 'failed' ), TRUE ) )
             throw new ViewerException( 'the run is not finished', 409 );
+        // the name comes from the list of the folder, never from the request
         foreach( $this->jobFiles( $p, $j['jid'] ) as $f )
             if( $f['name'] === $name )
-            {
-                if( $f['size'] > self::JOB_FILE_MAX )
-                    throw new ViewerException( 'file too large', 413 );
-                // the name comes from the list of the folder, never from the request. A log / text: server paths hidden;
-                // a result (XML, HTML, JSON, CSV) as it is - a replacement would break it (the XML tree, a download)
-                $content = (string)file_get_contents( $this->jobDir( $p, $j['jid'] ) . '/' . $f['name'] );
-                return array( 'name' => basename( $f['name'] ), 'content' => preg_match( '/\.(xml|html?|json|csv)$/i', $f['name'] ) ? $content : $this->hidePaths( $content ) );
-            }
+                return $f + array( 'run' => $j, 'path' => $this->jobDir( $p, $j['jid'] ) . '/' . $f['name'] );
         throw new ViewerException( 'not found', 404 );
+    }
+
+    /** a result (XML, HTML, JSON, CSV) is sent as it is - a replacement would break it (the XML tree, a download); a log / text: server paths hidden */
+    private static function jobFileAsItIs( string $name ): bool
+    {
+        return (bool)preg_match( '/\.(xml|html?|json|csv)$/i', $name );
+    }
+
+    /** @return array 'name', 'content' of one result file; server paths are replaced in the content */
+    public function jobFile( array $user, $pid, $jid, string $name ): array
+    {
+        $f = $this->jobFileEntry( $user, $pid, $jid, $name );
+        // the content is held in memory (shown in the page, MCP): not a file of any size. The download: jobFileDownload()
+        if( $f['size'] > self::JOB_FILE_MAX )
+            throw new ViewerException( 'file too large', 413 );
+        $content = (string)file_get_contents( $f['path'] );
+        return array( 'name' => basename( $f['name'] ), 'content' => self::jobFileAsItIs( $f['name'] ) ? $content : $this->hidePaths( $content ) );
+    }
+
+    /**
+     * The download of one result file, of any size: a result (XML, HTML, JSON, CSV) is sent from the disk ('path'), never
+     * read into memory - an export of some hundred MB (exportToExcel of a large Panorama) can be downloaded. A log / text
+     * has its server paths replaced and is held in memory for that ('content', up to JOB_FILE_MAX).
+     * @return array 'name' and 'path' or 'content'
+     */
+    public function jobFileDownload( array $user, $pid, $jid, string $name ): array
+    {
+        $f = $this->jobFileEntry( $user, $pid, $jid, $name );
+        if( self::jobFileAsItIs( $f['name'] ) )
+            return array( 'name' => basename( $f['name'] ), 'path' => $f['path'] );
+        if( $f['size'] > self::JOB_FILE_MAX )
+            throw new ViewerException( 'file too large', 413 );
+        return array( 'name' => basename( $f['name'] ), 'content' => $this->hidePaths( (string)file_get_contents( $f['path'] ) ) );
+    }
+
+    /**
+     * One result file as a zip (<name>.zip with the file in it): the download of a large result in a fraction of its
+     * size - an HTML / XML / JSON export shrinks to about a tenth. Written to the folder of the run zips and removed by
+     * the caller once it is opened, as jobZip().
+     * @return array 'path' of the zip, 'name' of the download
+     */
+    public function jobFileZip( array $user, $pid, $jid, string $name ): array
+    {
+        $f = $this->jobFileEntry( $user, $pid, $jid, $name );
+        $asItIs = self::jobFileAsItIs( $f['name'] );
+        if( !$asItIs && $f['size'] > self::JOB_FILE_MAX )
+            throw new ViewerException( 'file too large', 413 );
+        $path = $this->runZipPath( $f['size'] );
+        // some hundred MB are compressed
+        set_time_limit( 900 );
+        $zip = new ZipArchive();
+        $ok = $zip->open( $path, ZipArchive::CREATE | ZipArchive::EXCL ) === TRUE;
+        if( $ok )
+            $ok = $asItIs ? $zip->addFile( $f['path'], basename( $f['name'] ) ) : $zip->addFromString( basename( $f['name'] ), $this->hidePaths( (string)file_get_contents( $f['path'] ) ) );
+        if( !$ok || !$zip->close() )
+        {
+            if( is_file( $path ) )
+                unlink( $path );
+            throw new ViewerException( 'the zip can not be written', 500 );
+        }
+        return array( 'path' => $path, 'name' => preg_replace( '/[^A-Za-z0-9._-]/', '_', basename( $f['name'] ) ) . '.zip' );
+    }
+
+    /** the path of a new zip in the folder of the run zips (central/run-zip); zips of before are removed, the free disk space is checked */
+    private function runZipPath( int $bytes ): string
+    {
+        self::needZip();
+        $tmp = $this->dataDir . '/central/run-zip';
+        if( !is_dir( $tmp ) && !mkdir( $tmp, 0700, TRUE ) )
+            throw new ViewerException( 'the folder of the zip can not be made', 500 );
+        // zips of before (cut off while they were made): not kept
+        foreach( (array)glob( $tmp . '/*' ) as $old )
+            if( is_file( $old ) && time() - (int)filemtime( $old ) > 3600 )
+                @unlink( $old );
+        $free = disk_free_space( $tmp );
+        if( $free !== FALSE && $bytes > $free )
+            throw new ViewerException( 'not enough free disk space for the zip', 507 );
+        return $tmp . '/' . bin2hex( random_bytes( 8 ) ) . '.zip';
     }
 
     /**
@@ -1168,20 +1240,9 @@ trait ViewerAppJobs
         $files = $this->jobFiles( $p, $j['jid'] );
         if( count( $files ) === 0 )
             throw new ViewerException( 'the run has no result files', 404 );
-        self::needZip();
-        $tmp = $this->dataDir . '/central/run-zip';
-        if( !is_dir( $tmp ) && !mkdir( $tmp, 0700, TRUE ) )
-            throw new ViewerException( 'the folder of the zip can not be made', 500 );
-        // zips of before (cut off while they were made): not kept
-        foreach( (array)glob( $tmp . '/*' ) as $old )
-            if( is_file( $old ) && time() - (int)filemtime( $old ) > 3600 )
-                @unlink( $old );
-        $free = disk_free_space( $tmp );
-        if( $free !== FALSE && array_sum( array_column( $files, 'size' ) ) > $free )
-            throw new ViewerException( 'not enough free disk space for the zip', 507 );
+        $path = $this->runZipPath( (int)array_sum( array_column( $files, 'size' ) ) );
         // a large export: thousands of files
         set_time_limit( 600 );
-        $path = $tmp . '/' . bin2hex( random_bytes( 8 ) ) . '.zip';
         $dir = $this->jobDir( $p, $j['jid'] );
         $zip = new ZipArchive();
         $ok = $zip->open( $path, ZipArchive::CREATE | ZipArchive::EXCL ) === TRUE;

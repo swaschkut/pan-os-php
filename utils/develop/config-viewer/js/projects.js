@@ -578,7 +578,9 @@ async function showProject(pid) {
                             return el('span', { class: 'filelink' },
                                 runFileViewable(f.name) ? el('a', { href: runFileLink(pid, r.jid, f.name), target: '_blank', rel: 'noopener', title: 'show the file in a new tab', text: f.name }) : el('a', { href: dl, text: f.name }),
                                 el('span', { class: 'muted', text: ' ' + fmtSize(f.size) }),
-                                runFileViewable(f.name) ? el('a', { class: 'filedl', href: dl, title: 'download ' + f.name, text: 'download' }) : null); }))) ];
+                                runFileViewable(f.name) ? el('a', { class: 'filedl', href: dl, title: 'download ' + f.name, text: 'download' }) : null,
+                                // a large file: also as a zip
+                                f.size > RUN_FILE_ZIP_FROM ? el('a', { class: 'filedl', href: dl + '?zip=1', title: 'download ' + f.name + '.zip - the same file, compressed', text: 'zip' }) : null); }))) ];
                 })));
             return runs.some(r => r.state === 'waiting' || r.state === 'queued' || r.state === 'running');
         }

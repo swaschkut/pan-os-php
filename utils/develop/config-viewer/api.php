@@ -1149,13 +1149,38 @@ try
             }
             if( $n >= 6 && $method === 'GET' && $route[4] === 'files' )
             {
-                $f = $app->jobFile( $user, $pid, $route[3], implode( '/', array_map( 'rawurldecode', array_slice( $route, 5 ) ) ) );
+                $name = implode( '/', array_map( 'rawurldecode', array_slice( $route, 5 ) ) );
+                // ?zip=1: the file as a zip - a large result in a fraction of its size
+                $asZip = isset( $_GET['zip'] ) && $_GET['zip'] === '1';
+                $f = $asZip ? $app->jobFileZip( $user, $pid, $route[3], $name ) : $app->jobFileDownload( $user, $pid, $route[3], $name );
+                $h = null;
+                if( isset( $f['path'] ) )
+                {
+                    // sent from the disk in pieces: a file of any size, nothing of it in memory
+                    $size = filesize( $f['path'] );
+                    $h = fopen( $f['path'], 'rb' );
+                    // the zip is removed before it is sent: nothing stays when the download is cut off
+                    if( $asZip )
+                        unlink( $f['path'] );
+                    if( $h === FALSE )
+                        throw new ViewerException( 'the file can not be read', 500 );
+                }
                 $viewerAudit['download'] = TRUE;
                 viewerAudit( 200 );
-                header( 'Content-Type: application/octet-stream' );
+                header( 'Content-Type: ' . ( $asZip ? 'application/zip' : 'application/octet-stream' ) );
                 header( 'Content-Disposition: attachment; filename="' . preg_replace( '/[^A-Za-z0-9._-]/', '_', $f['name'] ) . '"' );
-                header( 'Content-Length: ' . strlen( $f['content'] ) );
-                print $f['content'];
+                header( 'X-Content-Type-Options: nosniff' );
+                header( 'Content-Length: ' . ( $h !== null ? $size : strlen( $f['content'] ) ) );
+                if( $h === null )
+                {
+                    print $f['content'];
+                    exit;
+                }
+                // a slow line: the download of some hundred MB is not cut off by the time limit; no output buffer holds the file
+                set_time_limit( 0 );
+                while( ob_get_level() > 0 )
+                    ob_end_clean();
+                fpassthru( $h );
                 exit;
             }
         }

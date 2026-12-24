@@ -20,6 +20,8 @@ const RUN_FILE_TREE_OPEN_MAX = 3000;
 const RUN_FILE_TREE_CHUNK = 500;
 // more than this is not put into the page (the browser gets slow) - download it
 const RUN_FILE_VIEW_MAX = 30 * 1048576;
+// from this size a result file is also offered as a zip (list of runs, page of the file)
+const RUN_FILE_ZIP_FROM = 10 * 1048576;
 
 function runFileIsText(name) { return RUN_FILE_TEXT.test(name); }
 // shown in a tab of its own: text, XML and HTML
@@ -239,7 +241,9 @@ async function showRunFile(pid, jid, name, q0) {
     }
     if (!runFileIsText(f.name) || f.size > RUN_FILE_VIEW_MAX) {
         head.append(el('p', { text: !runFileViewable(f.name) ? 'This kind of file is not shown in the page.' : 'The file is too large to show it in the page.' }),
-            el('p', {}, el('a', { href: url, text: 'Download ' + f.name })));
+            el('p', {}, el('a', { href: url, text: 'Download ' + f.name }),
+                // a large file: also as a zip - a fraction of the size (an HTML / XML / JSON export: about a tenth)
+                f.size > RUN_FILE_ZIP_FROM ? [' ', el('a', { class: 'button', href: url + '?zip=1', text: 'Download as zip', title: f.name + '.zip - the same file, compressed' })] : null));
         main.replaceChildren(head);
         return;
     }

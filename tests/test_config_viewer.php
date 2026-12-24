@@ -1852,6 +1852,36 @@ eq( array( status( $plain ), status( $zr ), array_keys( $zl ) === $listed, count
     strpos( (string)( $zl['extra.log'] ?? '' ), 'at <data>' ) === 0, glob( $data . '/central/run-zip/*' ) ),
     array( 200, 200, TRUE, 0, '{"data":[]}', TRUE, array() ), 'runs: all files as one zip - the files of the list, nothing hidden, no path of the server, no copy stays' );
 eq( array( status( $bob->call( 'GET', $run . '/zip' ) ), status( $alice->call( 'GET', dirname( $run ) . '/' . str_repeat( 'a', 32 ) . '/zip' ) ) ), array( 404, 404 ), 'runs: zip only for members of the project, only of a run of it' );
+// a result larger than the limit of the page (JOB_FILE_MAX): downloaded from the disk, of any size - and as a zip of its own
+$bigSize = ViewerApp::JOB_FILE_MAX + 1048576;
+foreach( array( 'big.html', 'big.log' ) as $bn )
+{
+    $bh = fopen( $zipDir . '/' . $bn, 'wb' );
+    fwrite( $bh, '<html>start' );
+    ftruncate( $bh, $bigSize - 3 );
+    fseek( $bh, 0, SEEK_END );
+    fwrite( $bh, 'end' );
+    fclose( $bh );
+}
+$big = $alice->call( 'GET', $run . '/files/big.html' );
+eq( array( status( $big ), is_string( $big[1] ) ? strlen( $big[1] ) : -1, is_string( $big[1] ) ? substr( $big[1], 0, 11 ) . substr( $big[1], -3 ) : '' ), array( 200, $bigSize, '<html>startend' ),
+    'runs: a result file larger than ' . ( ViewerApp::JOB_FILE_MAX / 1048576 ) . ' MB is downloaded, complete' );
+unset( $big );
+eq( status( $alice->call( 'GET', $run . '/view/big.html' ) ), 413, 'runs: … but not shown in the page' );
+$bz = $alice->call( 'GET', $run . '/files/big.html?zip=1' );
+$bzHead = implode( "\n", $alice->headers );
+$bzSize = is_string( $bz[1] ) ? strlen( $bz[1] ) : -1;
+$bl = $zipOf( $bz[1] );
+eq( array( status( $bz ), array_keys( $bl ), strlen( (string)( $bl['big.html'] ?? '' ) ), $bzSize > 0 && $bzSize < 1048576, (bool)preg_match( '/filename="big\.html\.zip"/', $bzHead ), (bool)preg_match( '#Content-Type: application/zip#i', $bzHead ),
+    glob( $data . '/central/run-zip/*' ) ), array( 200, array( 'big.html' ), $bigSize, TRUE, TRUE, TRUE, array() ), 'runs: one result file as a zip (?zip=1) - the file complete, a fraction of the size, no copy stays' );
+unset( $bz, $bl );
+$lz = $zipOf( $alice->call( 'GET', $run . '/files/extra.log?zip=1' )[1] );
+eq( array( array_keys( $lz ), strpos( (string)( $lz['extra.log'] ?? '' ), 'at <data>' ) ), array( array( 'extra.log' ), 0 ), 'runs: a log as a zip - no path of the server' );
+eq( array( status( $alice->call( 'GET', $run . '/files/big.log' ) ), status( $alice->call( 'GET', $run . '/files/big.log?zip=1' ) ) ), array( 413, 413 ), 'runs: a log / text larger than the limit stays refused (its server paths are replaced in memory)' );
+eq( array( status( $bob->call( 'GET', $run . '/files/big.html?zip=1' ) ), status( $bob->call( 'GET', $run . '/files/big.html' ) ), status( $alice->call( 'GET', $run . '/files/' . rawurlencode( '../../viewer.sqlite' ) . '?zip=1' ) ) ),
+    array( 404, 404, 404 ), 'runs: download / zip of a file only for members of the project, no file outside the run' );
+unlink( $zipDir . '/big.html' );
+unlink( $zipDir . '/big.log' );
 exec( 'rm -rf ' . escapeshellarg( $zipDir . '/scm-export' ) . ' ' . escapeshellarg( $zipDir . '/.sensitive' ) . ' ' . escapeshellarg( $zipDir . '/.panconfkeystore' ) . ' ' . escapeshellarg( $zipDir . '/extra.log' ) );
 eq( status( $alice->call( 'GET', $run . '/files/nosuchfile' ) ), 404, 'runs: unknown file' );
 eq( count( $alice->call( 'GET', $J . '/runs' )[1]['runs'] ?? array() ), 1, 'runs: list' );
