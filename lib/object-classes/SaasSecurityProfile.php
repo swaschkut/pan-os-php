@@ -87,6 +87,18 @@ class SaasSecurityProfile
         return $ret;
     }
 
+    // the XPath of the profile in its store, as every other security profile has it (API_setName() and
+    // API_setDescription() call it - before: "Call to undefined method SaasSecurityProfile::getXPath()")
+    /**
+     * @return string
+     */
+    public function &getXPath()
+    {
+        $str = $this->owner->getSecurityProfileStoreXPath() . "/entry[@name='" . $this->name . "']";
+
+        return $str;
+    }
+
     /**
      * @param string $newName
      */

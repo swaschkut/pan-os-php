@@ -399,6 +399,21 @@ class ObjStore
     }
 
     /**
+     * the name of this store at its owner ("zoneStore", "securityProfileGroupStore", …): the property of the owner
+     * that holds it. resultingObjectSet() asks every store for it and only six store classes had the method ("Call to
+     * undefined method SecurityProfileGroupStore::storeName()", e.g. type=securityprofilegroup with
+     * loadpanoramapushedconfig)
+     */
+    public function storeName()
+    {
+        if( is_object($this->owner) )
+            foreach( get_object_vars($this->owner) as $property => $value )
+                if( $value === $this )
+                    return $property;
+        return lcfirst(get_class($this));
+    }
+
+    /**
      * Returns an Array with all Address|AddressGroup inside this store
      * @return Tag[]|Schedule[]
      */

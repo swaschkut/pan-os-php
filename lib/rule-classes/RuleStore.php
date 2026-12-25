@@ -1972,10 +1972,12 @@ class RuleStore
     {
         if( is_string($rule) )
         {
+            $name = $rule;
             $rule = $this->find($rule);
             /** @var Rule|SecurityRule|NatRule|DecryptionRule|AppOverrideRule|CaptivePortalRule|PbfRule|QoSRule|DoSRule $rule */
+            // the name that was asked for (before: $rule->name() on the null that find() returned)
             if( $rule === null )
-                derr("cannot find a rule named '{$rule->name()}'");
+                derr("cannot find a rule named '{$name}'");
             return $this->getRulePosition($rule);
         }
         elseif( !is_object($rule) )

@@ -128,5 +128,25 @@ $v2 = $call( function() use ( $v, $pan ) { return array( $v->addressStore->paren
 eq( $v2, array( TRUE, TRUE ), 'the parent store of the address / service store of a vsys is the shared one, as before' );
 eq( preg_match( '/RAW HTTP POST Content: \{\$properParams\}/', (string)file_get_contents( $repo . '/lib/misc-classes/PanAPIConnector.php' ) ), 0, 'the API debug line does not print a variable that does not exist' );
 
+// ---- second part: the calls of the survey that can be reached (group B)
+// storeName() of a store that had none: resultingObjectSet() asks every store for it
+eq( array( $call( function() use ( $v ) { return $v->securityProfileGroupStore->storeName(); } ), $call( function() use ( $v ) { return $v->zoneStore->storeName(); } ),
+    $call( function() use ( $v ) { return $v->tagStore->storeName(); } ), $call( function() use ( $v ) { return is_array( $v->securityProfileGroupStore->resultingObjectSet() ); } ) ),
+    array( 'securityProfileGroupStore', 'zoneStore', 'tagStore', TRUE ), 'ObjStore::storeName(): the property of the owner that holds the store; resultingObjectSet() of a store without a method of its own' );
+$noName = array();
+foreach( get_declared_classes() as $class )
+    if( ( $class === 'ObjStore' || is_subclass_of( $class, 'ObjStore' ) ) && !method_exists( $class, 'storeName' ) )
+        $noName[] = $class;
+eq( $noName, array(), 'every store class has storeName()' );
+eq( array( method_exists( 'SaasSecurityProfile', 'getXPath' ), method_exists( 'PredefinedSecurityProfileURL', 'getXPath' ) ), array( TRUE, TRUE ),
+    'SaasSecurityProfile and PredefinedSecurityProfileURL have getXPath() (API_setName() / API_setDescription() call it)' );
+// a placeholder security profile: rewriteXML() does nothing
+eq( $call( function() use ( $v ) { $p = $v->securityProfileGroupStore->owner->AntiVirusProfileStore->createTmp( 'tmp-profile' ); $p->rewriteXML(); return get_class( $p ) . ':' . ( $p->isTmp() ? 'tmp' : 'real' ); } ),
+    'SecurityProfile:tmp', 'SecurityProfile::rewriteXML() on a placeholder (before: Call to undefined method SecurityProfile::isTmpAddr())' );
+$msg = $call( function() use ( $v ) { return $v->securityRules->getRulePosition( 'no-such-rule' ); } );
+eq( array( is_string( $msg ) && strpos( $msg, "cannot find a rule named 'no-such-rule'" ) !== FALSE, $call( function() use ( $v ) { return $v->securityRules->getRulePosition( 'r1' ); } ) ), array( TRUE, 0 ),
+    'RuleStore::getRulePosition() of a name that is no rule: the message names it (before: a call on null)' );
+eq( is_file( $repo . '/utils/lib/DIFFnew.php' ), FALSE, 'utils/lib/DIFFnew.php (used by no type) is removed' );
+
 echo "\n" . $checks . " checks, " . $failed . " failed\n";
 exit( $failed ? 1 : 0 );

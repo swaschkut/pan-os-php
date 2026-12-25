@@ -153,7 +153,8 @@ class SecurityProfile
 
     public function rewriteXML()
     {
-        if( $this->isTmpAddr() )
+        // a placeholder has no XML to write (before: isTmpAddr(), a method of an address)
+        if( $this->isTmp() || $this->xmlroot === null )
             return;
 
         DH::clearDomNodeChilds($this->xmlroot);
