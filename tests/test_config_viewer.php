@@ -1910,6 +1910,19 @@ $m = $alice->call( 'GET', 'meta' )[1]['types'] ?? array();
 eq( array( isset( $m['rule']['exports']['exportToExcel'] ) || isset( $m['rule']['exports']['exporttoexcel'] ), count( $m['address']['exports'] ?? array() ) > 0,
     isset( $m['device']['exports']['display-shadowrule'] ), isset( $m['device']['exports']['threat-report-bp-change-plan'] ) ),
     array( TRUE, TRUE, FALSE, FALSE ), 'exports: offered per type; actions that need a live device are no export' );
+// the options of a report come from utils/lib/util_action_filter.json (generated) and the allow list action-classes.json:
+// both have to be built again with every new action / option - the rule export offers the new option, the variables
+// report is an export
+$ruleFields = array();
+foreach( $m['rule']['exports'] ?? array() as $an => $ad )
+    if( strtolower( $an ) === 'exporttoexcel' )
+        foreach( $ad['args'] as $aa )
+            if( ( $aa['name'] ?? '' ) === 'additionalFields' )
+                $ruleFields = $aa['choices'] ?? array();
+eq( array( in_array( 'ResolveZoneSummary', $ruleFields, TRUE ), in_array( 'ResolveGroupPath', $ruleFields, TRUE ), in_array( 'ResolveZoneSummary', $m['rule']['export_columns'] ?? $ruleFields, TRUE ) ), array( TRUE, TRUE, TRUE ),
+    'exports: the rule export offers ResolveZoneSummary (the generated action list is up to date)' );
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $here . '/../utils/develop/config-viewer/bin/action-classes.php' ) . ' check 2>&1', $acOut, $acRc );
+eq( $acRc, 0, 'action-classes.json is up to date with the actions of pan-os-php' . ( $acRc !== 0 ? ' - ' . implode( ' ', array_slice( $acOut, -3 ) ) : '' ) );
 $withExports = count( array_filter( $m, function( $t ) { return count( $t['exports'] ?? array() ) > 0; } ) );
 eq( $withExports >= 10, TRUE, 'exports: many types offer exports (' . $withExports . ')' );
 $xf = null;
@@ -2006,6 +2019,9 @@ foreach( $badPlaybooks as $what => $content )
 $r = $up( $alice, $PB, 'playbook', json_encode( array( 'command' => array( array( 'type' => 'rule', 'actions' => 'actions=exportToExcel:r.html', 'location' => 'location=any' ),
     array( 'type' => 'html-merger', 'exportCSV' => 'exportCSV=report.xlsx', 'pretty' => 'pretty' ) ) ) ) );
 eq( status( $r ), 201, 'playbook accepted: an html-merger step with the option pretty' );
+$alice->call( 'DELETE', $PB . '/files/' . ( $r[1]['fid'] ?? 'x' ) );
+$r = $up( $alice, $PB, 'playbook', json_encode( array( 'command' => array( array( 'type' => 'variable', 'actions' => 'actions=exportToExcel:variables.html', 'location' => 'location=any' ) ) ) ) );
+eq( status( $r ), 201, 'playbook accepted: the variables report (type=variable actions=exportToExcel)' );
 $alice->call( 'DELETE', $PB . '/files/' . ( $r[1]['fid'] ?? 'x' ) );
 foreach( array( 'the visibility playbook shipped with pan-os-php (with scm variants)' => $here . '/../utils/api/v1/playbook/visibility.json',
              'a shipped playbook with subquery and shadow-ignoreInvalidAddressObjects' => $here . '/../utils/api/v1/playbook/visibility_misconfiguration.json',

@@ -2379,6 +2379,14 @@
             },
             "displayreferences": {
                 "class": "read"
+            },
+            "exporttoexcel": {
+                "class": "writes-file",
+                "file_arg": 0
+            },
+            "exporttohtml": {
+                "class": "writes-file",
+                "file_arg": 0
             }
         },
         "virtualwire": {
