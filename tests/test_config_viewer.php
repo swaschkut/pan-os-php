@@ -2003,6 +2003,10 @@ $badPlaybooks = array(
 );
 foreach( $badPlaybooks as $what => $content )
     eq( status( $up( $alice, $PB, 'playbook', $content ) ), 400, 'playbook refused: ' . $what );
+$r = $up( $alice, $PB, 'playbook', json_encode( array( 'command' => array( array( 'type' => 'rule', 'actions' => 'actions=exportToExcel:r.html', 'location' => 'location=any' ),
+    array( 'type' => 'html-merger', 'exportCSV' => 'exportCSV=report.xlsx', 'pretty' => 'pretty' ) ) ) ) );
+eq( status( $r ), 201, 'playbook accepted: an html-merger step with the option pretty' );
+$alice->call( 'DELETE', $PB . '/files/' . ( $r[1]['fid'] ?? 'x' ) );
 foreach( array( 'the visibility playbook shipped with pan-os-php (with scm variants)' => $here . '/../utils/api/v1/playbook/visibility.json',
              'a shipped playbook with subquery and shadow-ignoreInvalidAddressObjects' => $here . '/../utils/api/v1/playbook/visibility_misconfiguration.json',
              'a shipped playbook with subquery' => $here . '/../utils/api/v1/playbook/best-practice_SP.json' ) as $what => $file )

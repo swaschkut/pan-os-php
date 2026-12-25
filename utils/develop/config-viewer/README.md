@@ -424,7 +424,7 @@ setting `playbooks` in `viewer.sqlite`); by default only `visibility.json`. Ship
 * no keys `in`, `out`, `projectfolder`, `json` – input, output and folders are set by the run;
 * every step: `type` out of `ViewerApp::PLAYBOOK_TYPES` (types that work on the configuration file only), every
   argument out of `PLAYBOOK_ARGS` (`actions`, `filter`, `location`, `template`, `ruletype`, `securityprofiletype`,
-  `devicetype`, `outputformatset`, `exportCSV`, …) – `in=`, `out=`, `shadow-bpjsonfile=` and anything else is refused;
+  `devicetype`, `outputformatset`, `exportCSV`, `addDefaultHTML`, `pretty`, …) – `in=`, `out=`, `shadow-bpjsonfile=` and anything else is refused;
 * file names (`outputformatset=`, `exportCSV=`, first argument of `export…` actions) are plain names without a path;
   filters that read a file and actions that reach other systems are refused; the `scm` variant of a step is checked
   the same way.
