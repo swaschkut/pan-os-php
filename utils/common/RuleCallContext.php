@@ -2217,6 +2217,18 @@ class RuleCallContext extends CallContext
 
             foreach( PH::expandForFirewalls('addressStore', $resolved, $location) as $leaf )
             {
+                // a variable ("$name" in the rule / a group, or an address object with a variable as value): the
+                // addresses of every value it gets - the rule matches each of them on the firewall that takes it.
+                // Without a value (undefined, unattached, variables not loaded): listed by name
+                $other = array();
+                $valueMap = VariableUses::definedIP4Map( $leaf, $other );
+                if( $valueMap !== null )
+                {
+                    $mapObject->addMap( $valueMap, TRUE );
+                    foreach( $other as $text )
+                        $unresolvedArray[] = $text;
+                    continue;
+                }
                 if( !method_exists($leaf, 'getIP4Mapping') )
                 {
                     $unresolvedArray[] = $leaf->name();
@@ -2423,6 +2435,7 @@ class RuleCallContext extends CallContext
         $mapObject = new ServiceDstPortMapping();
         $mapObjectSrc = new ServiceSrcPortMapping();
         $timeoutSet = false;
+        $variableLines = array();
         if( $rule->services !== null && $rule->services->isAny() )
         {
             $localMap = ServiceDstPortMapping::mappingFromText('0-65535', TRUE);
@@ -2444,6 +2457,13 @@ class RuleCallContext extends CallContext
 
             foreach( PH::expandForFirewalls('serviceStore', $resolved, $location) as $leaf )
             {
+                // a variable ($name, a port): it has no protocol to put it among the ports - "$name = " and the value
+                // it gets (before: left out of the summary)
+                if( VariableUses::isVariablePlaceholder( $leaf ) )
+                {
+                    $variableLines[$leaf->name()] = $leaf->name() . ' = ' . VariableUses::valueText( $leaf );
+                    continue;
+                }
                 if( !method_exists($leaf, 'dstPortMapping') )
                     continue;
 
@@ -2472,6 +2492,9 @@ class RuleCallContext extends CallContext
             foreach( explode(',', (string)$ports) as $e )
                 if( trim($e) !== '' )
                     $strMapping[] = "sport:" . $proto . "/" . trim($e);
+
+        foreach( $variableLines as $line )
+            $strMapping[] = $line;
 
         if( $timeoutSet )
         {
@@ -2549,10 +2572,8 @@ class RuleCallContext extends CallContext
      */
     private static function variableValue( $object ): ?string
     {
-        if( !is_object( $object ) || !VariableUses::isVariablePlaceholder( $object ) )
-            return null;
-        $text = trim( VariableUses::valueText( $object ) );
-        return $text !== '' ? $text : null;
+        // also an address object whose value is a variable: "$name = …" (VariableUses::shownValue())
+        return is_object( $object ) ? VariableUses::shownValue( $object ) : null;
     }
     private static function nestedValueEmpty( $object )
     {

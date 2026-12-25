@@ -180,6 +180,60 @@ class VariableUses
         return $text;
     }
 
+    /**
+     * The value to show wherever a report shows the value of an object:
+     *  - the placeholder of a variable ("$name" of a rule / group): the value it gets and where from (valueText())
+     *  - an address object whose value is a variable: "$name = " and that text - the object keeps the name of its variable
+     *  - anything else: null (the caller shows the value of the object)
+     */
+    public static function shownValue( $object ): ?string
+    {
+        $u = self::of( $object );
+        if( $u === null )
+            return null;
+        $text = self::valueText( $object );
+        if( $text === '' )
+            return null;
+        return self::isPlaceholder( $object ) ? $text : $u['name'] . ' = ' . $text;
+    }
+
+    /**
+     * the values a use of a variable gets - one per definition that serves it, each once (several: it differs per
+     * firewall): value => type of the variable (ip-netmask, ip-range, fqdn, zone, …). null: no use of a variable;
+     * array(): no definition (undefined, unattached, variables not loaded)
+     */
+    public static function definedValues( $object ): ?array
+    {
+        $u = self::of( $object );
+        if( $u === null )
+            return null;
+        $values = array();
+        foreach( $u['definitions'] as $d )
+            if( trim( (string)$d->value() ) !== '' )
+                $values[(string)$d->value()] = (string)$d->type();
+        return $values;
+    }
+
+    /**
+     * the addresses of a use of a variable for a report: the IP map of every value it gets (ip-netmask / ip-range), any
+     * other value (FQDN, …) by its text in $other. null: no use of a variable, or none with a value
+     */
+    public static function definedIP4Map( $object, array &$other = array() ): ?IP4Map
+    {
+        $values = self::definedValues( $object );
+        if( $values === null || count( $values ) === 0 )
+            return null;
+        $map = new IP4Map();
+        foreach( $values as $value => $type )
+        {
+            if( in_array( $type, array( 'ip-netmask', 'ip-range' ), TRUE ) && preg_match( '#^[0-9a-fA-F:.]+(/[0-9]{1,3}|-[0-9a-fA-F:.]+)?$#', $value ) )
+                $map->addMap( IP4Map::mapFromText( $value ), TRUE );
+            else
+                $other[] = $value;
+        }
+        return $map;
+    }
+
     /** the export the configuration was read from holds no variables: no statement about the value */
     private static function notLoaded( array $u ): bool
     {

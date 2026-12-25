@@ -800,8 +800,9 @@ AddressCallContext::$supportedActions[] = array(
                 {
                     if( $object->isTmpAddr() )
                     {
-                        $lines .= $context->encloseFunction('tmp');
-                        $lines .= $context->encloseFunction($object->value());
+                        // a variable ($name): type "variable" with the value it gets (as actions=display); else a name no object has
+                        $lines .= $context->encloseFunction( VariableUses::isVariablePlaceholder( $object ) ? 'variable' : 'tmp' );
+                        $lines .= $context->encloseFunction( VariableUses::shownValue( $object ) ?? $object->value() );
                         if( $addGroupPath )
                             $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction('');
@@ -812,7 +813,8 @@ AddressCallContext::$supportedActions[] = array(
                     else
                     {
                         $lines .= $context->encloseFunction($object->type());
-                        $lines .= $context->encloseFunction($object->value());
+                        // an address object whose value is a variable: "$name = " and the value the variable gets
+                        $lines .= $context->encloseFunction( VariableUses::shownValue( $object ) ?? $object->value() );
                         if( $addGroupPath )
                             $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction($object->description(), FALSE);
@@ -854,11 +856,47 @@ AddressCallContext::$supportedActions[] = array(
                 }
                 if( $addResolveGroupIPCoverage )
                 {
-                    $mapping = $object->getIP4Mapping();
-                    $strMapping = explode(',', $mapping->dumpToString());
+                    // a variable / an address object with a variable as value: the addresses of every value it gets
+                    $other = array();
+                    $mapping = VariableUses::definedIP4Map( $object, $other );
+                    // a group with such a member: its other members as before, the variables by their values
+                    if( $mapping === null && $object->isGroup() )
+                    {
+                        $tmp_array = array();
+                        $leaves = $object->expand( FALSE, $tmp_array, $object->owner->owner );
+                        $withVariable = FALSE;
+                        foreach( $leaves as $leaf )
+                            $withVariable = $withVariable || count( (array)VariableUses::definedValues( $leaf ) ) > 0;
+                        if( $withVariable )
+                        {
+                            $mapping = new IP4Map();
+                            foreach( $leaves as $leaf )
+                            {
+                                $leafMap = VariableUses::definedIP4Map( $leaf, $other );
+                                if( $leafMap === null && method_exists( $leaf, 'getIP4Mapping' ) )
+                                {
+                                    $leafMap = $leaf->getIP4Mapping();
+                                    foreach( array_keys( $leafMap->unresolved ) as $unresolved )
+                                        $other[] = $unresolved;
+                                }
+                                if( $leafMap !== null )
+                                    $mapping->addMap( $leafMap, TRUE );
+                            }
+                        }
+                    }
+                    if( $mapping !== null )
+                    {
+                        $mapping->sortAndRecalculate();
+                        $strMapping = array_merge( array_filter( explode(',', $mapping->dumpToString()), 'strlen' ), $other );
+                    }
+                    else
+                    {
+                        $mapping = $object->getIP4Mapping();
+                        $strMapping = explode(',', $mapping->dumpToString());
 
-                    foreach( array_keys($mapping->unresolved) as $unresolved )
-                        $strMapping[] = $unresolved;
+                        foreach( array_keys($mapping->unresolved) as $unresolved )
+                            $strMapping[] = $unresolved;
+                    }
 
                     $lines .= $context->encloseFunction($strMapping);
                 }
@@ -886,7 +924,7 @@ AddressCallContext::$supportedActions[] = array(
                         $tmp_array = array();
                         $members = $object->expand(FALSE, $tmp_array, $object->owner->owner);
                         foreach( $members as $member )
-                            $resolve[] = $member->value();
+                            $resolve[] = VariableUses::shownValue( $member ) ?? $member->value();
                         $lines .= $context->encloseFunction($resolve);
                     }
                     else
@@ -1828,7 +1866,7 @@ AddressCallContext::$supportedActions[] = array(
             // a variable ($name): type "variable", the value it gets and where from (VariableUses)
             $isVar = VariableUses::isVariablePlaceholder( $object );
             $type = $isVar ? 'variable' : $object->type();
-            $value = $isVar ? VariableUses::valueText( $object ) : $object->value();
+            $value = VariableUses::shownValue( $object ) ?? $object->value();
             PH::print_stdout( $context->padding . "* " . get_class($object) . " '{$object->name()}'  type: '{$type}'  value: '{$value}'  desc: '{$object->description()}' IPcount: '{$object->getIPcount()}' $tag_string" );
             PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = $type;
             PH::$JSON_TMP['sub']['object'][$object->name()]['value'] = $value;

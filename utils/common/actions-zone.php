@@ -783,8 +783,8 @@ ZoneCallContext::$supportedActions['exportToExcel'] = array(
 
                     if( $object->isTmp() )
                     {
-                        //type
-                        $lines .= $context->encloseFunction('unknown');
+                        //type - a zone variable ($name): "variable = " and the zone it gets, as actions=display prints it
+                        $lines .= $context->encloseFunction( VariableUses::isVariablePlaceholder( $object ) ? 'variable = ' . VariableUses::valueText( $object ) : 'unknown' );
                         //interface
                         $lines .= $context->encloseFunction('');
                         //log

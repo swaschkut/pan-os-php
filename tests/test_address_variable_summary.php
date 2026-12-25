@@ -86,7 +86,7 @@ $text = implode( "\n", $o );
 eq( array( $rc, strpos( $text, 'not a valid IP' ) !== FALSE, preg_match( '/Deprecated|Warning|Fatal/', $text ) === 1 ), array( 0, FALSE, FALSE ),
     'exportToHtml ResolveAddressSummary with variables (also with \'-\'): runs, no PHP message' );
 eq( array( $row['src_resolved_sum'] ?? null, $row['dst_resolved_sum'] ?? null, $row['src_resolved_nested_value'] ?? null ),
-    array( '192.0.2.7|h-var-dash', 'h-var', '$srv-web|192.0.2.7' ), 'a variable is listed by name in the summary (not "::"), its value in the nested values' );
+    array( '192.0.2.7|h-var-dash', 'h-var', '$srv-web = UNDEFINED|192.0.2.7' ), 'a variable without a definition is listed by name in the summary (not "::"); the nested values name the variable and say that it is undefined' );
 
 // Address::getIPcount() of a variable
 file_put_contents( $dir . '/count.php', '<?php

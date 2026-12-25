@@ -427,6 +427,12 @@ ServiceCallContext::$supportedActions[] = array(
                             $lines .= $context->encloseFunction('service-tcp');
                             $lines .= $context->encloseFunction('443');
                         }
+                        elseif( VariableUses::isVariablePlaceholder( $object ) )
+                        {
+                            // a variable ($name): type "variable" with the value it gets (as actions=display)
+                            $lines .= $context->encloseFunction('variable');
+                            $lines .= $context->encloseFunction( (string)VariableUses::shownValue( $object ) );
+                        }
                         else
                         {
                             $lines .= $context->encloseFunction('unknown');
