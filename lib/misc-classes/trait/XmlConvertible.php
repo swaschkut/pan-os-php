@@ -77,7 +77,7 @@ trait XmlConvertible
     {
         $tmp_att_array = array("error", "warning", "info");
         if( !in_array($att_name, $tmp_att_array) )
-            derr($att_name . " message - for object: " . $this->name() . " can not be set");
+            derr($att_name . " message - for object: " . ( method_exists($this, 'name') ? $this->name() : get_class($this) ) . " can not be set");
 
 
         if( !isset($this->{$att_name}) )

@@ -39,6 +39,17 @@ trait InterfaceType
 
     public $importedByVSYS = null;
 
+    /**
+     * The trait is also used by objects that are no interface with addresses (IKE gateway, IPsec / GRE tunnel, crypto
+     * profiles, zone protection profile, …) for its is…Type() methods: an address can not be added to them - an error
+     * of pan-os-php (before: "Call to undefined method …::getIPv4Addresses()")
+     */
+    private function needsAddresses( string $method ): void
+    {
+        if( !method_exists( $this, $method ) )
+            derr( get_class( $this ) . " '" . ( method_exists( $this, 'name' ) ? $this->name() : '' ) . "' has no IP addresses to add or remove", null, FALSE );
+    }
+
 
     /**
      * return true if change was successful false if not (duplicate ipaddress?)
@@ -47,6 +58,7 @@ trait InterfaceType
      */
     public function addIPv4Address($ip)
     {
+        $this->needsAddresses( 'getIPv4Addresses' );
         foreach( $this->getIPv4Addresses() as $IPv4Address )
         {
             if( $IPv4Address == $ip )
@@ -112,6 +124,7 @@ trait InterfaceType
      */
     public function removeIPv4Address($ip)
     {
+        $this->needsAddresses( 'getIPv4Addresses' );
         $tmp_IPv4 = array();
         foreach( $this->getIPv4Addresses() as $key => $IPv4Address )
         {
@@ -181,6 +194,7 @@ trait InterfaceType
      */
     public function addIPv6Address($ip)
     {
+        $this->needsAddresses( 'getIPv6Addresses' );
         foreach( $this->getIPv6Addresses() as $IPv6Address )
         {
             if( $IPv6Address == $ip )
@@ -247,6 +261,7 @@ trait InterfaceType
      */
     public function removeIPv6Address($ip)
     {
+        $this->needsAddresses( 'getIPv6Addresses' );
         $tmp_IPv4 = array();
         foreach( $this->getIPv6Addresses() as $key => $IPv6Address )
         {

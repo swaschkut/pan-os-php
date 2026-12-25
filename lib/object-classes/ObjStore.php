@@ -178,6 +178,26 @@ class ObjStore
     }
 
     /**
+     * true when this store holds an object of that name - hasZoneNamed(), hasCertificateNamed(), … of the stores call it
+     * (they called a method no store had: "Call to undefined method ZoneStore::has()")
+     * @param object|string $obj an object (its name is taken) or a name
+     */
+    public function has($obj, $caseSensitive = TRUE)
+    {
+        $name = is_object($obj) ? (string)$obj->name() : (string)$obj;
+        if( $caseSensitive && isset($this->nameIndex[$name]) )
+            return TRUE;
+        foreach( $this->o as $o )
+        {
+            if( !is_object($o) || !method_exists($o, 'name') )
+                continue;
+            if( $caseSensitive ? $o->name() === $name : strtolower((string)$o->name()) === strtolower($name) )
+                return TRUE;
+        }
+        return FALSE;
+    }
+
+    /**
      * Returns 'true' if this object is in the store
      *
      */

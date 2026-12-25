@@ -494,14 +494,10 @@ class IPSecCryptoProfil
      */
     public function removeProfile(IPSecCryptoProfil $object)
     {
-        $ret = $this->remove($object);
-
-        if( $ret && $this->xmlroot !== null )
-        {
-            $this->xmlroot->removeChild($object->xmlroot);
-        }
-
-        return $ret;
+        // a profile holds no profiles: the store removes it (before: $this->remove(), a method a profile does not have)
+        if( !is_object($this->owner) || !method_exists($this->owner, 'removeProfile') )
+            return FALSE;
+        return $this->owner->removeProfile($object);
     }
 
     static public $templatexml = '<entry name="**temporarynamechangeme**">

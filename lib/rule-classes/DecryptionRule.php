@@ -22,6 +22,10 @@
 
 class DecryptionRule extends RuleWithUserID
 {
+    /** the rule the constructor makes with $fromTemplateXML (before: self::$templatexml was not declared) */
+    static public $templatexml = '<entry name="**temporarynamechangeme**"><from><member>any</member></from><to><member>any</member></to>
+<source><member>any</member></source><destination><member>any</member></destination><service><member>any</member></service><category><member>any</member></category><action>no-decrypt</action></entry>';
+
     use NegatableRule;
     use RulewithLogging;
     use RuleDirectReferences;

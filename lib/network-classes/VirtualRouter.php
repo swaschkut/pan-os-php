@@ -865,6 +865,25 @@ class VirtualRouter
         return $str;
     }
 
+    /**
+     * the XML of a router that has none yet (made in memory, e.g. the routes read from a device for the zone
+     * calculation): an entry of the template in the document of the configuration, not attached to the tree. Before:
+     * addstaticRoute() called this method and it did not exist
+     */
+    public function createXmlRoot()
+    {
+        if( $this->xmlroot !== null )
+            return;
+        $doc = null;
+        for( $o = $this->owner; is_object($o) && $doc === null; $o = $o->owner ?? null )
+            if( isset($o->xmlroot) && $o->xmlroot instanceof DOMNode )
+                $doc = $o->xmlroot instanceof DOMDocument ? $o->xmlroot : $o->xmlroot->ownerDocument;
+        if( $doc === null )
+            $doc = new DOMDocument();
+        $this->xmlroot = DH::importXmlStringOrDie( $doc, self::$templatexml );
+        $this->xmlroot->setAttribute( 'name', (string)$this->name() );
+    }
+
     static public $templatexml = '<entry name="**temporarynamechangeme**"><routing-table></routing-table></entry>';
     #static public $templatexml = '<entry name="**temporarynamechangeme**"><routing-table><ip><static-route><entry></entry></static-route></ip></routing-table></entry>';
 

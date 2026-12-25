@@ -1,0 +1,132 @@
+<?php
+/**
+ * ISC License
+ *
+ * Copyright (c) 2024, Sven Waschkut - pan-os-php@waschkut.net
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/**
+ * Faults found by the static survey of 2026-12-25 (calls to methods / functions / variables that do not exist): each
+ * function is called once on a synthetic firewall - before, it ended in a PHP "Error" (Call to undefined method …) or
+ * took a branch it never could.
+ *
+ *   php tests/test_survey_static_faults.php
+ */
+$repo = dirname( __DIR__ );
+set_include_path( $repo . PATH_SEPARATOR . get_include_path() );
+require_once $repo . '/lib/pan_php_framework.php';
+// an error of pan-os-php (derr) is an exception here, so that a check can read its message
+PH::enableExceptionSupport();
+$checks = 0;
+$failed = 0;
+function eq( $got, $want, $what )
+{
+    global $checks, $failed;
+    $checks++;
+    echo ( $got === $want ? "ok   " : "FAIL " ) . $what . "\n";
+    if( $got !== $want )
+    {
+        $failed++;
+        echo "      expected " . json_encode( $want ) . "\n      got      " . json_encode( $got ) . "\n";
+    }
+}
+/** the result of $f, or "<class of the error>: <message>" */
+$call = function( callable $f ) {
+    try { return $f(); }
+    catch( Throwable $e ) { return get_class( $e ) . ': ' . $e->getMessage(); }
+};
+$xml = '<config version="11.1.0"><shared><certificate><entry name="c1"><common-name>x</common-name></entry></certificate></shared><devices><entry name="localhost.localdomain">'
+    . '<network><virtual-router><entry name="vr1"/></virtual-router><ike><crypto-profiles><ipsec-crypto-profiles><entry name="ip1"><esp><encryption><member>aes-256-cbc</member></encryption>'
+    . '<authentication><member>sha256</member></authentication></esp><dh-group>group14</dh-group></entry></ipsec-crypto-profiles></crypto-profiles></ike></network>'
+    . '<vsys><entry name="vsys1"><zone><entry name="trust"><network><layer3/></network></entry></zone><address><entry name="h1"><ip-netmask>10.0.0.1/32</ip-netmask></entry></address>'
+    . '<rulebase><security><rules><entry name="r1"><from><member>trust</member></from><to><member>any</member></to><source><member>h1</member></source><destination><member>any</member></destination>'
+    . '<source-user><member>any</member></source-user><category><member>any</member></category><application><member>ssl</member></application><service><member>any</member></service><action>allow</action></entry></rules></security></rulebase>'
+    . '</entry></vsys></entry></devices></config>';
+$doc = new DOMDocument();
+$doc->loadXML( $xml );
+$pan = new PANConf();
+ob_start();
+$pan->load_from_domxml( $doc );
+ob_end_clean();
+$v = $pan->findVirtualSystem( 'vsys1' );
+$rule = $v->securityRules->find( 'r1' );
+
+// ObjStore::has() - behind hasZoneNamed(), hasCertificateNamed(), hasCertificateProfileNamed(), hasGPGatewayNamed(), …
+eq( array( $call( function() use ( $v ) { return $v->zoneStore->hasZoneNamed( 'trust' ); } ), $call( function() use ( $v ) { return $v->zoneStore->hasZoneNamed( 'TRUST' ); } ),
+    $call( function() use ( $v ) { return $v->zoneStore->hasZoneNamed( 'TRUST', FALSE ); } ), $call( function() use ( $v ) { return $v->zoneStore->hasZoneNamed( 'nozone' ); } ),
+    $call( function() use ( $v ) { return $v->zoneStore->hasZoneNamed( $v->zoneStore->find( 'trust' ) ); } ) ), array( TRUE, FALSE, TRUE, FALSE, TRUE ),
+    'ZoneStore::hasZoneNamed(): a name, case, a name that is not there, a zone object' );
+eq( array( $call( function() use ( $pan ) { return $pan->certificateStore->hasCertificateNamed( 'c1' ); } ), $call( function() use ( $pan ) { return $pan->certificateStore->hasCertificateNamed( 'c2' ); } ) ),
+    array( TRUE, FALSE ), 'CertificateStore::hasCertificateNamed()' );
+$missing = array();
+foreach( array( 'ZoneStore', 'CertificateStore', 'CertificateProfileStore', 'GPGatewayStore', 'GPPortalStore', 'SSL_TLSServiceProfileStore' ) as $class )
+    if( !method_exists( $class, 'has' ) )
+        $missing[] = $class;
+eq( $missing, array(), 'every store with a has…Named() method has has()' );
+
+// AppRuleContainer::find()
+eq( array( $call( function() use ( $rule ) { $a = $rule->apps->find( 'ssl' ); return is_object( $a ) ? $a->name() : $a; } ), $call( function() use ( $rule ) { return $rule->apps->find( 'no-such-app' ); } ) ),
+    array( 'ssl', null ), 'AppRuleContainer::find(): the application of the rule, null for another name' );
+
+// a static route added to a router without XML
+eq( $call( function() use ( $pan ) {
+    $vr = new VirtualRouter( 'vr-new', $pan->network->virtualRouterStore );
+    $route = new StaticRoute( 'r', $vr );
+    $entry = $pan->xmldoc->createElement( 'entry' );
+    $entry->setAttribute( 'name', 'r' );
+    $route->xmlroot = $entry;
+    $ok = $vr->addstaticRoute( $route );
+    return array( $ok, $vr->xmlroot instanceof DOMElement ? $vr->xmlroot->getAttribute( 'name' ) : null, $vr->xmlroot->getElementsByTagName( 'static-route' )->length );
+} ), array( TRUE, 'vr-new', 1 ), 'VirtualRouter::addstaticRoute() on a router without XML: the router gets its XML, the route is in it' );
+eq( array( method_exists( 'VirtualRouter', 'createXmlRoot' ), method_exists( 'LogicalRouter', 'createXmlRoot' ) ), array( TRUE, TRUE ), 'VirtualRouter and LogicalRouter have createXmlRoot()' );
+
+// IPSecCryptoProfil::removeProfile(): the store removes the profile
+eq( $call( function() use ( $pan ) {
+    $store = $pan->network->ipsecCryptoProfileStore;
+    $p = current( $store->getAll() );
+    $before = count( $store->getAll() );
+    return array( is_object( $p ) ? $p->name() : null, $p->removeProfile( $p ), $before - count( $store->getAll() ) );
+} ), array( 'ip1', TRUE, 1 ), 'IPSecCryptoProfil::removeProfile(): removed by its store' );
+
+// InterfaceType::addIPv4Address() on an object that has no addresses: an error of pan-os-php, no PHP "Error"
+$msg = $call( function() use ( $pan ) { $z = new ZoneProtectionProfile( 'zpp', $pan->network->zoneProtectionProfileStore ); return $z->addIPv4Address( '10.0.0.1/24' ); } );
+eq( array( is_string( $msg ) && strpos( $msg, 'has no IP addresses to add or remove' ) !== FALSE, is_string( $msg ) && strpos( $msg, 'Call to undefined method' ) !== FALSE ), array( TRUE, FALSE ),
+    'addIPv4Address() on a zone protection profile: "has no IP addresses" (before: Call to undefined method)' );
+
+// a wrong attribute name on a store (it has no name())
+$msg = $call( function() use ( $v ) { return $v->serviceStore->set_node_attribute( 'x', 'y' ); } );
+eq( array( is_string( $msg ) && strpos( $msg, 'can not be set' ) !== FALSE, is_string( $msg ) && strpos( $msg, 'Call to undefined method' ) !== FALSE ), array( TRUE, FALSE ),
+    'set_node_attribute() with a wrong attribute on a store: the message of pan-os-php' );
+
+// a decryption rule from the template
+eq( $call( function() { $d = new DOMDocument(); $e = DH::importXmlStringOrDie( $d, DecryptionRule::$templatexml ); return array( $e->nodeName, $e->getElementsByTagName( 'action' )->length ); } ),
+    array( 'entry', 1 ), 'DecryptionRule has the template its constructor names' );
+
+// a shared gateway can not be created: said so
+$msg = $call( function() use ( $pan ) { $s = new SharedGatewayStore( 'sg', $pan ); return $s->newSharedGateway( 'x' ); } );
+eq( array( is_string( $msg ) && strpos( $msg, 'can not be created' ) !== FALSE, is_string( $msg ) && strpos( $msg, 'not found' ) !== FALSE ), array( TRUE, FALSE ),
+    'SharedGatewayStore::newSharedGateway(): "can not be created" (before: Class "SharedGateway" not found)' );
+
+// variables that did not exist: the parent store of an address / service store goes the way of every other store
+$stores = (string)file_get_contents( $repo . '/lib/object-classes/AddressStore.php' ) . (string)file_get_contents( $repo . '/lib/object-classes/ServiceStore.php' );
+eq( array( preg_match( '/isset\(\$owner->parent/', $stores ), preg_match( '/\$current->owner->parentContainer/', (string)file_get_contents( $repo . '/utils/lib/RULEMERGER.php' ) ),
+    preg_match( '/\$vsys = \$util->pan->network->findVsysInterfaceOwner/', (string)file_get_contents( $repo . '/utils/lib/GARPSEND.php' ) ) ), array( 0, 0, 1 ),
+    'no use of $owner (AddressStore, ServiceStore) and $current (RULEMERGER); GARPSEND looks its vsys up' );
+$v2 = $call( function() use ( $v, $pan ) { return array( $v->addressStore->parentCentralStore === $pan->addressStore, $v->serviceStore->parentCentralStore === $pan->serviceStore ); } );
+eq( $v2, array( TRUE, TRUE ), 'the parent store of the address / service store of a vsys is the shared one, as before' );
+eq( preg_match( '/RAW HTTP POST Content: \{\$properParams\}/', (string)file_get_contents( $repo . '/lib/misc-classes/PanAPIConnector.php' ) ), 0, 'the API debug line does not print a variable that does not exist' );
+
+echo "\n" . $checks . " checks, " . $failed . " failed\n";
+exit( $failed ? 1 : 0 );

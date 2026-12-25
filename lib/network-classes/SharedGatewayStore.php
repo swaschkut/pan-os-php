@@ -95,6 +95,11 @@ class SharedGatewayStore extends ObjStore
      */
     public function newSharedGateway($name)
     {
+        // a shared gateway is a VirtualSystem of this store (load_from_domxml); to make a new one is not built - the
+        // code below names a class SharedGateway that does not exist and the template of a DHCP entry
+        derr( "a shared gateway can not be created: not supported", null, FALSE );
+        return null;
+
         foreach( $this->SharedGateways() as $vr )
         {
             if( $vr->name() == $name )

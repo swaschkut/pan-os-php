@@ -44,8 +44,16 @@ class AppRuleContainer extends ObjRuleContainer
 
     public function find($name, $ref = null)
     {
-        //Todo 20211024 swaschkut not found
-        return $this->findByName($name, $ref);
+        // the application of that name among those of the rule, null: the rule does not name it (before: a call to
+        // findByName(), which no rule container has)
+        foreach( $this->o as $o )
+            if( $o->name() == $name )
+            {
+                if( $ref !== null )
+                    $o->addReference($ref);
+                return $o;
+            }
+        return null;
     }
 
 

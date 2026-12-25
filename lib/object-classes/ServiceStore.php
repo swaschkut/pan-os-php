@@ -415,6 +415,24 @@ class ServiceStore
      *
      * @ignore
      */
+    /**
+     * the store of the level above: of the parent device group / parent container when the owner knows it, else the
+     * first store of this kind up the owners (as ObjStore::setParentCentralStore(); before, this copy read $owner, a
+     * variable that does not exist, and always took the last way)
+     * @ignore
+     */
+    protected function setParentCentralStore( $storeType )
+    {
+        if( isset($this->owner->parentDeviceGroup) && $this->owner->parentDeviceGroup !== null )
+            $this->parentCentralStore = $this->owner->parentDeviceGroup->$storeType;
+
+        elseif( isset($this->owner->parentContainer) && $this->owner->parentContainer !== null )
+            $this->parentCentralStore = $this->owner->parentContainer->$storeType;
+
+        else
+            $this->findParentCentralStore( $storeType );
+    }
+
     protected function findParentCentralStore( $storeType )
     {
         $this->parentCentralStore = null;
@@ -432,22 +450,6 @@ class ServiceStore
                 $curo = $curo->owner;
             }
         }
-    }
-
-    /**
-     *
-     * @ignore
-     */
-    protected function setParentCentralStore( $storeType )
-    {
-        if( isset($owner->parentDeviceGroup) && $owner->parentDeviceGroup !== null )
-            $this->parentCentralStore = $owner->parentDeviceGroup->$storeType;
-
-        elseif( isset($owner->parentContainer) && $owner->parentContainer !== null )
-            $this->parentCentralStore = $owner->parentContainer->$storeType;
-
-        else
-            $this->findParentCentralStore( $storeType );
     }
 
     /**

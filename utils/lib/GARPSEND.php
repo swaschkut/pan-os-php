@@ -172,8 +172,13 @@ class GARPSEND extends UTIL
                 if( !isset($intIP[1]) )
                 {
                     //more validation if object is used
+                    // the address object of the interface: in the vsys the interface belongs to (before: $vsys, a variable
+                    // that was never set)
                     /** @var VirtualSystem $vsys */
-                    $object = $vsys->addressStore->find($key);
+                    $vsys = $util->pan->network->findVsysInterfaceOwner($name);
+                    $object = is_object($vsys) ? $vsys->addressStore->find($key) : null;
+                    if( $object === null || !method_exists($object, 'isType_FQDN') )
+                        continue;
 
                     if( $object->isType_FQDN() || $object->isType_ipWildcard() )
                         continue;
