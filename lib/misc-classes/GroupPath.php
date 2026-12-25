@@ -52,7 +52,7 @@ class GroupPath
 
     /**
      * ..._resolved_nested_group of a rule: line for line beside ..._resolved_nested_name the groups an object comes from
-     * ("G-ALL > G-WEB"), empty for an object the rule names itself
+     * ("G-ALL > G-WEB"), "---" for an object the rule names itself
      * @param array $members address / service objects of the rule
      * @return string[]
      */
@@ -63,7 +63,8 @@ class GroupPath
         {
             if( !$member->isGroup() )
             {
-                $lines[] = '';
+                // never empty: a cell drops empty lines, every later group then stood beside the wrong name
+                $lines[] = self::NO_GROUP;
                 continue;
             }
             $paths = self::firstPaths( $member, $location );
@@ -74,6 +75,9 @@ class GroupPath
         return $lines;
     }
 
+    /** the line of an entry that comes from no group */
+    const NO_GROUP = '---';
+
     /** "parent of nested member" of a group: line for line beside "nested members" the group that holds the object */
     public static function parentLines( $group, $location ): array
     {
@@ -83,7 +87,7 @@ class GroupPath
         foreach( $group->expand( FALSE, $visited, $location ) as $object )
         {
             $path = $paths[$object->name()] ?? array();
-            $lines[] = count( $path ) ? end( $path ) : '';
+            $lines[] = count( $path ) ? end( $path ) : self::NO_GROUP;
         }
         return $lines;
     }
@@ -93,7 +97,7 @@ class GroupPath
     {
         $types = array();
         foreach( $group->members() as $member )
-            $types[] = self::typeOf( $member );
+            $types[] = self::typeOf( $member ) !== '' ? self::typeOf( $member ) : self::NO_GROUP;
         return $types;
     }
 
@@ -152,7 +156,7 @@ class GroupPath
             return array();
         $lines = array();
         foreach( $container->getAll() as $member )
-            $lines[] = self::typeOf( $member );
+            $lines[] = self::typeOf( $member ) !== '' ? self::typeOf( $member ) : self::NO_GROUP;
         return $lines;
     }
 }

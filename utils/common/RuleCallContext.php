@@ -754,9 +754,11 @@ class RuleCallContext extends CallContext
         }
         if( $fieldName == 'service_resolved_nested_group' )
         {
-            // as service_resolved_nested_name: rule types without services, any, application-default - no group
-            if( !is_object( $rule->services ) || $rule->services->isAny() )
+            // as service_resolved_nested_name: rule types without services, application-default - no line; any: its two lines (tcp, udp)
+            if( !is_object( $rule->services ) )
                 return self::enclose( '' );
+            if( $rule->services->isAny() )
+                return self::enclose( array( GroupPath::NO_GROUP, GroupPath::NO_GROUP ) );
             return self::enclose( GroupPath::groupLines( $rule->services->getAll(), $rule->owner->owner ) );
         }
         if( $fieldName == 'service_resolved_nested_value' )
@@ -1596,7 +1598,8 @@ class RuleCallContext extends CallContext
         }
         if( $fieldName == 'src_resolved_nested_group' )
         {
-            return self::enclose( $rule->source->isAny() ? '' : GroupPath::groupLines( $rule->source->getAll(), $rule->owner->owner ) );
+            // any: as many lines as src_resolved_nested_name has for it (IPv4, IPv6)
+            return self::enclose( $rule->source->isAny() ? array( GroupPath::NO_GROUP, GroupPath::NO_GROUP ) : GroupPath::groupLines( $rule->source->getAll(), $rule->owner->owner ) );
         }
         if( $fieldName == 'src_resolved_nested_value' )
         {
@@ -1648,7 +1651,7 @@ class RuleCallContext extends CallContext
         }
         if( $fieldName == 'dst_resolved_nested_group' )
         {
-            return self::enclose( $rule->destination->isAny() ? '' : GroupPath::groupLines( $rule->destination->getAll(), $rule->owner->owner ) );
+            return self::enclose( $rule->destination->isAny() ? array( GroupPath::NO_GROUP, GroupPath::NO_GROUP ) : GroupPath::groupLines( $rule->destination->getAll(), $rule->owner->owner ) );
         }
         if( $fieldName == 'dst_resolved_nested_value' )
         {
@@ -2127,7 +2130,11 @@ class RuleCallContext extends CallContext
             elseif( $member->isEDL() )
                 $strMapping[] = "EDL";
             else
-                $strMapping[] = self::variableValue( $member ) ?? $member->value();
+            {
+                // never empty: a cell drops empty lines, every later value then stood beside the wrong entry
+                $text = trim( (string)( self::variableValue( $member ) ?? $member->value() ) );
+                $strMapping[] = $text !== '' ? $text : self::nestedValueEmpty( $member );
+            }
         }
 
 
@@ -2434,7 +2441,7 @@ class RuleCallContext extends CallContext
 
         $mapObject = new ServiceDstPortMapping();
         $mapObjectSrc = new ServiceSrcPortMapping();
-        $timeoutSet = false;
+        $timeouts = array();
         $variableLines = array();
         if( $rule->services !== null && $rule->services->isAny() )
         {
@@ -2478,8 +2485,13 @@ class RuleCallContext extends CallContext
                 }
 
                 /* @var Service $leaf */
-                if( method_exists($leaf, 'getTimeout') && $leaf->getTimeout() != '' )
-                    $timeoutSet = true;
+                // the timeouts of a service: written behind its ports (below)
+                $own = array();
+                foreach( array( 'timeout' => 'getTimeout', 'halfclose-timeout' => 'getHalfcloseTimeout', 'timewait-timeout' => 'getTimewaitTimeout' ) as $word => $get )
+                    if( method_exists( $leaf, $get ) && (string)$leaf->$get() !== '' )
+                        $own[] = $word . ':' . $leaf->$get();
+                if( count( $own ) && method_exists( $leaf, 'getDestPort' ) && method_exists( $leaf, 'isTcp' ) )
+                    $timeouts[] = array( $leaf->isTcp() ? 'tcp' : 'udp', (string)$leaf->getDestPort(), implode( ' ', $own ) );
             }
         }
 
@@ -2496,11 +2508,32 @@ class RuleCallContext extends CallContext
         foreach( $variableLines as $line )
             $strMapping[] = $line;
 
-        if( $timeoutSet )
-        {
-            $strMappingTimeout = array( 0 => "timeout" );
-            $strMapping = array_merge($strMapping, $strMappingTimeout);
-        }
+        // a timeout of a service stands behind its port, on the same line ("udp/4455 timeout:3600") - before: one more
+        // line "timeout" at the end, which read as one more service and named neither the service nor the value.
+        // Ports of several services are merged into one range: there the port of the service is named with it
+        // ("tcp/8000-8010 timeout:900(tcp/8000-8005)")
+        foreach( $timeouts as list( $proto, $ports, $text ) )
+            foreach( explode( ',', $ports ) as $port )
+            {
+                $port = trim( $port );
+                if( $port === '' )
+                    continue;
+                $range = array_map( 'intval', explode( '-', $port ) );
+                $range[1] = $range[1] ?? $range[0];
+                foreach( $strMapping as $i => $line )
+                {
+                    if( !preg_match( '#^(tcp|udp)/(\d+)(?:-(\d+))?(?: |$)#', $line, $m ) || $m[1] !== $proto )
+                        continue;
+                    $from = (int)$m[2];
+                    $to = isset( $m[3] ) && $m[3] !== '' ? (int)$m[3] : $from;
+                    if( $range[0] < $from || $range[1] > $to )
+                        continue;
+                    $note = $text . ( $from === $range[0] && $to === $range[1] ? '' : '(' . $proto . '/' . $port . ')' );
+                    if( strpos( $line . ' ', ' ' . $note . ' ' ) === FALSE )
+                        $strMapping[$i] = $line . ' ' . $note;
+                    break;
+                }
+            }
 
         if( count( $strMapping) === 1 && empty( $strMapping[0] ) )
             $strMapping = array();

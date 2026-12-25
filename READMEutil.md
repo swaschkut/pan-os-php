@@ -122,6 +122,9 @@ These UTIL scripts can help to manipulate/improve PAN-OS config files or help au
     a rule / group) has the type `variable` and the value it gets (`10.0.0.1 (from folder-a)`, `differs per firewall:
     …`, `UNDEFINED`, `unattached`); an address object whose value is a variable shows `$name = ` and that value; the
     summaries (`src_resolved_sum`, `dst_resolved_sum`, `ip resolution`) hold the addresses of every value.
+  - the cells read line for line: a column beside another has as many lines, none empty (`---`: an entry that comes
+    from no group; `unresolved`: a name no object has). `service_resolved_sum` has one line per port / range, the
+    timeouts of a service behind it: `udp/4455 timeout:3600`.
   - `type=html-merger`: every `.html` report of `projectfolder` as one tab of a workbook (`exportCSV=<name>.xlsx`).
     `pretty`: the workbook with the look of the HTML reports and the column widths of a `.xls` export; without it the
     workbook is plain. In a playbook step: `"pretty": "pretty"`.

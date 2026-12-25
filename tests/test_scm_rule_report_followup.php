@@ -145,8 +145,8 @@ $want = 'differs per firewall: 192.0.2.1 (from All), 192.0.2.9 (from 00112233440
 eq( array( $rc, $r['dst'] ?? null, $r['dst_resolved_value'] ?? null, $r['dst_resolved_nested_value'] ?? null ), array( 0, '$h|$one|$nowhere', $want, $want ),
     'rule report: dst_resolved_value and dst_resolved_nested_value show the value of each variable, line for line beside dst' );
 eq( array( $r['dst_resolved_nested_name'] ?? null, substr_count( $r['dst_resolved_nested_value'] ?? '', '|' ) ), array( '$h|$one|$nowhere', 2 ), 'rule report: as many lines as names' );
-eq( array( (bool)preg_match( '/(^|\|)timeout: *3600|timeout/', $r['service_resolved_sum'] ?? '' ), (bool)preg_match( '/timeout/', $rows['r-tcp']['service_resolved_sum'] ?? '' ) ), array( TRUE, TRUE ),
-    'rule report: the line timeout of a rule whose UDP service has a timeout of 3600' );
+eq( array( $r['service_resolved_sum'] ?? null, $rows['r-tcp']['service_resolved_sum'] ?? null ), array( 'udp/4455 timeout:3600', 'tcp/4457-4458 timeout:3600 halfclose-timeout:120 timewait-timeout:15(tcp/4457)|udp/4456 timeout:900' ),
+    'rule report: the timeouts of a service behind its port in service_resolved_sum, also 3600 on a UDP service (4457 and 4458 are one range: the port of the service is named)' );
 
 echo "\n" . $checks . " checks, " . $failed . " failed\n";
 exit( $failed ? 1 : 0 );

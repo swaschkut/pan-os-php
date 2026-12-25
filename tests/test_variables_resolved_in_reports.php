@@ -160,7 +160,7 @@ $run( 'type=service', $in, 'location=any', 'actions=exportToExcel:s.html' );
 $rs = $table( 'rs.html' )['r-svc'] ?? array();
 $s = $table( 's.html' );
 eq( array( $rs['service'] ?? null, $rs['service_resolved_type'] ?? null, $rs['service_resolved_sum'] ?? null, $rs['service_resolved_nested_value'] ?? null ),
-    array( '$p|udp-900|$noport', 'variable|service-udp|variable', 'udp/4456|$p = 8443 (from F1)|$noport = UNDEFINED|timeout', '8443 (from F1)|udp/4456|UNDEFINED' ),
+    array( '$p|udp-900|$noport', 'variable|service-udp|variable', 'udp/4456 timeout:900|$p = 8443 (from F1)|$noport = UNDEFINED', '8443 (from F1)|udp/4456|UNDEFINED' ),
     'rule report: a service variable in service_resolved_sum (before: left out) and in service_resolved_nested_value' );
 eq( array( $s['$p']['type'] ?? null, $s['$p']['dport'] ?? null, $s['udp-900']['type'] ?? null, $s['udp-900']['dport'] ?? null ), array( 'variable', '8443 (from F1)', 'service-udp', '4456' ),
     'service report: the placeholder of a variable has the type variable and its value (before: unknown, empty)' );
@@ -183,8 +183,8 @@ $run( 'type=address', 'in=../fw.xml', 'location=any', 'actions=exportToExcel:fa.
 $fr = $table( 'fr.html' );
 $fa = $table( 'fa.html' );
 eq( array( $fr['r1']['src_resolved_value'] ?? null, $fr['r1']['src_resolved_sum'] ?? null, $fr['r1']['src_resolved_nested_value'] ?? null, $fa['g1']['ip resolution'] ?? null, $fa['g1']['nested members ip resolution'] ?? null,
-    $fa['no-object']['type'] ?? null ), array( 'group|', '10.1.1.1|f1|no-object', '10.1.1.1/32|www.example.com|unresolved', '10.1.1.1|f1', '10.1.1.1/32|www.example.com', 'tmp' ),
-    'a firewall configuration: the same cells as before (a name no object has stays tmp / unresolved)' );
+    $fa['no-object']['type'] ?? null ), array( 'group|unresolved', '10.1.1.1|f1|no-object', '10.1.1.1/32|www.example.com|unresolved', '10.1.1.1|f1', '10.1.1.1/32|www.example.com', 'tmp' ),
+    'a firewall configuration: the cells as before (a name no object has: tmp, unresolved - also in src_resolved_value, where its line was empty)' );
 
 echo "\n" . $checks . " checks, " . $failed . " failed\n";
 exit( $failed ? 1 : 0 );

@@ -163,7 +163,7 @@ eq( $r['r-late']['dst_resolved_nested_location'] ?? null, 'LATE|LATE|predefined-
 eq( $r['r-f1']['dst_resolved_sum'] ?? null, '192.0.2.77', 'a placeholder of an attached snippet does not hide the object of a parent folder' );
 eq( array( $r['r-app']['service_resolved_nested_name'] ?? null, $r['r-app']['service_appdefault_resolved_sum'] ?? null, preg_match( '/my-app,business-systems/', $r['r-app']['application_resolved_sum'] ?? '' ) ),
     array( '', 'tcp/443,ssl|tcp/9000,my-app', 1 ), 'service application-default is no service object; application group with a custom application' );
-eq( array( $r['r-init']['url_category'] ?? null, $r['r-dir']['service_resolved_sum'] ?? null, $r['r-grp']['service_resolved_sum'] ?? null ), array( 'c&2|c1|c3', 'sport:udp/68|timeout|udp/67|udp/99', 'timeout|udp/99' ),
+eq( array( $r['r-init']['url_category'] ?? null, $r['r-dir']['service_resolved_sum'] ?? null, $r['r-grp']['service_resolved_sum'] ?? null ), array( 'c&2|c1|c3', 'sport:udp/68|udp/67|udp/99 timeout:10', 'udp/99 timeout:10' ),
     'every URL category; source port; timeout for a service of the rule and for a member of a group' );
 list( , $x ) = $rules( 'o.xml' );
 /** the cells that differ: rule / column => [ one, other ] */
