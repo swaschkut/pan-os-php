@@ -60,3 +60,46 @@ VariableCallContext::$supportedActions['displayreferences'] = array(
             PH::print_stdout( $context->padding . "  - " . VariableUses::referenceLabel( $ref ) );
     },
 );
+
+// the variables as a report: one row per definition, with what actions=display prints
+VariableCallContext::$supportedActions['exporttoexcel'] = array(
+    'name' => 'exportToExcel',
+    'MainFunction' => function( VariableCallContext $context ) {
+        $context->objectList[] = $context->object;
+    },
+    'GlobalInitFunction' => function( VariableCallContext $context ) {
+        $context->objectList = array();
+    },
+    'GlobalFinishFunction' => function( VariableCallContext $context ) {
+        $filename = $context->arguments['filename'];
+        if( isset( $_SERVER['REQUEST_METHOD'] ) )
+            $filename = "project/html/" . $filename;
+
+        $headers = '<th>ID</th><th>location</th><th>name</th><th>type</th><th>value</th><th>description</th><th>used</th><th>used by</th><th>value of the firewalls / deployments</th>';
+        $lines = '';
+        $count = 0;
+        foreach( (array)$context->objectList as $v )
+        {
+            /** @var Variable $v */
+            $count++;
+            $lines .= $count % 2 == 1 ? "<tr>\n" : "<tr bgcolor=\"#DDDDDD\">";
+            $where = VariableUses::placeLabel( $v->location() );
+            $refs = $v->getReferences();
+            $lines .= $context->encloseFunction( (string)$count );
+            $lines .= $context->encloseFunction( $where !== FALSE ? (string)$where : '' );
+            $lines .= $context->encloseFunction( $v->name() );
+            $lines .= $context->encloseFunction( (string)$v->type() );
+            $lines .= $context->encloseFunction( (string)$v->value() );
+            $lines .= $context->encloseFunction( (string)$v->description(), FALSE );
+            $lines .= $context->encloseFunction( (string)count( $refs ) );
+            $lines .= $context->encloseFunction( array_map( array( 'VariableUses', 'referenceLabel' ), array_values( $refs ) ) );
+            $lines .= $context->encloseFunction( VariableUses::devicesServedBy( $v ) );
+            $lines .= "</tr>\n";
+        }
+        ExportToHtmlHelper::writeHtmlExport( $filename, $headers, $lines );
+    },
+    'args' => array(
+        'filename' => array( 'type' => 'string', 'default' => '*nodefault*' ),
+    ),
+);
+VariableCallContext::$supportedActions['exporttohtml'] = array_merge( VariableCallContext::$supportedActions['exporttoexcel'], array( 'name' => 'exportToHtml' ) );

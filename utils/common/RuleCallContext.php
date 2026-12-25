@@ -463,6 +463,21 @@ class RuleCallContext extends CallContext
                 return self::enclose("", $wrap);
         }
 
+        // ResolveZoneSummary: line for line beside from / to the zone each entry is - the zone itself, or for a zone
+        // variable ($name) the zone it gets and where from, in the words of actions=display
+        if( $fieldName == 'from_resolved_value' || $fieldName == 'to_resolved_value' )
+        {
+            $zones = $fieldName == 'from_resolved_value' ? $rule->from : ( $rule->isPbfRule() && !$rule->isInterfaceBased() ? null : $rule->to );
+            if( !is_object( $zones ) || !method_exists( $zones, 'isAny' ) )
+                return self::enclose( '' );
+            if( $zones->isAny() )
+                return self::enclose( 'any' );
+            $lines = array();
+            foreach( $zones->getAll() as $zone )
+                $lines[] = self::variableValue( $zone ) ?? ( is_object( $zone ) ? $zone->name() : (string)$zone );
+            return self::enclose( $lines );
+        }
+
         if( $fieldName == 'from-visible' )
         {
             if( method_exists($rule->from, 'isAny'))
@@ -1542,6 +1557,14 @@ class RuleCallContext extends CallContext
         {
             return self::enclose(boolYesNo($rule->isDisabled()));
         }
+
+        // line for line beside source / destination / service what each entry is (GroupPath::typeOf())
+        if( $fieldName == 'src_resolved_type' )
+            return self::enclose( GroupPath::typeLines( $rule->source ?? null ) );
+        if( $fieldName == 'dst_resolved_type' )
+            return self::enclose( GroupPath::typeLines( $rule->destination ?? null ) );
+        if( $fieldName == 'service_resolved_type' )
+            return self::enclose( GroupPath::typeLines( $rule->services ?? null ) );
 
         if( $fieldName == 'src_resolved_value' )
         {

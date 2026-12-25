@@ -5383,6 +5383,7 @@ RuleCallContext::$supportedActions[] = array(
             'tag' => 'tags',
             'grouptag' => 'grouptags',
             'from' => 'from',
+            'from_resolved_value' => 'from_resolved_value',
             'from-visible' => 'from-visible',
             'from-zone-location' => 'from-zone-location',
             'from-visible-all-targets' => 'from-visible-all-targets',
@@ -5390,8 +5391,10 @@ RuleCallContext::$supportedActions[] = array(
             'from-zpp' => 'from-zpp',
             'from-lfp' => 'from-lfp',
             'to' => 'to',
+            'to_resolved_value' => 'to_resolved_value',
             'src_negated' => 'source_negated',
             'src' => 'source',
+            'src_resolved_type' => 'src_resolved_type',
             'src_resolved_value' => 'src_resolved_value',
             'src_resolved_sum' => 'src_resolved_sum',
             'src_resolved_sumOLD' => 'src_resolved_sumOLD',
@@ -5401,6 +5404,7 @@ RuleCallContext::$supportedActions[] = array(
             'src_resolved_nested_location' => 'src_resolved_nested_location',
             'dst_negated' => 'destination_negated',
             'dst' => 'destination',
+            'dst_resolved_type' => 'dst_resolved_type',
             'dst_interface' => 'dst_interface',
             'dst_resolved_value' => 'dst_resolved_value',
             'dst_resolved_sum' => 'dst_resolved_sum',
@@ -5410,6 +5414,7 @@ RuleCallContext::$supportedActions[] = array(
             'dst_resolved_nested_value' => 'dst_resolved_nested_value',
             'dst_resolved_nested_location' => 'dst_resolved_nested_location',
             'service' => 'service',
+            'service_resolved_type' => 'service_resolved_type',
             'service_resolved_sum' => 'service_resolved_sum',
             'service_resolved_nested_name' => 'service_resolved_nested_name',
             'service_resolved_nested_group' => 'service_resolved_nested_group',
@@ -5516,6 +5521,15 @@ RuleCallContext::$supportedActions[] = array(
             unset( $fields['service_resolved_nested_group'] );
         if( $addGroupPath && !$addResolvedAddressSummary && !$addResolvedServiceSummary )
             PH::print_stdout( " - ResolveGroupPath: no effect without ResolveAddressSummary / ResolveServiceSummary" );
+
+        // the type of each entry, line for line beside source / destination (ResolveAddressSummary) and service (ResolveServiceSummary)
+        if( !$addResolvedAddressSummary )
+            unset( $fields['src_resolved_type'], $fields['dst_resolved_type'] );
+        if( !$addResolvedServiceSummary )
+            unset( $fields['service_resolved_type'] );
+        // ResolveZoneSummary: beside from / to the zone each entry is - for a zone variable ($name) the zone it gets
+        if( !isset($optionalFields['ResolveZoneSummary']) )
+            unset( $fields['from_resolved_value'], $fields['to_resolved_value'] );
 
         $hitCountFields = array( 'first-hit', 'last-hit', 'hit-count', 'rule-creation', 'rule-modification', 'last-reset', 'hit-count-per-firewall' );
 
@@ -6100,7 +6114,7 @@ RuleCallContext::$supportedActions[] = array(
             array('type' => 'pipeSeparatedList',
                 'subtype' => 'string',
                 'default' => '*NONE*',
-                'choices' => array('ResolveAddressSummary', 'ResolveAddressSummaryOLD', 'ResolveServiceSummary', 'ResolveServiceAppDefaultSummary', 'ResolveApplicationSummary', 'ResolveScheduleSummary', 'ResolveGroupPath', 'ApplicationSeen', 'HitCount', 'BestPractice', 'Visibility', 'Adoption', "Visibility-from-ZPP", "Visibility-from-LFP"),
+                'choices' => array('ResolveAddressSummary', 'ResolveAddressSummaryOLD', 'ResolveServiceSummary', 'ResolveServiceAppDefaultSummary', 'ResolveApplicationSummary', 'ResolveScheduleSummary', 'ResolveGroupPath', 'ResolveZoneSummary', 'ApplicationSeen', 'HitCount', 'BestPractice', 'Visibility', 'Adoption', "Visibility-from-ZPP", "Visibility-from-LFP"),
                 'help' => "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n" .
@@ -6110,6 +6124,7 @@ RuleCallContext::$supportedActions[] = array(
                     "  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n" .
                     "  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n" .
                     "  - ResolveGroupPath : with ResolveAddressSummary / ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n" .
+                    "  - ResolveZoneSummary : beside from / to a column from_resolved_value / to_resolved_value, line for line the zone of each entry - for a zone variable (\$name) the zone it gets and where from\n" .
                     "  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n" .
                     "  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n" .
                     "               and 'hit-count-per-firewall' (one line per firewall/vsys) will be listed\n" .

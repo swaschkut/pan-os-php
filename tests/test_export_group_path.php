@@ -77,11 +77,11 @@ eq( array( $at( 'src_resolved_nested_group' ) - $at( 'src_resolved_nested_name' 
 $run( 'type=address', 'in=../fw.xml', 'location=any', 'actions=exportToExcel:a.html,NestedMembers|ResolveGroupPath' );
 $a = $table( 'a.html' );
 eq( array( $a['G-ALL']['value'] ?? null, $a['G-ALL']['member type'] ?? null, $a['G-ALL']['nested members'] ?? null, $a['G-ALL']['parent of nested member'] ?? null, $a['web-1']['value'] ?? null ),
-    array( 'G-WEB|mgmt|G-DB', 'address-group|address|address-group', 'web-1|web-2|mgmt|db', 'G-WEB|G-WEB|G-ALL|G-DB', '10.1.1.10' ), 'type=address: member type, parent of nested member' );
+    array( 'G-WEB|mgmt|G-DB', 'group-static|ip-netmask|group-static', 'web-1|web-2|mgmt|db', 'G-WEB|G-WEB|G-ALL|G-DB', '10.1.1.10' ), 'type=address: member type, parent of nested member' );
 $run( 'type=service', 'in=../fw.xml', 'location=any', 'actions=exportToExcel:s.html,NestedMembers|ResolveGroupPath' );
 $s = $table( 's.html' );
 eq( array( $s['S']['members'] ?? null, $s['S']['member type'] ?? null, $s['S']['nested members'] ?? null, $s['S']['parent of nested member'] ?? null, $s['t1']['dport'] ?? null ),
-    array( 'S-IN|t2', 'service-group|service', 't1|t2', 'S-IN|S', '1' ), 'type=service: member type, parent of nested member' );
+    array( 'S-IN|t2', 'group|service-tcp', 't1|t2', 'S-IN|S', '1' ), 'type=service: member type, parent of nested member' );
 
 // not asked for: no new column
 $run( 'type=rule', 'in=../fw.xml', 'location=any', 'actions=exportToHtml:r0.html,ResolveAddressSummary|ResolveServiceSummary' );

@@ -88,12 +88,71 @@ class GroupPath
         return $lines;
     }
 
-    /** "member type" of a group: line for line beside its members address / address-group, service / service-group, region */
+    /** "member type" of a group: line for line beside its members what each one is, in the words of typeOf() */
     public static function memberTypes( $group ): array
     {
         $types = array();
         foreach( $group->members() as $member )
-            $types[] = ( $group instanceof ServiceGroup ? 'service' : ( method_exists( $member, 'isRegion' ) && $member->isRegion() ? 'region' : 'address' ) ) . ( $member->isGroup() ? '-group' : '' );
+            $types[] = self::typeOf( $member );
         return $types;
+    }
+
+    /**
+     * What an entry of a rule / a member of a group is, in the words of the "type" column of the address and service
+     * reports:
+     *  - address: ip-netmask, ip-range, ip-wildcard, fqdn; address group: group-static, group-dynamic; region; EDL
+     *  - service: service-tcp, service-udp (also the predefined service-http / service-https); service group: group
+     *  - a variable ($name): variable
+     *  - a name no object has: an address written into the rule itself by its form (ip-netmask, ip-range), else tmp;
+     *    a service: unknown
+     */
+    public static function typeOf( $object ): string
+    {
+        if( !is_object( $object ) )
+            return '';
+        if( VariableUses::isVariablePlaceholder( $object ) )
+            return 'variable';
+        if( method_exists( $object, 'isEDL' ) && $object->isEDL() )
+            return 'EDL';
+        if( method_exists( $object, 'isRegion' ) && $object->isRegion() )
+            return 'region';
+        if( $object instanceof ServiceGroup )
+            return 'group';
+        if( $object instanceof AddressGroup )
+            return $object->isDynamic() ? 'group-dynamic' : 'group-static';
+        if( $object instanceof Service )
+        {
+            if( $object->isTmpSrv() )
+                return in_array( $object->name(), array( 'service-http', 'service-https' ), TRUE ) ? 'service-tcp' : 'unknown';
+            return $object->isTcp() ? 'service-tcp' : 'service-udp';
+        }
+        if( $object instanceof Address )
+        {
+            if( !$object->isTmpAddr() )
+                return (string)$object->type();
+            // an address written into the rule itself ("10.0.0.1", "10.0.0.0/24", "10.0.0.1-10.0.0.9")
+            $name = $object->name();
+            $ip = function( string $t ): bool { return filter_var( $t, FILTER_VALIDATE_IP ) !== FALSE; };
+            $range = explode( '-', $name );
+            if( count( $range ) === 2 && $ip( $range[0] ) && $ip( $range[1] ) )
+                return 'ip-range';
+            $net = explode( '/', $name );
+            if( $ip( $net[0] ) && ( count( $net ) === 1 || ( count( $net ) === 2 && ctype_digit( $net[1] ) && (int)$net[1] <= 128 ) ) )
+                return 'ip-netmask';
+            return 'tmp';
+        }
+        return '';
+    }
+
+    /** ..._resolved_type of a rule: line for line beside source / destination / service what each entry is; any, application-default: no line */
+    public static function typeLines( $container ): array
+    {
+        if( !is_object( $container ) || ( method_exists( $container, 'isAny' ) && $container->isAny() )
+            || ( method_exists( $container, 'isApplicationDefault' ) && $container->isApplicationDefault() ) )
+            return array();
+        $lines = array();
+        foreach( $container->getAll() as $member )
+            $lines[] = self::typeOf( $member );
+        return $lines;
     }
 }

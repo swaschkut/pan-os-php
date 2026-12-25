@@ -103,6 +103,21 @@ These UTIL scripts can help to manipulate/improve PAN-OS config files or help au
     second row shaded, the header row fixed and with Excel's filter. Excel keeps 32,767 characters of a cell: a longer
     cell is cut at a line, ends with a line that says so and is named in the output (`WARNING: cell cut at the Excel
     limit`) - a `.html` name has all of it, and so has the JSON table of `shadow-json`.
+  - columns of the rule report, each directly beside its column, line for line:
+    - `ResolveAddressSummary`: `src_resolved_type` / `dst_resolved_type` - what each entry of source / destination is,
+      in the words of the `type` column of the address report: `ip-netmask`, `ip-range`, `ip-wildcard`, `fqdn`,
+      `group-static`, `group-dynamic`, `region`, `EDL`, `variable` (a `$name`), `tmp` (a name no object has; an
+      address written into the rule itself has the type of its form). `any`: no line.
+    - `ResolveServiceSummary`: `service_resolved_type` - `service-tcp`, `service-udp`, `group`, `variable`, `unknown`;
+      `any` / `application-default`: no line.
+    - `ResolveZoneSummary`: `from_resolved_value` / `to_resolved_value` - the zone of each entry; for a zone variable
+      (`$name`, Strata Cloud Manager) the zone it gets and where from, as `actions=display` prints it
+      (`trust (from folder-a)`, `differs per firewall: …`, `UNDEFINED`, `unattached`).
+    - `ResolveGroupPath`: `..._resolved_nested_group`; in the group reports (`type=address` / `type=service` with
+      `NestedMembers|ResolveGroupPath`) the column `member type` has the words of the type columns above.
+  - `type=variable actions=exportToExcel:<file>` / `exportToHtml`: the variables of a Strata Cloud Manager tenant, one
+    row per definition - location, name, type, value, description, what uses it, the firewalls / deployments that take
+    the value.
   - `type=html-merger`: every `.html` report of `projectfolder` as one tab of a workbook (`exportCSV=<name>.xlsx`).
     `pretty`: the workbook with the look of the HTML reports and the column widths of a `.xls` export; without it the
     workbook is plain. In a playbook step: `"pretty": "pretty"`.
