@@ -157,8 +157,8 @@ $in = 'scm-export://' . $dir . '/a/1234567890';
 list( $rc, $r, $log ) = $rules( $in, 'out=o.xml' );
 eq( array( $rc, preg_match( "/PHP (Fatal|Warning|Deprecated|Notice)|'Any IPv4'/", $log ) ), array( 0, 0 ), 'the export is read, no PHP message, no missing predefined object' );
 eq( strpos( $log, 'SNIPPET: predefined-snippet' ) !== FALSE && strpos( $log, 'SNIPPET: predefined-snippet' ) < strpos( $log, 'SNIPPET: INIT' ), TRUE, 'predefined-snippet is loaded before the snippets attached to All' );
-eq( array( $r['r-init']['dst_resolved_nested_location'] ?? null, $r['r-init']['dst_resolved_nested_value'] ?? null ), array( 'INIT|INIT|predefined-snippet', '10.9.0.0/16|EDL|unresolved' ),
-    'snippet attached to All: predefined external dynamic list' );
+eq( array( $r['r-init']['dst_resolved_nested_location'] ?? null, $r['r-init']['dst_resolved_nested_value'] ?? null ), array( 'INIT|INIT|predefined-snippet', '10.9.0.0/16|EDL|differs per firewall: 192.0.2.1/32 (from INIT), 198.51.100.1/32 (from LATE)' ),
+    'snippet attached to All: predefined external dynamic list; the variable with its value as type=address location=any displays it (before: unresolved)' );
 eq( $r['r-late']['dst_resolved_nested_location'] ?? null, 'LATE|LATE|predefined-snippet', 'a name without object is shown at the snippet of the rule, not at the first one that uses it' );
 eq( $r['r-f1']['dst_resolved_sum'] ?? null, '192.0.2.77', 'a placeholder of an attached snippet does not hide the object of a parent folder' );
 eq( array( $r['r-app']['service_resolved_nested_name'] ?? null, $r['r-app']['service_appdefault_resolved_sum'] ?? null, preg_match( '/my-app,business-systems/', $r['r-app']['application_resolved_sum'] ?? '' ) ),

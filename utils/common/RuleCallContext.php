@@ -2104,7 +2104,7 @@ class RuleCallContext extends CallContext
             elseif( $member->isEDL() )
                 $strMapping[] = "EDL";
             else
-                $strMapping[] = $member->value();
+                $strMapping[] = self::variableValue( $member ) ?? $member->value();
         }
 
 
@@ -2123,6 +2123,8 @@ class RuleCallContext extends CallContext
         // else the member itself; an external dynamic list has no value here ('EDL'), an object without one
         // 'unresolved' (not in the configuration) / '---'
         $valueOf = function( $member ) use ( $rule ) {
+            if( ( $text = self::variableValue( $member ) ) !== null )
+                return $text;
             $location = $rule->owner->owner;
             $tmp_member = $location instanceof Snippet ? PH::resolveNameForFirewalls( 'addressStore', $member->name(), $location )
                 : $location->addressStore->find( $member->name() );
@@ -2490,6 +2492,8 @@ class RuleCallContext extends CallContext
         // and never empty - a list cell drops empty lines (config viewer columns, Excel), every later value then
         // stood next to the wrong name
         $valueOf = function( $member ) use ( $rule ) {
+            if( ( $text = self::variableValue( $member ) ) !== null )
+                return $text;
             $tmp_member = $this->ServiceSummaryObject( $rule, $member );
             $text = $tmp_member !== null ? trim( (string)$tmp_member->dstPortMapping( array(), $rule->owner->owner )->mappingToText() ) : '';
             return $text !== '' ? $text : self::nestedValueEmpty( $tmp_member ?? $member );
@@ -2515,6 +2519,18 @@ class RuleCallContext extends CallContext
      * the text of a ..._resolved_nested_value entry without a value: 'unresolved' for an object that is not in the
      * configuration (tmp object), else '---'
      */
+    /**
+     * a variable ("$name") a rule uses: the value it gets and where from, in the words of actions=display -
+     * "10.0.0.1 (from folder-a)", "differs per firewall: …", "UNDEFINED", "unattached" (VariableUses::valueText()).
+     * null: no variable
+     */
+    private static function variableValue( $object ): ?string
+    {
+        if( !is_object( $object ) || !VariableUses::isVariablePlaceholder( $object ) )
+            return null;
+        $text = trim( VariableUses::valueText( $object ) );
+        return $text !== '' ? $text : null;
+    }
     private static function nestedValueEmpty( $object )
     {
         foreach( array( 'isTmpSrv', 'isTmpAddr', 'isTmp' ) as $m )

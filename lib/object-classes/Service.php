@@ -381,13 +381,9 @@ class Service
                 derr( "timewait value must between 1-604800", null, False );
                 return FALSE;
             }
-            if( $newTimeout == 3600 )
-            {
-                $clear = true;
-                $this->_timeout = "";
-            }
-            else
-                $this->_timeout = $newTimeout;
+            // a timeout that is set is kept, also the default of the protocol (TCP 3600; on a UDP service 3600 is no
+            // default at all): it was written on purpose, and the configuration says the same after it is saved
+            $this->_timeout = $newTimeout;
         }
         elseif( $type == "halfclose" )
         {
@@ -402,13 +398,7 @@ class Service
                 derr( "timewait value must between 1-604800", null, False );
                 return FALSE;
             }
-            if( $newTimeout == 120 )
-            {
-                $clear = true;
-                $this->_halfclose_timeout = "";
-            }
-            else
-                $this->_halfclose_timeout = $newTimeout;
+            $this->_halfclose_timeout = $newTimeout;
         }
         elseif( $type == "timewait" )
         {
@@ -422,13 +412,7 @@ class Service
                 derr( "timewait value must between 1-600", null, False );
                 return FALSE;
             }
-            if( $newTimeout == 15 )
-            {
-                $clear = true;
-                $this->_timewait_timeout = "";
-            }
-            else
-                $this->_timewait_timeout = $newTimeout;
+            $this->_timewait_timeout = $newTimeout;
         }
 
 

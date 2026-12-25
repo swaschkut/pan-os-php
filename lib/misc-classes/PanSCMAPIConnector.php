@@ -692,6 +692,9 @@ class PanSCMAPIConnector
         }
     }
 
+    /** type=zone on its own also loads the security rules and the variables (zone variables); see getTypeArray() */
+    public $zoneTypeWithRules = TRUE;
+
     function getTypeArray($utilType, $ruleType = "security")
     {
         $this->typeArray = array();
@@ -967,6 +970,15 @@ class PanSCMAPIConnector
             // the profiles the zones name: a zone gets its reference / the warning "not found" (as on a firewall)
             $this->typeArray[] = "zone-protection-profiles";
             $this->typeArray[] = "zones";
+            // a zone variable ("$name" in from / to of a rule of a snippet) exists only as the placeholder its rules make,
+            // and its value comes from the variables: without both (object is.variable) listed no zone.
+            // Not when a whole configuration is loaded type by type (PanSCMExportConnector::loadAll()): there the zones
+            // come before the objects, and rules loaded with them would make placeholders of every object they name
+            if( $this->zoneTypeWithRules )
+            {
+                $this->typeArray[] = "security-rules";
+                $this->typeArray[] = "variables";
+            }
         }
         elseif( $utilType == "zone-protection-profile" )
         {

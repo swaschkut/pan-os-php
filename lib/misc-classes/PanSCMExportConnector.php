@@ -134,8 +134,17 @@ class PanSCMExportConnector extends PanSCMAPIConnector
             }
             if( $sub === null )
                 continue;
-            foreach( $utilTypes === null ? self::ALL_UTIL_TYPES : $utilTypes as $ut )
-                $this->loadSCMConfig( $folder, $sub, $ut );
+            // the zones are loaded before the objects (see ALL_UTIL_TYPES): without the rules type=zone loads on its own
+            $this->zoneTypeWithRules = FALSE;
+            try
+            {
+                foreach( $utilTypes === null ? self::ALL_UTIL_TYPES : $utilTypes as $ut )
+                    $this->loadSCMConfig( $folder, $sub, $ut );
+            }
+            finally
+            {
+                $this->zoneTypeWithRules = TRUE;
+            }
             // one entry per container (the static folder list and the folder answer overlap)
             $loaded[get_class($sub) . "|" . $sub->name()] = $sub->name();
         }
