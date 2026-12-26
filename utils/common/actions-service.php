@@ -264,7 +264,15 @@ ServiceCallContext::$supportedActions[] = array(
                     $string = "adding in {$objectRef->toString()}";
                     PH::ACTIONlog( $context, $string );
 
-                    if( $context->isAPI )
+                    // a service group has addMember(), a rule add()
+                    if( $class == 'ServiceGroup' )
+                    {
+                        if( $context->isAPI )
+                            $objectRef->API_addMember($foundObject);
+                        else
+                            $objectRef->addMember($foundObject);
+                    }
+                    elseif( $context->isAPI )
                         $objectRef->API_add($foundObject);
                     else
                         $objectRef->add($foundObject);

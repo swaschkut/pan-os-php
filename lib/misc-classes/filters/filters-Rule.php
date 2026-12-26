@@ -1578,6 +1578,9 @@ RQuery::$defaultFilters['rule']['dst']['operators']['has.recursive.from.query'] 
 );
 RQuery::$defaultFilters['rule']['service']['operators']['has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
+        // a rule type without a list of services ( NAT: one service, … ) does not match
+        if( !isset($context->object->services) || $context->object->services === null )
+            return FALSE;
         if( $context->object->services->count() == 0 )
             return FALSE;
 
@@ -1609,6 +1612,9 @@ RQuery::$defaultFilters['rule']['service']['operators']['has.from.query'] = arra
 );
 RQuery::$defaultFilters['rule']['service']['operators']['has.recursive.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
+        // a rule type without a list of services ( NAT: one service, … ) does not match
+        if( !isset($context->object->services) || $context->object->services === null )
+            return FALSE;
         if( $context->object->services->count() == 0 )
             return FALSE;
 
@@ -2091,6 +2097,9 @@ RQuery::$defaultFilters['rule']['service']['operators']['has'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
+        // FALSE: a rule type without a list of services ( NAT, … ) - the filter is not for it
+        if( !isset($object->services) || $object->services === null )
+            return FALSE;
         return $object->services->parentCentralStore->find( $value );
     }
 );
@@ -2113,6 +2122,11 @@ RQuery::$defaultFilters['rule']['service']['operators']['has.only'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
+        // a NAT rule has one service, looked up from the location of the rule; FALSE: a rule type without services
+        if( $object->isNatRule() )
+            return isset($object->owner->owner->serviceStore) ? $object->owner->owner->serviceStore->find( $value ) : FALSE;
+        if( !isset($object->services) || $object->services === null )
+            return FALSE;
         return $object->services->parentCentralStore->find( $value );
     }
 );
@@ -3137,6 +3151,10 @@ RQuery::$defaultFilters['rule']['secprof']['operators']['has.from.query'] = arra
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
 
+        // only these rule types have security profiles
+        if( !$rule->isSecurityRule() && !$rule->isDefaultSecurityRule() )
+            return FALSE;
+
         if( $context->object->securityProfileIsBlank() )
             return FALSE;
 
@@ -3185,6 +3203,10 @@ RQuery::$defaultFilters['rule']['secprof']['operators']['has.from.query'] = arra
 RQuery::$defaultFilters['rule']['secprofgroup']['operators']['has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
+
+        // only these rule types have security profiles
+        if( !$rule->isSecurityRule() && !$rule->isDefaultSecurityRule() )
+            return FALSE;
 
         if( $context->object->securityProfileIsBlank() )
             return FALSE;

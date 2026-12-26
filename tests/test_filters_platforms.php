@@ -70,9 +70,10 @@ if( isset(PH::$args['platform']) )
     $configs = array_intersect_key($configs, array_flip($only));
 }
 
-// the filters with a CI example
+// the filters with a CI example, and the operators without one ( an example is made )
 $filters = array();
 $total = 0;
+$generated = 0;
 foreach( RQuery::$defaultFilters as $type => $filtersByField )
 {
     if( $onlyTypes !== null && !in_array($type, $onlyTypes, TRUE) )
@@ -84,7 +85,27 @@ foreach( RQuery::$defaultFilters as $type => $filtersByField )
         foreach( $filtersByOperator['operators'] as $operator => $filter )
         {
             if( !isset($filter['ci']) )
+            {
+                // no example: one is made here, so that the operator runs at all ( a value that fits no object is
+                // fine - only PHP errors count ). '>,<,=,!' without example is left out.
+                if( $operator == '>,<,=,!' )
+                    continue;
+                $total++;
+                $generated++;
+                if( empty($filter['arg']) )
+                    $filters[$type][] = "({$fieldName} {$operator})";
+                elseif( strpos($operator, 'from.query') !== FALSE )
+                    $filters[$type][] = "({$fieldName} {$operator} subquery1)";
+                elseif( strpos($operator, 'file') !== FALSE )
+                    $filters[$type][] = "({$fieldName} {$operator} " . ( preg_match('/included|ip4|ip6/', $operator) ? 'test-filter-ips.txt' : 'test-filter-names.txt' ) . ")";
+                elseif( strpos($operator, 'included.in.list') !== FALSE )
+                    $filters[$type][] = "({$fieldName} {$operator} 192.0.2.0/24)";
+                elseif( strpos($operator, 'regex') !== FALSE )
+                    $filters[$type][] = "({$fieldName} {$operator} /test/)";
+                else
+                    $filters[$type][] = "({$fieldName} {$operator} " . ( preg_match('/count|\.size|days|timeout|port\.count|length/', $fieldName . ' ' . $operator) ? '1' : 'scm-test' ) . ")";
                 continue;
+            }
             $total++;
             if( $operator == '>,<,=,!' )
                 $operator = '<';
@@ -99,6 +120,9 @@ $cliOf = function( $platform, $type, $filterString ) use ( $configs, $cliTypeOf 
         . " " . escapeshellarg("in=" . $configs[$platform]['in']) . " out=/dev/null location=any actions=display";
     if( $filterString !== null )
         $cli .= " " . escapeshellarg("filter=" . $filterString);
+    // the nested query of the '….from.query subquery1' examples made by this test
+    if( $filterString !== null && strpos($filterString, 'from.query subquery1') !== FALSE )
+        $cli .= " " . escapeshellarg("subquery1=(name regex /-1$/)");
     if( $type == 'rule' )
         $cli .= " ruletype=any";
     return $cli . ' shadow-ignoreinvalidaddressobjects 2>&1';
@@ -106,6 +130,8 @@ $cliOf = function( $platform, $type, $filterString ) use ( $configs, $cliTypeOf 
 
 $workDir = $base . '/work';
 mkdir($workDir, 0700, TRUE);
+file_put_contents($workDir . '/test-filter-names.txt', "h-1\nsvc-tcp\ntag-obj\nr-pre-1\n");
+file_put_contents($workDir . '/test-filter-ips.txt', "192.0.2.0/24\n198.51.100.0/24\n");
 PH::print_stdout("\n***** FILTERS AGAINST SYNTHETIC CONFIGURATIONS: " . implode(', ', array_keys($configs)) . " *****\n");
 
 // per platform and type first a run without filter: does the type load the configuration at all?
@@ -141,7 +167,7 @@ foreach( platformTestRun($rest, $jobs, $timeout, $workDir) as $k => $r )
     $all[] = $rest[$k] + $r;
 
 $exit = platformTestReport($all, $verbose, $strict, array(
-    " - filters with a CI example: {$total} per platform, platforms: " . implode(', ', array_keys($configs)) . ", runs: " . count($all),
+    " - filters: {$total} per platform ( " . ( $total - $generated ) . " with a CI example, {$generated} with an example made by this test ), platforms: " . implode(', ', array_keys($configs)) . ", runs: " . count($all),
     " - types that do not load a platform: " . count($notLoaded),
 ), $notLoaded);
 if( isset(PH::$args['keep']) )

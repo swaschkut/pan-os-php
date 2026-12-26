@@ -83,6 +83,70 @@ $skippedActions = array(
     ),
 );
 
+// argument values of actions for which the value by argument name ( platformTestArgValue() ) is refused before the
+// action does anything: an object, a type, a file … that exists in the synthetic configurations.
+// type => action => 'values' | array( 'args' => 'values' or platform => 'values' ( '*' = the others ), 'cli' => more CLI arguments )
+$actionValues = array(
+    'address' => array(
+        // ( an object of a static group: the two actions refuse an object a dynamic group uses )
+        'addobjectwhereused' => array( 'args' => 'h-all,false', 'cli' => 'filter=(name eq n-1)' ),
+        'replacewithobject' => array( 'args' => 'h-all', 'cli' => 'filter=(name eq n-1)' ),
+        'create-address' => 'h-new,192.0.2.77,ip-netmask,-',
+        'create-address-from-file' => 'test-addresses.txt,false,false',
+    ),
+    'schedule' => array( 'replacewithobject' => 'sched-1' ),
+    'service' => array(
+        // ( one object: the other object is looked up from the location of each object )
+        'addobjectwhereused' => array( 'args' => 'svc-udp', 'cli' => 'filter=(name eq svc-tcp)' ),
+        'replacewithobject' => array( 'args' => 'svc-udp', 'cli' => 'filter=(name eq svc-tcp)' ),
+        'create-service' => 'svc-new,tcp,8443,1024,---',
+    ),
+    'tag' => array( 'replace-with-object' => 'tag-all' ),
+    'zone' => array( 'replacewithobject' => 'zone-2' ),
+    'rule' => array(
+        'src-remove-objects-matching-filter' => array( 'args' => 'subquery1', 'cli' => 'subquery1=(name eq h-1)' ),
+        'dst-remove-objects-matching-filter' => array( 'args' => 'subquery1', 'cli' => 'subquery1=(name eq h-all)' ),
+        'from-remove-objects-matching-filter' => array( 'args' => 'subquery1', 'cli' => 'subquery1=(name eq zone-9)' ),
+        'to-remove-objects-matching-filter' => array( 'args' => 'subquery1', 'cli' => 'subquery1=(name eq zone-9)' ),
+        'service-remove-objects-matching-filter' => array( 'args' => 'subquery1,false', 'cli' => 'subquery1=(name eq svc-udp)' ),
+        'target-add-device' => '001234567890,*NULL*',
+        'target-remove-device' => '001234567890,*NULL*',
+        'action-set' => 'deny',
+        'dnat-set' => 'static,h-all,8080',
+        'snat-set' => 'dynamic-ip-and-port,h-all,-,no',
+        // ( '$$' stands for '/' in an interface name: '/' separates the actions of the CLI )
+        'snat-set-interface' => array( 'args' => array( 'firewall' => 'ethernet1$$1', '*' => 'scm-test' ) ),
+        'src-add-from-file' => 'test-members.txt',
+        'dst-add-from-file' => 'test-members.txt',
+        'dst-remove-force-any' => 'ag-1',
+        'user-replace-from-file' => 'test-users.txt',
+        'qosmarking-set' => 'ip-dscp,af11',
+        'ruletype-change' => 'intrazone',
+        'from-calculate-zones' => array( 'args' => array( 'panorama' => 'append,*autodetermine*,TPL,*autodetermine*', '*' => 'append,*autodetermine*,*notPanorama*,*autodetermine*' ) ),
+        'to-calculate-zones' => array( 'args' => array( 'panorama' => 'append,*autodetermine*,TPL,*autodetermine*', '*' => 'append,*autodetermine*,*notPanorama*,*autodetermine*' ) ),
+        'src-calculate-by-zones' => array( 'args' => array( 'panorama' => 'append,*autodetermine*,TPL,*autodetermine*', '*' => 'append,*autodetermine*,*notPanorama*,*autodetermine*' ) ),
+        'dst-calculate-by-zones' => array( 'args' => array( 'panorama' => 'append,*autodetermine*,TPL,*autodetermine*', '*' => 'append,*autodetermine*,*notPanorama*,*autodetermine*' ) ),
+    ),
+    'securityprofile' => array(
+        'url.credential-enforcement.log-severity' => 'high',
+        'url.credential-enforcement.mode' => 'ip-user',
+        'custom-url-category-add-member' => 'a.example.com,*none*',
+        'custom-url-category-remove-member' => 'www.example.com,*none*',
+        // the default '/' cannot be written as an argument: '/' separates the actions of the CLI
+        'custom-url-category-add-ending-token' => '',
+        'custom-url-category-remove-ending-token' => '',
+    ),
+    'device' => array(
+        'find-zone-from-ip' => array( 'args' => array( 'firewall' => '10.0.0.5,*autodetermine*,*notPanorama*,*autodetermine*', '*' => '*noDefault*,*autodetermine*,*notPanorama*,*autodetermine*' ) ),
+    ),
+);
+// the files these values name, written into the folder the CLI runs in
+$actionFiles = array(
+    'test-addresses.txt' => "h-file-1,192.0.2.81\nh-file-2,192.0.2.82\n",
+    'test-members.txt' => "h-all\n",
+    'test-users.txt' => "example\\olduser,example\\newuser\n",
+);
+
 //
 // the synthetic configurations
 //
@@ -151,15 +215,24 @@ foreach( $json as $type => $util )
             }
             $call .= ':' . implode(',', $values);
         }
-        $calls[$type][] = $call;
+        $more = '';
+        if( isset($actionValues[$type][$actionName]) )
+        {
+            $over = $actionValues[$type][$actionName];
+            $call = array('name' => $actionName, 'args' => is_array($over) ? $over['args'] : $over);
+            $more = is_array($over) ? ( $over['cli'] ?? '' ) : '';
+        }
+        $calls[$type][] = array('call' => $call, 'cli' => $more);
     }
 }
 
-$cliOf = function( $platform, $type, $action ) use ( $configs ) {
+$cliOf = function( $platform, $type, $action, $more = '' ) use ( $configs ) {
     $cli = escapeshellarg(PHP_BINARY) . " " . escapeshellarg(dirname(__FILE__) . "/../utils/pan-os-php.php") . " type=" . escapeshellarg($type)
         . " " . escapeshellarg("in=" . $configs[$platform]['in']) . " out=/dev/null location=any " . escapeshellarg("actions=" . $action);
     if( $type == 'rule' )
         $cli .= " ruletype=any";
+    if( $more !== '' )
+        $cli .= " " . escapeshellarg($more);
     return $cli . ' shadow-ignoreinvalidaddressobjects 2>&1';
 };
 
@@ -168,6 +241,8 @@ $cliOf = function( $platform, $type, $action ) use ( $configs ) {
 //
 $workDir = $base . '/work';
 mkdir($workDir, 0700, TRUE);
+foreach( $actionFiles as $fileName => $fileText )
+    file_put_contents($workDir . '/' . $fileName, $fileText);
 PH::print_stdout("\n***** ACTIONS AGAINST SYNTHETIC CONFIGURATIONS: " . implode(', ', array_keys($configs)) . " *****\n");
 
 $byKey = array();
@@ -176,10 +251,16 @@ foreach( $configs as $platform => $config )
     {
         $location = $config['location'];
         $entries = array();
-        foreach( $list as $call )
+        foreach( $list as $item )
         {
+            $call = $item['call'];
+            if( is_array($call) )
+            {
+                $argText = is_array($call['args']) ? ( $call['args'][$platform] ?? $call['args']['*'] ) : $call['args'];
+                $call = $call['name'] . ( $argText !== '' ? ':' . $argText : '' );
+            }
             $call = str_replace('%LOCATION%', $location, $call);
-            $entries[] = array('title' => "{$platform} | {$type} / {$call}", 'cli' => $cliOf($platform, $type, $call), 'first' => $call === 'display');
+            $entries[] = array('title' => "{$platform} | {$type} / {$call}", 'cli' => $cliOf($platform, $type, $call, $item['cli']), 'first' => $call === 'display');
         }
         // 'display' first ( an action with argument values of this test may be refused for its values, not for the
         // configuration )

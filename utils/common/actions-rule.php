@@ -1669,6 +1669,13 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( !isset($rule->services) || $rule->services === null )
+        {
+            // a rule with one service ( NAT ) or without services
+            $string = "this rule type has no list of services";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
         if( $rule->services->count() < 1 )
             return;
 
