@@ -1431,6 +1431,17 @@ class PH
         else
         {
             //assuming it's a file
+            // ( '<name>://' that is none of the kinds above is no file name: file_exists() ends with a PHP warning there )
+            if( preg_match('#^([a-zA-Z][a-zA-Z0-9+.-]*)://#', $str, $unknownKind) )
+            {
+                $ret['msg'] = "'" . $unknownKind[1] . "://' is no known kind of input / output: \"" . $str . '"';
+                return $ret;
+            }
+            if( is_dir($str) )
+            {
+                $ret['msg'] = '"' . $str . '" is a folder, not a file';
+                return $ret;
+            }
             if( $checkFileExists && !file_exists($str) )
             {
                 $ret['msg'] = 'file "' . $str . '" does not exist';

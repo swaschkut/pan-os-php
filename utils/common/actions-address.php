@@ -1828,7 +1828,8 @@ AddressCallContext::$supportedActions[] = array(
                 // the label is for the text only - in the JSON output (list of the config viewer) the key says it
                 $tag_string = count($object->tags->tags()) > 0 ? "tag: '" . $object->tags->namesText() . "'" : "";
 
-                $tmpFilter = $object->filter;
+                // ( a dynamic group without <filter> has none )
+                $tmpFilter = (string)$object->filter;
                 TAG::revertreplaceNamewith( $tmpFilter );
                 PH::print_stdout( $context->padding . "* " . get_class($object) . " '{$object->name()}' (DYNAMIC)  ({$object->count()} members)  desc: '{$object->description()}' $tag_string filter: '{$tmpFilter}" );
                 PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = get_class($object)." (DYNAMIC)";
@@ -3193,6 +3194,11 @@ AddressCallContext::$supportedActions[] = Array(
 
         if( !isset($context->cachedList) )
         {
+            // ( checked first: a file that is missing gave the PHP warning of file_get_contents() instead of the message
+            //   below; a file without a line left $list undefined - a TypeError in count() )
+            $list = array();
+            if( !is_file( $context->arguments['file'] ) )
+                derr("cannot open file '{$context->arguments['file']}'", null, FALSE);
             $text = file_get_contents( $context->arguments['file'] );
 
             if( $text === false )
@@ -3222,6 +3228,8 @@ AddressCallContext::$supportedActions[] = Array(
             $create_addressGroup = false;
 
             $address_information = explode(",", $key);
+            if( count($address_information) < 2 )
+                derr("file '{$context->arguments['file']}': the line '" . $key . "' is not '<name>,<value>[,<address group>]'", null, FALSE);
 
             $address_name = $address_information[0];
             $address_value = $address_information[1];

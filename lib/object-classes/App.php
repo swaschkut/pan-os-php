@@ -722,8 +722,12 @@ class App
 
         if( $this->type == 'application-group' )
         {
-            if( isset( $this->groupapps ) )
+            // a group that is ( through its members ) a member of itself is printed once, not without end
+            static $groupsInPrint = array();
+            $groupId = spl_object_id($this);
+            if( isset( $this->groupapps ) && !isset($groupsInPrint[$groupId]) )
             {
+                $groupsInPrint[$groupId] = TRUE;
                 foreach( $this->groupapps as $tmpapp)
                 {
                     /** @var App $tmpapp */
@@ -731,11 +735,30 @@ class App
                     $tmpapp->print_appdetails( $padding_above, true, $tmparray );
                     $subarray['application-group'][] = $tmparray;
                 }
+                unset($groupsInPrint[$groupId]);
             }
         }
     }
 
     function getAppsRecursive( $app_array = array() )
+    {
+        // a group / filter / container that contains itself is walked once
+        static $inWalk = array();
+        $walkId = spl_object_id($this);
+        if( isset($inWalk[$walkId]) )
+            return $app_array;
+        $inWalk[$walkId] = TRUE;
+        try
+        {
+            return $this->getAppsRecursiveWalk( $app_array );
+        }
+        finally
+        {
+            unset($inWalk[$walkId]);
+        }
+    }
+
+    private function getAppsRecursiveWalk( $app_array )
     {
         if( $this->isApplicationGroup() )
         {

@@ -1429,6 +1429,11 @@ RuleCallContext::$supportedActions[] = array(
         }
         if( !isset($context->cachedList) )
         {
+            // ( checked first: a file that is missing gave the PHP warning of file_get_contents() instead of the message
+            //   below; a file without a line left $list undefined - a TypeError in count() )
+            $list = array();
+            if( !is_file( $context->arguments['file'] ) )
+                derr("cannot open file '{$context->arguments['file']}'", null, FALSE);
             $text = file_get_contents( $context->arguments['file'] );
 
             if( $text === false )
@@ -1798,6 +1803,11 @@ RuleCallContext::$supportedActions[] = array(
         }
         if( !isset($context->cachedList) )
         {
+            // ( checked first: a file that is missing gave the PHP warning of file_get_contents() instead of the message
+            //   below; a file without a line left $list undefined - a TypeError in count() )
+            $list = array();
+            if( !is_file( $context->arguments['file'] ) )
+                derr("cannot open file '{$context->arguments['file']}'", null, FALSE);
             $text = file_get_contents( $context->arguments['file'] );
 
             if( $text === false )
@@ -6474,6 +6484,11 @@ RuleCallContext::$supportedActions[] = Array(
 
         if( !isset($context->cachedList) )
         {
+            // ( checked first: a file that is missing gave the PHP warning of file_get_contents() instead of the message
+            //   below; a file without a line left $list undefined - a TypeError in count() )
+            $list = array();
+            if( !is_file( $context->arguments['file'] ) )
+                derr("cannot open file '{$context->arguments['file']}'", null, FALSE);
             $text = file_get_contents( $context->arguments['file'] );
 
             if( $text === false )

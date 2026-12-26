@@ -160,6 +160,9 @@ class LogProfile
                 $name = DH::findAttribute('name', $node);
 
                 $tmp_log_type_node = DH::findFirstElement('log-type', $node);
+                // a match list entry without <log-type> has nothing to keep
+                if( $tmp_log_type_node === FALSE )
+                    continue;
                 $log_type_text = $tmp_log_type_node->textContent;
                 unset( $this->type[$log_type_text]['notSet'] );
                 $this->type[$log_type_text][$name] = array();

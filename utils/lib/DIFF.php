@@ -269,8 +269,8 @@ class DIFF extends UTIL
 
             PH::print_stdout( "Opening ORIGINAL '{$file1}' XML file... ");
             $doc1 = new DOMDocument();
-            if( $doc1->load($file1, XML_PARSE_BIG_LINES) === FALSE )
-                derr('Error while parsing xml:' . libxml_get_last_error()->message , null, false);
+            if( !DH::loadXmlFile($doc1, $file1, $xmlError) )
+                derr("Error while parsing xml '" . $file1 . "': " . $xmlError, null, false);
 
             //second document needed for combinedRuleOrderCheck at the end of the diff
             $origDoc1 = new DOMDocument();
@@ -293,8 +293,8 @@ class DIFF extends UTIL
                 $this->replace2 = $pid[1];
 
                 $doc2 = new DOMDocument();
-                if( $doc2->load($file1, XML_PARSE_BIG_LINES) === FALSE )
-                    derr('Error while parsing xml:' . libxml_get_last_error()->message , null, false);
+                if( !DH::loadXmlFile($doc2, $file1, $xmlError) )
+                    derr("Error while parsing xml '" . $file1 . "': " . $xmlError, null, false);
 
                 $filterArgument = PH::$args['filter'];
                 $xpath = $filterArgument;
@@ -339,8 +339,8 @@ class DIFF extends UTIL
 
                 PH::print_stdout( "Opening COMPARE '{$file2}' XML file... ");
                 $doc2 = new DOMDocument();
-                if( $doc2->load($file2, XML_PARSE_BIG_LINES) === FALSE )
-                    derr('Error while parsing xml:' . libxml_get_last_error()->message, null, false);
+                if( !DH::loadXmlFile($doc2, $file2, $xmlError) )
+                    derr("Error while parsing xml '" . $file2 . "': " . $xmlError, null, false);
 
                 //second document needed for combinedRuleOrderCheck at the end of the diff
                 $origDoc2 = new DOMDocument();

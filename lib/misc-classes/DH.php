@@ -514,6 +514,49 @@ class DH
 
 
     /**
+     * Reads an XML file into $doc. A file that is empty, cut off or no XML gives FALSE and the reason in $error
+     * ( "line 3: Premature end of data …" ) - without the PHP warnings of DOMDocument::load(), which ended a run with
+     * "Died on user notice or warning" before the caller could say which file it was.
+     * @param DOMDocument $doc
+     * @param string $fileName
+     * @param string $error
+     * @return bool
+     */
+    static public function loadXmlFile($doc, $fileName, &$error = '')
+    {
+        $error = '';
+        if( is_dir($fileName) )
+        {
+            $error = 'it is a folder';
+            return FALSE;
+        }
+        if( !is_file($fileName) || !is_readable($fileName) )
+        {
+            $error = 'the file does not exist or cannot be read';
+            return FALSE;
+        }
+        if( filesize($fileName) === 0 )
+        {
+            $error = 'the file is empty';
+            return FALSE;
+        }
+
+        $before = libxml_use_internal_errors(TRUE);
+        libxml_clear_errors();
+        $ok = $doc->load($fileName, XML_PARSE_BIG_LINES);
+        $first = libxml_get_errors();
+        libxml_clear_errors();
+        libxml_use_internal_errors($before);
+
+        if( $ok === FALSE )
+        {
+            $error = isset($first[0]) ? 'line ' . $first[0]->line . ': ' . trim($first[0]->message) : 'no XML';
+            return FALSE;
+        }
+        return TRUE;
+    }
+
+    /**
      * The XPath of an element for a message ( derr / mwarning ). An element that is not ( yet ) part of a document -
      * a rule while it is cloned, an object before it is added - has no path up to the root: its own part is given
      * with a note. ( elementToPanXPath() ends with an error there: a warning turned into "unsupported node that has

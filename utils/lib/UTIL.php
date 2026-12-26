@@ -1065,6 +1065,8 @@ class UTIL
                 $this->configOutput = PH::$args['out'];
                 if( !is_string($this->configOutput) || strlen($this->configOutput) < 1 )
                     $this->display_error_usage_exit('"out" argument is not a valid string');
+                if( is_dir($this->configOutput) )
+                    $this->display_error_usage_exit('"out" argument "' . $this->configOutput . '" is a folder, not a file');
             }
 
             $this->apiMode = FALSE;
@@ -1080,8 +1082,8 @@ class UTIL
             {
                 $this->xmlDoc = new DOMDocument();
                 PH::print_stdout( " - Reading XML file from disk... ".$this->configInput['filename'] );
-                if( !$this->xmlDoc->load($this->configInput['filename'], XML_PARSE_BIG_LINES) )
-                    derr("error while reading xml config file");
+                if( !DH::loadXmlFile($this->xmlDoc, $this->configInput['filename'], $xmlError) )
+                    derr("error while reading xml config file '" . $this->configInput['filename'] . "': " . $xmlError, null, FALSE);
             }
 
             if( $this->outputformatset )
@@ -1142,6 +1144,8 @@ class UTIL
                 $this->configOutput = PH::$args['out'];
                 if( !is_string($this->configOutput) || strlen($this->configOutput) < 1 )
                     $this->display_error_usage_exit('"out" argument is not a valid string');
+                if( is_dir($this->configOutput) )
+                    $this->display_error_usage_exit('"out" argument "' . $this->configOutput . '" is a folder, not a file');
             }
             $baseFile = dirname(__FILE__)."/../develop/buckbeak_baseconfig.xml";
             $this->configType = 'buckbeak';
@@ -1172,6 +1176,8 @@ class UTIL
                 $this->configOutput = PH::$args['out'];
                 if( !is_string($this->configOutput) || strlen($this->configOutput) < 1 )
                     $this->display_error_usage_exit('"out" argument is not a valid string');
+                if( is_dir($this->configOutput) )
+                    $this->display_error_usage_exit('"out" argument "' . $this->configOutput . '" is a folder, not a file');
             }
 
             ##############################################

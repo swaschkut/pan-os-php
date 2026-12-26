@@ -266,6 +266,10 @@ class EthernetInterface
         }
 
 
+        // an interface without a type ( <entry name="…"/> ) has nothing more to read
+        if( $this->typeRoot === null )
+            return;
+
         // looking for sub interfaces and stuff like that   :)
         foreach( $this->typeRoot->childNodes as $node )
         {

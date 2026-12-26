@@ -274,7 +274,11 @@ class PLAYBOOK__
                 $filedata = json_encode( self::$playbooks[$name] );
             }
             else
+            {
+                if( !is_file($jsonFile) )
+                    derr( "json=" . $jsonFile . ": the file does not exist", null, FALSE );
                 $filedata = file_get_contents($jsonFile);
+            }
             $details = json_decode( $filedata, true );
 
             if( $details === null )
