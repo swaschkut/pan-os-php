@@ -41,6 +41,7 @@
  *
  *   php tests/test_actions_platforms.php                         all platforms, all types
  *   php tests/test_actions_platforms.php platform=scm,firewall   only these platforms ( scm, panorama, firewall )
+ *   php tests/test_actions_platforms.php platform=all            also panorama-stack, firewall-multivsys, fawkes ( by name as well )
  *   php tests/test_actions_platforms.php type=address,rule       only these types
  *   php tests/test_actions_platforms.php action=move             only actions of this name
  *   php tests/test_actions_platforms.php verbose                 print the CLI output of every action (default: of CRASH only)
@@ -155,15 +156,7 @@ if( !mkdir($base, 0700, TRUE) )
     derr("cannot create " . $base);
 if( !isset(PH::$args['keep']) )
     register_shutdown_function(function() use ($base) { cliTestRemoveFolder($base); });
-$configs = platformTestConfigs($base);
-if( isset(PH::$args['platform']) )
-{
-    $only = array_map('trim', explode(',', PH::$args['platform']));
-    foreach( $only as $p )
-        if( !isset($configs[$p]) )
-            derr("platform '{$p}' unknown - supported: " . implode(',', array_keys($configs)), null, FALSE);
-    $configs = array_intersect_key($configs, array_flip($only));
-}
+$configs = platformTestSelectedConfigs($base);
 
 //
 // the actions with their argument values ( %LOCATION% per platform )
@@ -256,7 +249,7 @@ foreach( $configs as $platform => $config )
             $call = $item['call'];
             if( is_array($call) )
             {
-                $argText = is_array($call['args']) ? ( $call['args'][$platform] ?? $call['args']['*'] ) : $call['args'];
+                $argText = is_array($call['args']) ? ( $call['args'][$platform] ?? $call['args'][$configs[$platform]['like']] ?? $call['args']['*'] ) : $call['args'];
                 $call = $call['name'] . ( $argText !== '' ? ':' . $argText : '' );
             }
             $call = str_replace('%LOCATION%', $location, $call);

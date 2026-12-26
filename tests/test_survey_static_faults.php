@@ -173,5 +173,51 @@ eq( array( is_int( $res ), $messages ), array( TRUE, array() ), 'the default sec
 eq( array( method_exists( 'LogProfile', 'url' ), method_exists( 'LogProfile', 'recurring' ), method_exists( 'NatRule', 'reLinkObjects' ) ), array( FALSE, FALSE, FALSE ),
     'removed: LogProfile::url() / recurring() (copies of the EDL class, the properties do not exist) and NatRule::reLinkObjects() ("to be written", no caller)' );
 
+// ---- fourth part: VirtualWire::findConcernedVsys() and the summary mode of the size block
+$xml4 = '<config version="11.1.0"><shared/><devices><entry name="localhost.localdomain"><network><interface><ethernet>'
+    . '<entry name="ethernet1/1"><virtual-wire/></entry><entry name="ethernet1/2"><virtual-wire/></entry></ethernet></interface>'
+    . '<virtual-wire><entry name="vw1"><interface1>ethernet1/1</interface1><interface2>ethernet1/2</interface2></entry><entry name="vw-empty"/></virtual-wire></network>'
+    . '<vsys><entry name="vsys1"><import><network><interface><member>ethernet1/1</member><member>ethernet1/2</member></interface></network></import>'
+    . '<address><entry name="h1"><ip-netmask>10.0.0.1/32</ip-netmask></entry></address>'
+    . '<rulebase><security><rules><entry name="r1"><from><member>any</member></from><to><member>any</member></to><source><member>h1</member></source><destination><member>any</member></destination>'
+    . '<source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service>'
+    . '<action>allow</action><description>' . str_repeat( 'x', 1500 ) . '</description></entry></rules></security></rulebase></entry></vsys></entry></devices></config>';
+$doc4 = new DOMDocument();
+$doc4->loadXML( $xml4 );
+$pan4 = new PANConf();
+ob_start();
+$pan4->load_from_domxml( $doc4 );
+ob_end_clean();
+eq( $call( function() use ( $pan4 ) { $list = $pan4->network->virtualWireStore->findVirtualWire( 'vw1' )->findConcernedVsys(); return array_keys( $list ); } ), array( 'vsys1' ),
+    'VirtualWire::findConcernedVsys(): the vsys of its two interfaces (before: a read of attachedInterfaces, which does not exist)' );
+eq( $call( function() use ( $pan4 ) { $list = $pan4->network->virtualWireStore->findVirtualWire( 'vw-empty' )->findConcernedVsys(); return $list; } ), array(),
+    'VirtualWire::findConcernedVsys() of a virtual wire without interfaces: no vsys' );
+$file4 = tempnam( sys_get_temp_dir(), 'survey' ) . '.xml';
+file_put_contents( $file4, $xml4 );
+$out4 = (string)shell_exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=stats in=' . escapeshellarg( $file4 ) . ' actions=display-size 2>&1' );
+unlink( $file4 );
+// the block of the whole firewall ( PANConf ) comes first, then the one of vsys1
+$blocks = preg_split( '/Statistics for /', $out4 );
+$firewall = '';
+foreach( $blocks as $block )
+    if( strpos( $block, "PANConf ''" ) === 0 )
+        $firewall = $block;
+eq( array( strpos( $firewall, 'kb security rules' ) !== FALSE, (bool)preg_match( '/Fatal|Warning|Deprecated|Notice/', $out4 ) ), array( TRUE, FALSE ),
+    'type=stats actions=display-size: the block of the firewall shows the size of the rules of all vsys (the summary mode could never be on)' );
+
+// ---- fifth part: one rule of every rule type ( found by the action / filter tests with ruletype=any )
+$types5 = (string)( new ReflectionMethod( 'RuleStore', 'addRule' ) )->getParameters()[0]->getType();
+eq( array( strpos( $types5, 'TunnelInspectionRule' ) !== FALSE, strpos( $types5, 'NetworkPacketBrokerRule' ) !== FALSE, strpos( $types5, 'SDWanRule' ) !== FALSE ), array( TRUE, TRUE, TRUE ),
+    'RuleStore::addRule() takes a tunnel inspection, network packet broker and SD-WAN rule (invertPreAndPost ended in a TypeError)' );
+$store5 = ( new ReflectionClass( 'AuthenticationRule' ) )->newInstanceWithoutConstructor()->storeVariableName();
+eq( array( $store5, property_exists( 'VirtualSystem', $store5 ), property_exists( 'DeviceGroup', $store5 ) ), array( 'authenticationRules', TRUE, TRUE ),
+    'AuthenticationRule::storeVariableName() names the property of the vsys / device group (copy and move read a property that does not exist)' );
+$orphan5 = ( new DOMDocument() )->createElement( 'entry' );
+$orphan5->setAttribute( 'name', 'r1' );
+eq( $call( function() use ( $orphan5 ) { return DH::elementToPanXPathForMessage( $orphan5 ); } ), "(not part of the configuration yet) /entry[@name='r1']",
+    'the path of an element that is not part of a document, for a message (a warning while a rule is cloned ended the run: "unsupported node that has no parent")' );
+eq( $call( function() use ( $doc4 ) { return DH::elementToPanXPathForMessage( $doc4->getElementsByTagName( 'virtual-wire' )->item( 2 ) ); } ),
+    "/config/devices/entry[@name='localhost.localdomain']/network/virtual-wire", 'the path of an element of a document, for a message: as before' );
+
 echo "\n" . $checks . " checks, " . $failed . " failed\n";
 exit( $failed ? 1 : 0 );

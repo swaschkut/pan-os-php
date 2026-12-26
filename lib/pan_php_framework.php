@@ -724,7 +724,7 @@ function derr($msg, $object = null, $print_backtrace = TRUE)
         $class = get_class($object);
         if( $class == 'DOMNode' || $class == 'DOMElement' || is_subclass_of($object, 'DOMNode') )
         {
-            $msg .= "\nXML line #" . $object->getLineNo() . ", XPATH: " . DH::elementToPanXPath($object) . "\n" . DH::dom_to_xml($object, 0, TRUE, 3);
+            $msg .= "\nXML line #" . $object->getLineNo() . ", XPATH: " . DH::elementToPanXPathForMessage($object) . "\n" . DH::dom_to_xml($object, 0, TRUE, 3);
         }
     }
 
@@ -876,7 +876,7 @@ function mwarning($msg, $object = null, $print_backtrace = TRUE, $print_object =
         $class = get_class($object);
         if( $class == 'DOMNode' || $class == 'DOMElement' || is_subclass_of($object, 'DOMNode') )
         {
-            $msg .= "\n"."XML line #" . $object->getLineNo() . ", XPATH: " . DH::elementToPanXPath($object);
+            $msg .= "\n"."XML line #" . $object->getLineNo() . ", XPATH: " . DH::elementToPanXPathForMessage($object);
             if( $print_object )
                 $msg .= "\n". DH::dom_to_xml($object, 0, TRUE, 3);
         }

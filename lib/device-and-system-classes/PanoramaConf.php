@@ -1981,7 +1981,7 @@ class PanoramaConf
         $this->display_mainDevice_statistics($stdoutarray, $statsArray, $sub, $subName, $header);
 
 
-        $this->display_size_NEW($stdoutarray);
+        $this->display_size_NEW($stdoutarray, false, $statsArray);
 
 
         if( !PH::$shadow_json && $actions == "display"  )

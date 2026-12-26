@@ -3386,6 +3386,9 @@ DeviceCallContext::$commonActionFunctions['sp_spg-create'] = array(
 DeviceCallContext::$supportedActions['sp_spg-create-alert-only-BP'] = array(
     'name' => 'sp_spg-create-alert-only-bp',
     'GlobalInitFunction' => function (DeviceCallContext $context) {
+        // a configuration in the Fawkes format has the profile stores of SCM ( no AntiVirus / Wildfire store ) - not written for it
+        if( $context->subSystem->isFawkes() )
+            derr("action 'sp_spg-create-alert-only-BP' does not support a configuration in the Fawkes format", null, FALSE);
         $context->first = true;
 
         $context->av_xmlString = "";
@@ -3577,6 +3580,9 @@ DeviceCallContext::$supportedActions['sp_spg-create-alert-only-BP'] = array(
 DeviceCallContext::$supportedActions['sp_spg-create-BP'] = array(
     'name' => 'sp_spg-create-bp',
     'GlobalInitFunction' => function (DeviceCallContext $context) {
+        // a configuration in the Fawkes format has the profile stores of SCM ( no AntiVirus / Wildfire store ) - not written for it
+        if( $context->subSystem->isFawkes() )
+            derr("action 'sp_spg-create-BP' does not support a configuration in the Fawkes format", null, FALSE);
         $context->first = true;
 
         $context->av_xmlString = "";

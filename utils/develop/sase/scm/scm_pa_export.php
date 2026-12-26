@@ -23,6 +23,8 @@
 //
 // php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam,dlp,cie,tenant] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...] [debugapi]
 
+// the repository root on the include path: the script also starts from another folder and without include_path in php.ini
+set_include_path( dirname(__FILE__) . '/../../../../' . PATH_SEPARATOR . get_include_path() );
 require_once("lib/pan_php_framework.php");
 require_once("utils/lib/UTIL.php");
 require_once(dirname(__FILE__) . "/lib/SCMPrismaAccessExport.php");

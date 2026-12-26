@@ -425,11 +425,11 @@ class RuleStore
     }
 
     /**
-     * @param NatRule|DecryptionRule|DoSRule|CaptivePortalRule|SecurityRule|QoSRule|PbfRule|AuthenticationRule|AppOverrideRule $rule
+     * @param NatRule|DecryptionRule|DoSRule|CaptivePortalRule|SecurityRule|QoSRule|PbfRule|AuthenticationRule|AppOverrideRule|TunnelInspectionRule|NetworkPacketBrokerRule|SDWanRule $rule
      * @param bool $inPost
      * @return bool
      */
-    public function addRule(NatRule|DecryptionRule|DoSRule|CaptivePortalRule|SecurityRule|QoSRule|PbfRule|AuthenticationRule|AppOverrideRule $rule, bool $inPost = FALSE): bool
+    public function addRule(NatRule|DecryptionRule|DoSRule|CaptivePortalRule|SecurityRule|QoSRule|PbfRule|AuthenticationRule|AppOverrideRule|TunnelInspectionRule|NetworkPacketBrokerRule|SDWanRule $rule, bool $inPost = FALSE): bool
     {
 
         if( !is_object($rule) )

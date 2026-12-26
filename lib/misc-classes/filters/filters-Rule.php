@@ -280,12 +280,19 @@ RQuery::$defaultFilters['rule']['to']['operators']['has.only'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
+        // a PBF rule has no 'to' zone: FALSE - the filter is not for it
+        if( $object->isPbfRule() || $object->to === null )
+            return FALSE;
         return $object->to->centralStore()->find( $value );
     }
 );
 RQuery::$defaultFilters['rule']['to']['operators']['has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
+
+        // a PBF rule has no 'to' zone
+        if( $rule->isPbfRule() || $rule->to === null )
+            return FALSE;
 
         if( $rule->to->isAny() )
             return FALSE;
@@ -323,6 +330,10 @@ RQuery::$defaultFilters['rule']['to']['operators']['has.from.query'] = array(
 RQuery::$defaultFilters['rule']['to']['operators']['all.has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
+
+        // a PBF rule has no 'to' zone
+        if( $rule->isPbfRule() || $rule->to === null )
+            return FALSE;
 
         if( $rule->to->isAny() )
             return FALSE;
@@ -509,6 +520,10 @@ RQuery::$defaultFilters['rule']['to']['operators']['is.in.file'] = array(
         }
         else
             $list = &$context->cachedList;
+
+        // a PBF rule has no 'to' zone
+        if( $object->isPbfRule() || $object->to === null )
+            return FALSE;
 
         $return = FALSE;
         foreach( $list as $zone => $truefalse )
@@ -3797,6 +3812,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.any'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_IsAny') )
+            return FALSE;
         return $rule->userID_IsAny();
     },
     'arg' => FALSE,
@@ -3817,6 +3835,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.known'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_IsKnown') )
+            return FALSE;
         return $rule->userID_IsKnown();
     },
     'arg' => FALSE,
@@ -3837,6 +3858,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.unknown'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_IsUnknown') )
+            return FALSE;
         return $rule->userID_IsUnknown();
     },
     'arg' => FALSE,
@@ -3857,6 +3881,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.prelogon'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_IsPreLogon') )
+            return FALSE;
         return $rule->userID_IsPreLogon();
     },
     'arg' => FALSE,
@@ -3878,6 +3905,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['has'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_getUsers') )
+            return FALSE;
         $users = $rule->userID_getUsers();
 
         if (in_array($context->value, $users)) {
@@ -3905,6 +3935,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['has.regex'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_getUsers') )
+            return FALSE;
         $users = $rule->userID_getUsers();
 
         foreach( $users as $user )
@@ -3968,6 +4001,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.in.file'] = array(
             $searchString = str_replace( "\\", "\\\\", $listuser);
             $searchString = "/".$searchString."/";
 
+            // a rule type without users ( captive portal, … ) does not match
+            if( !method_exists($object, 'userID_getUsers') )
+                return FALSE;
             $users = $object->userID_getUsers();
 
             foreach( $users as $user )

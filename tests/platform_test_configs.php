@@ -23,6 +23,78 @@ function platformTestConfigs(string $dir): array
     );
 }
 
+/**
+ * the configurations a test runs on, by its argument platform=: not given - scm, panorama, firewall; 'all' - these
+ * and the further ones; else the names given
+ * @return array platform => array( 'in' => …, 'location' => …, 'like' => the one of the three it is a kind of )
+ */
+function platformTestSelectedConfigs(string $dir): array
+{
+    $configs = platformTestConfigs($dir);
+    foreach( $configs as $name => $config )
+        $configs[$name]['like'] = $name;
+    if( !isset(PH::$args['platform']) )
+        return $configs;
+    $more = platformTestMoreNames();
+    $only = array_map('trim', explode(',', PH::$args['platform']));
+    if( in_array('all', $only) )
+        $only = array_merge(array_keys($configs), $more);
+    foreach( $only as $p )
+        if( !isset($configs[$p]) && !in_array($p, $more) )
+            derr("platform '{$p}' unknown - supported: " . implode(',', array_merge(array_keys($configs), $more)) . ",all", null, FALSE);
+    $configs += platformTestMoreConfigs($dir, array_intersect($more, $only));
+    return array_intersect_key($configs, array_flip($only));
+}
+
+/** the names of the further platforms of platformTestMoreConfigs() */
+function platformTestMoreNames(): array
+{
+    return array('panorama-stack', 'firewall-multivsys', 'fawkes');
+}
+
+/**
+ * Further configurations, run only when asked for ( platform=all or by name ): what the three above do not hold.
+ *  - panorama-stack: a Panorama with a managed firewall, two templates, a template stack, template variables ( also
+ *    overridden per device ), interfaces / virtual router / zones in the template, a rule with a target
+ *  - firewall-multivsys: a firewall with two vsys ( the second one with an object that shadows a shared one ),
+ *    layer3 and virtual-wire interfaces, a virtual router with a static route, a virtual wire
+ *  - fawkes: the SCM tenant as a configuration in the Fawkes format ( the XML of type=scm-export-xml with the Fawkes
+ *    version attribute )
+ * @param string[] $names the platforms to write
+ * @return array platform => array( 'in' => …, 'location' => … )
+ */
+function platformTestMoreConfigs(string $dir, array $names): array
+{
+    $configs = array();
+    if( in_array('panorama-stack', $names) )
+    {
+        file_put_contents($dir . '/panorama-stack.xml', platformTestPanoramaXml(TRUE));
+        $configs['panorama-stack'] = array('in' => $dir . '/panorama-stack.xml', 'location' => 'DG-TOP', 'like' => 'panorama');
+    }
+    if( in_array('firewall-multivsys', $names) )
+    {
+        file_put_contents($dir . '/firewall-multivsys.xml', platformTestFirewallMultiVsysXml());
+        $configs['firewall-multivsys'] = array('in' => $dir . '/firewall-multivsys.xml', 'location' => 'shared', 'like' => 'firewall');
+    }
+    if( in_array('fawkes', $names) )
+    {
+        $export = $dir . '/scm/1234567890/20261217-000000';
+        if( !is_dir($export) )
+            scmTestWriteExport($export);
+        $out = array();
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/utils/pan-os-php.php') . ' type=scm-export-xml in=' . escapeshellarg('scm-export://' . $export)
+            . ' out=' . escapeshellarg($dir . '/scm.xml') . ' 2>&1', $out, $exit);
+        if( $exit !== 0 || !is_file($dir . '/scm.xml') )
+            derr("the SCM tenant could not be written as XML for the platform 'fawkes': " . implode(' ', array_slice($out, -3)), null, FALSE);
+        $xml = preg_replace('/<config ([^>]*)buckbeak="[^"]*"/', '<config $1fawkes-config-version="3"', file_get_contents($dir . '/scm.xml'), 1, $count);
+        if( $count !== 1 )
+            derr("the XML of the SCM tenant has no version attribute to turn into the one of Fawkes", null, FALSE);
+        file_put_contents($dir . '/fawkes.xml', $xml);
+        $configs['fawkes'] = array('in' => $dir . '/fawkes.xml', 'location' => 'ngfw-shared', 'like' => 'scm');
+    }
+    return $configs;
+}
+
 /** the objects of a location as PAN-OS XML ( the same objects as the SCM export ) */
 function platformTestObjectsXml(string $kind): string
 {
@@ -63,6 +135,13 @@ function platformTestRulesXml(string $zoneFrom, string $zoneTo): string
             . '<action>allow</action>' . $extra . '</entry>';
     };
     $m = function( ...$names ) { return implode('', array_map(function( $x ) { return '<member>' . $x . '</member>'; }, $names)); };
+    // a rule of another rule type: zones ( or $zones ), source h-1, destination any, and what the type needs
+    $other = function( $type, $n, $more, $zones = null ) use ( $zoneFrom, $zoneTo ) {
+        if( $zones === null )
+            $zones = '<from><member>' . $zoneFrom . '</member></from><to><member>' . $zoneTo . '</member></to>';
+        return '<' . $type . '><rules><entry name="' . $n . '">' . $zones
+            . '<source><member>h-1</member></source><destination><member>any</member></destination>' . $more . '</entry></rules></' . $type . '>';
+    };
     return '<security><rules>'
         . $rule('r-pre-1', $m('h-1'), $m('ag-1'), $m('svc-tcp'), '<tag><member>tag-obj</member></tag><log-setting>lfp-1</log-setting>')
         . $rule('r-pre-2', $m('any'), $m('h-all'), $m('sg-1'))
@@ -72,12 +151,30 @@ function platformTestRulesXml(string $zoneFrom, string $zoneTo): string
         . '<destination><member>any</member></destination><service><member>any</member></service><category><member>any</member></category>'
         . '<source-user><member>any</member></source-user><action>no-decrypt</action><type><ssl-forward-proxy/></type></entry></rules></decryption>'
         . '<nat><rules><entry name="nat-1"><from><member>' . $zoneFrom . '</member></from><to><member>' . $zoneTo . '</member></to>'
-        . '<source><member>h-1</member></source><destination><member>any</member></destination><service>any</service></entry></rules></nat>';
+        . '<source><member>h-1</member></source><destination><member>any</member></destination><service>any</service></entry></rules></nat>'
+        // one rule of every other rule type: an action / a filter of type=rule runs with ruletype=any and meets all of
+        // them ( a property that only security rules have must not be read without a check of the rule type )
+        . $other('application-override', 'ao-1', '<port>8443</port><protocol>tcp</protocol><application>web-browsing</application>')
+        . $other('captive-portal', 'cp-1', '<service><member>any</member></service><category><member>any</member></category><action>no-captive-portal</action>')
+        . $other('authentication', 'auth-1', '<service><member>any</member></service><category><member>any</member></category><source-user><member>any</member></source-user>'
+            . '<authentication-enforcement>default-web-form</authentication-enforcement>')
+        . $other('pbf', 'pbf-1', '<service><member>any</member></service><application><member>any</member></application><source-user><member>any</member></source-user>'
+            . '<action><discard/></action>', '<from><zone><member>' . $zoneFrom . '</member></zone></from>')
+        . $other('qos', 'qos-1', '<service><member>any</member></service><application><member>any</member></application><category><member>any</member></category>'
+            . '<source-user><member>any</member></source-user><action><class>4</class></action>')
+        . $other('dos', 'dos-1', '<service><member>any</member></service><source-user><member>any</member></source-user><action><deny/></action>',
+            '<from><zone><member>' . $zoneFrom . '</member></zone></from><to><zone><member>' . $zoneTo . '</member></zone></to>')
+        . $other('tunnel-inspect', 'ti-1', '<application><member>any</member></application><source-user><member>any</member></source-user>')
+        . $other('network-packet-broker', 'npb-1', '<service><member>any</member></service><application><member>any</member></application><category><member>any</member></category>'
+            . '<source-user><member>any</member></source-user>')
+        . $other('sdwan', 'sdwan-1', '<service><member>any</member></service><application><member>any</member></application><source-user><member>any</member></source-user>');
 }
 
 /** Panorama: shared ( tag-all, h-all ) > DG-TOP > DG-OBJ ( objects ) > DG-RULES ( rules ), a template with zones */
-function platformTestPanoramaXml(): string
+function platformTestPanoramaXml(bool $stack = FALSE): string
 {
+    if( $stack )
+        return platformTestPanoramaStackXml();
     return '<config version="11.1.0"><mgt-config><devices/></mgt-config>'
         . '<shared>' . platformTestObjectsXml('top') . '</shared>'
         . '<devices><entry name="localhost.localdomain"><device-group>'
@@ -94,6 +191,83 @@ function platformTestPanoramaXml(): string
         . '<readonly><devices><entry name="localhost.localdomain"><device-group><entry name="DG-TOP"><id>11</id></entry>'
         . '<entry name="DG-OBJ"><id>12</id><parent-dg>DG-TOP</parent-dg></entry><entry name="DG-RULES"><id>13</id><parent-dg>DG-OBJ</parent-dg></entry>'
         . '</device-group></entry></devices></readonly></config>';
+}
+
+/**
+ * Panorama with a managed firewall: the device groups of platformTestPanoramaXml() ( the firewall in DG-RULES, a rule
+ * with this firewall as target ), template TPL ( variables, interfaces, virtual router, zones on interfaces ),
+ * template TPL2, template stack STACK ( TPL2, TPL; the firewall with its own value of a variable )
+ */
+function platformTestPanoramaStackXml(): string
+{
+    $serial = '001234567890';
+    return '<config version="11.1.0"><mgt-config><devices><entry name="' . $serial . '"/></devices></mgt-config>'
+        . '<shared>' . platformTestObjectsXml('top') . '</shared>'
+        . '<devices><entry name="localhost.localdomain"><device-group>'
+        . '<entry name="DG-TOP"/>'
+        . '<entry name="DG-OBJ">' . platformTestObjectsXml('obj') . '<pre-rulebase><security><rules><entry name="r-obj-1"><from><member>any</member></from><to><member>any</member></to>'
+        . '<source><member>h-1</member></source><destination><member>any</member></destination><service><member>svc-udp</member></service><application><member>any</member></application>'
+        . '<action>allow</action></entry></rules></security></pre-rulebase></entry>'
+        . '<entry name="DG-RULES"><devices><entry name="' . $serial . '"/></devices><pre-rulebase>' . platformTestRulesXml('zone-1', 'zone-2') . '</pre-rulebase>'
+        . '<post-rulebase><security><rules><entry name="r-post-1"><target><devices><entry name="' . $serial . '"/></devices><negate>no</negate></target>'
+        . '<from><member>any</member></from><to><member>any</member></to><source><member>any</member></source>'
+        . '<destination><member>any</member></destination><service><member>any</member></service><application><member>any</member></application><action>deny</action></entry></rules></security></post-rulebase></entry>'
+        . '</device-group><template>'
+        . '<entry name="TPL"><variable><entry name="$ip-inside"><type><ip-netmask>10.0.0.1/24</ip-netmask></type></entry>'
+        . '<entry name="$gw"><type><ip-netmask>10.0.1.254</ip-netmask></type></entry></variable>'
+        . '<config><devices><entry name="localhost.localdomain"><network><interface><ethernet>'
+        . '<entry name="ethernet1/1"><layer3><ip><entry name="$ip-inside"/></ip></layer3></entry>'
+        . '<entry name="ethernet1/2"><layer3><ip><entry name="10.0.1.1/24"/></ip></layer3></entry></ethernet></interface>'
+        . '<virtual-router><entry name="vr1"><interface><member>ethernet1/1</member><member>ethernet1/2</member></interface><routing-table><ip><static-route>'
+        . '<entry name="default"><destination>0.0.0.0/0</destination><nexthop><ip-address>$gw</ip-address></nexthop><interface>ethernet1/2</interface></entry>'
+        . '</static-route></ip></routing-table></entry></virtual-router></network>'
+        . '<vsys><entry name="vsys1"><import><network><interface><member>ethernet1/1</member><member>ethernet1/2</member></interface>'
+        . '<virtual-router><member>vr1</member></virtual-router></network></import>'
+        . '<zone><entry name="zone-1"><network><layer3><member>ethernet1/1</member></layer3></network></entry>'
+        . '<entry name="zone-2"><network><layer3><member>ethernet1/2</member></layer3></network></entry></zone>'
+        . '</entry></vsys></entry></devices></config></entry>'
+        . '<entry name="TPL2"><config><devices><entry name="localhost.localdomain"><deviceconfig><system><timezone>UTC</timezone></system></deviceconfig>'
+        . '<vsys><entry name="vsys1"/></vsys></entry></devices></config></entry>'
+        . '</template><template-stack><entry name="STACK"><templates><member>TPL2</member><member>TPL</member></templates>'
+        . '<devices><entry name="' . $serial . '"><variable><entry name="$ip-inside"><type><ip-netmask>10.9.0.1/24</ip-netmask></type></entry></variable></entry></devices>'
+        . '</entry></template-stack></entry></devices>'
+        . '<readonly><devices><entry name="localhost.localdomain"><device-group><entry name="DG-TOP"><id>11</id></entry>'
+        . '<entry name="DG-OBJ"><id>12</id><parent-dg>DG-TOP</parent-dg></entry><entry name="DG-RULES"><id>13</id><parent-dg>DG-OBJ</parent-dg></entry>'
+        . '</device-group></entry></devices></readonly></config>';
+}
+
+/**
+ * firewall with two vsys: shared ( tag-all, h-all ), vsys1 ( objects, zones on layer3 interfaces, rules ), vsys2 ( an
+ * address that shadows the shared h-all, zones on virtual-wire interfaces, one rule ); virtual router with a static
+ * route, a virtual wire, a tunnel interface
+ */
+function platformTestFirewallMultiVsysXml(): string
+{
+    return '<config version="11.1.0"><shared>' . platformTestObjectsXml('top') . '</shared>'
+        . '<devices><entry name="localhost.localdomain"><deviceconfig><system><hostname>fw-multi</hostname></system></deviceconfig>'
+        . '<network><interface><ethernet>'
+        . '<entry name="ethernet1/1"><layer3><ip><entry name="10.0.0.1/24"/></ip></layer3></entry>'
+        . '<entry name="ethernet1/2"><layer3><ip><entry name="10.0.1.1/24"/></ip></layer3></entry>'
+        . '<entry name="ethernet1/3"><virtual-wire/></entry><entry name="ethernet1/4"><virtual-wire/></entry></ethernet>'
+        . '<tunnel><units><entry name="tunnel.1"/></units></tunnel></interface>'
+        . '<virtual-router><entry name="vr1"><interface><member>ethernet1/1</member><member>ethernet1/2</member><member>tunnel.1</member></interface><routing-table><ip><static-route>'
+        . '<entry name="default"><destination>0.0.0.0/0</destination><nexthop><ip-address>10.0.1.254</ip-address></nexthop><interface>ethernet1/2</interface></entry>'
+        . '</static-route></ip></routing-table></entry></virtual-router>'
+        . '<virtual-wire><entry name="vw1"><interface1>ethernet1/3</interface1><interface2>ethernet1/4</interface2></entry></virtual-wire></network>'
+        . '<vsys><entry name="vsys1"><display-name>first</display-name><import><network><interface><member>ethernet1/1</member><member>ethernet1/2</member><member>tunnel.1</member></interface>'
+        . '<virtual-router><member>vr1</member></virtual-router></network></import>'
+        . platformTestObjectsXml('obj')
+        . '<zone><entry name="zone-1"><network><layer3><member>ethernet1/1</member></layer3></network></entry>'
+        . '<entry name="zone-2"><network><layer3><member>ethernet1/2</member><member>tunnel.1</member></layer3></network></entry></zone>'
+        . '<rulebase>' . platformTestRulesXml('zone-1', 'zone-2') . '</rulebase></entry>'
+        . '<entry name="vsys2"><display-name>second</display-name><import><network><interface><member>ethernet1/3</member><member>ethernet1/4</member></interface>'
+        . '<virtual-wire><member>vw1</member></virtual-wire></network></import>'
+        . '<address><entry name="h-all"><ip-netmask>192.0.2.200/32</ip-netmask></entry><entry name="h-2"><ip-netmask>192.0.2.20/32</ip-netmask></entry></address>'
+        . '<zone><entry name="zone-1"><network><virtual-wire><member>ethernet1/3</member></virtual-wire></network></entry>'
+        . '<entry name="zone-2"><network><virtual-wire><member>ethernet1/4</member></virtual-wire></network></entry></zone>'
+        . '<rulebase><security><rules><entry name="r2-1"><from><member>zone-1</member></from><to><member>zone-2</member></to><source><member>h-2</member></source>'
+        . '<destination><member>h-all</member></destination><service><member>any</member></service><application><member>any</member></application><action>allow</action></entry>'
+        . '</rules></security></rulebase></entry></vsys></entry></devices></config>';
 }
 
 /** firewall: shared ( tag-all, h-all ), vsys1 ( objects, zones, rules ) */

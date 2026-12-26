@@ -26,6 +26,8 @@
 // the exported (encrypted) value contains the SHA1 of the cleartext (column *_sha1), so a value filled in by hand can
 // be checked without the master key of the tenant.
 
+// the repository root on the include path: the script also starts from another folder and without include_path in php.ini
+set_include_path( dirname(__FILE__) . '/../../../../' . PATH_SEPARATOR . get_include_path() );
 require_once("lib/pan_php_framework.php");
 require_once(dirname(__FILE__) . "/lib/SCMPrismaAccessExport.php");
 

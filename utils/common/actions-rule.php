@@ -1286,6 +1286,12 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( $rule->isPbfRule() || $rule->to === null )
+        {
+            $string = "this rule type has no 'to' zone";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
         if( $rule->to->count() < 1 )
             return;
 

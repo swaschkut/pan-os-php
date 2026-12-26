@@ -33,6 +33,7 @@
  *
  *   php tests/test_filters_platforms.php                         all platforms, all types
  *   php tests/test_filters_platforms.php platform=scm            only these platforms ( scm, panorama, firewall )
+ *   php tests/test_filters_platforms.php platform=all            also panorama-stack, firewall-multivsys, fawkes ( by name as well )
  *   php tests/test_filters_platforms.php type=address,rule       only these types
  *   php tests/test_filters_platforms.php verbose / strict / jobs=4 / timeout=300 / keep
  */
@@ -60,15 +61,7 @@ if( !mkdir($base, 0700, TRUE) )
     derr("cannot create " . $base);
 if( !isset(PH::$args['keep']) )
     register_shutdown_function(function() use ($base) { cliTestRemoveFolder($base); });
-$configs = platformTestConfigs($base);
-if( isset(PH::$args['platform']) )
-{
-    $only = array_map('trim', explode(',', PH::$args['platform']));
-    foreach( $only as $p )
-        if( !isset($configs[$p]) )
-            derr("platform '{$p}' unknown - supported: " . implode(',', array_keys($configs)), null, FALSE);
-    $configs = array_intersect_key($configs, array_flip($only));
-}
+$configs = platformTestSelectedConfigs($base);
 
 // the filters with a CI example, and the operators without one ( an example is made )
 $filters = array();

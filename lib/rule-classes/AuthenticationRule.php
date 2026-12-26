@@ -284,7 +284,7 @@ class AuthenticationRule extends RuleWithUserID
 
     public function storeVariableName()
     {
-        return "AuthenticationRules";
+        return "authenticationRules";
     }
 
 }

@@ -906,9 +906,9 @@ trait StatCollectorTrait
 
         //size
         if( $location == "shared" )
-            $this->display_size_NEW($stdoutarray, true );
+            $this->display_size_NEW($stdoutarray, true, $statsArray );
         else
-            $this->display_size_NEW($stdoutarray );
+            $this->display_size_NEW($stdoutarray, false, $statsArray );
 
 
         // --- 5. Output Handling ---
@@ -949,7 +949,13 @@ trait StatCollectorTrait
     }
 
 
-    public function display_size_NEW( & $stdoutarray, $PanoramaShared = false )
+    /**
+     * @param array $stdoutarray
+     * @param bool $PanoramaShared
+     * @param array $statsArray the sums of get_size_statistics() over the vsys / device groups ( "summary mode" ):
+     *     with them the block shows the size of all rules and objects of the device, not only of this object
+     */
+    public function display_size_NEW( & $stdoutarray, $PanoramaShared = false, $statsArray = array() )
     {
         $class = get_class($this);
 
@@ -978,7 +984,8 @@ trait StatCollectorTrait
 
         // Rule Sizes
         foreach ($this->stats_ruleTypes as $label => $conf) {
-            $sizeKey = 'size_' . str_replace('Rules', '', $conf['prop']);
+            // the key get_size_statistics() writes: 'size_securityRules', …
+            $sizeKey = 'size_' . $conf['prop'];
             if ($isSummaryMode && isset($statsArray[$sizeKey])) {
                 $this->sizeArray['kb ' . $label] = $statsArray[$sizeKey];
             } else {

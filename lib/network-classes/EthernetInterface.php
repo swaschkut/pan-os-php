@@ -623,15 +623,21 @@ class EthernetInterface
             mwarning( "adding address object to Interface not implemented yet", null, false );
         }
 
-        $ip = $this->findorCreateAddressObject( $ip );
+        // a template variable ( '$name' ) is kept as it is: it has no value here to compare with the other addresses
+        $isVariable = is_string($ip) && strpos($ip, '$') === 0;
+        if( !$isVariable )
+            $ip = $this->findorCreateAddressObject( $ip );
 
 
         $mapping_new = new IP4Map();
-        $mapping_new->addMap(IP4Map::mapFromText($ip));
+        if( !$isVariable )
+            $mapping_new->addMap(IP4Map::mapFromText($ip));
         foreach( $this->getLayer3IPv4Addresses() as $IPv4Address )
         {
             if( $IPv4Address == $ip )
                 return TRUE;
+            if( $isVariable || ( is_string($IPv4Address) && strpos($IPv4Address, '$') === 0 ) )
+                continue;
 
             //avoid overlapping subnet
             $mapping = new IP4Map();
@@ -976,6 +982,12 @@ class EthernetInterface
 
     public function replaceIPv4ObjectByValue( $context, $address_obj )
     {
+        // the address of the interface is a name, but no address object of that name exists ( a template variable … )
+        if( $address_obj === null )
+        {
+            PH::print_stdout( "    - no address object of this name found - nothing replaced" );
+            return FALSE;
+        }
         if( strpos( $address_obj->value(), ":" ) !== FALSE )
         {
             PH::print_stdout( "      - value: ".$address_obj->value() );

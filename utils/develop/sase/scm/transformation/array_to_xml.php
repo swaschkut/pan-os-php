@@ -1,6 +1,8 @@
 <?php
 
 
+// the repository root on the include path: the script also starts from another folder and without include_path in php.ini
+set_include_path( dirname(__FILE__) . '/../../../../../' . PATH_SEPARATOR . get_include_path() );
 require_once("lib/pan_php_framework.php");
 
 /*

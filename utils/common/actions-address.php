@@ -3744,6 +3744,11 @@ AddressCallContext::$supportedActions['combine-addressgroups'] = array(
 
         $new_addressgroup_name = $context->arguments['new_addressgroup_name'];
 
+        // the new group is created in the location of the run: a root without objects of its own ( Fawkes with
+        // location=any ) has no place for it
+        if( !isset($context->subSystem->addressStore) || $context->subSystem->addressStore === null )
+            derr("action 'combine-addressgroups' needs a location with address objects: give location=<name>", null, FALSE);
+
         $obj = $context->subSystem->addressStore->find($new_addressgroup_name);
         if( $obj !== null )
         {

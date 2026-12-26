@@ -24,6 +24,8 @@
 //     [area=a,b] [container=c1,c2] [config-types=t1,t2] [ignore-fields=path1,path2] [name-map=file.csv]
 //     [max-items=50] [fail-on-diff]
 
+// the repository root on the include path: the script also starts from another folder and without include_path in php.ini
+set_include_path( dirname(__FILE__) . '/../../../../' . PATH_SEPARATOR . get_include_path() );
 require_once("lib/pan_php_framework.php");
 require_once(dirname(__FILE__) . "/lib/SCMPrismaAccessCompare.php");
 

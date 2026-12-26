@@ -514,6 +514,29 @@ class DH
 
 
     /**
+     * The XPath of an element for a message ( derr / mwarning ). An element that is not ( yet ) part of a document -
+     * a rule while it is cloned, an object before it is added - has no path up to the root: its own part is given
+     * with a note. ( elementToPanXPath() ends with an error there: a warning turned into "unsupported node that has
+     * no parent" and stopped the run. )
+     * @param DOMNode $element
+     * @return string
+     */
+    static public function elementToPanXPathForMessage($element)
+    {
+        $path = '';
+        for( $node = $element; $node !== null; $node = $node->parentNode )
+        {
+            if( $node->nodeType == XML_DOCUMENT_NODE || $node->nodeType == XML_DOCUMENT_TYPE_NODE )
+                return DH::elementToPanXPath($element);
+            if( $node->nodeType != XML_ELEMENT_NODE )
+                break;
+            $path = '/' . $node->tagName . ( $node->hasAttribute('name') ? "[@name='{$node->getAttribute('name')}']" : '' ) . $path;
+        }
+
+        return '(not part of the configuration yet) ' . $path;
+    }
+
+    /**
      * @param DOMNode $element
      * @return string
      */
