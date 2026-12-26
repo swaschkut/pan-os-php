@@ -148,5 +148,30 @@ eq( array( is_string( $msg ) && strpos( $msg, "cannot find a rule named 'no-such
     'RuleStore::getRulePosition() of a name that is no rule: the message names it (before: a call on null)' );
 eq( is_file( $repo . '/utils/lib/DIFFnew.php' ), FALSE, 'utils/lib/DIFFnew.php (used by no type) is removed' );
 
+// ---- third part: properties that were made at run time ("Creation of dynamic property": deprecated since PHP 8.2)
+$notDeclared = array();
+foreach( array( 'DefaultSecurityRule' => array( 'dsri' ), 'SDWanRule' => array( '_app' ), 'NetworkPacketBrokerRule' => array( '_app' ), 'TunnelInspectionRule' => array( '_app' ),
+    'DHCPStore' => array( 'fastMemToIndex', 'fastNameToIndex' ), 'SharedGatewayStore' => array( 'fastMemToIndex', 'fastNameToIndex' ), 'DNSSecurityProfile' => array( 'threatException' ) ) as $class => $properties )
+    foreach( $properties as $property )
+        if( !property_exists( $class, $property ) )
+            $notDeclared[] = $class . '::$' . $property;
+eq( $notDeclared, array(), 'the properties these classes write are declared' );
+// every message of PHP while the default security rules of a firewall are loaded and displayed, a DHCP entry is added
+$messages = array();
+$before = set_error_handler( function( $no, $text ) use ( &$messages ) { $messages[] = $text; return TRUE; } );
+$res = $call( function() use ( $pan, $v ) {
+    ob_start();
+    foreach( $v->defaultSecurityRules->rules() as $r )
+        $r->display();
+    ob_end_clean();
+    return count( $v->defaultSecurityRules->rules() );
+} );
+while( ob_get_level() > 0 )
+    ob_end_clean();
+set_error_handler( $before );
+eq( array( is_int( $res ), $messages ), array( TRUE, array() ), 'the default security rules are displayed without a PHP message' );
+eq( array( method_exists( 'LogProfile', 'url' ), method_exists( 'LogProfile', 'recurring' ), method_exists( 'NatRule', 'reLinkObjects' ) ), array( FALSE, FALSE, FALSE ),
+    'removed: LogProfile::url() / recurring() (copies of the EDL class, the properties do not exist) and NatRule::reLinkObjects() ("to be written", no caller)' );
+
 echo "\n" . $checks . " checks, " . $failed . " failed\n";
 exit( $failed ? 1 : 0 );

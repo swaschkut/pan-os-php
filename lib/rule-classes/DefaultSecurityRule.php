@@ -22,6 +22,9 @@
 
 class DefaultSecurityRule extends Rule
 {
+    /** disable-server-response-inspection; declared: it was only made when the XML says yes, and display() read it */
+    protected $dsri = FALSE;
+
     use RulewithLogging;
     use RuleDirectReferences;
 

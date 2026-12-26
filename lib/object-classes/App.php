@@ -225,7 +225,9 @@ class App
         if( !$this->isApplicationGroup() )
             derr('cannot be be called on a non ApplicationGroup app');
 
-        return $this->groupapps;
+        // the members: an AppGroup has them; an App of type application-group without them: none (before: a read of
+        // a property that does not exist)
+        return $this->groupapps ?? array();
     }
 
     public function filteredApps()

@@ -21,6 +21,9 @@
 class SPIFFY__
 {
     public $utilType = null;
+    // declared: it was made at run time ("Creation of dynamic property" is deprecated since PHP 8.2, an error in PHP 9)
+    public $supportedArguments = array();
+    public $usageMsg = '';
 
     function __construct( $argv, $argc )
     {

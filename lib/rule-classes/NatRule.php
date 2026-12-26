@@ -1001,17 +1001,6 @@ class NatRule extends Rule
     }
 
 
-    public function reLinkObjects()
-    {
-        // to be written
-        reLinkObjs($this->src, $this);
-        reLinkObjs($this->dst, $this);
-        reLinkObjs($this->snathosts, $this);
-        if( $this->dnathost )
-            $this->dnathost->addReference($this);
-        if( $this->service )
-            $this->service->addReference($this);
-    }
 
 
     /**

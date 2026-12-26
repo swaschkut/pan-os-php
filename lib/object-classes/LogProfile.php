@@ -322,15 +322,6 @@ class LogProfile
 
         return $this->type;
     }
-    public function url()
-    {
-        return $this->url;
-    }
-
-    public function recurring()
-    {
-        return $this->recurring;
-    }
 
     // ------------------------------------------------------------------------------------------------- edit (offline)
 

@@ -6,6 +6,9 @@
  */
 class DNSSecurityProfile extends SecurityProfile2
 {
+    /** the threat exceptions (trait sp_action_spyware writes them); declared as in AntiSpywareProfile */
+    public $threatException = array();
+
     use ReferenceableObject;
     use PathableName;
     use XmlConvertible;

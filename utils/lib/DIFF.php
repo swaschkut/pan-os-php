@@ -37,6 +37,8 @@ class DIFF extends UTIL
     public $avoidDisplayWhitspaceDiffCertificate = FALSE;
 
     public $additionalruleOrderCHECK = FALSE;
+    /** the rulebases of filter "combinedruleordercheck"; declared: it was made at run time */
+    public $additionalRuleOrderArray = array();
     public $additionalRuleOrderpreXpath = array();
     public $additionalRuleOrderpostXpath = array();
     public $failStatus_additionalruleorder = FALSE;

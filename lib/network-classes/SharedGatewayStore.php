@@ -26,6 +26,9 @@
  */
 class SharedGatewayStore extends ObjStore
 {
+    // declared: it was made at run time ("Creation of dynamic property" is deprecated since PHP 8.2, an error in PHP 9)
+    public $fastMemToIndex = array();
+    public $fastNameToIndex = array();
 
     /** @var null|PANConf */
     public $owner;

@@ -132,7 +132,8 @@ class SecurityProfile
         if( $this->owner->owner->version >= 60 )
         {
             $tagRoot = DH::findFirstElement('tag', $xml);
-            if( $tagRoot !== FALSE )
+            // this class has no tag container (the profile classes with tags have their own)
+            if( $tagRoot !== FALSE && isset($this->tags) && is_object($this->tags) )
                 $this->tags->load_from_domxml($tagRoot);
         }
 
