@@ -1716,7 +1716,8 @@ DeviceCallContext::$supportedActions['ManagedDevice-delete-any'] = array(
                         $xpath .= "/entry[@name='{$serial}']";
                         $con->sendDeleteRequest($xpath);
 
-                        $user_group_source_node = DH::findFirstElement("user-group-source", $this->xmlroot);
+                        // ( the template stack - $this does not exist in an action )
+                        $user_group_source_node = DH::findFirstElement("user-group-source", $ref->xmlroot);
                         if( $user_group_source_node !== false )
                         {
                             $master_device_node = DH::findFirstElement("master-device", $user_group_source_node);

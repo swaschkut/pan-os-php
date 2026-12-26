@@ -383,7 +383,7 @@ class VirtualRouter
         /** @var StaticRoute $staticRoute*/
         $destination = $staticRoute->destination();
         //Todo: nexthop would be also good, but it could be that nexthop is "" than $interface ip-address must be used for IP check
-        $checkIP = explode( "/", $destination);
+        $checkIP = explode( "/", (string)$destination);
         if(filter_var($checkIP[0], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4))
             $version = 'ip';
         elseif(filter_var($checkIP[0], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6))

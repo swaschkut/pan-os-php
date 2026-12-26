@@ -5295,7 +5295,7 @@ SecurityProfileCallContext::$supportedActions['wildfire.rules.alert-only-set'] =
         $object->wf_rules_AlertOnlySet( $add_WF_alert);
 
         if( $add_WF_alert && $context->isAPI )
-            $this->API_sync();
+            $object->API_sync();
     }
 );
 
