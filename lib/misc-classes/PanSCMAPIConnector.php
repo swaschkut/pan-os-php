@@ -695,6 +695,10 @@ class PanSCMAPIConnector
     /** type=zone on its own also loads the security rules and the variables (zone variables); see getTypeArray() */
     public $zoneTypeWithRules = TRUE;
 
+    /** the types that load the decryption rules ( and their profiles ) next to the security rules - see getTypeArray() */
+    const DECRYPTION_RULE_REFERENCE_TYPES = array( 'address', 'service', 'variable', 'tag', 'zone',
+        'address-merger', 'addressgroup-merger', 'service-merger', 'servicegroup-merger', 'tag-merger' );
+
     function getTypeArray($utilType, $ruleType = "security")
     {
         $this->typeArray = array();
@@ -1026,6 +1030,17 @@ class PanSCMAPIConnector
                 $extended[] = "external-dynamic-lists";
             if( $t === "security-rules" && !in_array("nat-rules", $this->typeArray, TRUE) )
                 $extended[] = "nat-rules";
+            // the decryption rules next to the security rules as well, for the types that show or act on "used" /
+            // "unused": a decryption rule names address objects, services, tags and zones / zone variables (where used,
+            // the uses of a variable, is.unused - and a merger must see these references before it removes an object).
+            // Their profiles first: a rule whose profile is not loaded gives "decryption profile '…' not found".
+            if( $t === "security-rules" && in_array( $utilType, self::DECRYPTION_RULE_REFERENCE_TYPES, TRUE ) )
+            {
+                if( !in_array("decryption-profiles", $this->typeArray, TRUE) )
+                    $extended[] = "decryption-profiles";
+                if( !in_array("decryption-rules", $this->typeArray, TRUE) )
+                    $extended[] = "decryption-rules";
+            }
         }
         $this->typeArray = $extended;
 
