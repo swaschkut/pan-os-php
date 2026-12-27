@@ -166,6 +166,8 @@ class cidr
         {
             $network = self::ipv4_cidr2network( $ip, $cidr );
         }
+        else
+            derr( "'" . ( is_scalar($ip) ? $ip : gettype($ip) ) . "' is no IPv4 / IPv6 address", null, FALSE );
 
         return $network;
     }

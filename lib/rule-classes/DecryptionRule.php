@@ -414,6 +414,39 @@ class DecryptionRule extends RuleWithUserID
         return $this->_profile;
     }
 
+    /**
+     * the decryption profile or a certificate of this rule got a new name
+     * @ignore
+     */
+    public function referencedObjectRenamed($h, $oldname = "")
+    {
+        if( $this->_profile !== null && $oldname !== "" && $this->_profile === $oldname && !( $h instanceof Certificate ) )
+        {
+            $this->setDecryptionProfile($h->name());
+            return;
+        }
+
+        // an SSL inbound inspection certificate: <type><ssl-inbound-inspection> as text, or its <certificates><member>
+        $key = array_search($oldname, $this->_SSLinboundInspectionCertificates, TRUE);
+        if( $oldname === "" || $key === FALSE )
+            return;
+        $this->_SSLinboundInspectionCertificates[$key] = $h->name();
+        $typeXML = DH::findFirstElement('type', $this->xmlroot);
+        $inboundXML = $typeXML !== FALSE ? DH::findFirstElement('ssl-inbound-inspection', $typeXML) : FALSE;
+        if( $inboundXML === FALSE )
+            return;
+        $certificatesXML = DH::findFirstElement('certificates', $inboundXML);
+        if( $certificatesXML === FALSE )
+        {
+            if( trim($inboundXML->textContent) === $oldname )
+                DH::setDomNodeText($inboundXML, $h->name());
+            return;
+        }
+        foreach( $certificatesXML->childNodes as $member )
+            if( $member->nodeType == XML_ELEMENT_NODE && $member->nodeValue === $oldname )
+                DH::setDomNodeText($member, $h->name());
+    }
+
     public function setDecryptionProfile( $newDecryptName )
     {
         //Todo: swaschkut 20210323 - check if decryptionprofile is available

@@ -327,6 +327,8 @@ class BuckbeakConf
 */
 
         $containerNodes = array();
+        // ( a configuration without a container: nothing to order )
+        $parentToContainer = array();
 
         foreach( $this->containerroot->childNodes as $node )
         {
@@ -586,9 +588,9 @@ class BuckbeakConf
                 $dgMetaDataNode = DH::findXPathSingleEntryOrDie('/config/readonly/dg-meta-data/dg-info', $this->xmlroot);
 
             if( $this->version >= 80 )
-                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"{$name}\"><id>{$dgMaxID}</id></entry>");
+                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"" . PH::panosphp_htmlspecialchars($name) . "\"><id>{$dgMaxID}</id></entry>");
             else
-                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"{$name}\"><dg-id>{$dgMaxID}</dg-id></entry>");
+                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"" . PH::panosphp_htmlspecialchars($name) . "\"><dg-id>{$dgMaxID}</dg-id></entry>");
 
             $dgMetaDataNode->appendChild($newXmlNode);
         }
@@ -890,9 +892,9 @@ class BuckbeakConf
                 $dgMetaDataNode = DH::findXPathSingleEntryOrDie('/config/readonly/dg-meta-data/dg-info', $this->xmlroot);
 
             if( $this->version >= 80 )
-                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"{$name}\"><id>{$dgMaxID}</id></entry>");
+                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"" . PH::panosphp_htmlspecialchars($name) . "\"><id>{$dgMaxID}</id></entry>");
             else
-                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"{$name}\"><dg-id>{$dgMaxID}</dg-id></entry>");
+                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"" . PH::panosphp_htmlspecialchars($name) . "\"><dg-id>{$dgMaxID}</dg-id></entry>");
 
             $dgMetaDataNode->appendChild($newXmlNode);
         }
@@ -959,9 +961,9 @@ class BuckbeakConf
                 $dgMetaDataNode = DH::findXPathSingleEntryOrDie('/config/readonly/dg-meta-data/dg-info', $this->xmlroot);
 
             if( $this->version >= 80 )
-                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"{$name}\"><id>{$dgMaxID}</id></entry>");
+                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"" . PH::panosphp_htmlspecialchars($name) . "\"><id>{$dgMaxID}</id></entry>");
             else
-                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"{$name}\"><dg-id>{$dgMaxID}</dg-id></entry>");
+                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"" . PH::panosphp_htmlspecialchars($name) . "\"><dg-id>{$dgMaxID}</dg-id></entry>");
 
             $dgMetaDataNode->appendChild($newXmlNode);
         }
@@ -1030,9 +1032,9 @@ class BuckbeakConf
                 $dgMetaDataNode = DH::findXPathSingleEntryOrDie('/config/readonly/dg-meta-data/dg-info', $this->xmlroot);
 
             if( $this->version >= 80 )
-                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"{$name}\"><id>{$dgMaxID}</id></entry>");
+                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"" . PH::panosphp_htmlspecialchars($name) . "\"><id>{$dgMaxID}</id></entry>");
             else
-                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"{$name}\"><dg-id>{$dgMaxID}</dg-id></entry>");
+                $newXmlNode = DH::importXmlStringOrDie($this->xmldoc, "<entry name=\"" . PH::panosphp_htmlspecialchars($name) . "\"><dg-id>{$dgMaxID}</dg-id></entry>");
 
             $dgMetaDataNode->appendChild($newXmlNode);
         }

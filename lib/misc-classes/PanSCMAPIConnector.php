@@ -238,7 +238,7 @@ class PanSCMAPIConnector
         if( !isset($responseArray['data']) || !is_array($responseArray['data']) )
             return $folderNameArray;
 
-        foreach( $responseArray['data'] as $folder )
+        foreach( self::cleanEntries( $responseArray['data'], 'folders / snippets / devices' ) as $folder )
         {
             $folderNameArray[] = $folder['name'];
 
@@ -362,7 +362,7 @@ class PanSCMAPIConnector
         if( !isset($folder['snippets']) || !is_array($folder['snippets']) )
             return;
 
-        foreach( $folder['snippets'] as $snippetName )
+        foreach( self::entryList( $folder, 'snippets' ) as $snippetName )
         {
             $snippet = $pan->findSnippet( $snippetName );
             if( $snippet === null )
@@ -390,7 +390,7 @@ class PanSCMAPIConnector
         if( !isset($responseArray['data']) || !is_array($responseArray['data']) )
             return $folderNameArray;
 
-        foreach( $responseArray['data'] as $folder )
+        foreach( self::cleanEntries( $responseArray['data'], 'folders / snippets / devices' ) as $folder )
         {
             $folderNameArray[] = $folder['name'];
 
@@ -1973,7 +1973,7 @@ class PanSCMAPIConnector
         else
             $store->addSecurityProfile( $profile );
         if( isset( $object['id'] ) )
-            $profile->setSaseID( $object['id'] );
+            $profile->setSaseID( $object['id'] ?? null );
         return $profile;
     }
 
@@ -2021,7 +2021,7 @@ class PanSCMAPIConnector
             $new->resolveCACertificates();
         }
         if( isset( $object['id'] ) )
-            $new->setSaseID( $object['id'] );
+            $new->setSaseID( $object['id'] ?? null );
         return $new;
     }
 
@@ -2078,9 +2078,86 @@ class PanSCMAPIConnector
         return $f !== array() && count( preg_grep( '/^allow_/', $f ) ) === 0;
     }
 
+    /**
+     * The entries of a list of SCM ( an answer of the API, a file of an export ) as the loader can use them. What does
+     * not fit is said with a warning and left out - before each case was a PHP warning or error at the first use:
+     *  - an entry that is no object, or ( $needsName ) has no name / a name that is no text
+     *  - an entry whose 'folder' / 'snippet' / 'device' is no text
+     * A field with the value null is taken as not given; an 'id' that is no text as well. The other fields differ by
+     * type ( 'type' of an EDL is an object, of a variable a text ): they are read with entryList() / entryText().
+     * @param mixed $data
+     * @param string $source what is read, for the warning
+     * @param bool $needsName
+     * @return array
+     */
+    public static function cleanEntries( $data, string $source, bool $needsName = TRUE ): array
+    {
+        if( !is_array($data) )
+            return array();
+
+        $clean = array();
+        $index = 0;
+        foreach( $data as $entry )
+        {
+            $index++;
+            $why = null;
+            if( !is_array($entry) )
+                $why = "is no object";
+            else
+            {
+                foreach( $entry as $key => $value )
+                    if( $value === null )
+                        unset($entry[$key]);
+                if( isset($entry['id']) && !is_scalar($entry['id']) )
+                    unset($entry['id']);
+                if( isset($entry['name']) && ( !is_scalar($entry['name']) || is_bool($entry['name']) || (string)$entry['name'] === '' ) )
+                    unset($entry['name']);
+                if( $needsName && !isset($entry['name']) )
+                    $why = "has no name";
+                elseif( isset($entry['name']) )
+                    $entry['name'] = (string)$entry['name'];
+                foreach( array('folder', 'snippet', 'device') as $key )
+                    if( $why === null && isset($entry[$key]) && !is_string($entry[$key]) )
+                        $why = "has a '" . $key . "' that is no text";
+            }
+            if( $why !== null )
+            {
+                mwarning( "SCM: " . $source . ": entry " . $index . " " . $why . " - ignored", null, FALSE );
+                continue;
+            }
+            $clean[] = $entry;
+        }
+        return $clean;
+    }
+
+    /**
+     * a field of an entry that is a list of names ( tag, members, source … ): the names. One name instead of a list is
+     * a list with this name; what is no name ( a number, a list, an object ) is left out
+     * @return string[]
+     */
+    public static function entryList( array $entry, string $key ): array
+    {
+        if( !isset($entry[$key]) )
+            return array();
+        if( is_string($entry[$key]) )
+            return $entry[$key] === '' ? array() : array( $entry[$key] );
+        if( !is_array($entry[$key]) )
+            return array();
+        return array_values( array_filter( $entry[$key], function( $v ) { return is_string($v) && $v !== ''; } ) );
+    }
+
+    /** a field of an entry that is one text ( color, action, log_setting … ): the text, or null when it is not one */
+    public static function entryText( array $entry, string $key )
+    {
+        if( !isset($entry[$key]) || !is_scalar($entry[$key]) || is_bool($entry[$key]) )
+            return null;
+        return (string)$entry[$key];
+    }
+
     private function importConfigObjects( $baseSub, $folder, $type, $jsonArray, array &$pendingMembers, array &$skippedDynamic )
     {
-        foreach( $jsonArray['data'] as $object )
+        // ( the NGFW device settings are entries without a name )
+        foreach( self::cleanEntries( $jsonArray['data'] ?? null, $type . " of '" . ( is_object($folder) && method_exists($folder, 'name') ? $folder->name() : ( is_scalar($folder) ? $folder : '' ) ) . "'", !in_array( $type, self::DEVICE_SETTINGS_TYPES, TRUE ) ) as $object )
         {
             /** @var Container|DeviceCloud|Snippet $sub */
             $sub = $baseSub;
@@ -2191,7 +2268,7 @@ class PanSCMAPIConnector
 
                     if( isset($object['tag']) )
                     {
-                        foreach( $object['tag'] as $tag )
+                        foreach( self::entryList( $object, 'tag' ) as $tag )
                         {
                             $tmp_tag = $sub->tagStore->findOrCreate($tag);
                             $tmp_address->tags->addTag($tmp_tag);
@@ -2218,12 +2295,13 @@ class PanSCMAPIConnector
 
                     if( isset($object['color']) )
                     {
-                        $tmp_tag->setColor($object['color']);
+                        if( self::entryText( $object, 'color' ) !== null )
+                            $tmp_tag->setColor( self::entryText( $object, 'color' ) );
                     }
                     if( isset($object['comments']) )
                         if( is_string($object['comments']) )
                             $tmp_tag->addComments($object['comments']);
-                    $tmp_tag->setSaseID( $object['id'] );
+                    $tmp_tag->setSaseID( $object['id'] ?? null );
                 }
             }
             elseif( $type === "address-groups" )
@@ -2245,7 +2323,7 @@ class PanSCMAPIConnector
                             continue;
 
                         $tmp_addressgroup = $sub->addressStore->newAddressGroup($object['name']);
-                        foreach( $object['static'] as $member )
+                        foreach( self::entryList( $object, 'static' ) as $member )
                         {
                             $tmp_address = $sub->addressStore->find($member);
                             if( $tmp_address !== null && !PH::isPlaceholder( $tmp_address ) )
@@ -2256,7 +2334,7 @@ class PanSCMAPIConnector
                         }
 
                         self::importTagsDescription( $object, $sub, $tmp_addressgroup );
-                        $tmp_addressgroup->setSaseID( $object['id'] );
+                        $tmp_addressgroup->setSaseID( $object['id'] ?? null );
                     }
                     elseif( isset($object['dynamic']) )
                     {
@@ -2276,7 +2354,7 @@ class PanSCMAPIConnector
                         DH::createElement( DH::findFirstElementOrCreate('dynamic', $tmp_addressgroup->xmlroot), 'filter', $filter );
                         $tmp_addressgroup->load_from_domxml( $tmp_addressgroup->xmlroot );
                         self::importTagsDescription( $object, $sub, $tmp_addressgroup );
-                        $tmp_addressgroup->setSaseID( $object['id'] );
+                        $tmp_addressgroup->setSaseID( $object['id'] ?? null );
                         if( count( $tmp_addressgroup->members() ) == 0 )
                             $skippedDynamic[] = $object['name'] . " (filter " . $filter . ": no address of the configuration matches)";
                     }
@@ -2298,8 +2376,14 @@ class PanSCMAPIConnector
 
                 if( isset( $object['id'] ) )
                 {
-                    foreach( $object['protocol'] as $prot => $entry )
+                    foreach( ( isset( $object['protocol'] ) && is_array( $object['protocol'] ) ? $object['protocol'] : array() ) as $prot => $entry )
                     {
+                        // ( a protocol without a port as text: no service can be made of it )
+                        if( !is_array($entry) || !isset($entry['port']) || !is_scalar($entry['port']) )
+                        {
+                            mwarning( "SCM: service '" . $object['name'] . "': its protocol '" . $prot . "' has no port - ignored", null, FALSE );
+                            continue;
+                        }
                         $tmp_service = $sub->serviceStore->newService($object['name'], $prot, $entry['port']);
                         if( isset($entry['source_port']) && is_scalar($entry['source_port']) && (string)$entry['source_port'] !== '' )
                             $tmp_service->setSourcePort( (string)$entry['source_port'] );
@@ -2308,8 +2392,14 @@ class PanSCMAPIConnector
                                 $tmp_service->setTimeoutGeneral( $which, (string)$entry['override'][$k] );
                     }
 
+                    // ( an entry without a protocol that can be used: no service )
+                    if( $tmp_service === null )
+                    {
+                        mwarning( "SCM: service '" . $object['name'] . "' has no protocol with a port - ignored", null, FALSE );
+                        continue;
+                    }
                     self::importTagsDescription( $object, $sub, $tmp_service );
-                    $tmp_service->setSaseID( $object['id'] );
+                    $tmp_service->setSaseID( $object['id'] ?? null );
                 }
             }
             elseif( $type === "service-groups" )
@@ -2329,7 +2419,7 @@ class PanSCMAPIConnector
                         continue;
 
                     $tmp_servicegroup = $sub->serviceStore->newServiceGroup($object['name']);
-                    foreach( $object['members'] as $member )
+                    foreach( self::entryList( $object, 'members' ) as $member )
                     {
                         $tmp_service = $sub->serviceStore->find($member);
                         if( $tmp_service !== null && !PH::isPlaceholder( $tmp_service ) )
@@ -2341,14 +2431,14 @@ class PanSCMAPIConnector
 
                     if( isset($object['tag']) )
                     {
-                        foreach( $object['tag'] as $tag )
+                        foreach( self::entryList( $object, 'tag' ) as $tag )
                         {
                             $tmp_tag = $sub->tagStore->findOrCreate($tag);
                             $tmp_servicegroup->tags->addTag($tmp_tag);
                         }
                     }
 
-                    $tmp_servicegroup->setSaseID( $object['id'] );
+                    $tmp_servicegroup->setSaseID( $object['id'] ?? null );
                 }
             }
             elseif( $type === "schedules" )
@@ -2389,7 +2479,7 @@ class PanSCMAPIConnector
                         }
                     }
                 }
-                $tmp_schedule->setSaseID( $object['id'] );
+                $tmp_schedule->setSaseID( $object['id'] ?? null );
             }
             elseif( $type === "nat-rules" || $type === "external-dynamic-lists" || $type === "decryption-rules" )
             {
@@ -2465,8 +2555,8 @@ class PanSCMAPIConnector
                 if( isset($object['id']) )
                     $tmp_rule->setUUID($object['id']);
 
-                if( isset($object['action']) )
-                    $tmp_rule->setAction($object['action']);
+                if( self::entryText( $object, 'action' ) !== null )
+                    $tmp_rule->setAction( self::entryText( $object, 'action' ) );
                 elseif( self::webRuleBlocksOnly( $object ) )
                     // web security rule that only blocks, without a field "action": a new rule is "allow"
                     $tmp_rule->setAction('deny');
@@ -2474,7 +2564,7 @@ class PanSCMAPIConnector
                     mwarning( "SCM: web security rule '" . $object['name'] . "' of '" . $folder . "': " . implode( ', ', $tmp_web )
                         . " - no field of a PAN-OS rule, not in the configuration: the rule looks wider than it is", null, FALSE );
                 if( isset($object['from']) )
-                    foreach( $object['from'] as $obj )
+                    foreach( self::entryList( $object, 'from' ) as $obj )
                     {
                         if( $obj === "any" )
                             continue;
@@ -2482,7 +2572,7 @@ class PanSCMAPIConnector
                         $tmp_rule->from->addZone($tmp_zone);
                     }
                 if( isset($object['to']) )
-                    foreach( $object['to'] as $obj )
+                    foreach( self::entryList( $object, 'to' ) as $obj )
                     {
                         if( $obj === "any" )
                             continue;
@@ -2491,7 +2581,7 @@ class PanSCMAPIConnector
                     }
 
                 if( isset($object['source']) )
-                    foreach( $object['source'] as $obj )
+                    foreach( self::entryList( $object, 'source' ) as $obj )
                     {
                         if( $obj === "any" )
                             continue;
@@ -2500,7 +2590,7 @@ class PanSCMAPIConnector
                     }
 
                 if( isset($object['destination']) )
-                    foreach( $object['destination'] as $obj )
+                    foreach( self::entryList( $object, 'destination' ) as $obj )
                     {
                         if( $obj === "any" )
                             continue;
@@ -2513,7 +2603,7 @@ class PanSCMAPIConnector
                     if( in_array( 'application-default', (array)$object['service'], TRUE ) )
                         $tmp_rule->services->setApplicationDefault();
                     else
-                        foreach( $object['service'] as $obj )
+                        foreach( self::entryList( $object, 'service' ) as $obj )
                         {
                             if( $obj === "any" )
                                 continue;
@@ -2526,17 +2616,17 @@ class PanSCMAPIConnector
                 if( is_array($tmp_users) && $tmp_users !== array() && $tmp_users !== array( 'any' ) )
                     $tmp_rule->userID_setUsersXml( $tmp_users );
                 if( isset($object['application']) )
-                    foreach( $object['application'] as $obj )
+                    foreach( self::entryList( $object, 'application' ) as $obj )
                     {
                         if( $obj === "any" )
                             continue;
                         $tmp_obj = SCMCommon::memberObject( $sub, 'appStore', $obj );
                         $tmp_rule->apps->addApp($tmp_obj);
                     }
-                if( isset($object['log_setting']) )
-                    $tmp_rule->setLogSetting($object['log_setting']);
+                if( self::entryText( $object, 'log_setting' ) !== null )
+                    $tmp_rule->setLogSetting( self::entryText( $object, 'log_setting' ) );
                 if( isset($object['tag']) )
-                    foreach( $object['tag'] as $obj )
+                    foreach( self::entryList( $object, 'tag' ) as $obj )
                     {
                         $tmp_obj = $sub->tagStore->findOrCreate($obj);
                         $tmp_rule->tags->addTag($tmp_obj);
@@ -2545,7 +2635,7 @@ class PanSCMAPIConnector
                 if( isset($object['description']) && ( $tmp_desc = self::scmText( $object['description'] ) ) !== null )
                     $tmp_rule->setDescription($tmp_desc);
                 if( isset($object['category']) )
-                    foreach( $object['category'] as $obj )
+                    foreach( self::entryList( $object, 'category' ) as $obj )
                     {
                         if( $obj === "any" )
                             continue;
@@ -2584,11 +2674,11 @@ class PanSCMAPIConnector
                 },
                  */
 
-                if( isset($object['schedule']) )
-                    $tmp_rule->setSchedule($object['schedule']);
+                if( self::entryText( $object, 'schedule' ) !== null )
+                    $tmp_rule->setSchedule( self::entryText( $object, 'schedule' ) );
 
                 if( isset($object['id']) )
-                    $tmp_rule->setSaseID( $object['id'] );
+                    $tmp_rule->setSaseID( $object['id'] ?? null );
 
 
                 if( isset($object['log_start']) )
@@ -4098,7 +4188,8 @@ class PanSCMAPIConnector
         $members = function( DOMElement $parent, $tag, $list ){
             $n = DH::createElement( $parent, $tag );
             foreach( (array)$list as $v )
-                DH::createElement( $n, 'member', is_bool($v) ? ( $v ? 'yes' : 'no' ) : (string)$v );
+                if( is_scalar($v) )
+                    DH::createElement( $n, 'member', is_bool($v) ? ( $v ? 'yes' : 'no' ) : (string)$v );
         };
         foreach( $object as $k => $v )
         {
@@ -4169,7 +4260,7 @@ class PanSCMAPIConnector
         $store->addApp( $app );
         $app->load_from_domxml( $entry );
         if( isset($object['id']) && method_exists($app, 'setSaseID') )
-            $app->setSaseID( $object['id'] );
+            $app->setSaseID( $object['id'] ?? null );
         if( $placeholder !== null )
             $placeholder->replaceMeGlobally( $app );
     }
@@ -4694,7 +4785,7 @@ class PanSCMAPIConnector
         }
 
         if( isset($object['id']) )
-            $newProf->setSaseID($object['id']);
+            $newProf->setSaseID( $object['id'] ?? null );
     }
 
 }

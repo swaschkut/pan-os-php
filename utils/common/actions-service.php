@@ -162,6 +162,8 @@ ServiceCallContext::$supportedActions[] = array(
                 if( $text === FALSE )
                     derr("cannot open file '{$context->arguments['file']}");
 
+                // ( a file without a line: an empty list - before: foreach() over null )
+                $list = array();
                 $lines = explode("\n", $text);
                 foreach( $lines as $line )
                 {

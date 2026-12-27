@@ -140,6 +140,29 @@ class IPSecCryptoProfileStore extends ObjStore
     }
 
     /**
+     * removeProfile() and the same on the device ( actions delete / delete-force in API mode - before: "Call to
+     * undefined method IPSecCryptoProfileStore::API_removeProfile()" )
+     * @param IPSecCryptoProfil $object
+     * @return bool
+     */
+    public function API_removeProfile(IPSecCryptoProfil $object)
+    {
+        // ( the place of the profile, taken before it leaves the configuration )
+        $xpath = $object->xmlroot !== null ? DH::elementToPanXPath($object->xmlroot) : null;
+
+        $ret = $this->removeProfile($object);
+
+        if( $ret && $xpath !== null )
+        {
+            $con = findConnectorOrDie($this);
+            if( $con->isAPI() )
+                $con->sendDeleteRequest($xpath);
+        }
+
+        return $ret;
+    }
+
+    /**
      * @param $IPSecCryptoProfileName string
      * @return null|IPsecTunnel
      */

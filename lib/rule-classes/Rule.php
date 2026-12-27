@@ -1404,7 +1404,7 @@ class Rule
                     }
                     elseif( $vsys_name == '*autodetermine*' )
                     {
-                        derr("cannot autodetermine resolution context from Template '{$template}' VR '{$virtualRouter}'' , multiple VSYS are available: " . PH::list_to_string($vsysConcernedByVR) . ". Please provide choose a VSYS.");
+                        derr("cannot autodetermine resolution context from Template '{$template_name}' VR '{$virtualRouter}'' , multiple VSYS are available: " . PH::list_to_string($vsysConcernedByVR) . ". Please provide choose a VSYS.");
                     }
                     else
                     {
@@ -1881,7 +1881,7 @@ class Rule
                     }
                     elseif( $vsys_name == '*autodetermine*' )
                     {
-                        derr("cannot autodetermine resolution context from Template '{$template}' VR '{$virtualRouter}'' , multiple VSYS are available: " . PH::list_to_string($vsysConcernedByVR) . ". Please provide choose a VSYS.");
+                        derr("cannot autodetermine resolution context from Template '{$template_name}' VR '{$virtualRouter}'' , multiple VSYS are available: " . PH::list_to_string($vsysConcernedByVR) . ". Please provide choose a VSYS.");
                     }
                     else
                     {

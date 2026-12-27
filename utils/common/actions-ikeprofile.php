@@ -154,6 +154,8 @@ IKEprofileCallContext::$supportedActions[] = array(
 
                 $lines .= $context->encloseFunction($object->encryption);
 
+                // ( a profile without a lifetime: an empty cell )
+                $text = "";
                 if( $object->lifetime_seconds != "" )
                     $text = $object->lifetime_seconds . " seconds";
 

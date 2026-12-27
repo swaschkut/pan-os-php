@@ -588,7 +588,7 @@ class Zone
 
         if( $newZPP != 'none' )
         {
-            $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+            $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
             $zppRoot = DH::findFirstElementOrCreate('zone-protection-profile', $valueRoot);
             $c->sendSetRequest($xpath . "/network", DH::dom_to_xml($zppRoot, -1, FALSE));
         }
@@ -611,7 +611,7 @@ class Zone
             $vsys_name = $vsys;
 
 
-        $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+        $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
         $externalRoot = DH::findFirstElementOrCreate('external', $valueRoot);
         $externalMemberRoot = DH::findFirstElementOrCreate('member', $externalRoot);
         $externalMemberRoot->textContent = $vsys_name;
@@ -680,7 +680,7 @@ class Zone
             $this->packetBufferProtection = FALSE;
 
 
-        $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+        $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
         $zppRoot = DH::findFirstElementOrCreate('enable-packet-buffer-protection', $valueRoot);
 
 
@@ -706,7 +706,7 @@ class Zone
 
         if( $bool )
         {
-            $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+            $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
             $zppRoot = DH::findFirstElementOrCreate('enable-packet-buffer-protection', $valueRoot);
             $c->sendSetRequest($xpath . "/network", DH::dom_to_xml($zppRoot, -1, FALSE));
         }
@@ -729,7 +729,7 @@ class Zone
             $this->logsetting = $newLogSetting;
 
 
-        $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+        $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
         $logsettingRoot = DH::findFirstElementOrCreate('log-setting', $valueRoot);
 
 
@@ -755,7 +755,7 @@ class Zone
 
         if( $newLogSetting != 'none' )
         {
-            $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+            $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
             $logsettingRoot = DH::findFirstElementOrCreate('log-setting', $valueRoot);
             $c->sendSetRequest($xpath . "/network", DH::dom_to_xml($logsettingRoot, -1, FALSE));
         }

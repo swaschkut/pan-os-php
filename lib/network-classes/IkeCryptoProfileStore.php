@@ -135,6 +135,29 @@ class IkeCryptoProfileStore extends ObjStore
     }
 
     /**
+     * removeProfile() and the same on the device ( actions delete / delete-force in API mode - before: "Call to
+     * undefined method IkeCryptoProfileStore::API_removeProfile()" )
+     * @param IkeCryptoProfil $object
+     * @return bool
+     */
+    public function API_removeProfile(IkeCryptoProfil $object)
+    {
+        // ( the place of the profile, taken before it leaves the configuration )
+        $xpath = $object->xmlroot !== null ? DH::elementToPanXPath($object->xmlroot) : null;
+
+        $ret = $this->removeProfile($object);
+
+        if( $ret && $xpath !== null )
+        {
+            $con = findConnectorOrDie($this);
+            if( $con->isAPI() )
+                $con->sendDeleteRequest($xpath);
+        }
+
+        return $ret;
+    }
+
+    /**
      * @param $IKeCryptoProfileName string
      * @return null|IKECryptoProfil
      */

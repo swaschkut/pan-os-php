@@ -3875,6 +3875,9 @@ class PH
 
     public static function panosphp_htmlspecialchars( $string )
     {
-        return htmlspecialchars( $string, ENT_QUOTES|ENT_XML1, 'UTF-8' );
+        // ( null or a value that is no text: an empty text - htmlspecialchars( null ) is deprecated )
+        if( !is_scalar($string) )
+            return '';
+        return htmlspecialchars( (string)$string, ENT_QUOTES|ENT_XML1, 'UTF-8' );
     }
 }

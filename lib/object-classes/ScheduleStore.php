@@ -339,8 +339,12 @@ class ScheduleStore extends ObjStore
         if( $this->xmlroot === null )
         {
             if( count($this->o) > 0 )
-                DH::findFirstElementOrCreate('schedule', $this->owner->xmlroot);
+                $this->xmlroot = DH::findFirstElementOrCreate('schedule', $this->owner->xmlroot);
         }
+
+        // ( no node and nothing to write: done - before: clearDomNodeChilds( null ), a TypeError )
+        if( $this->xmlroot === null )
+            return;
 
         DH::clearDomNodeChilds($this->xmlroot);
         foreach( $this->o as $o )

@@ -2448,7 +2448,8 @@ class PanoramaConf
         $this->templates[] = $newTemplate;
 
 
-        if( $this->version >= 70 )
+        // ( the id of a template is kept in the configuration from PAN-OS 8.0 on: nothing to write before )
+        if( $this->version >= 80 )
         {
             if( $this->version >= 80 )
                 $tempMetaDataNode = DH::findXPathSingleEntryOrDie('/config/readonly/max-internal-id', $this->xmlroot);
@@ -2564,7 +2565,8 @@ class PanoramaConf
         $this->templatestacks[] = $newTemplateStack;
 
 
-        if( $this->version >= 70 )
+        // ( the id of a template is kept in the configuration from PAN-OS 8.0 on: nothing to write before )
+        if( $this->version >= 80 )
         {
             if( $this->version >= 80 )
                 $tempMetaDataNode = DH::findXPathSingleEntryOrDie('/config/readonly/max-internal-id', $this->xmlroot);

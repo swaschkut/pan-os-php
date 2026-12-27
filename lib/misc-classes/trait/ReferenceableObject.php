@@ -91,6 +91,11 @@ trait ReferenceableObject
         foreach( $this->refrules as $ref )
         {
             #print get_class($ref)."\n";
+            // a user of this object that cannot follow a rename would keep the old name in its XML: the run ends
+            // with a message ( before: "Call to undefined method …::referencedObjectRenamed()" )
+            if( !method_exists($ref, 'referencedObjectRenamed') )
+                derr("'" . $oldname . "' cannot be renamed: it is used by " . get_class($ref) . ( method_exists($ref, 'name') ? " '" . $ref->name() . "'" : '' )
+                    . ", and a rename is not supported for an object used there", null, FALSE);
             $ref->referencedObjectRenamed($this, $oldname);
         }
 

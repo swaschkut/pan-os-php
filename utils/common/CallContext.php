@@ -451,6 +451,15 @@ class CallContext
             PH::ACTIONstatus( $this, "SKIPPED", $e->getMessage() );
             return;
         }
+        catch( Error $e )
+        {
+            // the type lists objects of several classes ( type=interface: also IPsec and GRE tunnels ) and this class
+            // has no such edit… method: SKIPPED - any other error is passed on
+            if( !is_object($this->object) || strpos($e->getMessage(), 'Call to undefined method ' . get_class($this->object) . '::edit') !== 0 )
+                throw $e;
+            PH::ACTIONstatus( $this, "SKIPPED", "not supported for an object of class " . get_class($this->object) );
+            return;
+        }
         if( is_string( $msg ) && $msg !== '' )
             PH::ACTIONlog( $this, $msg );
     }

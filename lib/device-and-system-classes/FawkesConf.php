@@ -312,6 +312,8 @@ class FawkesConf
 */
 
         $containerNodes = array();
+        // ( a configuration without a container: nothing to order )
+        $parentToContainer = array();
 
         foreach( $this->containerroot->childNodes as $node )
         {

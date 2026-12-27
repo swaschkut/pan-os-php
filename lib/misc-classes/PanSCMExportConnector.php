@@ -49,7 +49,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         $this->manifest = json_decode(file_get_contents($dir . "/manifest.json"), TRUE);
         if( !is_array($this->manifest) )
             derr( "scm-export://: manifest.json of '" . $dir . "' is not readable", null, FALSE );
-        $tsg = isset($this->manifest['tsg_id']) ? (string)$this->manifest['tsg_id'] : "export";
+        $tsg = isset($this->manifest['tsg_id']) && is_scalar($this->manifest['tsg_id']) ? (string)$this->manifest['tsg_id'] : "export";
 
         parent::__construct( $tsg );
 
@@ -199,7 +199,10 @@ class PanSCMExportConnector extends PanSCMAPIConnector
                         if( $isRule && self::isSnippetPlace( $o ) )
                             continue;
                         $name = isset( $o['name'] ) && is_scalar( $o['name'] ) ? (string)$o['name'] : '';
-                        $owner = (string)( $o['snippet'] ?? $o['folder'] ?? $o['device'] ?? $dirName );
+                        $owner = $dirName;
+                        foreach( array( 'device', 'folder', 'snippet' ) as $ownerKey )
+                            if( isset( $o[$ownerKey] ) && is_string( $o[$ownerKey] ) )
+                                $owner = $o[$ownerKey];
                         if( $location === null )
                         {
                             $n = self::OWNER_ALIASES[$owner] ?? $owner;
@@ -211,7 +214,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
                             $types[$type] = array( 'exported' => 0, 'loaded' => 0, 'read' => isset( $this->typesRead[$type] ), 'missing' => array() );
                         $types[$type]['exported']++;
 
-                        $there = isset( $o['id'] ) && isset( $ids[(string)$o['id']] );
+                        $there = isset( $o['id'] ) && is_scalar( $o['id'] ) && isset( $ids[(string)$o['id']] );
                         if( !$there && $type === 'variables' )
                             $there = $nameHere( $location, array( 'variable' ), $name );
                         elseif( !$there && isset( self::NETWORK_XML_TYPES[$type] ) && $location !== null && isset( $location->xmlroot ) )
@@ -340,15 +343,30 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         return $types;
     }
 
-    private function readFile( $file )
+    private function readFile( $file, $needsName = FALSE )
     {
-        $json = json_decode(file_get_contents($file), TRUE);
-        if( !is_array($json) )
+        // a file of the export that is no file, is empty or is no JSON list of entries is said once and read as "no
+        // entries" ( before: PHP warnings and errors at the first use of an entry )
+        $short = substr( $file, strlen( $this->exportDir ) + 1 );
+        if( !is_file($file) )
+        {
+            if( file_exists($file) )
+                mwarning( "scm-export://: '" . $short . "' is no file - ignored", null, FALSE );
             return null;
-        if( !isset($json['data']) || !is_array($json['data']) )
+        }
+        $text = (string)file_get_contents($file);
+        if( strncmp($text, "\xEF\xBB\xBF", 3) === 0 )
+            $text = substr($text, 3);
+        $json = json_decode($text, TRUE);
+        if( !is_array($json) || !isset($json['data']) || !is_array($json['data']) || ( count($json['data']) > 0 && !array_is_list($json['data']) ) )
+        {
+            if( !is_array($json) || array_key_exists('data', $json) )
+                mwarning( "scm-export://: '" . $short . "' is no JSON with a list 'data' - ignored", null, FALSE );
             return null;
-        return array( 'data' => $json['data'], 'total' => count($json['data']), 'limit' => count($json['data']) + 1, 'offset' => 0 );
-    }
+        }
+        // ( the entries themselves are checked where they are used: PanSCMAPIConnector::cleanEntries() )
+        $data = $needsName ? self::cleanEntries( $json['data'], $short, TRUE ) : $json['data'];
+        return array( 'data' => $data, 'total' => count($data), 'limit' => count($data) + 1, 'offset' => 0 );    }
 
     /** folders / snippets of the export */
     function getResourceSetup( $type = null, $foldertype = "folder", $folderName = null, $limit = 200, $prePost = "pre", $offset = 0, $runtime = 1 )
@@ -356,7 +374,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         $map = array( 'folders' => '01_folders.json', 'snippets' => '02_snippets.json', 'devices' => '03_devices.json' );
         if( !isset($map[$type]) || !is_file($this->exportDir . "/config/" . $map[$type]) )
             return array( 'data' => array() );
-        $r = $this->readFile( $this->exportDir . "/config/" . $map[$type] );
+        $r = $this->readFile( $this->exportDir . "/config/" . $map[$type], TRUE );
         return $r === null ? array( 'data' => array() ) : $r;
     }
 
@@ -402,14 +420,14 @@ class PanSCMExportConnector extends PanSCMAPIConnector
             $data = $r !== null ? $r['data'] : array();
             $ids = array_flip( array_filter( array_column( $data, 'id' ), 'is_scalar' ) );
             foreach( $m['data'] as $o )
-                if( is_array( $o ) && !( isset( $o['id'] ) && isset( $ids[$o['id']] ) ) )
+                if( is_array( $o ) && !( isset( $o['id'] ) && is_scalar( $o['id'] ) && isset( $ids[$o['id']] ) ) )
                     $data[] = $o;
             $r = array( 'data' => $data, 'total' => count( $data ), 'limit' => count( $data ) + 1, 'offset' => 0 );
         }
         // objects of the folder "Prisma Access" carry the former owner name "Shared": they belong to this folder
         if( $r !== null )
             foreach( $r['data'] as $i => $e )
-                if( is_array($e) && isset($e['folder']) && isset(self::OWNER_ALIASES[$e['folder']]) && self::OWNER_ALIASES[$e['folder']] === $folderName )
+                if( is_array($e) && isset($e['folder']) && is_string($e['folder']) && isset(self::OWNER_ALIASES[$e['folder']]) && self::OWNER_ALIASES[$e['folder']] === $folderName )
                     $r['data'][$i]['folder'] = $folderName;
         return $r;
     }

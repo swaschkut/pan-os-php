@@ -262,7 +262,7 @@ trait InterfaceType
     public function removeIPv6Address($ip)
     {
         $this->needsAddresses( 'getIPv6Addresses' );
-        $tmp_IPv4 = array();
+        $tmp_IPv6 = array();
         foreach( $this->getIPv6Addresses() as $key => $IPv6Address )
         {
             $tmp_IPv6[$IPv6Address] = $IPv6Address;

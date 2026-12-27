@@ -542,7 +542,8 @@ class NatRule extends Rule
         {
             $subroot = DH::createOrResetElement($this->snatroot, 'static-ip');
 
-
+            // ( static-ip without a translated address yet: no node )
+            $subsubroot = null;
             foreach( $this->snathosts->all() as $obj )
             {
                 $subsubroot = DH::createOrResetElement($subroot, 'translated-address', $obj->name());

@@ -466,6 +466,8 @@ RQuery::$defaultFilters['rule']['from']['operators']['is.in.file'] = array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->value}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {
@@ -507,6 +509,8 @@ RQuery::$defaultFilters['rule']['to']['operators']['is.in.file'] = array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->value}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {
@@ -1036,6 +1040,8 @@ RQuery::$commonFilters['src-dst']['xxx-get.file'] = function (RuleRQueryContext 
         if( $text === FALSE )
             derr("cannot open file '{$context->value}");
 
+        // ( a file without a line: an empty list - before: foreach() over null )
+        $list = array();
         $lines = explode("\n", $text);
         foreach( $lines as $line )
         {
@@ -3254,6 +3260,10 @@ RQuery::$defaultFilters['rule']['secprofgroup']['operators']['has.from.query'] =
         else
             $secprof_objects = $rule->securityProfiles();
 
+        // ( a rule with single profiles, or with a group that is not found, has no group to ask )
+        if( !isset($tmp_group) || $tmp_group === null )
+            return FALSE;
+
         if( $rQuery->matchSingleObject(array('object' => $tmp_group, 'nestedQueries' => &$context->nestedQueries)) )
             return TRUE;
 
@@ -3981,6 +3991,8 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.in.file'] = array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->value}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {
@@ -4946,3 +4958,32 @@ RQuery::$defaultFilters['rule']['nat.security.mismatch']['operators']['has'] = a
         'input' => 'input/panorama-8.0.xml'
     )
 );
+
+// FROM / TO of a rule is not always a list of zones: an interface based PBF rule has a list of interfaces as FROM, a
+// PBF rule has no TO. The filters above are written for zones - for such a rule they do not match ( before: "Call to
+// undefined method InterfaceContainer::…()" / a call on null with ruletype=any or ruletype=pbf ).
+foreach( array('from', 'to') as $zoneField )
+{
+    foreach( RQuery::$defaultFilters['rule'][$zoneField]['operators'] as $zoneOperator => $zoneDefinition )
+    {
+        foreach( array('Function', 'argObjectFinder') as $zoneCallable )
+        {
+            if( !isset($zoneDefinition[$zoneCallable]) || !is_callable($zoneDefinition[$zoneCallable]) )
+                continue;
+            $zoneInner = $zoneDefinition[$zoneCallable];
+            if( $zoneCallable == 'Function' )
+                RQuery::$defaultFilters['rule'][$zoneField]['operators'][$zoneOperator][$zoneCallable] = function (RuleRQueryContext $context) use ($zoneInner, $zoneField) {
+                    if( !( $context->object->$zoneField instanceof ZoneRuleContainer ) )
+                        return FALSE;
+                    return $zoneInner($context);
+                };
+            else
+                RQuery::$defaultFilters['rule'][$zoneField]['operators'][$zoneOperator][$zoneCallable] = function ($object, $value) use ($zoneInner, $zoneField) {
+                    if( !( $object->$zoneField instanceof ZoneRuleContainer ) )
+                        return FALSE;
+                    return $zoneInner($object, $value);
+                };
+        }
+    }
+}
+unset($zoneField, $zoneOperator, $zoneDefinition, $zoneCallable, $zoneInner);

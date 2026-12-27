@@ -245,6 +245,8 @@ class StaticRoute
             $ipType = "ip-address";
         elseif(filter_var($checkIP[0], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6))
             $ipType = "ipv6-address";
+        else
+            derr( "static route '" . $routename . "': destination '" . $destination . "' is no IPv4 / IPv6 network", null, FALSE );
 
         $xmlString = "<entry name=\"" . $routename . "\"><nexthop><".$ipType.">" . $nexthop . "</".$ipType."></nexthop><metric>" . $metric . "</metric>" . $xml_interface . "<destination>" . $destination . "</destination></entry>";
 
@@ -386,6 +388,9 @@ class StaticRoute
      */
     public function destinationIPMapping()
     {
+        // ( a destination that is an address object which is not found has no value )
+        if( $this->_destination === null || $this->_destination === '' )
+            return FALSE;
         return cidr::stringToStartEnd($this->_destination);
     }
 
@@ -394,6 +399,9 @@ class StaticRoute
      */
     public function destinationIP4Map()
     {
+        // ( a destination that is an address object which is not found has no value: an empty map )
+        if( $this->_destination === null || $this->_destination === '' )
+            return new IP4Map();
         return IP4Map::mapFromText($this->_destination);
     }
 

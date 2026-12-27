@@ -128,6 +128,8 @@ AddressCallContext::$supportedActions[] = array(
                 if( $text === FALSE )
                     derr("cannot open file '{$context->arguments['file']}");
 
+                // ( a file without a line: an empty list - before: foreach() over null )
+                $list = array();
                 $lines = explode("\n", $text);
                 foreach( $lines as $line )
                 {
@@ -578,6 +580,10 @@ AddressCallContext::$supportedActions[] = array(
         if( count( $locations ) == 0 )
             return FALSE;
 
+        // ( a region has no tags )
+        if( !isset($object->tags) || $object->tags === null )
+            return FALSE;
+
         $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found");
@@ -631,6 +637,12 @@ AddressCallContext::$supportedActions[] = array(
             if( $member->type() == 'fqdn' )
             {
                 $listOfNotConvertibleObjects[] = $member;
+            }
+            // an IPv6 object stays a member as it is: the ranges of this action are IPv4 ( long2ip() )
+            if( !$member->isTmpAddr() && strpos((string)$member->value(), ':') !== FALSE )
+            {
+                $listOfNotConvertibleObjects[] = $member;
+                continue;
             }
 
             $mapping->addMap($member->getIP4Mapping(), TRUE);
@@ -1756,6 +1768,9 @@ AddressCallContext::$supportedActions[] = array(
             foreach( $resolvMap->getMapArray() as &$resolvRecord )
             {
                 //Todo: swaschkut 20210421 - long2ip not working with IPv6 use cidr::inet_itop
+                // ( the entry of an IPv6 member is no integer: not shown )
+                if( !is_int($resolvRecord['start']) || !is_int($resolvRecord['end']) )
+                    continue;
                 $string = str_pad(long2ip($resolvRecord['start']), 14) . " - " . long2ip($resolvRecord['end']);
                 PH::ACTIONlog( $context, $string );
             }
@@ -1791,6 +1806,12 @@ AddressCallContext::$supportedActions[] = array(
                 $resolvMap = $object->getIP4Mapping()->getMapArray();
                 $resolvMap = reset($resolvMap);
                 //Todo: swaschkut 20210421 - long2ip not working with IPv6 use cidr::inet_itop
+                // ( an IPv6 object has no IPv4 mapping: its start / end are no integers )
+                if( !is_array($resolvMap) || !is_int($resolvMap['start']) || !is_int($resolvMap['end']) )
+                {
+                    PH::ACTIONlog( $context, "UNSUPPORTED (no IPv4 address)" );
+                    return;
+                }
                 $string = str_pad(long2ip($resolvMap['start']), 14) . " - " . long2ip($resolvMap['end']);
                 PH::ACTIONlog($context, $string);
             }
@@ -3784,6 +3805,9 @@ AddressCallContext::$supportedActions['combine-addressgroups'] = array(
 
         foreach( $context->objectList as $group )
         {
+            // ( a region is in the list of type=address too: its members are texts, no objects )
+            if( !( $group instanceof AddressGroup ) )
+                continue;
             /** @var AddressGroup $group*/
             foreach( $group->members() as $member )
             {

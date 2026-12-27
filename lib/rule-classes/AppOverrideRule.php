@@ -244,6 +244,18 @@ class AppOverrideRule extends Rule
         return $this->_app;
     }
 
+    /**
+     * the application of this rule got a new name
+     * @ignore
+     */
+    public function referencedObjectRenamed($h, $oldname = "")
+    {
+        if( $h !== $this->_app )
+            return;
+        $root = DH::findFirstElementOrCreate('application', $this->xmlroot);
+        DH::setDomNodeText($root, $h->name());
+    }
+
     /** @param App|null $app
      * @return bool
      */

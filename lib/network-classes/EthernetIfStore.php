@@ -239,8 +239,11 @@ class EthernetIfStore extends ObjStore
                 {
                     if( get_class($ref->owner) == "VirtualSystem" )
                         $ref->owner->importedInterfaces->removeInterface($ethernetIf);
-                    else
+                    elseif( isset($ref->owner->attachedInterfaces) )
                         $ref->owner->attachedInterfaces->removeInterface($ethernetIf);
+                    else
+                        // the list of another owner ( FROM of an interface based PBF rule )
+                        $ref->removeInterface($ethernetIf);
                 }
             }
 

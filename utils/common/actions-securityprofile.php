@@ -5650,6 +5650,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( PH::getLocationString($ref) != $targetLocation )
                 {
                     $skipped = TRUE;
+                    $locations = array();
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
                         $locations = $findSubSystem->childLocations(TRUE);
@@ -5916,6 +5917,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( PH::getLocationString($ref) != $targetLocation )
                 {
                     $skipped = TRUE;
+                    $locations = array();
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
                         $locations = $findSubSystem->childLocations(TRUE);

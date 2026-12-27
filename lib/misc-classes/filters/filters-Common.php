@@ -235,6 +235,8 @@ RQuery::registerFilter( array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->value}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {

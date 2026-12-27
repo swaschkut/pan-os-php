@@ -503,6 +503,14 @@ RuleCallContext::$commonActionFunctions['zone-add'] = array(
         else
             derr('unsupported');
 
+        // FROM of an interface based PBF rule is a list of interfaces
+        if( !( $zoneContainer instanceof ZoneRuleContainer ) )
+        {
+            $string = strtoupper($fromOrTo) . " of this rule is no list of zones (interface based).";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
+
         $objectFind = $zoneContainer->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null && $force == FALSE )
             derr("zone named '{$context->arguments['zoneName']}' not found, you can try to use xxx-add-force action instead", null, False);
@@ -710,6 +718,13 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        // FROM of an interface based PBF rule is a list of interfaces
+        if( !( $rule->from instanceof ZoneRuleContainer ) )
+        {
+            $string = "FROM of this rule is no list of zones (interface based).";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
         if( !$rule->from->hasZone($context->arguments['zoneName']) )
         {
             $string = "no zone with requested name was found";
@@ -765,6 +780,8 @@ RuleCallContext::$supportedActions[] = array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->arguments['fileName']}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {
@@ -822,6 +839,13 @@ RuleCallContext::$supportedActions[] = array(
         if( ($rule->isPbfRule() && $rule->isZoneBased()) || ($rule->isDoSRule() && $rule->isZoneBasedFrom()) )
         {
             $string = "FROM is Zone based, not supported yet.";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
+        // FROM of an interface based PBF rule is a list of interfaces
+        if( !( $rule->from instanceof ZoneRuleContainer ) )
+        {
+            $string = "FROM of this rule is no list of zones (interface based).";
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
@@ -1030,6 +1054,8 @@ RuleCallContext::$supportedActions[] = array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->arguments['fileName']}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {
@@ -7870,11 +7896,12 @@ RuleCallContext::$supportedActions[] = Array(
                 PH::print_stdout( "     - found SRC -> DST traffic: ".count($report));
                 foreach($report as $flow)
                 {
-                    $string = "      - ".$entry['src']." -> ".$entry['dst'];
-                    if( isset($entry['repeatcnt']) )
-                        $string .= " - count: ".$entry['repeatcnt'];
-                    elseif( isset($entry['session']) )
-                        $string .= " - session: ".$entry['sessions'];
+                    // ( before: $entry - the last line of the destination list above, printed once per flow )
+                    $string = "      - ".$flow['src']." -> ".$flow['dst'];
+                    if( isset($flow['repeatcnt']) )
+                        $string .= " - count: ".$flow['repeatcnt'];
+                    elseif( isset($flow['sessions']) )
+                        $string .= " - session: ".$flow['sessions'];
 
                     PH::print_stdout( $string );
                 }
@@ -7956,6 +7983,8 @@ RuleCallContext::$supportedActions[] = array(
                     if ($text === FALSE)
                         derr("cannot open file '{$context->arguments['fileName']}", null, FALSE);
 
+                    // ( a file without a line: an empty list - before: foreach() over null )
+                    $list = array();
                     $lines = explode("\n", $text);
                     foreach ($lines as $line) {
                         $line = trim($line);
