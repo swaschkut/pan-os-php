@@ -3621,6 +3621,14 @@ RQuery::$defaultFilters['rule']['location']['operators']['is.type.deviceonprem']
     'arg' => FALSE,
     'help' => 'returns TRUE if object location is DeviceOnPrem'
 );
+// a rule in a place whose configuration is pushed nowhere ( ReachedDevices ): SCM folder / snippet, Panorama device group
+RQuery::$defaultFilters['rule']['location']['operators']['is.unused'] = array(
+    'Function' => function (RuleRQueryContext $context) {
+        return ReachedDevices::isUnused( ReachedDevices::locationOfRule( $context->object ) ) === TRUE;
+    },
+    'arg' => FALSE,
+    'help' => "TRUE for a rule whose location reaches no firewall: SCM / Prisma Access - a folder with no firewall and no Prisma Access deployment in it or below it, or a snippet attached to no such place (as type=device 'folder is.unused' / 'snippet is.unused'); Panorama - a device group with no firewall in it or in the device groups below it ('shared': no firewall in any device group). The target of a rule is not looked at (see exportToExcel … ReachedDevices). FALSE on a firewall. e.g. 'filter=(location is.unused)'"
+);
 RQuery::$defaultFilters['rule']['rule']['operators']['is.unused.fast'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $object = $context->object;

@@ -5554,6 +5554,8 @@ RuleCallContext::$supportedActions[] = array(
             'certificate-not-valid-after' => 'certificate-not-valid-after',
             'target_negated' => 'target_negated',
             'target' => 'target',
+            'reached_devices' => 'reached_devices',
+            'reached_devices_count' => 'reached_devices_count',
             'first-hit' => 'first-hit',
             'last-hit' => 'last-hit',
             'hit-count' => 'hit-count',
@@ -5579,6 +5581,9 @@ RuleCallContext::$supportedActions[] = array(
         // ResolveZoneSummary: beside from / to the zone each entry is - for a zone variable ($name) the zone it gets
         if( !isset($optionalFields['ResolveZoneSummary']) )
             unset( $fields['from_resolved_value'], $fields['to_resolved_value'] );
+        // ReachedDevices: the firewalls / Prisma Access deployments the rule reaches, and how many
+        if( !isset($optionalFields['ReachedDevices']) )
+            unset( $fields['reached_devices'], $fields['reached_devices_count'] );
 
         $hitCountFields = array( 'first-hit', 'last-hit', 'hit-count', 'rule-creation', 'rule-modification', 'last-reset', 'hit-count-per-firewall' );
 
@@ -6163,7 +6168,7 @@ RuleCallContext::$supportedActions[] = array(
             array('type' => 'pipeSeparatedList',
                 'subtype' => 'string',
                 'default' => '*NONE*',
-                'choices' => array('ResolveAddressSummary', 'ResolveAddressSummaryOLD', 'ResolveServiceSummary', 'ResolveServiceAppDefaultSummary', 'ResolveApplicationSummary', 'ResolveScheduleSummary', 'ResolveGroupPath', 'ResolveZoneSummary', 'ApplicationSeen', 'HitCount', 'BestPractice', 'Visibility', 'Adoption', "Visibility-from-ZPP", "Visibility-from-LFP"),
+                'choices' => array('ResolveAddressSummary', 'ResolveAddressSummaryOLD', 'ResolveServiceSummary', 'ResolveServiceAppDefaultSummary', 'ResolveApplicationSummary', 'ResolveScheduleSummary', 'ResolveGroupPath', 'ResolveZoneSummary', 'ReachedDevices', 'ApplicationSeen', 'HitCount', 'BestPractice', 'Visibility', 'Adoption', "Visibility-from-ZPP", "Visibility-from-LFP"),
                 'help' => "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n" .
@@ -6174,6 +6179,7 @@ RuleCallContext::$supportedActions[] = array(
                     "  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n" .
                     "  - ResolveGroupPath : with ResolveAddressSummary / ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n" .
                     "  - ResolveZoneSummary : beside from / to a column from_resolved_value / to_resolved_value, line for line the zone of each entry - for a zone variable (\$name) the zone it gets and where from\n" .
+                    "  - ReachedDevices : a column reached_devices, line for line the firewalls / Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment is marked '(not known)' - the configuration does not say whether it is deployed. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' / 0: the rule reaches nothing. Empty on a firewall\n" .
                     "  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n" .
                     "  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n" .
                     "               and 'hit-count-per-firewall' (one line per firewall/vsys) will be listed\n" .

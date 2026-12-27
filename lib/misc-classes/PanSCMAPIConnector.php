@@ -695,8 +695,9 @@ class PanSCMAPIConnector
     /** type=zone on its own also loads the security rules and the variables (zone variables); see getTypeArray() */
     public $zoneTypeWithRules = TRUE;
 
-    /** the types that load the decryption rules ( and their profiles ) next to the security rules - see getTypeArray() */
-    const DECRYPTION_RULE_REFERENCE_TYPES = array( 'address', 'service', 'variable', 'tag', 'zone',
+    /** the types that load the decryption rules ( and their profiles ) next to the security rules - see getTypeArray();
+     *  'rule': for ruletype=decryption / any */
+    const DECRYPTION_RULE_REFERENCE_TYPES = array( 'address', 'service', 'variable', 'tag', 'zone', 'rule',
         'address-merger', 'addressgroup-merger', 'service-merger', 'servicegroup-merger', 'tag-merger' );
 
     function getTypeArray($utilType, $ruleType = "security")
@@ -792,7 +793,7 @@ class PanSCMAPIConnector
             #$this->typeArray[] = "authentication-rules"; //problems reading config also in Shared
             #$this->typeArray[] = "qos-policy-rules"; // Access denied
             #$this->typeArray[] = "app-override-rules"; //problems reading config also in Shared
-            #"$this->typeArray[] = decryption-rules";
+            // ( the decryption rules and their profiles: DECRYPTION_RULE_REFERENCE_TYPES, below )
         }
         elseif( $utilType == "tag" )
         {

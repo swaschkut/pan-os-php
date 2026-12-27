@@ -3345,6 +3345,15 @@ var subjectObject =
                     }
                 }
             },
+            "folder": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "SCM \/ Prisma Access (devicetype=container): TRUE for a folder with no firewall and no Prisma Access deployment in it or in the folders below it - what it holds is pushed nowhere. A Prisma Access deployment (Remote Networks, Mobile Users, \u2026) counts as used: the configuration does not say whether it is deployed. e.g. 'filter=(folder is.unused)'"
+                    }
+                }
+            },
             "level": {
                 "operators": {
                     ">,<,=,!": {
@@ -3453,6 +3462,15 @@ var subjectObject =
                             "fString": "(%PROP% 1)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    }
+                }
+            },
+            "snippet": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "SCM \/ Prisma Access (devicetype=snippet): TRUE for a snippet that is attached to no firewall, no Prisma Access deployment and no folder that has one in it or below it (see 'folder is.unused') - also a snippet that is attached to nothing. e.g. 'filter=(snippet is.unused)'"
                     }
                 }
             },
@@ -9226,6 +9244,7 @@ var subjectObject =
                             "ResolveScheduleSummary",
                             "ResolveGroupPath",
                             "ResolveZoneSummary",
+                            "ReachedDevices",
                             "ApplicationSeen",
                             "HitCount",
                             "BestPractice",
@@ -9234,7 +9253,7 @@ var subjectObject =
                             "Visibility-from-ZPP",
                             "Visibility-from-LFP"
                         ],
-                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
+                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment is marked '(not known)' - the configuration does not say whether it is deployed. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
                     }
                 }
             },
@@ -9261,6 +9280,7 @@ var subjectObject =
                             "ResolveScheduleSummary",
                             "ResolveGroupPath",
                             "ResolveZoneSummary",
+                            "ReachedDevices",
                             "ApplicationSeen",
                             "HitCount",
                             "BestPractice",
@@ -9269,7 +9289,7 @@ var subjectObject =
                             "Visibility-from-ZPP",
                             "Visibility-from-LFP"
                         ],
-                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
+                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment is marked '(not known)' - the configuration does not say whether it is deployed. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
                     }
                 }
             },
@@ -11204,6 +11224,11 @@ var subjectObject =
                         "Function": {},
                         "arg": false,
                         "help": "returns TRUE if object location is DeviceOnPrem"
+                    },
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "TRUE for a rule whose location reaches no firewall: SCM \/ Prisma Access - a folder with no firewall and no Prisma Access deployment in it or below it, or a snippet attached to no such place (as type=device 'folder is.unused' \/ 'snippet is.unused'); Panorama - a device group with no firewall in it or in the device groups below it ('shared': no firewall in any device group). The target of a rule is not looked at (see exportToExcel \u2026 ReachedDevices). FALSE on a firewall. e.g. 'filter=(location is.unused)'"
                     }
                 }
             },
