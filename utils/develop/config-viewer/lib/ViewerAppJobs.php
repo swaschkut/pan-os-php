@@ -584,6 +584,9 @@ trait ViewerAppJobs
             $approved = $review !== null ? $review['path'] : ( ( $plugin['approval'] ?? null ) !== null ? $this->approvalGate( $p, $plugin ) : null );
             // a run that reaches the tenant of a role: the own SCM key of the person for that tenant, the network rules
             $tenantArgs = ( $plugin['tenant'] ?? null ) !== null ? $this->pluginTenantCheck( $user, $p, $plugin ) : array();
+            // follows: finishes what a run of another run type did - one of them must have ended in this project
+            if( ( $plugin['follows'] ?? null ) !== null && !$this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = ? AND state IN ('done','failed') LIMIT 1", array( $p['id'], $plugin['follows'] ) )->fetch() )
+                throw new ViewerException( 'first "' . ( $this->pluginRuns()[$plugin['follows']]['title'] ?? $plugin['follows'] ) . '": no such run of this project has ended', 409 );
             if( $review !== null )
             {
                 // once: one run of this run type per approved result - what was sent is not sent again

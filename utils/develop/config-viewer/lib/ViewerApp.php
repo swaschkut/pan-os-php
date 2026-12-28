@@ -96,6 +96,8 @@ class ViewerApp
     const REVIEW_FIELDS = 300;
     const REVIEW_VALUE = 4000;
     const REVIEW_LIST = 500;
+    /** a run type of a plug-in may name another one it follows ('follows') - a plug-in sees by this that the viewer knows it */
+    const PLUGIN_RUN_FOLLOWS = TRUE;
 
     use ViewerAppScmTab;
     use ViewerAppWorker;

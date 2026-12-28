@@ -879,6 +879,14 @@ trait ViewerAppPluginPages
                 if( !preg_match( '#^[A-Za-z0-9][A-Za-z0-9._-]{0,80}(/[A-Za-z0-9][A-Za-z0-9._-]{0,80})?\.json$#', $file ) )
                     throw new ViewerException( 'plug-in: result() takes a .json file of the run (at most one folder)', 500 );
                 $title = $this->pluginRuns()[$type]['title'];
+                // $ended (third argument): also a run that failed - the newest one that ended and has the file
+                if( !empty( $args[2] ) )
+                {
+                    foreach( $this->q( "SELECT jid FROM jobs WHERE project_id = ? AND type = ? AND state IN ('done','failed') ORDER BY finished DESC, id DESC LIMIT 20", array( $p['id'], $type ) )->fetchAll() as $j )
+                        if( is_file( $this->jobDir( $p, $j['jid'] ) . '/' . $file ) && !is_link( $this->jobDir( $p, $j['jid'] ) . '/' . $file ) )
+                            return '%PROJECT%/jobs/' . $j['jid'] . '/' . $file;
+                    throw new ViewerException( 'no run "' . $title . '" of this project has ended with a ' . basename( $file ) . ' - start it first', 409 );
+                }
                 $j = $this->q( "SELECT jid FROM jobs WHERE project_id = ? AND type = ? AND state = 'done' ORDER BY finished DESC, id DESC LIMIT 1", array( $p['id'], $type ) )->fetch();
                 if( $j === FALSE )
                     throw new ViewerException( 'no finished run "' . $title . '" in this project - start it first', 409 );

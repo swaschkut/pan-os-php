@@ -279,6 +279,15 @@ class ViewerPlugins
                     throw new Exception( 'run ' . $run . ': "needs" only for a run with "approval"' );
                 $needs = array( 'run' => $name . '-' . $needs['run'], 'max_age' => $needs['max_age'] );
             }
+            // 'follows' => <run>: a run that finishes what another run type of the plug-in did (a push after an apply):
+            // only when a run of that type of this project has ended (done or failed)
+            $follows = $r['follows'] ?? null;
+            if( $follows !== null )
+            {
+                if( !is_string( $follows ) || !isset( $p['runs'][$follows] ) || $follows === $run )
+                    throw new Exception( 'run ' . $run . ': "follows" names another run type of the plug-in' );
+                $follows = $name . '-' . $follows;
+            }
             // 'once' => TRUE: one run of this run type per approved result (what was sent is not sent again)
             $once = !empty( $r['once'] );
             if( $once && $approval === null )
@@ -290,7 +299,7 @@ class ViewerPlugins
             if( count( $exports ) > 40 )
                 throw new Exception( 'run ' . $run . ': 40 "exports" at most' );
             $out['runs'][$name . '-' . $run] = array( 'plugin' => $name, 'feature' => $out['feature'], 'input' => $input, 'tool' => $r['tool'], 'title' => self::text( $r['title'] ?? $run, 'title', 80 ), 'fields' => $fields,
-                'bp' => !empty( $r['bp'] ), 'result' => $result, 'args' => $r['args'], 'env' => $env, 'approval' => $approval, 'tenant' => $tenant, 'needs' => $needs, 'once' => $once, 'exports' => $exports,
+                'bp' => !empty( $r['bp'] ), 'result' => $result, 'args' => $r['args'], 'env' => $env, 'approval' => $approval, 'tenant' => $tenant, 'needs' => $needs, 'once' => $once, 'follows' => $follows, 'exports' => $exports,
                 'imageField' => count( $imageFields ) ? $imageFields[0]['name'] : null );
         }
         foreach( (array)( $p['playbookTypes'] ?? array() ) as $t )
@@ -332,8 +341,10 @@ class ViewerPlugins
                         $found = TRUE;
                 if( !$found )
                     throw new Exception( 'run ' . $k . ': "tenant" names no SCM role of a project type of this plug-in' . ( $r['tenant']['write'] ? ' that is marked \'write\'' : '' ) );
-                if( $r['tenant']['write'] && $r['approval'] === null )
-                    throw new Exception( 'run ' . $k . ': a run that writes into a tenant needs "approval"' );
+                if( $r['tenant']['write'] && $r['approval'] === null && $r['follows'] === null )
+                    throw new Exception( 'run ' . $k . ': a run that writes into a tenant needs "approval", or "follows" a run that had it' );
+                if( $r['follows'] !== null && ( $out['runs'][$r['follows']]['approval'] ?? null ) === null )
+                    throw new Exception( 'run ' . $k . ': "follows" must name a run type with "approval"' );
             }
         return $out;
     }
@@ -1063,13 +1074,14 @@ class ViewerPluginRun
      * a JSON result file of the newest finished run of another run type of this plug-in (e.g. the diff.json of its
      * compare run for its plan run), as the run sees it (read only): $run - the name of the run type as the plug-in
      * declares it, $file - a .json file in the folder of that run (at most one folder: plan/plan.json). Refused (409)
-     * when there is no finished run or it has no such file.
+     * when there is no finished run or it has no such file. $ended: also a run that failed counts (the newest run that
+     * ended and has the file) - for a run that finishes what another one did, also when that one stopped at an error.
      */
-    public function result( string $run, string $file ): string
+    public function result( string $run, string $file, bool $ended = FALSE ): string
     {
         if( $this->project === null || !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $run ) )
             throw new ViewerException( 'plug-in: result() needs the name of a run type of the plug-in', 500 );
-        return ( $this->project )( 'result', $run, $file );
+        return $ended ? ( $this->project )( 'result', $run, $file, TRUE ) : ( $this->project )( 'result', $run, $file );
     }
 
     /**

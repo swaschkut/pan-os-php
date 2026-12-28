@@ -733,6 +733,12 @@ A plug-in is PHP code inside the web part and the job runner - install only what
 * `needs`: only after a run of that run type that finished **without an error** for exactly these approvals, started
   by the same person, not older than `max_age` seconds (60 … 86400). `once`: one run of this type per approved result,
   also when it failed.
+* `'follows' => '<run>'`: a run that finishes what another run type of the plug-in did (a push after a send). It may
+  write (`'write' => TRUE`) without an approval of its own - the run it follows must have one - and is refused until
+  a run of that type has ended in the project (done or failed). `$run->result( '<run>', '<file>.json', TRUE )` is the
+  file of the newest run of that type that **ended** and has it, also of one that failed (without `TRUE`: the newest
+  finished run only). Everything else of a writing run holds: the person's own key, write members, never an API token.
+  A plug-in sees that the viewer knows `follows` by `defined( 'ViewerApp::PLUGIN_RUN_FOLLOWS' )`.
 * A page shows what a run did: `ViewerPluginPage::runJson( <jid of runs()>, '<file>.json' )` (at most 2 MB, any state of
   the run). A cell action of a matrix may ask first: `'action' => array( 'label', 'run', 'confirm' => '…' )`.
 * Arguments named `x-tenant-…` / `x-approval…` are the notes of the viewer for the job runner: a plug-in can not give

@@ -211,7 +211,10 @@ file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2,
                 'ignore-fields=' . basename( \$run->approvedResult( 'compare/diff.json' ) ), 'out=' . \$run->out( 'compare' ) ); } ),
         'send' => array( 'title' => 'Send', 'tool' => 'scm-compare', 'input' => 'none', 'tenant' => array( 'role' => 'target', 'write' => TRUE ), 'approval' => 'mig/rv',
             'needs' => array( 'run' => 'dry', 'max_age' => 600 ), 'once' => TRUE,
-            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'out=' . \$run->out( 'compare' ) ); } ) ),
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'out=' . \$run->out( 'compare' ) ); } ),
+        // 'fin' finishes what 'send' did (follows): writes without an approval of its own, reads a result of the send run - also of one that failed
+        'fin' => array( 'title' => 'Fin', 'tool' => 'scm-compare', 'input' => 'none', 'tenant' => array( 'role' => 'target', 'write' => TRUE ), 'follows' => 'send',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'name-map=' . \$run->result( 'send', 'sent/done.json', TRUE ), 'out=' . \$run->out( 'compare' ) ); } ) ),
     'projectTypes' => array( 'tmig' => array( 'title' => 'Tenant migration', 'roles' => array(
         'source' => array( 'title' => 'Tenant A', 'kind' => 'scm' ), 'target' => array( 'title' => 'Tenant B', 'kind' => 'scm', 'write' => TRUE ) ) ) ),
     'pages' => array( 'mig' => array( 'title' => 'Migration', 'projectTypes' => array( 'tmig' ), 'blocks' => array(
@@ -1583,6 +1586,7 @@ $alice->call( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'tsg:123456
 $tnNoProjectNet = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
 $alice->call( 'PUT', $TM . '/network', array( 'enabled' => TRUE ) );
 $tnSendEarly = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+$tnFinEarly = $alice->call( 'POST', $TM . '/pg-fin/runs', array() );
 $tnDry = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
 $tnDryDone = waitRun( $alice, $TM . '/runs/' . ( $tnDry[1]['jid'] ?? '' ) );
 $tnDryDir = $data . '/projects/' . $tmPid . '/jobs/' . ( $tnDry[1]['jid'] ?? 'x' );
@@ -1604,6 +1608,13 @@ $rvPut( $alice, array( 'clear' => array( 'op-2' ) ) );
 $tnSend = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
 waitRun( $alice, $TM . '/runs/' . ( $tnSend[1]['jid'] ?? '' ) );
 $tnSendAgain = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+// a run that follows the send: after a send ended (done or failed), with a result file of it
+$tnFinNoFile = $alice->call( 'POST', $TM . '/pg-fin/runs', array() );
+$tnSendDir = $data . '/projects/' . $tmPid . '/jobs/' . ( $tnSend[1]['jid'] ?? 'x' );
+@mkdir( $tnSendDir . '/sent', 0700, TRUE );
+file_put_contents( $tnSendDir . '/sent/done.json', '{}' );
+$tnFin = $alice->call( 'POST', $TM . '/pg-fin/runs', array() );
+waitRun( $alice, $TM . '/runs/' . ( $tnFin[1]['jid'] ?? '' ) );
 $msg = function( $r, $n ) { return substr( $r[1]['error'] ?? '', 0, $n ); };
 eq( array( status( $tnNothing ), $msg( $tnNothing, 19 ), status( $tnNoKey ), $msg( $tnNoKey, 46 ), status( $tnKey ), status( $tnNoNet ), status( $tnNoProjectNet ), $msg( $tnNoProjectNet, 31 ),
         status( $tnSendEarly ), $msg( $tnSendEarly, 11 ) ),
@@ -1621,6 +1632,11 @@ eq( array( status( $tnSendAfterFailed ), status( $tnSendOther ), $msg( $tnSendOt
         count( array_filter( (array)( $tnSend[1]['args'] ?? array() ), function( $a ) { return $a === 'x-tenant-write=yes'; } ) ), status( $tnSendAgain ), $msg( $tnSendAgain, 29 ) ),
     array( 409, 409, 'first "Dry"', 202, 1, 409, 'this result was used already:' ),
     'plug-in run with "needs" and "once": only after a run of the named type that finished without an error for exactly the approvals of now; one run per result - a second one is refused' );
+eq( array( status( $tnFinEarly ), $msg( $tnFinEarly, 12 ), status( $tnFinNoFile ), $msg( $tnFinNoFile, 49 ), status( $tnFin ),
+        in_array( 'name-map=%PROJECT%/jobs/' . ( $tnSend[1]['jid'] ?? 'x' ) . '/sent/done.json', (array)( $tnFin[1]['args'] ?? array() ), TRUE ),
+        count( array_filter( (array)( $tnFin[1]['args'] ?? array() ), function( $a ) { return $a === 'x-tenant-write=yes'; } ) ) ),
+    array( 409, 'first "Send"', 409, 'no run "Send" of this project has ended with a do', 202, TRUE, 1 ),
+    'plug-in run with "follows": writes without an approval of its own, but only after a run of the named type ended; result( …, TRUE ) is the file of the newest run that ended, also of one that failed' );
 $alice->call( 'PUT', $TM . '/network', array( 'enabled' => FALSE ) );
 $alice->call( 'PUT', 'network', array( 'enabled' => FALSE ) );
 foreach( (array)( $alice->call( 'GET', 'keys' )[1]['keys'] ?? array() ) as $tnK )
@@ -3144,7 +3160,7 @@ eq( status( $alice->call( 'DELETE', $G ) ), 200, 'grants project deleted' );
 
 // ---- 12p. plug-ins: run types, file kinds
 $m = $alice->call( 'GET', 'meta' )[1]['plugins'] ?? array();
-eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'pg-cmp', 'pg-next', 'pg-badres', 'pg-badrun', 'pg-dry', 'pg-send', 'sec-use' ), 'plug-ins: run types in meta' );
+eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'pg-cmp', 'pg-next', 'pg-badres', 'pg-badrun', 'pg-dry', 'pg-send', 'pg-fin', 'sec-use' ), 'plug-ins: run types in meta' );
 eq( array( $m['kinds'] ?? null, $m['runs']['example-tag-rules']['fields'][0]['kind'] ?? null, $m['runs']['example-tag-rules']['result'] ?? null ),
     array( array( 'example-taglist' => 'tag list (JSON)', 'mig-source' => 'source' ), 'file:example-taglist', TRUE ), 'plug-ins: file kind and fields in meta' );
 eq( array( $m['rawKinds'] ?? null, $m['runs']['mig-import']['input'] ?? null, $m['runs']['mig-import']['fields'][0]['options'] ?? null ), array( array( 'mig-source' ), 'none', array( 'ciscoswitch' => 'Cisco switch', 'ciscoisr' => 'Cisco router' ) ), 'plug-ins: raw kind, run without a version, options in meta' );

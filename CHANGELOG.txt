@@ -513,6 +513,12 @@ UTIL:
   - ViewerPluginPage::runJson( <jid>, <file> ): a small JSON result file of a run of the plug-in (any state) for a page that shows what a run did; a cell action of a matrix may ask before it starts ('confirm')
   - arguments of a plug-in named x-tenant-… / x-approval… are refused (the notes of the viewer for the job runner; they never reach the tool)
   test: tests/test_config_viewer.php
+* config viewer: a run type of a plug-in can follow another one ('follows' => <run>) - e.g. the push after an apply, as a step of its own
+  - a run that follows may write into the tenant of a role without an approval of its own (the run it follows has one); refused until a run of that type ended in the project
+  - ViewerPluginRun::result( <run>, <file>, TRUE ): the result file of the newest run that ended - also of one that stopped at an error
+  - unchanged for such a run: the own SCM key of the person, write members only, never an API token, one writing run per project
+  - ViewerApp::PLUGIN_RUN_FOLLOWS: a plug-in sees that the viewer knows it
+  test: tests/test_config_viewer.php
 BUGFIX:
 * type=scm-sync (plan, SCMPrismaAccessSync) | the folder of a device was planned as an ordinary folder: a device folder missing in the target was created (the config API answers 201, but makes a plain folder without serial number and model), a plain folder was "updated" to type on-prem, and variables / rules were sent into it. Now blocked with the reason: the folder of a device comes with the onboarding of the device (create, a change of type / serial_number / model / device_only, delete); nothing is sent into a folder that is the folder of a device in the source and a plain folder or missing in the target
 * type=scm-sync (plan, SCMPrismaAccessSync) | a rule of a device folder was planned twice: the API answers position=pre and position=post of a device with the same rules (same id, one rule base). A rule listed at both positions with one id is planned once, at pre, with a note (create, update, delete, order); two rules of the same name with two ids (a plain folder) stay two operations
