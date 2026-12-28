@@ -288,6 +288,12 @@ class ViewerPlugins
                     throw new Exception( 'run ' . $run . ': "follows" names another run type of the plug-in' );
                 $follows = $name . '-' . $follows;
             }
+            // 'store' => 'read' | 'write': the run gets the secret store of the plug-in in this project (files with
+            // secrets, kept encrypted with the project) as a folder - ViewerPluginRun::store(); 'write': what the run
+            // leaves there is kept when it finishes without an error
+            $store = $r['store'] ?? null;
+            if( $store !== null && !in_array( $store, array( 'read', 'write' ), TRUE ) )
+                throw new Exception( 'run ' . $run . ': "store" is read or write' );
             // 'once' => TRUE: one run of this run type per approved result (what was sent is not sent again)
             $once = !empty( $r['once'] );
             if( $once && $approval === null )
@@ -299,7 +305,7 @@ class ViewerPlugins
             if( count( $exports ) > 40 )
                 throw new Exception( 'run ' . $run . ': 40 "exports" at most' );
             $out['runs'][$name . '-' . $run] = array( 'plugin' => $name, 'feature' => $out['feature'], 'input' => $input, 'tool' => $r['tool'], 'title' => self::text( $r['title'] ?? $run, 'title', 80 ), 'fields' => $fields,
-                'bp' => !empty( $r['bp'] ), 'result' => $result, 'args' => $r['args'], 'env' => $env, 'approval' => $approval, 'tenant' => $tenant, 'needs' => $needs, 'once' => $once, 'follows' => $follows, 'exports' => $exports,
+                'bp' => !empty( $r['bp'] ), 'result' => $result, 'args' => $r['args'], 'env' => $env, 'approval' => $approval, 'tenant' => $tenant, 'needs' => $needs, 'once' => $once, 'follows' => $follows, 'store' => $store, 'exports' => $exports,
                 'imageField' => count( $imageFields ) ? $imageFields[0]['name'] : null );
         }
         foreach( (array)( $p['playbookTypes'] ?? array() ) as $t )
@@ -1118,6 +1124,18 @@ class ViewerPluginRun
         return ( $this->project )( 'page-file', $page, $build );
     }
 
+    /**
+     * a run type with 'store': the folder with the files of the secret store of the plug-in in this project, as the
+     * run sees it (plain while the run runs, removed when it ends; 'write': kept again when it finishes without an
+     * error). The tool decides which files there are; nothing of it belongs into run.log or a result file.
+     */
+    public function store(): string
+    {
+        if( $this->project === null )
+            throw new ViewerException( 'plug-in: store() only for a run type with "store"', 500 );
+        return ( $this->project )( 'store' );
+    }
+
     /** a file in the folder of the run (result files) */
     public function out( string $name ): string
     {
@@ -1166,6 +1184,15 @@ class ViewerPluginPage
     public function scmPa( string $page, string $endpoint, ?string $role = null )
     {
         return ( $this->reader )( 'scm-pa', $page, $endpoint, $role );
+    }
+
+    /**
+     * the secret store of the plug-in in this project, without its content: saved (time), run (the run that wrote it),
+     * files (name => size); null: nothing is stored
+     */
+    public function store(): ?array
+    {
+        return ( $this->reader )( 'store' );
     }
 
     /** a project with a project type: a role and its binding - name, title, kind, write, target (null: not bound yet) */

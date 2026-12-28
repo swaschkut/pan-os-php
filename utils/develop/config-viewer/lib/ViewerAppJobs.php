@@ -584,6 +584,24 @@ trait ViewerAppJobs
             $approved = $review !== null ? $review['path'] : ( ( $plugin['approval'] ?? null ) !== null ? $this->approvalGate( $p, $plugin ) : null );
             // a run that reaches the tenant of a role: the own SCM key of the person for that tenant, the network rules
             $tenantArgs = ( $plugin['tenant'] ?? null ) !== null ? $this->pluginTenantCheck( $user, $p, $plugin ) : array();
+            // store: the secret store of the plug-in in this project - write members, a person (never an API token); one
+            // run that changes it at a time
+            if( ( $plugin['store'] ?? null ) !== null )
+            {
+                if( isset( $user['token'] ) )
+                    throw new ViewerException( 'a run that reads the secrets of the project is started by a person in the viewer, not by an API token', 403 );
+                if( ( $p['role'] ?? 'read' ) === 'read' )
+                    throw new ViewerException( 'not allowed: a run that reads the secrets of the project needs the project permission "write"', 403 );
+                if( $plugin['store'] === 'write' )
+                {
+                    $types = array_keys( array_filter( $this->pluginRuns(), function( $r ) use ( $plugin ) { return $r['plugin'] === $plugin['plugin'] && ( $r['store'] ?? null ) === 'write'; } ) );
+                    $busy = $this->q( "SELECT jid, type FROM jobs WHERE project_id = ? AND state IN ('waiting','queued','running','approval') AND type IN (" . implode( ',', array_fill( 0, count( $types ), '?' ) ) . ') LIMIT 1',
+                        array_merge( array( $p['id'] ), $types ) )->fetch();
+                    if( $busy !== FALSE )
+                        throw new ViewerException( 'another run that can change the secrets of the project is not finished yet ("' . ( $this->pluginRuns()[$busy['type']]['title'] ?? $busy['type'] )
+                            . '", run ' . substr( $busy['jid'], 0, 8 ) . ') - wait for it', 409 );
+                }
+            }
             // follows: finishes what a run of another run type did - one of them must have ended in this project
             if( ( $plugin['follows'] ?? null ) !== null && !$this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = ? AND state IN ('done','failed') LIMIT 1", array( $p['id'], $plugin['follows'] ) )->fetch() )
                 throw new ViewerException( 'first "' . ( $this->pluginRuns()[$plugin['follows']]['title'] ?? $plugin['follows'] ) . '": no such run of this project has ended', 409 );

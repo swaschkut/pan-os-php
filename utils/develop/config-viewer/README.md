@@ -746,6 +746,16 @@ A plug-in is PHP code inside the web part and the job runner - install only what
   `%PROJECT%/…` (read only); the callable returns `null` for "no file" and `pageFile()` is `null` then. E.g. the rules
   of a table of the page as the rule file of the tool. A plug-in sees that the viewer knows it by
   `defined( 'ViewerApp::PLUGIN_RUN_PAGE_FILE' )`.
+* **A secret store of the plug-in in the project** - `'store' => 'read'` or `'write'` at a run type: files with secrets
+  the runs of the plug-in need again and again (e.g. the list of pre-shared keys of a tenant). The run gets them as a
+  folder, `$run->store()` (`%JOB%/.secret/store`: plain while the run runs, removed with the hidden folder when it
+  ends). `'write'`: what the run leaves there is the store from then on - only when it finishes without an error; no
+  file left: no store any more. Kept as **one file encrypted with the key of the installation**
+  (`projects/<pid>/plugin-store/<plugin>.sealed`; at most 200 files, 16 MB), next to it the names and sizes
+  (`ViewerPluginPage::store()`: saved, run, files - no content). A run with `store` is started by a write member in the
+  viewer, **never by an API token**; one run that can change the store at a time. The tool decides what the files are;
+  the plug-in writes nothing of them into `run.log` or a result file. A plug-in sees that the viewer knows it by
+  `defined( 'ViewerApp::PLUGIN_RUN_STORE' )`.
 * A page shows what a run did: `ViewerPluginPage::runJson( <jid of runs()>, '<file>.json' )` (at most 2 MB, any state of
   the run). A cell action of a matrix may ask first: `'action' => array( 'label', 'run', 'confirm' => '…' )`.
 * Arguments named `x-tenant-…` / `x-approval…` are the notes of the viewer for the job runner: a plug-in can not give

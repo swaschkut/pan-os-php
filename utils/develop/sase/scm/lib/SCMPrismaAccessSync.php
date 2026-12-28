@@ -49,7 +49,9 @@ class SCMPrismaAccessSync
     public $options = array( 'source' => 'left', 'mode' => 'additive', 'allow_delete' => false, 'allow_infra' => false, 'allow_network' => false, 'allow_dlp' => false,
         'areas' => null, 'containers' => null, 'types' => null, 'cross_tenant' => false,
         // exceptions of the sync: rules of the caller ( readExceptions() ) and the built-in ones for two different tenants
-        'exceptions' => array(), 'default_exceptions' => true, 'default_exceptions_off' => array() );
+        'exceptions' => array(), 'default_exceptions' => true, 'default_exceptions_off' => array(),
+        // secrets_dir: the folder with the secret lists ( <area>/psk-list.csv, … ) when they are not kept in the source export
+        'secrets_dir' => null );
 
     /** the rules of this plan: [ rule + 'default' => bool, 'used' => count ] */
     private $exceptionRules = array();
@@ -229,7 +231,8 @@ class SCMPrismaAccessSync
             'source' => array( 'side' => $source ) + $this->diff[$source],
             'target' => array( 'side' => $target ) + $this->diff[$target],
             'mode' => $mode,
-            'options' => array_diff_key( $this->options, array( 'exceptions' => 1 ) ),
+            // not in the plan: the rules ( listed as "exceptions" ) and where the secret lists are ( a path of the computer )
+            'options' => array_diff_key( $this->options, array( 'exceptions' => 1, 'secrets_dir' => 1 ) ),
             'exceptions' => array_values( $this->exceptionRules ),
             'summary' => $this->planSummary(),
             'operations' => array_values($this->ops),
@@ -639,15 +642,21 @@ class SCMPrismaAccessSync
      */
     private function secretVerified( $source )
     {
-        $this->loadSecretListFile( $this->src['dir'], $source );
-        $file = $this->src['dir'] . "/" . $source['list'];
+        $this->loadSecretListFile( $this->secretsDir(), $source );
+        $file = $this->secretsDir() . "/" . $source['list'];
         return isset($this->secretVerifiedCache[$file][$source['key']]) ? $this->secretVerifiedCache[$file][$source['key']] : null;
     }
 
     private function secretAvailable( $source )
     {
-        $list = $this->loadSecretListFile( $this->src['dir'], $source );
+        $list = $this->loadSecretListFile( $this->secretsDir(), $source );
         return $list !== null && isset($list[$source['key']]);
+    }
+
+    /** where the secret lists of the source are: the source export, or the folder of the option secrets_dir */
+    private function secretsDir()
+    {
+        return isset($this->options['secrets_dir']) && $this->options['secrets_dir'] !== null ? rtrim( (string)$this->options['secrets_dir'], "/" ) : $this->src['dir'];
     }
 
     /** the fields of a folder that make it the folder of a device */
@@ -1605,9 +1614,20 @@ class SCMPrismaAccessSync
             };
 
             $body = null;
+            $opSecrets = array();
             if( $op['body'] !== null )
             {
                 $body = $sync->resolveSecrets( $op['body'], $op['secrets'], $sourceDir, $missing );
+                // the cleartext of this operation: never in the log, also not inside an error text of the API
+                if( $missing === null )
+                    foreach( $op['secrets'] as $x )
+                    {
+                        $v = $body;
+                        foreach( explode( ".", $x['path'] ) as $seg )
+                            $v = is_array($v) && array_key_exists( $seg, $v ) ? $v[$seg] : null;
+                        if( is_string($v) && strlen($v) >= 4 )
+                            $opSecrets[] = $v;
+                    }
                 if( $missing !== null )
                 {
                     $res['status'] = 'failed';
@@ -1742,7 +1762,7 @@ class SCMPrismaAccessSync
                     $line['http_code'] = $answer['http_code'];
                     if( $answer['errors'] !== null )
                     {
-                        $line['error'] = SCMPrismaAccessExport::errorMessage( $answer['errors'] );
+                        $line['error'] = str_replace( $opSecrets, '(secret)', (string)SCMPrismaAccessExport::errorMessage( $answer['errors'] ) );
                         // Enterprise DLP: the answer as it came ( it names the field the API refuses )
                         if( $isDlp )
                             $line['answer'] = substr( (string)json_encode( isset($answer['json']) && $answer['json'] !== null ? $answer['json'] : $answer['errors'], JSON_UNESCAPED_SLASHES ), 0, 2000 );

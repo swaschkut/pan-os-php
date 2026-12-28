@@ -529,6 +529,14 @@ UTIL:
   - option 'default_exceptions_off' => array( <id>, … ): these are not applied, the others stay ('default_exceptions' => false still switches off all of them)
   - plan.json: an operation an exception touched has "exception_hits" - the rule (its place in "exceptions" of the plan) and the fields it kept or left out
   test: tests/test_scm_sync_exceptions.php
+* config viewer: a secret store of a plug-in in a project - run types with 'store' => 'read' | 'write'
+  - files with secrets the runs of a plug-in need again (e.g. the pre-shared keys of a tenant): one file of the project, encrypted with the key of the installation
+  - a run gets them plain in its hidden folder (ViewerPluginRun::store()), removed when it ends; a writing run that finished without an error: what it left there is kept
+  - write members only, never an API token, one run that can change the store at a time; ViewerPluginPage::store(): when, which run, names and sizes - no content
+  - ViewerApp::PLUGIN_RUN_STORE: a plug-in sees that the viewer knows it
+  test: tests/test_config_viewer.php
+* SCM sync (SCMPrismaAccessSync): the secret lists of a plan can be kept outside of the source export - option 'secrets_dir' (never written into plan.json)
+  - the apply log never holds the cleartext of a secret of an operation, also not inside an error text of the API
 BUGFIX:
 * type=scm-sync (plan, SCMPrismaAccessSync) | the folder of a device was planned as an ordinary folder: a device folder missing in the target was created (the config API answers 201, but makes a plain folder without serial number and model), a plain folder was "updated" to type on-prem, and variables / rules were sent into it. Now blocked with the reason: the folder of a device comes with the onboarding of the device (create, a change of type / serial_number / model / device_only, delete); nothing is sent into a folder that is the folder of a device in the source and a plain folder or missing in the target
 * type=scm-sync (plan, SCMPrismaAccessSync) | a rule of a device folder was planned twice: the API answers position=pre and position=post of a device with the same rules (same id, one rule base). A rule listed at both positions with one id is planned once, at pre, with a note (create, update, delete, order); two rules of the same name with two ids (a plain folder) stay two operations

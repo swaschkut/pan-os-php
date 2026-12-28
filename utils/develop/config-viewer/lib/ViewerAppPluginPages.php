@@ -325,6 +325,9 @@ trait ViewerAppPluginPages
                     $this->pluginRowsDepth--;
                 }
             }
+            // the secret store of the plug-in of the page: when, by which run, the names and sizes of its files - no content
+            if( $what === 'store' && $pg !== null && count( $args ) === 0 )
+                return $this->pluginStoreInfo( $p['pid'], $pg['plugin'] );
             // runs, versions, files of the project and the images of the installation (read only)
             if( in_array( $what, array( 'runs', 'versions', 'files', 'images', 'image-ids' ), TRUE ) && count( $args ) === 0 )
                 return $this->pluginProjectData( $p, $what );
@@ -843,6 +846,13 @@ trait ViewerAppPluginPages
     private function pluginRunReader( array $p, array $plugin, ?string $approvedJid = null ): callable
     {
         return function( string $what, ...$args ) use ( $p, $plugin, $approvedJid ) {
+            // the secret store of the plug-in in this project, as a folder of the run (ViewerPluginRun::store())
+            if( $what === 'store' )
+            {
+                if( ( $plugin['store'] ?? null ) === null )
+                    throw new ViewerException( 'plug-in: store() only for a run type with "store"', 500 );
+                return '%JOB%/.secret/store';
+            }
             // a JSON file built from a page of the plug-in in this project (ViewerPluginRun::pageFile()): written once
             // per content, the run gets %PROJECT%/plugin-pages/<page>/inputs/<sha256>.json
             if( $what === 'page-file' )

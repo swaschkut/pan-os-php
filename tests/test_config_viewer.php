@@ -223,6 +223,11 @@ file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2,
         'pfnone' => array( 'title' => 'Pfnone', 'tool' => 'scm-compare', 'input' => 'none',
             'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ),
                 'ignore-fields=' . var_export( \$run->pageFile( 'mig', function( \$page ) { return null; } ), TRUE ), 'out=' . \$run->out( 'compare' ) ); } ),
+        // 'stw' writes into the secret store of the plug-in in the project (its result folder is the store), 'str' reads it
+        'stw' => array( 'title' => 'Stw', 'tool' => 'scm-compare', 'input' => 'none', 'store' => 'write',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'out=' . \$run->store() . '/cmp' ); } ),
+        'str' => array( 'title' => 'Str', 'tool' => 'scm-compare', 'input' => 'none', 'store' => 'read',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'name-map=' . \$run->store() . '/cmp/diff.json', 'out=' . \$run->out( 'compare' ) ); } ),
         'pfbad' => array( 'title' => 'Pfbad', 'tool' => 'scm-compare', 'input' => 'none',
             'args' => function( \$run ) { return array( 'name-map=' . \$run->pageFile( 'nosuch', function( \$page ) { return array(); } ) ); } ) ),
     'projectTypes' => array( 'tmig' => array( 'title' => 'Tenant migration', 'roles' => array(
@@ -1605,6 +1610,28 @@ $pfDone = waitRun( $alice, $TM . '/runs/' . ( $pfRun[1]['jid'] ?? '' ) );
 $pfNone = $alice->call( 'POST', $TM . '/pg-pfnone/runs', array() );
 waitRun( $alice, $TM . '/runs/' . ( $pfNone[1]['jid'] ?? '' ) );
 $pfBad = $alice->call( 'POST', $TM . '/pg-pfbad/runs', array() );
+// the secret store of a plug-in in a project: what a run with 'store' => 'write' leaves in its store folder is kept
+// encrypted with the project; every run with 'store' gets it plain in its hidden folder, which is gone when the run ends
+$stBase = $data . '/projects/' . $tmPid . '/plugin-store/pg';
+$stW = $alice->call( 'POST', $TM . '/pg-stw/runs', array() );
+$stWDone = waitRun( $alice, $TM . '/runs/' . ( $stW[1]['jid'] ?? '' ) );
+$stMeta = json_decode( (string)@file_get_contents( $stBase . '.json' ), TRUE );
+$stSealed = (string)@file_get_contents( $stBase . '.sealed' );
+$stOut = new ReflectionMethod( 'ViewerApp', 'pluginStoreOut' );
+$stOut->setAccessible( TRUE );
+$stDir = $data . '/store-check';
+$stOut->invoke( new ViewerApp( $data ), $tmPid, 'pg', $stDir );
+$stDiff = json_decode( (string)@file_get_contents( $stDir . '/cmp/diff.json' ), TRUE );
+exec( 'rm -rf ' . escapeshellarg( $stDir ) );
+$stR = $alice->call( 'POST', $TM . '/pg-str/runs', array() );
+$stRDone = waitRun( $alice, $TM . '/runs/' . ( $stR[1]['jid'] ?? '' ) );
+$stRLog = (string)@file_get_contents( $data . '/projects/' . $tmPid . '/jobs/' . ( $stR[1]['jid'] ?? 'x' ) . '/run.log' );
+eq( array( status( $stW ), in_array( 'out=%JOB%/.secret/store/cmp', (array)( $stW[1]['args'] ?? array() ), TRUE ), $stWDone[1]['state'] ?? null, isset( $stMeta['files']['cmp/diff.json'] ), $stMeta['run'] ?? null,
+        strlen( $stSealed ) > 100 && strpos( $stSealed, 'entries' ) === FALSE && strpos( $stSealed, '1234567' ) === FALSE, is_array( $stDiff['entries'] ?? null ),
+        is_dir( $data . '/projects/' . $tmPid . '/jobs/' . ( $stW[1]['jid'] ?? 'x' ) . '/.secret' ), status( $stR ), is_dir( $data . '/projects/' . $tmPid . '/jobs/' . ( $stR[1]['jid'] ?? 'x' ) . '/.secret' ),
+        strpos( $stRLog, 'No such file' ) === FALSE && strpos( $stRLog, 'not readable' ) === FALSE ),
+    array( 202, TRUE, 'done', TRUE, $stW[1]['jid'] ?? 'x', TRUE, TRUE, FALSE, 202, FALSE, TRUE ),
+    'plug-in run with "store": what a writing run leaves in its store folder is kept as one encrypted file of the project (names and sizes next to it, no content); a run gets the files plain, its hidden folder is gone when it ends' );
 eq( array( status( $pfRun ), $pfDoc, strpos( (string)( $pfDone[1]['error'] ?? '' ), 'does not exist any more' ) === FALSE, status( $pfNone ), in_array( 'ignore-fields=NULL', (array)( $pfNone[1]['args'] ?? array() ), TRUE ),
         status( $pfBad ), substr( $pfBad[1]['error'] ?? '', 0, 48 ) ),
     array( 202, array( 'schema' => 'test-page-file', 'runs' => TRUE, 'role' => 'target' ), TRUE, 202, TRUE, 500, 'plug-in: pageFile(): no such page of the plug-in' ),
@@ -3182,7 +3209,7 @@ eq( status( $alice->call( 'DELETE', $G ) ), 200, 'grants project deleted' );
 
 // ---- 12p. plug-ins: run types, file kinds
 $m = $alice->call( 'GET', 'meta' )[1]['plugins'] ?? array();
-eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'pg-cmp', 'pg-next', 'pg-badres', 'pg-badrun', 'pg-dry', 'pg-send', 'pg-fin', 'pg-pf', 'pg-pfnone', 'pg-pfbad', 'sec-use' ), 'plug-ins: run types in meta' );
+eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'pg-cmp', 'pg-next', 'pg-badres', 'pg-badrun', 'pg-dry', 'pg-send', 'pg-fin', 'pg-pf', 'pg-pfnone', 'pg-stw', 'pg-str', 'pg-pfbad', 'sec-use' ), 'plug-ins: run types in meta' );
 eq( array( $m['kinds'] ?? null, $m['runs']['example-tag-rules']['fields'][0]['kind'] ?? null, $m['runs']['example-tag-rules']['result'] ?? null ),
     array( array( 'example-taglist' => 'tag list (JSON)', 'mig-source' => 'source' ), 'file:example-taglist', TRUE ), 'plug-ins: file kind and fields in meta' );
 eq( array( $m['rawKinds'] ?? null, $m['runs']['mig-import']['input'] ?? null, $m['runs']['mig-import']['fields'][0]['options'] ?? null ), array( array( 'mig-source' ), 'none', array( 'ciscoswitch' => 'Cisco switch', 'ciscoisr' => 'Cisco router' ) ), 'plug-ins: raw kind, run without a version, options in meta' );

@@ -1809,6 +1809,96 @@ class ViewerApp
         return array( 'token' => $token, 'size' => (int)$upload['size'], 'expires' => time() + self::SECRET_UPLOAD_TTL );
     }
 
+    // ---- the secret store of a plug-in in a project (run types with 'store'): files with secrets (e.g. the list of
+    // pre-shared keys of a tenant), kept as one file encrypted with the key of the installation
+    // (projects/<pid>/plugin-store/<plugin>.sealed; <plugin>.json: when, which run, names and sizes - no content).
+    // A run gets them plain in <run>/.secret/store while it runs.
+    const PLUGIN_STORE_FILES = 200;
+    const PLUGIN_STORE_BYTES = 16777216;
+    /** a run type of a plug-in can use a secret store ('store') - a plug-in sees by this that the viewer knows it */
+    const PLUGIN_RUN_STORE = TRUE;
+
+    private function pluginStoreBase( string $pid, string $plugin ): string
+    {
+        return $this->dataDir . '/projects/' . $pid . '/plugin-store/' . $plugin;
+    }
+
+    public function pluginStoreInfo( string $pid, string $plugin ): ?array
+    {
+        $m = is_file( $this->pluginStoreBase( $pid, $plugin ) . '.sealed' ) ? json_decode( (string)@file_get_contents( $this->pluginStoreBase( $pid, $plugin ) . '.json' ), TRUE ) : null;
+        return is_array( $m ) ? array( 'saved' => (int)( $m['saved'] ?? 0 ), 'run' => (string)( $m['run'] ?? '' ), 'files' => array_map( 'intval', (array)( $m['files'] ?? array() ) ) ) : null;
+    }
+
+    /** the store as plain files into a folder of a run (empty store: an empty folder) */
+    private function pluginStoreOut( string $pid, string $plugin, string $dir ): void
+    {
+        $old = umask( 0077 );
+        try
+        {
+            if( !is_dir( $dir ) && !mkdir( $dir, 0700, TRUE ) )
+                throw new ViewerException( 'the secret store of the run can not be written' );
+            $f = $this->pluginStoreBase( $pid, $plugin ) . '.sealed';
+            if( !is_file( $f ) )
+                return;
+            $plain = $this->unseal( (string)file_get_contents( $f ) );
+            $doc = $plain !== null ? json_decode( $plain, TRUE ) : null;
+            if( !is_array( $doc ) || !is_array( $doc['files'] ?? null ) )
+                throw new ViewerException( 'the secret store of the project can not be read (key of the installation changed?) - store the secrets again' );
+            foreach( $doc['files'] as $name => $b64 )
+            {
+                if( !is_string( $name ) || !preg_match( self::PLUGIN_STORE_NAME, $name ) || !is_string( $b64 ) )
+                    continue;
+                if( !is_dir( dirname( $dir . '/' . $name ) ) )
+                    mkdir( dirname( $dir . '/' . $name ), 0700, TRUE );
+                file_put_contents( $dir . '/' . $name, (string)base64_decode( $b64, TRUE ) );
+                @chmod( $dir . '/' . $name, 0600 );
+            }
+        }
+        finally
+        {
+            umask( $old );
+        }
+    }
+
+    const PLUGIN_STORE_NAME = '#^[A-Za-z0-9][A-Za-z0-9._-]{0,80}(/[A-Za-z0-9][A-Za-z0-9._-]{0,80}){0,2}$#';
+
+    /** the files a run left in its store folder become the store (no file: no store any more); FALSE: too much, kept as it was */
+    private function pluginStoreIn( string $pid, string $plugin, string $dir, string $jid ): bool
+    {
+        $files = array(); $sizes = array(); $bytes = 0;
+        if( is_dir( $dir ) )
+        {
+            $it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir, FilesystemIterator::SKIP_DOTS ) );
+            foreach( $it as $f )
+            {
+                $name = substr( $f->getPathname(), strlen( $dir ) + 1 );
+                if( $f->isLink() || !$f->isFile() || !preg_match( self::PLUGIN_STORE_NAME, $name ) )
+                    continue;
+                $bytes += $f->getSize();
+                if( count( $files ) >= self::PLUGIN_STORE_FILES || $bytes > self::PLUGIN_STORE_BYTES )
+                    return FALSE;
+                $files[$name] = base64_encode( (string)file_get_contents( $f->getPathname() ) );
+                $sizes[$name] = $f->getSize();
+            }
+        }
+        $base = $this->pluginStoreBase( $pid, $plugin );
+        if( count( $files ) === 0 )
+        {
+            @unlink( $base . '.sealed' );
+            @unlink( $base . '.json' );
+            return TRUE;
+        }
+        ksort( $files ); ksort( $sizes );
+        $old = umask( 0077 );
+        if( !is_dir( dirname( $base ) ) )
+            mkdir( dirname( $base ), 0700, TRUE );
+        file_put_contents( $base . '.sealed.tmp', $this->seal( (string)json_encode( array( 'version' => 1, 'files' => $files ) ) ) );
+        rename( $base . '.sealed.tmp', $base . '.sealed' );
+        file_put_contents( $base . '.json', json_encode( array( 'saved' => time(), 'run' => $jid, 'files' => $sizes ) ) );
+        umask( $old );
+        return TRUE;
+    }
+
     /** the fields 'secret' of a plug-in run: their uploads (of this user, not expired) into <run>/.secret/<field> */
     private function secretMove( array $user, array $p, array $plugin, array $in, string $jid ): void
     {
@@ -2474,9 +2564,10 @@ class ViewerApp
             $env['PANOSPHP_LICENSE'] = $licenceText;
         }
         // a run type of a plug-in with notes of the viewer (x-tenant-… / x-approval…: its tenant and key, its approval): they never reach the
-        // tool. A run with a tenant: everything checked again now, the key store of the run (only this one entry, gone
+        // tool. A run with a secret store ('store'): the store as plain files into the hidden folder of the run.
+        // A run with a tenant: everything checked again now, the key store of the run (only this one entry, gone
         // when the run ends), in=scm-api://<TSG> set by the viewer, and only this run reaches the network.
-        if( $pr !== null && $steps === null && ( ( $pr['tenant'] ?? null ) !== null || count( array_filter( $rawArgs, function( $a ) { return preg_match( '/^x-(tenant-|approval)/', $a ) === 1; } ) ) > 0 ) )
+        if( $pr !== null && $steps === null && ( ( $pr['tenant'] ?? null ) !== null || ( $pr['store'] ?? null ) !== null || count( array_filter( $rawArgs, function( $a ) { return preg_match( '/^x-(tenant-|approval)/', $a ) === 1; } ) ) > 0 ) )
         {
             try
             {
@@ -2546,6 +2637,9 @@ class ViewerApp
             array_unshift( $raw, 'in=scm-api://' . $tsg );
             $network = TRUE;
         }
+        // a run type with 'store': the secret store of the plug-in in this project, plain, into the hidden folder of the run
+        if( ( $pr['store'] ?? null ) !== null )
+            $this->pluginStoreOut( $j['pid'], $pr['plugin'], $jobDir . '/.secret/store' );
         $projectDir = $this->dataDir . '/projects/' . $j['pid'];
         return array( array( 'tool' => $tool, 'rawArgs' => $raw, 'network' => $network, 'rawEnv' => $dataEnv, 'env' => $this->resolveEnv( $dataEnv, $j['pid'], $jobDir ),
             'args' => array_map( function( $a ) use ( $jobDir, $projectDir ) {
@@ -2787,6 +2881,14 @@ class ViewerApp
         if( $changed === 0 )
             return;
         $j = $this->q( 'SELECT j.*, p.pid FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?', array( $id ) )->fetch();
+        // a run type of a plug-in with 'store' => 'write' that finished without an error: what it left in its store folder
+        // is the secret store of the plug-in in this project from now on (a failed or cancelled run changes nothing)
+        if( $j && $state === 'done' && ( $this->pluginRuns()[$j['type']]['store'] ?? null ) === 'write' && is_dir( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret/store' ) )
+        {
+            if( !$this->pluginStoreIn( $j['pid'], $this->pluginRuns()[$j['type']]['plugin'], $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret/store', $j['jid'] ) )
+                $this->q( "UPDATE jobs SET state = 'failed', error = ?, reason = 'error' WHERE id = ?", array( 'the secret store of the run is too large (' . self::PLUGIN_STORE_FILES . ' files, '
+                    . (int)( self::PLUGIN_STORE_BYTES / 1048576 ) . ' MB) - it was not kept', $id ) );
+        }
         // sensitive inputs of the run (fields 'secret' of a plug-in): gone when the run ends
         if( $j )
             self::rmTree( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret' );
