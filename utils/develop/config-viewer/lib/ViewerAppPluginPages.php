@@ -843,6 +843,45 @@ trait ViewerAppPluginPages
     private function pluginRunReader( array $p, array $plugin, ?string $approvedJid = null ): callable
     {
         return function( string $what, ...$args ) use ( $p, $plugin, $approvedJid ) {
+            // a JSON file built from a page of the plug-in in this project (ViewerPluginRun::pageFile()): written once
+            // per content, the run gets %PROJECT%/plugin-pages/<page>/inputs/<sha256>.json
+            if( $what === 'page-file' )
+            {
+                $key = $plugin['plugin'] . '-' . (string)( $args[0] ?? '' );
+                $pg = $this->plugins->pages()[$key] ?? null;
+                if( $pg === null || !is_callable( $args[1] ?? null ) )
+                    throw new ViewerException( 'plug-in: pageFile(): no such page of the plug-in', 500 );
+                self::pageForProject( $p, $pg );
+                $saved = array_map( function( $x ) { return $x['values']; }, $this->pluginPageStored( $p, $key, $pg ) );
+                try
+                {
+                    $doc = ( $args[1] )( new ViewerPluginPage( $saved, $this->pluginReader( $p, $pg, $saved ) ) );
+                }
+                catch( ViewerException $e )
+                {
+                    throw $e;
+                }
+                catch( Throwable $e )
+                {
+                    throw new ViewerException( 'plug-in: ' . $pg['title'] . ': ' . substr( $e->getMessage(), 0, 300 ), 500 );
+                }
+                if( $doc === null )
+                    return null;
+                $json = is_array( $doc ) ? json_encode( $doc, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) : FALSE;
+                if( $json === FALSE || strlen( $json ) > 1048576 )
+                    throw new ViewerException( 'plug-in: pageFile(): an array of at most 1 MB as JSON expected', 500 );
+                $dir = $this->pluginPageDir( $p, $key ) . '/inputs';
+                if( !is_dir( $dir ) )
+                    mkdir( $dir, 0700, TRUE );
+                $name = substr( hash( 'sha256', $json ), 0, 32 ) . '.json';
+                if( !is_file( $dir . '/' . $name ) )
+                {
+                    file_put_contents( $dir . '/' . $name . '.tmp', $json . "\n" );
+                    @chmod( $dir . '/' . $name . '.tmp', 0600 );
+                    rename( $dir . '/' . $name . '.tmp', $dir . '/' . $name );
+                }
+                return '%PROJECT%/plugin-pages/' . $key . '/inputs/' . $name;
+            }
             // a file of the run whose result was approved (a review): next to the reviewed file
             if( $what === 'approved-result' )
             {

@@ -214,7 +214,17 @@ file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2,
             'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'out=' . \$run->out( 'compare' ) ); } ),
         // 'fin' finishes what 'send' did (follows): writes without an approval of its own, reads a result of the send run - also of one that failed
         'fin' => array( 'title' => 'Fin', 'tool' => 'scm-compare', 'input' => 'none', 'tenant' => array( 'role' => 'target', 'write' => TRUE ), 'follows' => 'send',
-            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'name-map=' . \$run->result( 'send', 'sent/done.json', TRUE ), 'out=' . \$run->out( 'compare' ) ); } ) ),
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'name-map=' . \$run->result( 'send', 'sent/done.json', TRUE ), 'out=' . \$run->out( 'compare' ) ); } ),
+        // 'pf' gets a file the viewer builds from the page mig of the project (pageFile); 'pfnone': the page gives nothing
+        'pf' => array( 'title' => 'Pf', 'tool' => 'scm-compare', 'input' => 'none',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ),
+                'name-map=' . \$run->pageFile( 'mig', function( ViewerPluginPage \$page ) { return array( 'schema' => 'test-page-file', 'runs' => count( \$page->runs() ) > 0, 'role' => \$page->role( 'target' )['name'] ?? null ); } ),
+                'out=' . \$run->out( 'compare' ) ); } ),
+        'pfnone' => array( 'title' => 'Pfnone', 'tool' => 'scm-compare', 'input' => 'none',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ),
+                'ignore-fields=' . var_export( \$run->pageFile( 'mig', function( \$page ) { return null; } ), TRUE ), 'out=' . \$run->out( 'compare' ) ); } ),
+        'pfbad' => array( 'title' => 'Pfbad', 'tool' => 'scm-compare', 'input' => 'none',
+            'args' => function( \$run ) { return array( 'name-map=' . \$run->pageFile( 'nosuch', function( \$page ) { return array(); } ) ); } ) ),
     'projectTypes' => array( 'tmig' => array( 'title' => 'Tenant migration', 'roles' => array(
         'source' => array( 'title' => 'Tenant A', 'kind' => 'scm' ), 'target' => array( 'title' => 'Tenant B', 'kind' => 'scm', 'write' => TRUE ) ) ) ),
     'pages' => array( 'mig' => array( 'title' => 'Migration', 'projectTypes' => array( 'tmig' ), 'blocks' => array(
@@ -1587,6 +1597,18 @@ $tnNoProjectNet = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
 $alice->call( 'PUT', $TM . '/network', array( 'enabled' => TRUE ) );
 $tnSendEarly = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
 $tnFinEarly = $alice->call( 'POST', $TM . '/pg-fin/runs', array() );
+// a file the viewer builds from a page for a run
+$pfRun = $alice->call( 'POST', $TM . '/pg-pf/runs', array() );
+$pfArg = implode( ' ', array_filter( (array)( $pfRun[1]['args'] ?? array() ), function( $a ) { return strpos( $a, 'name-map=' ) === 0; } ) );
+$pfDoc = preg_match( '#^name-map=%PROJECT%/(plugin-pages/pg-mig/inputs/[0-9a-f]{32}\.json)$#', $pfArg, $pfM ) ? json_decode( (string)@file_get_contents( $data . '/projects/' . $tmPid . '/' . $pfM[1] ), TRUE ) : null;
+$pfDone = waitRun( $alice, $TM . '/runs/' . ( $pfRun[1]['jid'] ?? '' ) );
+$pfNone = $alice->call( 'POST', $TM . '/pg-pfnone/runs', array() );
+waitRun( $alice, $TM . '/runs/' . ( $pfNone[1]['jid'] ?? '' ) );
+$pfBad = $alice->call( 'POST', $TM . '/pg-pfbad/runs', array() );
+eq( array( status( $pfRun ), $pfDoc, strpos( (string)( $pfDone[1]['error'] ?? '' ), 'does not exist any more' ) === FALSE, status( $pfNone ), in_array( 'ignore-fields=NULL', (array)( $pfNone[1]['args'] ?? array() ), TRUE ),
+        status( $pfBad ), substr( $pfBad[1]['error'] ?? '', 0, 48 ) ),
+    array( 202, array( 'schema' => 'test-page-file', 'runs' => TRUE, 'role' => 'target' ), TRUE, 202, TRUE, 500, 'plug-in: pageFile(): no such page of the plug-in' ),
+    'plug-in run with pageFile(): a JSON file built from a page of the plug-in in this project (its runs, roles, stored values) - written once per content, read by the run; null: no file' );
 $tnDry = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
 $tnDryDone = waitRun( $alice, $TM . '/runs/' . ( $tnDry[1]['jid'] ?? '' ) );
 $tnDryDir = $data . '/projects/' . $tmPid . '/jobs/' . ( $tnDry[1]['jid'] ?? 'x' );
@@ -3160,7 +3182,7 @@ eq( status( $alice->call( 'DELETE', $G ) ), 200, 'grants project deleted' );
 
 // ---- 12p. plug-ins: run types, file kinds
 $m = $alice->call( 'GET', 'meta' )[1]['plugins'] ?? array();
-eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'pg-cmp', 'pg-next', 'pg-badres', 'pg-badrun', 'pg-dry', 'pg-send', 'pg-fin', 'sec-use' ), 'plug-ins: run types in meta' );
+eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'pg-cmp', 'pg-next', 'pg-badres', 'pg-badrun', 'pg-dry', 'pg-send', 'pg-fin', 'pg-pf', 'pg-pfnone', 'pg-pfbad', 'sec-use' ), 'plug-ins: run types in meta' );
 eq( array( $m['kinds'] ?? null, $m['runs']['example-tag-rules']['fields'][0]['kind'] ?? null, $m['runs']['example-tag-rules']['result'] ?? null ),
     array( array( 'example-taglist' => 'tag list (JSON)', 'mig-source' => 'source' ), 'file:example-taglist', TRUE ), 'plug-ins: file kind and fields in meta' );
 eq( array( $m['rawKinds'] ?? null, $m['runs']['mig-import']['input'] ?? null, $m['runs']['mig-import']['fields'][0]['options'] ?? null ), array( array( 'mig-source' ), 'none', array( 'ciscoswitch' => 'Cisco switch', 'ciscoisr' => 'Cisco router' ) ), 'plug-ins: raw kind, run without a version, options in meta' );

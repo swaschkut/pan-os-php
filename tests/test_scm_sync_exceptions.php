@@ -114,6 +114,19 @@ $p = $plan( array( 'default_exceptions' => FALSE ) );
 $eq( array( $op( $p, 'mobile-agent-infrastructure-settings', '_' )['blocked'], $op( $p, 'remote-networks', 'RN-1' )['body']['spn_name'], count( $p['exceptions'] ) ),
     array( null, 'europe-central-apple', 0 ), 'default_exceptions off: the values of the source are sent' );
 
+// 2b) single built-in exceptions switched off by id; the plan says which rule touched which operation
+$p = $plan( array( 'default_exceptions_off' => array( 'rn-spn-name', 'mu-ip-pools' ) ) );
+$rn = $op( $p, 'remote-networks', 'RN-1' );
+$infra = $op( $p, 'mobile-agent-infrastructure-settings', '_' );
+$hits = array();
+foreach( $infra['exception_hits'] ?? array() as $h )
+    $hits[] = $p['exceptions'][$h['rule']]['id'] . ': ' . implode( ',', $h['fields'] );
+$eq( array( array_column( $p['exceptions'], 'id' ), $rn['body']['spn_name'], isset( $rn['exception_hits'] ), $infra['blocked'], $hits, $p['options']['default_exceptions_off'],
+        count( array_unique( array_column( SCMPrismaAccessSync::defaultExceptions(), 'id' ) ) ) ),
+    array( array( 'mu-infra-name', 'mu-portal-hostname', 'mu-auth-cie-tenant', 'mu-auth-cie-profile', 'sc-spn-name' ), 'europe-central-apple', FALSE, null,
+        array( 'mu-infra-name: name', 'mu-portal-hostname: portal_hostname.default_domain.hostname' ), array( 'rn-spn-name', 'mu-ip-pools' ), 7 ),
+    'default_exceptions_off: only the named built-in exceptions are switched off (SPN name and IP pools follow the source, the portal name stays); exception_hits names rule and fields per operation' );
+
 // 3) rules of the caller: a whole entry by name pattern, a field, a field of new entries left out / blocked
 $file = $dir . '/exceptions.json';
 $write = function( array $rules ) use ( $file ) { file_put_contents( $file, json_encode( array( 'schema' => 'pan-os-php-scm-sync-exceptions', 'version' => 1, 'exceptions' => $rules ) ) ); return $file; };

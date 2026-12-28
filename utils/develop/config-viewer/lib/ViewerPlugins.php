@@ -1105,6 +1105,19 @@ class ViewerPluginRun
         return json_decode( (string)file_get_contents( ( $this->file )( $this->in[$field], $kind )['path'] ), TRUE );
     }
 
+    /**
+     * a JSON file for this run, built from what a page of the plug-in holds in this project (its stored values, table
+     * rows, runs and their results): $build( ViewerPluginPage $page ) returns the content - an array, or null for "no
+     * file". The viewer writes it once per content (plugin-pages/<page>/inputs/<sha256>.json, at most 1 MB) and the
+     * run reads it (read only). null: the page gave no content.
+     */
+    public function pageFile( string $page, callable $build ): ?string
+    {
+        if( $this->project === null || !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $page ) )
+            throw new ViewerException( 'plug-in: pageFile() needs the name of a page of the plug-in', 500 );
+        return ( $this->project )( 'page-file', $page, $build );
+    }
+
     /** a file in the folder of the run (result files) */
     public function out( string $name ): string
     {

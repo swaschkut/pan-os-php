@@ -739,6 +739,13 @@ A plug-in is PHP code inside the web part and the job runner - install only what
   file of the newest run of that type that **ended** and has it, also of one that failed (without `TRUE`: the newest
   finished run only). Everything else of a writing run holds: the person's own key, write members, never an API token.
   A plug-in sees that the viewer knows `follows` by `defined( 'ViewerApp::PLUGIN_RUN_FOLLOWS' )`.
+* **A file built from a page** - `$run->pageFile( '<page>', function( ViewerPluginPage $page ) { return array( … ); } )`:
+  what a page of the plug-in holds in this project (stored values, table rows with their changes, runs and their
+  results) as a JSON file for the run. The viewer writes it once per content
+  (`plugin-pages/<plugin>-<page>/inputs/<sha256>.json`, at most 1 MB, never changed afterwards) and gives the run
+  `%PROJECT%/…` (read only); the callable returns `null` for "no file" and `pageFile()` is `null` then. E.g. the rules
+  of a table of the page as the rule file of the tool. A plug-in sees that the viewer knows it by
+  `defined( 'ViewerApp::PLUGIN_RUN_PAGE_FILE' )`.
 * A page shows what a run did: `ViewerPluginPage::runJson( <jid of runs()>, '<file>.json' )` (at most 2 MB, any state of
   the run). A cell action of a matrix may ask first: `'action' => array( 'label', 'run', 'confirm' => '…' )`.
 * Arguments named `x-tenant-…` / `x-approval…` are the notes of the viewer for the job runner: a plug-in can not give

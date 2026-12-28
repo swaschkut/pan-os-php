@@ -98,6 +98,8 @@ class ViewerApp
     const REVIEW_LIST = 500;
     /** a run type of a plug-in may name another one it follows ('follows') - a plug-in sees by this that the viewer knows it */
     const PLUGIN_RUN_FOLLOWS = TRUE;
+    /** a run of a plug-in can get a file built from a page (ViewerPluginRun::pageFile()) - a plug-in sees it by this */
+    const PLUGIN_RUN_PAGE_FILE = TRUE;
 
     use ViewerAppScmTab;
     use ViewerAppWorker;
@@ -2400,7 +2402,8 @@ class ViewerApp
                 return $this->runnerTake();
             }
             // %PROJECT%: a version of this project (type=diff) - only <32 hex>.xml, and it must still exist; the approved plan
-            // of a plug-in run (plugin-pages/<page>/approved/<32 hex>.json); the result configuration of another run of
+            // of a plug-in run (plugin-pages/<page>/approved/<32 hex>.json) and a file the viewer built from a page for a
+            // run (ViewerPluginRun::pageFile(): plugin-pages/<page>/inputs/<32 hex>.json); the result configuration of another run of
             // the project (type=diff of two run results: jobs/<32 hex>/<name>.xml)
             // a run type of a plug-in also: the JSON export of an import of this project (ViewerPluginRun::roleExport():
             // jobs/<32 hex>/scm-export/<TSG>/<time>, a folder) and a JSON result file of another run of this project
@@ -2408,7 +2411,7 @@ class ViewerApp
             $ofPlugin = isset( $this->pluginRuns()[$j['type']] ) && strpos( $a, '%PROJECT%' ) !== FALSE
                 && preg_match( '#^[a-z0-9-]+=%PROJECT%/(jobs/[0-9a-f]{32}/(?:scm-export/[0-9]{1,20}/[0-9][0-9A-Za-z_-]{0,40}|[A-Za-z0-9][A-Za-z0-9._-]{0,80}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,80})?\.json))$#', $a, $pm )
                 && !is_link( $dir . '/' . $pm[1] ) && ( substr( $pm[1], -5 ) === '.json' ? is_file( $dir . '/' . $pm[1] ) : is_file( $dir . '/' . $pm[1] . '/manifest.json' ) );
-            if( strpos( $a, '%PROJECT%' ) !== FALSE && !$ofPlugin && ( !preg_match( '#^[a-z0-9-]+=%PROJECT%/((?:plugin-pages/[a-z][a-z0-9-]{0,62}/approved/)?[0-9a-f]{32}\.(?:xml|json)|jobs/[0-9a-f]{32}/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.xml)$#', $a, $m )
+            if( strpos( $a, '%PROJECT%' ) !== FALSE && !$ofPlugin && ( !preg_match( '#^[a-z0-9-]+=%PROJECT%/((?:plugin-pages/[a-z][a-z0-9-]{0,62}/(?:approved|inputs)/)?[0-9a-f]{32}\.(?:xml|json)|jobs/[0-9a-f]{32}/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.xml)$#', $a, $m )
                 || ( substr( $m[1], -5 ) === '.json' && strpos( $m[1], 'plugin-pages/' ) !== 0 ) || !is_file( $dir . '/' . $m[1] ) ) )
             {
                 $this->runnerFinish( (int)$j['id'], 'failed', isset( $this->pluginRuns()[$j['type']] ) && strpos( $a, '%PROJECT%/jobs/' ) !== FALSE

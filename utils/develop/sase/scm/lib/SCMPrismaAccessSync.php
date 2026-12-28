@@ -49,7 +49,7 @@ class SCMPrismaAccessSync
     public $options = array( 'source' => 'left', 'mode' => 'additive', 'allow_delete' => false, 'allow_infra' => false, 'allow_network' => false, 'allow_dlp' => false,
         'areas' => null, 'containers' => null, 'types' => null, 'cross_tenant' => false,
         // exceptions of the sync: rules of the caller ( readExceptions() ) and the built-in ones for two different tenants
-        'exceptions' => array(), 'default_exceptions' => true );
+        'exceptions' => array(), 'default_exceptions' => true, 'default_exceptions_off' => array() );
 
     /** the rules of this plan: [ rule + 'default' => bool, 'used' => count ] */
     private $exceptionRules = array();
@@ -133,7 +133,9 @@ class SCMPrismaAccessSync
         // two different tenants: the values that belong to a tenant; then the rules of the caller
         if( !empty($this->options['default_exceptions']) && (string)( $this->diff['left']['tsg_id'] ?? '' ) !== (string)( $this->diff['right']['tsg_id'] ?? '' ) )
             foreach( self::defaultExceptions() as $rule )
-                $this->exceptionRules[] = $rule + array( 'default' => TRUE, 'used' => 0 );
+                // default_exceptions_off: the ids of built-in exceptions that are switched off for this plan
+                if( !in_array( $rule['id'], (array)( $this->options['default_exceptions_off'] ?? array() ), TRUE ) )
+                    $this->exceptionRules[] = $rule + array( 'default' => TRUE, 'used' => 0 );
         foreach( (array)$this->options['exceptions'] as $rule )
             $this->exceptionRules[] = $rule + array( 'default' => FALSE, 'used' => 0 );
 
@@ -837,19 +839,19 @@ class SCMPrismaAccessSync
     public static function defaultExceptions()
     {
         return array(
-            array( 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'name',
+            array( 'id' => 'mu-infra-name', 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'name',
                 'note' => 'the GlobalProtect portal name belongs to the tenant' ),
-            array( 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'portal_hostname',
+            array( 'id' => 'mu-portal-hostname', 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'portal_hostname',
                 'note' => 'the GlobalProtect portal name belongs to the tenant' ),
-            array( 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'ip_pools',
+            array( 'id' => 'mu-ip-pools', 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'ip_pools',
                 'note' => 'the mobile user IP pools belong to the tenant' ),
-            array( 'area' => 'mobile-users', 'endpoint' => 'authentication-profiles', 'field' => 'method.cloud.region.tenant.tenant_id',
+            array( 'id' => 'mu-auth-cie-tenant', 'area' => 'mobile-users', 'endpoint' => 'authentication-profiles', 'field' => 'method.cloud.region.tenant.tenant_id',
                 'note' => 'the Cloud Identity Engine tenant of the profile belongs to the tenant' ),
-            array( 'area' => 'mobile-users', 'endpoint' => 'authentication-profiles', 'field' => 'method.cloud.region.tenant.profile.profile_id',
+            array( 'id' => 'mu-auth-cie-profile', 'area' => 'mobile-users', 'endpoint' => 'authentication-profiles', 'field' => 'method.cloud.region.tenant.profile.profile_id',
                 'note' => 'the Cloud Identity Engine profile id belongs to the tenant' ),
-            array( 'area' => 'remote-networks', 'endpoint' => 'remote-networks', 'field' => 'spn_name',
+            array( 'id' => 'rn-spn-name', 'area' => 'remote-networks', 'endpoint' => 'remote-networks', 'field' => 'spn_name',
                 'note' => 'the SPN name is given by the bandwidth allocation of the tenant' ),
-            array( 'area' => 'service-connections', 'endpoint' => 'service-connections', 'field' => 'spn_name',
+            array( 'id' => 'sc-spn-name', 'area' => 'service-connections', 'endpoint' => 'service-connections', 'field' => 'spn_name',
                 'note' => 'the SPN name is given by the tenant' ),
         );
     }
@@ -946,6 +948,8 @@ class SCMPrismaAccessSync
                 continue;
             }
             $this->exceptionRules[$i]['used']++;
+            // exception_hits: which rule ( its place in "exceptions" of the plan ) did what to this operation
+            $op['exception_hits'][] = array( 'rule' => $i, 'fields' => array() );
             if( $op['blocked'] === null )
                 $op['blocked'] = self::ruleText( $rule ) . ": the entry is left alone";
             return $op;
@@ -970,13 +974,16 @@ class SCMPrismaAccessSync
                 else
                 {
                     $kept[] = $c['path'];
-                    $why[$hit] = TRUE;
+                    $why[$hit][] = $c['path'];
                 }
             }
             if( count($kept) == 0 )
                 return $op;
-            foreach( array_keys($why) as $i )
+            foreach( $why as $i => $paths )
+            {
                 $this->exceptionRules[$i]['used']++;
+                $op['exception_hits'][] = array( 'rule' => $i, 'fields' => $paths );
+            }
             $text = self::ruleText( $this->exceptionRules[ array_keys($why)[0] ] );
             $list = implode( ", ", array_slice( $kept, 0, 6 ) ) . ( count($kept) > 6 ? ", …" : "" );
             if( count($rest) == 0 )
@@ -1044,6 +1051,7 @@ class SCMPrismaAccessSync
                 if( !$found )
                     continue;
                 $this->exceptionRules[$i]['used']++;
+                $op['exception_hits'][] = array( 'rule' => $i, 'fields' => array( $rule['field'] ) );
                 $how = $rule['create'] ?? 'send';
                 if( $how === 'block' )
                 {

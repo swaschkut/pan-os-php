@@ -519,6 +519,16 @@ UTIL:
   - unchanged for such a run: the own SCM key of the person, write members only, never an API token, one writing run per project
   - ViewerApp::PLUGIN_RUN_FOLLOWS: a plug-in sees that the viewer knows it
   test: tests/test_config_viewer.php
+* config viewer: a run of a plug-in can get a JSON file built from a page of the plug-in - ViewerPluginRun::pageFile( <page>, <callable> )
+  - the callable gets the page of the project (stored values, table rows with their changes, runs and their results) and returns the content, or null for no file
+  - written once per content (plugin-pages/<page>/inputs/<sha256>.json, at most 1 MB), read only for the run; the job runner accepts only such a file name
+  - e.g. the rules of a table of a page as the rule file of the tool; ViewerApp::PLUGIN_RUN_PAGE_FILE: a plug-in sees that the viewer knows it
+  test: tests/test_config_viewer.php
+* SCM sync (SCMPrismaAccessSync): single built-in exceptions of a plan between two tenants can be switched off, and a plan says which rule touched which operation
+  - every built-in exception has an id (mu-infra-name, mu-portal-hostname, mu-ip-pools, mu-auth-cie-tenant, mu-auth-cie-profile, rn-spn-name, sc-spn-name)
+  - option 'default_exceptions_off' => array( <id>, … ): these are not applied, the others stay ('default_exceptions' => false still switches off all of them)
+  - plan.json: an operation an exception touched has "exception_hits" - the rule (its place in "exceptions" of the plan) and the fields it kept or left out
+  test: tests/test_scm_sync_exceptions.php
 BUGFIX:
 * type=scm-sync (plan, SCMPrismaAccessSync) | the folder of a device was planned as an ordinary folder: a device folder missing in the target was created (the config API answers 201, but makes a plain folder without serial number and model), a plain folder was "updated" to type on-prem, and variables / rules were sent into it. Now blocked with the reason: the folder of a device comes with the onboarding of the device (create, a change of type / serial_number / model / device_only, delete); nothing is sent into a folder that is the folder of a device in the source and a plain folder or missing in the target
 * type=scm-sync (plan, SCMPrismaAccessSync) | a rule of a device folder was planned twice: the API answers position=pre and position=post of a device with the same rules (same id, one rule base). A rule listed at both positions with one id is planned once, at pre, with a note (create, update, delete, order); two rules of the same name with two ids (a plain folder) stay two operations
