@@ -965,6 +965,231 @@ trait ViewerAppPluginPages
         return $this->approvalBlockPublic( $p, $b, $stored[$b['name']], new ViewerPluginPage( $saved, $this->pluginReader( $p, $pg, $saved ) ) );
     }
 
+    ####################################################################################################################
+    # review block: the single items of the result of a run (the operations of a plan), each approved or not
+    ####################################################################################################################
+
+    // the limits of a review (REVIEW_ITEMS, …) are constants of ViewerApp
+
+    /** a text of the plug-in for the page: no control characters, cut */
+    private static function reviewText( $v, int $max ): string
+    {
+        $t = is_scalar( $v ) ? (string)$v : '';
+        $t = preg_replace( '/[\x00-\x08\x0b\x0c\x0e-\x1f]/', ' ', $t );
+        return strlen( $t ) > $max ? substr( $t, 0, $max - 3 ) . '...' : $t;
+    }
+
+    /**
+     * a value of a field for the page: null (not set), a text, or a list of texts (a list of plain values - the page
+     * marks what leaves and what comes); anything nested as JSON text. Never more than the limits.
+     */
+    private static function reviewValue( $v )
+    {
+        if( $v === null )
+            return null;
+        if( is_bool( $v ) )
+            return $v ? 'true' : 'false';
+        if( is_scalar( $v ) )
+            return self::reviewText( $v, self::REVIEW_VALUE );
+        if( is_array( $v ) && array_keys( $v ) === range( 0, count( $v ) - 1 ) && count( array_filter( $v, function( $x ) { return $x !== null && !is_scalar( $x ); } ) ) === 0 )
+        {
+            $list = array_map( function( $x ) { return self::reviewText( is_bool( $x ) ? ( $x ? 'true' : 'false' ) : ( $x === null ? '(not set)' : $x ), 1000 ); }, array_slice( $v, 0, self::REVIEW_LIST ) );
+            if( count( $v ) > self::REVIEW_LIST )
+                $list[] = '... ' . ( count( $v ) - self::REVIEW_LIST ) . ' more';
+            return $list;
+        }
+        if( is_array( $v ) && count( $v ) === 0 )
+            return array();
+        return self::reviewText( json_encode( $v, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), self::REVIEW_VALUE );
+    }
+
+    /**
+     * the state of a review block: the newest finished run of its run type, its file, what the plug-in makes of it
+     * (checked and cut for the page) and the approvals stored for exactly that result (run and content)
+     */
+    private function reviewState( array $p, array $b, array $stored, ViewerPluginPage $view ): array
+    {
+        $out = array( 'plan' => null, 'planner_id' => null, 'hash' => null, 'head' => array(), 'items' => array(), 'excluded' => array(), 'sections' => array(), 'error' => null );
+        $j = $this->q( "SELECT j.jid, j.user_id, j.finished, u.name AS by_name FROM jobs j LEFT JOIN users u ON u.id = j.user_id
+            WHERE j.project_id = ? AND j.type = ? AND j.state = 'done' ORDER BY j.finished DESC, j.id DESC LIMIT 1", array( $p['id'], $b['run'] ) )->fetch();
+        if( $j === FALSE )
+            return $out;
+        $file = $this->jobDir( $p, $j['jid'] ) . '/' . $b['file'];
+        if( !is_file( $file ) || is_link( $file ) || is_link( dirname( $file ) ) )
+        {
+            $out['error'] = 'the newest run ' . ( $this->pluginRuns()[$b['run']]['title'] ?? $b['run'] ) . ' has no ' . $b['file'] . ' - start it again';
+            return $out;
+        }
+        $content = (string)file_get_contents( $file );
+        $hash = hash( 'sha256', $content );
+        $out['plan'] = array( 'jid' => $j['jid'], 'by' => $j['by_name'], 'finished' => (int)$j['finished'], 'hash' => substr( $hash, 0, 12 ) );
+        $out['planner_id'] = $j['user_id'] !== null ? (int)$j['user_id'] : null;
+        $out['hash'] = $hash;
+        $valid = ( $stored['values']['jid'] ?? null ) === $j['jid'] && ( $stored['values']['hash'] ?? null ) === $hash;
+        $approvals = $valid ? (array)( $stored['values']['approvals'] ?? array() ) : array();
+        try
+        {
+            $data = ( $b['items'] )( json_decode( $content, TRUE ), $view );
+            if( !is_array( $data ) || !is_array( $data['items'] ?? null ) )
+                throw new ViewerException( '"items" must return an array with "items"', 500 );
+            if( count( $data['items'] ) > self::REVIEW_ITEMS )
+                throw new ViewerException( 'more than ' . self::REVIEW_ITEMS . ' items', 500 );
+            foreach( array_slice( (array)( $data['head'] ?? array() ), 0, 12 ) as $h )
+                if( is_array( $h ) )
+                    $out['head'][] = array( 'label' => self::reviewText( $h['label'] ?? '', 60 ), 'value' => self::reviewText( $h['value'] ?? '', 200 ), 'sub' => self::reviewText( $h['sub'] ?? '', 200 ) );
+            $items = array();
+            foreach( $data['items'] as $it )
+            {
+                if( !is_array( $it ) || !is_string( $it['id'] ?? null ) || !preg_match( '/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,80}$/', $it['id'] ) || isset( $items[$it['id']] ) )
+                    throw new ViewerException( 'every item needs a unique "id"', 500 );
+                $group = array_values( array_filter( array_map( function( $g ) { return self::reviewText( $g, 120 ); }, array_slice( (array)( $it['group'] ?? array() ), 0, 2 ) ), 'strlen' ) );
+                $fields = array();
+                foreach( array_slice( (array)( $it['fields'] ?? array() ), 0, self::REVIEW_FIELDS ) as $f )
+                    if( is_array( $f ) )
+                        $fields[] = array( 'name' => self::reviewText( $f['name'] ?? '', 300 ), 'hint' => self::reviewText( $f['hint'] ?? '', 40 ), 'kept' => !empty( $f['kept'] ),
+                            'before' => self::reviewValue( $f['before'] ?? null ), 'after' => self::reviewValue( $f['after'] ?? null ) );
+                $values = array();
+                foreach( array_slice( (array)( $it['values'] ?? array() ), 0, self::REVIEW_FIELDS ) as $f )
+                    if( is_array( $f ) )
+                        $values[] = array( 'name' => self::reviewText( $f['name'] ?? '', 300 ), 'value' => self::reviewValue( $f['value'] ?? null ) );
+                $items[$it['id']] = array( 'id' => $it['id'], 'group' => count( $group ) > 0 ? $group : array( 'items' ), 'title' => self::reviewText( $it['title'] ?? $it['id'], 300 ),
+                    'badge' => self::reviewText( $it['badge'] ?? '', 20 ), 'tone' => in_array( $it['tone'] ?? null, array( 'add', 'change', 'remove' ), TRUE ) ? $it['tone'] : null,
+                    'text' => self::reviewText( $it['text'] ?? '', 500 ),
+                    'needs' => array_values( array_unique( array_filter( array_slice( (array)( $it['needs'] ?? array() ), 0, 200 ), 'is_string' ) ) ),
+                    'locked' => isset( $it['locked'] ) && $it['locked'] !== FALSE && $it['locked'] !== '' ? self::reviewText( $it['locked'] === TRUE ? 'can not be approved' : $it['locked'], 500 ) : null,
+                    'notes' => array_values( array_map( function( $n ) { return self::reviewText( $n, 500 ); }, array_slice( (array)( $it['notes'] ?? array() ), 0, 20 ) ) ),
+                    'values_title' => self::reviewText( $it['values_title'] ?? 'Value', 60 ), 'fields' => $fields, 'values' => $values, 'approved' => null );
+            }
+            // an item that needs one that is not part of the review, or one that can not be approved: not approvable either
+            do
+            {
+                $more = FALSE;
+                foreach( $items as $id => $it )
+                    if( $it['locked'] === null )
+                        foreach( $it['needs'] as $n )
+                            if( !isset( $items[$n] ) || $items[$n]['locked'] !== null )
+                            {
+                                $items[$id]['locked'] = 'needs ' . substr( $n, 0, 80 ) . ', which ' . ( isset( $items[$n] ) ? 'can not be approved' : 'is not part of this review' );
+                                $more = TRUE;
+                                break;
+                            }
+            } while( $more );
+            foreach( $approvals as $id => $a )
+                if( is_string( $id ) && isset( $items[$id] ) && $items[$id]['locked'] === null && is_array( $a ) )
+                    $items[$id]['approved'] = array( 'by' => (string)( $a['by'] ?? '' ), 'at' => (int)( $a['at'] ?? 0 ) );
+            $out['items'] = array_values( $items );
+            foreach( array_slice( (array)( $data['excluded'] ?? array() ), 0, 2000 ) as $x )
+                if( is_array( $x ) )
+                {
+                    $names = array_values( array_filter( (array)( $x['names'] ?? array() ), 'is_scalar' ) );
+                    $out['excluded'][] = array( 'group' => self::reviewText( $x['group'] ?? '', 200 ), 'badge' => self::reviewText( $x['badge'] ?? '', 20 ), 'reason' => self::reviewText( $x['reason'] ?? '', 1000 ),
+                        'count' => count( $names ), 'names' => array_map( function( $n ) { return self::reviewText( $n, 300 ); }, array_slice( $names, 0, 1000 ) ) );
+                }
+            foreach( array_slice( (array)( $data['sections'] ?? array() ), 0, 10 ) as $sec )
+                if( is_array( $sec ) )
+                    $out['sections'][] = array( 'title' => self::reviewText( $sec['title'] ?? '', 120 ), 'text' => self::reviewText( $sec['text'] ?? '', 1000 ),
+                        'columns' => array_values( array_map( function( $c ) { return self::reviewText( $c, 60 ); }, array_slice( (array)( $sec['columns'] ?? array() ), 0, 12 ) ) ),
+                        'rows' => array_values( array_map( function( $r ) { return array_values( array_map( function( $c ) { return self::reviewText( $c, 500 ); }, array_slice( (array)$r, 0, 12 ) ) ); },
+                            array_filter( array_slice( (array)( $sec['rows'] ?? array() ), 0, 500 ), 'is_array' ) ) ),
+                        'lines' => array_values( array_map( function( $l ) { return self::reviewText( $l, 1000 ); }, array_slice( (array)( $sec['lines'] ?? array() ), 0, 500 ) ) ) );
+        }
+        catch( Throwable $e )
+        {
+            $out['head'] = $out['items'] = $out['excluded'] = $out['sections'] = array();
+            $out['error'] = 'items of the plug-in: ' . substr( $e->getMessage(), 0, 300 );
+        }
+        return $out;
+    }
+
+    /** a review block for the page */
+    private function reviewBlockPublic( array $p, array $b, array $stored, ViewerPluginPage $view ): array
+    {
+        $s = $this->reviewState( $p, $b, $stored, $view );
+        $can = count( array_filter( $s['items'], function( $i ) { return $i['locked'] === null; } ) );
+        return array( 'name' => $b['name'], 'kind' => 'review', 'title' => $b['title'], 'text' => $b['text'], 'run' => $b['run'], 'run_title' => $this->pluginRuns()[$b['run']]['title'] ?? $b['run'],
+            'plan' => $s['plan'], 'head' => $s['head'], 'items' => $s['items'], 'excluded' => $s['excluded'], 'sections' => $s['sections'],
+            'token' => $s['plan'] !== null ? $s['plan']['jid'] . ':' . $s['hash'] : null,
+            'counts' => array( 'items' => count( $s['items'] ), 'approvable' => $can, 'approved' => count( array_filter( $s['items'], function( $i ) { return $i['approved'] !== null; } ) ) ),
+            'four_eyes' => !empty( $p['approval_four_eyes'] ), 'saved_by' => $stored['saved_by'], 'saved_at' => $stored['saved_at'], 'error' => $s['error'] );
+    }
+
+    /**
+     * PUT a review block {approve: [<id>, …], clear: [<id>, …]} - write. Approving an item approves the items it needs,
+     * taking an approval back takes back those of the items that need it. An item that can not be approved is refused;
+     * with four eyes the person who made the result can not approve (take back: yes); an API token never approves. Bound to the result (run and
+     * content): a new result starts without approvals. Stored: who approved which item when.
+     */
+    private function reviewSave( array $user, array $p, string $key, array $pg, array $b, array $in ): array
+    {
+        $approve = $in['approve'] ?? array();
+        $clear = $in['clear'] ?? array();
+        foreach( array( 'approve' => $approve, 'clear' => $clear ) as $name => $list )
+            if( !is_array( $list ) || count( $list ) > self::REVIEW_ITEMS || count( array_filter( $list, 'is_string' ) ) !== count( $list ) )
+                throw new ViewerException( $name . ': a list of item ids expected', 400 );
+        if( count( $approve ) + count( $clear ) === 0 )
+            throw new ViewerException( 'approve / clear: nothing to do', 400 );
+        $stored = $this->pluginPageStored( $p, $key, $pg );
+        $saved = array_map( function( $s ) { return $s['values']; }, $stored );
+        $s = $this->reviewState( $p, $b, $stored[$b['name']], new ViewerPluginPage( $saved, $this->pluginReader( $p, $pg, $saved ) ) );
+        if( $s['plan'] === null || $s['error'] !== null )
+            throw new ViewerException( $s['error'] ?? 'there is nothing to review yet (run ' . ( $this->pluginRuns()[$b['run']]['title'] ?? $b['run'] ) . ')', 409 );
+        // the page was drawn for another result (a newer run finished since): nothing is approved unseen
+        if( isset( $in['plan'] ) && $in['plan'] !== $s['plan']['jid'] . ':' . $s['hash'] )
+            throw new ViewerException( 'there is a newer result than the one on your page - reload and review it', 409 );
+        // an approval is the act of a person: an API token (script, MCP) can take approvals back, never give one
+        if( count( $approve ) > 0 && isset( $user['token'] ) )
+            throw new ViewerException( 'an approval is given by a person in the viewer, not by an API token', 403 );
+        if( count( $approve ) > 0 && !empty( $p['approval_four_eyes'] ) && $s['planner_id'] === (int)$user['id'] )
+            throw new ViewerException( 'four eyes: approved by another person than the one who made the plan', 403 );
+        $items = array_column( $s['items'], null, 'id' );
+        $errors = array();
+        foreach( array_merge( $approve, $clear ) as $id )
+            if( !isset( $items[$id] ) )
+                $errors[substr( $id, 0, 80 )] = 'not an item of this review';
+        foreach( array_intersect( $approve, $clear ) as $id )
+            $errors[substr( $id, 0, 80 )] = 'approve and clear at once';
+        foreach( $approve as $id )
+            if( isset( $items[$id] ) && $items[$id]['locked'] !== null )
+                $errors[$id] = 'can not be approved: ' . $items[$id]['locked'];
+        if( count( $errors ) > 0 )
+            throw new ViewerFieldException( 'the approvals have errors', $errors );
+        $approvals = array();
+        foreach( $s['items'] as $it )
+            if( $it['approved'] !== null )
+                $approvals[$it['id']] = $it['approved'];
+        // take back: with everything that needs it
+        $dependents = array();
+        foreach( $s['items'] as $it )
+            foreach( $it['needs'] as $n )
+                $dependents[$n][] = $it['id'];
+        $todo = $clear;
+        while( count( $todo ) > 0 )
+        {
+            $id = array_pop( $todo );
+            if( !isset( $approvals[$id] ) && !in_array( $id, $clear, TRUE ) )
+                continue;
+            unset( $approvals[$id] );
+            foreach( $dependents[$id] ?? array() as $d )
+                if( isset( $approvals[$d] ) )
+                    $todo[] = $d;
+        }
+        // approve: with everything it needs (none of them is locked - reviewState locks what needs a locked one)
+        $todo = $approve;
+        while( count( $todo ) > 0 )
+        {
+            $id = array_pop( $todo );
+            if( isset( $approvals[$id] ) )
+                continue;
+            $approvals[$id] = array( 'by' => $user['name'], 'at' => time() );
+            foreach( $items[$id]['needs'] as $n )
+                $todo[] = $n;
+        }
+        $this->pluginBlockStore( $user, $p, $key, $pg, $b, $stored, array( 'jid' => $s['plan']['jid'], 'hash' => $s['hash'], 'approvals' => $approvals ) );
+        $stored = $this->pluginPageStored( $p, $key, $pg );
+        $saved = array_map( function( $x ) { return $x['values']; }, $stored );
+        return $this->reviewBlockPublic( $p, $b, $stored[$b['name']], new ViewerPluginPage( $saved, $this->pluginReader( $p, $pg, $saved ) ) );
+    }
+
     /**
      * a run type with 'approval': refused unless every area of the newest plan is approved; then a copy of exactly that
      * plan (plugin-pages/<page>/approved/<sha256>.json) for the run - %PROJECT%/… of ViewerPluginRun::approved()
@@ -997,6 +1222,8 @@ trait ViewerAppPluginPages
     {
         if( $b['kind'] === 'approval' )
             return $this->approvalBlockPublic( $p, $b, $stored, $view );
+        if( $b['kind'] === 'review' )
+            return $this->reviewBlockPublic( $p, $b, $stored, $view );
         if( $b['kind'] === 'table' )
             return $this->tableBlockPublic( $b, $stored, $view );
         if( $b['kind'] === 'matrix' )
@@ -1101,6 +1328,8 @@ trait ViewerAppPluginPages
             return $this->tableSave( $user, $p, $key, $pg, $b, $in );
         if( $b['kind'] === 'approval' )
             return $this->approvalSave( $user, $p, $key, $pg, $b, $in );
+        if( $b['kind'] === 'review' )
+            return $this->reviewSave( $user, $p, $key, $pg, $b, $in );
         if( $b['kind'] === 'matrix' || $b['kind'] === 'report' )
             throw new ViewerException( 'a ' . $b['kind'] . ' is read only', 405 );
         $raw = $in['values'] ?? null;

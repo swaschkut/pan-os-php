@@ -88,6 +88,15 @@ class ViewerDetailException extends ViewerException
 
 class ViewerApp
 {
+    /**
+     * review block of a plug-in page (ViewerAppPluginPages): at most that many items, fields of an item, characters of a
+     * value and entries of a list value reach the page. A plug-in sees by REVIEW_ITEMS that the viewer knows the block.
+     */
+    const REVIEW_ITEMS = 5000;
+    const REVIEW_FIELDS = 300;
+    const REVIEW_VALUE = 4000;
+    const REVIEW_LIST = 500;
+
     use ViewerAppScmTab;
     use ViewerAppWorker;
     use ViewerAppPluginPages;

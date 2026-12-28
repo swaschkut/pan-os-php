@@ -900,6 +900,39 @@ one; a run type with `'approval' => '<page>/<block>'` starts only when every are
   `plugin-pages/<page>/approved/<sha256>.json`); without all areas approved: 409.
 
 
+**Review blocks** - the single items of the result of a run (the operations of a plan), each with before / after and
+approved or not by a person. Where an approval block decides on whole areas, a review decides item by item; the viewer
+draws everything from the data of the plug-in:
+
+```php
+'pages' => array( 'sync' => array( 'blocks' => array(
+    array( 'name' => 'review', 'kind' => 'review', 'run' => 'plan', 'file' => 'plan/review.json',   // a .json of the run
+        'items' => function( $data, ViewerPluginPage $page ) { return array(
+            'head' => array( array( 'label' => 'Target', 'value' => 'TSG …', 'sub' => 'export …' ) ),
+            'items' => array( array( 'id' => 'op-0001', 'group' => array( 'remote-networks', 'ike-gateways' ),   // area, group
+                'title' => 'gw-1', 'badge' => 'update', 'tone' => 'change',          // tone: add | change | remove
+                'text' => 'changed: subnets', 'needs' => array( 'op-0002' ),          // approved together with what it needs
+                'locked' => null,                                                     // a text: can not be approved, and why
+                'notes' => array( '…' ),
+                'fields' => array( array( 'name' => 'subnets', 'before' => array( … ), 'after' => array( … ), 'kept' => FALSE, 'hint' => '' ) ),
+                'values' => array( array( 'name' => 'name', 'value' => '…' ) ), 'values_title' => 'New in the target' ) ),   // a new entry
+            'excluded' => array( array( 'group' => 'infra / locations', 'badge' => 'create', 'reason' => 'read-only', 'names' => array( … ) ) ),
+            'sections' => array( array( 'title' => 'Warnings', 'lines' => array( … ) ), array( 'title' => '…', 'columns' => array( … ), 'rows' => array( … ) ) ) ); } ) ) ) ),
+```
+
+* The newest finished run of `run` gives the result; approvals are bound to that run and the content of `file` - a new
+  result starts without approvals. Stored per item: who approved it and when (never a value of the result).
+* The page: areas and groups to fold, a tick per item / group / area, a filter, lists of plain values with what leaves
+  and what comes marked, a kept field, what is not part of the review by reason. Ticks are changes on the page until
+  **Save approvals** (`PUT …/pages/<page>/blocks/<block> {plan, approve: [ids], clear: [ids]}`, write members).
+* Approving an item approves the items it `needs`; taking an approval back takes back those of the items that need it.
+  An item that is `locked`, or needs a locked or missing one, can not be approved. A page drawn for an older result is
+  refused (409).
+* Four eyes of the project: the person who made the result does not approve it. An API token never approves.
+* Limits: 5000 items, 300 fields per item, 4000 characters per value, 500 entries per list (`ViewerApp::REVIEW_…`; a
+  plug-in sees by `defined( 'ViewerApp::REVIEW_ITEMS' )` that the viewer knows the block).
+* No run starts by a review yet: `'approval'` of a run type names an approval block.
+
 **Project types** - a project with roles, each bound to its own device / tenant (e.g. a tenant migration: source and
 target SCM tenant in one project); pages can belong to project types:
 

@@ -1,5 +1,5 @@
 /*
- * pan-os-php config viewer - browser part, pages of plug-ins (interface 2): forms, tables, approval steps, matrices,
+ * pan-os-php config viewer - browser part, pages of plug-ins (interface 2): forms, tables, approval steps, reviews, matrices,
  * reports; global pages of plug-ins (#page=plugin&key=…) and the links to them (anchors).
  * Part of app.js in a file of its own: declarations only (functions, constants) - nothing runs when the file is
  * loaded. index.html loads the parts before app.js, which holds the helpers, the viewer / editor and the start.
@@ -20,7 +20,8 @@ function pluginPageCard(base, key, meta) {
             ...pg.blocks.map(b => b.kind === 'report' ? pluginReportBlock(path, meta.query || '', b, load)
                 : b.kind === 'table' ? pluginTableBlock(base, key, b, pg.write, load)
                 : b.kind === 'matrix' ? pluginMatrixBlock(base, key, b, load)
-                : b.kind === 'approval' ? pluginApprovalBlock(base, key, b, pg.write, load) : pluginFormBlock(base, key, b, pg.write, load)));
+                : b.kind === 'approval' ? pluginApprovalBlock(base, key, b, pg.write, load)
+                : b.kind === 'review' ? pluginReviewBlock(base, key, b, pg.write) : pluginFormBlock(base, key, b, pg.write, load)));
     });
     load();
     return card;
@@ -139,6 +140,148 @@ function pluginApprovalBlock(base, key, b, canWrite, reload) {
         b.areas.length ? el('div', { class: 'scmscroll' }, table(['Area', 'Entries', 'Decision', 'Note', ''], rows)) : null,
         b.plan !== null ? el('p', { class: b.complete ? 'notice' : 'muted', text: b.complete ? 'All ' + b.areas.length + ' areas approved - the run that needs this approval can start.'
             : done + ' of ' + b.areas.length + ' areas approved - the run that needs this approval starts only when all are.' }) : null);
+}
+
+// review of the result of a run of a plug-in (the operations of a plan): every item with before / after, ticked =
+// approved. Ticks are changes on the page until "Save approvals"; ticking takes the items an item needs with it,
+// unticking the items that need it. Bound to that result - a new one starts without approvals. What is open, the filter
+// and the unsaved ticks survive the redraw after a save.
+const pluginReviewKeep = new Map();
+function pluginReviewBlock(base, key, b, canWrite) {
+    const id = base + '/' + key + '/' + b.name;
+    const prev = pluginReviewKeep.get(id);
+    const keep = prev && prev.token === b.token ? prev : { token: b.token, open: null, filter: '', pending: {} };
+    pluginReviewKeep.set(id, keep);
+    // four eyes: the person who made the result does not approve it (the server refuses it as well) - taking back is possible
+    const planner = !!(b.plan && b.four_eyes && b.plan.by === state.user);
+    const byId = Object.fromEntries(b.items.map(i => [i.id, i]));
+    const dependents = {}; b.items.forEach(i => i.needs.forEach(n => (dependents[n] = dependents[n] || []).push(i.id)));
+    const can = b.items.filter(i => i.locked === null);
+    Object.keys(keep.pending).forEach(k => { if (!byId[k] || byId[k].locked !== null || keep.pending[k] === (byId[k].approved !== null)) delete keep.pending[k]; });
+    const on = i => i in keep.pending ? keep.pending[i] : byId[i].approved !== null;
+    const set = (i, v) => {
+        if (!byId[i] || byId[i].locked !== null || on(i) === v) return;
+        if (v === (byId[i].approved !== null)) delete keep.pending[i]; else keep.pending[i] = v;
+        if (v) byId[i].needs.forEach(n => set(n, true)); else (dependents[i] || []).forEach(d => set(d, false));
+    };
+    // areas (first part of the group) and groups, in the order of the items
+    const areas = []; const seen = {};
+    b.items.forEach(i => {
+        const a = i.group[0], g = i.group.slice(1).join(' \u00b7 ') || a;
+        if (!seen[a]) { seen[a] = { name: a, groups: [], g: {} }; areas.push(seen[a]); }
+        if (!seen[a].g[g]) { seen[a].g[g] = { name: g, key: a + '\n' + g, items: [] }; seen[a].groups.push(seen[a].g[g]); }
+        seen[a].g[g].items.push(i);
+    });
+    if (keep.open === null) { keep.open = new Set(); areas.forEach(a => { keep.open.add(a.name); a.groups.forEach(g => { if (g.items.length <= 25) keep.open.add(g.key); }); }); }
+
+    const boxes = [], counters = [];
+    const status = el('span', { class: 'muted' }), count = el('strong', {});
+    const saveBtn = el('button', { type: 'button', class: 'primary', text: 'Save approvals' }), dropBtn = el('button', { type: 'button', text: 'Discard changes' });
+    const paint = () => {
+        boxes.forEach(x => x());
+        counters.forEach(x => x());
+        const n = can.filter(i => on(i.id)).length, changes = Object.keys(keep.pending).length, waits = b.items.length - can.length;
+        count.textContent = n + ' of ' + can.length + ' approved' + (waits ? ' \u00b7 ' + waits + ' can not be approved' : '');
+        saveBtn.disabled = !changes; dropBtn.disabled = !changes;
+        status.textContent = changes ? changes + ' change' + (changes === 1 ? '' : 's') + ' not saved yet' : (b.saved_by ? 'saved by ' + b.saved_by + ', ' + fmtTime(b.saved_at) : '');
+    };
+    const tri = (box, ids) => () => { const n = ids.filter(on).length; box.checked = n === ids.length && n > 0; box.indeterminate = n > 0 && n < ids.length; box.disabled = !canWrite || !ids.length || (planner && n === 0); };
+    const text = v => v === null ? '(not set)' : Array.isArray(v) ? (v.length ? v.join('\n') : '(empty list)') : v;
+    // two lists of plain values: what leaves is struck through, what comes is bold, what stays is muted
+    const cells = (before, after) => {
+        if (!Array.isArray(before) || !Array.isArray(after))
+            return [el('td', { class: 'rvv rvbefore', text: text(before) }), el('td', { class: 'rvv rvafter', text: text(after) })];
+        const part = (own, other, cls) => own.length ? own.flatMap((x, n) => [n ? '\n' : null, el('span', { class: other.includes(x) ? 'muted' : cls, text: x })]) : ['(empty list)'];
+        return [el('td', { class: 'rvv rvbefore' }, part(before, after, 'rvrm')), el('td', { class: 'rvv rvafter' }, part(after, before, 'rvad'))];
+    };
+    const itemNode = i => {
+        const box = el('input', { type: 'checkbox', 'aria-label': (i.badge + ' ' + i.title).trim() + (i.locked ? ' - can not be approved' : '') });
+        const who = el('span', { class: 'muted' });
+        if (i.locked !== null) box.disabled = true;
+        else {
+            box.addEventListener('change', () => { set(i.id, box.checked); paint(); });
+            boxes.push(() => { box.checked = on(i.id); box.disabled = !canWrite || (planner && !box.checked); node.classList.toggle('rvoff', !box.checked);
+                who.textContent = i.id in keep.pending ? (keep.pending[i.id] ? 'ticked - not saved yet' : 'unticked - not saved yet') : i.approved ? 'approved by ' + i.approved.by + ', ' + fmtTime(i.approved.at) : ''; });
+        }
+        const detail = i.fields.length ? el('div', { class: 'scmscroll' }, el('table', { class: 'rvtable' }, el('tr', {}, el('th', { text: 'Field' }), el('th', { text: 'Today' }), el('th', { text: 'After' })),
+                i.fields.map(f => f.kept ? el('tr', { class: 'rvkept' }, el('td', { class: 'rvk', text: f.name }), el('td', { class: 'rvv', text: text(f.before) }), el('td', { class: 'rvv', text: 'not changed - the value of today is kept' }))
+                    : el('tr', {}, el('td', { class: 'rvk' }, f.name, f.hint ? el('span', { class: 'muted', text: ' (' + f.hint + ')' }) : null), cells(f.before, f.after)))))
+            : i.values.length ? el('div', { class: 'scmscroll' }, el('table', { class: 'rvtable' }, el('tr', {}, el('th', { text: 'Field' }), el('th', { text: i.values_title })),
+                i.values.map(f => el('tr', {}, el('td', { class: 'rvk', text: f.name }), el('td', { class: 'rvv rvafter', text: text(f.value) }))))) : null;
+        const notes = [].concat(i.needs.length ? ['needs ' + i.needs.join(', ')] : [], i.notes);
+        const node = el('div', { class: 'rvitem' + (i.locked !== null ? ' rvlocked' : ''), 'data-text': (i.title + ' ' + i.text + ' ' + i.id + ' ' + i.fields.map(f => f.name).join(' ')).toLowerCase() },
+            box, el('div', { class: 'rvbody' },
+                el('div', { class: 'rvline' }, i.badge ? el('span', { class: 'badge rv' + (i.tone || 'none'), text: i.badge }) : null, el('strong', { text: i.title }), el('span', { class: 'muted rvid', text: i.id }),
+                    i.text ? el('span', { class: 'muted', text: i.text }) : null, who),
+                i.locked !== null ? el('div', { class: 'fielderror', text: 'Can not be approved: ' + i.locked }) : null, detail,
+                notes.length ? el('div', { class: 'muted rvnote', text: notes.join(' \u00b7 ') }) : null));
+        return node;
+    };
+    const fold = (cls, name, ids, openKey, fill) => {
+        const box = el('input', { type: 'checkbox', 'aria-label': name });
+        const n = el('span', { class: 'muted rvn' });
+        const approvable = ids.filter(i => byId[i].locked === null);
+        boxes.push(tri(box, approvable));
+        counters.push(() => { n.textContent = approvable.filter(on).length + ' / ' + approvable.length + (ids.length > approvable.length ? ' (+' + (ids.length - approvable.length) + ' not approvable)' : ''); });
+        box.addEventListener('click', e => e.stopPropagation());   // a tick in the summary does not fold the section
+        box.addEventListener('change', () => { approvable.forEach(i => set(i, planner ? false : box.checked)); paint(); });
+        const body = el('div', {});
+        let filled = false;
+        const d = el('details', { class: cls }, el('summary', {}, box, el('span', { text: name }), n), body);
+        const ensure = () => { if (!filled) { filled = true; body.append(...fill()); paint(); filter(); } };
+        d.ensure = ensure;
+        d.addEventListener('toggle', () => { if (d.open) { keep.open.add(openKey); ensure(); } else keep.open.delete(openKey); });
+        if (keep.open.has(openKey)) { d.open = true; filled = true; body.append(...fill()); }
+        return d;
+    };
+    const folds = [];
+    const tree = areas.map(a => fold('rvarea', a.name, a.groups.flatMap(g => g.items.map(i => i.id)), a.name,
+        () => a.groups.map(g => { const f = fold('rvgrp', g.name, g.items.map(i => i.id), g.key, () => g.items.map(itemNode)); folds.push(f); return f; })));
+    const filterIn = el('input', { type: 'search', placeholder: 'Filter by name / field', 'aria-label': 'Filter the items', value: keep.filter });
+    const root = el('div', { class: 'pblock review' });
+    // a filter looks into every group: the groups that are still closed are filled first
+    const filter = () => {
+        const f = keep.filter;
+        root.querySelectorAll('.rvitem').forEach(x => x.classList.toggle('rvhide', !!f && !x.dataset.text.includes(f)));
+        root.querySelectorAll('details.rvgrp').forEach(g => g.classList.toggle('rvhide', !!f && !g.querySelector('.rvitem:not(.rvhide)')));
+        root.querySelectorAll('details.rvarea').forEach(a => a.classList.toggle('rvhide', !!f && !a.querySelector('.rvitem:not(.rvhide)')));
+    };
+    filterIn.addEventListener('input', () => { keep.filter = filterIn.value.trim().toLowerCase(); if (keep.filter) { tree.forEach(t => t.ensure()); folds.forEach(g => g.ensure()); } filter();
+        // what the filter finds is shown: its group and area are opened
+        if (keep.filter) root.querySelectorAll('details.rvarea:not(.rvhide), details.rvgrp:not(.rvhide)').forEach(d => { d.open = true; }); });
+    const shown = () => keep.filter ? can.filter(i => (i.title + ' ' + i.text + ' ' + i.id + ' ' + i.fields.map(f => f.name).join(' ')).toLowerCase().includes(keep.filter)) : can;
+    const redraw = nb => { root.replaceWith(pluginReviewBlock(base, key, nb, canWrite)); };
+    saveBtn.addEventListener('click', () => run(async () => {
+        const approve = Object.keys(keep.pending).filter(k => keep.pending[k]), clear = Object.keys(keep.pending).filter(k => !keep.pending[k]);
+        let nb;
+        try { nb = await api('PUT', base + '/pages/' + key + '/blocks/' + b.name, { plan: b.token, approve, clear }); }
+        catch (e) { if (e.fields) throw new Error(b.title + ': ' + Object.entries(e.fields).slice(0, 5).map(([k, m]) => k + ' - ' + m).join('; ')); throw e; }
+        keep.pending = {};
+        redraw(nb);
+        message(b.title + ': ' + approve.length + ' approved, ' + clear.length + ' taken back');
+    }));
+    dropBtn.addEventListener('click', () => { keep.pending = {}; paint(); });
+    root.append(el('h3', { text: b.title }), b.text ? el('p', { class: 'muted', text: b.text }) : '',
+        b.error ? el('div', { class: 'fielderror', text: b.error }) : '',
+        b.plan === null ? el('p', { class: 'muted', text: 'Nothing to review yet - start the run "' + b.run_title + '".' })
+            : el('p', { class: 'muted', text: 'Result: run ' + b.plan.jid.slice(0, 8) + ' by ' + (b.plan.by || '?') + ', ' + fmtTime(b.plan.finished) + ' (content ' + b.plan.hash + ')'
+                + (b.four_eyes ? ' - four eyes: approved by another person than ' + (b.plan.by || '?') : '') }),
+        planner ? el('p', { class: 'notice', text: 'Four eyes: you made this result - another member of the project approves it. You can take approvals back.' }) : '',
+        b.head.length ? el('div', { class: 'rvhead' }, b.head.map(h => el('div', {}, el('b', { text: h.label }), el('div', { text: h.value }), h.sub ? el('div', { class: 'muted', text: h.sub }) : null))) : '');
+    if (b.items.length) {
+        root.append(el('div', { class: 'rvbar' }, count, filterIn,
+            canWrite ? [planner ? null : el('button', { type: 'button', text: 'Tick all shown', onclick: () => { shown().forEach(i => set(i.id, true)); paint(); } }),
+                el('button', { type: 'button', text: 'Untick all shown', onclick: () => { shown().forEach(i => set(i.id, false)); paint(); } }), saveBtn, dropBtn] : null, status), ...tree);
+    } else if (b.plan !== null && !b.error) root.append(el('p', { class: 'muted', text: 'This result has nothing that can be approved.' }));
+    if (b.excluded.length) root.append(el('h3', { text: 'Not part of the review' }),
+        el('p', { class: 'muted', text: b.excluded.reduce((n, x) => n + x.count, 0) + ' entries that are never sent, by reason.' }),
+        el('div', { class: 'scmscroll' }, table(['Group', 'Action', 'Reason', 'Entries'], b.excluded.map(x => el('tr', {}, el('td', { text: x.group }), el('td', { text: x.badge }), el('td', { text: x.reason }),
+            el('td', {}, el('details', {}, el('summary', { text: String(x.count) }), el('div', { class: 'rvnames', text: x.names.join('\n') + (x.count > x.names.length ? '\n… ' + (x.count - x.names.length) + ' more' : '') }))))))));
+    b.sections.forEach(sec => root.append(el('h3', { text: sec.title }), sec.text ? el('p', { class: 'muted', text: sec.text }) : '',
+        sec.rows.length ? el('div', { class: 'scmscroll' }, table(sec.columns, sec.rows.map(r => el('tr', {}, r.map(c => el('td', { text: c })))))) : '',
+        sec.lines.length ? el('ul', {}, sec.lines.map(l => el('li', { text: l }))) : ''));
+    paint(); filter();
+    return root;
 }
 
 // a table of a plug-in: its rows, editable columns; stored are the changes per row - the value of the plug-in below a

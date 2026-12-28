@@ -32,7 +32,9 @@
  *                 plug-in brings no script for the page: 'form' (typed fields, values stored with the project,
  *                 defaults / check of the plug-in), 'table' (rows of the plug-in, editable columns - stored are the
  *                 changes per row), 'approval' (the areas of the result of a run - a plan - approved / rejected one by
- *                 one; a run type with 'approval' => '<page>/<block>' starts only when all are approved)
+ *                 one; a run type with 'approval' => '<page>/<block>' starts only when all are approved), 'review'
+ *                 (the single items of the result of a run - the operations of a plan - with before / after, each
+ *                 approved or not by a person; bound to that result)
  *   - sensitive   (interface 2) a run field 'secret': a file (e.g. a PSK list of the customer) uploaded only for this
  *                 run - never a project file, never downloadable, removed when the run ends; results the run writes
  *                 into %JOB%/.sensitive/ are downloadable once (then removed), by write members
@@ -364,8 +366,8 @@ class ViewerPlugins
             if( !is_array( $b ) || !is_string( $b['name'] ?? null ) || !preg_match( '/^[a-z][a-z0-9_-]{0,30}$/', $b['name'] ) || isset( $blocks[$b['name']] ) )
                 throw new Exception( 'page ' . $page . ': a block needs a "name" (lower case, unique)' );
             $kind = $b['kind'] ?? null;
-            if( !in_array( $kind, array( 'form', 'table', 'approval', 'matrix', 'report' ), TRUE ) )
-                throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': "kind" must be form, table, approval, matrix or report' );
+            if( !in_array( $kind, array( 'form', 'table', 'approval', 'review', 'matrix', 'report' ), TRUE ) )
+                throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': "kind" must be form, table, approval, review, matrix or report' );
             if( $kind === 'report' )
             {
                 $blocks[$b['name']] = self::checkReport( 'page ' . $page . ', block ' . $b['name'], $b );
@@ -388,6 +390,23 @@ class ViewerPlugins
                     throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': a matrix needs "cells" (callable)' );
                 $blocks[$b['name']] = array( 'name' => $b['name'], 'kind' => 'matrix', 'title' => self::text( $b['title'] ?? $b['name'], 'title', 120 ),
                     'text' => self::text( $b['text'] ?? '', 'text', 1000 ), 'fields' => array(), 'cells' => $b['cells'], 'defaults' => null, 'check' => null );
+                continue;
+            }
+            // a review: the single items of the result of a run (the operations of a plan) with before / after, approved
+            // one by one - the viewer draws them from the data "items" gives
+            if( $kind === 'review' )
+            {
+                $where = 'page ' . $page . ', block ' . $b['name'];
+                $run = $b['run'] ?? null;
+                if( !is_string( $run ) || !isset( $runs[$plugin . '-' . $run] ) )
+                    throw new Exception( $where . ': "run" must name a run type of this plug-in (its result is reviewed)' );
+                if( !is_string( $b['file'] ?? null ) || !preg_match( '#^[A-Za-z0-9][A-Za-z0-9._-]{0,60}(/[A-Za-z0-9][A-Za-z0-9._-]{0,60})?\.json$#', $b['file'] ) )
+                    throw new Exception( $where . ': "file" must be a .json file of the run (at most one folder)' );
+                if( !isset( $b['items'] ) || !is_callable( $b['items'] ) )
+                    throw new Exception( $where . ': "items" (callable: the items of the result) is needed' );
+                $blocks[$b['name']] = array( 'name' => $b['name'], 'kind' => 'review', 'title' => self::text( $b['title'] ?? $b['name'], 'title', 120 ),
+                    'text' => self::text( $b['text'] ?? '', 'text', 1000 ), 'fields' => array(), 'run' => $plugin . '-' . $run, 'file' => $b['file'],
+                    'items' => $b['items'], 'defaults' => null, 'check' => null );
                 continue;
             }
             if( $kind === 'approval' )

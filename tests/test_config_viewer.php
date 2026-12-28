@@ -207,6 +207,22 @@ file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2,
     'projectTypes' => array( 'tmig' => array( 'title' => 'Tenant migration', 'roles' => array(
         'source' => array( 'title' => 'Tenant A', 'kind' => 'scm' ), 'target' => array( 'title' => 'Tenant B', 'kind' => 'scm', 'write' => TRUE ) ) ) ),
     'pages' => array( 'mig' => array( 'title' => 'Migration', 'projectTypes' => array( 'tmig' ), 'blocks' => array(
+            // a review: the items of the result of the run cmp, each approved or not (the viewer checks and cuts what the plug-in gives)
+            array( 'name' => 'rv', 'kind' => 'review', 'title' => 'Review', 'run' => 'cmp', 'file' => 'compare/diff.json',
+                'items' => function( \$d, \$page ) { return array(
+                    'head' => array( array( 'label' => 'Left', 'value' => 'TSG ' . \$d['left']['tsg_id'], 'sub' => 'B: ' . ( \$page->role( 'target' )['target'] ?? '-' ) ) ),
+                    'items' => array(
+                        array( 'id' => 'op-1', 'group' => array( 'area one', 'folder x', 'dropped' ), 'title' => 'first', 'badge' => 'update', 'tone' => 'change', 'text' => 'changed: subnets', 'needs' => array( 'op-2' ),
+                            'fields' => array( array( 'name' => 'subnets', 'before' => array( '10.1.0.0/24', '10.2.0.0/24' ), 'after' => array( '10.1.0.0/24' ) ),
+                                array( 'name' => 'nested', 'hint' => 'left_only', 'before' => null, 'after' => array( 'a' => array( 'b' => TRUE ) ) ),
+                                array( 'name' => 'long', 'kept' => TRUE, 'before' => str_repeat( 'x', 9000 ), 'after' => str_repeat( 'x', 9000 ) ) ) ),
+                        array( 'id' => 'op-2', 'group' => array( 'area one', 'folder x' ), 'title' => 'second', 'badge' => 'create', 'tone' => 'add', 'values_title' => 'New', 'values' => array( array( 'name' => 'name', 'value' => 'second' ) ) ),
+                        array( 'id' => 'op-3', 'group' => array( 'area two' ), 'title' => 'waits', 'locked' => 'op-9 is blocked: secret missing' ),
+                        array( 'id' => 'op-4', 'group' => array( 'area two' ), 'title' => 'needs a locked one', 'needs' => array( 'op-3' ) ),
+                        array( 'id' => 'op-5', 'group' => array( 'area two' ), 'title' => 'needs one that is not there', 'needs' => array( 'op-77' ), 'tone' => 'purple', 'notes' => array( 'a note' ) ),
+                        array( 'id' => 'op-6', 'title' => 'alone' ) ),
+                    'excluded' => array( array( 'group' => 'infra / locations', 'badge' => 'create', 'reason' => 'read-only', 'names' => array( 'one', 'two' ) ) ),
+                    'sections' => array( array( 'title' => 'Exceptions', 'columns' => array( 'Rule', 'Field' ), 'rows' => array( array( 'built-in', 'spn_name' ) ) ), array( 'title' => 'Warnings', 'lines' => array( 'w1' ) ) ) ); } ),
             array( 'name' => 'tenants', 'kind' => 'form', 'fields' => array( array( 'name' => 'note', 'type' => 'text' ) ),
                 'defaults' => function( \$page ) {
                     \$a = \$page->role( 'source' ); \$b = \$page->role( 'target' );
@@ -1385,7 +1401,7 @@ $b4 = array( $role( 'scm', '222', null ), $role( 'scm', '333', 'source' ), $role
     $m['writeAllowed']->invoke( null, $p3, 'scm', '222' ), $m['writeAllowed']->invoke( null, $p3, 'scm', '111' ), $m['writeAllowed']->invoke( null, $p3, 'scm', '333' ),
     $m['bindFits']->invoke( null, $p3, 'scm', '111' ), $m['bindFits']->invoke( null, $p3, 'scm', '333' ) );
 $tmProj = $alice->call( 'GET', $TM );
-$tmHint = $alice->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'][0]['defaults']['note']['hint'] ?? null;
+$tmHint = $alice->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'][1]['defaults']['note']['hint'] ?? null;
 $tmAgain = status( $alice->call( 'PUT', $TM . '/type', array( 'type' => null ) ) );
 $tmReset = status( $alice->call( 'DELETE', $TM . '/binding' ) );
 $tmAfter = array_column( $alice->call( 'GET', $TM )[1]['type']['roles'] ?? array(), 'target' );
@@ -1431,7 +1447,7 @@ $syOnlyA = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
 $syB1 = $syImport( '1234567802', time() - 200, array( '10.1.0.0/24' ) );
 // "Read live" of the SCM tab reads no configuration: its export is not taken, however new
 $syImport( '1234567801', time() - 10, array( '10.9.0.0/24' ), 'scm-pa' );
-$syHint = $alice->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'][0]['defaults']['note']['hint'] ?? '';
+$syHint = $alice->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'][1]['defaults']['note']['hint'] ?? '';
 $syNoCmp = $alice->call( 'POST', $TM . '/pg-next/runs', array() );
 $syRun1 = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
 $syRun1Done = waitRun( $alice, $TM . '/runs/' . ( $syRun1[1]['jid'] ?? '' ) );
@@ -1486,6 +1502,68 @@ foreach( array( 'gone' => 'left=%PROJECT%/jobs/' . $syGone . '/scm-export/123456
 }
 eq( $syStates, array_fill_keys( array( 'gone', 'hidden', 'up' ), array( 'failed', 'an input of the run (a' ) ) + array( 'db' => array( 'failed', 'a version of the run d' ) ),
     'plug-in run reads the project: the job runner takes only an export folder of an import / a .json result file of a run of this project - not one that is gone, no hidden file, no path out of the run' );
+// a review block (pages of plug-ins): the items of the newest result of a run with before / after, each approved or not
+$rvBlock = function( $client ) use ( $TM ) { foreach( $client->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'] ?? array() as $b ) if( $b['name'] === 'rv' ) return $b; return null; };
+$rvPut = function( $client, array $in ) use ( $TM ) { return $client->call( 'PUT', $TM . '/pages/pg-mig/blocks/rv', $in ); };
+$rv0 = $rvBlock( $alice );
+$rvItems = array_column( $rv0['items'] ?? array(), null, 'id' );
+eq( array( $rv0['kind'] ?? null, $rv0['plan']['jid'] ?? null, $rv0['token'] ?? null, $rv0['head'] ?? null, $rv0['counts'] ?? null, array_keys( $rvItems ),
+        $rvItems['op-1']['group'] ?? null, $rvItems['op-6']['group'] ?? null, array_key_exists( 'tone', $rvItems['op-5'] ?? array() ) ? $rvItems['op-5']['tone'] : 'x',
+        array_map( function( $i ) { return $i['locked']; }, $rvItems ),
+        $rv0['excluded'] ?? null, array_column( $rv0['sections'] ?? array(), 'title' ), $rv0['sections'][0]['rows'] ?? null, $rv0['sections'][1]['lines'] ?? null ),
+    array( 'review', $syRun2[1]['jid'] ?? 'x', ( $syRun2[1]['jid'] ?? 'x' ) . ':' . hash_file( 'sha256', $data . '/projects/' . $tmPid . '/jobs/' . ( $syRun2[1]['jid'] ?? 'x' ) . '/compare/diff.json' ),
+        array( array( 'label' => 'Left', 'value' => 'TSG 1234567801', 'sub' => 'B: 1234567802' ) ), array( 'items' => 6, 'approvable' => 3, 'approved' => 0 ),
+        array( 'op-1', 'op-2', 'op-3', 'op-4', 'op-5', 'op-6' ), array( 'area one', 'folder x' ), array( 'items' ), null,
+        array( 'op-1' => null, 'op-2' => null, 'op-3' => 'op-9 is blocked: secret missing', 'op-4' => 'needs op-3, which can not be approved', 'op-5' => 'needs op-77, which is not part of this review', 'op-6' => null ),
+        array( array( 'group' => 'infra / locations', 'badge' => 'create', 'reason' => 'read-only', 'count' => 2, 'names' => array( 'one', 'two' ) ) ), array( 'Exceptions', 'Warnings' ),
+        array( array( 'built-in', 'spn_name' ) ), array( 'w1' ) ),
+    'review block: the newest result of the run, the items of the plug-in checked (groups of two levels, unknown tone dropped); an item that needs a locked or missing one is locked; nothing approved at first' );
+$rvF = array_column( $rvItems['op-1']['fields'] ?? array(), null, 'name' );
+eq( array( $rvF['subnets']['before'] ?? null, $rvF['subnets']['after'] ?? null, array_key_exists( 'before', $rvF['nested'] ?? array() ) ? $rvF['nested']['before'] : 'x', strpos( (string)( $rvF['nested']['after'] ?? '' ), '"b": true' ) !== FALSE, $rvF['nested']['hint'] ?? null,
+        strlen( (string)( $rvF['long']['before'] ?? '' ) ), $rvF['long']['kept'] ?? null, $rvItems['op-2']['values'] ?? null, $rvItems['op-2']['values_title'] ?? null ),
+    array( array( '10.1.0.0/24', '10.2.0.0/24' ), array( '10.1.0.0/24' ), null, TRUE, 'left_only', 4000, TRUE, array( array( 'name' => 'name', 'value' => 'second' ) ), 'New' ),
+    'review block: a list of plain values stays a list (the page marks what leaves / comes), nested values as text, a long value is cut, a kept field is marked' );
+// approve: with what the item needs; refused: locked, unknown, both at once, nothing, a read member, a stale page
+$alice->call( 'PUT', $TM . '/members', array( 'user' => 'carol', 'role' => 'read' ) );
+$rvRead = $carol->call( 'PUT', $TM . '/pages/pg-mig/blocks/rv', array( 'approve' => array( 'op-6' ) ) );
+$alice->call( 'DELETE', $TM . '/members/carol' );
+$rvBad = $rvPut( $alice, array( 'approve' => array( 'op-3', 'op-4', 'nope', 'op-6' ), 'clear' => array( 'op-6' ) ) );
+$rvNone = $rvPut( $alice, array( 'approve' => array() ) );
+$rvStale = $rvPut( $alice, array( 'plan' => 'x:y', 'approve' => array( 'op-6' ) ) );
+$rvAfterBad = $rvBlock( $alice )['counts']['approved'] ?? null;
+$rv1 = $rvPut( $alice, array( 'plan' => $rv0['token'] ?? '', 'approve' => array( 'op-1' ) ) );
+$rv1i = array_column( $rv1[1]['items'] ?? array(), null, 'id' );
+$rv2 = $rvPut( $alice, array( 'approve' => array( 'op-6' ) ) );
+// taking back what another one needs takes that one back as well
+$rv3 = $rvPut( $alice, array( 'clear' => array( 'op-2' ) ) );
+$rv3i = array_column( $rv3[1]['items'] ?? array(), null, 'id' );
+eq( array( status( $rvRead ), status( $rvBad ), $rvBad[1]['fields'] ?? null, status( $rvNone ), status( $rvStale ), $rvAfterBad ),
+    array( 403, 400, array( 'nope' => 'not an item of this review', 'op-6' => 'approve and clear at once', 'op-3' => 'can not be approved: op-9 is blocked: secret missing',
+        'op-4' => 'can not be approved: needs op-3, which can not be approved' ), 400, 409, 0 ),
+    'review block: a read member approves nothing; locked / unknown items, approve and clear at once, an empty request and a page of an older result are refused - nothing is stored' );
+eq( array( status( $rv1 ), $rv1[1]['counts'] ?? null, $rv1i['op-1']['approved']['by'] ?? null, $rv1i['op-2']['approved']['by'] ?? null, abs( ( $rv1i['op-1']['approved']['at'] ?? 0 ) - time() ) < 60, array_key_exists( 'approved', $rv1i['op-6'] ?? array() ) ? $rv1i['op-6']['approved'] : 'x',
+        $rv2[1]['counts']['approved'] ?? null, status( $rv3 ), $rv3[1]['counts']['approved'] ?? null, array_key_exists( 'approved', $rv3i['op-1'] ?? array() ) ? $rv3i['op-1']['approved'] : 'x', $rv3i['op-6']['approved']['by'] ?? null, $rv3[1]['saved_by'] ?? null ),
+    array( 200, array( 'items' => 6, 'approvable' => 3, 'approved' => 2 ), 'alice', 'alice', TRUE, null, 3, 200, 1, null, 'alice', 'alice' ),
+    'review block: approving an item approves what it needs, with name and time; taking back what another item needs takes that one back as well' );
+// four eyes (owner): the person who made the result does not approve it, but can take an approval back; another member approves
+$alice->call( 'PUT', $TM . '/members', array( 'user' => 'bob', 'role' => 'write' ) );
+$alice->call( 'PUT', $TM . '/approvals', array( 'four_eyes' => TRUE ) );
+$rvFe = $rvPut( $alice, array( 'approve' => array( 'op-2' ) ) );
+$rvFeClear = $rvPut( $alice, array( 'clear' => array( 'op-6' ) ) );
+$rvBob = $rvPut( $bob, array( 'approve' => array( 'op-1', 'op-6' ) ) );
+$rvBobI = array_column( $rvBob[1]['items'] ?? array(), null, 'id' );
+// a new result of the run: the approvals of the older one do not count for it
+$syRun3 = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+waitRun( $alice, $TM . '/runs/' . ( $syRun3[1]['jid'] ?? '' ) );
+$rvNew = $rvBlock( $alice );
+$rvOld = $rvPut( $bob, array( 'plan' => $rv0['token'] ?? '', 'approve' => array( 'op-6' ) ) );
+eq( array( status( $rvFe ), $rvFe[1]['error'] ?? null, status( $rvFeClear ), $rvFeClear[1]['counts']['approved'] ?? null, $rvFeClear[1]['four_eyes'] ?? null,
+        status( $rvBob ), $rvBob[1]['counts']['approved'] ?? null, array( $rvBobI['op-1']['approved']['by'] ?? null, $rvBobI['op-2']['approved']['by'] ?? null, $rvBobI['op-6']['approved']['by'] ?? null ),
+        $rvNew['plan']['jid'] ?? null, $rvNew['counts']['approved'] ?? null, status( $rvOld ) ),
+    array( 403, 'four eyes: approved by another person than the one who made the plan', 200, 0, TRUE, 200, 3, array( 'bob', 'bob', 'bob' ), $syRun3[1]['jid'] ?? 'x', 0, 409 ),
+    'review block: four eyes - the planner takes back but does not approve, another member approves; a new result of the run starts without approvals, a page of the older one is refused' );
+$alice->call( 'PUT', $TM . '/approvals', array( 'four_eyes' => FALSE ) );
+$alice->call( 'DELETE', $TM . '/members/bob' );
 $alice->call( 'DELETE', $TM . '/binding' );
 // one area, several pages (mobile-users: Gateway / GlobalProtect / PAA): each page gets the endpoints it shows
 $muDir = $data . '/pa-job3/scm-export/1234567890/20261122-120000';
