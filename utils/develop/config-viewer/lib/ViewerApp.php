@@ -2468,6 +2468,23 @@ class ViewerApp
             $env['PANOSPHP_PLUGIN_PACKAGES'] = $package;
             $env['PANOSPHP_LICENSE'] = $licenceText;
         }
+        // a run type of a plug-in with notes of the viewer (x-tenant-… / x-approval…: its tenant and key, its approval): they never reach the
+        // tool. A run with a tenant: everything checked again now, the key store of the run (only this one entry, gone
+        // when the run ends), in=scm-api://<TSG> set by the viewer, and only this run reaches the network.
+        if( $pr !== null && $steps === null && ( ( $pr['tenant'] ?? null ) !== null || count( array_filter( $rawArgs, function( $a ) { return preg_match( '/^x-(tenant-|approval)/', $a ) === 1; } ) ) > 0 ) )
+        {
+            try
+            {
+                $steps = $this->pluginTenantSteps( $j, $rawArgs, $jobDir, $pr, $tool, $dataEnv );
+            }
+            catch( ViewerException $e )
+            {
+                $this->runnerFinish( (int)$j['id'], 'failed', $e->getMessage() );
+                return $this->runnerTake();
+            }
+            $args = $steps[0]['args'];
+            $rawArgs = $steps[0]['rawArgs'];
+        }
         return array( 'env' => $env, 'rawEnv' => $pr['env'] ?? array(), 'plugin' => $pr['plugin'] ?? null, 'pluginBuiltin' => $pr['builtin'] ?? FALSE,
             'pluginPackage' => $package, 'licence' => $licenceText,
             'id' => (int)$j['id'], 'type' => $j['type'], 'tool' => $tool, 'args' => $args, 'dir' => $jobDir, 'config' => $noIn ? null : $config,
@@ -2477,6 +2494,57 @@ class ViewerApp
             // steps of a run with more than one pan-os-php call (import); 'network': only this step reaches the network
             'steps' => $steps ?? array( array( 'tool' => $tool, 'args' => $args, 'rawArgs' => $rawArgs, 'network' => FALSE,
                 'rawEnv' => $dataEnv, 'env' => $this->resolveEnv( $dataEnv, $j['pid'], $jobDir ) ) ) );
+    }
+
+    /**
+     * the step of a run type of a plug-in whose arguments hold notes of the viewer (x-tenant-…, x-approval…): without
+     * them (other x-… arguments are the plug-in's own and stay). With a tenant ('tenant' of the run type): the role of the project is still bound to that tenant (and still
+     * 'write' for a run that writes), the key is still the one of the user who started the run, network is still on for
+     * the project and allowed for the user and the tenant - then the key store of the run and in=scm-api://<TSG>.
+     */
+    private function pluginTenantSteps( array $j, array $rawArgs, string $jobDir, array $pr, string $tool, array $dataEnv ): array
+    {
+        $x = array();
+        foreach( $rawArgs as $a )
+            if( preg_match( '/^x-tenant-(key|target|role|write)=(.*)$/', $a, $m ) )
+                $x[$m[1]] = $m[2];
+        $raw = array_values( array_filter( $rawArgs, function( $a ) { return preg_match( '/^x-(tenant-|approval)/', $a ) !== 1; } ) );
+        $network = FALSE;
+        if( ( $pr['tenant'] ?? null ) !== null || count( $x ) > 0 )
+        {
+            if( ( $pr['tenant'] ?? null ) === null || !preg_match( '/^scm:([0-9]{1,20})$/', (string)( $x['target'] ?? '' ), $m ) || ( $x['role'] ?? '' ) !== $pr['tenant']['role']
+                || ( ( $x['write'] ?? '' ) === 'yes' ) !== $pr['tenant']['write'] )
+                throw new ViewerException( 'the run does not fit its run type any more (the plug-in changed)' );
+            $tsg = $m[1];
+            $p = $this->q( 'SELECT * FROM projects WHERE pid = ?', array( $j['pid'] ) )->fetch();
+            $role = $p ? ( self::rolesOf( $p )[$pr['tenant']['role']] ?? null ) : null;
+            if( $role === null || $role['kind'] !== 'scm' || (string)$role['target'] !== $tsg )
+                throw new ViewerException( 'the role of the run is not bound to TSG ' . $tsg . ' any more' );
+            if( $pr['tenant']['write'] && ( empty( $role['write'] ) || !self::writeAllowed( $p, 'scm', $tsg ) ) )
+                throw new ViewerException( 'this project does not write into ' . $role['title'] . ' (any more)' );
+            $k = $this->q( "SELECT * FROM user_keys WHERE kid = ? AND user_id = ? AND kind = 'scm' AND target = ?", array( (string)( $x['key'] ?? '' ), (int)$j['user_id'], $tsg ) )->fetch();
+            if( !$k )
+                throw new ViewerException( 'the SCM key of the run does not exist any more' );
+            if( empty( $p['network'] ) )
+                throw new ViewerException( 'network is off for this project' );
+            if( ( $why = $this->networkRefusal( 'scm', $tsg, array( 'id' => (int)$j['user_id'] ) ) ) !== null )
+                throw new ViewerException( $why );
+            $secret = $this->unseal( $k['secret'] );
+            if( $secret === null )
+                throw new ViewerException( 'the API key can not be read (key of the installation changed?) - store it again' );
+            $old = umask( 0077 );
+            $ok = file_put_contents( $jobDir . '/.panconfkeystore', self::keystoreLine( 'scm', $tsg, null, $secret ) . "\n" ) !== FALSE;
+            umask( $old );
+            if( !$ok )
+                throw new ViewerException( 'the key store of the run can not be written' );
+            $this->q( 'UPDATE user_keys SET last_used = ? WHERE id = ?', array( time(), $k['id'] ) );
+            array_unshift( $raw, 'in=scm-api://' . $tsg );
+            $network = TRUE;
+        }
+        $projectDir = $this->dataDir . '/projects/' . $j['pid'];
+        return array( array( 'tool' => $tool, 'rawArgs' => $raw, 'network' => $network, 'rawEnv' => $dataEnv, 'env' => $this->resolveEnv( $dataEnv, $j['pid'], $jobDir ),
+            'args' => array_map( function( $a ) use ( $jobDir, $projectDir ) {
+                return str_replace( array( '%FILES%', '%JOB%', '%PROJECT%' ), array( $projectDir . '/files', $jobDir, $projectDir ), $a ); }, $raw ) ) );
     }
 
     /** 'running' (still wanted), 'cancelled', or null when the job / project was deleted */
@@ -2719,6 +2787,24 @@ class ViewerApp
             self::rmTree( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret' );
         if( $j && in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
             $this->importFinish( $j );
+        // a run type of a plug-in that reached a tenant: its key store goes, the key is taken out of run.log
+        elseif( $j && isset( $this->pluginRuns()[$j['type']] ) )
+        {
+            $dir = $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'];
+            if( is_file( $dir . '/.panconfkeystore' ) )
+            {
+                $line = trim( (string)file_get_contents( $dir . '/.panconfkeystore' ) );
+                $secret = substr( $line, strpos( $line, ':' ) + 1 );
+                @unlink( $dir . '/.panconfkeystore' );
+                if( $secret !== '' && is_file( $dir . '/run.log' ) )
+                {
+                    $log = (string)file_get_contents( $dir . '/run.log' );
+                    $clean = str_replace( array_filter( array_merge( array( $secret ), explode( '%', $secret ) ), function( $x ) { return strlen( $x ) >= 8; } ), '********', $log );
+                    if( $clean !== $log )
+                        file_put_contents( $dir . '/run.log', $clean );
+                }
+            }
+        }
     }
 
     /**

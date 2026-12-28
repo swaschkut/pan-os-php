@@ -407,7 +407,7 @@ function pluginMatrixBlock(base, key, b, reload) {
     const cell = (r, col, c) => el('td', { title: (c.title || '') + (c.at ? (c.title ? ' - ' : '') + fmtTime(c.at) : '') || null },
         c.state === 'none' && !c.text ? el('span', { class: 'muted', text: '-' }) : el('span', { class: PLUGIN_MATRIX_BADGE[c.state] || 'badge', text: text(c) }),
         c.action ? [' ', el('button', { type: 'button', class: 'small', text: c.action, title: 'start the run of this cell',
-            onclick: () => start({ row: r.key, column: col.key }, r.label + ' / ' + col.label) })] : null,
+            onclick: () => { if (c.confirm && !confirm(c.confirm)) return; start({ row: r.key, column: col.key }, r.label + ' / ' + col.label); } })] : null,
         links(c));
     const sub = r => [r.sub, r.at ? pluginMatrixTime(r.at) : ''].filter(x => x).join(' - ');
     // an action starts runs, deletes runs (with their result files - always asked) or saves project files (a file of the

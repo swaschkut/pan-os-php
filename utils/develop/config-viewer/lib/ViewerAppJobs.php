@@ -579,9 +579,37 @@ trait ViewerAppJobs
                 if( $f['required'] && ( !isset( $in[$f['name']] ) || $in[$f['name']] === '' || $in[$f['name']] === array() ) )
                     throw new ViewerException( $f['name'] . ' is needed', 400 );
             // a run that needs an approval: only with every area of the newest plan approved - it gets a copy of that plan
-            $approved = ( $plugin['approval'] ?? null ) !== null ? $this->approvalGate( $p, $plugin ) : null;
+            // (a review block: at least one item approved - the run gets the approval as a file and the run it belongs to)
+            $review = ( $plugin['approval']['kind'] ?? null ) === 'review' ? $this->reviewGate( $p, $plugin ) : null;
+            $approved = $review !== null ? $review['path'] : ( ( $plugin['approval'] ?? null ) !== null ? $this->approvalGate( $p, $plugin ) : null );
+            // a run that reaches the tenant of a role: the own SCM key of the person for that tenant, the network rules
+            $tenantArgs = ( $plugin['tenant'] ?? null ) !== null ? $this->pluginTenantCheck( $user, $p, $plugin ) : array();
+            if( $review !== null )
+            {
+                // once: one run of this run type per approved result - what was sent is not sent again
+                if( !empty( $plugin['once'] ) )
+                {
+                    $was = $this->q( "SELECT jid, state, started FROM jobs WHERE project_id = ? AND type = ? AND args LIKE ? ORDER BY id DESC",
+                        array( $p['id'], $type, '%"x-approval-run=' . $review['jid'] . '"%' ) )->fetchAll();
+                    foreach( $was as $w )
+                        if( $w['state'] !== 'cancelled' || $w['started'] !== null )
+                            throw new ViewerException( 'this result was used already: "' . $plugin['title'] . '" ran for it (run ' . substr( $w['jid'], 0, 8 ) . ', ' . $w['state']
+                                . ') - what was sent is not sent again. Read the tenant again and make a new plan.', 409 );
+                }
+                // needs: a finished run of another run type by the same person for exactly this approval, not too old
+                if( ( $plugin['needs'] ?? null ) !== null )
+                {
+                    $before = $this->q( "SELECT jid FROM jobs WHERE project_id = ? AND type = ? AND user_id = ? AND state = 'done' AND finished >= ? AND args LIKE ? ORDER BY id DESC LIMIT 1",
+                        array( $p['id'], $plugin['needs']['run'], $user['id'], time() - $plugin['needs']['max_age'], '%"x-approval=' . $review['name'] . '"%' ) )->fetch();
+                    if( $before === FALSE )
+                        throw new ViewerException( 'first "' . ( $this->pluginRuns()[$plugin['needs']['run']]['title'] ?? $plugin['needs']['run'] ) . '": it must have finished without an error for exactly these approvals, '
+                            . 'started by you, not more than ' . (int)( $plugin['needs']['max_age'] / 60 ) . ' minutes ago', 409 );
+                }
+                $tenantArgs[] = 'x-approval=' . $review['name'];
+                $tenantArgs[] = 'x-approval-run=' . $review['jid'];
+            }
             $run = new ViewerPluginRun( $in, function( $fid, $kind ) use ( $p ) { return $this->fileGet( $p, $fid, $kind ); }, $plugin['fields'], $approved,
-                $this->pluginRunReader( $p, $plugin ) );
+                $this->pluginRunReader( $p, $plugin, $review['jid'] ?? null ) );
             $args = ( $plugin['args'] )( $run );
             if( !is_array( $args ) )
                 throw new ViewerException( 'plug-in: no arguments', 500 );
@@ -589,7 +617,11 @@ trait ViewerAppJobs
                 if( !is_string( $a ) || strlen( $a ) > 4000 || preg_match( '/[\x00-\x1f]/', $a ) || preg_match( '/^(in|type|projectfolder)=/i', $a )
                     || ( preg_match( '/^out=/i', $a ) && strpos( $a, 'out=%JOB%/' ) !== 0 ) )
                     throw new ViewerException( 'plug-in: an argument is not allowed', 500 );
-            $args = array_values( $args );
+            // what the viewer notes for the job runner (never an argument of the tool): the key and tenant of the run, its approval
+            foreach( $args as $a )
+                if( preg_match( '/^x-(tenant-|approval)/', $a ) )
+                    throw new ViewerException( 'plug-in: an argument is not allowed', 500 );
+            $args = array_merge( array_values( $args ), $tenantArgs );
             if( !$plugin['bp'] )
                 unset( $in['bp'] );
             // another image for this run: one of the names of the installation (a request never names an image itself)
@@ -1730,5 +1762,46 @@ trait ViewerAppJobs
         // visibility not 100 % in A or B, with the value of both (compare-stats-not-100 of type=playbook-validation)
         return array( 'a' => $a['run'], 'b' => $b['run'], 'not_full' => StatsCompare::notFullBoth( $a['json'], $b['json'] ),
             'not_full_excluded' => StatsCompare::NOT_FULL_EXCLUDE ) + $r;
+    }
+    /**
+     * a run type of a plug-in with 'tenant' (role, write): the role of the project and its tenant, the own SCM key of
+     * the person for that tenant and the network rules - as an import, when the run is queued; the job runner checks
+     * all of it again when the run starts (pluginTenantSteps). A run that writes: only into a role marked 'write', only
+     * started by a person (never an API token), one at a time per project.
+     * @return string[] x-tenant-… arguments of the run (references only, no secret)
+     */
+    private function pluginTenantCheck( array $user, array $p, array $plugin ): array
+    {
+        $t = $plugin['tenant'];
+        $r = self::rolesOf( $p )[$t['role']] ?? null;
+        if( $r === null || $r['kind'] !== 'scm' )
+            throw new ViewerException( 'this run needs a project with the role "' . $t['role'] . '" (an SCM tenant) - the project type of the plug-in', 409 );
+        if( $r['target'] === null || !preg_match( '/^[0-9]{1,20}$/', (string)$r['target'] ) )
+            throw new ViewerException( 'the role ' . $r['title'] . ' is not bound to a tenant yet - import the tenant with this role first', 409 );
+        if( $t['write'] )
+        {
+            if( empty( $r['write'] ) || !self::writeAllowed( $p, 'scm', (string)$r['target'] ) )
+                throw new ViewerException( 'this project does not write into ' . $r['title'] . ' (the role is read only)', 403 );
+            if( isset( $user['token'] ) )
+                throw new ViewerException( 'a run that writes into a tenant is started by a person in the viewer, not by an API token', 403 );
+            if( ( $p['role'] ?? 'read' ) === 'read' )
+                throw new ViewerException( 'a run that writes into a tenant needs write permission in the project', 403 );
+            $busy = $this->q( "SELECT jid FROM jobs WHERE project_id = ? AND state IN ('waiting','queued','running') AND args LIKE '%\"x-tenant-write=yes\"%' ORDER BY id LIMIT 1", array( $p['id'] ) )->fetch();
+            if( $busy )
+                throw new ViewerException( 'a run that writes into a tenant is already queued / running in this project (run ' . substr( $busy['jid'], 0, 8 ) . ')', 409 );
+        }
+        $k = $this->q( "SELECT * FROM user_keys WHERE user_id = ? AND kind = 'scm' AND target = ?", array( $user['id'], (string)$r['target'] ) )->fetch();
+        if( $k === FALSE )
+            throw new ViewerException( 'you have no SCM key of ' . $r['title'] . ' (TSG ' . $r['target'] . ') - the run uses your own key: Account, My API keys', 409 );
+        if( isset( $user['token'] ) )
+            $this->tokenKeyCheck( $user, $k, 'read' );
+        // the order of the reasons as for an import: installation, project, target
+        if( !$this->networkGet()['enabled'] )
+            throw new ViewerException( (string)$this->networkRefusal( 'scm', (string)$r['target'], $user ), 403 );
+        if( empty( $p['network'] ) )
+            throw new ViewerException( 'network is off for this project (the owner turns it on)', 403 );
+        if( ( $why = $this->networkRefusal( 'scm', (string)$r['target'], $user ) ) !== null )
+            throw new ViewerException( $why, 403 );
+        return array( 'x-tenant-key=' . $k['kid'], 'x-tenant-target=scm:' . $r['target'], 'x-tenant-role=' . $t['role'], 'x-tenant-write=' . ( $t['write'] ? 'yes' : 'no' ) );
     }
 }

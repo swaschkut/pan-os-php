@@ -345,6 +345,21 @@ trait ViewerAppPluginPages
             $roles = self::rolesOf( $p );
             if( $what === 'role' && count( $args ) === 1 )
                 return $roles[$args[0]] ?? null;
+            // a small JSON result file of a run of a run type of this plug-in (ViewerPluginPage::runJson)
+            if( $what === 'run-json' && count( $args ) === 2 && $pg !== null )
+            {
+                if( !is_string( $args[0] ) || !preg_match( '/^[0-9a-f]{32}$/', $args[0] ) || !is_string( $args[1] )
+                    || !preg_match( '#^[A-Za-z0-9][A-Za-z0-9._-]{0,80}(/[A-Za-z0-9][A-Za-z0-9._-]{0,80})?\.json$#', $args[1] ) )
+                    return null;
+                $j = $this->q( 'SELECT type FROM jobs WHERE project_id = ? AND jid = ?', array( $p['id'], $args[0] ) )->fetch();
+                if( $j === FALSE || ( $this->pluginRuns()[$j['type']]['plugin'] ?? null ) !== $pg['plugin'] )
+                    return null;
+                $f = $this->jobDir( $p, $args[0] ) . '/' . $args[1];
+                if( !is_file( $f ) || is_link( $f ) || is_link( dirname( $f ) ) || filesize( $f ) > 2097152 )
+                    return null;
+                $d = json_decode( (string)file_get_contents( $f ), TRUE );
+                return is_array( $d ) ? $d : null;
+            }
             // the newest import of the tenant of a role that still has its JSON export (read only; never a path)
             if( $what === 'role-export' && count( $args ) === 1 )
             {
@@ -488,7 +503,7 @@ trait ViewerAppPluginPages
                     $c = $m['cells'][$row['key']][$ck] ?? null;
                     if( !is_array( $c ) )
                     {
-                        $row['cells'][] = array( 'state' => 'none', 'text' => '', 'title' => '', 'at' => null, 'run' => null, 'files' => array(), 'compare' => null, 'action' => null, 'diff' => FALSE );
+                        $row['cells'][] = array( 'confirm' => null, 'state' => 'none', 'text' => '', 'title' => '', 'at' => null, 'run' => null, 'files' => array(), 'compare' => null, 'action' => null, 'diff' => FALSE );
                         continue;
                     }
                     $state = in_array( $c['state'] ?? 'none', self::MATRIX_STATES, TRUE ) ? $c['state'] ?? 'none' : 'none';
@@ -503,7 +518,9 @@ trait ViewerAppPluginPages
                         ? array( $cmp[0], $cmp[1] ) : null;
                     // action: a run the viewer starts for this cell (the browser gets the label only - POST …/run names the cell)
                     $act = self::matrixRun( $c['action']['run'] ?? null ) !== null ? $txt( $c['action']['label'] ?? 'start', 40 ) : null;
-                    $row['cells'][] = array( 'state' => $state, 'text' => $txt( $c['text'] ?? '', 200 ), 'title' => $txt( $c['title'] ?? '', 1000 ), 'at' => $at( $c['at'] ?? null ),
+                    // confirm: a question the page asks before it starts the run of the cell (a run that sends)
+                    $ask = $act !== null && isset( $c['action']['confirm'] ) ? $txt( $c['action']['confirm'], 400 ) : '';
+                    $row['cells'][] = array( 'confirm' => $ask !== '' ? $ask : null, 'state' => $state, 'text' => $txt( $c['text'] ?? '', 200 ), 'title' => $txt( $c['title'] ?? '', 1000 ), 'at' => $at( $c['at'] ?? null ),
                         'run' => $run, 'files' => $files, 'compare' => $cmp, 'action' => $act, 'diff' => $run !== null && $jids[$run] );
                 }
                 $out['rows'][] = $row;
@@ -823,9 +840,22 @@ trait ViewerAppPluginPages
      * finished run of another run type of the same plug-in. Each as the run sees it (%PROJECT%/jobs/…); 409 with what is
      * missing. The job runner checks the argument again (runnerTake).
      */
-    private function pluginRunReader( array $p, array $plugin ): callable
+    private function pluginRunReader( array $p, array $plugin, ?string $approvedJid = null ): callable
     {
-        return function( string $what, ...$args ) use ( $p, $plugin ) {
+        return function( string $what, ...$args ) use ( $p, $plugin, $approvedJid ) {
+            // a file of the run whose result was approved (a review): next to the reviewed file
+            if( $what === 'approved-result' )
+            {
+                $file = (string)( $args[0] ?? '' );
+                if( $approvedJid === null )
+                    throw new ViewerException( 'plug-in: approvedResult() needs a review block as "approval"', 500 );
+                if( !preg_match( '#^[A-Za-z0-9][A-Za-z0-9._-]{0,80}(/[A-Za-z0-9][A-Za-z0-9._-]{0,80})?\.json$#', $file ) )
+                    throw new ViewerException( 'plug-in: approvedResult() takes a .json file of the run (at most one folder)', 500 );
+                $path = $this->jobDir( $p, $approvedJid ) . '/' . $file;
+                if( !is_file( $path ) || is_link( $path ) )
+                    throw new ViewerException( 'the run whose result was approved (' . substr( $approvedJid, 0, 8 ) . ') has no ' . $file . ' - start it again and review the new result', 409 );
+                return '%PROJECT%/jobs/' . $approvedJid . '/' . $file;
+            }
             if( $what === 'role-export' )
             {
                 $role = (string)( $args[0] ?? '' );
@@ -1188,6 +1218,47 @@ trait ViewerAppPluginPages
         $stored = $this->pluginPageStored( $p, $key, $pg );
         $saved = array_map( function( $x ) { return $x['values']; }, $stored );
         return $this->reviewBlockPublic( $p, $b, $stored[$b['name']], new ViewerPluginPage( $saved, $this->pluginReader( $p, $pg, $saved ) ) );
+    }
+
+    /**
+     * a run type with 'approval' that names a review block: refused unless at least one item of the newest result is
+     * approved. Then the approval as a file of its own (plugin-pages/<page>/approved/<32 hex>.json: the run of the
+     * result, the sha256 of the reviewed file, the approved items, who approved which when) - what the run gets with
+     * ViewerPluginRun::approved(); a later change of the approvals does not change what a queued run sends.
+     * @return array path (%PROJECT%/…), name (of the file), jid (the run whose result was approved)
+     */
+    private function reviewGate( array $p, array $plugin ): array
+    {
+        $key = $plugin['approval']['page'];
+        $pg = $this->pluginPage( $key );
+        $b = $pg['blocks'][$plugin['approval']['block']];
+        $stored = $this->pluginPageStored( $p, $key, $pg );
+        $saved = array_map( function( $x ) { return $x['values']; }, $stored );
+        $s = $this->reviewState( $p, $b, $stored[$b['name']], new ViewerPluginPage( $saved, $this->pluginReader( $p, $pg, $saved ) ) );
+        if( $s['plan'] === null || $s['error'] !== null )
+            throw new ViewerException( $s['error'] ?? 'nothing is approved: there is no result to review yet (' . $b['title'] . ')', 409 );
+        $approvals = array();
+        foreach( $s['items'] as $it )
+            if( $it['approved'] !== null )
+                $approvals[$it['id']] = $it['approved'];
+        if( count( $approvals ) === 0 )
+            throw new ViewerException( 'nothing is approved: tick what may be sent and save the approvals first (' . $b['title'] . ')', 409 );
+        ksort( $approvals );
+        $doc = array( 'schema' => 'pan-os-php-viewer-review-approval', 'version' => 1, 'page' => $key, 'block' => $b['name'],
+            'run' => array( 'jid' => $s['plan']['jid'], 'type' => $b['run'], 'by' => $s['plan']['by'], 'finished' => $s['plan']['finished'] ),
+            'file' => $b['file'], 'sha256' => $s['hash'], 'items' => array_keys( $approvals ), 'approvals' => $approvals );
+        $json = json_encode( $doc, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n";
+        $dir = $this->pluginPageDir( $p, $key ) . '/approved';
+        if( !is_dir( $dir ) )
+            mkdir( $dir, 0700, TRUE );
+        $name = substr( hash( 'sha256', $json ), 0, 32 ) . '.json';
+        if( !is_file( $dir . '/' . $name ) )
+        {
+            file_put_contents( $dir . '/' . $name . '.tmp', $json );
+            @chmod( $dir . '/' . $name . '.tmp', 0600 );
+            rename( $dir . '/' . $name . '.tmp', $dir . '/' . $name );
+        }
+        return array( 'path' => '%PROJECT%/plugin-pages/' . $key . '/approved/' . $name, 'name' => $name, 'jid' => $s['plan']['jid'] );
     }
 
     /**

@@ -203,7 +203,15 @@ file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2,
             'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ),
                 'name-map=' . \$run->result( 'cmp', 'compare/diff.json' ), 'out=' . \$run->out( 'compare' ) ); } ),
         'badres' => array( 'tool' => 'scm-compare', 'input' => 'none', 'args' => function( \$run ) { return array( 'name-map=' . \$run->result( 'cmp', '../diff.json' ) ); } ),
-        'badrun' => array( 'tool' => 'scm-compare', 'input' => 'none', 'args' => function( \$run ) { return array( 'name-map=' . \$run->result( 'nosuch', 'diff.json' ) ); } ) ),
+        'badrun' => array( 'tool' => 'scm-compare', 'input' => 'none', 'args' => function( \$run ) { return array( 'name-map=' . \$run->result( 'nosuch', 'diff.json' ) ); } ),
+        // runs that reach the tenant of a role with the key of the person, for what was approved in the review block rv:
+        // 'dry' reads, 'send' writes (only after a dry of the same approval, once per result)
+        'dry' => array( 'title' => 'Dry', 'tool' => 'scm-compare', 'input' => 'none', 'tenant' => array( 'role' => 'target', 'write' => FALSE ), 'approval' => 'mig/rv',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'name-map=' . \$run->approved(),
+                'ignore-fields=' . basename( \$run->approvedResult( 'compare/diff.json' ) ), 'out=' . \$run->out( 'compare' ) ); } ),
+        'send' => array( 'title' => 'Send', 'tool' => 'scm-compare', 'input' => 'none', 'tenant' => array( 'role' => 'target', 'write' => TRUE ), 'approval' => 'mig/rv',
+            'needs' => array( 'run' => 'dry', 'max_age' => 600 ), 'once' => TRUE,
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'out=' . \$run->out( 'compare' ) ); } ) ),
     'projectTypes' => array( 'tmig' => array( 'title' => 'Tenant migration', 'roles' => array(
         'source' => array( 'title' => 'Tenant A', 'kind' => 'scm' ), 'target' => array( 'title' => 'Tenant B', 'kind' => 'scm', 'write' => TRUE ) ) ) ),
     'pages' => array( 'mig' => array( 'title' => 'Migration', 'projectTypes' => array( 'tmig' ), 'blocks' => array(
@@ -1564,6 +1572,60 @@ eq( array( status( $rvFe ), $rvFe[1]['error'] ?? null, status( $rvFeClear ), $rv
     'review block: four eyes - the planner takes back but does not approve, another member approves; a new result of the run starts without approvals, a page of the older one is refused' );
 $alice->call( 'PUT', $TM . '/approvals', array( 'four_eyes' => FALSE ) );
 $alice->call( 'DELETE', $TM . '/members/bob' );
+// a run type of a plug-in that reaches the tenant of a role ('tenant') and takes a review block as its approval: the own
+// SCM key of the person, the network rules, in= set by the viewer; 'needs' (a run before), 'once' (one run per result)
+$tnNothing = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
+$rvPut( $alice, array( 'approve' => array( 'op-6' ) ) );
+$tnNoKey = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
+$tnKey = $alice->call( 'POST', 'keys', array( 'kind' => 'scm', 'target' => '1234567802', 'client_id' => 'synthetic-client-0001', 'client_secret' => 'Synthetic-Secret-0001' ) );
+$tnNoNet = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
+$alice->call( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'tsg:1234567802' ) );
+$tnNoProjectNet = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
+$alice->call( 'PUT', $TM . '/network', array( 'enabled' => TRUE ) );
+$tnSendEarly = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+$tnDry = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
+$tnDryDone = waitRun( $alice, $TM . '/runs/' . ( $tnDry[1]['jid'] ?? '' ) );
+$tnDryDir = $data . '/projects/' . $tmPid . '/jobs/' . ( $tnDry[1]['jid'] ?? 'x' );
+$tnDryLog = (string)@file_get_contents( $tnDryDir . '/run.log' );
+$tnApproval = null;
+foreach( (array)( $tnDry[1]['args'] ?? array() ) as $a )
+    if( strpos( $a, 'name-map=%PROJECT%/plugin-pages/pg-mig/approved/' ) === 0 )
+        $tnApproval = json_decode( (string)@file_get_contents( $data . '/projects/' . $tmPid . '/' . substr( $a, 19 ) ), TRUE );
+// the dry run did not end without an error (the tool refuses the arguments): the send still waits for one that did
+$tnSendAfterFailed = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+// a dry run of exactly this approval that finished without an error, by alice
+$tnX = array_values( array_filter( (array)( $tnDry[1]['args'] ?? array() ), function( $a ) { return strpos( $a, 'x-approval' ) === 0; } ) );
+$syDb->prepare( "INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created, started, finished) VALUES (?,?,?,?,?,?,?,?,?,?)" )
+    ->execute( array( bin2hex( random_bytes( 16 ) ), $syProjectId, 0, $syAliceId, 'pg-dry', json_encode( $tnX ), 'done', time() - 20, time() - 20, time() - 10 ) );
+// another approval than the one of the dry run: the send needs a dry run of exactly what is approved now
+$rvPut( $alice, array( 'approve' => array( 'op-1' ) ) );
+$tnSendOther = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+$rvPut( $alice, array( 'clear' => array( 'op-2' ) ) );
+$tnSend = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+waitRun( $alice, $TM . '/runs/' . ( $tnSend[1]['jid'] ?? '' ) );
+$tnSendAgain = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+$msg = function( $r, $n ) { return substr( $r[1]['error'] ?? '', 0, $n ); };
+eq( array( status( $tnNothing ), $msg( $tnNothing, 19 ), status( $tnNoKey ), $msg( $tnNoKey, 46 ), status( $tnKey ), status( $tnNoNet ), status( $tnNoProjectNet ), $msg( $tnNoProjectNet, 31 ),
+        status( $tnSendEarly ), $msg( $tnSendEarly, 11 ) ),
+    array( 409, 'nothing is approved', 409, 'you have no SCM key of Tenant B (TSG 123456780', 201, 403, 403, 'network is off for this project', 409, 'first "Dry"' ),
+    'plug-in run with a tenant: nothing approved, no own SCM key of the tenant of the role, network off (installation / project), no run before it - refused with the reason' );
+eq( array( status( $tnDry ), array_values( array_filter( (array)( $tnDry[1]['args'] ?? array() ), function( $a ) { return strpos( $a, 'x-tenant-' ) === 0 && strpos( $a, 'x-tenant-key=' ) !== 0; } ) ),
+        count( array_filter( (array)( $tnDry[1]['args'] ?? array() ), function( $a ) { return strpos( $a, 'in=' ) === 0 || strpos( $a, 'Synthetic-Secret' ) !== FALSE; } ) ),
+        in_array( 'ignore-fields=diff.json', (array)( $tnDry[1]['args'] ?? array() ), TRUE ),
+        $tnApproval['schema'] ?? null, $tnApproval['items'] ?? null, $tnApproval['approvals']['op-6']['by'] ?? null, $tnApproval['run']['jid'] ?? null, $tnApproval['file'] ?? null,
+        in_array( $tnDryDone[1]['state'] ?? null, array( 'done', 'failed' ), TRUE ), is_file( $tnDryDir . '/.panconfkeystore' ), strpos( $tnDryLog, 'Synthetic-Secret' ) === FALSE ),
+    array( 202, array( 'x-tenant-target=scm:1234567802', 'x-tenant-role=target', 'x-tenant-write=no' ), 0, TRUE,
+        'pan-os-php-viewer-review-approval', array( 'op-6' ), 'alice', $syRun3[1]['jid'] ?? 'x', 'compare/diff.json', TRUE, FALSE, TRUE ),
+    'plug-in run with a tenant and a review as approval: queued with the tenant of the role and a reference to the key (no secret, no in= of the plug-in); approved() is the approval as a file, approvedResult() a file of the approved run; the key store of the run is gone when it ends' );
+eq( array( status( $tnSendAfterFailed ), status( $tnSendOther ), $msg( $tnSendOther, 11 ), status( $tnSend ),
+        count( array_filter( (array)( $tnSend[1]['args'] ?? array() ), function( $a ) { return $a === 'x-tenant-write=yes'; } ) ), status( $tnSendAgain ), $msg( $tnSendAgain, 29 ) ),
+    array( 409, 409, 'first "Dry"', 202, 1, 409, 'this result was used already:' ),
+    'plug-in run with "needs" and "once": only after a run of the named type that finished without an error for exactly the approvals of now; one run per result - a second one is refused' );
+$alice->call( 'PUT', $TM . '/network', array( 'enabled' => FALSE ) );
+$alice->call( 'PUT', 'network', array( 'enabled' => FALSE ) );
+foreach( (array)( $alice->call( 'GET', 'keys' )[1]['keys'] ?? array() ) as $tnK )
+    if( ( $tnK['target'] ?? '' ) === '1234567802' )
+        $alice->call( 'DELETE', 'keys/' . $tnK['kid'] );
 $alice->call( 'DELETE', $TM . '/binding' );
 // one area, several pages (mobile-users: Gateway / GlobalProtect / PAA): each page gets the endpoints it shows
 $muDir = $data . '/pa-job3/scm-export/1234567890/20261122-120000';
@@ -3082,7 +3144,7 @@ eq( status( $alice->call( 'DELETE', $G ) ), 200, 'grants project deleted' );
 
 // ---- 12p. plug-ins: run types, file kinds
 $m = $alice->call( 'GET', 'meta' )[1]['plugins'] ?? array();
-eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'pg-cmp', 'pg-next', 'pg-badres', 'pg-badrun', 'sec-use' ), 'plug-ins: run types in meta' );
+eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'pg-cmp', 'pg-next', 'pg-badres', 'pg-badrun', 'pg-dry', 'pg-send', 'sec-use' ), 'plug-ins: run types in meta' );
 eq( array( $m['kinds'] ?? null, $m['runs']['example-tag-rules']['fields'][0]['kind'] ?? null, $m['runs']['example-tag-rules']['result'] ?? null ),
     array( array( 'example-taglist' => 'tag list (JSON)', 'mig-source' => 'source' ), 'file:example-taglist', TRUE ), 'plug-ins: file kind and fields in meta' );
 eq( array( $m['rawKinds'] ?? null, $m['runs']['mig-import']['input'] ?? null, $m['runs']['mig-import']['fields'][0]['options'] ?? null ), array( array( 'mig-source' ), 'none', array( 'ciscoswitch' => 'Cisco switch', 'ciscoisr' => 'Cisco router' ) ), 'plug-ins: raw kind, run without a version, options in meta' );

@@ -710,6 +710,34 @@ A plug-in is PHP code inside the web part and the job runner - install only what
 * A page shows which import that is: `ViewerPluginPage::roleExport( '<role>' )` - jid, tsg, finished, by, created_at,
   areas; null when there is none. Never a path.
 
+**A run that reaches a tenant** (after a review: dry run, send) - a run type without a version declares
+
+```php
+'dry'  => array( 'tool' => '…', 'input' => 'none', 'tenant' => array( 'role' => 'b', 'write' => FALSE ), 'approval' => 'sync/review',
+    'args' => function( $run ) { return array( 'plan=' . $run->approvedResult( 'plan/plan.json' ), 'approval=' . $run->approved(), 'out=' . $run->out( 'apply' ) ); } ),
+'send' => array( 'tool' => '…', 'input' => 'none', 'tenant' => array( 'role' => 'b', 'write' => TRUE ), 'approval' => 'sync/review',
+    'needs' => array( 'run' => 'dry', 'max_age' => 1800 ), 'once' => TRUE, 'args' => … ),
+```
+
+* `tenant`: the role (kind scm) must be bound. The run uses the **own SCM key of the person** for that tenant - none:
+  refused. Network as for an import (installation, project, the tenant allowed for the user), checked when the run is
+  queued and again when it starts. The viewer adds `in=scm-api://<TSG>` itself; the run gets a key store with this one
+  entry (removed when it ends, the key taken out of `run.log`) and is the only step with network.
+* `'write' => TRUE`: only into a role marked `write`, only with `approval`, write members only, **never by an API
+  token**, one such run per project at a time.
+* `approval` naming a **review block**: refused unless at least one item is approved. `$run->approved()` is the approval
+  as a file - `{schema: pan-os-php-viewer-review-approval, run: {jid, …}, file, sha256 (of the reviewed file), items:
+  [ids], approvals: {id: {by, at}}}` as it was when the run was queued; `$run->approvedResult( '<file>' )` a `.json` of
+  the run whose result was approved (the plan next to the reviewed file). The tool must check that the approval fits
+  the plan it gets.
+* `needs`: only after a run of that run type that finished **without an error** for exactly these approvals, started
+  by the same person, not older than `max_age` seconds (60 … 86400). `once`: one run of this type per approved result,
+  also when it failed.
+* A page shows what a run did: `ViewerPluginPage::runJson( <jid of runs()>, '<file>.json' )` (at most 2 MB, any state of
+  the run). A cell action of a matrix may ask first: `'action' => array( 'label', 'run', 'confirm' => '…' )`.
+* Arguments named `x-tenant-…` / `x-approval…` are the notes of the viewer for the job runner: a plug-in can not give
+  them, and they never reach the tool.
+
 **Files of a plug-in in its runs:** a run type can set environment variables for pan-os-php (`'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/parser' )`; names `PANOSPHP_…`, not `PANOSPHP_VIEWER_…`; `%PLUGIN%` is the folder of the plug-in). With one container per run that folder is mounted read-only at `/plugin`. Actions of a plug-in: `'env' => array( 'PANOSPHP_LOADPLUGIN' => '%PLUGIN%/actions-<type>.php' )` - pan-os-php loads these files as with `loadplugin=` (a licensed package: `ppp://<name>/…`, only when the licence holds its feature).
 
 **Raw data for an HTML result:** a run type can declare exports of the version it ran on - `'exports' => array( 'av' => array( 'title' => 'Antivirus profiles', 'type' => 'securityprofile', 'securityprofiletype' => 'virus', 'fields' => array( 'BestPractice', 'Visibility' ) ) )` (also `ruletype`, `devicetype`, `template`; always `exportToExcel`, every location). The page in the sandbox shows a button per name next to its data and can only send that name (`postMessage`: `hello`, `export`, `open`); the viewer starts the export as "Export as file" does (same checks, tab "Exports"), answers with its state and opens the file in a tab of its own. An export that is there already is used again. No access to the API or the network for the page; outside of the viewer nobody answers and the page hides its buttons (js/run-file.js, `runFileSourceData()`). A page can also hand over a JPEG it made (`save`) - the sandbox may not download, the viewer saves it (`runFileSave()`).
@@ -931,7 +959,8 @@ draws everything from the data of the plug-in:
 * Four eyes of the project: the person who made the result does not approve it. An API token never approves.
 * Limits: 5000 items, 300 fields per item, 4000 characters per value, 500 entries per list (`ViewerApp::REVIEW_…`; a
   plug-in sees by `defined( 'ViewerApp::REVIEW_ITEMS' )` that the viewer knows the block).
-* No run starts by a review yet: `'approval'` of a run type names an approval block.
+* A run type may name a review block as its `'approval'` (see "A run that reaches a tenant"): it starts with at least
+  one approved item and gets the approval as a file.
 
 **Project types** - a project with roles, each bound to its own device / tenant (e.g. a tenant migration: source and
 target SCM tenant in one project); pages can belong to project types:
