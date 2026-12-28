@@ -360,7 +360,10 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         $json = json_decode($text, TRUE);
         if( !is_array($json) || !isset($json['data']) || !is_array($json['data']) || ( count($json['data']) > 0 && !array_is_list($json['data']) ) )
         {
-            if( !is_array($json) || array_key_exists('data', $json) )
+            // ( the record of an endpoint that did not answer - status error / unavailable, data null: the export says so
+            //   itself in its manifest and checklist, no warning per file )
+            $notAnswered = is_array($json) && !isset($json['data']) && isset($json['status']) && is_string($json['status']) && $json['status'] !== 'ok';
+            if( !$notAnswered && ( !is_array($json) || array_key_exists('data', $json) ) )
                 mwarning( "scm-export://: '" . $short . "' is no JSON with a list 'data' - ignored", null, FALSE );
             return null;
         }

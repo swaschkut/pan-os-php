@@ -74,9 +74,14 @@ where needed) and has one of three shapes:
 | `kv` | `values` label → value, optional `select` (row that identifies the table, e.g. `Region = Worldwide`) | infrastructure settings, routing, IP pools, network services per region |
 | `matrix` | `columns` = profiles, `values` "parameter" → value per profile | GlobalProtect app settings (agent profiles), tunnel settings (tunnel profiles) |
 
+Beside `tables` the file has `texts`: values that stand in a line of text of the template, not in a table - each
+with the `heading` the line stands under, its `label` and the `value` (the line `<label>: …` becomes
+`<label>: <value>`): the Prisma Access version, the dataplane PAN-OS version and the release type.
+
 Values follow the conventions of the document: `Not Configured`, `Prisma Access Default`, `Enabled` / `Disabled`;
-`not in export` marks what the export does not contain (CSP account, licences, tenant name, ZTNA connectors, Cloud
-Identity Engine). The document builder (claude.ai project, `templates/`) fills the as-built Word template with it:
+`not in export` marks what the export does not contain (tenant name, parent TSG, ZTNA connectors). The CSP account
+and the subscriptions come from the area `tenant`, the Cloud Identity Engine directories from the area `cie` - an
+export without these areas has `not in export` / no table there. The document builder (claude.ai project, `templates/`) fills the as-built Word template with it:
 load the template and `asbuilt-data.json`, document type *As-built*, output step.
 
 ## Secrets

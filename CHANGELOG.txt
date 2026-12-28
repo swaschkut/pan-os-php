@@ -473,7 +473,16 @@ UTIL:
   - type=rule in=scm-api:// / in=scm-export:// | CHANGED: also loads the decryption rules and their profiles (ruletype=decryption / ruletype=any) - before type=rule did not read them from Strata Cloud Manager; the filter and the columns cover them. The default ruletype=security shows the same rules as before
   - the config viewer offers the filters and the option (utils/lib/util_action_filter.json rebuilt)
   test: tests/test_reached_devices.php
+* type=scm-report, as-built data (report/asbuilt-data.json for the document builder) - more of the export goes into the document |
+  - Subscriptions: one row per instance of the tenant (CSP account, TSG, instance name, application / licence) from the area tenant - before one row "not in export"
+  - Prisma Access Version: NEW list "texts" (heading, label, value) for values that stand in a line of text of the template - dataplane PAN-OS version, Prisma Access version, release type (Preferred / Innovation)
+  - GlobalProtect authentication: the authentication method is the kind of the authentication profile (SAML, Cloud Identity Engine, Local Database, LDAP, RADIUS, TACACS+, Kerberos) - before "not in export"
+  - Group Mapping Settings: Cloud Identity Engine Integration with the directories of the tenant (area cie)
+  - Mobile Users - Explicit Proxy: the locations per region (the form of the internal API was not read)
+  - Prisma Access Agent: an empty client authentication is no row (before one row "Any / not in export / not in export"); the agent domain name is "Not Configured" when the endpoint answered without one
+  test: tests/test_scm_asbuilt_data.php
 BUGFIX:
+* in=scm-export:// | no warning "… is no JSON with a list 'data' - ignored" for the file of an endpoint that did not answer (status error / unavailable, data null): the export names these in its manifest and checklist. An export with device settings that answer HTTP 500 for every firewall gave several thousand of these lines. The warning stays for a file whose data is no list
 * SCM (in=scm-export:// / scm-api://): decryption rules count as a use | type=address, service, tag, zone, variable and the mergers address-merger, addressgroup-merger, service-merger, servicegroup-merger, tag-merger load the decryption rules (and the decryption profiles they name) next to the security and NAT rules. Before, an object or variable that only a decryption rule names
   - was "unused": filter (object is.unused) / (object is.unused.recursive) matched it - also for actions=delete
   - had an empty "where used" (exportToExcel … WhereUsed) and was not counted in "used" / "used by" of type=variable
