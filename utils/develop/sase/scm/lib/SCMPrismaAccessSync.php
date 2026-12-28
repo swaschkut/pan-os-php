@@ -47,7 +47,12 @@ class SCMPrismaAccessSync
 
     public $diff;
     public $options = array( 'source' => 'left', 'mode' => 'additive', 'allow_delete' => false, 'allow_infra' => false, 'allow_network' => false, 'allow_dlp' => false,
-        'areas' => null, 'containers' => null, 'types' => null, 'cross_tenant' => false );
+        'areas' => null, 'containers' => null, 'types' => null, 'cross_tenant' => false,
+        // exceptions of the sync: rules of the caller ( readExceptions() ) and the built-in ones for two different tenants
+        'exceptions' => array(), 'default_exceptions' => true );
+
+    /** the rules of this plan: [ rule + 'default' => bool, 'used' => count ] */
+    private $exceptionRules = array();
 
     /** side data: ['dir', 'manifest', 'index' => [area|container|endpoint => meta], 'files' => cache] */
     private $src;
@@ -124,6 +129,13 @@ class SCMPrismaAccessSync
         $this->opIndex = array();
         $this->warnings = array();
         $this->conflicts = array();
+        $this->exceptionRules = array();
+        // two different tenants: the values that belong to a tenant; then the rules of the caller
+        if( !empty($this->options['default_exceptions']) && (string)( $this->diff['left']['tsg_id'] ?? '' ) !== (string)( $this->diff['right']['tsg_id'] ?? '' ) )
+            foreach( self::defaultExceptions() as $rule )
+                $this->exceptionRules[] = $rule + array( 'default' => TRUE, 'used' => 0 );
+        foreach( (array)$this->options['exceptions'] as $rule )
+            $this->exceptionRules[] = $rule + array( 'default' => FALSE, 'used' => 0 );
 
         $this->src = $this->loadSide( $this->diff[$source]['dir'] );
         $this->tgt = $this->loadSide( $this->diff[$target]['dir'] );
@@ -215,7 +227,8 @@ class SCMPrismaAccessSync
             'source' => array( 'side' => $source ) + $this->diff[$source],
             'target' => array( 'side' => $target ) + $this->diff[$target],
             'mode' => $mode,
-            'options' => $this->options,
+            'options' => array_diff_key( $this->options, array( 'exceptions' => 1 ) ),
+            'exceptions' => array_values( $this->exceptionRules ),
             'summary' => $this->planSummary(),
             'operations' => array_values($this->ops),
             'conflicts' => $this->conflicts,
@@ -656,7 +669,7 @@ class SCMPrismaAccessSync
             'position' => preg_match('/-(pre|post)$/', $e['endpoint'], $m) ? $m[1] : null,
             'target_id' => null, 'target_hash' => null, 'body' => $body, 'secrets' => $secrets, 'reason' => $reason );
         $op['blocked'] = $blocked ?: $this->writeBlock( $meta, $e['area'] );
-        return $this->addOp( $op );
+        return $this->addOp( $this->applyExceptions( $op ) );
     }
 
     private function planUpdate( $ctx, $srcName, $tgtName, $changes )
@@ -684,7 +697,7 @@ class SCMPrismaAccessSync
         $op['blocked'] = $blocked ?: $this->writeBlock( $meta, $e['area'], 'update' );
         if( $op['blocked'] === null && !$meta['singleton'] && $op['target_id'] === null )
             $op['blocked'] = "target object has no id";
-        return $this->addOp( $op );
+        return $this->addOp( $this->applyExceptions( $op, $changes, $tgtObj ) );
     }
 
     private function planDelete( $ctx, $tgtName )
@@ -709,7 +722,7 @@ class SCMPrismaAccessSync
             $op['blocked'] = "singleton cannot be deleted";
         if( $op['blocked'] === null && $op['target_id'] === null )
             $op['blocked'] = "target object has no id";
-        return $this->addOp( $op );
+        return $this->addOp( $this->applyExceptions( $op ) );
     }
 
     private function planMove( $ctx, $sequence )
@@ -728,7 +741,246 @@ class SCMPrismaAccessSync
             'sequence' => array_map( function($n) use( $meta ){ return $this->mapper->mapName( $meta['endpoint'], $n ); }, $sequence ),
             'reason' => 'order differs' );
         $op['blocked'] = $this->writeBlock( $meta, $e['area'] );
-        return $this->addOp( $op );
+        return $this->addOp( $this->applyExceptions( $op ) );
+    }
+
+    ####################################################################################################################
+    # exceptions: what a sync leaves alone
+    ####################################################################################################################
+
+    const EXCEPTIONS_SCHEMA = 'pan-os-php-scm-sync-exceptions';
+
+    /**
+     * values that belong to a tenant and must not follow another tenant - applied when source and target are two
+     * different tenants ( option default_exceptions )
+     */
+    public static function defaultExceptions()
+    {
+        return array(
+            array( 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'name',
+                'note' => 'the GlobalProtect portal name belongs to the tenant' ),
+            array( 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'portal_hostname',
+                'note' => 'the GlobalProtect portal name belongs to the tenant' ),
+            array( 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'ip_pools',
+                'note' => 'the mobile user IP pools belong to the tenant' ),
+            array( 'area' => 'mobile-users', 'endpoint' => 'authentication-profiles', 'field' => 'method.cloud.region.tenant.tenant_id',
+                'note' => 'the Cloud Identity Engine tenant of the profile belongs to the tenant' ),
+            array( 'area' => 'mobile-users', 'endpoint' => 'authentication-profiles', 'field' => 'method.cloud.region.tenant.profile.profile_id',
+                'note' => 'the Cloud Identity Engine profile id belongs to the tenant' ),
+            array( 'area' => 'remote-networks', 'endpoint' => 'remote-networks', 'field' => 'spn_name',
+                'note' => 'the SPN name is given by the bandwidth allocation of the tenant' ),
+            array( 'area' => 'service-connections', 'endpoint' => 'service-connections', 'field' => 'spn_name',
+                'note' => 'the SPN name is given by the tenant' ),
+        );
+    }
+
+    /**
+     * the rules of an exceptions file: {"schema": "pan-os-php-scm-sync-exceptions", "version": 1, "exceptions": [ rule, … ]}
+     * rule: area, container ( "folder:<name>", "snippet:<name>" or the name ), endpoint, name - each optional, * as
+     * wildcard; without "field" every matching entry is left alone ( its operation is blocked ); with "field" ( a path
+     * as the plan shows it, e.g. "spn_name", "protocol.bgp", "ip_pools" ) the entry is synced but that field keeps the
+     * value of the target; "create": what a field rule does with a new entry - "send" ( default: the value of the
+     * source is sent and the operation says so ), "remove" ( the field is left out ), "block"; "note": why
+     * @return array rules
+     */
+    public static function readExceptions( $file )
+    {
+        $j = is_readable($file) ? json_decode( (string)file_get_contents($file), TRUE ) : null;
+        if( !is_array($j) || ( $j['schema'] ?? null ) !== self::EXCEPTIONS_SCHEMA || !isset($j['exceptions']) || !is_array($j['exceptions']) )
+            derr( "exceptions=" . $file . " is not an exceptions file ({\"schema\": \"" . self::EXCEPTIONS_SCHEMA . "\", \"exceptions\": [ … ]})", null, FALSE );
+        $rules = array();
+        foreach( $j['exceptions'] as $n => $r )
+        {
+            $at = "exceptions=" . $file . ", rule " . ( $n + 1 ) . ": ";
+            if( !is_array($r) )
+                derr( $at . "not an object", null, FALSE );
+            $rule = array();
+            foreach( array('area', 'container', 'endpoint', 'name', 'field', 'create', 'note') as $k )
+                if( isset($r[$k]) && $r[$k] !== '' )
+                {
+                    if( !is_string($r[$k]) )
+                        derr( $at . "'" . $k . "' must be a text", null, FALSE );
+                    $rule[$k] = $r[$k];
+                }
+            if( count( array_diff( array_keys($r), array('area', 'container', 'endpoint', 'name', 'field', 'create', 'note') ) ) > 0 )
+                derr( $at . "unknown key '" . implode( "', '", array_diff( array_keys($r), array('area', 'container', 'endpoint', 'name', 'field', 'create', 'note') ) ) . "'", null, FALSE );
+            if( count( array_intersect( array_keys($rule), array('area', 'container', 'endpoint', 'name', 'field') ) ) == 0 )
+                derr( $at . "names nothing (area, container, endpoint, name or field)", null, FALSE );
+            if( isset($rule['create']) && ( !isset($rule['field']) || !in_array($rule['create'], array('send', 'remove', 'block'), TRUE) ) )
+                derr( $at . "'create' is send, remove or block and belongs to a rule with 'field'", null, FALSE );
+            $rules[] = $rule;
+        }
+        return $rules;
+    }
+
+    /** * as wildcard, the rest literal ( a path may hold [ ] ) */
+    private static function wild( $pattern, $text )
+    {
+        return (bool)preg_match( '/^' . str_replace( '\\*', '.*', preg_quote( (string)$pattern, '/' ) ) . '$/s', (string)$text );
+    }
+
+    /** a field rule covers the path itself and everything below it: "ip_pools" covers "ip_pools[a].ip_pool" */
+    private static function fieldCovers( $field, $path )
+    {
+        return self::wild( $field, $path ) || self::wild( $field . '.*', $path ) || self::wild( $field . '[*', $path );
+    }
+
+    private function ruleFor( $rule, $op )
+    {
+        if( isset($rule['area']) && !self::wild( $rule['area'], $op['area'] ) )
+            return FALSE;
+        if( isset($rule['endpoint']) && !self::wild( $rule['endpoint'], $op['endpoint'] ) && !self::wild( $rule['endpoint'], $op['endpoint_key'] ) )
+            return FALSE;
+        if( isset($rule['container']) )
+        {
+            $c = (string)$op['container'];
+            if( !self::wild( $rule['container'], $c ) && !self::wild( $rule['container'], strpos($c, ':') !== FALSE ? substr($c, strpos($c, ':') + 1) : $c ) )
+                return FALSE;
+        }
+        if( isset($rule['name']) && !self::wild( $rule['name'], $op['name'] ) && !self::wild( $rule['name'], (string)( $op['source_name'] ?? '' ) ) )
+            return FALSE;
+        return TRUE;
+    }
+
+    private static function ruleText( $rule )
+    {
+        return ( !empty($rule['default']) ? "built-in exception" : "exception" ) . ( isset($rule['note']) ? " (" . $rule['note'] . ")" : "" );
+    }
+
+    /**
+     * an operation after the exceptions: left alone as a whole ( blocked ), or sent with the excepted fields at the
+     * value of the target
+     * @param array|null $changes the field changes of an update
+     * @param array|null $tgtObj the entry of the target of an update
+     */
+    private function applyExceptions( $op, $changes = null, $tgtObj = null )
+    {
+        $fieldRules = array();
+        foreach( $this->exceptionRules as $i => $rule )
+        {
+            if( !$this->ruleFor( $rule, $op ) )
+                continue;
+            if( isset($rule['field']) )
+            {
+                $fieldRules[$i] = $rule;
+                continue;
+            }
+            $this->exceptionRules[$i]['used']++;
+            if( $op['blocked'] === null )
+                $op['blocked'] = self::ruleText( $rule ) . ": the entry is left alone";
+            return $op;
+        }
+        if( count($fieldRules) == 0 || $op['blocked'] !== null || !is_array($op['body']) )
+            return $op;
+
+        if( $op['action'] === 'update' && is_array($changes) && is_array($tgtObj) )
+        {
+            $kept = array(); $rest = array(); $why = array();
+            foreach( $changes as $c )
+            {
+                $hit = null;
+                foreach( $fieldRules as $i => $rule )
+                    if( self::fieldCovers( $rule['field'], $c['path'] ) )
+                    {
+                        $hit = $i;
+                        break;
+                    }
+                if( $hit === null )
+                    $rest[] = $c['path'];
+                else
+                {
+                    $kept[] = $c['path'];
+                    $why[$hit] = TRUE;
+                }
+            }
+            if( count($kept) == 0 )
+                return $op;
+            foreach( array_keys($why) as $i )
+                $this->exceptionRules[$i]['used']++;
+            $text = self::ruleText( $this->exceptionRules[ array_keys($why)[0] ] );
+            $list = implode( ", ", array_slice( $kept, 0, 6 ) ) . ( count($kept) > 6 ? ", …" : "" );
+            if( count($rest) == 0 )
+            {
+                $op['blocked'] = $text . ": only fields that keep the value of the target differ (" . $list . ")";
+                return $op;
+            }
+            // the body is the entry of the source: the excepted fields get the value of the target. A plain path is
+            // set where it is; a path inside a list of named entries ( ip_pools[<name>].… ) can only be kept with its
+            // whole top field - not when another change of that field is to be sent
+            $top = function( $path ) { return preg_split( '/[.\[]/', $path )[0]; };
+            foreach( $kept as $path )
+            {
+                if( strpos( $path, '[' ) === FALSE )
+                {
+                    $seg = explode( ".", $path ); $found = TRUE; $v = $tgtObj;
+                    foreach( $seg as $x )
+                    {
+                        if( !is_array($v) || !array_key_exists( $x, $v ) )
+                        {
+                            $found = FALSE;
+                            break;
+                        }
+                        $v = $v[$x];
+                    }
+                    $op['body'] = $found ? self::setPath( $op['body'], $seg, $v ) : self::unsetPath( $op['body'], $seg );
+                    continue;
+                }
+                $t = $top( $path );
+                foreach( $rest as $other )
+                    if( $top( $other ) === $t )
+                    {
+                        $op['blocked'] = $text . ": '" . $path . "' keeps the value of the target, but '" . $other . "' of the same list is to change - "
+                            . "this entry can not be sent in parts, change it in the target by hand";
+                        return $op;
+                    }
+                if( array_key_exists( $t, $tgtObj ) )
+                    $op['body'][$t] = $tgtObj[$t];
+                else
+                    unset( $op['body'][$t] );
+            }
+            $op['notes'][] = $text . ": " . $list . " keep" . ( count($kept) == 1 ? "s" : "" ) . " the value of the target";
+            $op['excepted_fields'] = $kept;
+            $op['reason'] = 'changed: ' . implode( ", ", array_slice( $rest, 0, 10 ) ) . ( count($rest) > 10 ? ", …" : "" );
+            return $op;
+        }
+
+        if( $op['action'] === 'create' || $changes === null )
+        {
+            foreach( $fieldRules as $i => $rule )
+            {
+                // a rule that names one field ( no wildcard ): is it in the new entry?
+                if( strpos( $rule['field'], '*' ) !== FALSE || strpos( $rule['field'], '[' ) !== FALSE )
+                    continue;
+                $seg = explode( ".", $rule['field'] ); $v = $op['body']; $found = TRUE;
+                foreach( $seg as $x )
+                {
+                    if( !is_array($v) || !array_key_exists( $x, $v ) )
+                    {
+                        $found = FALSE;
+                        break;
+                    }
+                    $v = $v[$x];
+                }
+                if( !$found )
+                    continue;
+                $this->exceptionRules[$i]['used']++;
+                $how = $rule['create'] ?? 'send';
+                if( $how === 'block' )
+                {
+                    $op['blocked'] = self::ruleText( $rule ) . ": a new entry with '" . $rule['field'] . "' is not created";
+                    return $op;
+                }
+                if( $how === 'remove' )
+                {
+                    $op['body'] = self::unsetPath( $op['body'], $seg );
+                    $op['notes'][] = self::ruleText( $rule ) . ": '" . $rule['field'] . "' is left out of the new entry";
+                }
+                else
+                    $op['notes'][] = self::ruleText( $rule ) . ": the new entry is sent with '" . $rule['field'] . "' of the source"
+                        . ( is_scalar($v) ? " (" . $v . ")" : "" ) . " - check that it fits the target";
+            }
+        }
+        return $op;
     }
 
     /**
@@ -1126,6 +1378,16 @@ class SCMPrismaAccessSync
             $md .= " · " . $a . " " . $n;
         $md .= ( $s['conflicts'] > 0 ? " · **" . $s['conflicts'] . " conflicts** (merge, not sent)" : "" ) . "\n\n";
         $md .= "Nothing is sent by creating this plan. Review it, set `\"enabled\": false` in `" . $planFile . "` for operations you do not want, then run `scm_pa_sync.php apply` (dry-run first).\n\n";
+
+        $used = array_filter( $plan['exceptions'] ?? array(), function($r){ return $r['used'] > 0; } );
+        if( count($used) > 0 )
+        {
+            $md .= "## Exceptions that took effect\n\n| rule | area | container | endpoint | name | field | operations | note |\n|---|---|---|---|---|---|---|---|\n";
+            foreach( $used as $r )
+                $md .= "| " . ( $r['default'] ? "built-in" : "own" ) . " | " . self::cell($r['area'] ?? '') . " | " . self::cell($r['container'] ?? '') . " | " . self::cell($r['endpoint'] ?? '', 40)
+                    . " | " . self::cell($r['name'] ?? '', 40) . " | " . self::cell($r['field'] ?? '(whole entry)', 50) . " | " . $r['used'] . " | " . self::cell($r['note'] ?? '', 100) . " |\n";
+            $md .= "\n";
+        }
 
         $blocked = array_filter( $plan['operations'], function($o){ return $o['blocked'] !== null; } );
         if( count($blocked) > 0 )
