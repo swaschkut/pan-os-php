@@ -330,7 +330,7 @@ class SCMPrismaAccessReport
         if( $this->hasArea(SCMPrismaAccessExport::AREA_INFRA) && count($this->rows(SCMPrismaAccessExport::AREA_INFRA, 'internal-dns-servers')) == 0 && count($sc) > 0 )
             $this->finding( 'low', 'infrastructure', "no internal DNS servers configured", "internal DNS servers for the internal domains (resolution of private applications through the service connections)" );
         if( $this->hasArea(SCMPrismaAccessExport::AREA_INFRA) && count($this->rows(SCMPrismaAccessExport::AREA_INFRA, 'egress-ip')) == 0 )
-            $this->finding( 'info', 'infrastructure', "egress IP addresses not exported", "export with egress-api-key= for the allow list documentation" );
+            $this->finding( 'info', 'infrastructure', "egress IP addresses not exported", "export with egressip for the allow list documentation" );
         $IAM = SCMPrismaAccessExport::AREA_IAM;
         if( $this->hasArea($IAM) )
         {
@@ -464,7 +464,7 @@ class SCMPrismaAccessReport
             $blocks[] = self::table( array( 'location', 'service', 'addresses' ), $rows );
         }
         else
-            $blocks[] = self::p( "not exported (egress IP API key: `egress-api-key=` of scm_pa_export.php)" );
+            $blocks[] = self::p( "not exported (argument `egressip` of scm_pa_export.php)" );
         $this->section( 'infra', '2. Infrastructure', $blocks );
     }
 

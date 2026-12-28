@@ -13,8 +13,11 @@ php utils/develop/sase/scm/scm_pa_report.php in=scm-export://scmtest/<TSG>/<time
   directly, it does not load the configuration through the pan-os-php loader)
 * `out` – output directory, default `<export>/report`
 
-Recommended export for the report: `pan-os-php type=scm-export in=scm-api://<TSG> area=all outdir=scmtest ui-api-host=<ui-host> egress-api-key=<key>`
-(without `area=config` the configuration section and the security rule checks are empty).
+Recommended export for the report: `pan-os-php type=scm-export in=scm-api://<TSG> outdir=scmtest egressip`
+(no `area=`: every area is exported; with an `area=` list that leaves out `config` the configuration section and the
+security rule checks are empty. `egressip` also downloads the egress IPs - the API key comes from the key store, else
+from the infrastructure settings of the tenant, else it is asked for. `ui-api-host=<host>` only when the internal UI
+API host of the tenant is not the one the export finds by itself).
 
 ## Output
 

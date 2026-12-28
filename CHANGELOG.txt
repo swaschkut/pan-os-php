@@ -482,6 +482,7 @@ UTIL:
   - Prisma Access Agent: an empty client authentication is no row (before one row "Any / not in export / not in export"); the agent domain name is "Not Configured" when the endpoint answered without one
   test: tests/test_scm_asbuilt_data.php
 BUGFIX:
+* type=scm-report | the report and README_pa_report.md named arguments type=scm-export does not have: "area=all" (stops with "unknown area 'all'" - without area= every area is exported) and "egress-api-key=" (the argument is "egressip"). The recommended export is now "type=scm-export in=scm-api://<TSG> outdir=<dir> egressip"; the two notes of the report on egress IPs that were not exported name "egressip".
 * in=scm-export:// | no warning "… is no JSON with a list 'data' - ignored" for the file of an endpoint that did not answer (status error / unavailable, data null): the export names these in its manifest and checklist. An export with device settings that answer HTTP 500 for every firewall gave several thousand of these lines. The warning stays for a file whose data is no list
 * SCM (in=scm-export:// / scm-api://): decryption rules count as a use | type=address, service, tag, zone, variable and the mergers address-merger, addressgroup-merger, service-merger, servicegroup-merger, tag-merger load the decryption rules (and the decryption profiles they name) next to the security and NAT rules. Before, an object or variable that only a decryption rule names
   - was "unused": filter (object is.unused) / (object is.unused.recursive) matched it - also for actions=delete
