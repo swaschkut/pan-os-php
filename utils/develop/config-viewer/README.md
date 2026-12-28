@@ -678,7 +678,7 @@ A plug-in adds to the viewer without changing its code (`lib/ViewerPlugins.php`)
 | What | How it shows |
 |---|---|
 | run types | `POST …/configs/<cid>/<plugin>-<run>/runs`; in the page: the "Runs" card with the fields the plug-in declares (`text`, `location`, `select`, `multi`, `file:<kind>`, `image`: another pan-os-php image by name - see "A run with another image") |
-| run types without a version (`'input' => 'none'`) | `POST …/projects/<pid>/<plugin>-<run>/runs` - the input is a project file, the result becomes a version (e.g. a migration) |
+| run types without a version (`'input' => 'none'`) | `POST …/projects/<pid>/<plugin>-<run>/runs` - the input is a project file, the result becomes a version (e.g. a migration); or the input is what the project already has (see "A run that reads the project") and the results are the files of the run (`'result'` is optional) |
 | file kinds | files of a project for its runs: `…/files?kind=<plugin>-<kind>`, with a check by the plug-in at upload. JSON, or `'format' => 'raw'` for any file (a 3rd party configuration) with its own size limit (`'max'`, up to 200 MB) |
 | result into another project | `POST …/runs/<jid>/save` with `{"project": "<pid>"}` (write permission there): the version's note names the run and the project it comes from |
 | playbook step types | pan-os-php types a playbook may use in addition |
@@ -693,6 +693,22 @@ What a plug-in run can do is limited by the viewer, not by the plug-in:
 * A description that does not fit (interface version, names, fields) is refused as a whole.
 
 A plug-in is PHP code inside the web part and the job runner - install only what you would install as part of the viewer. `'feature' => '<name>'` marks a plug-in as a licensed feature; `ViewerApp::featureOn()` is the one place for that check and says yes to everything until licences are built ([todo/config-viewer-license.md](../../../todo/config-viewer-license.md)).
+
+**A run that reads the project** (steps that build on each other, e.g. compare two tenants → plan → review page):
+
+* `ViewerPluginRun::roleExport( '<role>' )` - a project with a project type: the JSON export (`type=scm-export`) of the
+  newest finished import of the tenant of that role, as the run sees it (read only), e.g.
+  `'left=' . $run->roleExport( 'a' )` for `type=scm-compare`. Only an import counts ("Read live" of the SCM tab reads no
+  configuration). Refused (409) with what is missing: the project has no such role, the role is not bound to a tenant
+  yet, no import of the tenant has its export any more.
+* `ViewerPluginRun::result( '<run>', '<file>' )` - a `.json` result file of the newest finished run of another run type
+  of the same plug-in (`<run>` as the plug-in declares it, `<file>` with at most one folder: `plan/plan.json`); 409 when
+  there is no finished run or it has no such file.
+* The job runner checks both again when it takes the run (only `jobs/<run>/scm-export/<TSG>/<time>` with its manifest
+  and `jobs/<run>/[<folder>/]<name>.json` of this project; no hidden file or folder). The arguments of the run show
+  which import / run it used (`%PROJECT%/jobs/<run>/…`).
+* A page shows which import that is: `ViewerPluginPage::roleExport( '<role>' )` - jid, tsg, finished, by, created_at,
+  areas; null when there is none. Never a path.
 
 **Files of a plug-in in its runs:** a run type can set environment variables for pan-os-php (`'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/parser' )`; names `PANOSPHP_…`, not `PANOSPHP_VIEWER_…`; `%PLUGIN%` is the folder of the plug-in). With one container per run that folder is mounted read-only at `/plugin`. Actions of a plug-in: `'env' => array( 'PANOSPHP_LOADPLUGIN' => '%PLUGIN%/actions-<type>.php' )` - pan-os-php loads these files as with `loadplugin=` (a licensed package: `ppp://<name>/…`, only when the licence holds its feature).
 
@@ -903,7 +919,8 @@ target SCM tenant in one project); pages can belong to project types:
   role only. Keys and egress files are offered / taken only for the tenants of the roles (or a free role).
 * Writing (e.g. an upload into an SCM tenant): only into a role with `'write' => TRUE` (`ViewerApp::writeAllowed()`).
 * The plug-in reads the roles: `ViewerPluginPage::role( <role> )` (name, title, kind, write, target),
-  `scmPa( <page>, <endpoint>, <role> )` (the newest state of the tenant of that role).
+  `scmPa( <page>, <endpoint>, <role> )` (the newest state of the tenant of that role), `roleExport( <role> )` (the
+  newest import of the tenant of that role); a run gets that export with `ViewerPluginRun::roleExport( <role> )`.
 * The administrator releases the binding of all roles (Release binding), as for a project without a type.
 
 **Sensitive files** (e.g. the PSK list of a customer):

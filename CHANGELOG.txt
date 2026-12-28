@@ -489,6 +489,13 @@ UTIL:
   - built-in for a plan between two different tenants (option 'default_exceptions', on): values that belong to a tenant - GlobalProtect portal name and mobile user IP pools (mobile agent infrastructure settings), the Cloud Identity Engine tenant / profile id of an authentication profile, the SPN name of a remote network / service connection. A plan of one tenant (as-is → to-be) has none
   - plan.json: 'exceptions' (every rule with 'default' and 'used' = operations it changed), an operation with kept fields has 'excepted_fields' and a note; PLAN_REPORT.md: "Exceptions that took effect"
   test: tests/test_scm_sync_exceptions.php
+* config viewer, plug-in interface | a run type of a plug-in reads the project it runs in (ViewerPluginRun), for steps that build on each other (e.g. compare of two tenants -> plan -> review):
+  - roleExport( <role> ): a project with a project type - the JSON export (type=scm-export) of the newest finished import of the tenant of that role, as the run sees it (read only; e.g. left= / right= of type=scm-compare). Only an import counts ("Read live" of the SCM tab reads no configuration). Refused (409) with what is missing: no such role, role not bound to a tenant yet, no import with its export
+  - result( <run>, <file> ): a .json result file (at most one folder: plan/plan.json) of the newest finished run of another run type of the same plug-in; 409 when there is no finished run / no such file
+  - the job runner checks these arguments again when it takes the run: only jobs/<run>/scm-export/<TSG>/<time> with its manifest and jobs/<run>/[<folder>/]<name>.json of this project, for a run type of a plug-in - no hidden file or folder, nothing outside the run folders; gone by then: the run fails with "an input of the run … does not exist any more"
+  - a run type without a version ('input' => 'none') does not need 'result' any more: its results are the files of the run
+  - a page reads which import that is: ViewerPluginPage::roleExport( <role> ) - jid, tsg, finished, by, created_at, areas (never a path)
+  test: tests/test_config_viewer.php
 BUGFIX:
 * in=scm-export:// / scm-api:// | a group in an address / service / application group is the group of the nearest place (before: a group of the same name in a parent folder or its snippet when the own one came later in the answer); application groups also from a configuration file, firewall and Panorama included
 * type=securityprofilegroup / log-profile / zone-protection-profile in=scm-export:// / scm-api:// | the rules / zones that name the object are loaded: where used, location used and the filters is.unused were always empty / TRUE. Log forwarding profiles: also the uses in the rules of a snippet and in zones, from a file as well

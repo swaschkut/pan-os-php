@@ -580,7 +580,8 @@ trait ViewerAppJobs
                     throw new ViewerException( $f['name'] . ' is needed', 400 );
             // a run that needs an approval: only with every area of the newest plan approved - it gets a copy of that plan
             $approved = ( $plugin['approval'] ?? null ) !== null ? $this->approvalGate( $p, $plugin ) : null;
-            $run = new ViewerPluginRun( $in, function( $fid, $kind ) use ( $p ) { return $this->fileGet( $p, $fid, $kind ); }, $plugin['fields'], $approved );
+            $run = new ViewerPluginRun( $in, function( $fid, $kind ) use ( $p ) { return $this->fileGet( $p, $fid, $kind ); }, $plugin['fields'], $approved,
+                $this->pluginRunReader( $p, $plugin ) );
             $args = ( $plugin['args'] )( $run );
             if( !is_array( $args ) )
                 throw new ViewerException( 'plug-in: no arguments', 500 );

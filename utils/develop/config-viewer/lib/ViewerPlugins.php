@@ -22,7 +22,9 @@
  * Plug-ins of the config viewer (interface version 1 and 2). A plug-in adds to the viewer without changing its code:
  *   - run types   POST …/configs/<cid>/<plugin>-<run>/runs: the plug-in builds the pan-os-php arguments of the run;
  *                 with 'input' => 'none' the run needs no version (POST …/projects/<pid>/<plugin>-<run>/runs) - e.g.
- *                 a migration, whose input is a project file and whose result becomes the first version
+ *                 a migration, whose input is a project file and whose result becomes the first version; such a run
+ *                 can read the project (ViewerPluginRun::roleExport(): the export of the newest import of a role,
+ *                 result(): a result file of the newest run of another run type of the plug-in)
  *   - file kinds  files of a project that its runs use (…/files?kind=<plugin>-<kind>): JSON, or 'format' => 'raw'
  *                 for any other file (a 3rd party configuration), with its own size limit
  *   - step types  pan-os-php types that a playbook may use in addition
@@ -249,8 +251,6 @@ class ViewerPlugins
             $input = $r['input'] ?? 'version';
             if( !in_array( $input, array( 'version', 'none' ), TRUE ) )
                 throw new Exception( 'run ' . $run . ': "input" is version or none' );
-            if( $input === 'none' && $result === null )
-                throw new Exception( 'run ' . $run . ': a run without a version needs "result"' );
             $approval = $r['approval'] ?? null;
             if( $approval !== null && ( !is_string( $approval ) || !preg_match( '#^[a-z][a-z0-9-]{0,30}/[a-z][a-z0-9_-]{0,30}$#', $approval ) ) )
                 throw new Exception( 'run ' . $run . ': "approval" must be <page>/<block>' );
@@ -884,11 +884,15 @@ class ViewerPluginRun
     /** the approved plan of a run type with 'approval' (a copy, as it was approved) */
     private $approved;
 
-    public function __construct( array $in, callable $file, array $fields = array(), ?string $approved = null )
+    /** what the run reads of the project (ViewerApp::pluginRunReader); null: nothing */
+    private $project;
+
+    public function __construct( array $in, callable $file, array $fields = array(), ?string $approved = null, ?callable $project = null )
     {
         $this->in = $in;
         $this->file = $file;
         $this->approved = $approved;
+        $this->project = $project;
         foreach( $fields as $f )
             $this->fields[$f['name']] = $f;
     }
@@ -983,6 +987,31 @@ class ViewerPluginRun
         return $this->approved;
     }
 
+    /**
+     * a project with a project type: the JSON export (type=scm-export) of the newest import of the tenant of a role, as
+     * the run sees it (read only) - e.g. left= / right= of type=scm-compare. Refused (409) with what is missing: the
+     * project has no such role, the role is not bound to a tenant yet, or no import of the tenant has its export any more.
+     */
+    public function roleExport( string $role ): string
+    {
+        if( $this->project === null || !preg_match( '/^[a-z][a-z0-9-]{0,20}$/', $role ) )
+            throw new ViewerException( 'plug-in: roleExport() needs the name of a role', 500 );
+        return ( $this->project )( 'role-export', $role );
+    }
+
+    /**
+     * a JSON result file of the newest finished run of another run type of this plug-in (e.g. the diff.json of its
+     * compare run for its plan run), as the run sees it (read only): $run - the name of the run type as the plug-in
+     * declares it, $file - a .json file in the folder of that run (at most one folder: plan/plan.json). Refused (409)
+     * when there is no finished run or it has no such file.
+     */
+    public function result( string $run, string $file ): string
+    {
+        if( $this->project === null || !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $run ) )
+            throw new ViewerException( 'plug-in: result() needs the name of a run type of the plug-in', 500 );
+        return ( $this->project )( 'result', $run, $file );
+    }
+
     /** the decoded content of a project file (JSON) of the given kind; null when the field is not given */
     public function json( string $field, string $kind )
     {
@@ -1045,6 +1074,16 @@ class ViewerPluginPage
     public function role( string $role ): ?array
     {
         return ( $this->reader )( 'role', $role );
+    }
+
+    /**
+     * a project with a project type: the newest import of the tenant of a role that still has its JSON export - jid (the
+     * run), tsg, finished (seconds since 1970), by (who started it), created_at (of the export) and areas (the areas it
+     * read); null: the role is not bound, or there is no such import. What ViewerPluginRun::roleExport() gives a run.
+     */
+    public function roleExport( string $role ): ?array
+    {
+        return ( $this->reader )( 'role-export', $role );
     }
 
     /**

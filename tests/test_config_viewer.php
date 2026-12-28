@@ -194,6 +194,16 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
 MX
 );
 file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2, 'name' => 'pg', 'title' => 'Pages',
+    // run types without a version and without a result configuration: they read the project - the export of the newest
+    // import of a role, a result file of the newest run of another run type of the plug-in
+    'runs' => array(
+        'cmp' => array( 'title' => 'Compare A with B', 'tool' => 'scm-compare', 'input' => 'none',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'out=' . \$run->out( 'compare' ) ); } ),
+        'next' => array( 'title' => 'Next step', 'tool' => 'scm-compare', 'input' => 'none',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ),
+                'name-map=' . \$run->result( 'cmp', 'compare/diff.json' ), 'out=' . \$run->out( 'compare' ) ); } ),
+        'badres' => array( 'tool' => 'scm-compare', 'input' => 'none', 'args' => function( \$run ) { return array( 'name-map=' . \$run->result( 'cmp', '../diff.json' ) ); } ),
+        'badrun' => array( 'tool' => 'scm-compare', 'input' => 'none', 'args' => function( \$run ) { return array( 'name-map=' . \$run->result( 'nosuch', 'diff.json' ) ); } ) ),
     'projectTypes' => array( 'tmig' => array( 'title' => 'Tenant migration', 'roles' => array(
         'source' => array( 'title' => 'Tenant A', 'kind' => 'scm' ), 'target' => array( 'title' => 'Tenant B', 'kind' => 'scm', 'write' => TRUE ) ) ) ),
     'pages' => array( 'mig' => array( 'title' => 'Migration', 'projectTypes' => array( 'tmig' ), 'blocks' => array(
@@ -201,7 +211,8 @@ file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2,
                 'defaults' => function( \$page ) {
                     \$a = \$page->role( 'source' ); \$b = \$page->role( 'target' );
                     return array( 'note' => array( 'value' => '', 'hint' => 'A: ' . ( \$a['target'] ?? '-' ) . ', B: ' . ( \$b['target'] ?? '-' ) . ', write B: ' . ( !empty( \$b['write'] ) ? 'yes' : 'no' )
-                        . ', infra of A: ' . json_encode( \$page->scmPa( 'infra', 'shared-infrastructure-settings', 'source' ) ) ) );
+                        . ', infra of A: ' . json_encode( \$page->scmPa( 'infra', 'shared-infrastructure-settings', 'source' ) )
+                        . ', export of A: ' . json_encode( \$page->roleExport( 'source' ) ) ) );
                 } ) ) ),
         'settings' => array( 'title' => 'Settings of tenant B', 'text' => 'new values',
         'blocks' => array(
@@ -1389,8 +1400,93 @@ eq( array( $b1, $b2, $b3 ),
     'project type: a run takes the role bound to its tenant, or a free role chosen for it; one tenant for one role only' );
 eq( array( $b4, array_column( $tmProj[1]['type']['roles'] ?? array(), 'target' ), array_column( $tmProj[1]['type']['roles'] ?? array(), 'write' ), $tmHint, $tmAgain, $tmReset, $tmAfter ),
     array( array( 'target', 'refused: the role source is bound to 11', 'refused: this project has no free role ', TRUE, FALSE, FALSE, TRUE, FALSE ),
-        array( '111', '222' ), array( FALSE, TRUE ), 'A: 111, B: 222, write B: yes, infra of A: null', 409, 200, array( null, null ) ),
+        array( '111', '222' ), array( FALSE, TRUE ), 'A: 111, B: 222, write B: yes, infra of A: null, export of A: null', 409, 200, array( null, null ) ),
     'project type: writing only into the role with write; keys / files only of the tenants of the roles; the plug-in reads the roles; the type stays once bound; the administrator releases the roles' );
+// a run type of a plug-in reads the project (ViewerPluginRun): roleExport() - the JSON export of the newest import of
+// the tenant of a role, result() - a JSON result file of the newest finished run of another run type of the plug-in
+$syNoType = $alice->call( 'POST', $EG . '/pg-cmp/runs', array() );
+$syUnbound = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+$m['bindSet']->invoke( $vaR, $tmPid, 'scm', '1234567801', 'source' );
+$m['bindSet']->invoke( $vaR, $tmPid, 'scm', '1234567802', 'target' );
+$syNoImport = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+// an import as the job runner leaves it: the run (done) and its export scm-export/<TSG>/<time> (synthetic)
+$syDb = new PDO( 'sqlite:' . $data . '/viewer.sqlite' );
+$syProjectId = (int)$syDb->query( "SELECT id FROM projects WHERE pid = '" . $tmPid . "'" )->fetchColumn();
+$syAliceId = (int)$syDb->query( "SELECT id FROM users WHERE name = 'alice'" )->fetchColumn();
+$syImport = function( string $tsg, int $finished, array $subnets, string $type = 'import' ) use ( $syDb, $syProjectId, $syAliceId, $data, $tmPid ) {
+    $jid = bin2hex( random_bytes( 16 ) );
+    $syDb->prepare( "INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created, started, finished) VALUES (?,?,?,?,?,?,?,?,?,?)" )
+        ->execute( array( $jid, $syProjectId, 0, $syAliceId, $type, json_encode( array( 'x-import-key=k', 'x-import-target=scm:' . $tsg ) ), 'done', $finished - 5, $finished - 5, $finished ) );
+    $d = $data . '/projects/' . $tmPid . '/jobs/' . $jid . '/scm-export/' . $tsg . '/20261228-100000';
+    mkdir( $d . '/remote-networks', 0700, TRUE );
+    file_put_contents( $d . '/remote-networks/07_remote-networks.json', json_encode( array( 'endpoint' => 'remote-networks', 'area' => 'remote-networks', 'status' => 'ok',
+        'data' => array( array( 'id' => 'r-' . $tsg, 'name' => 'RN-1', 'folder' => 'Remote Networks', 'region' => 'eu-central-1', 'subnets' => $subnets ) ) ) ) );
+    file_put_contents( $d . '/manifest.json', json_encode( array( 'format_version' => 8, 'tsg_id' => $tsg, 'areas' => array( 'remote-networks' ), 'created_at' => '2026-12-28T10:00:00+01:00',
+        'endpoints' => array( array( 'area' => 'remote-networks', 'order' => 7, 'name' => 'remote-networks', 'file' => 'remote-networks/07_remote-networks.json', 'status' => 'ok', 'count' => 1,
+            'url' => '/sse/config/v1/remote-networks' ) ) ) ) );
+    return $jid;
+};
+$syA1 = $syImport( '1234567801', time() - 300, array( '10.1.0.0/24', '10.2.0.0/24' ) );
+$syOnlyA = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+$syB1 = $syImport( '1234567802', time() - 200, array( '10.1.0.0/24' ) );
+// "Read live" of the SCM tab reads no configuration: its export is not taken, however new
+$syImport( '1234567801', time() - 10, array( '10.9.0.0/24' ), 'scm-pa' );
+$syHint = $alice->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'][0]['defaults']['note']['hint'] ?? '';
+$syNoCmp = $alice->call( 'POST', $TM . '/pg-next/runs', array() );
+$syRun1 = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+$syRun1Done = waitRun( $alice, $TM . '/runs/' . ( $syRun1[1]['jid'] ?? '' ) );
+$syFiles1 = array_column( $syRun1Done[1]['files'] ?? array(), 'name' );
+$syDiff1 = json_decode( (string)@file_get_contents( $data . '/projects/' . $tmPid . '/jobs/' . ( $syRun1[1]['jid'] ?? '' ) . '/compare/diff.json' ), TRUE );
+// a newer import of tenant A: the next run takes it
+$syA2 = $syImport( '1234567801', time() - 100, array( '10.1.0.0/24' ) );
+$syRun2 = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+$syRun2Done = waitRun( $alice, $TM . '/runs/' . ( $syRun2[1]['jid'] ?? '' ) );
+$syDiff2 = json_decode( (string)@file_get_contents( $data . '/projects/' . $tmPid . '/jobs/' . ( $syRun2[1]['jid'] ?? '' ) . '/compare/diff.json' ), TRUE );
+// the result of the newest compare run for another run type (here as name-map=: the compare refuses a JSON file by its
+// path - the job runner let the argument through and gave the run the file of this project)
+$syNext = $alice->call( 'POST', $TM . '/pg-next/runs', array() );
+$syNextDone = waitRun( $alice, $TM . '/runs/' . ( $syNext[1]['jid'] ?? '' ) );
+$syNextLog = (string)$alice->call( 'GET', $TM . '/runs/' . ( $syNext[1]['jid'] ?? '' ) . '/files/run.log' )[1];
+$syBadRes = $alice->call( 'POST', $TM . '/pg-badres/runs', array() );
+$syBadRun = $alice->call( 'POST', $TM . '/pg-badrun/runs', array() );
+// the export of the import is gone before the job runner takes the run: the run fails, nothing else is read
+$syGone = $syImport( '1234567801', time() - 50, array( '10.1.0.0/24' ) );
+$syArg = function( $r, $name ) { foreach( (array)( $r[1]['args'] ?? array() ) as $a ) if( strpos( $a, $name . '=' ) === 0 ) return substr( $a, strlen( $name ) + 1 ); return null; };
+eq( array( status( $syNoType ), substr( $syNoType[1]['error'] ?? '', 0, 46 ), status( $syUnbound ), substr( $syUnbound[1]['error'] ?? '', 0, 44 ), status( $syNoImport ), substr( $syNoImport[1]['error'] ?? '', 0, 37 ),
+        status( $syOnlyA ), substr( $syOnlyA[1]['error'] ?? '', 0, 37 ), status( $syNoCmp ), substr( $syNoCmp[1]['error'] ?? '', 0, 34 ) ),
+    array( 409, 'this run needs a project with the role "source', 409, 'the role Tenant A is not bound to a tenant y', 409, 'no import of Tenant A (TSG 1234567801',
+        409, 'no import of Tenant B (TSG 1234567802', 409, 'no finished run "Compare A with B"' ),
+    'plug-in run reads the project: refused with what is missing - no such role, role not bound, no import of a role, no run to take the result of' );
+eq( array( status( $syRun1 ), $syArg( $syRun1, 'left' ), $syArg( $syRun1, 'right' ), $syRun1Done[1]['state'] ?? null, in_array( 'compare/diff.json', $syFiles1, TRUE ), in_array( 'compare/DIFF_REPORT.md', $syFiles1, TRUE ),
+        $syDiff1['left']['tsg_id'] ?? null, $syDiff1['right']['tsg_id'] ?? null, $syDiff1['summary']['areas']['remote-networks']['changed'] ?? null,
+        strpos( $syHint, '"jid":"' . $syA1 . '"' ) !== FALSE && strpos( $syHint, '"areas":["remote-networks"]' ) !== FALSE && strpos( $syHint, 'scm-export' ) === FALSE ),
+    array( 202, '%PROJECT%/jobs/' . $syA1 . '/scm-export/1234567801/20261228-100000', '%PROJECT%/jobs/' . $syB1 . '/scm-export/1234567802/20261228-100000', 'done', TRUE, TRUE,
+        '1234567801', '1234567802', 1, TRUE ),
+    'plug-in run reads the project: the export of the newest import of each role (not of "Read live") for type=scm-compare, its result in the folder of the run; a page reads which import it is, never a path' );
+eq( array( $syArg( $syRun2, 'left' ), $syRun2Done[1]['state'] ?? null, $syDiff2['summary']['identical'] ?? null,
+        status( $syNext ), $syArg( $syNext, 'name-map' ), $syNextDone[1]['state'] ?? null, strpos( $syNextLog, '/jobs/' . ( $syRun2[1]['jid'] ?? 'x' ) . "/compare/diff.json has no column 'area'" ) !== FALSE,
+        status( $syBadRes ), status( $syBadRun ) ),
+    array( '%PROJECT%/jobs/' . $syA2 . '/scm-export/1234567801/20261228-100000', 'done', TRUE,
+        202, '%PROJECT%/jobs/' . ( $syRun2[1]['jid'] ?? 'x' ) . '/compare/diff.json', 'failed', TRUE, 500, 500 ),
+    'plug-in run reads the project: a newer import is taken; result() gives the file of the newest finished run of the named run type (only a .json of a run type of the plug-in)' );
+// the job runner checks the argument again: an export that is gone, a path that is not an export / a result file
+$syQueue = function( array $args ) use ( $syDb, $syProjectId, $syAliceId ) {
+    $jid = bin2hex( random_bytes( 16 ) );
+    $syDb->prepare( "INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created) VALUES (?,?,?,?,?,?,?,?)" )
+        ->execute( array( $jid, $syProjectId, 0, $syAliceId, 'pg-cmp', json_encode( $args ), 'queued', time() ) );
+    return $jid;
+};
+$syStates = array();
+foreach( array( 'gone' => 'left=%PROJECT%/jobs/' . $syGone . '/scm-export/1234567801/20261228-000000', 'hidden' => 'left=%PROJECT%/jobs/' . $syGone . '/.sensitive/psk.json',
+    'up' => 'left=%PROJECT%/jobs/' . $syGone . '/scm-export/1234567801/../../x.json', 'db' => 'left=%PROJECT%/../../viewer.sqlite' ) as $k => $a )
+{
+    $jid = $syQueue( array( $a ) );
+    $st = waitRun( $alice, $TM . '/runs/' . $jid );
+    $syStates[$k] = array( $st[1]['state'] ?? null, substr( $st[1]['error'] ?? '', 0, 22 ) );
+}
+eq( $syStates, array_fill_keys( array( 'gone', 'hidden', 'up' ), array( 'failed', 'an input of the run (a' ) ) + array( 'db' => array( 'failed', 'a version of the run d' ) ),
+    'plug-in run reads the project: the job runner takes only an export folder of an import / a .json result file of a run of this project - not one that is gone, no hidden file, no path out of the run' );
+$alice->call( 'DELETE', $TM . '/binding' );
 // one area, several pages (mobile-users: Gateway / GlobalProtect / PAA): each page gets the endpoints it shows
 $muDir = $data . '/pa-job3/scm-export/1234567890/20261122-120000';
 @mkdir( $muDir . '/mobile-users', 0700, TRUE );
@@ -2908,7 +3004,7 @@ eq( status( $alice->call( 'DELETE', $G ) ), 200, 'grants project deleted' );
 
 // ---- 12p. plug-ins: run types, file kinds
 $m = $alice->call( 'GET', 'meta' )[1]['plugins'] ?? array();
-eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'sec-use' ), 'plug-ins: run types in meta' );
+eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'pg-cmp', 'pg-next', 'pg-badres', 'pg-badrun', 'sec-use' ), 'plug-ins: run types in meta' );
 eq( array( $m['kinds'] ?? null, $m['runs']['example-tag-rules']['fields'][0]['kind'] ?? null, $m['runs']['example-tag-rules']['result'] ?? null ),
     array( array( 'example-taglist' => 'tag list (JSON)', 'mig-source' => 'source' ), 'file:example-taglist', TRUE ), 'plug-ins: file kind and fields in meta' );
 eq( array( $m['rawKinds'] ?? null, $m['runs']['mig-import']['input'] ?? null, $m['runs']['mig-import']['fields'][0]['options'] ?? null ), array( array( 'mig-source' ), 'none', array( 'ciscoswitch' => 'Cisco switch', 'ciscoisr' => 'Cisco router' ) ), 'plug-ins: raw kind, run without a version, options in meta' );

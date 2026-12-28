@@ -345,6 +345,12 @@ trait ViewerAppPluginPages
             $roles = self::rolesOf( $p );
             if( $what === 'role' && count( $args ) === 1 )
                 return $roles[$args[0]] ?? null;
+            // the newest import of the tenant of a role that still has its JSON export (read only; never a path)
+            if( $what === 'role-export' && count( $args ) === 1 )
+            {
+                $e = is_string( $args[0] ) ? $this->roleExport( $p, $args[0] ) : null;
+                return $e === null ? null : array( 'jid' => $e['jid'], 'tsg' => $e['tsg'], 'finished' => $e['finished'], 'by' => $e['by'], 'created_at' => $e['created_at'], 'areas' => $e['areas'] );
+            }
             if( $what !== 'scm-pa' || count( $args ) < 2 || !isset( self::SCM_PA_PAGES[$args[0]] ) )
                 return null;
             // a role: only the states of its tenant (not bound yet: none)
@@ -775,6 +781,84 @@ trait ViewerAppPluginPages
         }
         return array( 'name' => $b['name'], 'kind' => 'table', 'title' => $b['title'], 'text' => $b['text'], 'fields' => array_values( $b['fields'] ), 'key' => $b['key'],
             'rows' => $rows, 'saved_by' => $stored['saved_by'], 'saved_at' => $stored['saved_at'], 'error' => $error );
+    }
+
+    /**
+     * a project with a project type: the newest finished import of the tenant of a role (kind scm) whose JSON export is
+     * still in the folder of its run - what a run type of a plug-in gets with ViewerPluginRun::roleExport() and a page
+     * with ViewerPluginPage::roleExport(). Only an import: it reads the configuration and the areas of its scope, "Read
+     * live" of the SCM tab reads no configuration.
+     * @return array|null jid, tsg, path (relative to the folder of the project), finished, by, created_at, areas
+     */
+    private function roleExport( array $p, string $role ): ?array
+    {
+        $r = self::rolesOf( $p )[$role] ?? null;
+        if( $r === null || $r['kind'] !== 'scm' || $r['target'] === null || !preg_match( '/^[0-9]{1,20}$/', (string)$r['target'] ) )
+            return null;
+        $tsg = (string)$r['target'];
+        foreach( $this->q( "SELECT j.jid, j.args, j.finished, u.name AS by_name FROM jobs j LEFT JOIN users u ON u.id = j.user_id
+            WHERE j.project_id = ? AND j.type = 'import' AND j.state = 'done' ORDER BY j.finished DESC, j.id DESC LIMIT 200", array( $p['id'] ) )->fetchAll() as $j )
+        {
+            if( !in_array( 'x-import-target=scm:' . $tsg, (array)json_decode( (string)$j['args'], TRUE ), TRUE ) )
+                continue;
+            $manifests = glob( $this->jobDir( $p, $j['jid'] ) . '/scm-export/' . $tsg . '/*/manifest.json' ) ?: array();
+            rsort( $manifests );
+            foreach( $manifests as $mf )
+            {
+                $time = basename( dirname( $mf ) );
+                $man = is_link( $mf ) || is_link( dirname( $mf ) ) || !preg_match( '/^[0-9][0-9A-Za-z_-]{0,40}$/', $time ) ? null : json_decode( (string)file_get_contents( $mf ), TRUE );
+                if( !is_array( $man ) )
+                    continue;
+                return array( 'jid' => $j['jid'], 'tsg' => $tsg, 'path' => 'jobs/' . $j['jid'] . '/scm-export/' . $tsg . '/' . $time, 'finished' => (int)$j['finished'], 'by' => $j['by_name'],
+                    'created_at' => is_string( $man['created_at'] ?? null ) ? substr( $man['created_at'], 0, 40 ) : null,
+                    'areas' => array_values( array_filter( (array)( $man['areas'] ?? array() ), function( $a ) { return is_string( $a ) && preg_match( '/^[a-z][a-z-]{0,40}$/', $a ); } ) ) );
+            }
+        }
+        return null;
+    }
+
+    /**
+     * what a run type of a plug-in reads of the project when it is queued (ViewerPluginRun): 'role-export' <role> - the
+     * JSON export of the newest import of the tenant of that role, 'result' <run> <file> - a JSON result file of the newest
+     * finished run of another run type of the same plug-in. Each as the run sees it (%PROJECT%/jobs/…); 409 with what is
+     * missing. The job runner checks the argument again (runnerTake).
+     */
+    private function pluginRunReader( array $p, array $plugin ): callable
+    {
+        return function( string $what, ...$args ) use ( $p, $plugin ) {
+            if( $what === 'role-export' )
+            {
+                $role = (string)( $args[0] ?? '' );
+                $r = self::rolesOf( $p )[$role] ?? null;
+                if( $r === null || $r['kind'] !== 'scm' )
+                    throw new ViewerException( 'this run needs a project with the role "' . substr( $role, 0, 30 ) . '" (an SCM tenant) - the project type of the plug-in', 409 );
+                if( $r['target'] === null )
+                    throw new ViewerException( 'the role ' . $r['title'] . ' is not bound to a tenant yet - import the tenant with this role first', 409 );
+                $e = $this->roleExport( $p, $role );
+                if( $e === null )
+                    throw new ViewerException( 'no import of ' . $r['title'] . ' (TSG ' . $r['target'] . ') with its export in this project - run an import of the tenant', 409 );
+                return '%PROJECT%/' . $e['path'];
+            }
+            if( $what === 'result' )
+            {
+                $run = (string)( $args[0] ?? '' );
+                $file = (string)( $args[1] ?? '' );
+                $type = $plugin['plugin'] . '-' . $run;
+                if( !isset( $this->pluginRuns()[$type] ) || ( $this->pluginRuns()[$type]['plugin'] ?? null ) !== $plugin['plugin'] )
+                    throw new ViewerException( 'plug-in: result() of an unknown run type', 500 );
+                if( !preg_match( '#^[A-Za-z0-9][A-Za-z0-9._-]{0,80}(/[A-Za-z0-9][A-Za-z0-9._-]{0,80})?\.json$#', $file ) )
+                    throw new ViewerException( 'plug-in: result() takes a .json file of the run (at most one folder)', 500 );
+                $title = $this->pluginRuns()[$type]['title'];
+                $j = $this->q( "SELECT jid FROM jobs WHERE project_id = ? AND type = ? AND state = 'done' ORDER BY finished DESC, id DESC LIMIT 1", array( $p['id'], $type ) )->fetch();
+                if( $j === FALSE )
+                    throw new ViewerException( 'no finished run "' . $title . '" in this project - start it first', 409 );
+                $path = $this->jobDir( $p, $j['jid'] ) . '/' . $file;
+                if( !is_file( $path ) || is_link( $path ) )
+                    throw new ViewerException( 'the newest run "' . $title . '" (' . substr( $j['jid'], 0, 8 ) . ') has no ' . $file . ' - start it again', 409 );
+                return '%PROJECT%/jobs/' . $j['jid'] . '/' . $file;
+            }
+            throw new ViewerException( 'plug-in: not something a run reads', 500 );
+        };
     }
 
     /**
