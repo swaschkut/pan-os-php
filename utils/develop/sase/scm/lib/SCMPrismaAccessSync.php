@@ -648,6 +648,68 @@ class SCMPrismaAccessSync
         return $list !== null && isset($list[$source['key']]);
     }
 
+    /** the fields of a folder that make it the folder of a device */
+    const DEVICE_FOLDER_FIELDS = array( 'type', 'serial_number', 'model', 'device_only' );
+    const DEVICE_FOLDER = "device folder: it comes with the onboarding of the device in Strata Cloud Manager device management (not by the config API)";
+
+    /** a folder of a device ( firewall, cloud NGFW ): everything that is not a plain container */
+    private static function isDeviceFolder( $folder )
+    {
+        return is_array($folder) && ( ( isset($folder['type']) && $folder['type'] !== 'container' ) || !empty($folder['serial_number']) || !empty($folder['device_only']) );
+    }
+
+    /**
+     * an operation on config/folders that would make / change the folder of a device: the config API takes the request,
+     * but creates a plain folder ( no serial number, no model ) - the folder of a device comes with its onboarding
+     */
+    private function deviceFolderOpBlock( $meta, $srcObj, $changes = null )
+    {
+        if( $meta['endpoint'] != 'config/folders' )
+            return null;
+        if( $changes === null )
+            return self::isDeviceFolder($srcObj) ? self::DEVICE_FOLDER : null;
+        foreach( $changes as $c )
+            if( in_array( preg_replace('/[.\[].*$/', '', $c['path']), self::DEVICE_FOLDER_FIELDS, TRUE ) )
+                return self::DEVICE_FOLDER;
+        return null;
+    }
+
+    /**
+     * an operation in a folder that is the folder of a device in the source: the target must have that folder as the
+     * folder of a device as well ( the device is onboarded there ) - else what is sent lands in a plain folder or nowhere
+     */
+    private function deviceFolderBlock( $ctx )
+    {
+        if( $ctx['entry']['area'] != SCMPrismaAccessExport::AREA_CONFIG || $ctx['src_container'] === null || strpos($ctx['src_container'], 'folder:') !== 0 )
+            return null;
+        $srcFolders = $this->sideObjects( $this->src, SCMPrismaAccessExport::AREA_CONFIG, null, 'folders' );
+        $name = substr($ctx['src_container'], 7);
+        if( !isset($srcFolders[$name]) || !self::isDeviceFolder($srcFolders[$name]) )
+            return null;
+        $tgtFolders = $this->sideObjects( $this->tgt, SCMPrismaAccessExport::AREA_CONFIG, null, 'folders' );
+        $tgtName = substr((string)$ctx['tgt_container'], 7);
+        if( !isset($tgtFolders[$tgtName]) )
+            return "the folder of the device '" . $name . "' is not in the target: onboard the device there first (Strata Cloud Manager device management)";
+        if( !self::isDeviceFolder($tgtFolders[$tgtName]) )
+            return "'" . $name . "' is the folder of a device in the source and a plain folder in the target (the device is not onboarded there): nothing is sent into it";
+        return null;
+    }
+
+    /**
+     * a rule the API lists at the position pre and at the position post of one folder with the same id: one rule ( the
+     * folder of a device has one rule base, the API answers both positions with it ) - planned once, at pre
+     */
+    private function atPreAndPost( &$side, $area, $container, $endpoint, $name )
+    {
+        if( !preg_match('/^(.+)-(pre|post)$/', $endpoint, $m) )
+            return false;
+        $pre = $this->sideObjects( $side, $area, $container, $m[1] . '-pre' );
+        $post = $this->sideObjects( $side, $area, $container, $m[1] . '-post' );
+        return isset($pre[$name]['id']) && isset($post[$name]['id']) && (string)$pre[$name]['id'] !== '' && $pre[$name]['id'] === $post[$name]['id'];
+    }
+
+    const PRE_AND_POST_NOTE = "the API lists this rule at the positions pre and post with the same id (one rule base, e.g. the folder of a device): planned once, at pre";
+
     private function planCreate( $ctx, $srcName, $reason )
     {
         $e = $ctx['entry'];
@@ -658,8 +720,14 @@ class SCMPrismaAccessSync
             $this->warnings[] = $meta['endpoint'] . ": source object '" . $srcName . "' not found in the source export";
             return null;
         }
+        $both = $this->atPreAndPost( $this->src, $e['area'], $ctx['src_container'], $e['endpoint'], $srcName );
+        if( $both && substr($e['endpoint'], -5) == '-post' )
+            return null;
         $tgtName = $meta['singleton'] ? '_' : $this->mapper->mapName( $meta['endpoint'], $srcName );
         $body = $this->buildBody( $ctx, $srcObjects[$srcName], $secrets, $blocked, $secretNotes );
+        if( $both )
+            $secretNotes[] = self::PRE_AND_POST_NOTE;
+        $blocked = $blocked ?: $this->deviceFolderOpBlock( $meta, $srcObjects[$srcName] ) ?: $this->deviceFolderBlock( $ctx );
 
         $op = array( 'notes' => $secretNotes, 'action' => $meta['singleton'] ? 'update' : 'create', 'phase' => self::PHASE_CREATE_UPDATE,
             'area' => $e['area'], 'endpoint' => $e['endpoint'], 'endpoint_key' => $meta['endpoint'], 'write' => $meta['write'],
@@ -683,7 +751,13 @@ class SCMPrismaAccessSync
             $this->warnings[] = $meta['endpoint'] . ": object '" . $srcName . "' / '" . $tgtName . "' not found in the exports";
             return null;
         }
+        $both = $this->atPreAndPost( $this->src, $e['area'], $ctx['src_container'], $e['endpoint'], $srcName );
+        if( $both && substr($e['endpoint'], -5) == '-post' )
+            return null;
         $body = $this->buildBody( $ctx, $srcObjects[$srcName], $secrets, $blocked, $secretNotes );
+        if( $both )
+            $secretNotes[] = self::PRE_AND_POST_NOTE;
+        $blocked = $blocked ?: $this->deviceFolderOpBlock( $meta, $srcObjects[$srcName], $changes ) ?: $this->deviceFolderBlock( $ctx );
         $tgtObj = $tgtObjects[$tgtName];
         $op = array( 'notes' => $secretNotes, 'action' => 'update', 'phase' => self::PHASE_CREATE_UPDATE,
             'area' => $e['area'], 'endpoint' => $e['endpoint'], 'endpoint_key' => $meta['endpoint'], 'write' => $meta['write'],
@@ -708,6 +782,8 @@ class SCMPrismaAccessSync
         if( !isset($tgtObjects[$tgtName]) )
             return null;
         $tgtObj = $tgtObjects[$tgtName];
+        if( substr($e['endpoint'], -5) == '-post' && $this->atPreAndPost( $this->tgt, $e['area'], $ctx['tgt_container'], $e['endpoint'], $tgtName ) )
+            return null;
         $op = array( 'action' => 'delete', 'phase' => self::PHASE_DELETE,
             'area' => $e['area'], 'endpoint' => $e['endpoint'], 'endpoint_key' => $meta['endpoint'], 'write' => $meta['write'],
             'container' => $ctx['tgt_container'], 'name' => $tgtName, 'source_name' => null,
@@ -715,7 +791,7 @@ class SCMPrismaAccessSync
             'query' => $this->endpointQuery( $e['area'], $e['endpoint'] ),
             'position' => null, 'target_id' => isset($tgtObj['id']) ? $tgtObj['id'] : null, 'target_hash' => self::objectHash($tgtObj, $meta),
             'body' => null, 'secrets' => array(), 'reason' => 'only in target (mirror)' );
-        $op['blocked'] = $this->writeBlock( $meta, $e['area'], 'delete' );
+        $op['blocked'] = ( $meta['endpoint'] == 'config/folders' && self::isDeviceFolder($tgtObj) ? self::DEVICE_FOLDER : null ) ?: $this->writeBlock( $meta, $e['area'], 'delete' );
         if( $op['blocked'] === null && !$this->options['allow_delete'] )
             $op['blocked'] = "delete not allowed (option allow-delete)";
         if( $op['blocked'] === null && $meta['singleton'] )
@@ -731,6 +807,10 @@ class SCMPrismaAccessSync
         $meta = $ctx['meta'];
         if( $meta['write'] !== 'collection' )
             return null;
+        // the order at post of a rule base the API lists at pre and at post: it is the order at pre
+        if( substr($e['endpoint'], -5) == '-post' && count($sequence) > 0 && count( array_filter( $sequence, function($n) use( $e, $ctx ){
+                return !$this->atPreAndPost( $this->src, $e['area'], $ctx['src_container'], $e['endpoint'], $n ); } ) ) == 0 )
+            return null;
         $op = array( 'action' => 'move', 'phase' => self::PHASE_MOVE,
             'area' => $e['area'], 'endpoint' => $e['endpoint'], 'endpoint_key' => $meta['endpoint'], 'write' => $meta['write'],
             'container' => $ctx['tgt_container'], 'name' => '(order)', 'source_name' => null,
@@ -740,7 +820,7 @@ class SCMPrismaAccessSync
             'target_id' => null, 'target_hash' => null, 'body' => null, 'secrets' => array(),
             'sequence' => array_map( function($n) use( $meta ){ return $this->mapper->mapName( $meta['endpoint'], $n ); }, $sequence ),
             'reason' => 'order differs' );
-        $op['blocked'] = $this->writeBlock( $meta, $e['area'] );
+        $op['blocked'] = $this->deviceFolderBlock( $ctx ) ?: $this->writeBlock( $meta, $e['area'] );
         return $this->addOp( $this->applyExceptions( $op ) );
     }
 
@@ -1377,7 +1457,7 @@ class SCMPrismaAccessSync
         foreach( $s['by_action'] as $a => $n )
             $md .= " · " . $a . " " . $n;
         $md .= ( $s['conflicts'] > 0 ? " · **" . $s['conflicts'] . " conflicts** (merge, not sent)" : "" ) . "\n\n";
-        $md .= "Nothing is sent by creating this plan. Review it, set `\"enabled\": false` in `" . $planFile . "` for operations you do not want, then run `scm_pa_sync.php apply` (dry-run first).\n\n";
+        $md .= "Nothing is sent by creating this plan. Review it, set `\"enabled\": false` in `" . $planFile . "` for operations you do not want, then run `pan-os-php type=scm-sync apply` (dry-run first).\n\n";
 
         $used = array_filter( $plan['exceptions'] ?? array(), function($r){ return $r['used'] > 0; } );
         if( count($used) > 0 )
