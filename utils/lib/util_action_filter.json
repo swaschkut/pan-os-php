@@ -241,9 +241,10 @@
                             "UsedInLocation",
                             "ResolveIP",
                             "NestedMembers",
-                            "ResolveGroupPath"
+                            "ResolveGroupPath",
+                            "ReachedDevices"
                         ],
-                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)', Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
                     }
                 }
             },
@@ -266,9 +267,10 @@
                             "UsedInLocation",
                             "ResolveIP",
                             "NestedMembers",
-                            "ResolveGroupPath"
+                            "ResolveGroupPath",
+                            "ReachedDevices"
                         ],
-                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)', Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
                     }
                 }
             },
@@ -2879,7 +2881,7 @@
                             "WhereUsed",
                             "UsedInLocation"
                         ],
-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                        "help": "SCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment is marked '(not known)') and reached_devices_count.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
                     }
                 }
             },
@@ -2901,7 +2903,7 @@
                             "WhereUsed",
                             "UsedInLocation"
                         ],
-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                        "help": "SCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment is marked '(not known)') and reached_devices_count.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
                     }
                 }
             },
@@ -3469,7 +3471,7 @@
                     "is.unused": {
                         "Function": {},
                         "arg": false,
-                        "help": "SCM \/ Prisma Access (devicetype=snippet): TRUE for a snippet that is attached to no firewall, no Prisma Access deployment and no folder that has one in it or below it (see 'folder is.unused') - also a snippet that is attached to nothing. e.g. 'filter=(snippet is.unused)'"
+                        "help": "SCM \/ Prisma Access (devicetype=snippet): TRUE for a snippet that is attached to no firewall, no Prisma Access deployment and no folder that has one in it or below it (see 'folder is.unused') - also a snippet that is attached to nothing. The predefined objects of SCM ('predefined-snippet') are available everywhere and count as used. e.g. 'filter=(snippet is.unused)'"
                     }
                 }
             },
@@ -15953,9 +15955,10 @@
                             "UsedInLocation",
                             "ResolveSRV",
                             "NestedMembers",
-                            "ResolveGroupPath"
+                            "ResolveGroupPath",
+                            "ReachedDevices"
                         ],
-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)', Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
                     }
                 }
             },
@@ -15978,9 +15981,10 @@
                             "UsedInLocation",
                             "ResolveSRV",
                             "NestedMembers",
-                            "ResolveGroupPath"
+                            "ResolveGroupPath",
+                            "ReachedDevices"
                         ],
-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)', Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
                     }
                 }
             },

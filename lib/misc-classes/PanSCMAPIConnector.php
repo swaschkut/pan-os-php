@@ -692,12 +692,18 @@ class PanSCMAPIConnector
         }
     }
 
-    /** type=zone on its own also loads the security rules and the variables (zone variables); see getTypeArray() */
+    /** type=zone on its own also loads the security rules and the variables (zone variables); see getTypeArray(). The
+     *  same for the types that load rules / zones only to show where their objects are used (log-profile,
+     *  securityprofilegroup, zone-protection-profile): FALSE while several types are loaded one after the other
+     *  (PanSCMExportConnector::loadAll) - rules before the addresses leave placeholders in the place of the objects */
     public $zoneTypeWithRules = TRUE;
+
+    /** @var AppGroup[] application groups of the answer being loaded whose members are not read yet */
+    private $pendingAppGroups = array();
 
     /** the types that load the decryption rules ( and their profiles ) next to the security rules - see getTypeArray();
      *  'rule': for ruletype=decryption / any */
-    const DECRYPTION_RULE_REFERENCE_TYPES = array( 'address', 'service', 'variable', 'tag', 'zone', 'rule',
+    const DECRYPTION_RULE_REFERENCE_TYPES = array( 'address', 'service', 'variable', 'tag', 'zone', 'rule', 'log-profile',
         'address-merger', 'addressgroup-merger', 'service-merger', 'servicegroup-merger', 'tag-merger' );
 
     function getTypeArray($utilType, $ruleType = "security")
@@ -932,11 +938,30 @@ class PanSCMAPIConnector
         }
         elseif( $utilType == "securityprofilegroup" )
         {
+            // the profiles the groups name ( a group finds its members: no warning "not found" ), with the custom
+            // URL categories the URL filtering profiles refer to - as type=securityprofile loads them
+            $this->typeArray[] = "url-categories";
+            $this->typeArray[] = "anti-spyware-profiles";
+            $this->typeArray[] = "dns-security-profiles";
+            $this->typeArray[] = "file-blocking-profiles";
+            $this->typeArray[] = "saas-security-profiles";
+            $this->typeArray[] = "url-access-profiles";
+            $this->typeArray[] = "wildfire-anti-virus-profiles";
+            $this->typeArray[] = "vulnerability-protection-profiles";
             $this->typeArray[] = "profile-groups";
+            // where the groups are used ( where used, is.unused ): the security rules
+            if( $this->zoneTypeWithRules )
+                $this->typeArray[] = "security-rules";
         }
         elseif( $utilType == "log-profile" )
         {
             $this->typeArray[] = "log-forwarding-profiles";
+            // where the profiles are used ( where used, is.unused ): the zones and the rules
+            if( $this->zoneTypeWithRules )
+            {
+                $this->typeArray[] = "zones";
+                $this->typeArray[] = "security-rules";
+            }
         }
         elseif( $utilType == "stats" )
         {
@@ -988,6 +1013,9 @@ class PanSCMAPIConnector
         elseif( $utilType == "zone-protection-profile" )
         {
             $this->typeArray[] = "zone-protection-profiles";
+            // where the profiles are used ( where used, is.unused ): the zones
+            if( $this->zoneTypeWithRules )
+                $this->typeArray[] = "zones";
         }
         elseif( $utilType == "edl" )
         {
@@ -1896,8 +1924,9 @@ class PanSCMAPIConnector
         if( !isset($jsonArray['data']) )
             return null;
 
-        // members of address / service groups that are not loaded yet when their group is created (a nested group
-        // that comes later in the answer): added after the loop; members still unknown then are reported
+        // the members of address / service groups: added after the loop, when every group of the answer is created
+        // (a nested group can come later in the answer than the group that names it); members still unknown then
+        // are reported
         $pendingMembers = array();
         $skippedDynamic = array();
         try
@@ -1917,6 +1946,10 @@ class PanSCMAPIConnector
                     $this->placeholderMembers[] = array( $type, $sub, $group, $member );
                 $group->addMember( $o );
             }
+            $appGroups = $this->pendingAppGroups;
+            $this->pendingAppGroups = array();
+            foreach( $appGroups as $app )
+                $app->load_from_domxml( $app->xmlroot );
             if( $skippedDynamic !== array() )
                 PH::print_stdout( "         x " . $type . " (" . $folder . "): dynamic address groups without members: " . implode( ', ', $skippedDynamic ) );
         }
@@ -2339,15 +2372,11 @@ class PanSCMAPIConnector
                             continue;
 
                         $tmp_addressgroup = $sub->addressStore->newAddressGroup($object['name']);
+                        // every member is added after all groups of the answer are created ( importConfig() ): a member
+                        // that is a group defined later in the answer is then the group of this folder / snippet. Looked
+                        // up here, it was found as a group of the same name in a parent folder or a snippet attached there
                         foreach( self::entryList( $object, 'static' ) as $member )
-                        {
-                            $tmp_address = $sub->addressStore->find($member);
-                            if( $tmp_address !== null && !PH::isPlaceholder( $tmp_address ) )
-                                $tmp_addressgroup->addMember($tmp_address);
-                            else
-                                // a group defined later in the answer (nested group): added after all groups of the answer
-                                $pendingMembers[] = array( 'addressStore', $sub, $tmp_addressgroup, $member );
-                        }
+                            $pendingMembers[] = array( 'addressStore', $sub, $tmp_addressgroup, $member );
 
                         self::importTagsDescription( $object, $sub, $tmp_addressgroup );
                         $tmp_addressgroup->setSaseID( $object['id'] ?? null );
@@ -2435,15 +2464,9 @@ class PanSCMAPIConnector
                         continue;
 
                     $tmp_servicegroup = $sub->serviceStore->newServiceGroup($object['name']);
+                    // every member is added after all groups of the answer are created, as for an address group
                     foreach( self::entryList( $object, 'members' ) as $member )
-                    {
-                        $tmp_service = $sub->serviceStore->find($member);
-                        if( $tmp_service !== null && !PH::isPlaceholder( $tmp_service ) )
-                            $tmp_servicegroup->addMember($tmp_service);
-                        else
-                            // a group defined later in the answer (nested group): added after all groups of the answer
-                            $pendingMembers[] = array( 'serviceStore', $sub, $tmp_servicegroup, $member );
-                    }
+                        $pendingMembers[] = array( 'serviceStore', $sub, $tmp_servicegroup, $member );
 
                     if( isset($object['tag']) )
                     {
@@ -4274,7 +4297,11 @@ class PanSCMAPIConnector
         if( $placeholder !== null )
             $store->remove( $placeholder );
         $store->addApp( $app );
-        $app->load_from_domxml( $entry );
+        // the members of a group: once all groups of the answer are created ( importConfig() ), as for an address group
+        if( $type == 'application-groups' )
+            $this->pendingAppGroups[] = $app;
+        else
+            $app->load_from_domxml( $entry );
         if( isset($object['id']) && method_exists($app, 'setSaseID') )
             $app->setSaseID( $object['id'] ?? null );
         if( $placeholder !== null )

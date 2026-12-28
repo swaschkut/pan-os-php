@@ -320,14 +320,116 @@ class SCMCommon
         $n = 0;
         foreach( $pan->getSnippets() as $snippet )
             $n += $snippet->resolveReferences( $places );
+        self::resolveLogSettings( $places );
         return $n;
+    }
+
+    /** the log forwarding profiles the rules and zones name - a profile can be loaded after them ( the snippets come first ) */
+    private static function resolveLogSettings( array $places ): void
+    {
+        foreach( $places as $place )
+        {
+            foreach( get_object_vars( $place ) as $store )
+                if( $store instanceof RuleStore )
+                    foreach( $store->rules() as $rule )
+                        if( method_exists( $rule, 'resolveLogSetting' ) )
+                            $rule->resolveLogSetting();
+            if( isset( $place->zoneStore ) && is_object( $place->zoneStore ) )
+                foreach( $place->zoneStore->getAll() as $zone )
+                    $zone->resolveLogSetting();
+        }
+    }
+
+    /** the places a location's objects go to: a folder / device itself, a snippet the places it is attached to */
+    private static function placesOf( $location ): array
+    {
+        return $location instanceof Snippet ? array_values( ReachedDevices::placesOfSnippet( $location ) ) : array( $location );
+    }
+
+    /**
+     * the own line of a location: from where a name can reach the firewalls below it - the folders above with their
+     * snippets, the location with its snippets, and everything below it with its snippets; of a snippet the line of
+     * every place it is attached to, and what its own rules can use (PH::scmObjectLevels)
+     * @return array spl_object_id( location ) => TRUE
+     */
+    public static function ownLine( $location ): array
+    {
+        static $cache = array();
+        $key = spl_object_id( $location ) . '|' . Snippet::$attachments;
+        if( isset( $cache[$key] ) && $cache[$key]['of'] === $location )
+            return $cache[$key]['line'];
+        $line = array();
+        foreach( PH::scmObjectLevels( $location ) as $level )
+            $line[spl_object_id( $level )] = TRUE;
+        foreach( self::placesOf( $location ) as $place )
+        {
+            foreach( PH::scmResolutionLevels( $place ) as $level )
+                $line[spl_object_id( $level )] = TRUE;
+            foreach( method_exists( $place, 'childLocations' ) ? $place->childLocations( TRUE ) : array() as $child )
+            {
+                // the snippets are listed below 'All' as well: only the ones attached to a place count
+                if( $child instanceof Snippet )
+                    continue;
+                foreach( PH::scmResolutionLevels( $child ) as $level )
+                    $line[spl_object_id( $level )] = TRUE;
+            }
+        }
+        $cache[$key] = array( 'of' => $location, 'line' => $line );
+        return $line;
+    }
+
+    /**
+     * SCM: what uses an object of the same name further up in the own line of $object - the firewalls below get $object
+     * for that name (Panorama: usedVia of ReferenceableObject::getSameNameOverrideInfo). Every level, not the nearest
+     * copy only.
+     * @return array the referencers
+     */
+    public static function usesOfUpperCopies( $object ): array
+    {
+        $location = $object::findLocationOwner( $object );
+        if( $location === null || !( self::isNetworkLocation( $location ) ) )
+            return array();
+        $property = null;
+        foreach( get_object_vars( $location ) as $k => $v )
+            if( $v === $object->owner )
+                $property = $k;
+        if( $property === null )
+            return array();
+        $refs = array();
+        foreach( self::placesOf( $location ) as $place )
+        {
+            $line = null;
+            $above = FALSE;
+            foreach( PH::scmResolutionLevels( $place ) as $level )
+            {
+                if( $level === $location )
+                {
+                    $above = TRUE;
+                    continue;
+                }
+                if( !$above || !isset( $level->$property ) || !is_object( $level->$property ) )
+                    continue;
+                $copy = $level->$property->find( $object->name(), null, FALSE );
+                if( !is_object( $copy ) || $copy === $object || !method_exists( $copy, 'getReferences' ) || PH::isPlaceholder( $copy ) )
+                    continue;
+                $line = $line ?? self::ownLine( $place );
+                foreach( $copy->getReferences() as $ref )
+                {
+                    $user = $object::findLocationOwner( $ref );
+                    if( $user !== null && isset( $line[spl_object_id( $user )] ) )
+                        $refs[spl_object_id( $ref )] = $ref;
+                }
+            }
+        }
+        return array_values( $refs );
     }
 
     /**
      * is this object of a folder / device used by a snippet that refers to another object of the same name: the folder
      * overrides the object of the snippet, of 'All' or of a global snippet (Snippet::effectiveObjects)
+     * @param callable|null $counts (referencer) => bool: does this use count (null: every use)
      */
-    public static function overridesObjectOfSnippet( $object ): bool
+    public static function overridesObjectOfSnippet( $object, ?callable $counts = null ): bool
     {
         $location = $object::findLocationOwner( $object );
         if( $location === null || $location instanceof Snippet || !isset( $location->owner ) || !is_object( $location->owner ) || !method_exists( $location->owner, 'getSnippets' ) )
@@ -351,7 +453,7 @@ class SCMCommon
             foreach( $base->getReferences() as $ref )
             {
                 $user = $object::findLocationOwner( $ref );
-                if( $user instanceof Snippet )
+                if( $user instanceof Snippet && ( $counts === null || $counts( $ref ) ) )
                     $snippets[spl_object_id( $user )] = $user;
             }
         }

@@ -3052,6 +3052,33 @@ class PH
         return $name;
     }
 
+    /**
+     * "location used" of a report: the locations of everything that uses the object, each once - not the location of the
+     * object itself. A use in a Panorama template / template stack: the template first ("TMPL-A/vsys1"; its shared part:
+     * "TMPL-A"). A use without a location names none.
+     * @return array location => location
+     */
+    public static function locationsOfUse( $object ): array
+    {
+        $locations = array();
+        foreach( $object->getReferences() as $ref )
+        {
+            $name = self::getLocationString( $ref );
+            if( $name === FALSE )
+                continue;
+            for( $cur = $ref; is_object( $cur ); $cur = $cur->owner ?? null )
+            {
+                $template = self::templateScopeOwner( $cur );
+                if( $template === null )
+                    continue;
+                $name = $name === 'shared' || $cur === $template ? $template->name() : $template->name() . '/' . $name;
+                break;
+            }
+            $locations[$name] = $name;
+        }
+        return $locations;
+    }
+
     public static function getLocationString($panConfObject)
     {
         /** @var PANConf|PanoramaConf|DeviceGroup|VirtualSystem|FawkesConf|BuckbeakConf|Container $panConfObject */

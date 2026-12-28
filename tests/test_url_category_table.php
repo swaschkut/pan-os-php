@@ -86,7 +86,7 @@ $j( $exp . '/config/folders/Mobile_Users/85_decryption-rules-pre.json', array( '
 list( $rc, $h, $r ) = $run( 'in=' . escapeshellarg( 'scm-export://' . $dir . '/exp/1234567890' ) . ' actions=url-category-table:scm.html' );
 eq( array( $rc, $h, $r['used by'] ?? null, $r['gambling'] ?? null, $r['financial-services'] ?? null, $r['Global-NoDec'] ?? null ),
     array( 0, array( 'URL category', "MU-URL\n(Mobile Users)", "MU-Spare\n(Mobile Users)", 'SSL decryption' ),
-        array( 'used by', 'group Mobile Users/MU-PG - rules: Mobile Users/mu-web', 'not used', 'disabled no-decrypt rules (not counted): Prisma Access/best-practice-no-decryption' ),
+        array( 'used by', 'group Mobile Users/MU-PG - rules: Mobile Users/mu-web', 'not used', '' ),
         array( 'gambling', 'block', 'allow', 'decrypted' ), array( 'financial-services', 'allow', 'allow', "not decrypted\nMobile Users/mu-nodecrypt" ),
         array( "Global-NoDec\n(custom: URL List, All)", 'alert', 'none', "not decrypted\nMobile Users/mu-nodecrypt" ) ),
     'SCM export: URL access profiles, custom category of a parent folder, profile group / security rule / decryption rule loaded from SCM' );

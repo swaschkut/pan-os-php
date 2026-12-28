@@ -466,7 +466,7 @@ RQuery::$defaultFilters['device']['snippet']['operators']['is.unused'] = array(
         return ReachedDevices::isUnused( $context->object );
     },
     'arg' => FALSE,
-    'help' => "SCM / Prisma Access (devicetype=snippet): TRUE for a snippet that is attached to no firewall, no Prisma Access deployment and no folder that has one in it or below it (see 'folder is.unused') - also a snippet that is attached to nothing. e.g. 'filter=(snippet is.unused)'"
+    'help' => "SCM / Prisma Access (devicetype=snippet): TRUE for a snippet that is attached to no firewall, no Prisma Access deployment and no folder that has one in it or below it (see 'folder is.unused') - also a snippet that is attached to nothing. The predefined objects of SCM ('predefined-snippet') are available everywhere and count as used. e.g. 'filter=(snippet is.unused)'"
 );
 
 // </editor-fold>

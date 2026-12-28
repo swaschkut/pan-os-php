@@ -141,7 +141,6 @@ $rules = function( string $in, string ...$more ) use ( $run, $table, $dir, $fiel
     list( $rc, $log ) = $run( 'type=rule', 'in=' . $in, 'location=any', 'actions=exportToExcel:r.html,' . $fields, ...$more );
     $rows = $table( $dir . '/r.html' );
     unlink( $dir . '/r.html' );
-    unset( $rows['BlockBadIPs'] );
     foreach( $rows as $name => $row )
         foreach( $row as $c => $cell )
             if( $c !== 'ID' )

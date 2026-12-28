@@ -171,13 +171,10 @@ ThreatCallContext::$supportedActions[] = array(
                 }
                 if( $addUsedInLocation )
                 {
-                    $refTextArray = array();
+                    $refTextArray = PH::locationsOfUse( $object );
                     $refExcemptionArray = array();
                     foreach( $object->getReferences() as $ref )
                     {
-                        $location = PH::getLocationString($object->owner);
-                        $refTextArray[$location] = $location;
-
                         /** @var AntiSpywareProfile|VulnerabilityProfile $reference*/
                         if( isset($ref->threatException) )
                         {
@@ -185,9 +182,11 @@ ThreatCallContext::$supportedActions[] = array(
                             {
                                 if( $threatName == $object->name() )
                                 {
-                                    asort($threatException['exempt-ip']);
-                                    if( count($threatException['exempt-ip']) > 0)
-                                        $refExcemptionArray[] = "count: ".count($threatException['exempt-ip'])." | '".implode(',',$threatException['exempt-ip'])."'";
+                                    // an exception without exempt IPs has no list ( the display action checks it too )
+                                    $exemptIP = isset($threatException['exempt-ip']) ? $threatException['exempt-ip'] : array();
+                                    asort($exemptIP);
+                                    if( count($exemptIP) > 0)
+                                        $refExcemptionArray[] = "count: ".count($exemptIP)." | '".implode(',',$exemptIP)."'";
                                     else
                                         $refExcemptionArray[] = "count: 0";
                                 }

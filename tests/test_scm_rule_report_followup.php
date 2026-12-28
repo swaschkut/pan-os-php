@@ -101,7 +101,7 @@ eq( array( $rc, preg_match( "/Zone '\\\$z'   \\( type: variable = differs per fi
 list( $rc, $out ) = $run( 'type=zone', $in, 'location=any', 'actions=display', 'filter=!(object is.variable)' );
 preg_match_all( "/\\* Zone '([^']+)'/", $out, $zm );
 sort( $zm[1] );
-eq( array( $rc, $zm[1] ), array( 0, array( 'dmz', 'trust', 'trust', 'untrust' ) ), 'type=zone: the zones themselves are listed as before (the folder, the firewall, trust / untrust of Prisma Access)' );
+eq( array( $rc, $zm[1] ), array( 0, array( 'dmz', 'trust' ) ), 'type=zone: the zones themselves are listed (the folder, the firewall)' );
 
 // 2. a timeout that is set is kept
 list( $rc, $out ) = $run( 'type=service', $in, 'location=All', 'actions=display', 'out=' . $dir . '/out.xml' );

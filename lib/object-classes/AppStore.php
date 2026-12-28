@@ -818,6 +818,7 @@ class AppStore extends ObjStore
     {
         $this->appGroupRoot = $xmlDom;
 
+        $groups = array();
         foreach( $xmlDom->childNodes as $appx )
         {
             if( $appx->nodeType != XML_ELEMENT_NODE ) continue;
@@ -832,9 +833,13 @@ class AppStore extends ObjStore
 
             $this->app_groups[ $app->name() ] = $app;
             $this->add($app);
-
-            $app->load_from_domxml( $app->xmlroot );
+            $groups[] = $app;
         }
+
+        // the members once every group is known: a group defined further down was found as the group of the same name in
+        // a parent location ( shared )
+        foreach( $groups as $app )
+            $app->load_from_domxml( $app->xmlroot );
     }
 
     public function load_application_custom_from_domxml($xmlDom)

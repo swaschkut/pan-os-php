@@ -22,7 +22,8 @@
  * Where the configuration of a location goes: the firewalls and Prisma Access deployments that get what a folder,
  * a snippet, a device group - or a rule in one of them - holds. One implementation for the filters
  * ( type=device: folder is.unused / snippet is.unused, type=rule: location is.unused ) and the column
- * "reached_devices" of the rule export ( actions=exportToExcel:…,ReachedDevices ).
+ * "reached_devices" of the rule, address and service export ( actions=exportToExcel:…,ReachedDevices ) and of the
+ * folders and snippets ( type=device actions=exportToExcel ).
  *
  * Strata Cloud Manager / Prisma Access ( BuckbeakConf, FawkesConf ):
  *  - a firewall ( DeviceOnPrem ) reaches itself
@@ -148,6 +149,72 @@ class ReachedDevices
             $narrowed[$key] = self::panoramaDevice( $serial, $vsys );
         }
         return $narrowed;
+    }
+
+    /**
+     * what the rules reach that use an object ( address, service, a group ), directly or through a group that holds it:
+     * every rule "where used" lists, also a disabled one - a rule in a place pushed nowhere adds nothing. A use taken
+     * over from an object of the same name further up ( ObjStore::adoptNestedReferences ) counts for the firewalls of
+     * the object's own location only: the others get the object further up
+     * @param object $object
+     * @return array|null as ofLocation(); null: a firewall configuration, nothing to say
+     */
+    public static function ofObject( $object ): ?array
+    {
+        $location = $object::findLocationOwner( $object );
+        if( $location === null || in_array( get_class( $location ), array( 'PANConf', 'VirtualSystem' ), TRUE ) )
+            return null;
+        $own = $adopted = array();
+        foreach( $object->getReferences() as $ref )
+            if( $object->isAdoptedReference( $ref ) )
+                $adopted[] = $ref;
+            else
+                $own[] = $ref;
+        $result = self::ofReferences( $object, $own );
+        if( count( $adopted ) > 0 )
+            $result += array_intersect_key( self::ofLocation( $location ), self::ofReferences( $object, $adopted ) );
+        ksort( $result );
+        return $result;
+    }
+
+    /** what the rules reach that are among $references of $object or use a group that is */
+    private static function ofReferences( $object, array $references ): array
+    {
+        $result = array();
+        $locations = array();
+        $seen = array( spl_object_id( $object ) => TRUE );
+        $open = array( $references );
+        while( ( $current = array_pop( $open ) ) !== null )
+            foreach( $current as $ref )
+            {
+                if( isset( $seen[spl_object_id( $ref )] ) )
+                    continue;
+                $seen[spl_object_id( $ref )] = TRUE;
+                if( $ref instanceof AddressGroup || $ref instanceof ServiceGroup )
+                {
+                    $open[] = $ref->getReferences();
+                    continue;
+                }
+                // the source / destination / services of a rule, or the rule itself ( NAT translation )
+                $rule = $ref instanceof Rule ? $ref : ( $ref->owner ?? null );
+                if( !( $rule instanceof Rule ) || ( $rule !== $ref && isset( $seen[spl_object_id( $rule )] ) ) )
+                    continue;
+                $seen[spl_object_id( $rule )] = TRUE;
+                // every rule of a location reaches the same ( Panorama: every one without a target ): once per location
+                $ruleLocation = self::locationOfRule( $rule );
+                if( $ruleLocation === null )
+                    continue;
+                if( !in_array( get_class( $ruleLocation ), array( 'DeviceGroup', 'PanoramaConf' ), TRUE ) || !method_exists( $rule, 'targets' ) || empty( $rule->targets() ) )
+                {
+                    if( isset( $locations[spl_object_id( $ruleLocation )] ) )
+                        continue;
+                    $locations[spl_object_id( $ruleLocation )] = TRUE;
+                }
+                foreach( self::ofRule( $rule ) as $key => $device )
+                    $result[$key] = !isset( $result[$key] ) || count( $device['vsys'] ) == 0 ? $device
+                        : self::panoramaDevice( (string)$device['serial'], $result[$key]['vsys'] + $device['vsys'] );
+            }
+        return $result;
     }
 
     /**

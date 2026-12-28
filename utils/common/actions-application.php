@@ -302,12 +302,12 @@ ApplicationCallContext::$supportedActions[] = array(
 
 
         $headers = '<th>ID</th><th>subID</th><th>type</th><th>object-type</th><th>location</th><th>name</th>';
-        $headers .= '<th>category</th><th>subCategory</th><th>risk</th><th>technology</th><th>apptag</th><th>characteristics</th><th>standardPorts</th><th>options</th><th>description</th>';
-
+        // the order of the cells below
         if( $addWhereUsed )
             $headers .= '<th>where used</th>';
         if( $addUsedInLocation )
             $headers .= '<th>location used</th>';
+        $headers .= '<th>category</th><th>subCategory</th><th>risk</th><th>technology</th><th>apptag</th><th>characteristics</th><th>standardPorts</th><th>options</th><th>description</th>';
 
 
         $lines = '';
@@ -370,12 +370,7 @@ ApplicationCallContext::$supportedActions[] = array(
                 }
                 if( $addUsedInLocation )
                 {
-                    $refTextArray = array();
-                    foreach( $object->getReferences() as $ref )
-                    {
-                        $location = PH::getLocationString($object->owner);
-                        $refTextArray[$location] = $location;
-                    }
+                    $refTextArray = PH::locationsOfUse( $object );
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }

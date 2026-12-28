@@ -26,6 +26,23 @@ trait ReferenceableObject
     protected $name;
     public $refrules = array();
     protected $refcomphash = null;
+    /** @var array|null spl_object_id( reference ) => TRUE: taken over from an object of the same name further up
+     *  (ObjStore::adoptNestedReferences) - what uses it names that object, not this one */
+    protected $adoptedReferences = null;
+
+    /** @see $adoptedReferences */
+    public function adoptReference( $ref ): void
+    {
+        if( $ref === null || isset( $this->refrules[spl_object_id( $ref )] ) )
+            return;
+        $this->addReference( $ref );
+        $this->adoptedReferences[spl_object_id( $ref )] = TRUE;
+    }
+
+    public function isAdoptedReference( $ref ): bool
+    {
+        return isset( $this->adoptedReferences[spl_object_id( $ref )] );
+    }
 
     /**
      * @param string $newName
@@ -56,6 +73,8 @@ trait ReferenceableObject
 
         // integer key: the identity of the object (spl_object_id()), without a 32 character string per reference
         $serial = spl_object_id($ref);
+        if( $this->adoptedReferences !== null )
+            unset($this->adoptedReferences[$serial]);
 
         if( isset($this->refrules[$serial]) )
             return;
@@ -720,7 +739,7 @@ trait ReferenceableObject
         $info = $this->getSameNameOverrideInfo();
         if( count($info['usedVia']) > 0 )
             return TRUE;
-        return $info['mode'] == 'scm' && SCMCommon::overridesObjectOfSnippet( $this );
+        return $info['mode'] == 'scm' && ( count( SCMCommon::usesOfUpperCopies( $this ) ) > 0 || SCMCommon::overridesObjectOfSnippet( $this ) );
     }
 
     /**
@@ -926,15 +945,30 @@ trait ReferenceableObject
      * on the firewalls concerned, i.e. named by a rule (or by a group in use, recursively) located in
      * this device group's ancestor chain, the device group itself or one of its descendants.
      * Rules in other branches do not count. Any other referencer counts as before.
+     * SCM the same: the own line of a folder / device is the folders above it with their snippets, itself with its
+     * snippets, and what is below it; of a snippet: that of every place it is attached to (SCMCommon::ownLine).
      */
     public function isUsedViaSameNameOverrideRecursive(): bool
     {
         $info = $this->getSameNameOverrideInfo();
+        if( $info['mode'] == 'scm' )
+        {
+            $scope = SCMCommon::ownLine( self::findLocationOwner($this) );
+            $counts = function( $ref ) use ( $scope ): bool {
+                if( self::isGroupReferencer($ref) )
+                    return self::isUsedFromScope($ref, $scope);
+                $refLocation = self::findLocationOwner($ref);
+                return $refLocation === null || isset($scope[spl_object_id($refLocation)]);
+            };
+            foreach( array_merge( array_column( $info['usedVia'], 'ref' ), SCMCommon::usesOfUpperCopies( $this ) ) as $ref )
+                if( $counts($ref) )
+                    return TRUE;
+            return SCMCommon::overridesObjectOfSnippet( $this, $counts );
+        }
         if( count($info['usedVia']) == 0 )
-            return $info['mode'] == 'scm' && SCMCommon::overridesObjectOfSnippet( $this );
-
+            return FALSE;
         if( $info['mode'] != 'panorama' )
-            return TRUE;   // SCM: previous behaviour
+            return TRUE;
 
         $location = self::findLocationOwner($this);
         if( !($location instanceof DeviceGroup) )
@@ -1021,6 +1055,12 @@ trait ReferenceableObject
             $className = 'HipProfilesProfile';   // HIP objects / profiles are combined by HIP profiles (<match>)
         else
             return null;
+
+        // SCM, a configuration file: the uses taken over from the object further up count as they do without them
+        // (in=scm-api:// / scm-export://) - by the own line of the location, isUsedViaSameNameOverrideRecursive()
+        $adopted = $this->adoptedReferences !== null ? count( array_intersect_key( $this->refrules, $this->adoptedReferences ) ) : 0;
+        if( $adopted > 0 && $adopted == $this->countReferences() && SCMCommon::isNetworkLocation( self::findLocationOwner($this) ) )
+            return !$this->isUsedViaSameNameOverrideRecursive();
 
         if( $this->countReferences() == 0 )
             return !$this->isUsedViaSameNameOverrideRecursive();

@@ -119,6 +119,7 @@ class SCMCHANGES extends UTIL
             $doc->load($stripped, XML_PARSE_BIG_LINES);
             @unlink($stripped);
             @unlink(substr($stripped, 0, -4));
+            self::removeFormerBaseRules($doc);
             $docs[] = $doc;
         }
 
@@ -145,6 +146,38 @@ class SCMCHANGES extends UTIL
         }
 
         return $json;
+    }
+
+    /**
+     * The base configuration (utils/develop/buckbeak_baseconfig.xml) had three rules until 2026-12-28 that no tenant
+     * holds. A file saved before has them, the other side does not any more: no change of the tenant, no request.
+     * Only an unchanged one: a rule of the tenant (uuid) or an edited rule stays.
+     */
+    private static function removeFormerBaseRules(DOMDocument $doc): void
+    {
+        $former = array( 'BlockBadIPs' => '9808fff26bbe1547f562a1147113d6d0', 'best-practice-no-decryption' => 'fc90d80de64c73279fdfcc6d90809b01',
+            'best-practice-decryption' => '9e2421a4f6199e1ff16b6f1aee111eca' );
+        $xp = new DOMXPath($doc);
+        foreach( $former as $name => $hash )
+            foreach( iterator_to_array($xp->query("//rules/entry[@name='" . $name . "' and not(@uuid)]")) as $rule )
+            {
+                $fields = array();
+                foreach( $rule->childNodes as $field )
+                {
+                    if( $field->nodeType != XML_ELEMENT_NODE )
+                        continue;
+                    $values = array();
+                    foreach( $xp->query('.//*[not(*)]', $field) as $value )
+                        $values[] = trim($value->textContent) !== '' ? trim($value->textContent) : $value->nodeName;
+                    if( count($values) == 0 )
+                        $values = array( trim($field->textContent) );
+                    sort($values);
+                    $fields[] = $field->nodeName . '=' . implode(',', $values);
+                }
+                sort($fields);
+                if( md5(implode('|', $fields)) === $hash )
+                    $rule->parentNode->removeChild($rule);
+            }
     }
 
     /**

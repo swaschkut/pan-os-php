@@ -344,12 +344,7 @@ class Zone
                         }
                         else
                         {
-                            $tmp_logprof =  $this->owner->owner->LogProfileStore->find( $this->logsetting );
-                            if( is_object( $tmp_logprof ) )
-                            {
-                                $tmp_logprof->addReference( $this );
-                                $this->logsetting_Obj = $tmp_logprof;
-                            }
+                            $this->resolveLogSetting();
                         }
                     }
                     else
@@ -716,6 +711,21 @@ class Zone
         return TRUE;
     }
     //                <enable-packet-buffer-protection>yes</enable-packet-buffer-protection>
+
+    /**
+     * the reference to the log forwarding profile the zone names. SCM: again once the whole configuration is loaded
+     * (SCMCommon::resolveLogSettings). Not in a template: PanoramaConf does it once shared is loaded.
+     */
+    public function resolveLogSetting(): void
+    {
+        if( empty( $this->logsetting ) || !is_object( $this->owner ) || !isset( $this->owner->owner ) )
+            return;
+        $profile = PH::findForLocation( $this->owner->owner, 'LogProfileStore', $this->logsetting );
+        if( $profile === null )
+            return;
+        $profile->addReference( $this );
+        $this->logsetting_Obj = $profile;
+    }
 
     /**
      * @param string $newLogSetting

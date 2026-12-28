@@ -699,6 +699,8 @@ AddressCallContext::$supportedActions[] = array(
             $filename = "project/html/".$filename;
 
         $addWhereUsed = FALSE;
+        // the firewalls / Prisma Access deployments the rules reach that use the object
+        $addReachedDevices = isset($context->arguments['additionalFields']['ReachedDevices']);
         $addUsedInLocation = FALSE;
         $addResolveGroupIPCoverage = FALSE;
         $addNestedMembers = FALSE;
@@ -733,6 +735,8 @@ AddressCallContext::$supportedActions[] = array(
 
         if( $addWhereUsed )
             $headers .= '<th>where used</th>';
+        if( $addReachedDevices )
+            $headers .= '<th>reached_devices</th><th>reached_devices_count</th>';
         if( $addUsedInLocation )
             $headers .= '<th>location used</th>';
         if( $addResolveGroupIPCoverage )
@@ -855,14 +859,15 @@ AddressCallContext::$supportedActions[] = array(
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }
+                if( $addReachedDevices )
+                {
+                    $reached = ReachedDevices::ofObject( $object );
+                    $lines .= $context->encloseFunction( $reached === null ? ' ' : ( count( $reached ) == 0 ? '---' : ReachedDevices::names( $reached ) ) );
+                    $lines .= $context->encloseFunction( $reached === null ? ' ' : (string)count( $reached ) );
+                }
                 if( $addUsedInLocation )
                 {
-                    $refTextArray = array();
-                    foreach( $object->getReferences() as $ref )
-                    {
-                        $location = PH::getLocationString($object->owner);
-                        $refTextArray[$location] = $location;
-                    }
+                    $refTextArray = PH::locationsOfUse( $object );
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }
@@ -986,10 +991,11 @@ AddressCallContext::$supportedActions[] = array(
             array('type' => 'pipeSeparatedList',
                 'subtype' => 'string',
                 'default' => '*NONE*',
-                'choices' => array('WhereUsed', 'UsedInLocation', 'ResolveIP', 'NestedMembers', 'ResolveGroupPath'),
+                'choices' => array('WhereUsed', 'UsedInLocation', 'ResolveIP', 'NestedMembers', 'ResolveGroupPath', 'ReachedDevices'),
                 'help' =>
                     "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n" .
                     "  - NestedMembers: lists all members, even the ones that may be included in nested groups\n" .
+                    "  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls / Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)', Panorama with the target of the rule. '---' / 0: the object reaches nothing. Empty on a firewall\n" .
                     "  - ResolveGroupPath : beside the members a column 'member type' (address / address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n" .
                     "  - ResolveIP\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n" .

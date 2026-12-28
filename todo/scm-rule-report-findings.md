@@ -143,3 +143,7 @@ parent folder - fixed there, for every report that resolves names.
 - R9 / R12: look at a `.xls` in Excel.
 - Run time of `type=rule in=scm-api://`: three more queries per folder / snippet (variables, application filters, groups);
   the other types that load addresses, services or rules: one more (variables). To be measured on a large tenant.
+- `is.unused.recursive` on Panorama (found 2026-12-28 while SCM got the same check): an object that overrides one of a
+  parent device group with **another value** takes over its users (`ObjStore::adoptNestedReferences()`). A group among
+  them that only a rule of another branch uses counts as a use; with the same value it does not. Safe side (never
+  "unused" by mistake); SCM does not have it. To decide: the scoped check for Panorama as well.

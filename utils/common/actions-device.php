@@ -1840,7 +1840,19 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
 
 
         #$headers = '<th>location</th><th>name</th><th>template</th>';
-        $headers = '<th>ID</th><th>name</th><th>managed-device</th><th>device-group</th><th>template-stack</th><th>template</th><th>log-collector</th><th>child-devicegroup</th>';
+        // SCM / Prisma Access: a folder, a snippet, a deployment, a firewall in a folder has none of the Panorama columns
+        $scmClasses = array( 'Container', 'Snippet', 'DeviceCloud', 'DeviceOnPrem' );
+        $scmObjects = 0;
+        foreach( $context->objectList as $object )
+            if( in_array( get_class($object), $scmClasses, TRUE ) )
+                $scmObjects++;
+        $addScm = $scmObjects > 0;
+        $addPanorama = $scmObjects == 0 || $scmObjects < count($context->objectList);
+        $headers = '<th>ID</th><th>name</th>';
+        if( $addPanorama )
+            $headers .= '<th>managed-device</th><th>device-group</th><th>template-stack</th><th>template</th><th>log-collector</th><th>child-devicegroup</th>';
+        if( $addScm )
+            $headers .= '<th>type</th><th>parent</th><th>snippets</th><th>attached to</th><th>reached_devices</th><th>reached_devices_count</th>';
 
         if( $addWhereUsed )
             $headers .= '<th>where used</th>';
@@ -2112,10 +2124,44 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                     //child-devicegroups
                     $lines .= $context->encloseFunction("---");
                 }
+                elseif( $addPanorama && in_array( get_class($object), $scmClasses, TRUE ) )
+                {
+                    for( $i = 0; $i < 6; $i++ )
+                        $lines .= $context->encloseFunction("---");
+                }
+
+                if( $addScm )
+                {
+                    $isScm = in_array( get_class($object), $scmClasses, TRUE );
+                    $isSnippet = get_class($object) == "Snippet";
+                    $types = array( 'Container' => 'folder', 'Snippet' => 'snippet', 'DeviceCloud' => 'prisma access', 'DeviceOnPrem' => 'firewall', 'ManagedDevice' => 'managed-device' );
+                    $type = $types[get_class($object)] ?? get_class($object);
+                    if( $isSnippet && $object->isPredefined() )
+                        $type .= ' (predefined)';
+                    $lines .= $context->encloseFunction( $type );
+
+                    $parent = $isScm && !$isSnippet ? ( $object->parentContainer ?? null ) : null;
+                    $lines .= $context->encloseFunction( is_object($parent) ? $parent->name() : '---' );
+
+                    $names = $isScm && !$isSnippet && method_exists( $object, 'getAttachedSnippetNames' ) ? array_values( $object->getAttachedSnippetNames() ) : array();
+                    // the predefined objects: attached to 'All' in memory only, not by the tenant
+                    $names = array_values( array_diff( $names, array( 'predefined-snippet' ) ) );
+                    $lines .= $context->encloseFunction( count($names) == 0 ? '---' : $names );
+
+                    if( $isSnippet && $object->name() == 'predefined-snippet' )
+                        $names = array( 'available everywhere' );
+                    else
+                        $names = $isSnippet ? array_map( 'strval', array_keys( ReachedDevices::placesOfSnippet($object) ) ) : array();
+                    $lines .= $context->encloseFunction( count($names) == 0 ? '---' : $names );
+
+                    $reached = $isScm ? ReachedDevices::ofLocation($object) : array();
+                    $lines .= $context->encloseFunction( count($reached) == 0 ? '---' : ReachedDevices::names($reached) );
+                    $lines .= $context->encloseFunction( $isScm ? (string)count($reached) : '---' );
+                }
 
                 if( $addWhereUsed )
                 {
-                    if( get_class($object) !== "DeviceGroup" )
+                    if( get_class($object) !== "DeviceGroup" && method_exists( $object, 'getReferences' ) )
                     {
                         $refTextArray = array();
                         foreach( $object->getReferences() as $ref )
@@ -2128,14 +2174,9 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 }
                 if( $addUsedInLocation )
                 {
-                    if( get_class($object) !== "DeviceGroup" )
+                    if( get_class($object) !== "DeviceGroup" && method_exists( $object, 'getReferences' ) )
                     {
-                        $refTextArray = array();
-                        foreach( $object->getReferences() as $ref )
-                        {
-                            $location = PH::getLocationString($object->owner);
-                            $refTextArray[$location] = $location;
-                        }
+                        $refTextArray = PH::locationsOfUse( $object );
 
                         $lines .= $context->encloseFunction($refTextArray);
                     }
@@ -2157,6 +2198,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 'default' => '*NONE*',
                 'choices' => array('WhereUsed', 'UsedInLocation'),
                 'help' =>
+                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment is marked '(not known)') and reached_devices_count.\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n")

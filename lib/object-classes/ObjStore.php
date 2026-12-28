@@ -467,7 +467,7 @@ class ObjStore
         if( !( $location instanceof DeviceGroup ) )
         {
             foreach( $source->refrules as $ref )
-                $target->addReference( $ref );
+                $target->adoptReference( $ref );
             return;
         }
 
@@ -484,7 +484,7 @@ class ObjStore
             // static method of the trait ReferenceableObject, called through a class that uses it
             $refLocation = Address::findLocationOwner( $ref );
             if( $refLocation === null || isset($chain[spl_object_id($refLocation)]) )
-                $target->addReference( $ref );
+                $target->adoptReference( $ref );
         }
     }
 
