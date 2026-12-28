@@ -1846,8 +1846,47 @@ class SCMPrismaAccessSync
         return isset($byArea[$op['area']]) ? $byArea[$op['area']] : "";
     }
 
+    /** seconds between two questions for the state of a push job */
+    public static $pushPollSeconds = 10;
+
     /**
-     * push the candidate configuration of the given folders and wait for the job
+     * the state of a job of the SCM operations API. Two fields: status_str says how far it is (ACT, PEND, PUSHSENT, FIN,
+     * PUSHFAIL), result_str how it ended (OK, FAIL, PEND, WAIT, CANCELLED) - FIN alone is no success.
+     * @return array status, result, ok (TRUE: finished without an error, FALSE: failed, null: not finished / not known), text
+     */
+    public static function jobState( array $job ): array
+    {
+        $status = strtoupper( trim( (string)SCMPrismaAccessExport::firstOf( $job, array('status_str', 'status') ) ) );
+        $result = strtoupper( trim( (string)SCMPrismaAccessExport::firstOf( $job, array('result_str', 'result') ) ) );
+        $bad = array( 'FAIL', 'FAILED', 'PUSHFAIL', 'CANCELLED', 'CANCELED', 'ERROR' );
+        $good = array( 'OK', 'SUCCESS' );
+        $ok = null;
+        if( in_array( $status, $bad, TRUE ) || in_array( $result, $bad, TRUE ) )
+            $ok = FALSE;
+        elseif( in_array( $status, $good, TRUE ) || ( in_array( $result, $good, TRUE ) && in_array( $status, array('FIN', 'COMPLETED', ''), TRUE ) ) )
+            $ok = TRUE;
+        $text = $result !== '' ? $status . ' / ' . $result : $status;
+        foreach( array('summary', 'details', 'description') as $k )
+            if( !empty($job[$k]) )
+                $text .= ' - ' . substr( is_scalar($job[$k]) ? (string)$job[$k] : (string)json_encode( $job[$k], JSON_UNESCAPED_SLASHES ), 0, 500 );
+        return array( 'status' => $status, 'result' => $result, 'ok' => $ok, 'text' => $text );
+    }
+
+    /** the jobs a push job started (parent_id): id, device, and the fields of jobState(); empty when the list can not be read */
+    private static function childJobs( $connector, $jobId ): array
+    {
+        $answer = $connector->sendSCMAPIRequest( "GET", $connector->url_api . "/config/operations/v1/jobs?limit=200&offset=0", false, FALSE );
+        $children = array();
+        if( $answer['errors'] === null && isset($answer['json']['data']) && is_array($answer['json']['data']) )
+            foreach( $answer['json']['data'] as $j )
+                if( is_array($j) && (string)($j['parent_id'] ?? '') === (string)$jobId && (string)($j['id'] ?? '') !== (string)$jobId )
+                    $children[] = array( 'id' => (string)($j['id'] ?? ''), 'device' => is_scalar($j['device_name'] ?? null) ? (string)$j['device_name'] : '' ) + self::jobState( $j );
+        return $children;
+    }
+
+    /**
+     * push the candidate configuration of the given folders and wait for the job: status 'done' only when the job and the
+     * jobs below it ended without an error, 'failed' (with "error"), 'check job <id>' when that is not known
      */
     public static function push( $connector, $folders, $execute, $maxWait = 1800 )
     {
@@ -1894,18 +1933,37 @@ class SCMPrismaAccessSync
             return $result;
         }
         $start = time();
+        $children = array();
         do
         {
-            sleep(10);
+            sleep( self::$pushPollSeconds );
             $job = $connector->sendSCMAPIRequest( "GET", $connector->url_api . "/config/operations/v1/jobs/" . rawurlencode($jobId), false, FALSE );
             $data = isset($job['json']['data'][0]) ? $job['json']['data'][0] : $job['json'];
-            $status = is_array($data) ? (string)SCMPrismaAccessExport::firstOf($data, array('status_str', 'status', 'result_str')) : "";
-            $result['job_status'] = $status;
-            if( in_array(strtoupper($status), array('FIN', 'OK', 'SUCCESS', 'COMPLETED', 'FAIL', 'FAILED', 'PUSHFAIL'), TRUE) )
+            // an answer that is no job (server error): asked again
+            if( $job['errors'] !== null || !is_array($data) )
+                continue;
+            $state = self::jobState( $data );
+            $result['job_status'] = $state['status'];
+            $result['job_result'] = $state['result'];
+            if( $state['ok'] === null )
+                continue;
+            // the job per firewall / Prisma Access deployment below it: the push is done when all of them are
+            $children = self::childJobs( $connector, $jobId );
+            if( $state['ok'] === FALSE || count( array_filter( $children, function( $c ) { return $c['ok'] === null; } ) ) == 0 )
                 break;
         }
         while( time() - $start < $maxWait );
-        $result['status'] = in_array(strtoupper($result['job_status']), array('FIN', 'OK', 'SUCCESS', 'COMPLETED'), TRUE) ? 'done' : 'check job ' . $jobId;
+        $bad = array_filter( $children, function( $c ) { return $c['ok'] === FALSE; } );
+        $openJobs = array_filter( $children, function( $c ) { return $c['ok'] === null; } );
+        $ok = isset($state) ? $state['ok'] : null;
+        $result['status'] = $ok === FALSE || count($bad) > 0 ? 'failed' : ( $ok === TRUE && count($openJobs) == 0 ? 'done' : 'check job ' . $jobId );
+        if( $result['status'] == 'failed' )
+        {
+            $why = $ok === FALSE ? array( $state['text'] ) : array();
+            foreach( $bad as $c )
+                $why[] = 'job ' . $c['id'] . ( $c['device'] !== '' ? ' (' . $c['device'] . ')' : '' ) . ': ' . $c['text'];
+            $result['error'] = substr( implode( '; ', array_filter( $why, 'strlen' ) ), 0, 2000 );
+        }
         return $result;
     }
 
