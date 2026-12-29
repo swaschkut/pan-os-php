@@ -803,11 +803,9 @@ AddressCallContext::$supportedActions[] = array(
                     else
                         $lines .= $context->encloseFunction( '---' );
 
-                    $counter = 0;
+                    // each address once, also when members overlap (as "ip resolution")
                     $tmp_array = array();
-                    $members = $object->expand(FALSE, $tmp_array, $object->owner->owner);
-                    foreach( $members as $member )
-                        $counter += $member->getIPcount();
+                    $counter = Address::countIPs( $object->expand(FALSE, $tmp_array, $object->owner->owner) );
                     $lines .= $context->encloseFunction((string)$counter);
 
                     $lines .= $context->encloseFunction($object->tags->tags());
@@ -816,8 +814,10 @@ AddressCallContext::$supportedActions[] = array(
                 {
                     if( $object->isTmpAddr() )
                     {
-                        // a variable ($name): type "variable" with the value it gets (as actions=display); else a name no object has
-                        $lines .= $context->encloseFunction( VariableUses::isVariablePlaceholder( $object ) ? 'variable' : 'tmp' );
+                        // a variable ($name): type "variable" with the value it gets (as actions=display); an address written into
+                        // the rule itself: by its form (ip-netmask, ip-range), as ..._resolved_type of type=rule; else tmp - a name
+                        // no object has
+                        $lines .= $context->encloseFunction( GroupPath::typeOf( $object ) );
                         $lines .= $context->encloseFunction( VariableUses::shownValue( $object ) ?? $object->value() );
                         if( $addGroupPath )
                             $lines .= $context->encloseFunction('');
@@ -855,7 +855,8 @@ AddressCallContext::$supportedActions[] = array(
                 {
                     $refTextArray = array();
                     foreach( $object->getReferences() as $ref )
-                        $refTextArray[] = $ref->_PANC_shortName();
+                        // the translated destination of a NAT rule is referenced by the rule itself: named as the other fields
+                        $refTextArray[] = $ref->_PANC_shortName() . ( $ref instanceof NatRule && $ref->dnathost === $object ? '/dnathost' : '' );
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }

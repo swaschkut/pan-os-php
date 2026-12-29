@@ -590,17 +590,21 @@ class Region
      */
     public function getIPcount()
     {
-        if( count( $this->members ) === 0 )
-            return FALSE;
-        $int = 0;
+        return count( $this->ipRanges() ) === 0 ? FALSE : Address::countIPs( array( $this ) );
+    }
+
+    /** as Address::ipRanges(): the addresses of the region; a member that is no address: none of them is known */
+    public function ipRanges(): array
+    {
+        $ranges = array();
         foreach( $this->members as $member )
         {
             $startEnd = CIDR::stringToStartEnd( $member );
             if( $startEnd['start'] === null )
-                return FALSE;
-            $int += $startEnd['end'] - $startEnd['start'] + 1;
+                return array();
+            $ranges[] = array( 'start' => $startEnd['start'], 'end' => $startEnd['end'] );
         }
-        return $int;
+        return $ranges;
     }
 
     /**

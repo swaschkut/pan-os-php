@@ -1599,6 +1599,9 @@ class RuleCallContext extends CallContext
         {
             $unresolvedArray = array();
             $strMapping = $this->AddressResolveSummaryNEW( $rule, "source", $unresolvedArray );
+            // any: IPv4 and IPv6, as the other columns of source
+            if( $rule->source->isAny() )
+                $strMapping[] = '::0-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff';
             $strMapping = array_merge( $strMapping, $unresolvedArray );
             return self::enclose($strMapping);
         }
@@ -1652,6 +1655,9 @@ class RuleCallContext extends CallContext
         {
             $unresolvedArray = array();
             $strMapping = $this->AddressResolveSummaryNEW( $rule, "destination", $unresolvedArray );
+            // any: IPv4 and IPv6, as the other columns of destination
+            if( $rule->destination->isAny() )
+                $strMapping[] = '::0-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff';
             $strMapping = array_merge( $strMapping, $unresolvedArray );
             return self::enclose($strMapping);
         }

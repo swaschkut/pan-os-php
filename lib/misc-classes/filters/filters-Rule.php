@@ -1160,11 +1160,8 @@ RQuery::$defaultFilters['rule']['src.ip.count']['operators']['>,<,=,!'] = array(
         if( $operator == '=' )
             $operator = '==';
 
-        $overallCounter = 0;
-        foreach( $members as $member )
-        {
-            $overallCounter += $member->getIPcount();
-        }
+        // each address once, also when members overlap
+        $overallCounter = Address::countIPs( $members );
 
         if( $overallCounter == FALSE )
             return FALSE;
@@ -1187,11 +1184,8 @@ RQuery::$defaultFilters['rule']['dst.ip.count']['operators']['>,<,=,!'] = array(
         if( $operator == '=' )
             $operator = '==';
 
-        $overallCounter = 0;
-        foreach( $members as $member )
-        {
-            $overallCounter += $member->getIPcount();
-        }
+        // each address once, also when members overlap
+        $overallCounter = Address::countIPs( $members );
 
         if( $overallCounter == FALSE )
             return FALSE;

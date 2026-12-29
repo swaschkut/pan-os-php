@@ -207,9 +207,9 @@ eq( $n, array( '$h', '$h', '$h', '$nowhere', 'a-var' ), 'type=address (object is
 list( $rc, $out ) = $run( 'type=address in=' . escapeshellarg( $xml ) . ' location=F2 ' . escapeshellarg( 'filter=(object is.variable)' ) . ' actions=display' );
 eq( preg_match( "/Address '\\\$h'  type: 'variable'  value: '192\\.0\\.2\\.1 \\(from All\\)'/", $out ), 1, 'display: type variable, the value of F2 and where from' );
 list( $rc, $out ) = $run( 'type=address in=' . escapeshellarg( $xml ) . ' location=S ' . escapeshellarg( 'filter=(object is.variable)' ) . ' actions=display' );
-eq( array( preg_match( "/Address '\\\$h'  type: 'variable'  value: '192\\.0\\.2\\.1 \\(from All\\), 192\\.0\\.2\\.9 \\(from 001122334455\\)'|differs per firewall/", $out ),
+eq( array( preg_match( "/Address '\\\$h'  type: 'variable'  value: '192\\.0\\.2\\.9 \\(from 001122334455\\)'/", $out ),
     preg_match( "/Address '\\\$nowhere'  type: 'variable'  value: 'UNDEFINED'/", $out ) ), array( 1, 1 ),
-    'display: a value that differs per firewall (F1 from All, its firewall its own), an undefined one' );
+    'display: the value the one firewall of the snippet takes (its own, not the one of All its folder would give), an undefined one' );
 list( $rc, $out ) = $run( 'type=zone in=' . escapeshellarg( $xml ) . ' location=S ' . escapeshellarg( 'filter=(object is.variable)' ) . ' actions=display' );
 eq( preg_match( "/Zone '\\\$z'   \\( type: variable = zone-f1 \\(from F1\\) \\)/", $out ), 1, 'zone variable: the zone it gets and where from' );
 foreach( array( 'address', 'zone' ) as $t )

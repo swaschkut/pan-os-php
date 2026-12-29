@@ -87,7 +87,7 @@ class VariableUses
         return preg_match( '/^(\$[^\s\/]+)/', $text, $m ) ? $m[1] : null;
     }
 
-    /** the use of a variable this object stands for: array( 'name', 'location', 'definitions' => Variable[], 'missing' => names of devices, 'unattached' => bool ) or null */
+    /** the use of a variable this object stands for: array( 'name', 'location', 'definitions' => Variable[], 'taken' => Variable[], 'missing' => names of devices, 'unattached' => bool ) or null */
     public static function of( $object ): ?array
     {
         if( self::$uses === null || !is_object( $object ) || !isset( self::$uses[$object] ) )
@@ -140,11 +140,11 @@ class VariableUses
         return $out;
     }
 
-    /** undefined: used where a firewall / folder takes it, and no definition serves any of them */
+    /** undefined: used where a firewall / deployment (a place without one: a folder) takes it, and no definition serves any of them */
     public static function isUndefined( $object ): bool
     {
         $u = self::of( $object );
-        return $u !== null && !$u['unattached'] && count( $u['definitions'] ) === 0 && !self::notLoaded( $u );
+        return $u !== null && !$u['unattached'] && count( $u['taken'] ) === 0 && !self::notLoaded( $u );
     }
 
     /**
@@ -159,7 +159,8 @@ class VariableUses
 
     /**
      * the value a use gets, for display: "10.0.0.1 (from folder-a)"; several values: "differs per firewall: v1 (from
-     * A), v2 (from B)"; none: "UNDEFINED" / "unattached"
+     * A), v2 (from B)"; none: "UNDEFINED" / "unattached". Only values a firewall / deployment takes; for a place no
+     * device gets, the values of the folders it serves.
      */
     public static function valueText( $object ): string
     {
@@ -167,7 +168,7 @@ class VariableUses
         if( $u === null )
             return '';
         $byValue = array();
-        foreach( $u['definitions'] as $d )
+        foreach( $u['taken'] as $d )
             $byValue[$d->value()][] = self::placeLabel( $d->location() );
         if( count( $byValue ) === 0 )
             return self::notLoaded( $u ) ? 'variables not loaded' : ( $u['unattached'] ? 'unattached' : 'UNDEFINED' );
@@ -208,7 +209,7 @@ class VariableUses
         if( $u === null )
             return null;
         $values = array();
-        foreach( $u['definitions'] as $d )
+        foreach( $u['taken'] as $d )
             if( trim( (string)$d->value() ) !== '' )
                 $values[(string)$d->value()] = (string)$d->type();
         return $values;
@@ -399,11 +400,19 @@ class VariableUses
                 $name = (string)$name;
                 $definitions = array();
                 $missing = array();
+                // what a firewall / deployment takes - not what a folder without one would take
+                $taken = array();
+                $device = FALSE;
                 foreach( $served as $h )
                 {
                     $def = self::nearest( $chains[spl_object_id( $h )], $name );
+                    $device = $device || self::isDevice( $h );
                     if( $def !== null )
+                    {
                         $definitions[spl_object_id( $def )] = $def;
+                        if( self::isDevice( $h ) )
+                            $taken[spl_object_id( $def )] = $def;
+                    }
                     elseif( self::isDevice( $h ) )
                         $missing[] = $h->name();
                 }
@@ -416,7 +425,10 @@ class VariableUses
                 }
 
                 // 'unattached': no firewall can get a value (a snippet attached nowhere, a template in no stack)
+                // 'definitions': every one that serves the place (what counts as a use of a definition); 'taken': the ones a
+                // firewall / deployment takes - the values to show; a place no device gets: all of them
                 $use = array( 'name' => $name, 'location' => $place, 'definitions' => array_values( $definitions ),
+                    'taken' => array_values( $device ? $taken : $definitions ),
                     'missing' => $missing, 'unattached' => !$deploying );
                 $users = array();
                 foreach( $objects as $object )

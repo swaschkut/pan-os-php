@@ -538,6 +538,17 @@ UTIL:
 * SCM sync (SCMPrismaAccessSync): the secret lists of a plan can be kept outside of the source export - option 'secrets_dir' (never written into plan.json)
   - the apply log never holds the cleartext of a secret of an operation, also not inside an error text of the API
 BUGFIX:
+* address / rule report, display (SCM and Panorama variables) | a variable shows only the values a firewall or a Prisma Access deployment takes - before also what a folder / template without one would give ("differs per firewall: …" with a value no firewall gets, its address also in src_resolved_sum / dst_resolved_sum / "ip resolution")
+  - a place no device gets (a folder without a firewall, a template in no stack): as before, the values of its folders
+  - a variable only a folder without a firewall defines, used where firewalls take it: UNDEFINED, also for filter (object is.variable.undefined)
+* IPcount (type=address exportToExcel / exportToHtml / display, filters ip.count, src.ip.count, dst.ip.count) | each address is counted once, as "ip resolution" shows them - results of the filters can change
+  - a group / a rule with overlapping members: the overlap was counted twice
+  - a variable, an address object with a variable as value and a group with one: the addresses of every value it gets (before: 1, no number, 0)
+  - an address, network or range written into a rule: its size (before: always 1); a name no object has: no number (before: 1)
+  - IPv6 networks: exact (before: rounded)
+* type=rule exportToExcel / exportToHtml with ResolveAddressSummary | "any": src_resolved_sum / dst_resolved_sum with IPv4 and IPv6, as the other columns (before: IPv4 only)
+* type=address exportToExcel / exportToHtml | "where used": the translated destination of a NAT rule ends with /dnathost (before: the rule only); "type" of an address written into a rule: ip-netmask / ip-range, as in the rule report (before: tmp)
+  test: tests/test_address_report_values.php
 * SCM / Prisma Access: the snippet "predefined-snippet" was not marked as predefined when read from a tenant or an export - the snippet list of the API names it with id and name only, without type "predefined"
   - it is always predefined now, by its name (read through the API, from an export, from an XML file - also a file written before)
   - type=device actions=exportToExcel / exportToHtml: its type reads "snippet (predefined)" (was "snippet", next to "available everywhere" under "attached to"); actions=display prints "predefined"

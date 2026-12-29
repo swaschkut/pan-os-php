@@ -1757,10 +1757,8 @@ RQuery::$defaultFilters['address']['ip.count']['operators']['>,<,=,!'] = array(
         }
         elseif( $object->isGroup() )
         {
-            $int = 0;
-            $members = $object->expand(FALSE);
-            foreach( $members as $member )
-                $int += $member->getIPcount();
+            // each address once, also when members overlap
+            $int = Address::countIPs( $object->expand(FALSE) );
         }
         else
             $int = $object->getIPcount();

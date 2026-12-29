@@ -923,43 +923,117 @@ class Address
         $pickedObject->description_merge( $this );
     }
 
+    /**
+     * @return int|float|false number of addresses, each once; false: no address known (FQDN, IP wildcard, a variable
+     * without a value, a name no object has). A variable / an object with a variable as value: the addresses of every
+     * value it gets. Region / EDL: their own getIPcount().
+     */
     public function getIPcount()
     {
-        $value = $this->value();
-        $int = 0;
-        if( $this->isType_ipNetmask() )
-        {
-            $startEndArray = CIDR::stringToStartEnd( $value );
-            // a variable of SCM / a template: no IP here
-            if( $startEndArray['start'] === null )
-                return false;
-            $start = $startEndArray['start'];
-            $end = $startEndArray['end'];
+        $ranges = $this->ipRanges();
+        return count( $ranges ) === 0 ? FALSE : self::countRanges( $ranges );
+    }
 
-            $int = $end - $start + 1;
-        }
-        elseif( $this->isType_FQDN() )
-            return false;
-        elseif( $this->isType_ipWildcard() )
-        {
-            //count IP addresses
-            return false;
-        }
-        elseif( $this->isType_ipRange() )
-        {
-            $startEndArray = CIDR::stringToStartEnd( $value );
-            if( $startEndArray['start'] === null )
-                return false;
-            $start = $startEndArray['start'];
-            $end = $startEndArray['end'];
+    /**
+     * the addresses of several objects together, each address once (as "ip resolution" shows them) - a group / a rule whose
+     * members overlap. Members without a known address (FQDN, EDL, …) add nothing.
+     * @param array $members Address (no groups: expanded), Region, EDL
+     * @return int|float
+     */
+    public static function countIPs( array $members )
+    {
+        $ranges = array();
+        foreach( $members as $member )
+            if( is_object( $member ) && method_exists( $member, 'ipRanges' ) )
+                foreach( $member->ipRanges() as $range )
+                    $ranges[] = $range;
+        return self::countRanges( $ranges );
+    }
 
-            $int = $end - $start + 1;
+    /** @return array list of array( 'start', 'end' ) - IPv4: int, IPv6: decimal string (cidr::stringToStartEnd()) */
+    public function ipRanges(): array
+    {
+        $texts = array();
+        $values = VariableUses::definedValues( $this );
+        if( $values !== null )
+        {
+            foreach( $values as $value => $type )
+                if( $type === 'ip-netmask' || $type === 'ip-range' )
+                    $texts[] = (string)$value;
         }
         elseif( $this->isType_TMP() )
-            $int = 1;
+            $texts[] = (string)$this->name();
+        elseif( $this->isType_ipNetmask() || $this->isType_ipRange() )
+            $texts[] = (string)$this->value();
 
+        $ranges = array();
+        foreach( $texts as $text )
+            if( self::isIpText( $text ) )
+            {
+                $entry = cidr::stringToStartEnd( $text );
+                if( $entry['start'] !== null && $entry['end'] !== null )
+                    $ranges[] = array( 'start' => $entry['start'], 'end' => $entry['end'] );
+            }
+        return $ranges;
+    }
 
-        return $int;
+    /** an address, a network or a range written as text ("10.0.0.1", "10.0.0.0/24", "10.0.0.1-10.0.0.9", IPv6 the same) */
+    private static function isIpText( string $text ): bool
+    {
+        $ip = function( string $t ): bool { return filter_var( $t, FILTER_VALIDATE_IP ) !== FALSE; };
+        $range = explode( '-', $text );
+        if( count( $range ) === 2 )
+            return $ip( $range[0] ) && $ip( $range[1] );
+        $net = explode( '/', $text );
+        return $ip( $net[0] ) && ( count( $net ) === 1 || ( count( $net ) === 2 && ctype_digit( $net[1] ) && (int)$net[1] <= 128 ) );
+    }
+
+    /** the addresses in $ranges, each once; IPv4 and IPv6 are counted apart (::1 is not 0.0.0.1) */
+    private static function countRanges( array $ranges )
+    {
+        $byFamily = array( array(), array() );
+        foreach( $ranges as $range )
+            $byFamily[is_int( $range['start'] ) ? 0 : 1][] = $range;
+        $sum = 0;
+        foreach( $byFamily as $list )
+        {
+            usort( $list, function( $a, $b ) { return cidr::ipCmp( $a['start'], $b['start'] ); } );
+            $current = null;
+            foreach( $list as $range )
+            {
+                if( $current !== null && cidr::ipCmp( $range['start'], $current['end'] ) <= 0 )
+                {
+                    if( cidr::ipCmp( $range['end'], $current['end'] ) > 0 )
+                        $current['end'] = $range['end'];
+                    continue;
+                }
+                if( $current !== null )
+                    $sum += self::rangeSize( $current );
+                $current = $range;
+            }
+            if( $current !== null )
+                $sum += self::rangeSize( $current );
+        }
+        return $sum;
+    }
+
+    /** @return int|float exact as int; a large IPv6 network does not fit into one: float */
+    private static function rangeSize( array $range )
+    {
+        if( is_int( $range['start'] ) && is_int( $range['end'] ) )
+            return $range['end'] - $range['start'] + 1;
+        // decimal strings: subtracted digit by digit (as numbers both would be rounded to the same float, bcmath may be missing)
+        $end = ltrim( (string)$range['end'], '0' );
+        $start = str_pad( ltrim( (string)$range['start'], '0' ), strlen( $end ), '0', STR_PAD_LEFT );
+        $diff = '';
+        $borrow = 0;
+        for( $i = strlen( $end ) - 1; $i >= 0; $i-- )
+        {
+            $digit = (int)$end[$i] - (int)$start[$i] - $borrow;
+            $borrow = $digit < 0 ? 1 : 0;
+            $diff = ( $digit + 10 * $borrow ) . $diff;
+        }
+        return ( $diff === '' ? 0 : $diff + 0 ) + 1;
     }
 
     public function replaceIPbyObject( $context, $prefix = array() )
