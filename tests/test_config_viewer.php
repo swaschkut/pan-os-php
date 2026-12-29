@@ -2927,7 +2927,7 @@ $look = array();
 foreach( array( 'playbook', 'bp' ) as $which )
 {
     $page = (string)@file_get_contents( $base . 'editor.php?e=' . $which, FALSE, stream_context_create( array( 'http' => array( 'ignore_errors' => TRUE ) ) ) );
-    $look[$which] = array( strpos( $page, '<link rel="stylesheet"' ), strpos( $page, '--accent: #0b62a8' ) !== FALSE );
+    $look[$which] = array( strpos( $page, '<link rel="stylesheet"' ), strpos( $page, '--accent: #0b6583' ) !== FALSE );
 }
 preg_match( '/:root \{([^}]*)\}/', (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/style.css' ), $viewerRoot );
 preg_match( '/:root \{([^}]*)\}/', (string)file_get_contents( dirname( __DIR__ ) . '/utils/common/html/editor/viewer-look.css' ), $editorRoot );
@@ -2958,6 +2958,24 @@ foreach( $jsParts as $file )
     $strict = $strict && preg_match( "#^/\\*.*?\\*/\\s*'use strict';#s", (string)file_get_contents( $viewer . '/' . $file ) ) === 1;
 eq( array( $last, $sortedLoaded, count( $jsParts ) > 0, $strict ), array( 'app.js', $jsParts, TRUE, TRUE ),
     'app.js: every part js/<part>.js is loaded by index.html before app.js, in strict mode' );
+// the look: light and dark theme from one set of colours (style.css) - every colour of the light theme that is not the same
+// in both has its dark one, a rule uses the variables (fixed: the pins on the white drawings, the terminal, charts); the
+// theme is set in the head before the stylesheet; the areas are in the bar on the left
+$css = (string)file_get_contents( $viewer . '/style.css' );
+preg_match_all( '/^:root(\[data-theme=dark\])? \{([^}]*)\}/m', $css, $roots, PREG_SET_ORDER );
+$colours = array( '' => array(), '[data-theme=dark]' => array() );
+foreach( $roots as $x )
+    if( preg_match_all( '/(--[a-z-]+):/', $x[2], $v ) )
+        $colours[$x[1]] = array_merge( $colours[$x[1]], $v[1] );
+$rules = preg_replace( array( '/^:root[^}]*\}/m', '#/\* the SSH console.*#s', '/^button\.panw-model-pin \{[^}]*\}/m', '/^progress\.panw-bar.*$/m', '#/\*.*?\*/#s' ), '', $css );
+preg_match_all( '/(?:color|background|border[a-z-]*): *(#[0-9a-f]{3,6})\b/i', $rules, $fixed );
+preg_match_all( '/var\((--[a-z-]+)/', $rules, $used );
+eq( array( array_values( array_diff( $colours[''], $colours['[data-theme=dark]'] ) ), $fixed[1], array_values( array_diff( array_unique( $used[1] ), $colours[''], array( '--mono' ) ) ),
+        strpos( $html, 'js/theme.js' ) !== FALSE && strpos( $html, 'js/theme.js' ) < strpos( $html, 'style.css' ) ),
+    array( array( '--paper', '--rail-fg', '--rail-strong', '--rail-muted', '--rail-brand' ), array(), array(), TRUE ),
+    'look: dark theme for every colour, no fixed colour in a rule, the theme before the stylesheet' );
+eq( array( preg_match_all( '#<nav id="navareas".*?</nav>#s', $html, $m ) === 1 ? preg_match_all( '/id="(nav-[a-z]+)"/', $m[0][0], $ids ) : 0, strpos( $html, 'id="navsub"' ) !== FALSE, strpos( $html, 'id="theme"' ) !== FALSE ),
+    array( 4, TRUE, TRUE ), 'look: the areas, the place for the menu of a page and the button of the theme in the bar' );
 // a reload stays where the user is: the address names the place (setPlace) and the start reads it
 $appJs = (string)file_get_contents( $viewer . '/app.js' );
 eq( array( strpos( $appJs, 'function setPlace(' ) !== FALSE, strpos( $appJs, "if (h.get('project'))" ) !== FALSE, strpos( $appJs, "h.get('page') === 'account'" ) !== FALSE,

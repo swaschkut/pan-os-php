@@ -9,7 +9,7 @@ Open points of the viewer, all in one list: [TODO.md](TODO.md). Background: [tod
 
 | Part | File | Function |
 |---|---|---|
-| browser | `index.html`, `app.js` (helpers, viewer / editor, start), `js/*.js` (the other pages: declarations only, loaded before `app.js`), `style.css` | login, projects, members, versions, object table, change box. Every loaded list is kept in the browser (cache per query); sort, paging and the quick filter run there |
+| browser | `index.html`, `app.js` (helpers, viewer / editor, start), `js/*.js` (the other pages: declarations only, loaded before `app.js`), `js/theme.js` (light / dark, in the head), `style.css` (every colour is a variable with a light and a dark value) | bar on the left with the areas and the menu of an opened version; login, projects, members, versions, object table, change box. Every loaded list is kept in the browser (cache per query); sort, paging and the quick filter run there |
 | API | `api.php` → `lib/ViewerApp.php` (parts of the class in `lib/ViewerApp<Part>.php`, traits) | JSON API; users / projects / members / versions in SQLite; every request is checked against the project permission |
 | service | `bin/service.php` | the one long running process; starts a worker when a version is opened |
 | worker | `bin/worker.php` | one per opened version: loads the configuration **once** and keeps it in memory (`UTIL::$sharedConfig`); reads and changes run on that memory |
@@ -112,7 +112,7 @@ cd utils/develop/config-viewer          # or the unpacked air-gap bundle
 | `plugin <file.ppp>` / `plugin` | add a licensed plug-in package to `plugins/` / list them |
 | `update` | newer images (`images.tar.gz` next to the script = air gap, else from Docker Hub), restart; an image the update replaced (viewer, proxy, `VIEWER_RUN_IMAGES`) is removed by its old id - no other image of the computer, no `image prune`; one still in use stays (the script names the command for later); `VIEWER_KEEP_OLD_IMAGES=yes` in `.env` keeps them. The same from the browser: Account, Version, **Update now** (administrators) |
 
-**Version and update in the browser:** every user sees the version in the header and under Account, Version, and a
+**Version and update in the browser:** every user sees the version in the bar on the left and under Account, Version, and a
 **new version** when the registry has a newer image of the same name (read-only check of the digest every 6 hours,
 `VIEWER_UPDATE_CHECK=no`: only "Check now"; without internet: the button **online** / **offline** at the top - offline mode, nothing to the internet, firewalls as before; `VIEWER_OFFLINE=yes`: always). An administrator starts the update there: the job runner waits for the
 runs that run (or stops them), pulls the image of the viewer and starts a helper container from it

@@ -2,7 +2,7 @@
 
 ## Looking at a version
 
-Open a version: as in the web interface of Panorama / a firewall, the **menu on the left** has *Objects* (Addresses,
+Open a version: as in the web interface of Panorama / a firewall, the **menu in the bar on the left** has *Objects* (Addresses,
 Address Groups, Services, Service Groups, Tags, Applications, …), *Policies* (Security, NAT, … - one entry per rule
 type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); types without an entry of their own are under
 *Other*. An entry shows its objects at once.

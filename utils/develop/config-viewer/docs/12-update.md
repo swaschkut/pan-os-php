@@ -4,7 +4,7 @@
 
 Every user sees it:
 
-- **in the header**, next to the user name: `pan-os-php <version> (<release>)`; a yellow **new version** when the
+- **in the bar on the left**, below the menu: `pan-os-php <version> (<release>)`; a yellow **new version** when the
   registry has a newer image (a click opens Account, Version)
 - **Account, Version**: version and release, the image (name and id), when it was built, and the result of the last
   check (with its time)

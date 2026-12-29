@@ -6,20 +6,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>pan-os-php config viewer</title>
+<script src="js/theme.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>pan-os-php config viewer</h1>
-  <nav id="nav" hidden>
-    <button id="nav-projects" type="button">Projects</button>
-    <button id="nav-panw" type="button">PANW data</button>
-    <button id="nav-ssh" type="button">SSH</button>
-    <button id="nav-account" type="button">Account</button>
-    <span id="version"></span>
-    <span id="who"></span>
-    <button id="logout" type="button">Log out</button>
-  </nav>
+  <h1>pan-os-php<small>by waschkut.net</small></h1>
+  <div id="nav" hidden>
+    <nav id="navareas" aria-label="areas">
+      <button id="nav-projects" type="button">Projects</button>
+      <button id="nav-panw" type="button">PANW data</button>
+      <button id="nav-ssh" type="button">SSH</button>
+      <button id="nav-account" type="button">Account</button>
+    </nav>
+    <div id="navsub"></div>
+    <div class="navfoot">
+      <span id="version"></span>
+      <span id="who"></span>
+      <div class="navactions">
+        <button id="theme" type="button"></button>
+        <button id="logout" type="button">Log out</button>
+      </div>
+    </div>
+  </div>
 </header>
 <p id="message" role="status" hidden></p>
 <main id="main"></main>

@@ -69,15 +69,18 @@ function clearTimers() { state.timers.forEach(clearInterval); state.timers = [];
 function setPlace(place) {
     const q = place ? new URLSearchParams(place).toString() : '';
     try { history.replaceState(null, '', location.pathname + (q ? '#' + q : '')); } catch (e) { /* the address stays */ }
+    // the area in the bar on the left: a page of its own, else the projects (a page of a plug-in: none)
+    const area = place && place.page ? { account: 'nav-account', ssh: 'nav-ssh', 'panw-data': 'nav-panw' }[place.page] : 'nav-projects';
+    for (const b of document.querySelectorAll('#navareas button')) { if (b.id === area) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
 }
 function leave() { setPlace(null); clearTimers(); state.user = null; state.csrf = null; state.cache.clear(); state.project = null; state.config = null; document.getElementById('nav').hidden = true; }
-function main(...nodes) { clearTimers(); const m = document.getElementById('main'); m.replaceChildren(...nodes.flat().filter(n => n !== null && n !== undefined && n !== false)); }
+function main(...nodes) { clearTimers(); document.getElementById('navsub').replaceChildren(); const m = document.getElementById('main'); m.replaceChildren(...nodes.flat().filter(n => n !== null && n !== undefined && n !== false)); }
 
 // ---------------------------------------------------------------- parts in files of their own (js/, loaded by index.html before this file):
 // js/account.js, js/projects.js, js/plugin-pages.js, js/editors.js, js/ldap.js, js/scm.js, js/merger.js, js/project-tools.js,
 // js/viewer-fields.js (the fields of the object windows of the viewer), js/viewer-object.js (the windows of the viewer),
 // js/run-file.js (a result file of a run shown in a tab), js/stats-compare.js (two stats runs compared, in a tab),
-// js/diff-view.js (the differences of a diff run by object, in a tab), js/panw-data.js (the tab PANW data), js/ssh.js (the tab SSH)
+// js/theme.js (light / dark, loaded in the head), js/diff-view.js (the differences of a diff run by object, in a tab), js/panw-data.js (the tab PANW data), js/ssh.js (the tab SSH)
 
 // ---------------------------------------------------------------- viewer / editor
 // preset (a link "Open" of a reference, in a new window): type, entry (menu entry of the object's class), ruletype, securityprofiletype, location, filter
@@ -776,13 +779,15 @@ async function showViewer(config, preset) {
         }) }), title),
         el('div', { class: 'statusbar' }, status, autosaveInfo, el('span', { class: 'spacer' }),
             canWrite ? field('Auto save as version', autosave) : el('span', { class: 'muted', text: 'read only' }), canWrite ? saveBtn : null, canWrite ? discardBtn : null),
-        el('div', { class: 'viewer' }, menu, el('div', { class: 'vmain' },
+        el('div', { class: 'viewer' }, el('div', { class: 'vmain' },
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(() => load(false)); } },
                 tplField, field('Location', el('div', { class: 'locpick' }, locFilter, location, locCount)), dgScopeField, sameNameField, spField, devField, el('label', { class: 'grow' }, 'pan-os-php filter (runs on the server)', filterBox),
                 el('button', { class: 'primary', type: 'submit', text: 'Show' }), el('button', { type: 'button', text: 'Reload', onclick: () => run(() => load(true)) }), syncBox),
             heading,
             el('div', { class: 'row' }, field('Quick filter (in the browser)', quick), extraBox, exportEl, info),
             tableWrap, pager, changesCard, changeBox)));
+    // the menu of the version: in the bar on the left (main() empties it for the next page)
+    document.getElementById('navsub').replaceChildren(menu);
     // a new location / device group scope / same-name choice / profile or device type: the list at once (no "Show")
     for (const sel of [tplSel, location, dgScope, sameName, sptype, devtype]) if (sel) sel.addEventListener('change', () => { view.page = 1; run(() => load(false)); });
     location.addEventListener('change', syncShow);
@@ -839,6 +844,8 @@ document.getElementById('nav-projects').addEventListener('click', () => run(show
 document.getElementById('nav-account').addEventListener('click', () => run(showAccount));
 document.getElementById('nav-panw').addEventListener('click', () => run(() => showPanwData()));
 document.getElementById('nav-ssh').addEventListener('click', () => run(() => showSsh()));
+document.getElementById('theme').addEventListener('click', themeToggle);
+themeApply();
 document.getElementById('logout').addEventListener('click', () => run(async () => { await api('POST', 'logout'); leave(); showLogin(); }));
 // a link "Open" of a reference: #p=<project>&c=<version>&type=…&location=…&filter=… opens that version with this list
 async function openFromHash() {
