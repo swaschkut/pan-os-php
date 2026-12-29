@@ -478,6 +478,22 @@ function viewerTypeOf( $o )
     return null;
 }
 
+/** an object as the page links to it ("Open"): type, rule type, …, location and template as the rows name them, name, class */
+function viewerObjectRow( $user ): array
+{
+    $t = viewerTypeOf( $user );
+    // location and template as the rows of the page name them (viewerRowKey): the shared part of a template is
+    // location shared + template; a device is in "shared"; a DNS rule / threat rule has its security profile
+    list( $loc, $tpl ) = explode( '|', viewerRowKey( $user ), 3 );
+    if( ( $t['type'] ?? null ) === 'device' )
+        $loc = 'shared';
+    $profile = ( $user instanceof DNSPolicy || $user instanceof ThreatPolicy ) && is_object( $user->owner ?? null ) ? $user->owner->name() : null;
+    return array( 'type' => $t['type'] ?? null, 'ruletype' => $t['ruletype'] ?? null, 'securityprofiletype' => $t['securityprofiletype'] ?? null,
+        'devicetype' => $t['devicetype'] ?? null, 'location' => $loc !== '' ? $loc : null, 'template' => $tpl !== '' ? $tpl : null, 'profile' => $profile,
+        'name' => method_exists( $user, 'name' ) ? (string)$user->name() : '', 'class' => get_class( $user ),
+        'rulebase' => method_exists( $user, 'isPostRule' ) && $t !== null && $t['type'] === 'rule' ? ( $user->isPostRule() ? 'post' : 'pre' ) : null );
+}
+
 /** the objects that use $o (a rule, group, profile group, …), each once, with the fields it uses $o in */
 function viewerUsers( $o )
 {
@@ -522,17 +538,7 @@ function viewerUsers( $o )
         $user = $user ?? $first;
         if( !is_object( $user ) )
             continue;
-        $t = viewerTypeOf( $user );
-        // location and template as the rows of the page name them (viewerRowKey): the shared part of a template is
-        // location shared + template; a device is in "shared"; a DNS rule / threat rule has its security profile
-        list( $loc, $tpl ) = explode( '|', viewerRowKey( $user ), 3 );
-        if( ( $t['type'] ?? null ) === 'device' )
-            $loc = 'shared';
-        $profile = ( $user instanceof DNSPolicy || $user instanceof ThreatPolicy ) && is_object( $user->owner ?? null ) ? $user->owner->name() : null;
-        $row = array( 'type' => $t['type'] ?? null, 'ruletype' => $t['ruletype'] ?? null, 'securityprofiletype' => $t['securityprofiletype'] ?? null,
-            'devicetype' => $t['devicetype'] ?? null, 'location' => $loc !== '' ? $loc : null, 'template' => $tpl !== '' ? $tpl : null, 'profile' => $profile,
-            'name' => method_exists( $user, 'name' ) ? (string)$user->name() : '', 'class' => get_class( $user ),
-            'rulebase' => method_exists( $user, 'isPostRule' ) && $t !== null && $t['type'] === 'rule' ? ( $user->isPostRule() ? 'post' : 'pre' ) : null );
+        $row = viewerObjectRow( $user );
         $key = $row['class'] . '|' . $row['location'] . '|' . $row['template'] . '|' . $row['profile'] . '|' . $row['name'];
         if( !isset( $refs[$key] ) )
             $refs[$key] = $row + array( 'fields' => array() );
@@ -635,7 +641,8 @@ function viewerIsContent( $type, $o ): bool
 
 /**
  * how many objects match a pan-os-php filter, for "Worth a look" of a project: id => number. $sets: id, type, the
- * arguments of the read and the filter; sets of the same read share its objects
+ * arguments of the read and the filter ('tmp': temporary objects are what is looked for); sets of the same read share
+ * its objects
  */
 function viewerFindings( array $sets, array &$counts )
 {
@@ -654,11 +661,106 @@ function viewerFindings( array $sets, array &$counts )
             $nested = array();
             $seen = array();
             foreach( $reads[$key] as $o )
-                if( !isset( $seen[spl_object_id( $o )] ) && viewerIsContent( $type, $o ) && $query->matchSingleObject( array( 'object' => $o, 'nestedQueries' => &$nested ) ) )
+                if( !isset( $seen[spl_object_id( $o )] ) && ( !empty( $set['tmp'] ) || viewerIsContent( $type, $o ) ) && $query->matchSingleObject( array( 'object' => $o, 'nestedQueries' => &$nested ) ) )
                     $seen[spl_object_id( $o )] = TRUE;
             $counts[$set['id']] = ( $counts[$set['id']] ?? 0 ) + count( $seen );
         }
         catch( Throwable $e ) { viewerLog( 'findings ' . ( $set['id'] ?? '' ) . ': ' . $e->getMessage() ); }
+}
+
+/**
+ * the search of the page (Ctrl+K): the objects of the reads whose name, value (address, service) or description has the
+ * text; an IP address also finds the address objects that contain it (pan-os-php filter value ip4.includes-full). The best
+ * first: the whole name, its start, the name, the value, the range, the description. $found is filled read by read.
+ */
+function viewerSearch( array $sets, string $text, int $max, array &$found )
+{
+    $ip = null;
+    if( preg_match( '#^\d{1,3}(\.\d{1,3}){3}(/\d{1,2})?$#', $text ) && filter_var( explode( '/', $text )[0], FILTER_VALIDATE_IP ) !== FALSE )
+    {
+        $ip = new RQuery( 'address' );
+        $error = '';
+        if( $ip->parseFromString( '(value ip4.includes-full ' . $text . ')', $error ) === FALSE )
+            $ip = null;
+    }
+    $nested = array();
+    $seen = array();
+    foreach( $sets as $set )
+        try
+        {
+            $type = (string)$set['type'];
+            foreach( viewerAllObjects( $type, $set['args'] ) as $o )
+            {
+                if( isset( $seen[spl_object_id( $o )] ) || !viewerIsContent( $type, $o ) )
+                    continue;
+                $seen[spl_object_id( $o )] = TRUE;
+                $name = (string)$o->name();
+                $value = $o instanceof Address ? (string)$o->value() : ( $o instanceof Service ? $o->protocol() . '/' . $o->getDestPort() : '' );
+                $pos = stripos( $name, $text );
+                if( $pos !== FALSE )
+                    $rank = strlen( $name ) === strlen( $text ) ? 0 : ( $pos === 0 ? 1 : 2 );
+                elseif( $value !== '' && stripos( $value, $text ) !== FALSE )
+                    $rank = $value === $text || $value === $text . '/32' ? 1 : 3;
+                elseif( $ip !== null && $o instanceof Address && $ip->matchSingleObject( array( 'object' => $o, 'nestedQueries' => &$nested ) ) )
+                    $rank = 4;
+                elseif( ( $o instanceof Address || $o instanceof Service || $o instanceof Rule ) && stripos( (string)$o->description(), $text ) !== FALSE )
+                    $rank = 5;
+                else
+                    continue;
+                $found['total']++;
+                // only the best are kept: per rank not more than asked for
+                if( count( $found['rows'][$rank] ?? array() ) < $max )
+                    $found['rows'][$rank][] = viewerObjectRow( $o ) + array( 'value' => $value, 'description' => $rank === 5 ? substr( (string)$o->description(), 0, 200 ) : null );
+            }
+        }
+        catch( Throwable $e ) { viewerLog( 'search ' . ( $set['type'] ?? '' ) . ': ' . $e->getMessage() ); }
+}
+
+/**
+ * the unsaved changes with what each one did to the configuration (git: its commit against the one before), for the
+ * review before saving: per change its entries 'files' (path, status A / M / D, before, after) - a long text or many
+ * entries are left out and said so ('more', before / after null)
+ */
+function viewerReview(): array
+{
+    $h = $GLOBALS['viewerHistory'] ?? array();
+    $out = array();
+    $texts = 0;
+    foreach( $GLOBALS['viewerState']['changes'] as $i => $c )
+    {
+        if( !is_array( $c ) || ( $c['type'] ?? '' ) === 'undo' )
+            continue;
+        $one = array( 'index' => $i, 'files' => array(), 'paths' => array(), 'more' => 0 );
+        if( isset( $h['git'] ) && is_string( $c['commit'] ?? null ) && empty( $c['undone'] ) )
+        {
+            $diff = $h['git']->diff( $c['commit'] . '^', $c['commit'] );
+            // the order lists last: the objects say more
+            uksort( $diff, function( $a, $b ) { return array( basename( $a ) === ConfigObjectSplit::ORDER, $a ) <=> array( basename( $b ) === ConfigObjectSplit::ORDER, $b ); } );
+            foreach( $diff as $path => $st )
+            {
+                $one['paths'][] = $path;
+                if( count( $one['files'] ) >= 12 || $texts >= 400 )
+                {
+                    $one['more']++;
+                    continue;
+                }
+                $f = array( 'path' => $path, 'status' => $st, 'before' => null, 'after' => null );
+                foreach( array( 'before' => $st === 'A' ? null : $c['commit'] . '^', 'after' => $st === 'D' ? null : $c['commit'] ) as $k => $at )
+                    if( $at !== null )
+                    {
+                        $t = $h['git']->show( $at, $path );
+                        $texts++;
+                        $f[$k] = $t === null || strlen( $t ) > 60000 ? null : $t;
+                        if( $f[$k] === null )
+                            $f['long'] = TRUE;
+                    }
+                $one['files'][] = $f;
+            }
+            $one['paths'] = array_slice( $one['paths'], 0, 500 );
+        }
+        $out[] = $one;
+    }
+    return $out;
 }
 
 /**
@@ -1280,7 +1382,7 @@ while( TRUE )
 
     if( $cmd['cmd'] === 'status' )
         viewerSend( $conn, array( 'ok' => TRUE, 'status' => viewerStatus() ) );
-    elseif( $cmd['cmd'] === 'references' || $cmd['cmd'] === 'candidates' || $cmd['cmd'] === 'natsecurity' || $cmd['cmd'] === 'counts' || $cmd['cmd'] === 'findings' )
+    elseif( $cmd['cmd'] === 'references' || $cmd['cmd'] === 'candidates' || $cmd['cmd'] === 'natsecurity' || $cmd['cmd'] === 'counts' || $cmd['cmd'] === 'findings' || $cmd['cmd'] === 'search' )
     {
         // in a child, like a read: whatever pan-os-php does on the way can not hurt the loaded configuration
         $name = isset( $cmd['name'] ) && is_string( $cmd['name'] ) ? $cmd['name'] : '';
@@ -1294,6 +1396,7 @@ while( TRUE )
             pcntl_alarm( 300 );
             $sent = FALSE;
             $counts = array();
+            $found = array( 'total' => 0, 'rows' => array() );
             register_shutdown_function( function() use ( $conn, &$sent, &$counts, $cmd ) {
                 while( ob_get_level() > 0 )
                     ob_end_clean();
@@ -1306,6 +1409,13 @@ while( TRUE )
             {
                 if( $cmd['cmd'] === 'candidates' )
                     $r = array( 'ok' => TRUE, 'groups' => viewerCandidates( $type, $args, $name, $profile, (string)( $cmd['kind'] ?? '' ) ) );
+                elseif( $cmd['cmd'] === 'search' )
+                {
+                    $max = 50;
+                    viewerSearch( is_array( $cmd['sets'] ?? null ) ? $cmd['sets'] : array(), (string)( $cmd['text'] ?? '' ), $max, $found );
+                    ksort( $found['rows'] );
+                    $r = array( 'ok' => TRUE, 'total' => $found['total'], 'rows' => array_slice( array_merge( ...array_values( $found['rows'] ) ), 0, $max ) );
+                }
                 elseif( $cmd['cmd'] === 'findings' )
                 {
                     viewerFindings( is_array( $cmd['sets'] ?? null ) ? $cmd['sets'] : array(), $counts );
@@ -1418,6 +1528,12 @@ while( TRUE )
                 $note['commit'] = $sha;
             $GLOBALS['viewerState']['changes'][] = $note;
         }
+        viewerSend( $conn, $r + array( 'status' => viewerStatus() ) );
+    }
+    elseif( $cmd['cmd'] === 'review' )
+    {
+        try { $r = array( 'ok' => TRUE, 'review' => viewerReview() ); }
+        catch( Throwable $e ) { $r = array( 'ok' => FALSE, 'error' => 'review: ' . $e->getMessage() ); }
         viewerSend( $conn, $r + array( 'status' => viewerStatus() ) );
     }
     elseif( $cmd['cmd'] === 'undo' )

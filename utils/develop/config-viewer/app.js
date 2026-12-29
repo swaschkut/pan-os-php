@@ -527,7 +527,7 @@ async function showViewer(config, preset) {
     const pager = el('div', { class: 'pager' });
     const status = el('span', { class: 'badge', text: 'not loaded yet' });
     const autosaveInfo = el('span', { class: 'muted' });
-    const saveBtn = el('button', { class: 'primary', type: 'button', text: 'Save as new version', disabled: true, onclick: () => run(save) });
+    const saveBtn = el('button', { class: 'primary', type: 'button', text: 'Review and save …', title: 'what changed, before and after - and save it as a new version', disabled: true, onclick: () => run(review) });
     const discardBtn = el('button', { class: 'danger', type: 'button', text: 'Discard changes', disabled: true, onclick: () => run(async () => {
         if (!confirm('Discard all unsaved changes?')) return;
         await api('POST', base() + '/discard'); state.cache.clear(); setStatus({ loaded: false, dirty: false, changes: [] }); await load(true);
@@ -787,8 +787,12 @@ async function showViewer(config, preset) {
             el('span', { text: 'page ' + view.page + ' of ' + pages + (view.quick ? ' - ' + rows.length + ' match the quick filter' : '') }),
             el('button', { type: 'button', text: 'Next ›', disabled: view.page >= pages, onclick: () => { view.page++; draw(); } }));
     }
-    async function save() {
-        const r = await api('POST', base() + '/save');
+    // the review before saving (js/viewer-review.js); the auto save saves without it
+    const review = () => openReview({ base, whole: !(p.types || p.scope),
+        undo: i => api('POST', base() + '/undo', { index: i }).then(r => { state.cache.clear(); setStatus(Object.assign({ loaded: true }, r.status || {})); const notes = [r.unresolved && r.unresolved.length ? 'Used but not there any more: ' + r.unresolved.join(', ') : null, r.warning].filter(x => x); if (notes.length) message(notes.join(' - '), 'error'); }),
+        save, refresh: () => load(true), playbook: () => exportPlaybook(pid, state.config.cid, 'unsaved', canWrite) });
+    async function save(comment) {
+        const r = await api('POST', base() + '/save', comment ? { comment } : undefined);
         if (r.saved) {
             state.config = Object.assign({}, state.config, { cid: r.cid });
             title.textContent = 'Version of ' + fmtTime(Date.now() / 1000) + ' - ' + state.config.name;
@@ -797,6 +801,17 @@ async function showViewer(config, preset) {
         setStatus(Object.assign({ loaded: true }, r.status));
     }
 
+    // the search over everything (js/search.js): the menu of this version, its objects and how to open one
+    state.viewerJump = {
+        alive: () => menu.isConnected,
+        entries: () => entries.filter(e => entryOffered(e)).map(e => ({ label: e.label, section: e.section, count: countOf(e),
+            open: async () => { if (e.id === cur.id && !cur.noBase) return; cur = e; state.viewerEntry[pid] = e.id; filter.value = ''; typeChanged(); drawMenu(); await load(false); } })),
+        search: q => api('GET', base() + '/search?' + new URLSearchParams({ q })),
+        what: o => (viewerEntryFor(entries, o.type, o.ruletype, o.class) || {}).one || o.type + (o.ruletype ? ' (' + o.ruletype + ')' : ''),
+        locationLabel: l => locationLabel(locationInfo, l),
+        // as the links "Open ↗" of the references, in this window
+        open: o => showViewer(state.config, Object.fromEntries(new URLSearchParams(openLink(o).split('#')[1]))),
+    };
     async function fetchObject(name, loc, template, profile, cls) {
         const q = new URLSearchParams({ type: cur.type, location: loc, name });
         if (template) q.set('template', template);
@@ -914,6 +929,9 @@ window.addEventListener('beforeunload', (ev) => {
 });
 
 // ---------------------------------------------------------------- start
+document.getElementById('search').addEventListener('click', showSearch);
+document.getElementById('searchkbd').textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
+document.addEventListener('keydown', searchKey);
 document.getElementById('nav-projects').addEventListener('click', () => run(showProjects));
 document.getElementById('nav-account').addEventListener('click', () => run(showAccount));
 document.getElementById('nav-panw').addEventListener('click', () => run(() => showPanwData()));

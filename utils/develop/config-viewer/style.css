@@ -197,6 +197,34 @@ details.help summary { cursor: pointer; font-weight: 600; }
 .vmenu .ventry.on { background: var(--rail-on); color: var(--rail-strong); }
 .vheading { margin: 4px 0 8px; }
 .vmain { min-width: 0; }
+/* the search (Ctrl+K) */
+#search { display: flex; justify-content: space-between; align-items: center; width: calc(100% - 20px); margin: 4px 10px 8px; padding: 7px 12px; border: 1px solid var(--rail-muted); border-radius: 8px; background: none; color: var(--rail-fg); }
+#search:hover { background: var(--rail-hover); }
+kbd { font: inherit; font-size: 12px; opacity: .75; }
+.objwin.searchwin { width: min(720px, 96vw); padding: 14px; }
+.searchwin > input { width: 100%; box-sizing: border-box; font-size: 17px; padding: 10px 12px; }
+.searchlist { max-height: 56vh; overflow: auto; margin-top: 8px; }
+.searchhit { display: flex; gap: 12px; padding: 7px 12px; border-radius: 8px; cursor: pointer; }
+.searchhit.on { background: var(--tint); }
+.searchhit mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; }
+.searchnote { margin: 8px 12px 0; }
+/* the review before saving */
+.objwin.reviewwin { width: min(1240px, 96vw); }
+.reviewcols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }
+.reviewsave { position: sticky; top: 0; }
+.reviewsave label { display: block; margin-bottom: 12px; }
+.reviewsave input { width: 100%; box-sizing: border-box; }
+@media (max-width: 900px) { .reviewcols { grid-template-columns: minmax(0, 1fr); } .reviewsave { position: static; } }
+.reviewcard { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
+.reviewcard.off > :not(.reviewhead):not(.reviewhint):not(.error) { opacity: .45; }
+.reviewcard.off b { text-decoration: line-through; }
+.reviewcard p { margin: 6px 0; overflow-wrap: anywhere; }
+.reviewhead { display: flex; gap: 10px; align-items: baseline; font-size: inherit; color: var(--fg); }
+.reviewhint { color: var(--note); }
+.reviewfile summary { cursor: pointer; color: var(--muted); overflow-wrap: anywhere; }
+.reviewdiff { margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: var(--bg); overflow-x: auto; font-size: 12.5px; }
+.reviewdiff .dold { background: var(--bad-bg); }
+.reviewdiff .dnew { background: var(--ok-bg); }
 /* the overview of a project */
 .projecthead h2 { margin: 0; }
 .projecthead .projectactions { margin: 0 0 0 auto; }
@@ -212,7 +240,7 @@ details.help summary { cursor: pointer; font-weight: 600; }
 .ovlist li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
 .ovlist li:first-child { border-top: 0; }
 .ovmain { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
-.ovnote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ovnote { white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ovcount { font-weight: 700; font-variant-numeric: tabular-nums; }
 .ovfine, .ovfine .ovcount { color: var(--muted); font-weight: 400; }
 /* the list and the selected object beside it */

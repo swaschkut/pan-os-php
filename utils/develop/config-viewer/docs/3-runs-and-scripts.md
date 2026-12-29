@@ -7,11 +7,19 @@ The first tab of a project:
 - **Current version**: the newest one - *Open*, *Compare with the version before* (a diff run with set commands; *Diff
   view* appears under *Latest runs* when it is done), *Download*. Below it the versions before.
 - **Worth a look**: what is often wrong or forgotten - allow rules without a security profile / without log forwarding /
-  with any source, destination and application, disabled rules, misconfigured and unused addresses and services. A click
+  with any source, destination and application, disabled rules, misconfigured and unused addresses and services,
+  addresses a rule or group uses without an address object, security profiles without full visibility. A click
   opens the list with the pan-os-php filter of the line (the tooltip shows it). Predefined objects are not counted. These are
   hints, not a rating. The numbers are kept with the version; a version that is loaded is counted new, with its unsaved
   changes. A version of more than 5 MB is loaded for it only when you press *Check now*.
 - **Latest runs**: the last five, with their state.
+
+## Search (Ctrl+K)
+
+**Search** in the bar on the left, or Ctrl+K (Mac: ⌘ K), on every page: projects, pages and the tabs of a project. With an
+opened version also its menu and its objects - by a part of the name, a value (IP address, port), or a description. An
+IP address also finds the address objects that contain it (a network, a range). Predefined objects are not searched. Up / down
+and Enter open a hit, Esc closes the search.
 
 ## Looking at a version
 
@@ -174,6 +182,10 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
   show the template (column and window); a change names it.
 - **Unsaved changes**: every change as one line - when, who, type, location, filter → action (and the field of the
   window). Nothing is written until **Save as new version**; **Discard changes** drops them all.
+- **Review and save …**: every unsaved change with what it did - the lines of the configuration before and after. Untick
+  a change that should not be in the new version: it is taken back (as *Undo*) before the version is saved. When a later
+  change touched the same lines, only both can be left out - then nothing is saved and the change says why. The text
+  *What it is about* stands first in "How it was created" of the version. The automatic save saves without the review.
 - **History on object level** (git, being built - 2026-11-21 step 2): every project has a git repository
   (`history.git` in its folder, no working tree) with one entry per object (`shared/address/web01.xml`, rules by their
   UUID, the rest of the configuration as `_rest.xml`). The first load of a version is its first commit; every change

@@ -1073,6 +1073,56 @@
           "response": []
         },
         {
+          "name": "search",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/search?q=web",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "web"
+                }
+              ]
+            },
+            "description": "Objects with this text in the name, value or description (an IP address: also the objects that contain it): `rows`, `total`."
+          },
+          "response": []
+        },
+        {
+          "name": "review (what the unsaved changes did)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "review"
+              ]
+            },
+            "description": "Write. Per unsaved change its entries before and after (XML)."
+          },
+          "response": []
+        },
+        {
           "name": "findings (worth a look)",
           "request": {
             "method": "GET",
@@ -1500,7 +1550,7 @@
                 "save"
               ]
             },
-            "description": "Write. → the new version (its `cid` is stored in `cid`).",
+            "description": "Write. Optional `comment`: what the version is about. → the new version (its `cid` is stored in `cid`).",
             "body": {
               "mode": "raw",
               "raw": "{}",

@@ -508,7 +508,7 @@ eq( count( $stored ) === 1 && (bool)preg_match( '/^[0-9a-f]{32}\.xml$/', basenam
 // ---- 4. full separation: bob has no access and can not tell the project exists
 eq( $bob->call( 'GET', 'projects' )[1], array( 'projects' => array() ), 'bob: project list is empty' );
 foreach( array( array( 'GET', $P ), array( 'GET', $P . '/members' ), array( 'GET', $P . '/configs' ), array( 'GET', $C . '/objects?type=address' ),
-             array( 'GET', $C . '/download' ), array( 'GET', $C . '/status' ), array( 'POST', $C . '/change', array( 'type' => 'address', 'actions' => 'delete' ) ),
+             array( 'GET', $C . '/download' ), array( 'GET', $C . '/status' ), array( 'GET', $C . '/search?q=shared' ), array( 'GET', $C . '/review' ), array( 'GET', $C . '/findings' ), array( 'POST', $C . '/change', array( 'type' => 'address', 'actions' => 'delete' ) ),
              array( 'POST', $C . '/save' ), array( 'POST', $C . '/discard' ), array( 'DELETE', $C ), array( 'DELETE', $P ),
              array( 'PUT', $P . '/members', array( 'user' => 'bob', 'role' => 'write' ) ) ) as $t )
     eq( status( $bob->call( $t[0], $t[1], $t[2] ?? null ) ), 404, 'bob without access: ' . $t[0] . ' ' . preg_replace( '/[0-9a-f]{32}/', '…', $t[1] ) . ' -> 404' );
@@ -754,7 +754,7 @@ eq( count( glob( $data . '/projects/' . $pid . '/*.xml' ) ), 1, 'no new file bef
 eq( status( $bob->call( 'DELETE', $P ) ), 403, 'bob (write) can not delete the project' );
 
 // ---- 9. save = new version, old version unchanged
-$r = $bob->call( 'POST', $C . '/save' );
+$r = $bob->call( 'POST', $C . '/save', array( 'comment' => "cleaned\nup" ) );
 eq( status( $r ) === 200 && $r[1]['saved'] === TRUE, TRUE, 'bob saves' );
 $cid2 = $r[1]['cid'] ?? '';
 $C2 = $P . '/configs/' . $cid2;
@@ -762,8 +762,9 @@ eq( $cid2 !== '' && $cid2 !== $cid, TRUE, 'save creates a new version' );
 eq( strpos( (string)$alice->call( 'GET', $C2 . '/download' )[1], 'VIEWERTEST' ) !== FALSE, TRUE, 'new version contains the change' );
 eq( strpos( (string)$alice->call( 'GET', $C . '/download' )[1], 'VIEWERTEST' ), FALSE, 'old version is unchanged' );
 $list = $alice->call( 'GET', $P . '/configs' )[1]['configs'];
-eq( count( $list ) === 2 && $list[0]['parent'] === $cid && strpos( $list[0]['note'], 'description-append:VIEWERTEST [bob]' ) !== FALSE, TRUE, 'version history: parent, action and user' );
+eq( count( $list ) === 2 && $list[0]['parent'] === $cid && strpos( $list[0]['note'], "cleaned up\n" ) === 0 && strpos( $list[0]['note'], 'description-append:VIEWERTEST [bob]' ) !== FALSE, TRUE, 'version history: parent, action and user' );
 eq( $bob->call( 'POST', $C2 . '/save' )[1]['saved'] ?? null, FALSE, 'save without changes writes nothing' );
+eq( status( $bob->call( 'POST', $C2 . '/save', array( 'comment' => str_repeat( 'x', 301 ) ) ) ), 400, 'save: the comment is checked' );
 $vl = array_column( $alice->call( 'GET', $P . '/configs' )[1]['configs'] ?? array(), 'playbook', 'cid' );
 $r = $alice->call( 'GET', $C2 . '/playbook?source=version' );
 eq( array( $vl[$cid2] ?? null, $vl[$cid] ?? null, status( $r ), count( $r[1]['command'] ?? array() ) >= 6 ), array( TRUE, FALSE, 200, TRUE ), 'playbook of a version saved from changes (the list offers it)' );
@@ -822,6 +823,12 @@ $chg( 'shared-host1', 'description-append:UNDO-B' );
 $r = $chg( 'shared-host2', 'description-append:UNDO-C' );
 $n0 = count( $r[1]['status']['changes'] ?? array() ) - 3;
 eq( array( is_string( $r[1]['status']['changes'][$n0]['commit'] ?? null ), $r[1]['status']['history']['commits'] ?? null ), array( TRUE, 3 ), 'undo: every change carries its commit' );
+$r = $bob->call( 'GET', $C2 . '/review' );
+$rv = array_column( $r[1]['changes'] ?? array(), null, 'index' );
+$f0 = $rv[$n0]['files'][0] ?? array();
+eq( array( status( $r ), $f0['path'] ?? null, $f0['status'] ?? null, strpos( (string)( $f0['before'] ?? '' ), 'UNDO-A' ), strpos( (string)( $f0['after'] ?? '' ), 'UNDO-A' ) !== FALSE, strpos( (string)( $f0['after'] ?? '' ), 'UNDO-C' ),
+        $rv[$n0 + 1]['paths'] ?? null, strpos( (string)( $rv[$n0 + 2]['files'][0]['before'] ?? '' ), 'UNDO-A' ) !== FALSE ),
+    array( 200, 'shared/address/shared-host2.xml', 'M', FALSE, TRUE, FALSE, array( 'shared/address/shared-host1.xml' ), TRUE ), 'review: every change with its entry before and after' );
 $r = $bob->call( 'POST', $C2 . '/undo', array( 'index' => $n0 ) );
 eq( array( status( $r ), strpos( (string)( $r[1]['error'] ?? '' ), 'shared/address/shared-host2.xml' ) !== FALSE, $desc( 'shared-host2' ) ), array( 400, TRUE, trim( $d2 . ' UNDO-A UNDO-C' ) ),
     'undo: refused when a later change touched the same object (nothing changed)' );
@@ -2114,6 +2121,16 @@ $r = $bob->call( 'GET', $RC . '/counts' );
 $all = $alice->call( 'GET', $RC . '/counts' )[1]['counts'] ?? array();
 eq( array( status( $r ), array_values( array_unique( array_map( function( $k ) { return explode( '/', $k )[0]; }, array_keys( $r[1]['counts'] ?? array() ) ) ) ), ( $r[1]['counts']['address'] ?? 0 ) > 0 && $r[1]['counts']['address'] < ( $all['address'] ?? 0 ) ),
     array( 200, array( 'address' ), TRUE ), 'counts limited: only the types and locations of the member' );
+// the search: only what the member may read (types, locations); an IP address finds the objects that contain it
+$sr = $alice->call( 'GET', $RC . '/search?q=SHARED-host1' );
+$sb = $bob->call( 'GET', $RC . '/search?q=host' );
+$sip = $alice->call( 'GET', $RC . '/search?q=10.0.7.7' );
+eq( array( status( $sr ), $sr[1]['rows'][0]['name'] ?? null, $sr[1]['rows'][0]['type'] ?? null, $sr[1]['rows'][0]['location'] ?? null, in_array( 'Datacenter Subnet', array_column( $sip[1]['rows'] ?? array(), 'name' ), TRUE ) ),
+    array( 200, 'shared-host1', 'address', 'shared', TRUE ), 'search: by name without case, an IP address finds its network' );
+eq( array( status( $sb ), array_values( array_unique( array_column( $sb[1]['rows'] ?? array(), 'type' ) ) ), array_values( array_unique( array_column( $sb[1]['rows'] ?? array(), 'location' ) ) ) ),
+    array( 200, array( 'address' ), array( 'shared' ) ), 'search limited: only the types and locations of the member' );
+eq( array( status( $alice->call( 'GET', $RC . '/search?q=x' ) ), status( $alice->call( 'GET', $RC . '/search?q=' . str_repeat( 'x', 101 ) ) ) ), array( 400, 400 ), 'search: the text is checked' );
+eq( status( $bob->call( 'GET', $RC . '/review' ) ), 403, 'review: a member limited to types / locations gets none' );
 $r = $bob->call( 'GET', $RC . '/findings' );
 eq( array( status( $r ), array_values( array_unique( array_column( $r[1]['findings'] ?? array(), 'type' ) ) ), in_array( null, array_column( $r[1]['findings'] ?? array( array( 'count' => null ) ), 'count' ), TRUE ) ),
     array( 200, array( 'address' ), FALSE ), 'findings limited: only the types of the member' );
@@ -3025,7 +3042,7 @@ $unknown = array();
 foreach( $terms as $x )
 {
     $has = FALSE;
-    foreach( array( 'rule', 'address', 'service', 'zone', 'schedule' ) as $t )
+    foreach( array( 'rule', 'address', 'service', 'zone', 'schedule', 'securityprofile' ) as $t )
         $has = $has || isset( $filterDefs[$t]['filter'][$x[1]]['operators'][$x[2]] );
     if( !$has )
         $unknown[] = $x[0];

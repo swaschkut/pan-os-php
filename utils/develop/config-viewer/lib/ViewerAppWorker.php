@@ -969,6 +969,12 @@ trait ViewerAppWorker
             'filter' => '(object is.unused)' ),
         array( 'id' => 'service-unused', 'label' => 'Unused services', 'type' => 'service', 'entry' => 'services', 'base' => '!(object is.group)',
             'filter' => '(object is.unused) and !(object is.predefined)' ),
+        // 'tmp': a value a rule / group uses without an address object
+        array( 'id' => 'address-tmp', 'label' => 'Addresses used without an object', 'type' => 'address', 'entry' => 'addresses', 'base' => '!(object is.group) and !(object is.region)',
+            'filter' => '(object is.tmp)', 'tmp' => TRUE ),
+        // (custom URL categories have no visibility: neither yes nor no)
+        array( 'id' => 'profile-no-visibility', 'label' => 'Security profiles without full visibility', 'type' => 'securityprofile', 'entry' => 'security-profiles',
+            'filter' => '!(object is.visibility) and !(object is.predefined)' ),
     );
     /** a version up to this size is checked without being asked; a larger one (loading takes time and memory) on request */
     const FINDINGS_AUTO_SIZE = 5242880;
@@ -1004,7 +1010,7 @@ trait ViewerAppWorker
         $sets = array();
         foreach( $list as $f )
             foreach( $p['scope'] ?? array( 'any' ) as $location )
-                $sets[] = array( 'id' => $f['id'], 'type' => $f['type'], 'filter' => isset( $f['base'] ) ? '(' . $f['base'] . ') and (' . $f['filter'] . ')' : $f['filter'],
+                $sets[] = array( 'id' => $f['id'], 'type' => $f['type'], 'tmp' => !empty( $f['tmp'] ), 'filter' => isset( $f['base'] ) ? '(' . $f['base'] . ') and (' . $f['filter'] . ')' : $f['filter'],
                     'args' => array_slice( $this->queryArgs( array( 'type' => $f['type'], 'location' => $location ) + ( isset( $f['ruletype'] ) ? array( 'ruletype' => $f['ruletype'] ) : array() ), $p ), 1 ) );
         $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'findings', 'sets' => $sets ) );
         $counts = array_filter( is_array( $r['counts'] ?? null ) ? $r['counts'] : array(), 'is_int' );
@@ -1012,6 +1018,51 @@ trait ViewerAppWorker
         if( !$limited && !$dirty && empty( $r['broken'] ) )
             $this->q( 'UPDATE configs SET findings = ? WHERE id = ?', array( json_encode( array( 'key' => $key, 'at' => time(), 'counts' => $counts ) ), $c['id'] ) );
         return $public( $counts, time(), $dirty );
+    }
+
+    /** one read per type (and location of a limited member) over everything the member may read */
+    private function allTypesSets( array $p ): array
+    {
+        $sets = array();
+        foreach( array_keys( $this->meta()['types'] ) as $type )
+        {
+            // the threat database is predefined as a whole: nothing to count, and slow
+            if( $type === 'threat' || ( $p['types'] !== null && !in_array( $type, $p['types'], TRUE ) ) || ( $p['scope'] !== null && !in_array( $type, self::SCOPE_TYPES, TRUE ) ) )
+                continue;
+            foreach( $p['scope'] ?? array( 'any' ) as $location )
+                $sets[] = array( 'type' => $type, 'args' => array_slice( $this->queryArgs( array( 'type' => $type, 'location' => $location, 'ruletype' => 'any' ), $p ), 1 ) );
+        }
+        return $sets;
+    }
+
+    /**
+     * The search over a version (Ctrl+K of the page): 'q' - a part of a name, a value (address, service), a description, or
+     * an IP address (also the objects that contain it). 'rows' (at most 50, the best first): type, ruletype, location,
+     * template, name, class, value; 'total'. Without predefined objects, only what the member may read.
+     */
+    public function search( array $user, $pid, $cid, array $in ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        $c = $this->configGet( $p, $cid );
+        $q = trim( self::str( $in['q'] ?? '' ) );
+        if( strlen( $q ) < 2 || strlen( $q ) > 100 || preg_match( '/[\x00-\x1F\x7F]/', $q ) )
+            throw new ViewerException( 'q: 2 to 100 characters', 400 );
+        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'search', 'text' => $q, 'sets' => $this->allTypesSets( $p ) ) );
+        return array( 'total' => (int)( $r['total'] ?? 0 ), 'rows' => array_values( (array)( $r['rows'] ?? array() ) ) );
+    }
+
+    /**
+     * The unsaved changes for the review before saving: 'changes' - per change its number in the change list and what it did
+     * ('files': path of the entry, status A / M / D, its XML before and after). Only with access to the whole
+     * configuration: a change can touch entries outside of the types / locations of a member.
+     */
+    public function review( array $user, $pid, $cid ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'write' );
+        $c = $this->configGet( $p, $cid );
+        self::needUnlimited( $p, 'the review of the changes' );
+        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'review' ) );
+        return array( 'changes' => array_values( (array)( $r['review'] ?? array() ) ), 'status' => $r['status'] ?? null );
     }
 
     /**
@@ -1023,15 +1074,7 @@ trait ViewerAppWorker
     {
         $p = $this->projectGet( $user, $pid, 'read' );
         $c = $this->configGet( $p, $cid );
-        $sets = array();
-        foreach( array_keys( $this->meta()['types'] ) as $type )
-        {
-            // the threat database is predefined as a whole: nothing to count, and slow
-            if( $type === 'threat' || ( $p['types'] !== null && !in_array( $type, $p['types'], TRUE ) ) || ( $p['scope'] !== null && !in_array( $type, self::SCOPE_TYPES, TRUE ) ) )
-                continue;
-            foreach( $p['scope'] ?? array( 'any' ) as $location )
-                $sets[] = array( 'type' => $type, 'args' => array_slice( $this->queryArgs( array( 'type' => $type, 'location' => $location, 'ruletype' => 'any' ), $p ), 1 ) );
-        }
+        $sets = $this->allTypesSets( $p );
         $t = microtime( TRUE );
         $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'counts', 'sets' => $sets ) );
         $counts = array_filter( is_array( $r['counts'] ?? null ) ? $r['counts'] : array(), 'is_int' );
