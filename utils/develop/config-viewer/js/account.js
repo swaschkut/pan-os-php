@@ -161,7 +161,7 @@ function offlineButton(x, show) {
         title: o.on ? 'offline mode' + (o.fixed ? ' (VIEWER_OFFLINE=yes on the computer of the viewer)' : (o.by ? ' since ' + fmtTime(o.at) + ' by ' + o.by : '')) + ': nothing goes to the internet (' + what + '); firewalls / Panoramas are reached as before' + (may ? ' - click: internet again' : '')
             : 'the viewer uses the internet (' + what + ') - click: offline mode (no internet, no waiting for time-outs; firewalls / Panoramas are reached as before)',
         onclick: () => run(async () => {
-            if (!confirm(o.on ? 'Use the internet again (update check, PANW data, Threat Vault, SCM)?' : 'Offline mode: nothing goes to the internet any more (update check, PANW data, Threat Vault, SCM / TSG, MaxMind) - for all users. Firewalls / Panoramas are reached as before.')) return;
+            if (!(await ask(o.on ? 'Use the internet again (update check, PANW data, Threat Vault, SCM)?' : 'Offline mode: nothing goes to the internet any more (update check, PANW data, Threat Vault, SCM / TSG, MaxMind) - for all users. Firewalls / Panoramas are reached as before.'))) return;
             show(await api('PUT', 'offline', { on: !o.on }));
         }) });
 }
@@ -234,7 +234,7 @@ async function versionCard() {
                     + (st.state === 'waiting' && st.runs ? ' (' + st.runs + ')' : '') + (st.message ? ' - ' + st.message : '') }));
             if (busy) nodes.push(el('p', { class: 'muted', text: 'The viewer restarts during the update: runs started meanwhile wait, and you log in again afterwards.' }));
             const start = (force) => run(async () => {
-                if (!confirm(force ? 'Update now and stop the runs that run? They have to be started again.' : 'Update the viewer now? It downloads the new image and restarts (about a minute). Runs that run are waited for; you log in again afterwards.')) return;
+                if (!(await ask(force ? 'Update now and stop the runs that run? They have to be started again.' : 'Update the viewer now? It downloads the new image and restarts (about a minute). Runs that run are waited for; you log in again afterwards.'))) return;
                 render(await api('POST', 'update', { force }));
                 poll();
             });
@@ -259,10 +259,10 @@ async function versionCard() {
         if (!c) return [];
         const up = u.update || {};
         const change = (ch) => run(async () => {
-            if (!confirm('Change this installation to the channel ' + ch.name + ' (image tag ' + ch.tag + ')?\n\n'
+            if (!(await ask('Change this installation to the channel ' + ch.name + ' (image tag ' + ch.tag + ')?\n\n'
                 + 'The image of the channel is downloaded and checked first: if its viewer can not read the data of this installation, nothing is changed. '
                 + 'Then the viewer restarts with the other version of pan-os-php (runs that run are waited for; you log in again afterwards). '
-                + 'Settings, plug-ins and data stay. If the viewer does not come up on the new channel, the channel before is started again.')) return;
+                + 'Settings, plug-ins and data stay. If the viewer does not come up on the new channel, the channel before is started again.'))) return;
             render(await api('POST', 'update/channel', { channel: ch.name }));
             poll();
         });
@@ -298,7 +298,7 @@ async function versionCard() {
             table(['Run', 'Type', 'User', 'Project', 'Since'], (m.running || []).map(r => el('tr', {}, el('td', { text: r.jid }), el('td', { text: r.type }),
                 el('td', { text: r.user || '' }), el('td', { text: r.project }), el('td', { text: r.started ? fmtTime(r.started) : '' })))));
         if (!updating) out.push(el('div', { class: 'row' }, el('button', { type: 'button', text: 'Maintenance mode off - the queue goes on', onclick: () => run(async () => {
-            if (!confirm('End the maintenance mode? The runs of the queue start again.')) return;
+            if (!(await ask('End the maintenance mode? The runs of the queue start again.'))) return;
             render(await api('POST', 'update/maintenance', { on: false }));
         }) })));
         return out;
@@ -420,8 +420,43 @@ function parseServiceAccountCsv(text) {
     return rows;
 }
 
-async function showAccount() {
-    setPlace({ page: 'account' });
+// the sections of the page: [id, title of the card, section of the menu]; one is shown at a time (menu in the bar on the left)
+const ACCOUNT_SECTIONS = [['keys', 'My API keys', 'My account'], ['tokens', 'API tokens without project', 'My account'], ['network', 'Network access and requests', 'My account'],
+    ['panw', 'Palo Alto Networks sign-in', 'My account'], ['password', 'Change password', 'My account'],
+    ['version', 'Version', 'Installation'], ['users', 'Users', 'Administration'], ['requests', 'Requests', 'Administration'], ['licence', 'Licence', 'Administration'],
+    ['plugins', 'Plug-ins', 'Administration'], ['runs-network', 'Network for runs', 'Administration'], ['playbooks', 'Predefined playbooks', 'Administration'],
+    ['databases', 'App-ID and MaxMind', 'Administration'], ['diagnostics', 'Diagnostics', 'Administration'], ['audit', 'Audit log', 'Administration']];
+/** the sections this user has */
+const accountSections = () => ACCOUNT_SECTIONS.filter(s => s[2] !== 'Administration' || state.admin);
+/** draws the page of the cards: approvals that wait stay above every section */
+function accountPage(nodes) {
+    const titleOf = n => { const h = n.querySelector('h2'); return h ? h.textContent : ''; };
+    const above = [], found = new Map();
+    for (const n of nodes.filter(x => x)) {
+        const s = ACCOUNT_SECTIONS.find(x => titleOf(n) === x[1] || titleOf(n).startsWith(x[1] + ' ('));
+        if (s) found.set(s[0], n); else above.push(n);
+    }
+    const list = accountSections().filter(s => found.has(s[0]));
+    const box = el('div', {}), menu = el('nav', { class: 'vmenu', 'aria-label': 'sections of the account' });
+    const show = id => {
+        const cur = list.find(s => s[0] === id) || list[0];
+        state.accountSection = cur[0];
+        setPlace({ page: 'account', section: cur[0] });
+        box.replaceChildren(found.get(cur[0]));
+        menu.replaceChildren(...[...new Set(list.map(s => s[2]))].map(group => el('div', { class: 'vsec' }, el('div', { class: 'vsechead', text: group }),
+            list.filter(s => s[2] === group).map(s => {
+                const open = / - (\d+) open/.exec(titleOf(found.get(s[0])));
+                return el('button', { type: 'button', class: 'ventry' + (s === cur ? ' on' : ''), 'aria-current': s === cur ? 'page' : null, onclick: () => { message(''); show(s[0]); } },
+                    el('span', { text: s[1] }), open ? el('span', { class: 'vcount', text: open[1] + ' open' }) : null);
+            }))));
+    };
+    main(above, box);
+    document.getElementById('navsub').replaceChildren(menu);
+    show(state.accountSection);
+}
+async function showAccount(section) {
+    if (typeof section === 'string') state.accountSection = section;
+    setPlace(Object.assign({ page: 'account' }, state.accountSection ? { section: state.accountSection } : {}));
     const versionNode = await versionCard().catch(() => null);
     const oldPw = el('input', { type: 'password', autocomplete: 'current-password', required: true });
     const newPw = el('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 10 });
@@ -444,7 +479,7 @@ async function showAccount() {
                 a.diff ? el('details', {}, el('summary', { text: 'Differences (XPath)' }), el('pre', { class: 'log', text: a.diff })) : null,
                 el('div', { class: 'row' },
                     el('button', { class: 'primary', type: 'button', text: 'Approve', onclick: () => run(async () => {
-                        if (!confirm((a.type === 'device-push' ? 'Push' : 'Commit') + ' on ' + a.target + ' now?')) return;
+                        if (!(await ask((a.type === 'device-push' ? 'Push' : 'Commit') + ' on ' + a.target + ' now?'))) return;
                         await api('POST', 'projects/' + a.pid + '/runs/' + a.jid + '/approval', { decision: 'approve' }); await showAccount(); message('approved - the run does it now');
                     }) }),
                     el('button', { class: 'danger', type: 'button', text: 'Refuse', onclick: () => run(async () => {
@@ -480,8 +515,7 @@ async function showAccount() {
             const rows = parseServiceAccountCsv(await f.text());
             let row = rows[0];
             if (rows.length > 1) {
-                const pick = prompt('The file has ' + rows.length + ' service accounts:\n' + rows.map((r, i) => (i + 1) + ': ' + r.client_id).join('\n') + '\nWhich one (number)?', '1');
-                row = rows[(parseInt(pick, 10) || 0) - 1];
+                row = rows[await askChoice('Which of the ' + rows.length + ' service accounts of the file?', rows.map(r => r.client_id))];
                 if (!row) return;
             }
             kId.value = row.client_id; kSecret.value = row.client_secret;
@@ -539,7 +573,7 @@ async function showAccount() {
         const permsOf = (level) => level ? chain.slice(0, chain.indexOf(level) + 1) : [];
         const taSel = el('select', { 'aria-label': 'What API tokens may do with my API keys' }, ['', ...chain].map(v => el('option', { value: v, text: permText[v], selected: levelOf(ta.perms) === v })));
         taSel.addEventListener('change', () => run(async () => {
-            if (taSel.value === 'push-unapproved' && !confirm('API tokens may then commit / push to your firewalls / Panoramas without your approval in the viewer. Sure?')) { await showAccount(); return; }
+            if (taSel.value === 'push-unapproved' && !(await ask('API tokens may then commit / push to your firewalls / Panoramas without your approval in the viewer. Sure?'))) { await showAccount(); return; }
             await api('PUT', 'keys/token-access', { perms: permsOf(taSel.value) });
             await showAccount(); message('API tokens: ' + permText[taSel.value] + ' for your keys of firewalls / Panoramas / SCM tenants');
         }));
@@ -551,7 +585,7 @@ async function showAccount() {
             const s = el('select', { 'aria-label': 'API tokens for ' + k.target }, [['general', 'general (' + permText[levelOf(ta.perms)] + ')'], ['', 'off'], ...chain.map(c => [c, permText[c]])]
                 .map(([v, t]) => el('option', { value: v, text: t, selected: cur === v })));
             s.addEventListener('change', () => run(async () => {
-                if (s.value === 'push-unapproved' && !confirm('API tokens may then commit / push to ' + k.target + ' without your approval in the viewer. Sure?')) { await showAccount(); return; }
+                if (s.value === 'push-unapproved' && !(await ask('API tokens may then commit / push to ' + k.target + ' without your approval in the viewer. Sure?'))) { await showAccount(); return; }
                 await api('PUT', 'keys/' + k.kid, { token_perms: s.value === 'general' ? null : permsOf(s.value) });
                 await showAccount(); message('API tokens for ' + k.target + ': ' + s.options[s.selectedIndex].text);
             }));
@@ -589,7 +623,7 @@ async function showAccount() {
                 el('td', {}, el('div', { class: 'row' },
                     el('button', { type: 'button', text: 'Edit', onclick: (ev) => keyEdit(k, ev.target.closest('tr')) }),
                     el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
-                        if (!confirm('Delete the key ' + k.target + '?')) return;
+                        if (!(await ask('Delete the key ' + k.target + '?'))) return;
                         await api('DELETE', 'keys/' + k.kid); await showAccount();
                     }) }))))))));
     }
@@ -620,7 +654,7 @@ async function showAccount() {
                 el('td', { text: t.label }), el('td', { text: t.csp_perms.length ? t.csp_perms.join(', ') : 'none' }), el('td', { class: 'wrap', text: t.csp_ids ? t.csp_ids.join(', ') : 'all' }),
                 el('td', { text: fmtTime(t.created) }), el('td', { text: fmtTime(t.expires) + (t.expires * 1000 < Date.now() ? ' (expired)' : '') }), el('td', { text: fmtTime(t.last_used) }),
                 el('td', {}, el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
-                    if (!confirm('Delete the token "' + t.label + '"?')) return;
+                    if (!(await ask('Delete the token "' + t.label + '"?'))) return;
                     await api('DELETE', 'user-tokens/' + t.tid); await showAccount();
                 }) })))))));
     }
@@ -673,7 +707,7 @@ async function showAccount() {
                         : el('input', { type: 'checkbox', checked: !!u.admin, 'aria-label': 'administrator ' + u.name,
                             onchange: (ev) => run(async () => {
                                 const on = ev.target.checked;
-                                if (!confirm(on ? 'Make "' + u.name + '" an administrator? An administrator manages users, network and the installation.' : 'Take the administrator role from "' + u.name + '"?')) { ev.target.checked = !on; return; }
+                                if (!(await ask(on ? 'Make "' + u.name + '" an administrator? An administrator manages users, network and the installation.' : 'Take the administrator role from "' + u.name + '"?'))) { ev.target.checked = !on; return; }
                                 try { await api('PUT', 'users/' + encodeURIComponent(u.name), { admin: on }); } catch (e) { ev.target.checked = !on; throw e; }
                                 await showAccount(); message(u.name + (on ? ' is administrator now' : ' is no administrator any more'));
                             }) })),
@@ -695,12 +729,12 @@ async function showAccount() {
                     } })),
                     el('td', {}, u.name === state.user ? null : el('div', { class: 'row' },
                         el('button', { type: 'button', text: 'New password', onclick: (ev) => run(async () => {
-                            if (!confirm('Give "' + u.name + '" a new password? The old one stops working.')) return;
+                            if (!(await ask('Give "' + u.name + '" a new password? The old one stops working.'))) return;
                             const r = await api('POST', 'users/' + encodeURIComponent(u.name) + '/password');
                             ev.target.replaceWith(el('span', {}, el('span', { class: 'muted', text: 'new password (shown only now): ' }), el('code', { text: r.password })));
                         }) }),
                         el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
-                            if (!confirm('Delete user "' + u.name + '" and all projects this user owns?')) return;
+                            if (!(await ask('Delete user "' + u.name + '" and all projects this user owns?'))) return;
                             await api('DELETE', 'users/' + encodeURIComponent(u.name)); await showAccount();
                         }) })))))))));
     }
@@ -741,7 +775,7 @@ async function showAccount() {
                 await api('PUT', 'license', { license: licText.value }); message('licence installed'); await showAccount();
             }); } }, field('Licence file', licFile), licText, el('div', { class: 'row' }, el('button', { class: 'primary', type: 'submit', text: 'Install licence' }),
                 L ? el('button', { class: 'danger', type: 'button', text: 'Remove licence', onclick: () => run(async () => {
-                    if (!confirm('Remove the licence? Licensed plug-ins are locked afterwards.')) return;
+                    if (!(await ask('Remove the licence? Licensed plug-ins are locked afterwards.'))) return;
                     await api('DELETE', 'license'); await showAccount();
                 }) }) : null))));
         // network for runs: only imports use it (download a configuration); off by default; allow / deny lists
@@ -836,7 +870,7 @@ async function showAccount() {
             el('button', { class: 'primary', type: 'submit', text: 'Save' })));
         nodes.push(auditCard('audit', 'Audit log (admin, all projects)'));
     }
-    main(nodes);
+    accountPage(nodes);
     // an update that runs: on (main() stopped the timers of the page before)
     if (versionNode) versionNode.poll();
 }
@@ -888,7 +922,7 @@ async function panwSsoCard(onDone, appWanted) {
         el('div', { class: 'row' },
             s.session ? el('button', { type: 'button', text: 'Sign out (forget the session)', onclick: () => run(async () => { await api('DELETE', 'panw-sso'); await done(); }) }) : null,
             s.user ? el('button', { class: 'danger', type: 'button', text: 'Forget user name and password', onclick: () => run(async () => {
-                if (!confirm('Forget user name, password and session of the Palo Alto Networks sign-in?')) return;
+                if (!(await ask('Forget user name, password and session of the Palo Alto Networks sign-in?'))) return;
                 await api('DELETE', 'panw-sso?all=1'); await done();
             }) }) : null)].filter(Boolean));
     if (s.pending) showStep(s.pending);

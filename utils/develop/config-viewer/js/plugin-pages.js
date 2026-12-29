@@ -407,17 +407,17 @@ function pluginMatrixBlock(base, key, b, reload) {
     const cell = (r, col, c) => el('td', { title: (c.title || '') + (c.at ? (c.title ? ' - ' : '') + fmtTime(c.at) : '') || null },
         c.state === 'none' && !c.text ? el('span', { class: 'muted', text: '-' }) : el('span', { class: PLUGIN_MATRIX_BADGE[c.state] || 'badge', text: text(c) }),
         c.action ? [' ', el('button', { type: 'button', class: 'small', text: c.action, title: 'start the run of this cell',
-            onclick: () => { if (c.confirm && !confirm(c.confirm)) return; start({ row: r.key, column: col.key }, r.label + ' / ' + col.label); } })] : null,
+            onclick: async () => { if (c.confirm && !(await ask(c.confirm))) return; start({ row: r.key, column: col.key }, r.label + ' / ' + col.label); } })] : null,
         links(c));
     const sub = r => [r.sub, r.at ? pluginMatrixTime(r.at) : ''].filter(x => x).join(' - ');
     // an action starts runs, deletes runs (with their result files - always asked) or saves project files (a file of the
     // same name and kind is replaced - asked)
     const actions = (b.actions || []).map(a => el('button', { type: 'button', class: a.kind === 'delete' ? 'danger' : null, text: a.label + ' (' + a.count + ')', title: a.title || null, disabled: a.count === 0,
-        onclick: () => {
-            const ask = a.kind === 'delete' ? a.label + ': delete ' + a.count + ' run(s) with their result files?'
+        onclick: async () => {
+            const question = a.kind === 'delete' ? a.label + ': delete ' + a.count + ' run(s) with their result files?'
                 : a.kind === 'files' ? a.label + ': save ' + a.count + ' project file(s)? A project file of the same name and kind is replaced.'
                 : (a.count > 1 ? a.label + ': start ' + a.count + ' runs?' : null);
-            if (ask && !confirm(ask)) return;
+            if (question && !(await ask(question, a.kind === 'delete' ? { ok: 'Delete', danger: true } : {}))) return;
             start({ action: a.name }, a.label);
         } }));
     const note = pluginMatrixNotes[id];
@@ -493,7 +493,7 @@ function pluginReportBlock(path, query, b, reload) {
         const btn = el('button', { type: 'button', text: a.label, title: a.title || '' });
         btn.addEventListener('click', async () => {
             if (a.key && !keyPick) { msg.replaceChildren(el('span', { class: 'error', text: 'no API key of yours - Account, My API keys' })); return; }
-            if (a.confirm && !confirm(a.confirm)) return;
+            if (a.confirm && !(await ask(a.confirm))) return;
             btn.disabled = true;
             msg.replaceChildren(el('span', { class: 'panw-row-state', text: a.label + ' …' }));
             try {

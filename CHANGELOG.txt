@@ -565,6 +565,13 @@ UTIL:
   - "Worth a look": addresses used without an object (object is.tmp), security profiles without full visibility !(object is.visibility) - both also as filter buttons of the lists
   - NEW js/search.js, js/viewer-review.js
   test: tests/test_config_viewer.php
+* config-viewer | new look, part 5: the other pages and own questions
+  - Account: one section at a time, the sections (My API keys, Version, Users, Licence, Network for runs, …) in the bar on the left; the address keeps the section; approvals that wait stay above every section
+  - the questions of the viewer (delete, discard, run, update, …) are windows of the viewer instead of the ones of the browser: a button named by what it does, for a deletion "Cancel" is chosen first, Esc closes only the question
+  - list of projects: number of versions and the last one, the ones worked on last first, a filter from 8 projects on. API GET projects: "versions", "updated"
+  - Config merger, SSH console, PANW data: settings and texts needed now and then are folded ("More settings", "How it works", "Import an export"); Search (Ctrl+K) finds the sections of Account
+  - NEW js/dialog.js
+  test: tests/test_config_viewer.php
 BUGFIX:
 * address / rule report, display (SCM and Panorama variables) | a variable shows only the values a firewall or a Prisma Access deployment takes - before also what a folder / template without one would give ("differs per firewall: …" with a value no firewall gets, its address also in src_resolved_sum / dst_resolved_sum / "ip resolution")
   - a place no device gets (a folder without a firewall, a template in no stack): as before, the values of its folders

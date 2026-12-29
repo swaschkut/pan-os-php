@@ -32,8 +32,9 @@ function showSearch() {
     function close() { clearTimeout(timer); asked++; overlay.remove(); if (before && before.isConnected) before.focus(); }
     function go(h) { close(); run(h.open); }
 
-    const areas = [['Projects', showProjects], ['PANW data', () => showPanwData()], ['SSH', () => showSsh()], ['Account', showAccount]]
+    const areas = [['Projects', showProjects], ['PANW data', () => showPanwData()], ['SSH', () => showSsh()], ['Account', () => showAccount()]]
         .map(([t, open]) => ({ group: 'Go to', text: t, hint: 'page', open }));
+    const account = accountSections().map(([id, t]) => ({ group: 'Go to', text: t, hint: 'Account', open: () => showAccount(id) }));
     // the tabs of the project page, the entries of the menu of a version
     const tabs = [...document.querySelectorAll('.projecttabs > .tabs button')].map(b => ({ group: 'Go to', text: b.textContent, hint: 'tab of this project', open: async () => b.click() }));
     const menu = v ? v.entries().map(e => ({ group: 'Go to', text: e.label, hint: e.section + (e.count === null ? '' : ', ' + e.count.toLocaleString('en-US')), open: e.open })) : [];
@@ -41,7 +42,7 @@ function showSearch() {
     function draw() {
         const q = input.value.trim(), w = q.toLowerCase();
         const has = h => h.text.toLowerCase().includes(w);
-        const pages = [...menu, ...tabs, ...areas].filter(has), pr = projects.filter(has);
+        const pages = [...menu, ...tabs, ...areas, ...account].filter(has), pr = projects.filter(has);
         // without a text: where one can go; with one: the objects first
         hits = w === '' ? [...pr.slice(0, 6), ...(v ? [] : tabs), ...areas] : [...objects, ...pages.slice(0, 6), ...pr.slice(0, 6)];
         sel = Math.min(sel, Math.max(0, hits.length - 1));
@@ -62,7 +63,7 @@ function showSearch() {
         const cur = document.getElementById('searchhit' + sel);
         if (cur) { input.setAttribute('aria-activedescendant', cur.id); cur.scrollIntoView({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
     }
-    function ask() {
+    function askServer() {
         clearTimeout(timer);
         const q = input.value.trim(), no = ++asked;
         if (!v || q.length < 2) { objects = []; note.textContent = v ? 'The objects of this version: from two characters on.' : 'Open a version to search its objects as well.'; return; }
@@ -77,7 +78,7 @@ function showSearch() {
             draw();
         }, 250);
     }
-    input.addEventListener('input', () => { sel = 0; ask(); draw(); });
+    input.addEventListener('input', () => { sel = 0; askServer(); draw(); });
     box.addEventListener('keydown', ev => {
         if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
         else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); if (hits.length) { sel = (sel + (ev.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; mark(); } }
@@ -85,7 +86,7 @@ function showSearch() {
         else if (ev.key === 'Tab') ev.preventDefault();   // the field keeps the focus, the arrow keys choose
     });
     document.body.append(overlay);
-    ask(); draw();
+    askServer(); draw();
     input.focus();
     api('GET', 'projects').then(r => { projects = r.projects.map(p => ({ group: 'Projects', text: p.name, hint: 'project', open: () => showProject(p.pid) })); if (box.isConnected) draw(); }).catch(() => {});
 }

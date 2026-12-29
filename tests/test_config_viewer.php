@@ -554,6 +554,8 @@ eq( status( $alice->call( 'GET', $C . '/objects?type=tag' ) ), 200, 'the loaded 
 eq( status( $alice->call( 'PUT', $P . '/members', array( 'user' => 'bob', 'role' => 'owner' ) ) ), 400, 'role outside read / write' );
 eq( status( $alice->call( 'PUT', $P . '/members', array( 'user' => 'bob', 'role' => 'read' ) ) ), 200, 'alice gives bob read' );
 eq( count( $bob->call( 'GET', 'projects' )[1]['projects'] ), 1, 'bob sees the project now' );
+$pl = $bob->call( 'GET', 'projects' )[1]['projects'][0] ?? array();
+eq( array( $pl['versions'] ?? null, abs( (int)( $pl['updated'] ?? 0 ) - time() ) < 3600 ), array( 1, TRUE ), 'list of projects: number of versions and the last one' );
 eq( $bob->call( 'GET', $C . '/objects?type=address&location=any' )[1]['total'] ?? null, 27, 'bob (read) reads addresses' );
 eq( status( $bob->call( 'GET', $C . '/download' ) ), 200, 'bob (read) downloads' );
 $change = array( 'type' => 'address', 'location' => 'shared', 'filter' => '(name eq shared-host1)', 'actions' => 'description-append:VIEWERTEST' );
@@ -3048,6 +3050,32 @@ foreach( $terms as $x )
         $unknown[] = $x[0];
 }
 eq( array( count( $chips[1] ) > 10, $unknown ), array( TRUE, array() ), 'lists: the filter buttons use filters pan-os-php has' );
+// the questions of the page (js/dialog.js) wait for the answer: a call without "await" would go on without asking - and no
+// window of the browser (confirm, prompt, alert) is left
+$noWait = array(); $asks = 0; $browser = array();
+foreach( array_merge( array( $viewer . '/app.js' ), glob( $viewer . '/js/*.js' ) ) as $file )
+{
+    if( basename( $file ) === 'dialog.js' )
+        continue;
+    foreach( file( $file ) as $n => $line )
+    {
+        $asks += preg_match_all( '/(?<![\w.$])(ask|askText|askChoice)\(/', $line, $m, PREG_OFFSET_CAPTURE );
+        foreach( $m[0] as $x )
+            if( substr( $line, max( 0, $x[1] - 6 ), 6 ) !== 'await ' )
+                $noWait[] = basename( $file ) . ':' . ( $n + 1 );
+        if( preg_match( '/(?<![\w.$])(confirm|prompt|alert)\(/', $line ) )
+            $browser[] = basename( $file ) . ':' . ( $n + 1 );
+    }
+}
+eq( array( $asks > 50, $noWait, $browser ), array( TRUE, array(), array() ), 'questions: every one is waited for, none of the browser' );
+// Account: every card has its section in the menu (a card without one would stand above every section)
+$accountJs = (string)file_get_contents( $viewer . '/js/account.js' );
+$sec = substr( $accountJs, strpos( $accountJs, 'const ACCOUNT_SECTIONS' ), strpos( $accountJs, '];', strpos( $accountJs, 'const ACCOUNT_SECTIONS' ) ) - strpos( $accountJs, 'const ACCOUNT_SECTIONS' ) );
+preg_match_all( "/\\['[a-z-]+', '([^']+)', '[^']+'\\]/", $sec, $titles );
+$page = substr( $accountJs, strpos( $accountJs, 'async function showAccount(' ) );
+preg_match_all( "/nodes\\.push\\(.*?(?:el\\('h2', \\{ text: |auditCard\\('audit', )'([^']+)'/s", $page, $cards );
+$missing = array_values( array_filter( $cards[1], function( $t ) use ( $titles ) { foreach( $titles[1] as $x ) if( $t === $x || strpos( $t, $x . ' (' ) === 0 ) return FALSE; return TRUE; } ) );
+eq( array( count( $titles[1] ), count( $cards[1] ) >= 10, $missing ), array( 15, TRUE, array() ), 'account: every card has its section in the menu' );
 // a reload stays where the user is: the address names the place (setPlace) and the start reads it
 $appJs = (string)file_get_contents( $viewer . '/app.js' );
 eq( array( strpos( $appJs, 'function setPlace(' ) !== FALSE, strpos( $appJs, "if (h.get('project'))" ) !== FALSE, strpos( $appJs, "h.get('page') === 'account'" ) !== FALSE,

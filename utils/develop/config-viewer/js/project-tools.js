@@ -78,7 +78,7 @@ async function supportCard(base, configs, preset) {
         el('form', { onsubmit: (ev) => { ev.preventDefault(); run(async () => {
             const body = { run: caseRun.value, names: names.value.trim(), note: note.value.trim(), rules: rules.checked, full: full.checked, anonymize: anon.checked,
                 ip: keepPriv.checked ? 'keep-private' : 'remap', browser: browserErrors.slice(-100) };
-            if (full.checked && !anon.checked && !confirm('The whole configuration goes into the support file - not anonymised (secrets are replaced). Go on?')) return;
+            if (full.checked && !anon.checked && !(await ask('The whole configuration goes into the support file - not anonymised (secrets are replaced). Go on?'))) return;
             const r = await api('POST', base + '/configs/' + ver.value + '/support-file/runs', body);
             message('support file is being made - it appears below'); runs.unshift(r); drawList();
             const t = setInterval(async () => { const x = await api('GET', base + '/runs/' + r.jid).catch(() => null);

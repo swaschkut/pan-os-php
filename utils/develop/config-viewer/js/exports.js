@@ -41,7 +41,7 @@ function exportBox(o) {
         drawArgs();
         drawHelp();
         const go = el('button', { type: 'button', class: 'primary', text: 'Export', onclick: () => run(async () => {
-            if (o.dirty() && !confirm('The export runs on the saved version - the unsaved changes are not in it. Export anyway?')) return;
+            if (o.dirty() && !(await ask('The export runs on the saved version - the unsaved changes are not in it. Export anyway?'))) return;
             const q = o.query();
             const body = { action: action.value, args: {} };
             for (const k of ['type', 'location', 'filter', 'ruletype', 'securityprofiletype', 'profiletype', 'devicetype', 'template']) if (q.get(k)) body[k] = q.get(k);
@@ -86,7 +86,7 @@ async function exportsTab(base, pid, configs) {
                             el('span', { class: 'muted', text: ' ' + fmtSize(f.size) }), el('a', { class: 'filedl', href: dl, title: 'download ' + f.name, text: 'download' })); }),
                         r.state === 'failed' ? el('a', { href: runFileLink(pid, r.jid, 'run.log'), target: '_blank', rel: 'noopener', text: 'run.log' }) : null),
                     el('td', {}, el('button', { class: 'danger', type: 'button', text: open ? 'Cancel' : 'Delete', onclick: () => run(async () => {
-                        if (!open && !confirm('Delete this export with its file?')) return;
+                        if (!open && !(await ask('Delete this export with its file?'))) return;
                         await api('DELETE', base + '/runs/' + r.jid); await draw(); }) })));
             })));
         if (ex.some(r => ['waiting', 'queued', 'running'].includes(r.state))) timer = setTimeout(() => run(draw), 3000);

@@ -97,7 +97,7 @@ async function showSystem(v) {
                     });
                     return el('div', { class: 'sysentry' },
                         x.kind === 'settings' ? null : el('div', { class: 'sysname' }, e.name, ed ? el('button', { type: 'button', class: 'small danger', text: 'Delete', style: 'margin-left:.6em',
-                            onclick: () => { if (confirm('Delete ' + e.name + ' of ' + x.name + '?')) sysChange(x, 'delete', e.name, '', ''); } }) : null),
+                            onclick: async () => { if (await ask('Delete ' + e.name + ' of ' + x.name + '?')) sysChange(x, 'delete', e.name, '', ''); } }) : null),
                         rows.length ? el('table', { class: 'objfields' }, el('tbody', {}, rows)) : el('p', { class: 'muted', text: '(empty)' }),
                         ed ? addField(x, ent) : null,
                         (e.references || []).length ? el('p', { class: 'muted', text: 'references: ' + e.references.map(rf => rf.kind + ' ' + rf.name).join(', ') }) : null);
@@ -861,7 +861,7 @@ async function openMultiEdit(v, c) {
         const a = act.value.trim();
         if (/^name-rename:/i.test(a) && !a.includes('$$')) throw new Error('renaming many objects needs a formula with $$current.name$$ (otherwise all get the same name)');
         const f = filterText();
-        if (!confirm('Run "' + a + '" on ' + matched + ' object(s)?' + (f ? '' : '\nNo filter: all objects of this type in the location.'))) return;
+        if (!(await ask('Run "' + a + '" on ' + matched + ' object(s)?' + (f ? '' : '\nNo filter: all objects of this type in the location.')))) return;
         const body = { type: c.type, location: loc.value || 'any', filter: f, actions: a, field: 'multi-edit' };
         if (c.ruletype) body.ruletype = c.ruletype;
         if (c.template) body.template = c.template;

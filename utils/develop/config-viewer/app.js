@@ -493,11 +493,11 @@ async function showViewer(config, preset) {
         onclick: () => run(async () => {
             const one = syncOne.checked && location.value && location.value !== 'any';
             const fol = syncFollows();
-            if (!confirm('Read "' + cur.label + '" of ' + (one ? location.value : 'every folder / snippet / device') + ' again from SCM?\n\n'
+            if (!(await ask('Read "' + cur.label + '" of ' + (one ? location.value : 'every folder / snippet / device') + ' again from SCM?\n\n'
                 + (fol.length ? 'Read as well, when the objects read refer to them (and the last import has them): ' + fol.join(', ') + '.\n\n' : '')
                 + (one ? 'Of this location also what it inherits: changed and new objects are updated at their owners.\n\n' : '')
                 + 'Everything else stays as in the last import. The result is a new version'
-                + (lastStatus && lastStatus.dirty ? ' - the unsaved changes of this version are not in it.' : '.'))) return;
+                + (lastStatus && lastStatus.dirty ? ' - the unsaved changes of this version are not in it.' : '.')))) return;
             const job = await api('POST', 'projects/' + pid + '/import/runs', Object.assign({ sync: true, type: cur.type }, cur.type === 'rule' ? { ruletype: ruletype.value } : {}, one ? { location: location.value } : {}));
             syncBtn.disabled = true;
             message('sync queued - it becomes a new version when it is done (Runs and project files)');
@@ -529,7 +529,7 @@ async function showViewer(config, preset) {
     const autosaveInfo = el('span', { class: 'muted' });
     const saveBtn = el('button', { class: 'primary', type: 'button', text: 'Review and save …', title: 'what changed, before and after - and save it as a new version', disabled: true, onclick: () => run(review) });
     const discardBtn = el('button', { class: 'danger', type: 'button', text: 'Discard changes', disabled: true, onclick: () => run(async () => {
-        if (!confirm('Discard all unsaved changes?')) return;
+        if (!(await ask('Discard all unsaved changes?'))) return;
         await api('POST', base() + '/discard'); state.cache.clear(); setStatus({ loaded: false, dirty: false, changes: [] }); await load(true);
     }) });
     const autosave = el('select', {}, el('option', { value: '0', text: 'off' }), el('option', { value: '5', text: 'every 5 min' }), el('option', { value: '10', text: 'every 10 min' }));
@@ -621,7 +621,7 @@ async function showViewer(config, preset) {
                     title: 'take this change back - the later changes stay', onclick: () => run(() => undoChange(i, c)) }) : null)));
     }
     async function undoChange(i, c) {
-        if (!confirm('Take back change ' + (i + 1) + '?\n' + c.type + ' ' + (c.location || '') + ' ' + (c.filter || '') + ' → ' + (c.actions || ''))) return;
+        if (!(await ask('Take back change ' + (i + 1) + '?\n' + c.type + ' ' + (c.location || '') + ' ' + (c.filter || '') + ' → ' + (c.actions || '')))) return;
         const r = await api('POST', base() + '/undo', { index: i });
         state.cache.clear();
         setStatus(Object.assign({ loaded: true }, r.status || {}));
@@ -629,7 +629,7 @@ async function showViewer(config, preset) {
         const notes = [];
         if (r.unresolved && r.unresolved.length) notes.push('Used but not there any more after the undo: ' + r.unresolved.join(', '));
         if (r.warning) notes.push(r.warning);
-        if (notes.length) alert(notes.join('\n\n'));
+        if (notes.length) await tell(notes.join('\n\n'));
     }
     // keep: the list again after a change of the object beside it - the page of the list and the object stay
     let loadNo = 0;
@@ -848,7 +848,7 @@ async function showViewer(config, preset) {
             if (!state.meta.types[type.value].actions[action.value]) throw new Error('"' + action.value + '" is no action of ' + type.value + ' here - type part of the name to find one');
             const body = Object.fromEntries(query());
             body.actions = action.value + (actionArg.value.trim() !== '' ? ':' + actionArg.value.trim() : '');
-            if (!confirm('Run "' + body.actions + '" on ' + view.rows.length + ' object(s) of the current list?')) return;
+            if (!(await ask('Run "' + body.actions + '" on ' + view.rows.length + ' object(s) of the current list?'))) return;
             const r = await api('POST', base() + '/change', body);
             state.cache.clear();
             log.hidden = false; log.textContent = r.log;
@@ -862,7 +862,7 @@ async function showViewer(config, preset) {
 
     const title = el('h2', { text: 'Version of ' + fmtTime(config.created) + ' - ' + config.name });
     main(el('div', { class: 'row' }, el('button', { type: 'button', text: '‹ ' + p.name, onclick: () => run(async () => {
-            if (lastStatus && lastStatus.dirty && !confirm('There are unsaved changes. They stay in the loaded configuration on the server (recovery copy), but are not a version yet. Leave?')) return;
+            if (lastStatus && lastStatus.dirty && !(await ask('There are unsaved changes. They stay in the loaded configuration on the server (recovery copy), but are not a version yet. Leave?'))) return;
             await showProject(pid);
         }) }), title),
         el('div', { class: 'statusbar' }, status, autosaveInfo, el('span', { class: 'spacer' }),
@@ -933,7 +933,7 @@ document.getElementById('search').addEventListener('click', showSearch);
 document.getElementById('searchkbd').textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
 document.addEventListener('keydown', searchKey);
 document.getElementById('nav-projects').addEventListener('click', () => run(showProjects));
-document.getElementById('nav-account').addEventListener('click', () => run(showAccount));
+document.getElementById('nav-account').addEventListener('click', () => run(() => showAccount()));
 document.getElementById('nav-panw').addEventListener('click', () => run(() => showPanwData()));
 document.getElementById('nav-ssh').addEventListener('click', () => run(() => showSsh()));
 document.getElementById('theme').addEventListener('click', themeToggle);
@@ -951,7 +951,7 @@ async function openFromHash() {
     // the differences of a diff run by object: #p=<project>&diff=<run> (js/diff-view.js)
     if (h.get('p') && h.get('diff')) { await showDiffView(h.get('p'), h.get('diff')); return true; }
     // where the user was (setPlace): the account page, a project with its tab
-    if (h.get('page') === 'account') { await showAccount(); return true; }
+    if (h.get('page') === 'account') { await showAccount(h.get('section') || undefined); return true; }
     // the tab PANW data (js/panw-data.js): #page=panw-data&source=<source>
     // a global page of a plug-in (js/plugin-pages.js): #page=plugin&key=<plugin>-<page>&<params>
     if (h.get('page') === 'plugin') { await showPluginGlobalPage(h.get('key'), h); return true; }

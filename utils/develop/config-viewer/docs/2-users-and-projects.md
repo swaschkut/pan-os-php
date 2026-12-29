@@ -1,5 +1,8 @@
 # Users and projects
 
+**Account** shows one section at a time; the sections are in the bar on the left (*My account*, *Installation*, for
+administrators *Administration*). Commits / pushes of API tokens that wait for your approval stay above every section.
+
 ## Users
 
 Administrators manage users under **Account → Users (admin)**: name, password, and whether the user is an

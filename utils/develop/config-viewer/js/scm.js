@@ -207,7 +207,7 @@ async function egressPage(base, canWrite, redraw) {
             el('td', { text: fmtReq(x.request) }), el('td', { text: String(x.count) }),
             el('td', {}, el('button', { type: 'button', text: 'Show', onclick: () => run(() => vc.showState(x.id)) }), ' ',
                 canWrite ? el('button', { type: 'button', class: 'danger', text: 'Delete', onclick: () => run(async () => {
-                    if (!confirm('Delete this state of the egress IPs?')) return;
+                    if (!(await ask('Delete this state of the egress IPs?'))) return;
                     await api('DELETE', base + '/scm/egress/' + x.id); await redraw(); }) }) : null))));
     const dl = (name, text, mime) => { const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: mime })), download: name }); document.body.append(a); a.click(); a.remove(); };
     const csv = (rows) => ['service_type,location,address,address_type,allow_listed'].concat(rows.map(x => [x.service_type, x.location, x.address, x.address_type, x.allow_listed]
@@ -289,7 +289,7 @@ async function scmPaPage(base, page, canWrite, redraw) {
             el('td', { text: epStatus(x) }),
             el('td', {}, el('button', { type: 'button', text: 'Show', onclick: () => run(() => vc.showState(x.id)) }), ' ',
                 canWrite ? el('button', { type: 'button', class: 'danger', text: 'Delete', onclick: () => run(async () => {
-                    if (!confirm('Delete this state?')) return;
+                    if (!(await ask('Delete this state?'))) return;
                     await api('DELETE', base + '/scm/pa/' + page + '/' + x.id); await redraw(); }) }) : null))));
     // an endpoint = a card, closed: its data is loaded when it is opened (a page can have 75000 entries), a list page by
     // page from the server (filters, search and sort run there)

@@ -1024,7 +1024,9 @@ class ViewerApp
 
     public function projectList( array $user ): array
     {
+        // 'versions': how many configuration versions, 'updated': when the newest one was made (null: none)
         $rows = $this->q( 'SELECT p.pid, p.name, p.created, o.name AS owner,
+                ( SELECT COUNT(*) FROM configs c WHERE c.project_id = p.id ) AS versions, ( SELECT MAX(c.created) FROM configs c WHERE c.project_id = p.id ) AS updated,
                 CASE WHEN p.owner_id = :u THEN \'owner\' ELSE m.role END AS role
             FROM projects p JOIN users o ON o.id = p.owner_id
             LEFT JOIN members m ON m.project_id = p.id AND m.user_id = :u

@@ -197,6 +197,21 @@ details.help summary { cursor: pointer; font-weight: 600; }
 .vmenu .ventry.on { background: var(--rail-on); color: var(--rail-strong); }
 .vheading { margin: 4px 0 8px; }
 .vmain { min-width: 0; }
+/* the questions of the page (js/dialog.js) */
+.askwin { width: min(520px, 92vw); box-sizing: border-box; padding: 20px 24px; border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); color: var(--fg); box-shadow: 0 8px 30px rgba(0, 0, 0, .25); }
+.askwin::backdrop { background: rgba(20, 30, 40, .45); }
+.askwin h2 { margin: 0 0 8px; font-size: 18px; overflow-wrap: anywhere; }
+.askwin p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.askwin label { display: block; }
+.askwin input { width: 100%; box-sizing: border-box; }
+.askbuttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.askchoices { display: grid; gap: 8px; max-height: 50vh; overflow: auto; }
+.askchoices button { text-align: left; overflow-wrap: anywhere; }
+button.primary.askdanger, button.primary.askdanger:hover:not(:disabled) { background: var(--warn); border-color: var(--warn); color: var(--panel); }
+details.moreopts { margin: 4px 0 12px; }
+details.moreopts > summary { cursor: pointer; color: var(--accent); }
+details.moreopts[open] > summary { margin-bottom: 8px; }
+.projecttabs > .tabs button { padding: 9px 10px; }
 /* the search (Ctrl+K) */
 #search { display: flex; justify-content: space-between; align-items: center; width: calc(100% - 20px); margin: 4px 10px 8px; padding: 7px 12px; border: 1px solid var(--rail-muted); border-radius: 8px; background: none; color: var(--rail-fg); }
 #search:hover { background: var(--rail-hover); }

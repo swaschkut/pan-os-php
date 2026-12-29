@@ -1081,7 +1081,7 @@ function panwUpdatesPage(list, src, tabs, preset) {
                 el('td', {}, el('a', { href: API + '/panw-data/support/files/' + encodeURIComponent(x.folder) + '/' + encodeURIComponent(x.file), download: '', text: x.file })),
                 el('td', { text: x.folder }), el('td', { text: size(x.bytes) }), el('td', { class: 'wrap', text: x.sha256 }), el('td', { text: fmtTime(x.at) + (x.by ? ' - ' + x.by : '') }),
                 el('td', {}, x.mine || list.admin ? el('button', { type: 'button', text: 'Remove', onclick: () => run(async () => {
-                    if (!confirm('Remove ' + x.file + ' from this installation?')) return;
+                    if (!(await ask('Remove ' + x.file + ' from this installation?'))) return;
                     await api('DELETE', 'panw-data/support/files/' + encodeURIComponent(x.folder) + '/' + encodeURIComponent(x.file)); await showFiles(); }) }) : null)))) : el('p', { class: 'muted', text: 'none yet' })].flat().filter(x => x));
     }
     async function load() {
@@ -1325,7 +1325,7 @@ function panwUpdateAll(list, src) {
     const day = t => t ? fmtTime(t) : '?';
     return el('div', { class: 'row panw-update-all' },
         el('button', { type: 'button', class: 'primary', text: 'Update all', title: 'download every source of PANW data again (a run each)', onclick: () => run(async () => {
-            if (!confirm('Update every source of PANW data now (one run each)?')) return;
+            if (!(await ask('Update every source of PANW data now (one run each)?'))) return;
             const r = await api('POST', 'panw-data/runs', { full: full.checked });
             await showPanwData(src.id);
             message(r.queued.length + ' update(s) queued' + (r.skipped.length ? ' - not now: ' + r.skipped.map(x => x.title + ' (' + x.why + ')').join('; ') : ''), r.skipped.length ? 'error' : undefined);
@@ -1334,9 +1334,10 @@ function panwUpdateAll(list, src) {
         running ? el('span', { class: 'muted', text: running + ' update(s) queued / running' }) : null,
         running ? el('button', { type: 'button', text: 'Refresh', onclick: () => run(() => showPanwData(src.id)) }) : null,
         exp,
+        el('details', { class: 'moreopts' }, el('summary', { text: 'Import an export' }),
         el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
             if (!file.files.length) throw new Error('choose an export (panw-data-export-<date>.zip)');
-            if (!confirm('Import this export of PANW data into the installation?' + (newer.checked ? ' Only sources newer than the installed ones.' : ' It replaces the data of every source it has.'))) return;
+            if (!(await ask('Import this export of PANW data into the installation?' + (newer.checked ? ' Only sources newer than the installed ones.' : ' It replaces the data of every source it has.')))) return;
             const fd = new FormData(); fd.append('file', file.files[0]); fd.append('newer', newer.checked ? '1' : ''); message('importing ...');
             const r = await api('POST', 'panw-data/import', fd);
             await showPanwData(src.id);
@@ -1346,5 +1347,5 @@ function panwUpdateAll(list, src) {
             if (by('older').length) parts.push('kept (installed data is the same or newer): ' + by('older').map(([id, x]) => id + ' (export ' + day(x.updated) + ', installed ' + day(x.installed) + ')').join(', '));
             if (by('unknown').length) parts.push('not known to this pan-os-php: ' + by('unknown').map(([id]) => id).join(', '));
             message(parts.join(' - '));
-        }); } }, field('Import an export', file), el('label', {}, newer, ' only newer sources'), el('button', { type: 'submit', text: 'Import' })));
+        }); } }, field('Export (zip)', file), el('label', {}, newer, ' only newer sources'), el('button', { type: 'submit', text: 'Import' }))));
 }
