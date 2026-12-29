@@ -3641,7 +3641,8 @@ class ViewerApp
 
     /**
      * filters of a type for the page: field => operator => arg (needs a value), example (from the test of the operator,
-     * e.g. "(name eq new test 1)"), help. Operators that read a file are left out.
+     * e.g. "(name eq new test 1)"), help. Operators that read a file are left out,
+     * deprecated ones too (not suggested any more - typed they still work).
      */
     private static function filterMeta( array $def ): array
     {
@@ -3652,6 +3653,8 @@ class ViewerApp
             foreach( (array)( $f['operators'] ?? array() ) as $op => $o )
             {
                 if( preg_match( '/\.file$|\.file\./', (string)$op ) || self::filterTouchesFile( 'x ' . $op . ' y' ) )
+                    continue;
+                if( is_array( $o ) && !empty( $o['deprecated'] ) )
                     continue;
                 $fs = is_array( $o ) && is_string( $o['ci']['fString'] ?? null ) ? $o['ci']['fString'] : null;
                 $ops[(string)$op] = array( 'arg' => is_array( $o ) && !empty( $o['arg'] ),

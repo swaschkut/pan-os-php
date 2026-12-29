@@ -1948,6 +1948,9 @@ $nf = $meta['address']['filters'] ?? array();
 eq( array( $nf['name']['eq'] ?? null, $nf['object']['is.unused']['arg'] ?? null, isset( $nf['name']['is.in.file'] ), isset( $nf['value']['ip4.match.exact.from.file'] ) ),
     array( array( 'arg' => TRUE, 'example' => '(name eq new test 1)', 'help' => 'returns TRUE if object name matches the one specified in argument' ), FALSE, FALSE, FALSE ),
     'meta: filters with operators - needs a value, example, help; no operators that read a file' );
+$sf = $meta['service']['filters']['object'] ?? array();
+eq( array( isset( $nf['object']['is.misconfigured'], $sf['is.misconfigured'] ), isset( $nf['object']['is.missconfigured'] ), isset( $sf['is.missconfigured'] ) ), array( TRUE, FALSE, FALSE ),
+    'meta: a deprecated filter is not suggested (is.missconfigured), the new one is' );
 // who uses an object (actions=displayreferences): the page shows it below the object and opens the user
 eq( array( $meta['address']['references'] ?? null, $meta['service']['references'] ?? null, $meta['rule']['references'] ?? null ), array( TRUE, TRUE, FALSE ),
     'meta: which types have references' );

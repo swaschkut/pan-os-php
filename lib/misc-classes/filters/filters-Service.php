@@ -80,7 +80,12 @@ $serviceMisconfigured = array(
         'input' => 'input/panorama-8.0.xml'
     )
 );
-RQuery::$defaultFilters['service']['object']['operators']['is.missconfigured'] = $serviceMisconfigured;
+RQuery::$defaultFilters['service']['object']['operators']['is.misconfigured'] = $serviceMisconfigured;
+// the former spelling: same result, with a warning
+RQuery::$defaultFilters['service']['object']['operators']['is.missconfigured'] = array(
+        'deprecated' => 'this filter "object is.missconfigured" is deprecated, you should use "object is.misconfigured" instead!',
+        'help' => 'deprecated, use is.misconfigured'
+    ) + $serviceMisconfigured;
 
 RQuery::$defaultFilters['service']['object']['operators']['is.tmp'] = array(
     'Function' => function (ServiceRQueryContext $context) {

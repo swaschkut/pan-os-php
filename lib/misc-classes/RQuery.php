@@ -39,6 +39,9 @@ class RQuery
 
     static public $defaultFilters = array();
 
+    /** @var array<string,bool> the warnings about deprecated filters that were shown */
+    static private $deprecatedShown = array();
+
     /**
      * Registers one filter definition for several object types (see filters/filters-Common.php).
      * @param string[] $types  object types, e.g. 'address', 'service', 'tag'
@@ -466,8 +469,10 @@ class RQuery
                 if( !$this->extractWordsFromText($this->text, $supportedFilters, $errorMessage) )
                     return FALSE;
 
-                if( isset($this->refOperator['deprecated']) )
+                // once per run, also when the filter names the operator several times
+                if( isset($this->refOperator['deprecated']) && !isset(self::$deprecatedShown[$this->refOperator['deprecated']]) )
                 {
+                    self::$deprecatedShown[$this->refOperator['deprecated']] = TRUE;
                     $msg = PH::boldText("\n* ** WARNING ** * ");
                     $msg .= $this->refOperator['deprecated'] . "\n\n";
                     fwrite(STDERR, $msg);
