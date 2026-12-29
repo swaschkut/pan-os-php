@@ -872,7 +872,7 @@ async function showViewer(config, preset) {
         // group is in the list of the addresses then)
         if (preset.type && types.includes(preset.type)) {
             const e = entries.find(x => x.id === preset.entry && x.type === preset.type) || viewerEntryFor(entries, preset.type, preset.ruletype, null);
-            if (e) { cur = Object.assign({}, e, { noBase: !!e.filter }); typeChanged(); drawMenu(); }
+            if (e) { cur = Object.assign({}, e, { noBase: !!e.filter && !preset.keepBase }); state.viewerEntry[pid] = e.id; typeChanged(); drawMenu(); }
         }
         if (preset.securityprofiletype) sptype.value = preset.securityprofiletype;
         if (preset.devicetype) devtype.value = preset.devicetype;

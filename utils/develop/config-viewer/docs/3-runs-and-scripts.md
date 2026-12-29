@@ -1,5 +1,18 @@
 # Runs and scripts
 
+## The overview of a project
+
+The first tab of a project:
+
+- **Current version**: the newest one - *Open*, *Compare with the version before* (a diff run with set commands; *Diff
+  view* appears under *Latest runs* when it is done), *Download*. Below it the versions before.
+- **Worth a look**: what is often wrong or forgotten - allow rules without a security profile / without log forwarding /
+  with any source, destination and application, disabled rules, misconfigured and unused addresses and services. A click
+  opens the list with the pan-os-php filter of the line (the tooltip shows it). Predefined objects are not counted. These are
+  hints, not a rating. The numbers are kept with the version; a version that is loaded is counted new, with its unsaved
+  changes. A version of more than 5 MB is loaded for it only when you press *Check now*.
+- **Latest runs**: the last five, with their state.
+
 ## Looking at a version
 
 Open a version: as in the web interface of Panorama / a firewall, the **menu in the bar on the left** has *Objects* (Addresses,
@@ -215,7 +228,7 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
 ## Runs
 
 A run works on a copy of one version in its own folder and container (no network). The project page has the tabs
-**Configuration versions**, **Runs and project files**, **Exports** (see below), **Merger** (see below), **LDAP**, **Members, API tokens, audit log**. Under **Runs**:
+**Overview**, **Configuration versions**, **Runs and project files**, **Exports** (see below), **Merger** (see below), **LDAP**, **Members, API tokens, audit log**. Under **Runs**:
 
 | Run | What it does |
 |---|---|

@@ -625,6 +625,42 @@ function viewerFindObjects( $type, array $args, $name, $profile = null ): array
     return $out;
 }
 
+/** an object of the configuration itself: not predefined, not temporary (a value used directly in a rule) */
+function viewerIsContent( $type, $o ): bool
+{
+    // (a variable of one firewall is in the window of the firewall, not in the list)
+    return !( PH::isPredefinedObject( $o ) || ( $type === 'variable' && ( $o->owner->owner ?? null ) instanceof ManagedDevice )
+        || ( method_exists( $o, 'isTmpAddr' ) && $o->isTmpAddr() ) || ( method_exists( $o, 'isTmpSrv' ) && $o->isTmpSrv() ) );
+}
+
+/**
+ * how many objects match a pan-os-php filter, for "Worth a look" of a project: id => number. $sets: id, type, the
+ * arguments of the read and the filter; sets of the same read share its objects
+ */
+function viewerFindings( array $sets, array &$counts )
+{
+    $reads = array();
+    foreach( $sets as $set )
+        try
+        {
+            $type = (string)$set['type'];
+            $key = json_encode( array( $type, $set['args'] ) );
+            if( !isset( $reads[$key] ) )
+                $reads[$key] = viewerAllObjects( $type, $set['args'] );
+            $query = new RQuery( $type );
+            $error = '';
+            if( $query->parseFromString( (string)$set['filter'], $error ) === FALSE )
+                throw new Exception( (string)$error );
+            $nested = array();
+            $seen = array();
+            foreach( $reads[$key] as $o )
+                if( !isset( $seen[spl_object_id( $o )] ) && viewerIsContent( $type, $o ) && $query->matchSingleObject( array( 'object' => $o, 'nestedQueries' => &$nested ) ) )
+                    $seen[spl_object_id( $o )] = TRUE;
+            $counts[$set['id']] = ( $counts[$set['id']] ?? 0 ) + count( $seen );
+        }
+        catch( Throwable $e ) { viewerLog( 'findings ' . ( $set['id'] ?? '' ) . ': ' . $e->getMessage() ); }
+}
+
 /**
  * how many objects the configuration has, for the menu of the page: key => number. $sets: type and the arguments of each
  * read. Predefined and temporary objects are no content of the configuration. A key is the type - with "/" what the menu
@@ -639,9 +675,7 @@ function viewerCounts( array $sets, array &$counts )
         $seen = array();
         foreach( viewerAllObjects( $type, $set['args'] ) as $o )
         {
-            // (a variable of one firewall is in the window of the firewall, not in the list)
-            if( isset( $seen[spl_object_id( $o )] ) || PH::isPredefinedObject( $o ) || ( $type === 'variable' && ( $o->owner->owner ?? null ) instanceof ManagedDevice )
-                || ( method_exists( $o, 'isTmpAddr' ) && $o->isTmpAddr() ) || ( method_exists( $o, 'isTmpSrv' ) && $o->isTmpSrv() ) )
+            if( isset( $seen[spl_object_id( $o )] ) || !viewerIsContent( $type, $o ) )
                 continue;
             $seen[spl_object_id( $o )] = TRUE;
             $key = $type;
@@ -1246,7 +1280,7 @@ while( TRUE )
 
     if( $cmd['cmd'] === 'status' )
         viewerSend( $conn, array( 'ok' => TRUE, 'status' => viewerStatus() ) );
-    elseif( $cmd['cmd'] === 'references' || $cmd['cmd'] === 'candidates' || $cmd['cmd'] === 'natsecurity' || $cmd['cmd'] === 'counts' )
+    elseif( $cmd['cmd'] === 'references' || $cmd['cmd'] === 'candidates' || $cmd['cmd'] === 'natsecurity' || $cmd['cmd'] === 'counts' || $cmd['cmd'] === 'findings' )
     {
         // in a child, like a read: whatever pan-os-php does on the way can not hurt the loaded configuration
         $name = isset( $cmd['name'] ) && is_string( $cmd['name'] ) ? $cmd['name'] : '';
@@ -1265,13 +1299,18 @@ while( TRUE )
                     ob_end_clean();
                 // the counts: a type pan-os-php stops at ends the counting - the ones before it are right
                 if( !$sent )
-                    viewerSend( $conn, $cmd['cmd'] === 'counts' ? array( 'ok' => TRUE, 'counts' => $counts ) : array( 'ok' => FALSE, 'error' => 'the ' . $cmd['cmd'] . ' could not be read' ) );
+                    viewerSend( $conn, $cmd['cmd'] === 'counts' || $cmd['cmd'] === 'findings' ? array( 'ok' => TRUE, 'counts' => $counts, 'broken' => TRUE, 'dirty' => viewerStatus()['dirty'] ) : array( 'ok' => FALSE, 'error' => 'the ' . $cmd['cmd'] . ' could not be read' ) );
                 posix_kill( getmypid(), SIGKILL );
             } );
             try
             {
                 if( $cmd['cmd'] === 'candidates' )
                     $r = array( 'ok' => TRUE, 'groups' => viewerCandidates( $type, $args, $name, $profile, (string)( $cmd['kind'] ?? '' ) ) );
+                elseif( $cmd['cmd'] === 'findings' )
+                {
+                    viewerFindings( is_array( $cmd['sets'] ?? null ) ? $cmd['sets'] : array(), $counts );
+                    $r = array( 'ok' => TRUE, 'counts' => $counts, 'dirty' => viewerStatus()['dirty'] );
+                }
                 elseif( $cmd['cmd'] === 'counts' )
                 {
                     foreach( is_array( $cmd['sets'] ?? null ) ? $cmd['sets'] : array() as $set )

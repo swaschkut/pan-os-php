@@ -197,6 +197,24 @@ details.help summary { cursor: pointer; font-weight: 600; }
 .vmenu .ventry.on { background: var(--rail-on); color: var(--rail-strong); }
 .vheading { margin: 4px 0 8px; }
 .vmain { min-width: 0; }
+/* the overview of a project */
+.projecthead h2 { margin: 0; }
+.projecthead .projectactions { margin: 0 0 0 auto; }
+.projectsub { margin: 0 0 14px; }
+.overview { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 18px; align-items: start; }
+@media (max-width: 1000px) { .overview { grid-template-columns: minmax(0, 1fr); } }
+.ovcurrent { border-left: 4px solid var(--rail-brand); }
+.ovcurrent h2 { margin: 2px 0 6px; overflow-wrap: anywhere; }
+.ovcurrent p { margin: 0 0 8px; }
+.ovhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.ovhead h2 { margin: 0; }
+.ovlist { list-style: none; margin: 0; padding: 0; }
+.ovlist li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.ovlist li:first-child { border-top: 0; }
+.ovmain { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.ovnote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ovcount { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ovfine, .ovfine .ovcount { color: var(--muted); font-weight: 400; }
 /* the list and the selected object beside it */
 .viewer.withpanel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 38%); gap: 16px; align-items: start; }
 .vpanel { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); }

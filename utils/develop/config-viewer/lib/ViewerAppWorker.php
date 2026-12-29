@@ -950,6 +950,71 @@ trait ViewerAppWorker
     }
 
     /**
+     * "Worth a look" of a project: what is often wrong or forgotten in a configuration, each one a pan-os-php filter of the
+     * list it opens ('entry': the menu entry of the page, 'filter' together with 'base', the filter of that entry)
+     */
+    const FINDINGS = array(
+        array( 'id' => 'allow-no-profile', 'label' => 'Allow rules without a security profile', 'type' => 'rule', 'ruletype' => 'security', 'entry' => 'rule-security',
+            'filter' => '(action is.allow) and (secprof not.set) and !(rule is.disabled)' ),
+        array( 'id' => 'allow-no-log', 'label' => 'Allow rules without log forwarding', 'type' => 'rule', 'ruletype' => 'security', 'entry' => 'rule-security',
+            'filter' => '(action is.allow) and !(logprof is.set) and !(rule is.disabled)' ),
+        array( 'id' => 'allow-any', 'label' => 'Allow rules with any source, destination and application', 'type' => 'rule', 'ruletype' => 'security', 'entry' => 'rule-security',
+            'filter' => '(action is.allow) and (src is.any) and (dst is.any) and (app is.any) and !(rule is.disabled)' ),
+        array( 'id' => 'rules-disabled', 'label' => 'Disabled security rules', 'type' => 'rule', 'ruletype' => 'security', 'entry' => 'rule-security', 'filter' => '(rule is.disabled)' ),
+        array( 'id' => 'service-misconfigured', 'label' => 'Misconfigured services', 'type' => 'service', 'entry' => 'services', 'base' => '!(object is.group)',
+            'filter' => '(object is.misconfigured) and !(object is.predefined)' ),
+        array( 'id' => 'address-misconfigured', 'label' => 'Misconfigured addresses', 'type' => 'address', 'entry' => 'addresses', 'base' => '!(object is.group) and !(object is.region)',
+            'filter' => '(object is.misconfigured)' ),
+        array( 'id' => 'address-unused', 'label' => 'Unused addresses', 'type' => 'address', 'entry' => 'addresses', 'base' => '!(object is.group) and !(object is.region)',
+            'filter' => '(object is.unused)' ),
+        array( 'id' => 'service-unused', 'label' => 'Unused services', 'type' => 'service', 'entry' => 'services', 'base' => '!(object is.group)',
+            'filter' => '(object is.unused) and !(object is.predefined)' ),
+    );
+    /** a version up to this size is checked without being asked; a larger one (loading takes time and memory) on request */
+    const FINDINGS_AUTO_SIZE = 5242880;
+
+    /**
+     * "Worth a look" of a version: 'findings' (FINDINGS with 'count', null: could not be counted), 'state' checked /
+     * not-checked (a large version that is not loaded: asked for with check=1), 'checked' (time), 'unsaved' (the numbers
+     * have the unsaved changes in them). The result is kept with the version; a loaded version is always counted new, it
+     * may have unsaved changes. A member limited to types / locations: only these, nothing kept.
+     */
+    public function findings( array $user, $pid, $cid, array $in ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        $c = $this->configGet( $p, $cid );
+        $limited = $p['types'] !== null || $p['scope'] !== null;
+        $list = array_values( array_filter( self::FINDINGS, function( $f ) use ( $p ) { return $p['types'] === null || in_array( $f['type'], $p['types'], TRUE ); } ) );
+        $public = function( array $counts, $at, bool $unsaved ) use ( $list, $c ) {
+            foreach( $list as $i => $f )
+                $list[$i]['count'] = isset( $counts[$f['id']] ) ? (int)$counts[$f['id']] : null;
+            return array( 'state' => $at === null ? 'not-checked' : 'checked', 'checked' => $at, 'unsaved' => $unsaved, 'size' => (int)$c['size'], 'findings' => $list );
+        };
+        // kept: of this version of pan-os-php and of these filters
+        $key = md5( json_encode( self::FINDINGS ) . PH::frameworkVersion() );
+        $kept = json_decode( (string)$c['findings'], TRUE );
+        $row = $this->q( 'SELECT sid FROM sessions WHERE project_id = ? AND config_id = ?', array( $p['id'], $c['id'] ) )->fetch();
+        if( !$row || !self::workerAlive( $this->sessionFiles( $this->workDir( $p ), $row['sid'] ) ) )
+        {
+            if( !$limited && is_array( $kept ) && ( $kept['key'] ?? null ) === $key )
+                return $public( (array)$kept['counts'], (int)$kept['at'], FALSE );
+            if( ( $in['check'] ?? '' ) !== '1' && (int)$c['size'] > self::FINDINGS_AUTO_SIZE )
+                return $public( array(), null, FALSE );
+        }
+        $sets = array();
+        foreach( $list as $f )
+            foreach( $p['scope'] ?? array( 'any' ) as $location )
+                $sets[] = array( 'id' => $f['id'], 'type' => $f['type'], 'filter' => isset( $f['base'] ) ? '(' . $f['base'] . ') and (' . $f['filter'] . ')' : $f['filter'],
+                    'args' => array_slice( $this->queryArgs( array( 'type' => $f['type'], 'location' => $location ) + ( isset( $f['ruletype'] ) ? array( 'ruletype' => $f['ruletype'] ) : array() ), $p ), 1 ) );
+        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'findings', 'sets' => $sets ) );
+        $counts = array_filter( is_array( $r['counts'] ?? null ) ? $r['counts'] : array(), 'is_int' );
+        $dirty = !empty( $r['dirty'] );
+        if( !$limited && !$dirty && empty( $r['broken'] ) )
+            $this->q( 'UPDATE configs SET findings = ? WHERE id = ?', array( json_encode( array( 'key' => $key, 'at' => time(), 'counts' => $counts ) ), $c['id'] ) );
+        return $public( $counts, time(), $dirty );
+    }
+
+    /**
      * How many objects the version has per type, for the menu of the page: 'counts' key => number (address, address/group,
      * address/region, service, service/group, rule/<ruletype>, profile/<profiletype>, <type>), 'ms'. Without predefined
      * objects. Only what the member may read (types, locations); a type that is not in the list is not known.

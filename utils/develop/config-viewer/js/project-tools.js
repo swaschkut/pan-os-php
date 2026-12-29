@@ -96,7 +96,7 @@ async function supportCard(base, configs, preset) {
 }
 
 // ---------------------------------------------------------------- tabs of a project (the chosen one is kept per project)
-function projectTabs(pid, tabs) {
+function projectTabs(pid, tabs, first) {
     tabs = tabs.filter(t => t);
     state.projectTab = state.projectTab || {};
     const panel = el('div', { class: 'tabpanel', role: 'tabpanel' });
@@ -109,7 +109,7 @@ function projectTabs(pid, tabs) {
         for (const b of bar.children) { b.classList.toggle('on', b.dataset.tab === t[0]); b.setAttribute('aria-selected', b.dataset.tab === t[0] ? 'true' : 'false'); }
         panel.replaceChildren(...t[2].filter(x => x));
     }
-    show(state.projectTab[pid] || tabs[0][0]);
+    show(state.projectTab[pid] || first || tabs[0][0]);
     return el('div', { class: 'projecttabs' }, bar, panel);
 }
 

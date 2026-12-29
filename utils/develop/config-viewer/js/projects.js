@@ -689,7 +689,13 @@ async function showProject(pid) {
         fourEyesCard = el('div', { class: 'card' }, el('label', { class: 'chk' }, fe, ' Approvals of plug-in pages: four eyes - an area of a plan is approved by another person than the one who made the plan'));
     }
 
-    main(el('div', { class: 'row' }, el('h2', { text: 'Project: ' + p.name }),
+    const overview = overviewTab({ pid, base, configs: configs.configs, limited, canWrite, merger: !!mergerCard });
+    const deleteCard = owner ? el('div', { class: 'card' }, el('h2', { text: 'Delete this project' }), el('p', { class: 'muted', text: 'With all configurations, runs and files, for every member.' }), el('button', { class: 'danger', type: 'button', text: 'Delete project', onclick: () => run(async () => {
+            if (!confirm('Delete project "' + p.name + '" with all configurations?')) return;
+            await api('DELETE', base); await showProjects();
+        }) })) : null;
+
+    main(el('div', { class: 'row projecthead' }, el('h2', { text: p.name }),
         owner ? el('button', { type: 'button', class: 'small', text: 'Rename', title: 'give the project another name', onclick: () => run(async () => {
             const name = prompt('New name of the project:', p.name);
             if (name === null || name.trim() === '' || name.trim() === p.name) return;
@@ -712,10 +718,11 @@ async function showProject(pid) {
         (p.binding || (p.type && p.type.roles.some(r => r.target))) && state.admin ? el('button', { type: 'button', text: 'Release binding', title: 'administrator: the next import / read binds the project again', onclick: () => run(async () => {
             if (!confirm('Release the binding of this project (' + (p.binding ? (p.binding.kind === 'scm' ? 'TSG ' + p.binding.target : 'PAN-OS') : 'all roles') + ')?')) return;
             await api('DELETE', base + '/binding'); await showProject(pid); }) }) : null,
-        owner ? el('button', { class: 'danger', type: 'button', text: 'Delete project', onclick: () => run(async () => {
-            if (!confirm('Delete project "' + p.name + '" with all configurations?')) return;
-            await api('DELETE', base); await showProjects();
-        }) }) : null), projectTabs(pid, [
+        canWrite && !limited ? el('span', { class: 'row projectactions' }, el('button', { type: 'button', text: 'Import from a device', onclick: () => { openProjectTab('versions'); if (importCard) importCard.scrollIntoView(); } }),
+            el('button', { type: 'button', text: 'Upload XML', onclick: () => { openProjectTab('versions'); file.click(); } })) : null),
+        el('p', { class: 'muted projectsub', text: configs.configs.length + (configs.configs.length === 1 ? ' version, ' : ' versions, ') + members.members.length + (members.members.length === 1 ? ' member' : ' members') }),
+        projectTabs(pid, [
+            ['overview', 'Overview', overview.cards],
             ['versions', 'Configuration versions (' + configs.configs.length + ')', [versions, importCard, deviceCard, appidCard]],
             ['runs', 'Runs and project files', [runsCard, filesCard, storageCard]],
             exportsCard ? ['exports', 'Exports', [exportsCard]] : null,
@@ -724,9 +731,12 @@ async function showProject(pid) {
             ldapCard ? ['ldap', 'LDAP', [ldapCard]] : null,
             ...pluginTabs,
             supportCardEl ? ['support', 'Support file', [supportCardEl]] : null,
-            ['access', 'Members, API tokens' + (owner ? ', audit log' : ''), [memberCard, fourEyesCard, tokenCard, owner ? auditCard(base + '/audit', 'Audit log of this project') : null]]]));
+            ['access', 'Members, API tokens' + (owner ? ', audit log' : ''), [memberCard, fourEyesCard, tokenCard, owner ? auditCard(base + '/audit', 'Audit log of this project') : null, deleteCard]]],
+            // a project without a configuration starts where one is uploaded
+            configs.configs.length ? 'overview' : 'versions'));
     // main() clears the timers of the page before - the ones of this page start now
     if (state.pendingTimers) { state.timers.push(...state.pendingTimers); state.pendingTimers = null; }
+    overview.start();
 }
 
 // ---- write to a firewall / Panorama with my own API key (todo/mcp-server.md, step 4a): the changes of a version saved from

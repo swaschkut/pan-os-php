@@ -419,6 +419,9 @@ class ViewerApp
         // the platform of a version (configPlatform(): panorama, firewall, scm, unknown) - found once, when it is asked for
         if( !in_array( 'platform', array_column( $this->db->query( 'PRAGMA table_info(configs)' )->fetchAll(), 'name' ), TRUE ) )
             $this->db->exec( 'ALTER TABLE configs ADD COLUMN platform TEXT' );
+        // "Worth a look" of a version (ViewerAppWorker::findings()): the numbers of the last check, JSON
+        if( !in_array( 'findings', array_column( $this->db->query( 'PRAGMA table_info(configs)' )->fetchAll(), 'name' ), TRUE ) )
+            $this->db->exec( 'ALTER TABLE configs ADD COLUMN findings TEXT' );
         // the server of a query: given, or automatic (server '') - the domain controllers of 'domain' from DNS
         $cols = array_column( $this->db->query( 'PRAGMA table_info(ldap_queries)' )->fetchAll(), 'name' );
         if( !in_array( 'domain', $cols, TRUE ) )

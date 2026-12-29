@@ -1911,6 +1911,18 @@ foreach( array( 'address/group' => 'type=address&filter=' . rawurlencode( '(obje
     if( count( $l ) !== ( $counts[$k] ?? 0 ) )
         $wrong[] = $k . ': ' . ( $counts[$k] ?? '-' ) . ' / list ' . count( $l );
 }
+// "Worth a look" of the project page: every line counts what its list shows; kept with the version, new with unsaved changes
+$n2 = $alice->call( 'GET', $RC . '/findings' );
+$wrong2 = array();
+foreach( $n2[1]['findings'] ?? array() as $f )
+{
+    $q = array( 'type' => $f['type'], 'location' => 'any', 'filter' => isset( $f['base'] ) ? '(' . $f['base'] . ') and (' . $f['filter'] . ')' : $f['filter'] ) + ( isset( $f['ruletype'] ) ? array( 'ruletype' => $f['ruletype'] ) : array() );
+    $l = $alice->call( 'GET', $RC . '/objects?' . http_build_query( $q ) )[1]['total'] ?? 'no list';
+    if( $l !== $f['count'] )
+        $wrong2[] = $f['id'] . ': ' . json_encode( $f['count'] ) . ' / list ' . json_encode( $l );
+}
+eq( array( status( $n2 ), $n2[1]['state'] ?? null, count( $n2[1]['findings'] ?? array() ) > 5, $wrong2, array_sum( array_column( $n2[1]['findings'] ?? array(), 'count' ) ) > 0 ), array( 200, 'checked', TRUE, array(), TRUE ),
+    'findings: every number is the one of the list it opens' );
 $noCount = array_values( array_filter( array_keys( $meta ), function( $t ) use ( $counts ) { return !isset( $counts[$t] ); } ) );
 eq( array( status( $n ), $wrong, $noCount, ( $counts['rule/security'] ?? 0 ) > 0 ), array( 200, array(), array( 'threat' ), TRUE ), 'counts: the numbers of the menu are those of the lists, every type but the threat database' );
 $tk = array_values( array_unique( array_column( $r[1]['templates'] ?? array(), 'kind' ) ) );
@@ -2102,6 +2114,16 @@ $r = $bob->call( 'GET', $RC . '/counts' );
 $all = $alice->call( 'GET', $RC . '/counts' )[1]['counts'] ?? array();
 eq( array( status( $r ), array_values( array_unique( array_map( function( $k ) { return explode( '/', $k )[0]; }, array_keys( $r[1]['counts'] ?? array() ) ) ) ), ( $r[1]['counts']['address'] ?? 0 ) > 0 && $r[1]['counts']['address'] < ( $all['address'] ?? 0 ) ),
     array( 200, array( 'address' ), TRUE ), 'counts limited: only the types and locations of the member' );
+$r = $bob->call( 'GET', $RC . '/findings' );
+eq( array( status( $r ), array_values( array_unique( array_column( $r[1]['findings'] ?? array(), 'type' ) ) ), in_array( null, array_column( $r[1]['findings'] ?? array( array( 'count' => null ) ), 'count' ), TRUE ) ),
+    array( 200, array( 'address' ), FALSE ), 'findings limited: only the types of the member' );
+// a large version that is not loaded: not without being asked, then kept with the version
+$big = $alice->call( 'POST', $R . '/configs', null, array( 'big.xml', str_replace( '<mgt-config/>', '<mgt-config/><!--' . str_repeat( 'x', 5300000 ) . '-->', $fw ) ) )[1]['cid'] ?? '';
+$b1 = $alice->call( 'GET', $R . '/configs/' . $big . '/findings' );
+$b2 = $alice->call( 'GET', $R . '/configs/' . $big . '/findings?check=1' );
+eq( array( $b1[1]['state'] ?? null, $b2[1]['state'] ?? null, array_column( $b2[1]['findings'] ?? array(), 'count', 'id' )['address-unused'] ?? null, $b2[1]['unsaved'] ?? null ), array( 'not-checked', 'checked', 1, FALSE ),
+    'findings: a large version only on request' );
+eq( status( $alice->call( 'DELETE', $R . '/configs/' . $big ) ), 200, 'findings: the large version removed' );
 $r = $bob->call( 'GET', $RC . '/references?type=address&location=shared&name=' . rawurlencode( 'new test 2' ) );
 $o = $r[1]['objects'][0] ?? array();
 eq( array( status( $r ), array_column( $o['references'] ?? array(), 'name' ), $o['hidden'] ?? null ), array( 200, array( 'group-with-duplicate-child' ), 5 ),

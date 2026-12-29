@@ -1073,6 +1073,34 @@
           "response": []
         },
         {
+          "name": "findings (worth a look)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/findings?check=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "findings"
+              ],
+              "query": [
+                {
+                  "key": "check",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "What is often wrong or forgotten: `findings` (label, type, pan-os-php filter, count). check=1: also a large version that is not loaded yet."
+          },
+          "response": []
+        },
+        {
           "name": "counts (objects per type)",
           "request": {
             "method": "GET",
