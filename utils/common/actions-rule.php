@@ -503,6 +503,14 @@ RuleCallContext::$commonActionFunctions['zone-add'] = array(
         else
             derr('unsupported');
 
+        // FROM of an interface based PBF rule is a list of interfaces
+        if( !( $zoneContainer instanceof ZoneRuleContainer ) )
+        {
+            $string = strtoupper($fromOrTo) . " of this rule is no list of zones (interface based).";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
+
         $objectFind = $zoneContainer->centralStore()->find($context->arguments['zoneName']);
         if( $objectFind === null && $force == FALSE )
             derr("zone named '{$context->arguments['zoneName']}' not found, you can try to use xxx-add-force action instead", null, False);
@@ -710,6 +718,13 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        // FROM of an interface based PBF rule is a list of interfaces
+        if( !( $rule->from instanceof ZoneRuleContainer ) )
+        {
+            $string = "FROM of this rule is no list of zones (interface based).";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
         if( !$rule->from->hasZone($context->arguments['zoneName']) )
         {
             $string = "no zone with requested name was found";
@@ -765,6 +780,8 @@ RuleCallContext::$supportedActions[] = array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->arguments['fileName']}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {
@@ -822,6 +839,13 @@ RuleCallContext::$supportedActions[] = array(
         if( ($rule->isPbfRule() && $rule->isZoneBased()) || ($rule->isDoSRule() && $rule->isZoneBasedFrom()) )
         {
             $string = "FROM is Zone based, not supported yet.";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
+        // FROM of an interface based PBF rule is a list of interfaces
+        if( !( $rule->from instanceof ZoneRuleContainer ) )
+        {
+            $string = "FROM of this rule is no list of zones (interface based).";
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
@@ -1030,6 +1054,8 @@ RuleCallContext::$supportedActions[] = array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->arguments['fileName']}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {
@@ -1286,6 +1312,12 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( $rule->isPbfRule() || $rule->to === null )
+        {
+            $string = "this rule type has no 'to' zone";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
         if( $rule->to->count() < 1 )
             return;
 
@@ -1423,6 +1455,11 @@ RuleCallContext::$supportedActions[] = array(
         }
         if( !isset($context->cachedList) )
         {
+            // ( checked first: a file that is missing gave the PHP warning of file_get_contents() instead of the message
+            //   below; a file without a line left $list undefined - a TypeError in count() )
+            $list = array();
+            if( !is_file( $context->arguments['file'] ) )
+                derr("cannot open file '{$context->arguments['file']}'", null, FALSE);
             $text = file_get_contents( $context->arguments['file'] );
 
             if( $text === false )
@@ -1669,6 +1706,13 @@ RuleCallContext::$supportedActions[] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $string );
             return;
         }
+        if( !isset($rule->services) || $rule->services === null )
+        {
+            // a rule with one service ( NAT ) or without services
+            $string = "this rule type has no list of services";
+            PH::ACTIONstatus( $context, "SKIPPED", $string );
+            return;
+        }
         if( $rule->services->count() < 1 )
             return;
 
@@ -1785,6 +1829,11 @@ RuleCallContext::$supportedActions[] = array(
         }
         if( !isset($context->cachedList) )
         {
+            // ( checked first: a file that is missing gave the PHP warning of file_get_contents() instead of the message
+            //   below; a file without a line left $list undefined - a TypeError in count() )
+            $list = array();
+            if( !is_file( $context->arguments['file'] ) )
+                derr("cannot open file '{$context->arguments['file']}'", null, FALSE);
             $text = file_get_contents( $context->arguments['file'] );
 
             if( $text === false )
@@ -2884,7 +2933,8 @@ RuleCallContext::$supportedActions[] = array(
         }
 
         $LogprofName = $context->arguments['profName'];
-        $LogProfObject = $rule->owner->owner->LogProfileStore->find( $LogprofName );
+        // SCM: a rule of a snippet can use the profiles of 'All' and of the snippets attached to 'All'
+        $LogProfObject = PH::findForLocation( $rule->owner->owner, 'LogProfileStore', $LogprofName );
         if( $LogProfObject === null )
         {
             mwarning( "LogProfile: '".$LogprofName."' not available in this configuration", null, False );
@@ -2961,7 +3011,7 @@ RuleCallContext::$supportedActions[] = array(
         }
 
         // the same check as logSetting-set ( before: any name was written, also one that is no log forwarding profile )
-        if( $rule->owner->owner->LogProfileStore->find( $context->arguments['profName'] ) === null )
+        if( PH::findForLocation( $rule->owner->owner, 'LogProfileStore', $context->arguments['profName'] ) === null )
         {
             mwarning( "LogProfile: '" . $context->arguments['profName'] . "' not available in this configuration", null, False );
             return;
@@ -3029,7 +3079,8 @@ RuleCallContext::$supportedActions[] = array(
         }
 
         $secprofgroupName = $context->arguments['profName'];
-        $secprofgroupObject = $rule->owner->owner->securityProfileGroupStore->find( $secprofgroupName );
+        // SCM: a rule of a snippet can use the groups of 'All' and of the snippets attached to 'All'
+        $secprofgroupObject = PH::findForLocation( $rule->owner->owner, 'securityProfileGroupStore', $secprofgroupName );
         if( $secprofgroupObject === null )
         {
             mwarning( "SecurityProfileGroup: '".$secprofgroupName."' not available in this configuration", null, False );
@@ -3272,7 +3323,7 @@ RuleCallContext::$supportedActions[] = array(
         }
 
         // the same check as securityProfile-Group-Set ( before: also a group that the location of the rule can not see )
-        if( $rule->owner->owner->securityProfileGroupStore->find( $context->arguments['profName'] ) === null )
+        if( PH::findForLocation( $rule->owner->owner, 'securityProfileGroupStore', $context->arguments['profName'] ) === null )
         {
             mwarning( "SecurityProfileGroup: '" . $context->arguments['profName'] . "' not available in this configuration", null, False );
             return;
@@ -5381,6 +5432,7 @@ RuleCallContext::$supportedActions[] = array(
             'tag' => 'tags',
             'grouptag' => 'grouptags',
             'from' => 'from',
+            'from_resolved_value' => 'from_resolved_value',
             'from-visible' => 'from-visible',
             'from-zone-location' => 'from-zone-location',
             'from-visible-all-targets' => 'from-visible-all-targets',
@@ -5388,26 +5440,33 @@ RuleCallContext::$supportedActions[] = array(
             'from-zpp' => 'from-zpp',
             'from-lfp' => 'from-lfp',
             'to' => 'to',
+            'to_resolved_value' => 'to_resolved_value',
             'src_negated' => 'source_negated',
             'src' => 'source',
+            'src_resolved_type' => 'src_resolved_type',
             'src_resolved_value' => 'src_resolved_value',
             'src_resolved_sum' => 'src_resolved_sum',
             'src_resolved_sumOLD' => 'src_resolved_sumOLD',
             'src_resolved_nested_name' => 'src_resolved_nested_name',
+            'src_resolved_nested_group' => 'src_resolved_nested_group',
             'src_resolved_nested_value' => 'src_resolved_nested_value',
             'src_resolved_nested_location' => 'src_resolved_nested_location',
             'dst_negated' => 'destination_negated',
             'dst' => 'destination',
+            'dst_resolved_type' => 'dst_resolved_type',
             'dst_interface' => 'dst_interface',
             'dst_resolved_value' => 'dst_resolved_value',
             'dst_resolved_sum' => 'dst_resolved_sum',
             'dst_resolved_sumOLD' => 'dst_resolved_sumOLD',
             'dst_resolved_nested_name' => 'dst_resolved_nested_name',
+            'dst_resolved_nested_group' => 'dst_resolved_nested_group',
             'dst_resolved_nested_value' => 'dst_resolved_nested_value',
             'dst_resolved_nested_location' => 'dst_resolved_nested_location',
             'service' => 'service',
+            'service_resolved_type' => 'service_resolved_type',
             'service_resolved_sum' => 'service_resolved_sum',
             'service_resolved_nested_name' => 'service_resolved_nested_name',
+            'service_resolved_nested_group' => 'service_resolved_nested_group',
             'service_resolved_nested_value' => 'service_resolved_nested_value',
             'service_resolved_nested_location' => 'service_resolved_nested_location',
             'service_appdefault_resolved_sum' => 'service_appdefault_resolved_sum',
@@ -5495,6 +5554,8 @@ RuleCallContext::$supportedActions[] = array(
             'certificate-not-valid-after' => 'certificate-not-valid-after',
             'target_negated' => 'target_negated',
             'target' => 'target',
+            'reached_devices' => 'reached_devices',
+            'reached_devices_count' => 'reached_devices_count',
             'first-hit' => 'first-hit',
             'last-hit' => 'last-hit',
             'hit-count' => 'hit-count',
@@ -5503,6 +5564,26 @@ RuleCallContext::$supportedActions[] = array(
             'last-reset' => 'last-reset',
             'hit-count-per-firewall' => 'hit-count-per-firewall'
         );
+        // ResolveGroupPath: beside each ..._resolved_nested_name the groups the object comes from
+        $addGroupPath = isset($optionalFields['ResolveGroupPath']);
+        if( !$addGroupPath || !$addResolvedAddressSummary )
+            unset( $fields['src_resolved_nested_group'], $fields['dst_resolved_nested_group'] );
+        if( !$addGroupPath || !$addResolvedServiceSummary )
+            unset( $fields['service_resolved_nested_group'] );
+        if( $addGroupPath && !$addResolvedAddressSummary && !$addResolvedServiceSummary )
+            PH::print_stdout( " - ResolveGroupPath: no effect without ResolveAddressSummary / ResolveServiceSummary" );
+
+        // the type of each entry, line for line beside source / destination (ResolveAddressSummary) and service (ResolveServiceSummary)
+        if( !$addResolvedAddressSummary )
+            unset( $fields['src_resolved_type'], $fields['dst_resolved_type'] );
+        if( !$addResolvedServiceSummary )
+            unset( $fields['service_resolved_type'] );
+        // ResolveZoneSummary: beside from / to the zone each entry is - for a zone variable ($name) the zone it gets
+        if( !isset($optionalFields['ResolveZoneSummary']) )
+            unset( $fields['from_resolved_value'], $fields['to_resolved_value'] );
+        // ReachedDevices: the firewalls / Prisma Access deployments the rule reaches, and how many
+        if( !isset($optionalFields['ReachedDevices']) )
+            unset( $fields['reached_devices'], $fields['reached_devices_count'] );
 
         $hitCountFields = array( 'first-hit', 'last-hit', 'hit-count', 'rule-creation', 'rule-modification', 'last-reset', 'hit-count-per-firewall' );
 
@@ -6087,7 +6168,7 @@ RuleCallContext::$supportedActions[] = array(
             array('type' => 'pipeSeparatedList',
                 'subtype' => 'string',
                 'default' => '*NONE*',
-                'choices' => array('ResolveAddressSummary', 'ResolveAddressSummaryOLD', 'ResolveServiceSummary', 'ResolveServiceAppDefaultSummary', 'ResolveApplicationSummary', 'ResolveScheduleSummary', 'ApplicationSeen', 'HitCount', 'BestPractice', 'Visibility', 'Adoption', "Visibility-from-ZPP", "Visibility-from-LFP"),
+                'choices' => array('ResolveAddressSummary', 'ResolveAddressSummaryOLD', 'ResolveServiceSummary', 'ResolveServiceAppDefaultSummary', 'ResolveApplicationSummary', 'ResolveScheduleSummary', 'ResolveGroupPath', 'ResolveZoneSummary', 'ReachedDevices', 'ApplicationSeen', 'HitCount', 'BestPractice', 'Visibility', 'Adoption', "Visibility-from-ZPP", "Visibility-from-LFP"),
                 'help' => "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n" .
@@ -6096,6 +6177,9 @@ RuleCallContext::$supportedActions[] = array(
                     "  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n"  .
                     "  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n" .
                     "  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n" .
+                    "  - ResolveGroupPath : with ResolveAddressSummary / ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n" .
+                    "  - ResolveZoneSummary : beside from / to a column from_resolved_value / to_resolved_value, line for line the zone of each entry - for a zone variable (\$name) the zone it gets and where from\n" .
+                    "  - ReachedDevices : a column reached_devices, line for line the firewalls / Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment is marked '(not known)' - the configuration does not say whether it is deployed. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' / 0: the rule reaches nothing. Empty on a firewall\n" .
                     "  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n" .
                     "  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n" .
                     "               and 'hit-count-per-firewall' (one line per firewall/vsys) will be listed\n" .
@@ -6432,6 +6516,11 @@ RuleCallContext::$supportedActions[] = Array(
 
         if( !isset($context->cachedList) )
         {
+            // ( checked first: a file that is missing gave the PHP warning of file_get_contents() instead of the message
+            //   below; a file without a line left $list undefined - a TypeError in count() )
+            $list = array();
+            if( !is_file( $context->arguments['file'] ) )
+                derr("cannot open file '{$context->arguments['file']}'", null, FALSE);
             $text = file_get_contents( $context->arguments['file'] );
 
             if( $text === false )
@@ -7813,11 +7902,12 @@ RuleCallContext::$supportedActions[] = Array(
                 PH::print_stdout( "     - found SRC -> DST traffic: ".count($report));
                 foreach($report as $flow)
                 {
-                    $string = "      - ".$entry['src']." -> ".$entry['dst'];
-                    if( isset($entry['repeatcnt']) )
-                        $string .= " - count: ".$entry['repeatcnt'];
-                    elseif( isset($entry['session']) )
-                        $string .= " - session: ".$entry['sessions'];
+                    // ( before: $entry - the last line of the destination list above, printed once per flow )
+                    $string = "      - ".$flow['src']." -> ".$flow['dst'];
+                    if( isset($flow['repeatcnt']) )
+                        $string .= " - count: ".$flow['repeatcnt'];
+                    elseif( isset($flow['sessions']) )
+                        $string .= " - session: ".$flow['sessions'];
 
                     PH::print_stdout( $string );
                 }
@@ -7899,6 +7989,8 @@ RuleCallContext::$supportedActions[] = array(
                     if ($text === FALSE)
                         derr("cannot open file '{$context->arguments['fileName']}", null, FALSE);
 
+                    // ( a file without a line: an empty list - before: foreach() over null )
+                    $list = array();
                     $lines = explode("\n", $text);
                     foreach ($lines as $line) {
                         $line = trim($line);

@@ -112,9 +112,8 @@ class IPSecCryptoProfileStore extends ObjStore
     {
         if( $this->xmlroot === null )
         {
-            $xml = DH::findFirstElementOrCreate('devices', $this->owner->xmlroot);
-            $xml = DH::findFirstElementOrCreate('entry', $xml);
-            $xml = DH::findFirstElementOrCreate('network', $xml);
+            // SCM folder / snippet / device: devices/entry[@name='localhost.localdomain']/network (SCMCommon)
+            $xml = SCMCommon::storeNetworkRoot( $this->owner );
             $xml = DH::findFirstElementOrCreate('ike', $xml);
             $xml = DH::findFirstElementOrCreate('crypto-profiles', $xml);
 
@@ -135,6 +134,29 @@ class IPSecCryptoProfileStore extends ObjStore
         if( $ret && $this->xmlroot !== null )
         {
             $this->xmlroot->removeChild($object->xmlroot);
+        }
+
+        return $ret;
+    }
+
+    /**
+     * removeProfile() and the same on the device ( actions delete / delete-force in API mode - before: "Call to
+     * undefined method IPSecCryptoProfileStore::API_removeProfile()" )
+     * @param IPSecCryptoProfil $object
+     * @return bool
+     */
+    public function API_removeProfile(IPSecCryptoProfil $object)
+    {
+        // ( the place of the profile, taken before it leaves the configuration )
+        $xpath = $object->xmlroot !== null ? DH::elementToPanXPath($object->xmlroot) : null;
+
+        $ret = $this->removeProfile($object);
+
+        if( $ret && $xpath !== null )
+        {
+            $con = findConnectorOrDie($this);
+            if( $con->isAPI() )
+                $con->sendDeleteRequest($xpath);
         }
 
         return $ret;

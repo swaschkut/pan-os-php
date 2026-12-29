@@ -1,0 +1,9 @@
+{
+  "pins": [
+    {"n": "1", "x": 37.5, "y": 50, "name": "Ethernet ports 1-12", "category": "Data port", "summary": "12x RJ-45", "text": "The hardware reference has no table of components for this card - named by the labels of its drawing."},
+    {"n": "2", "x": 60, "y": 50, "name": "SFP ports 13-20", "category": "Data port", "summary": "8x SFP", "text": "The hardware reference has no table of components for this card - named by the labels of its drawing."},
+    {"n": "3", "x": 76, "y": 50, "name": "SFP+ ports 21-24", "category": "Data port", "summary": "4x SFP+", "text": "The hardware reference has no table of components for this card - named by the labels of its drawing."},
+    {"n": "4", "x": 89, "y": 48, "name": "LED indicators", "category": "Status", "summary": "PWR, STS, ALM, TMP", "text": "The hardware reference has no table of components for this card - named by the labels of its drawing."},
+    {"n": "5", "x": 11, "y": 90, "name": "Ejector levers", "category": "Other", "summary": "", "text": "The hardware reference has no table of components for this card - named by the labels of its drawing."}
+  ]
+}

@@ -1313,7 +1313,11 @@ class PanAPIConnector
 
                 PH::print_stdout("API call through POST: \"" . $finalUrl . $paramURl . "\"");
                 PH::print_stdout("RAW HTTP URL: \"" . $finalUrl . "\"");
-                PH::print_stdout( "RAW HTTP POST Content: {$properParams}" );
+                // the fields of the POST, never the API key (before: $properParams, a variable that does not exist)
+                $shown = array();
+                foreach( $parameters as $paramIndex => $paramValue )
+                    $shown[] = $paramIndex . '=' . ( $paramIndex === 'key' ? '***' : ( is_scalar( $paramValue ) ? $paramValue : '…' ) );
+                PH::print_stdout( "RAW HTTP POST Content: " . implode( '&', $shown ) );
             }
             else
                 PH::print_stdout("API call: \"" . $finalUrl . "\"" );

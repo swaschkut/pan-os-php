@@ -39,6 +39,18 @@ class PredefinedSecurityProfileURL
     public $secprof_type;
 
     /**
+     * the XPath of the entry in its store (API_setDescription() of trait ObjectWithDescription calls it - before: "Call
+     * to undefined method")
+     * @return string
+     */
+    public function &getXPath()
+    {
+        $str = $this->owner->getSecurityProfileStoreXPath() . "/entry[@name='" . $this->name . "']";
+
+        return $str;
+    }
+
+    /**
      * @param SecurityProfileStore|null $owner
      * @param bool $fromXmlTemplate
      */

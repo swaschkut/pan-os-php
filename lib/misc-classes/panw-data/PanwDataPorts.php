@@ -24,6 +24,9 @@
  * only) …". Per model: ethernet1/x-1/y, connector, transceivers, speeds, count, notes (ZTP, PoE, fail-open, breakout).
  * A table without port numbers (e.g. "Eight SFP28 ports"): numbered in the order of the table - marked "derived".
  * Not data ports: MGT, HA1, HSCI, console, USB, log ports. Chassis (line cards) are not covered.
+ *
+ * Every component of a panel table (front and back: data ports, HA, management, console, USB, LEDs, drives, fans, power)
+ * with its item number - the number the drawing of the page shows: parts() / partsForModel().
  */
 class PanwDataPorts
 {
@@ -85,6 +88,341 @@ class PanwDataPorts
         return $out;
     }
 
+    /** the categories of a component (parts()), the first that matches the name of the component */
+    const CATEGORIES = array(
+        'High availability' => '/\b(HA-?[12]?(-[AB])?|HSCI|high availability)\b/i',
+        'Console' => '/\bconsole\b/i',
+        'Management' => '/\b(MGT|management|AUX|log(ging)?)\b/i',
+        'USB' => '/\bUSB\b/i',
+        'Status' => '/\b(LEDs?|indicators?|status)\b/i',
+        'Power' => '/\b(power|PS-?\d|PSU|ground(ing)?|ESD|earth)\b/i',
+        'Cooling' => '/\b(fans?|air|exhaust|intake|filter)\b/i',
+        'Storage' => '/\b(drives?|SSD|HDD|disk|RAID|storage|NVMe|SD card)\b/i',
+        'Wireless' => '/\b(antennas?|SIM|Wi-?Fi|5G|LTE|cellular)\b/i',
+    );
+
+    /**
+     * every component of the panel tables of a page (item | component | description): list of array( panel (front / back),
+     * models (the models the paragraph before the table names; empty: every model of the page), entries: list of array(
+     * item (the number in the drawing), name, text, category, only (models the row is for), ports (row(): a data port),
+     * summary ("2x RJ-45 10M/100M/1G" of a component that is no data port) ) ). $panel: the panel of the page; a table
+     * after a paragraph about the other panel belongs to that one.
+     */
+    public static function parts( string $html, string $panel = 'front' ): array
+    {
+        $x = PanwData::dom( $html );
+        $out = array();
+        foreach( $x->query( '//table' ) as $table )
+        {
+            $models = null;
+            $of = $panel;
+            for( $k = 1; $k <= 4 && $models === null; $k++ )
+            {
+                $p = $x->query( '(preceding::*[self::p or contains(concat(" ", normalize-space(@class), " "), " p ")][not(ancestor::table)])[last() - ' . ( $k - 1 ) . ']', $table )->item( 0 );
+                if( $p === null )
+                    break;
+                $t = PanwData::nodeText( $p );
+                $back = (bool)preg_match( '/\b(back|rear)[\s-]+panels?\b/i', $t );
+                $front = (bool)preg_match( '/\bfront[\s-]+panels?\b/i', $t );
+                if( !$back && !$front )
+                    continue;
+                if( $back !== $front )
+                    $of = $back ? 'back' : 'front';
+                $models = PanwDataHardware::modelsIn( $t );
+            }
+            $entries = array();
+            foreach( PanwData::leafRows( $x, $table ) as $tr )
+            {
+                $c = array();
+                foreach( $x->query( './td|./th|./div/td|./div/th', $tr ) as $cell )
+                    $c[] = $cell;
+                if( count( $c ) < 3 || $c[0]->nodeName === 'th' )
+                    continue;
+                $item = trim( (string)preg_replace( '/\s+/', ' ', PanwData::nodeText( $c[0] ) ) );
+                $name = trim( (string)preg_replace( '/\s+/', ' ', PanwData::nodeText( $c[1] ) ) );
+                $text = trim( (string)preg_replace( '/\s+/', ' ', PanwData::nodeText( $c[2] ) ) );
+                // a row of a panel table: a number of the drawing ("1", "5, 6", "3-4") and a component
+                if( $name === '' || !preg_match( '/^\d{1,2}(\s*(,|-|–|and)\s*\d{1,2})*$/', $item ) )
+                    continue;
+                $ports = self::row( $name, $text );
+                $only = array();
+                if( preg_match( '/\(?\s*((?:PA-[A-Z0-9-]+(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)?)+)\s+only\b/i', $text, $m ) )
+                    $only = PanwDataHardware::modelsIn( $m[1] );
+                $entries[] = array( 'item' => $item, 'name' => mb_substr( $name, 0, 120 ), 'text' => mb_substr( $text, 0, 1500 ),
+                    'category' => count( $ports ) ? 'Data port' : self::category( $name ), 'only' => $only, 'ports' => $ports,
+                    'summary' => count( $ports ) ? '' : self::summary( $name, $text ) );
+            }
+            if( count( $entries ) )
+                $out[] = array( 'panel' => $of, 'models' => $models ?? array(), 'entries' => $entries );
+        }
+        return $out;
+    }
+
+    /** the category of a component that is no data port (CATEGORIES, else "Other") */
+    public static function category( string $name ): string
+    {
+        foreach( self::CATEGORIES as $label => $re )
+            if( preg_match( $re, $name ) )
+                return $label;
+        return 'Other';
+    }
+
+    /** "2x RJ-45 10M/100M/1G" of a description ("Two RJ-45 10Mbps/100Mbps/1000Mbps ports for …"); '' when it names no number */
+    public static function summary( string $name, string $text ): string
+    {
+        $words = implode( '|', array_map( function( $w ) { return preg_quote( $w, '/' ); }, array_keys( self::WORDS ) ) );
+        // the description starts with the number ("One …", "(PA-3260 only) Two …") - a number further on is not the count
+        if( !preg_match( '/^(?:\([^)]*\)\s*)?(?:an?\s+|the\s+)?(' . $words . '|\d{1,2})\s+(?![MG]bps)/i', $text, $m ) )
+            return '';
+        $count = self::number( $m[1] );
+        if( $count === null || $count < 1 )
+            return '';
+        $types = self::types( $name . ' ' . $text );
+        if( preg_match( '/\bmicro[\s-]*USB\b/i', $name . ' ' . $text ) )
+            $types = array( 'Micro USB' );
+        elseif( !count( $types ) && preg_match( '/\bUSB\b/i', $name ) )
+            $types = array( 'USB' );
+        // a megabit speed written as 1000Mbps is 1G
+        $speed = str_replace( '1000M', '1G', self::speeds( $text ) );
+        // "One drive": nothing a short form adds
+        if( $count === 1 && !count( $types ) && $speed === '' )
+            return '';
+        return $count . 'x' . ( count( $types ) ? ' ' . implode( '/', $types ) : '' ) . ( $speed !== '' ? ' ' . $speed : '' );
+    }
+
+    /**
+     * the components of one model from the sections of its family (parts()): per panel the first section that names the
+     * model (else the first for every model), without the rows for other models
+     * @return array list of array( panel, item, name, category, summary, text )
+     */
+    public static function partsForModel( string $model, array $sections ): array
+    {
+        $out = array();
+        foreach( array( 'front', 'back' ) as $panel )
+        {
+            $pick = null;
+            foreach( $sections as $s )
+                if( $pick === null && ( $s['panel'] ?? 'front' ) === $panel && in_array( $model, (array)( $s['models'] ?? array() ), TRUE ) )
+                    $pick = $s;
+            if( $pick === null )
+                foreach( $sections as $s )
+                    if( $pick === null && ( $s['panel'] ?? 'front' ) === $panel && count( (array)( $s['models'] ?? array() ) ) === 0 )
+                        $pick = $s;
+            if( $pick === null )
+                continue;
+            foreach( self::renumbered( (array)( $pick['entries'] ?? array() ) ) as $e )
+            {
+                if( !is_array( $e ) || ( count( (array)( $e['only'] ?? array() ) ) && !in_array( $model, (array)$e['only'], TRUE ) ) )
+                    continue;
+                $summary = (string)( $e['summary'] ?? '' );
+                $ports = (array)( $e['ports'] ?? array() );
+                if( count( $ports ) )
+                {
+                    $mine = array_values( array_filter( $ports, function( $q ) use ( $model ) { return !count( (array)( $q['only'] ?? array() ) ) || in_array( $model, (array)$q['only'], TRUE ); } ) );
+                    // a data port row that is for other models only
+                    if( count( $mine ) === 0 )
+                        continue;
+                    $l = array();
+                    foreach( $mine as $q )
+                        $l[] = ( $q['from'] !== null && count( $mine ) > 1 ? $q['from'] . ( $q['to'] > $q['from'] ? '-' . $q['to'] : '' ) . ': ' : '' )
+                            . ( ( $q['physical'] ?? $q['count'] ) ? ( $q['physical'] ?? $q['count'] ) . 'x ' : '' ) . ( count( (array)$q['types'] ) ? implode( '/', $q['types'] ) : '?' )
+                            . ( (string)$q['speed'] !== '' ? ' ' . $q['speed'] : '' );
+                    $summary = implode( '; ', $l );
+                }
+                $out[] = array( 'panel' => $panel, 'item' => (string)( $e['item'] ?? '' ), 'name' => (string)( $e['name'] ?? '' ), 'category' => (string)( $e['category'] ?? 'Other' ),
+                    'summary' => $summary, 'text' => (string)( $e['text'] ?? '' ) );
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * The rows of a panel table with a number that is written twice by mistake ("1, 2, 2, 4": the second "2" is the
+     * "3" of the drawing): the second one gets the number that is missing right after it. Anything else stays.
+     * @param array $entries rows of parts()
+     */
+    public static function renumbered( array $entries ): array
+    {
+        $entries = array_values( array_filter( $entries, 'is_array' ) );
+        $used = array();
+        foreach( $entries as $e )
+            $used[(string)( $e['item'] ?? '' )] = TRUE;
+        foreach( $entries as $i => $e )
+        {
+            $item = (string)( $e['item'] ?? '' );
+            if( $i === 0 || !preg_match( '/^\d{1,2}$/', $item ) || (string)( $entries[$i - 1]['item'] ?? '' ) !== $item || isset( $used[(string)( (int)$item + 1 )] ) )
+                continue;
+            $entries[$i]['item'] = (string)( (int)$item + 1 );
+            $used[$entries[$i]['item']] = TRUE;
+        }
+        return $entries;
+    }
+
+    const SPEC_ROWS = 60;       // rows of one table of the specifications
+    const SPEC_LINES = 40;      // lines of one cell
+
+    /**
+     * The tables of a page of the specifications of a hardware reference ("Specification | Value": power supplies, input
+     * voltage, power consumption per model, dimensions, weight ...; or a table with more columns: the power of the cards
+     * of a chassis).
+     * @return array list of array( title (the heading of the page), columns (texts of the header row), rows (list of
+     *   cells; a cell: list of array( d: depth of the line - 0 a paragraph, 1 a bullet, 2 a bullet below it -, t: text )) )
+     */
+    public static function specs( string $html ): array
+    {
+        $x = PanwData::dom( $html );
+        $h = $x->query( '//h1' )->item( 0 );
+        $title = $h !== null ? trim( (string)preg_replace( '/\s+/', ' ', PanwData::nodeText( $h ) ) ) : '';
+        $out = array();
+        foreach( $x->query( '//table[not(ancestor::table)]' ) as $table )
+        {
+            $columns = array();
+            $rows = array();
+            foreach( $x->query( './/tr[count(ancestor::table) = 1]', $table ) as $tr )
+            {
+                $cells = array();
+                $head = TRUE;
+                foreach( $x->query( './th|./td', $tr ) as $c )
+                {
+                    $head = $head && strtolower( $c->nodeName ) === 'th';
+                    $lines = array();
+                    self::specLines( $c, 0, $lines );
+                    $cells[] = array_slice( $lines, 0, self::SPEC_LINES );
+                }
+                if( count( $cells ) < 2 )
+                    continue;
+                $flat = array_map( function( $c ) { return implode( ' ', array_column( $c, 't' ) ); }, $cells );
+                // the header row: th cells, or the first row "Specification | Value" / "Component | Quantity | ..."
+                if( count( $columns ) === 0 && count( $rows ) === 0 && ( $head || preg_match( '/^(specifications?|component|item|sku)\b/i', $flat[0] ) ) )
+                {
+                    $columns = array_map( function( $t ) { return mb_substr( $t, 0, 80 ); }, $flat );
+                    continue;
+                }
+                if( trim( implode( '', $flat ) ) === '' )
+                    continue;
+                if( count( $rows ) < self::SPEC_ROWS )
+                    $rows[] = $cells;
+            }
+            if( count( $rows ) )
+                $out[] = array( 'title' => mb_substr( $title, 0, 160 ), 'columns' => $columns, 'rows' => $rows );
+        }
+        return $out;
+    }
+
+    /** the lines of a cell: paragraphs (depth 0) and the items of its lists (depth 1, 2 ...) in the order of the page */
+    private static function specLines( DOMNode $n, int $depth, array &$lines ): void
+    {
+        $text = '';
+        $flush = function() use ( &$text, &$lines, $depth ) {
+            $t = trim( (string)preg_replace( '/\s+/u', ' ', str_replace( "\xc2\xa0", ' ', $text ) ) );
+            if( $t !== '' )
+                $lines[] = array( 'd' => min( $depth, 4 ), 't' => mb_substr( $t, 0, 400 ) );
+            $text = '';
+        };
+        foreach( $n->childNodes as $c )
+        {
+            $name = strtolower( $c->nodeName );
+            if( $c->nodeType === XML_TEXT_NODE )
+                $text .= $c->nodeValue;
+            elseif( $c->nodeType !== XML_ELEMENT_NODE || in_array( $name, array( 'script', 'style', 'img', 'figure' ), TRUE ) )
+                continue;
+            elseif( $name === 'ul' || $name === 'ol' )
+            {
+                $flush();
+                foreach( $c->childNodes as $li )
+                    if( strtolower( $li->nodeName ) === 'li' )
+                        self::specLines( $li, $depth + 1, $lines );
+            }
+            elseif( in_array( $name, array( 'p', 'div', 'section', 'dl', 'dt', 'dd', 'table', 'tbody', 'tr', 'td', 'th' ), TRUE ) )
+            {
+                $flush();
+                self::specLines( $c, $depth, $lines );
+            }
+            elseif( $name === 'br' )
+                $flush();
+            else
+                $text .= $c->textContent;
+        }
+        $flush();
+    }
+
+    /**
+     * The specifications of one model: of every table "Specification | Value" the rows with the lines that are for this
+     * model (a line that only names models - "PA-3410", "PA-3510 and PA-3520" - starts the lines of those models; lines
+     * of other models are left out); a table with more columns as it is.
+     * @param array $specs the tables of specs() with their kind and page
+     * @return array list of array( kind, title, page, items: list of array( name, lines: list of array( d, t ) ) ) or
+     *   array( kind, title, page, columns, rows: list of list of string ) for a table with more than two columns
+     */
+    public static function specsForModel( string $model, array $specs ): array
+    {
+        $out = array();
+        foreach( $specs as $s )
+        {
+            if( !is_array( $s ) || !is_array( $s['rows'] ?? null ) )
+                continue;
+            $base = array( 'kind' => (string)( $s['kind'] ?? '' ), 'title' => (string)( $s['title'] ?? '' ), 'page' => (string)( $s['page'] ?? '' ) );
+            $wide = count( array_filter( $s['rows'], function( $r ) { return count( (array)$r ) > 2; } ) ) > 0;
+            if( $wide )
+            {
+                $out[] = $base + array( 'columns' => array_values( array_map( 'strval', (array)( $s['columns'] ?? array() ) ) ),
+                    'rows' => array_map( function( $r ) { return array_map( function( $c ) { return implode( '; ', array_column( (array)$c, 't' ) ); }, (array)$r ); }, $s['rows'] ) );
+                continue;
+            }
+            $items = array();
+            foreach( $s['rows'] as $r )
+            {
+                $name = implode( ' ', array_column( (array)( $r[0] ?? array() ), 't' ) );
+                $lines = array();
+                $skip = null;       // depth of the heading of other models whose lines are left out
+                $deeper = FALSE;
+                foreach( (array)( $r[1] ?? array() ) as $l )
+                {
+                    $t = (string)( $l['t'] ?? '' );
+                    $d = (int)( $l['d'] ?? 0 );
+                    $named = preg_match( '/^(the\s+)?PA-[A-Z0-9-]+(\s*(,|and|&|\/|,\s*and)\s*PA-[A-Z0-9-]+)*(\s+firewalls?)?\s*:?$/i', $t ) ? PanwDataHardware::modelsIn( $t ) : array();
+                    if( count( $named ) )
+                    {
+                        $skip = in_array( $model, $named, TRUE ) ? null : $d;
+                        $deeper = FALSE;
+                        if( $skip === null )
+                            $lines[] = array( 'd' => $d, 't' => $t );
+                        continue;
+                    }
+                    if( $skip !== null )
+                    {
+                        // the lines of the other models: the deeper ones, or the ones right after the heading; a line
+                        // back on the level of the heading after deeper ones is for all again
+                        if( $d > $skip )
+                            $deeper = TRUE;
+                        if( $d > $skip || !$deeper )
+                            continue;
+                        $skip = null;
+                    }
+                    $lines[] = array( 'd' => $d, 't' => $t );
+                }
+                if( $name !== '' && count( $lines ) )
+                    $items[] = array( 'name' => mb_substr( $name, 0, 120 ), 'lines' => $lines );
+            }
+            if( count( $items ) )
+                $out[] = $base + array( 'items' => $items );
+        }
+        return $out;
+    }
+
+    /** "AC / DC", "AC", "DC" or "" (no electrical specifications read): the power supplies of a model by its electrical specifications */
+    public static function power( array $specs ): string
+    {
+        $text = '';
+        foreach( $specs as $s )
+            if( ( $s['kind'] ?? '' ) === 'electrical' )
+                foreach( (array)( $s['items'] ?? array() ) as $i )
+                    $text .= ' ' . $i['name'] . ' ' . implode( ' ', array_column( (array)$i['lines'], 't' ) );
+        $ac = (bool)preg_match( '/\bAC\b|\d\s*VAC\b/', $text );
+        $dc = (bool)preg_match( '/\bDC\b|\d\s*VDC\b/', $text );
+        return $ac && $dc ? 'AC / DC' : ( $ac ? 'AC' : ( $dc ? 'DC' : '' ) );
+    }
+
     /** the transceivers / connectors named in a text, most specific first */
     public static function types( string $text ): array
     {
@@ -141,8 +479,10 @@ class PanwDataPorts
         if( preg_match( '/\(?\s*((?:PA-[A-Z0-9-]+(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)?)+)\s+only\b/i', $desc, $m ) )
             $only = PanwDataHardware::modelsIn( $m[1] );
         $notes = self::notes( $desc );
-        // "PA-3220 firewall — Ports 13 through 16 are … PA-3250 and PA-3260 firewalls — Ports 13 through 20 are …"
-        $parts = preg_split( '/((?:PA-[A-Z0-9-]+)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+)PA-[A-Z0-9-]+)*)\s+(?:firewalls?|models?)\s*[—–:-]\s*/i', $desc, -1, PREG_SPLIT_DELIM_CAPTURE );
+        $words = implode( '|', array_map( function( $w ) { return preg_quote( $w, '/' ); }, array_keys( self::WORDS ) ) );
+        // "PA-3220 firewall — Ports 13 through 16 are … PA-3250 and PA-3260 firewalls — Ports 13 through 20 are …", and
+        // "PA-550 Two SFP 1Gbps ports … (Ports 13 and 14) PA-560 Four SFP 1Gbps ports … (Ports 17 through 20)"
+        $parts = preg_split( '/((?:PA-[A-Z0-9-]+)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+)PA-[A-Z0-9-]+)*)\s+(?:(?:firewalls?|models?)\s*[—–:-]\s*|(?=(?:' . $words . ')\s))/i', $desc, -1, PREG_SPLIT_DELIM_CAPTURE );
         $segments = array();
         if( count( $parts ) > 1 )
         {
@@ -151,13 +491,20 @@ class PanwDataPorts
         }
         else
             $segments[] = array( $only, $desc );
-        $range = preg_match( '/\b(\d+)\s*(?:through|to|-|–)\s*(\d+)\b/i', $component, $r ) ? array( (int)$r[1], (int)$r[2] )
-            : ( preg_match( '/\bports?\s+(\d+)\s*(?:through|to|-|–)\s*(\d+)\b/i', $desc, $r ) ? array( (int)$r[1], (int)$r[2] ) : null );
+        $range = preg_match( '/\b(\d+)\s*(?:through|to|-|–)\s*(\d+)\b/i', $component, $r ) ? array( (int)$r[1], (int)$r[2] ) : null;
         if( $range === null && preg_match( '/\bport\s+(\d+)\b/i', $component, $r ) )
             $range = array( (int)$r[1], (int)$r[1] );
         $out = array();
         foreach( $segments as list( $models, $text ) )
         {
+            // the port numbers of the row: of its component, else the ones its text starts with or names in brackets
+            // ("Ports 1 through 8 Eight …", "Ports 23 and 24 Two …", "… (Ports 13 and 14)"), else the first range of
+            // the text of the model (of the description)
+            $own = $range;
+            if( $own === null && preg_match( '/(?:^\s*|\(\s*)ports?\s+(\d+)\s*(?:through|to|-|–|and)\s*(\d+)\b/i', $text, $r ) )
+                $own = array( (int)$r[1], (int)$r[2] );
+            if( $own === null && preg_match( '/\bports?\s+(\d+)\s*(?:through|to|-|–)\s*(\d+)\b/i', count( $segments ) > 1 ? $text : $desc, $r ) )
+                $own = array( (int)$r[1], (int)$r[2] );
             $subs = array();
             if( preg_match_all( '/\bports?\s+(\d+)\s*(?:through|to|-|–)\s*(\d+)\s+(?:are|is)\s+(.+?)(?=,?\s+and\s+ports?\s+\d|\.\s|\.$|;|$)/i', $text, $sm, PREG_SET_ORDER ) )
                 foreach( $sm as $s )
@@ -165,16 +512,17 @@ class PanwDataPorts
             if( count( $subs ) === 0 )
             {
                 $count = null;
-                // the first number (word or digits) before the connector: "Twelve RJ-45 …", "(PA-3260 only) Two QSFP+ …"
-                $words = implode( '|', array_map( function( $w ) { return preg_quote( $w, '/' ); }, array_keys( self::WORDS ) ) );
-                if( preg_match( '/(?<![\w-])(' . $words . '|\d{1,2})\s+(?:[\w\/+().-]+\s+){0,4}?(?:RJ-?45|SFP|QSFP|ports?|combo|copper|ethernet)/i', $text, $cm ) )
+                // the first number (word or digits) before the connector: "Twelve RJ-45 …", "(PA-3260 only) Two QSFP+ …" -
+                // not a port number ("Ports 1 through 8 Eight …": eight, not one)
+                $plain = (string)preg_replace( '/\bports?\s+\d+\s*(?:through|to|-|–|and)\s*\d+\b/i', ' ', $text );
+                if( preg_match( '/(?<![\w-])(' . $words . '|\d{1,2})\s+(?:[\w\/+().-]+\s+){0,4}?(?:RJ-?45|SFP|QSFP|ports?|combo|copper|ethernet)/i', $plain, $cm ) )
                     $count = self::number( $cm[1] );
                 $types = $baseTypes;
                 // "SFP ports … SFP (1Gbps) or SFP+ (10Gbps)": both (a copper port stays copper)
                 foreach( self::types( $text ) as $t )
                     if( !in_array( $t, $types, TRUE ) && $t !== 'RJ-45' && !in_array( 'RJ-45', $baseTypes, TRUE ) )
                         $types[] = $t;
-                $out[] = self::entry( $models, $range, $count, $types, self::speeds( $text ), $notes );
+                $out[] = self::entry( $models, $own, $count, $types, self::speeds( $text ), $notes );
             }
             else
                 foreach( $subs as list( $from, $to, $what ) )

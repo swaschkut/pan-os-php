@@ -230,7 +230,7 @@ async function versionCard() {
             const st = up.state || { state: 'idle' };
             const busy = ['requested', 'waiting', 'pulling', 'updating'].includes(st.state);
             if (st.state && st.state !== 'idle')
-                nodes.push(el('p', { class: st.state === 'failed' ? 'error' : 'muted', text: 'Update' + (st.by ? ' by ' + st.by : '') + (st.at ? ', ' + fmtTime(st.at) : '') + ': ' + UPDATE_STATES[st.state]
+                nodes.push(el('p', { class: st.state === 'failed' ? 'error' : 'muted', text: (st.channel ? 'Change to the channel ' + st.channel : 'Update') + (st.by ? ' by ' + st.by : '') + (st.at ? ', ' + fmtTime(st.at) : '') + ': ' + UPDATE_STATES[st.state]
                     + (st.state === 'waiting' && st.runs ? ' (' + st.runs + ')' : '') + (st.message ? ' - ' + st.message : '') }));
             if (busy) nodes.push(el('p', { class: 'muted', text: 'The viewer restarts during the update: runs started meanwhile wait, and you log in again afterwards.' }));
             const start = (force) => run(async () => {
@@ -245,11 +245,37 @@ async function versionCard() {
                 up.possible ? null : el('p', { class: 'muted', text: 'Update from the browser not possible here: ' + up.why + '. On the computer of the viewer: ./panosphp-viewer update' }),
                 el('p', { class: 'muted', text: 'The same as ./panosphp-viewer update on the computer of the viewer: newer images, the files of the installation from the new image (settings, plug-ins and data stay), restart; the replaced image is removed.' }));
             nodes.push(...maintenanceNodes(u));
+            nodes.push(...channelNodes(u, busy));
             if (up.log) nodes.push(el('details', { open: busy || st.state === 'failed' }, el('summary', { text: 'Log of the update' }), el('pre', { class: 'log', text: up.log })));
             if ((busy || u.maintenance) && !timer) poll();
             if (!busy && !u.maintenance) stop();
         }
         card.replaceChildren(...nodes.filter(Boolean));
+    };
+    // the channel of the installation (administrator): alpha, beta, ... - which one runs, which ones it could change to
+    // The change (an administrator): the job runner runs ./panosphp-viewer channel <name> - checks first, then the update.
+    const channelNodes = (u, busy) => {
+        const c = u.channel;
+        if (!c) return [];
+        const up = u.update || {};
+        const change = (ch) => run(async () => {
+            if (!confirm('Change this installation to the channel ' + ch.name + ' (image tag ' + ch.tag + ')?\n\n'
+                + 'The image of the channel is downloaded and checked first: if its viewer can not read the data of this installation, nothing is changed. '
+                + 'Then the viewer restarts with the other version of pan-os-php (runs that run are waited for; you log in again afterwards). '
+                + 'Settings, plug-ins and data stay. If the viewer does not come up on the new channel, the channel before is started again.')) return;
+            render(await api('POST', 'update/channel', { channel: ch.name }));
+            poll();
+        });
+        return [el('h3', { text: 'Channel' }),
+            el('p', { class: 'muted', text: 'A channel is a branch of pan-os-php with its image. This installation: ' + (c.current || 'an image of its own (' + (c.image || 'not set') + ')')
+                + '. Data schema: this viewer ' + c.schema.viewer + ', the data ' + c.schema.data + ' - a channel whose viewer has a smaller number than the data can not open them.' }),
+            el('table', { class: 'plain' }, el('tbody', {}, c.channels.map(ch => el('tr', {},
+                el('th', { scope: 'row', text: ch.name }),
+                el('td', { text: 'image tag ' + ch.tag }),
+                el('td', { class: 'wrap', text: ch.current ? 'this installation' : (ch.viewer ? 'available' + (ch.note ? ' - ' + ch.note : '') : ch.note) }),
+                el('td', {}, ch.selectable && up.possible ? el('button', { type: 'button', class: 'small', text: 'Change to ' + ch.name, disabled: busy, onclick: () => change(ch) }) : null))))),
+            up.possible ? null : el('p', { class: 'muted', text: 'Change from the browser not possible here: ' + (up.why || 'see above') + '.' }),
+            el('p', { class: 'muted', text: 'The same on the computer of the viewer: ./panosphp-viewer channel <name> (help page "Installation", "Change the channel of an installation"). The change is written into the audit log.' })];
     };
     // maintenance mode (administrator, user allowed to update): on / off, the runs that still run
     const maintenanceNodes = (u) => {
@@ -317,15 +343,16 @@ function keyEdit(k, tr) {
     const key = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'empty = keep' });
     const cid = el('input', { autocomplete: 'off', spellcheck: false, placeholder: 'client id (empty = keep)' });
     const sec = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'client secret' });
+    const uiHost = el('input', { autocomplete: 'off', spellcheck: false, value: k.ui_host || '', placeholder: 'empty = found automatically' });
     const form = el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
         const body = { label: label.value.trim() };
         if (k.kind === 'panos' || k.kind === 'ssh') body.port = port.value;
-        if (k.kind === 'scm') { if (cid.value.trim() || sec.value) { body.client_id = cid.value.trim(); body.client_secret = sec.value; } }
+        if (k.kind === 'scm') { body.ui_host = uiHost.value.trim(); if (cid.value.trim() || sec.value) { body.client_id = cid.value.trim(); body.client_secret = sec.value; } }
         else if (key.value) body.key = k.kind === 'named' || k.kind === 'other' || k.kind === 'ldap' || k.kind === 'ssh' ? key.value : key.value.trim();
         await api('PUT', 'keys/' + k.kid, body);
         await showAccount(); message('key changed');
     }); } }, field('Label', label), k.kind === 'panos' || k.kind === 'ssh' ? field('Port', port) : null,
-        k.kind === 'scm' ? [field('New client id', cid), field('New client secret', sec)] : field('New ' + (k.kind === 'ldap' || k.kind === 'ssh' ? 'password' : k.kind === 'named' || k.kind === 'other' ? 'value' : 'API key') + ' (optional)', key),
+        k.kind === 'scm' ? [field('New client id', cid), field('New client secret', sec), field('UI API host (optional)', uiHost)] : field('New ' + (k.kind === 'ldap' || k.kind === 'ssh' ? 'password' : k.kind === 'named' || k.kind === 'other' ? 'value' : 'API key') + ' (optional)', key),
         el('button', { class: 'primary', type: 'submit', text: 'Save' }), el('button', { type: 'button', text: 'Cancel', onclick: () => run(showAccount) }));
     tr.replaceChildren(el('td', { text: k.target }), el('td', { colspan: 7 }, form));
     label.focus();
@@ -434,6 +461,10 @@ async function showAccount() {
         const kLabel = el('input', { autocomplete: 'off', maxlength: 80, placeholder: 'optional' });
         const kKey = el('input', { type: 'password', autocomplete: 'new-password' });
         const kId = el('input', { autocomplete: 'off', spellcheck: false }), kSecret = el('input', { type: 'password', autocomplete: 'new-password' });
+        // SCM: the host of the internal UI API of the tenant region (AV decoder actions, inline ML, ... of the security
+        // profiles) - empty: found with the run (Subscription Service)
+        const kUiHost = el('input', { autocomplete: 'off', spellcheck: false, placeholder: 'empty = found automatically' });
+        const fUiHost = field('UI API host (optional)', kUiHost);
         const fTarget = field('Host name / IP address', kTarget), fNamed = field('Entry', kNamed), fPort = field('Port', kPort);
         const fKey = field('API key', kKey), fId = field('Client id', kId), fSecret = field('Client secret', kSecret);
         // SCM: the CSV of a service account (download in SCM: client_id,client_secret) - read here in the browser only (the
@@ -462,7 +493,7 @@ async function showAccount() {
             const k = kKind.value;
             fTarget.hidden = k === 'named'; fNamed.hidden = k !== 'named'; fPort.hidden = k !== 'panos' && k !== 'ssh';
             kPort.placeholder = k === 'ssh' ? '22' : '443';
-            fKey.hidden = k === 'scm'; fId.hidden = fSecret.hidden = fCsv.hidden = k !== 'scm';
+            fKey.hidden = k === 'scm'; fId.hidden = fSecret.hidden = fCsv.hidden = fUiHost.hidden = k !== 'scm';
             fTarget.firstChild.textContent = { panos: 'Host name / IP address', scm: 'TSG id', egressip: 'TSG id', ldap: 'Bind user (UPN or DOMAIN\\user)', ssh: 'user@host (SSH login)', other: 'Entry name' }[k] || '';
             fKey.firstChild.textContent = k === 'ldap' || k === 'ssh' ? 'Password' : k === 'named' || k === 'other' ? 'Value (password / key)' : 'API key';
         };
@@ -530,12 +561,12 @@ async function showAccount() {
             el('p', { class: 'muted', text: 'The entries of your pan-os-php key store (.panconfkeystore): keys of firewalls / Panoramas and SCM tenants for imports into your projects, and the other entries pan-os-php uses (LDAP accounts = bind user + password, BPA / licence / MaxMind key, egress-IP key, …). Only you can use them - nobody else, also no administrator. After saving, a key is never shown again (only its last 4 characters); it stays until you delete it.' + (ks.network ? '' : ' Network for runs is off at the moment (administrator).') }),
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
                 const k = kKind.value, body = { kind: k, label: kLabel.value.trim(), target: k === 'named' ? kNamed.value : kTarget.value.trim() };
-                if (k === 'scm') { body.client_id = kId.value.trim(); body.client_secret = kSecret.value; } else body.key = k === 'named' || k === 'other' || k === 'ldap' || k === 'ssh' ? kKey.value : kKey.value.trim();
+                if (k === 'scm') { body.client_id = kId.value.trim(); body.client_secret = kSecret.value; body.ui_host = kUiHost.value.trim(); } else body.key = k === 'named' || k === 'other' || k === 'ldap' || k === 'ssh' ? kKey.value : kKey.value.trim();
                 if ((k === 'panos' || k === 'ssh') && kPort.value) body.port = kPort.value;
                 await api('POST', 'keys', body);
-                kKey.value = kSecret.value = kId.value = '';
+                kKey.value = kSecret.value = kId.value = kUiHost.value = '';
                 await showAccount(); message('key saved');
-            }); } }, field('Kind', kKind), fTarget, fNamed, fPort, field('Label', kLabel), fKey, fId, fSecret, fCsv, el('button', { class: 'primary', type: 'submit', text: 'Save key' })),
+            }); } }, field('Kind', kKind), fTarget, fNamed, fPort, field('Label', kLabel), fKey, fId, fSecret, fCsv, fUiHost, el('button', { class: 'primary', type: 'submit', text: 'Save key' })),
             el('h3', { text: 'Get the API key from a firewall / Panorama' }),
             el('p', { class: 'muted', text: 'As pan-os-php key-manager add=<host>: the viewer asks the firewall / Panorama for the API key of the administrator (XML API keygen) and saves it as your key of kind PAN-OS. The password is only sent to the device - it is not saved and not logged. The host must be allowed by the administrator (Network for runs).' + (ks.network ? '' : ' Network for runs is off at the moment - this does not work now.') }),
             genForm, gDebug,
@@ -550,7 +581,8 @@ async function showAccount() {
             ks.keys.length === 0 ? el('p', { class: 'muted', text: 'No keys.' }) :
             table(['Kind', 'Target', 'Label', 'Key', 'Saved', 'Last used', 'Import', 'API tokens', ''], ks.keys.map(k => el('tr', {},
                 el('td', { text: kindName[k.kind] || k.kind }),
-                el('td', { text: (k.kind === 'scm' || k.kind === 'egressip' ? 'TSG ' : '') + k.target + (k.port ? ':' + k.port : '') }), el('td', { text: k.label }),
+                el('td', {}, (k.kind === 'scm' || k.kind === 'egressip' ? 'TSG ' : '') + k.target + (k.port ? ':' + k.port : ''),
+                    k.kind === 'scm' ? el('div', { class: 'muted', text: 'UI API: ' + (k.ui_host || 'automatic') }) : null), el('td', { text: k.label }),
                 el('td', { text: k.hint }), el('td', { text: fmtTime(k.created) }), el('td', { text: fmtTime(k.last_used) }),
                 el('td', { class: 'wrap' }, !k.import ? el('span', { class: 'muted', text: 'stored (not for imports)' }) : k.refused ? el('span', { class: 'muted', text: k.refused }) : el('span', { class: 'badge', text: 'yes' })),
                 el('td', {}, k.import ? keyTokenSelect(k) : el('span', { class: 'muted', text: '-' })),
@@ -739,6 +771,11 @@ async function showAccount() {
         const fwKeys = myKeys.filter(k => k.kind === 'panos'), mmKey = myKeys.find(k => k.kind === 'named' && k.target === 'maxmind-licensekey');
         const aKey = el('select', {}, fwKeys.map(k => el('option', { value: k.kid, text: k.target })));
         const aFile = el('input', { type: 'file', accept: '.xml', required: true }), gFile = el('input', { type: 'file', accept: '.zip', required: true });
+        // the reference of the predefined Enterprise DLP entries
+        const scmKeys = myKeys.filter(k => k.kind === 'scm');
+        const dKey = el('select', {}, scmKeys.map(k => el('option', { value: k.kid, text: (k.label ? k.label + ' - ' : '') + 'TSG ' + k.target })));
+        const dFile = el('input', { type: 'file', accept: '.json', required: true });
+        const dlpMeta = (m) => 'of ' + (m.updated || '?') + ', ' + Object.entries(m.entries || {}).map(([k, n]) => n + ' ' + k).join(', ');
         const runsOf = (type) => cen.runs.filter(r => r.type === type).slice(0, 3);
         const runLine = (r) => el('div', { class: 'muted' }, 'last run ' + fmtTime(r.created) + ': ', el('span', { class: 'badge' + (r.state === 'failed' ? ' oom' : ''), text: r.state }),
             r.error ? ' ' + r.error : '', ' ', r.state === 'done' || r.state === 'failed' ? el('a', { href: API + '/projects/' + cen.pid + '/runs/' + r.jid + '/files/run.log', text: 'run.log' }) : null);
@@ -756,6 +793,18 @@ async function showAccount() {
                 }); } }, field('Upload predefined.xml', aFile), el('button', { type: 'submit', text: 'Upload' })),
                 cen.appid ? el('button', { class: 'danger', type: 'button', text: 'Back to the image', onclick: () => run(async () => { await api('DELETE', 'central/appid'); await reload(); }) }) : null),
             runsOf('appid').length ? runLine(runsOf('appid')[0]) : null,
+            el('h3', { text: 'Enterprise DLP - predefined entries (dlp_predefined.json)' }),
+            el('p', { class: 'muted', text: 'The predefined data patterns, dictionaries, document types, data profiles and DLP rules of Palo Alto Networks are the same in every tenant: the installation holds them once as a reference, an export of a tenant (SCM tab, Enterprise DLP) then stores only what is not as the reference. Updated only here, on demand - e.g. when exports list many predefined entries as "differs" / "unknown". Nothing of the tenant it is read from is kept: no ids, no tenant id; the update stops when it finds one.' }),
+            el('p', { text: cen.dlp ? 'installation: ' + dlpMeta(cen.dlp) + ' - ' + cen.dlp.source + ', ' + cen.dlp.user + ', ' + fmtTime(cen.dlp.time)
+                : (cen.dlp_image ? 'the one of the image: ' + dlpMeta(cen.dlp_image) : 'none - the image has no reference: an export stores all predefined entries') }),
+            el('div', { class: 'row' },
+                scmKeys.length ? el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => { await api('POST', 'central/dlp/runs', { kid: dKey.value }); await reload('update of the DLP reference queued'); }); } },
+                    field('From a tenant (my SCM key)', dKey), el('button', { type: 'submit', text: 'Update' })) : el('span', { class: 'muted', text: 'Update from a tenant: add an SCM key under My API keys.' }),
+                el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
+                    const fd = new FormData(); fd.append('file', dFile.files[0]); message('uploading ...'); await api('POST', 'central/dlp', fd); await reload('DLP reference installed');
+                }); } }, field('Upload dlp_predefined.json', dFile), el('button', { type: 'submit', text: 'Upload' })),
+                cen.dlp ? el('button', { class: 'danger', type: 'button', text: 'Back to the image', onclick: () => run(async () => { await api('DELETE', 'central/dlp'); await reload(); }) }) : null),
+            runsOf('dlpref').length ? runLine(runsOf('dlpref')[0]) : null,
             el('h3', { text: 'MaxMind GeoLite2 (countries of IP addresses)' }),
             el('p', { text: cen.geoip ? 'installation: ' + meta(cen.geoip) : 'the data of the image' }),
             el('div', { class: 'row' },

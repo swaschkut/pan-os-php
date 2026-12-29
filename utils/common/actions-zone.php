@@ -468,7 +468,9 @@ ZoneCallContext::$supportedActions['display'] = array(
     'MainFunction' => function (ZoneCallContext $context) {
         /** @var Zone $object */
         $object = $context->object;
-        $tmp_txt = "     * " . get_class($object) . " '{$object->name()}'   ( type: " . $object->type . " )";
+        // a variable ($name, type zone): the zone it gets and where from
+        $isVar = VariableUses::isVariablePlaceholder( $object );
+        $tmp_txt = "     * " . get_class($object) . " '{$object->name()}'   ( type: " . ( $isVar ? "variable = " . VariableUses::valueText( $object ) : $object->type ) . " )";
         if( $object->zoneProtectionProfile !== null )
             $tmp_txt .= ", ZPP: " . $object->zoneProtectionProfile;
         if( $object->logsetting !== null )
@@ -479,6 +481,11 @@ ZoneCallContext::$supportedActions['display'] = array(
 
         PH::$JSON_TMP['sub']['object'][$object->name()]['name'] = $object->name();
         PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = get_class($object);
+        if( $isVar )
+        {
+            PH::$JSON_TMP['sub']['object'][$object->name()]['variable'] = TRUE;
+            PH::$JSON_TMP['sub']['object'][$object->name()]['value'] = VariableUses::valueText( $object );
+        }
         PH::$JSON_TMP['sub']['object'][$object->name()]['zpp'] = $object->zoneProtectionProfile;
         PH::$JSON_TMP['sub']['object'][$object->name()]['log'] = $object->logsetting;
 
@@ -776,8 +783,8 @@ ZoneCallContext::$supportedActions['exportToExcel'] = array(
 
                     if( $object->isTmp() )
                     {
-                        //type
-                        $lines .= $context->encloseFunction('unknown');
+                        //type - a zone variable ($name): "variable = " and the zone it gets, as actions=display prints it
+                        $lines .= $context->encloseFunction( VariableUses::isVariablePlaceholder( $object ) ? 'variable = ' . VariableUses::valueText( $object ) : 'unknown' );
                         //interface
                         $lines .= $context->encloseFunction('');
                         //log
@@ -867,12 +874,7 @@ ZoneCallContext::$supportedActions['exportToExcel'] = array(
                 }
                 if( $addUsedInLocation )
                 {
-                    $refTextArray = array();
-                    foreach( $object->getReferences() as $ref )
-                    {
-                        $location = PH::getLocationString($object->owner);
-                        $refTextArray[$location] = $location;
-                    }
+                    $refTextArray = PH::locationsOfUse( $object );
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }

@@ -207,12 +207,12 @@ class VirusAndWildfireProfile extends SecurityProfile2
      */
     public function av_is_best_practice(): ?bool
     {
-        return PH::bpCombine( array( $this->av_action_best_practice(), $this->av_wildfireaction_best_practice(), $this->av_mlavaction_best_practice(), $this->av_inline_ml_best_practice() ) );
+        return $this->bpCombineRead( function() { return array( $this->av_action_best_practice(), $this->av_wildfireaction_best_practice(), $this->av_mlavaction_best_practice(), $this->av_inline_ml_best_practice() ); } );
     }
 
     public function av_is_visibility(): ?bool
     {
-        return PH::bpCombine( array( $this->av_action_visibility(), $this->av_wildfireaction_visibility(), $this->av_mlavaction_visibility(), $this->av_inline_ml_visibility() ) );
+        return $this->bpCombineRead( function() { return array( $this->av_action_visibility(), $this->av_wildfireaction_visibility(), $this->av_mlavaction_visibility(), $this->av_inline_ml_visibility() ); } );
     }
 
     /** as AntiVirusProfile: every antivirus profile used in a rule is adoption */
@@ -224,12 +224,12 @@ class VirusAndWildfireProfile extends SecurityProfile2
     /** the WildFire part of the profile (as WildfireProfile::is_*): rules, inline cloud analysis (mica-engine-wildfire-rules) */
     public function wf_is_best_practice(): ?bool
     {
-        return PH::bpCombine( array( $this->wildfire_rules_best_practice(), $this->wf_inline_ml_best_practice() ) );
+        return $this->bpCombineRead( function() { return array( $this->wildfire_rules_best_practice(), $this->wf_inline_ml_best_practice() ); } );
     }
 
     public function wf_is_visibility(): ?bool
     {
-        return PH::bpCombine( array( $this->wildfire_rules_visibility(), $this->wf_inline_ml_visibility() ) );
+        return $this->bpCombineRead( function() { return array( $this->wildfire_rules_visibility(), $this->wf_inline_ml_visibility() ); } );
     }
 
     public function wf_is_adoption(): bool
@@ -240,12 +240,12 @@ class VirusAndWildfireProfile extends SecurityProfile2
     /** whole profile: antivirus part and WildFire part (av_is_* / wf_is_*) */
     public function is_best_practice(): ?bool
     {
-        return PH::bpCombine( array( $this->av_is_best_practice(), $this->wf_is_best_practice() ) );
+        return $this->bpCombineRead( function() { return array( $this->av_is_best_practice(), $this->wf_is_best_practice() ); } );
     }
 
     public function is_visibility(): ?bool
     {
-        return PH::bpCombine( array( $this->av_is_visibility(), $this->wf_is_visibility() ) );
+        return $this->bpCombineRead( function() { return array( $this->av_is_visibility(), $this->wf_is_visibility() ); } );
     }
 
     public function is_adoption(): bool

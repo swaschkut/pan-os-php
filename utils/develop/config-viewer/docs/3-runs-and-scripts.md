@@ -72,7 +72,13 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
   forwarding, threats, security profiles / URL categories, regions; SCM: regions) - pan-os-php names the types
   (`UTIL::predefinedTypes`), the page offers exactly these. Predefined objects belong to no location, so also with
   access limited to locations. They are listed at *predefined* and *any* - *shared* shows only the objects of the
-  configuration (the command line lists them at `location=shared` too).
+  configuration (the command line lists them at `location=shared` too). SCM: an object of a predefined snippet (e.g. the
+  zone protection profile `best-practice` of the snippet `default`) is in that snippet - listed with the snippet as
+  location, read only with the reason "predefined snippet 'default' (Global-Default) - attached to All".
+- **SCM display names**: Strata Cloud Manager shows a folder / snippet / device by its display name (`Global` for the
+  folder `All`, `Global-Default` for the snippet `default`). The location choice, the column *Location* and the object
+  window show "display name (name)", e.g. `Global (All)`; arguments and links keep the name. Kept with the import as
+  attribute `display-name` of the folder / snippet / device entry.
 - **Application window - Details** (custom application, application group, application filter; predefined
   applications read only): custom - category / subcategory / technology (those of the App-ID database), risk,
   description, timeouts, characteristics, content scanning, parent application, IP protocol, the default ports
@@ -236,6 +242,8 @@ playbook is checked like an upload); the file that was opened stays as it is - t
 
 **Large configurations** need a lot of memory. Under **Options for large configurations** (playbook runs):
 
+- **Configuration in memory** (`inmemory`) - the configuration is loaded once and every step works on it; much faster
+  on a large configuration, the same result. Not together with "Every step its own process".
 - **Every step its own process** (`subprocess`) - needs the least memory, slower.
 - **Own process above … MB** (`memorythreshold`) - only when the run already uses more than this.
 - **Memory use in run.log** (`debugmemory`) - to see what each step needs.
@@ -251,7 +259,8 @@ A run stopped for memory is shown as **out of memory**, with the limit per run. 
 viewer runs on: `VIEWER_RUN_MEMORY=4g` in `.env` next to `panosphp-viewer` (default `2g`), then
 `./panosphp-viewer restart`. With Docker Desktop, give the VM more memory than that (Settings → Resources).
 
-When a run is done: **Result files** to download (e.g. `out.xml`, `set-commands.txt`, `run.log`), and
+When a run is done: **Result files** to download (e.g. `out.xml`, `set-commands.txt`, `run.log`; all together: *Download
+all as zip*), and
 **Result as new version** - in this project or in another one. A click on the name opens a text, XML or HTML result
 file in a new tab: text with a search, XML also as a tree (**Tree**: the first 10 levels open and close, "open to
 level" 1 - 10 - at most 3000 elements at once, the others by a click), HTML (`exportToExcel`, security profile overviews, …) as the page itself - in a sandbox: its scripts run,

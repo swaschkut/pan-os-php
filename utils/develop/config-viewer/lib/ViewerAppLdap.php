@@ -230,7 +230,8 @@ trait ViewerAppLdap
         if( $types !== null )
         {
             $offered = array_keys( $this->meta()['types'] );
-            if( !is_array( $types ) || count( $types ) == 0 || count( array_diff( $types, $offered ) ) > 0 )
+            // ( names only: array_diff() of a list in the list ends in a PHP warning )
+            if( !is_array( $types ) || count( $types ) == 0 || count( array_filter( $types, 'is_string' ) ) != count( $types ) || count( array_diff( $types, $offered ) ) > 0 )
                 throw new ViewerException( 'types: a list out of ' . implode( ', ', $offered ) . ' (or leave it out for all)', 400 );
             $types = json_encode( array_values( array_unique( $types ) ) );
         }

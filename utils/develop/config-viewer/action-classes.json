@@ -476,6 +476,9 @@
             "display-shadowrule": {
                 "class": "network"
             },
+            "display-variable-check": {
+                "class": "read"
+            },
             "displayreferences": {
                 "class": "read"
             },
@@ -2356,6 +2359,22 @@
                 "class": "read"
             },
             "display-xml": {
+                "class": "read"
+            },
+            "displayreferences": {
+                "class": "read"
+            },
+            "exporttoexcel": {
+                "class": "writes-file",
+                "file_arg": 0
+            },
+            "exporttohtml": {
+                "class": "writes-file",
+                "file_arg": 0
+            }
+        },
+        "variable": {
+            "display": {
                 "class": "read"
             },
             "displayreferences": {

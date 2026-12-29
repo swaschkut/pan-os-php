@@ -87,43 +87,9 @@ PH::print_stdout( PH::boldText(" * [2/3] difference original <-> " . $args['file
 // security profile sections only the internal UI API has (SCMCommon::INTERNAL_GAPS): removed from both sides
 // before the public difference; a difference in them -> _internal (complete entry, written by scm_pa_change.php
 // through the internal UI API after the public request)
-$internalSide = function( $file, $outFile ){
-    $doc = new DOMDocument();
-    $doc->load($file, XML_PARSE_BIG_LINES);
-    $xp = new DOMXPath($doc);
-    $profiles = array();
-    foreach( SCMCommon::INTERNAL_GAPS as $xmlType => $paths )
-        foreach( $xp->query("/config/devices/entry/*/entry/profiles/" . $xmlType . "/entry") as $prof )
-        {
-            $owner = $prof->parentNode->parentNode->parentNode;
-            $kind = $owner->parentNode->nodeName;
-            $scopeType = ( $kind == 'container' || $kind == 'cloud' ) ? 'folder' : ( $kind == 'snippet' ? 'snippet' : 'device' );
-            $full = SCMCommon::domToInternal( $prof->cloneNode(TRUE) );
-            $removed = SCMCommon::stripInternalGaps( $xp, $prof, $xmlType );
-            $stripped = SCMCommon::domToInternal( $prof->cloneNode(TRUE) );
-            // the internal-only part: top-level sections that differ between complete and stripped entry
-            $gaps = array();
-            foreach( (array)$full as $k => $v )
-                if( $k !== '@name' && ( !is_array($stripped) || !array_key_exists($k, $stripped) || $stripped[$k] != $v ) )
-                    $gaps[$k] = $v;
-            $profiles[SCMCommon::INTERNAL_GAP_RESOURCES[$xmlType] . "|" . $scopeType . "|" . $owner->getAttribute('name') . "|" . $prof->getAttribute('name')] = array(
-                'type' => $xmlType, 'uuid' => $prof->getAttribute('uuid'), 'entry' => $full, 'gaps' => $gaps, 'removed' => $removed );
-        }
-    $doc->save($outFile);
-    return $profiles;
-};
-$normInternal = function( $v ) use( &$normInternal ){
-    if( is_object($v) )
-        $v = (array)$v;
-    if( !is_array($v) )
-        return (string)$v;
-    $out = array();
-    foreach( $v as $k => $x )
-        $out[$k] = $normInternal($x);
-    if( array_keys($out) !== range(0, count($out) - 1) )
-        ksort($out);
-    return $out;
-};
+// (one implementation with type=scm-changes: SCMInternalProfile)
+$internalSide = function( $file, $outFile ){ return SCMInternalProfile::sides( $file, $outFile ); };
+$normInternal = function( $v ){ return SCMInternalProfile::comparable( $v ); };
 $origStripped = tempnam(sys_get_temp_dir(), "scm-orig-pub-") . ".xml";
 $newStripped = tempnam(sys_get_temp_dir(), "scm-new-pub-") . ".xml";
 $origProfiles = $internalSide( $origFile, $origStripped );

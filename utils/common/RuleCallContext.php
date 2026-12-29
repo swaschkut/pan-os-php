@@ -463,6 +463,34 @@ class RuleCallContext extends CallContext
                 return self::enclose("", $wrap);
         }
 
+        // ReachedDevices: the firewalls / Prisma Access deployments the rule reaches, line for line, and how many
+        if( $fieldName == 'reached_devices' || $fieldName == 'reached_devices_count' )
+        {
+            $location = ReachedDevices::locationOfRule( $rule );
+            // ( a firewall configuration, a template: nothing is pushed from there )
+            if( ReachedDevices::isUnused( $location ) === null )
+                return self::enclose( '' );
+            $reached = ReachedDevices::ofRule( $rule );
+            if( $fieldName == 'reached_devices_count' )
+                return self::enclose( (string)count( $reached ) );
+            return self::enclose( count( $reached ) == 0 ? '---' : ReachedDevices::names( $reached ) );
+        }
+
+        // ResolveZoneSummary: line for line beside from / to the zone each entry is - the zone itself, or for a zone
+        // variable ($name) the zone it gets and where from, in the words of actions=display
+        if( $fieldName == 'from_resolved_value' || $fieldName == 'to_resolved_value' )
+        {
+            $zones = $fieldName == 'from_resolved_value' ? $rule->from : ( $rule->isPbfRule() && !$rule->isInterfaceBased() ? null : $rule->to );
+            if( !is_object( $zones ) || !method_exists( $zones, 'isAny' ) )
+                return self::enclose( '' );
+            if( $zones->isAny() )
+                return self::enclose( 'any' );
+            $lines = array();
+            foreach( $zones->getAll() as $zone )
+                $lines[] = self::variableValue( $zone ) ?? ( is_object( $zone ) ? $zone->name() : (string)$zone );
+            return self::enclose( $lines );
+        }
+
         if( $fieldName == 'from-visible' )
         {
             if( method_exists($rule->from, 'isAny'))
@@ -737,6 +765,15 @@ class RuleCallContext extends CallContext
             $strMapping = $this->ServiceResolveNameNestedSummary( $rule );
             return self::enclose($strMapping);
         }
+        if( $fieldName == 'service_resolved_nested_group' )
+        {
+            // as service_resolved_nested_name: rule types without services, application-default - no line; any: its two lines (tcp, udp)
+            if( !is_object( $rule->services ) )
+                return self::enclose( '' );
+            if( $rule->services->isAny() )
+                return self::enclose( array( GroupPath::NO_GROUP, GroupPath::NO_GROUP ) );
+            return self::enclose( GroupPath::groupLines( $rule->services->getAll(), $rule->owner->owner ) );
+        }
         if( $fieldName == 'service_resolved_nested_value' )
         {
             $strMapping = $this->ServiceResolveValueNestedSummary( $rule );
@@ -774,8 +811,11 @@ class RuleCallContext extends CallContext
 
         if( $fieldName == 'application' )
         {
-            if( !$rule->isSecurityRule() && !$rule->isDefaultSecurityRule() )
+            // rule types without an application: authentication, DoS, NAT, …
+            if( !$rule->isAppOverrideRule() && ( !isset( $rule->apps ) || !is_object( $rule->apps ) ) )
                 return self::enclose('');
+            if( $rule->isAppOverrideRule() )
+                return self::enclose( is_object( $rule->application() ) ? array( $rule->application() ) : '' );
 
             if( $rule->apps->isAny() )
                 return self::enclose('any');
@@ -1533,6 +1573,14 @@ class RuleCallContext extends CallContext
             return self::enclose(boolYesNo($rule->isDisabled()));
         }
 
+        // line for line beside source / destination / service what each entry is (GroupPath::typeOf())
+        if( $fieldName == 'src_resolved_type' )
+            return self::enclose( GroupPath::typeLines( $rule->source ?? null ) );
+        if( $fieldName == 'dst_resolved_type' )
+            return self::enclose( GroupPath::typeLines( $rule->destination ?? null ) );
+        if( $fieldName == 'service_resolved_type' )
+            return self::enclose( GroupPath::typeLines( $rule->services ?? null ) );
+
         if( $fieldName == 'src_resolved_value' )
         {
             $unresolvedArray = array();
@@ -1551,6 +1599,9 @@ class RuleCallContext extends CallContext
         {
             $unresolvedArray = array();
             $strMapping = $this->AddressResolveSummaryNEW( $rule, "source", $unresolvedArray );
+            // any: IPv4 and IPv6, as the other columns of source
+            if( $rule->source->isAny() )
+                $strMapping[] = '::0-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff';
             $strMapping = array_merge( $strMapping, $unresolvedArray );
             return self::enclose($strMapping);
         }
@@ -1560,6 +1611,11 @@ class RuleCallContext extends CallContext
             $strMapping = $this->AddressResolveNameNestedSummary( $rule, "source", $unresolvedArray );
             $strMapping = array_merge( $strMapping, $unresolvedArray );
             return self::enclose($strMapping);
+        }
+        if( $fieldName == 'src_resolved_nested_group' )
+        {
+            // any: as many lines as src_resolved_nested_name has for it (IPv4, IPv6)
+            return self::enclose( $rule->source->isAny() ? array( GroupPath::NO_GROUP, GroupPath::NO_GROUP ) : GroupPath::groupLines( $rule->source->getAll(), $rule->owner->owner ) );
         }
         if( $fieldName == 'src_resolved_nested_value' )
         {
@@ -1599,6 +1655,9 @@ class RuleCallContext extends CallContext
         {
             $unresolvedArray = array();
             $strMapping = $this->AddressResolveSummaryNEW( $rule, "destination", $unresolvedArray );
+            // any: IPv4 and IPv6, as the other columns of destination
+            if( $rule->destination->isAny() )
+                $strMapping[] = '::0-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff';
             $strMapping = array_merge( $strMapping, $unresolvedArray );
             return self::enclose($strMapping);
         }
@@ -1608,6 +1667,10 @@ class RuleCallContext extends CallContext
             $strMapping = $this->AddressResolveNameNestedSummary( $rule, "destination", $unresolvedArray );
             $strMapping = array_merge( $strMapping, $unresolvedArray );
             return self::enclose($strMapping);
+        }
+        if( $fieldName == 'dst_resolved_nested_group' )
+        {
+            return self::enclose( $rule->destination->isAny() ? array( GroupPath::NO_GROUP, GroupPath::NO_GROUP ) : GroupPath::groupLines( $rule->destination->getAll(), $rule->owner->owner ) );
         }
         if( $fieldName == 'dst_resolved_nested_value' )
         {
@@ -2086,7 +2149,11 @@ class RuleCallContext extends CallContext
             elseif( $member->isEDL() )
                 $strMapping[] = "EDL";
             else
-                $strMapping[] = $member->value();
+            {
+                // never empty: a cell drops empty lines, every later value then stood beside the wrong entry
+                $text = trim( (string)( self::variableValue( $member ) ?? $member->value() ) );
+                $strMapping[] = $text !== '' ? $text : self::nestedValueEmpty( $member );
+            }
         }
 
 
@@ -2105,7 +2172,11 @@ class RuleCallContext extends CallContext
         // else the member itself; an external dynamic list has no value here ('EDL'), an object without one
         // 'unresolved' (not in the configuration) / '---'
         $valueOf = function( $member ) use ( $rule ) {
-            $tmp_member = $rule->owner->owner->addressStore->find( $member->name() );
+            if( ( $text = self::variableValue( $member ) ) !== null )
+                return $text;
+            $location = $rule->owner->owner;
+            $tmp_member = $location instanceof Snippet ? PH::resolveNameForFirewalls( 'addressStore', $member->name(), $location )
+                : $location->addressStore->find( $member->name() );
             if( $tmp_member === null )
                 $tmp_member = $member;
             if( method_exists( $tmp_member, 'isEDL' ) && $tmp_member->isEDL() )
@@ -2172,6 +2243,18 @@ class RuleCallContext extends CallContext
 
             foreach( PH::expandForFirewalls('addressStore', $resolved, $location) as $leaf )
             {
+                // a variable ("$name" in the rule / a group, or an address object with a variable as value): the
+                // addresses of every value it gets - the rule matches each of them on the firewall that takes it.
+                // Without a value (undefined, unattached, variables not loaded): listed by name
+                $other = array();
+                $valueMap = VariableUses::definedIP4Map( $leaf, $other );
+                if( $valueMap !== null )
+                {
+                    $mapObject->addMap( $valueMap, TRUE );
+                    foreach( $other as $text )
+                        $unresolvedArray[] = $text;
+                    continue;
+                }
                 if( !method_exists($leaf, 'getIP4Mapping') )
                 {
                     $unresolvedArray[] = $leaf->name();
@@ -2301,6 +2384,9 @@ class RuleCallContext extends CallContext
     public function ServiceCount( $rule, $type = "both" )
     {
         $calculatedCounter = "";
+        // rule types without service objects (application override, tunnel inspection, SD-WAN, packet broker)
+        if( get_class($rule) !== "NatRule" && !is_object( $rule->services ) )
+            return $calculatedCounter;
         if( get_class($rule) === "NatRule" )
         {
             /** @var NatRule $rule */
@@ -2374,7 +2460,8 @@ class RuleCallContext extends CallContext
 
         $mapObject = new ServiceDstPortMapping();
         $mapObjectSrc = new ServiceSrcPortMapping();
-        $timeoutSet = false;
+        $timeouts = array();
+        $variableLines = array();
         if( $rule->services !== null && $rule->services->isAny() )
         {
             $localMap = ServiceDstPortMapping::mappingFromText('0-65535', TRUE);
@@ -2393,10 +2480,16 @@ class RuleCallContext extends CallContext
             $resolved = PH::resolveNameForFirewalls('serviceStore', $member->name(), $location);
             if( $resolved === null )
                 $resolved = $member;
-            $isGroup = $resolved->isGroup();
 
             foreach( PH::expandForFirewalls('serviceStore', $resolved, $location) as $leaf )
             {
+                // a variable ($name, a port): it has no protocol to put it among the ports - "$name = " and the value
+                // it gets (before: left out of the summary)
+                if( VariableUses::isVariablePlaceholder( $leaf ) )
+                {
+                    $variableLines[$leaf->name()] = $leaf->name() . ' = ' . VariableUses::valueText( $leaf );
+                    continue;
+                }
                 if( !method_exists($leaf, 'dstPortMapping') )
                     continue;
 
@@ -2411,8 +2504,13 @@ class RuleCallContext extends CallContext
                 }
 
                 /* @var Service $leaf */
-                if( $isGroup && method_exists($leaf, 'getTimeout') && $leaf->getTimeout() != '' )
-                    $timeoutSet = true;
+                // the timeouts of a service: written behind its ports (below)
+                $own = array();
+                foreach( array( 'timeout' => 'getTimeout', 'halfclose-timeout' => 'getHalfcloseTimeout', 'timewait-timeout' => 'getTimewaitTimeout' ) as $word => $get )
+                    if( method_exists( $leaf, $get ) && (string)$leaf->$get() !== '' )
+                        $own[] = $word . ':' . $leaf->$get();
+                if( count( $own ) && method_exists( $leaf, 'getDestPort' ) && method_exists( $leaf, 'isTcp' ) )
+                    $timeouts[] = array( $leaf->isTcp() ? 'tcp' : 'udp', (string)$leaf->getDestPort(), implode( ' ', $own ) );
             }
         }
 
@@ -2426,11 +2524,35 @@ class RuleCallContext extends CallContext
                 if( trim($e) !== '' )
                     $strMapping[] = "sport:" . $proto . "/" . trim($e);
 
-        if( $timeoutSet )
-        {
-            $strMappingTimeout = array( 0 => "timeout" );
-            $strMapping = array_merge($strMapping, $strMappingTimeout);
-        }
+        foreach( $variableLines as $line )
+            $strMapping[] = $line;
+
+        // a timeout of a service stands behind its port, on the same line ("udp/4455 timeout:3600") - before: one more
+        // line "timeout" at the end, which read as one more service and named neither the service nor the value.
+        // Ports of several services are merged into one range: there the port of the service is named with it
+        // ("tcp/8000-8010 timeout:900(tcp/8000-8005)")
+        foreach( $timeouts as list( $proto, $ports, $text ) )
+            foreach( explode( ',', $ports ) as $port )
+            {
+                $port = trim( $port );
+                if( $port === '' )
+                    continue;
+                $range = array_map( 'intval', explode( '-', $port ) );
+                $range[1] = $range[1] ?? $range[0];
+                foreach( $strMapping as $i => $line )
+                {
+                    if( !preg_match( '#^(tcp|udp)/(\d+)(?:-(\d+))?(?: |$)#', $line, $m ) || $m[1] !== $proto )
+                        continue;
+                    $from = (int)$m[2];
+                    $to = isset( $m[3] ) && $m[3] !== '' ? (int)$m[3] : $from;
+                    if( $range[0] < $from || $range[1] > $to )
+                        continue;
+                    $note = $text . ( $from === $range[0] && $to === $range[1] ? '' : '(' . $proto . '/' . $port . ')' );
+                    if( strpos( $line . ' ', ' ' . $note . ' ' ) === FALSE )
+                        $strMapping[$i] = $line . ' ' . $note;
+                    break;
+                }
+            }
 
         if( count( $strMapping) === 1 && empty( $strMapping[0] ) )
             $strMapping = array();
@@ -2468,6 +2590,8 @@ class RuleCallContext extends CallContext
         // and never empty - a list cell drops empty lines (config viewer columns, Excel), every later value then
         // stood next to the wrong name
         $valueOf = function( $member ) use ( $rule ) {
+            if( ( $text = self::variableValue( $member ) ) !== null )
+                return $text;
             $tmp_member = $this->ServiceSummaryObject( $rule, $member );
             $text = $tmp_member !== null ? trim( (string)$tmp_member->dstPortMapping( array(), $rule->owner->owner )->mappingToText() ) : '';
             return $text !== '' ? $text : self::nestedValueEmpty( $tmp_member ?? $member );
@@ -2493,6 +2617,16 @@ class RuleCallContext extends CallContext
      * the text of a ..._resolved_nested_value entry without a value: 'unresolved' for an object that is not in the
      * configuration (tmp object), else '---'
      */
+    /**
+     * a variable ("$name") a rule uses: the value it gets and where from, in the words of actions=display -
+     * "10.0.0.1 (from folder-a)", "differs per firewall: …", "UNDEFINED", "unattached" (VariableUses::valueText()).
+     * null: no variable
+     */
+    private static function variableValue( $object ): ?string
+    {
+        // also an address object whose value is a variable: "$name = …" (VariableUses::shownValue())
+        return is_object( $object ) ? VariableUses::shownValue( $object ) : null;
+    }
     private static function nestedValueEmpty( $object )
     {
         foreach( array( 'isTmpSrv', 'isTmpAddr', 'isTmp' ) as $m )
@@ -2585,17 +2719,17 @@ class RuleCallContext extends CallContext
         /** @var SecurityRule $rule */
         if( $rule->isDecryptionRule() || $rule->isNatRule() || $rule->isAuthenticationRule() || $rule->isCaptivePortalRule() )
             return array( '' );
-        if( $rule->isAppOverrideRule() )
-            return $rule->application();
-
-        if( $rule->apps->isAny() )
+        // rule types without an application (DoS, …)
+        if( !$rule->isAppOverrideRule() && ( !isset( $rule->apps ) || !is_object( $rule->apps ) ) )
+            return array( '' );
+        if( !$rule->isAppOverrideRule() && $rule->apps->isAny() )
         {
             return array( 'any' );
         }
 
         $app_array = array();
 
-        $applications = $rule->apps->getAll();
+        $applications = $rule->isAppOverrideRule() ? array( $rule->application() ) : $rule->apps->getAll();
         foreach( $applications as $app )
         {
             /** @var App $app */

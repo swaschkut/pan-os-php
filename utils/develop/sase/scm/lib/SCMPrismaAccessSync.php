@@ -46,8 +46,15 @@ class SCMPrismaAccessSync
     const PHASE_DELETE = 4;
 
     public $diff;
-    public $options = array( 'source' => 'left', 'mode' => 'additive', 'allow_delete' => false, 'allow_infra' => false, 'allow_network' => false,
-        'areas' => null, 'containers' => null, 'types' => null, 'cross_tenant' => false );
+    public $options = array( 'source' => 'left', 'mode' => 'additive', 'allow_delete' => false, 'allow_infra' => false, 'allow_network' => false, 'allow_dlp' => false,
+        'areas' => null, 'containers' => null, 'types' => null, 'cross_tenant' => false,
+        // exceptions of the sync: rules of the caller ( readExceptions() ) and the built-in ones for two different tenants
+        'exceptions' => array(), 'default_exceptions' => true, 'default_exceptions_off' => array(),
+        // secrets_dir: the folder with the secret lists ( <area>/psk-list.csv, … ) when they are not kept in the source export
+        'secrets_dir' => null );
+
+    /** the rules of this plan: [ rule + 'default' => bool, 'used' => count ] */
+    private $exceptionRules = array();
 
     /** side data: ['dir', 'manifest', 'index' => [area|container|endpoint => meta], 'files' => cache] */
     private $src;
@@ -124,6 +131,15 @@ class SCMPrismaAccessSync
         $this->opIndex = array();
         $this->warnings = array();
         $this->conflicts = array();
+        $this->exceptionRules = array();
+        // two different tenants: the values that belong to a tenant; then the rules of the caller
+        if( !empty($this->options['default_exceptions']) && (string)( $this->diff['left']['tsg_id'] ?? '' ) !== (string)( $this->diff['right']['tsg_id'] ?? '' ) )
+            foreach( self::defaultExceptions() as $rule )
+                // default_exceptions_off: the ids of built-in exceptions that are switched off for this plan
+                if( !in_array( $rule['id'], (array)( $this->options['default_exceptions_off'] ?? array() ), TRUE ) )
+                    $this->exceptionRules[] = $rule + array( 'default' => TRUE, 'used' => 0 );
+        foreach( (array)$this->options['exceptions'] as $rule )
+            $this->exceptionRules[] = $rule + array( 'default' => FALSE, 'used' => 0 );
 
         $this->src = $this->loadSide( $this->diff[$source]['dir'] );
         $this->tgt = $this->loadSide( $this->diff[$target]['dir'] );
@@ -202,6 +218,7 @@ class SCMPrismaAccessSync
         }
 
         $this->resolveDependencies();
+        $this->resolveDlpDependencies();
         $this->checkDeletes();
         $this->splitBackupSC();
         $this->sortOps();
@@ -214,7 +231,9 @@ class SCMPrismaAccessSync
             'source' => array( 'side' => $source ) + $this->diff[$source],
             'target' => array( 'side' => $target ) + $this->diff[$target],
             'mode' => $mode,
-            'options' => $this->options,
+            // not in the plan: the rules ( listed as "exceptions" ) and where the secret lists are ( a path of the computer )
+            'options' => array_diff_key( $this->options, array( 'exceptions' => 1, 'secrets_dir' => 1 ) ),
+            'exceptions' => array_values( $this->exceptionRules ),
             'summary' => $this->planSummary(),
             'operations' => array_values($this->ops),
             'conflicts' => $this->conflicts,
@@ -349,6 +368,144 @@ class SCMPrismaAccessSync
         return $op['id'];
     }
 
+    const DLP_REF_PLACEHOLDER = '__dlp_ref__';
+    /** @var array|null "<id>" => "<endpoint>:<key>" of the DLP entries of the source export */
+    private $dlpSrcNames = null;
+
+    /** $value with every reference by id that $names knows replaced by {"__dlp_ref__": "<endpoint>:<key>"} */
+    public static function dlpRefPlaceholders( $value, array $names, $key = '', $top = TRUE )
+    {
+        if( is_array($value) )
+        {
+            $list = array_keys($value) === range(0, count($value) - 1);
+            foreach( $value as $k => $x )
+                $value[$k] = self::dlpRefPlaceholders( $x, $names, $list ? $key : $k, $list ? $top : FALSE );
+            return $value;
+        }
+        // "id" of the entry itself ( top level ) is no reference; "id" inside the body is one: a data profile names its
+        // data patterns as detection_rules[].expression_tree...rule_item.id
+        if( is_scalar($value) && !( $top && $key === 'id' ) && preg_match('/(^|_)ids?$|Ids?$/', (string)$key) && isset($names[(string)$value]) )
+            return array( self::DLP_REF_PLACEHOLDER => $names[(string)$value] );
+        return $value;
+    }
+
+    /** the references of a planned DLP body: "<endpoint>:<key>" of every placeholder */
+    public static function dlpRefsOf( $value )
+    {
+        $out = array();
+        if( is_array($value) )
+        {
+            if( isset($value[self::DLP_REF_PLACEHOLDER]) && is_string($value[self::DLP_REF_PLACEHOLDER]) )
+                return array( $value[self::DLP_REF_PLACEHOLDER] );
+            foreach( $value as $x )
+                foreach( self::dlpRefsOf($x) as $ref )
+                    $out[$ref] = $ref;
+        }
+        return array_values($out);
+    }
+
+    /**
+     * a planned DLP body with every placeholder replaced by the id of that entry in the target tenant.
+     * $idOf( "<endpoint>:<key>" ): the id, or null - then the reference is named in $unresolved
+     */
+    public static function dlpFillRefs( $value, $idOf, &$unresolved )
+    {
+        if( !is_array($value) )
+            return $value;
+        if( isset($value[self::DLP_REF_PLACEHOLDER]) && is_string($value[self::DLP_REF_PLACEHOLDER]) )
+        {
+            $id = call_user_func( $idOf, $value[self::DLP_REF_PLACEHOLDER] );
+            if( $id === null )
+                $unresolved[$value[self::DLP_REF_PLACEHOLDER]] = $value[self::DLP_REF_PLACEHOLDER];
+            return $id === null ? $value : $id;
+        }
+        foreach( $value as $k => $x )
+            $value[$k] = self::dlpFillRefs( $x, $idOf, $unresolved );
+        return $value;
+    }
+
+    /**
+     * "<endpoint>:<key>" => id of the entries of one DLP endpoint, read from the target tenant now ( read only ): for a
+     * predefined entry the export of the target does not hold, and for an object just created whose answer names no id
+     */
+    public static function dlpLiveIds( $connector, $tsg, $endpointName )
+    {
+        $e = new SCMPrismaAccessExport( $connector, (string)$tsg, sys_get_temp_dir(), null, array( SCMPrismaAccessExport::AREA_DLP ) );
+        $ids = array();
+        foreach( $e->getAllEndpoints() as $ep )
+        {
+            if( $ep['area'] !== SCMPrismaAccessExport::AREA_DLP || $ep['name'] !== $endpointName )
+                continue;
+            $r = $e->fetchDLP( $ep );
+            if( $r['errors'] !== null || !is_array($r['data']) )
+                return null;
+            foreach( $e->dlpKeys( $endpointName, $r['data'] ) as $i => $key )
+                if( is_array($r['data'][$i]) && isset($r['data'][$i]['id']) && is_scalar($r['data'][$i]['id']) )
+                    $ids[$endpointName . ':' . $key] = $r['data'][$i]['id'];
+        }
+        return $ids;
+    }
+
+    /**
+     * Enterprise DLP: what a planned operation waits for. A reference of its body to an entry that
+     *   - the target tenant has ( custom, or a predefined one ): nothing to do, noted
+     *   - the plan creates: the operation depends on it
+     *   - only the source has ( a custom entry ): its create is added to the plan, as a dependency
+     *   - neither has: the operation is blocked ( a predefined entry the target tenant lacks )
+     */
+    private function resolveDlpDependencies()
+    {
+        $tgtNames = null;
+        $queue = array_keys($this->ops);
+        while( count($queue) > 0 )
+        {
+            $id = array_shift($queue);
+            $op = $this->ops[$id];
+            if( $op['area'] !== SCMPrismaAccessExport::AREA_DLP || $op['action'] !== 'create' || !is_array($op['body']) )
+                continue;
+            if( $tgtNames === null )
+            {
+                $tgtNames = array_flip( SCMPrismaAccessExport::dlpNamesOfExport( $this->tgt['dir'] ) );
+                // the predefined entries of the target tenant that are as the reference are not in its export: the reference names them
+                $e = new SCMPrismaAccessExport( null, '', '' );
+                $ref = $e->dlpReference();
+                $missing = array();
+                foreach( glob( $this->tgt['dir'] . '/' . SCMPrismaAccessExport::AREA_DLP . '/*-predefined.json' ) ?: array() as $file )
+                {
+                    $j = json_decode( (string)file_get_contents($file), TRUE );
+                    $ep = preg_replace( '/-predefined$/', '', (string)( $j['endpoint'] ?? '' ) );
+                    foreach( (array)( $j['predefined']['missing_in_tenant'] ?? array() ) as $k )
+                        $missing[$ep . ':' . $k] = true;
+                    if( ( $j['predefined']['stored'] ?? '' ) === 'compact' && $ref !== null )
+                        foreach( array_keys( (array)( $ref['endpoints'][$ep] ?? array() ) ) as $k )
+                            if( !isset($missing[$ep . ':' . $k]) )
+                                $tgtNames[$ep . ':' . $k] = true;
+                }
+            }
+            foreach( self::dlpRefsOf($op['body']) as $refName )
+            {
+                list($ep, $key) = explode(':', $refName, 2);
+                if( isset($tgtNames[$refName]) )
+                {
+                    $this->ops[$id]['notes'][] = "references " . $refName . ": exists in the target tenant (its id there is put in by the upload)";
+                    continue;
+                }
+                $dep = $this->plannedCreate( SCMPrismaAccessExport::AREA_DLP, $ep, $key );
+                if( $dep === null )
+                {
+                    $dep = $this->addDependencyFromSource( SCMPrismaAccessExport::AREA_DLP, $ep, $key, $op );
+                    if( $dep !== null )
+                        $queue[] = $dep;
+                }
+                if( $dep !== null && $dep !== $id )
+                    $this->ops[$id]['depends_on'][] = $dep;
+                elseif( $dep === null )
+                    $this->ops[$id]['blocked'] = "references " . $refName . ", which neither the target tenant has nor the source export holds as a custom entry (a predefined entry the target tenant lacks?)";
+            }
+            $this->ops[$id]['depends_on'] = array_values( array_unique( $this->ops[$id]['depends_on'] ) );
+        }
+    }
+
     /**
      * request body: source object, translated to target names, without id / derived fields, owner set to target,
      * secrets replaced by placeholders
@@ -362,6 +519,15 @@ class SCMPrismaAccessSync
         unset( $obj['id'], $obj['overridden'], $obj['override_id'], $obj['override_loc'], $obj['override_type'] );
         foreach( $meta['ignore'] as $path )
             $obj = self::unsetPath( $obj, explode(".", $path) );
+        // Enterprise DLP: without the fields the export added; a reference by id (the id of the source tenant) becomes a
+        // placeholder {"__dlp_ref__": "<endpoint>:<key>"} - the upload puts the id of that entry in the target tenant there
+        if( $area == SCMPrismaAccessExport::AREA_DLP )
+        {
+            unset( $obj['_refs'], $obj['_key'] );
+            if( $this->dlpSrcNames === null )
+                $this->dlpSrcNames = SCMPrismaAccessExport::dlpNamesOfExport( $this->src['dir'] );
+            $obj = self::dlpRefPlaceholders( $obj, $this->dlpSrcNames );
+        }
 
         if( $area == SCMPrismaAccessExport::AREA_CONFIG && $ctx['tgt_container'] !== null )
         {
@@ -476,16 +642,84 @@ class SCMPrismaAccessSync
      */
     private function secretVerified( $source )
     {
-        $this->loadSecretListFile( $this->src['dir'], $source );
-        $file = $this->src['dir'] . "/" . $source['list'];
+        $this->loadSecretListFile( $this->secretsDir(), $source );
+        $file = $this->secretsDir() . "/" . $source['list'];
         return isset($this->secretVerifiedCache[$file][$source['key']]) ? $this->secretVerifiedCache[$file][$source['key']] : null;
     }
 
     private function secretAvailable( $source )
     {
-        $list = $this->loadSecretListFile( $this->src['dir'], $source );
+        $list = $this->loadSecretListFile( $this->secretsDir(), $source );
         return $list !== null && isset($list[$source['key']]);
     }
+
+    /** where the secret lists of the source are: the source export, or the folder of the option secrets_dir */
+    private function secretsDir()
+    {
+        return isset($this->options['secrets_dir']) && $this->options['secrets_dir'] !== null ? rtrim( (string)$this->options['secrets_dir'], "/" ) : $this->src['dir'];
+    }
+
+    /** the fields of a folder that make it the folder of a device */
+    const DEVICE_FOLDER_FIELDS = array( 'type', 'serial_number', 'model', 'device_only' );
+    const DEVICE_FOLDER = "device folder: it comes with the onboarding of the device in Strata Cloud Manager device management (not by the config API)";
+
+    /** a folder of a device ( firewall, cloud NGFW ): everything that is not a plain container */
+    private static function isDeviceFolder( $folder )
+    {
+        return is_array($folder) && ( ( isset($folder['type']) && $folder['type'] !== 'container' ) || !empty($folder['serial_number']) || !empty($folder['device_only']) );
+    }
+
+    /**
+     * an operation on config/folders that would make / change the folder of a device: the config API takes the request,
+     * but creates a plain folder ( no serial number, no model ) - the folder of a device comes with its onboarding
+     */
+    private function deviceFolderOpBlock( $meta, $srcObj, $changes = null )
+    {
+        if( $meta['endpoint'] != 'config/folders' )
+            return null;
+        if( $changes === null )
+            return self::isDeviceFolder($srcObj) ? self::DEVICE_FOLDER : null;
+        foreach( $changes as $c )
+            if( in_array( preg_replace('/[.\[].*$/', '', $c['path']), self::DEVICE_FOLDER_FIELDS, TRUE ) )
+                return self::DEVICE_FOLDER;
+        return null;
+    }
+
+    /**
+     * an operation in a folder that is the folder of a device in the source: the target must have that folder as the
+     * folder of a device as well ( the device is onboarded there ) - else what is sent lands in a plain folder or nowhere
+     */
+    private function deviceFolderBlock( $ctx )
+    {
+        if( $ctx['entry']['area'] != SCMPrismaAccessExport::AREA_CONFIG || $ctx['src_container'] === null || strpos($ctx['src_container'], 'folder:') !== 0 )
+            return null;
+        $srcFolders = $this->sideObjects( $this->src, SCMPrismaAccessExport::AREA_CONFIG, null, 'folders' );
+        $name = substr($ctx['src_container'], 7);
+        if( !isset($srcFolders[$name]) || !self::isDeviceFolder($srcFolders[$name]) )
+            return null;
+        $tgtFolders = $this->sideObjects( $this->tgt, SCMPrismaAccessExport::AREA_CONFIG, null, 'folders' );
+        $tgtName = substr((string)$ctx['tgt_container'], 7);
+        if( !isset($tgtFolders[$tgtName]) )
+            return "the folder of the device '" . $name . "' is not in the target: onboard the device there first (Strata Cloud Manager device management)";
+        if( !self::isDeviceFolder($tgtFolders[$tgtName]) )
+            return "'" . $name . "' is the folder of a device in the source and a plain folder in the target (the device is not onboarded there): nothing is sent into it";
+        return null;
+    }
+
+    /**
+     * a rule the API lists at the position pre and at the position post of one folder with the same id: one rule ( the
+     * folder of a device has one rule base, the API answers both positions with it ) - planned once, at pre
+     */
+    private function atPreAndPost( &$side, $area, $container, $endpoint, $name )
+    {
+        if( !preg_match('/^(.+)-(pre|post)$/', $endpoint, $m) )
+            return false;
+        $pre = $this->sideObjects( $side, $area, $container, $m[1] . '-pre' );
+        $post = $this->sideObjects( $side, $area, $container, $m[1] . '-post' );
+        return isset($pre[$name]['id']) && isset($post[$name]['id']) && (string)$pre[$name]['id'] !== '' && $pre[$name]['id'] === $post[$name]['id'];
+    }
+
+    const PRE_AND_POST_NOTE = "the API lists this rule at the positions pre and post with the same id (one rule base, e.g. the folder of a device): planned once, at pre";
 
     private function planCreate( $ctx, $srcName, $reason )
     {
@@ -497,8 +731,14 @@ class SCMPrismaAccessSync
             $this->warnings[] = $meta['endpoint'] . ": source object '" . $srcName . "' not found in the source export";
             return null;
         }
+        $both = $this->atPreAndPost( $this->src, $e['area'], $ctx['src_container'], $e['endpoint'], $srcName );
+        if( $both && substr($e['endpoint'], -5) == '-post' )
+            return null;
         $tgtName = $meta['singleton'] ? '_' : $this->mapper->mapName( $meta['endpoint'], $srcName );
         $body = $this->buildBody( $ctx, $srcObjects[$srcName], $secrets, $blocked, $secretNotes );
+        if( $both )
+            $secretNotes[] = self::PRE_AND_POST_NOTE;
+        $blocked = $blocked ?: $this->deviceFolderOpBlock( $meta, $srcObjects[$srcName] ) ?: $this->deviceFolderBlock( $ctx );
 
         $op = array( 'notes' => $secretNotes, 'action' => $meta['singleton'] ? 'update' : 'create', 'phase' => self::PHASE_CREATE_UPDATE,
             'area' => $e['area'], 'endpoint' => $e['endpoint'], 'endpoint_key' => $meta['endpoint'], 'write' => $meta['write'],
@@ -508,7 +748,7 @@ class SCMPrismaAccessSync
             'position' => preg_match('/-(pre|post)$/', $e['endpoint'], $m) ? $m[1] : null,
             'target_id' => null, 'target_hash' => null, 'body' => $body, 'secrets' => $secrets, 'reason' => $reason );
         $op['blocked'] = $blocked ?: $this->writeBlock( $meta, $e['area'] );
-        return $this->addOp( $op );
+        return $this->addOp( $this->applyExceptions( $op ) );
     }
 
     private function planUpdate( $ctx, $srcName, $tgtName, $changes )
@@ -522,7 +762,13 @@ class SCMPrismaAccessSync
             $this->warnings[] = $meta['endpoint'] . ": object '" . $srcName . "' / '" . $tgtName . "' not found in the exports";
             return null;
         }
+        $both = $this->atPreAndPost( $this->src, $e['area'], $ctx['src_container'], $e['endpoint'], $srcName );
+        if( $both && substr($e['endpoint'], -5) == '-post' )
+            return null;
         $body = $this->buildBody( $ctx, $srcObjects[$srcName], $secrets, $blocked, $secretNotes );
+        if( $both )
+            $secretNotes[] = self::PRE_AND_POST_NOTE;
+        $blocked = $blocked ?: $this->deviceFolderOpBlock( $meta, $srcObjects[$srcName], $changes ) ?: $this->deviceFolderBlock( $ctx );
         $tgtObj = $tgtObjects[$tgtName];
         $op = array( 'notes' => $secretNotes, 'action' => 'update', 'phase' => self::PHASE_CREATE_UPDATE,
             'area' => $e['area'], 'endpoint' => $e['endpoint'], 'endpoint_key' => $meta['endpoint'], 'write' => $meta['write'],
@@ -533,10 +779,10 @@ class SCMPrismaAccessSync
             'target_id' => isset($tgtObj['id']) ? $tgtObj['id'] : null, 'target_hash' => self::objectHash($tgtObj, $meta),
             'body' => $body, 'secrets' => $secrets,
             'reason' => 'changed: ' . implode(", ", array_slice( array_map( function($c){ return $c['path'] === "" ? "(value)" : $c['path']; }, $changes ), 0, 10 ) ) . ( count($changes) > 10 ? ", …" : "" ) );
-        $op['blocked'] = $blocked ?: $this->writeBlock( $meta, $e['area'] );
+        $op['blocked'] = $blocked ?: $this->writeBlock( $meta, $e['area'], 'update' );
         if( $op['blocked'] === null && !$meta['singleton'] && $op['target_id'] === null )
             $op['blocked'] = "target object has no id";
-        return $this->addOp( $op );
+        return $this->addOp( $this->applyExceptions( $op, $changes, $tgtObj ) );
     }
 
     private function planDelete( $ctx, $tgtName )
@@ -547,6 +793,8 @@ class SCMPrismaAccessSync
         if( !isset($tgtObjects[$tgtName]) )
             return null;
         $tgtObj = $tgtObjects[$tgtName];
+        if( substr($e['endpoint'], -5) == '-post' && $this->atPreAndPost( $this->tgt, $e['area'], $ctx['tgt_container'], $e['endpoint'], $tgtName ) )
+            return null;
         $op = array( 'action' => 'delete', 'phase' => self::PHASE_DELETE,
             'area' => $e['area'], 'endpoint' => $e['endpoint'], 'endpoint_key' => $meta['endpoint'], 'write' => $meta['write'],
             'container' => $ctx['tgt_container'], 'name' => $tgtName, 'source_name' => null,
@@ -554,14 +802,14 @@ class SCMPrismaAccessSync
             'query' => $this->endpointQuery( $e['area'], $e['endpoint'] ),
             'position' => null, 'target_id' => isset($tgtObj['id']) ? $tgtObj['id'] : null, 'target_hash' => self::objectHash($tgtObj, $meta),
             'body' => null, 'secrets' => array(), 'reason' => 'only in target (mirror)' );
-        $op['blocked'] = $this->writeBlock( $meta, $e['area'] );
+        $op['blocked'] = ( $meta['endpoint'] == 'config/folders' && self::isDeviceFolder($tgtObj) ? self::DEVICE_FOLDER : null ) ?: $this->writeBlock( $meta, $e['area'], 'delete' );
         if( $op['blocked'] === null && !$this->options['allow_delete'] )
             $op['blocked'] = "delete not allowed (option allow-delete)";
         if( $op['blocked'] === null && $meta['singleton'] )
             $op['blocked'] = "singleton cannot be deleted";
         if( $op['blocked'] === null && $op['target_id'] === null )
             $op['blocked'] = "target object has no id";
-        return $this->addOp( $op );
+        return $this->addOp( $this->applyExceptions( $op ) );
     }
 
     private function planMove( $ctx, $sequence )
@@ -569,6 +817,10 @@ class SCMPrismaAccessSync
         $e = $ctx['entry'];
         $meta = $ctx['meta'];
         if( $meta['write'] !== 'collection' )
+            return null;
+        // the order at post of a rule base the API lists at pre and at post: it is the order at pre
+        if( substr($e['endpoint'], -5) == '-post' && count($sequence) > 0 && count( array_filter( $sequence, function($n) use( $e, $ctx ){
+                return !$this->atPreAndPost( $this->src, $e['area'], $ctx['src_container'], $e['endpoint'], $n ); } ) ) == 0 )
             return null;
         $op = array( 'action' => 'move', 'phase' => self::PHASE_MOVE,
             'area' => $e['area'], 'endpoint' => $e['endpoint'], 'endpoint_key' => $meta['endpoint'], 'write' => $meta['write'],
@@ -579,15 +831,273 @@ class SCMPrismaAccessSync
             'target_id' => null, 'target_hash' => null, 'body' => null, 'secrets' => array(),
             'sequence' => array_map( function($n) use( $meta ){ return $this->mapper->mapName( $meta['endpoint'], $n ); }, $sequence ),
             'reason' => 'order differs' );
-        $op['blocked'] = $this->writeBlock( $meta, $e['area'] );
-        return $this->addOp( $op );
+        $op['blocked'] = $this->deviceFolderBlock( $ctx ) ?: $this->writeBlock( $meta, $e['area'] );
+        return $this->addOp( $this->applyExceptions( $op ) );
+    }
+
+    ####################################################################################################################
+    # exceptions: what a sync leaves alone
+    ####################################################################################################################
+
+    const EXCEPTIONS_SCHEMA = 'pan-os-php-scm-sync-exceptions';
+
+    /**
+     * values that belong to a tenant and must not follow another tenant - applied when source and target are two
+     * different tenants ( option default_exceptions )
+     */
+    public static function defaultExceptions()
+    {
+        return array(
+            array( 'id' => 'mu-infra-name', 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'name',
+                'note' => 'the GlobalProtect portal name belongs to the tenant' ),
+            array( 'id' => 'mu-portal-hostname', 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'portal_hostname',
+                'note' => 'the GlobalProtect portal name belongs to the tenant' ),
+            array( 'id' => 'mu-ip-pools', 'area' => 'mobile-users', 'endpoint' => 'mobile-agent-infrastructure-settings', 'field' => 'ip_pools',
+                'note' => 'the mobile user IP pools belong to the tenant' ),
+            array( 'id' => 'mu-auth-cie-tenant', 'area' => 'mobile-users', 'endpoint' => 'authentication-profiles', 'field' => 'method.cloud.region.tenant.tenant_id',
+                'note' => 'the Cloud Identity Engine tenant of the profile belongs to the tenant' ),
+            array( 'id' => 'mu-auth-cie-profile', 'area' => 'mobile-users', 'endpoint' => 'authentication-profiles', 'field' => 'method.cloud.region.tenant.profile.profile_id',
+                'note' => 'the Cloud Identity Engine profile id belongs to the tenant' ),
+            array( 'id' => 'rn-spn-name', 'area' => 'remote-networks', 'endpoint' => 'remote-networks', 'field' => 'spn_name',
+                'note' => 'the SPN name is given by the bandwidth allocation of the tenant' ),
+            array( 'id' => 'sc-spn-name', 'area' => 'service-connections', 'endpoint' => 'service-connections', 'field' => 'spn_name',
+                'note' => 'the SPN name is given by the tenant' ),
+        );
+    }
+
+    /**
+     * the rules of an exceptions file: {"schema": "pan-os-php-scm-sync-exceptions", "version": 1, "exceptions": [ rule, … ]}
+     * rule: area, container ( "folder:<name>", "snippet:<name>" or the name ), endpoint, name - each optional, * as
+     * wildcard; without "field" every matching entry is left alone ( its operation is blocked ); with "field" ( a path
+     * as the plan shows it, e.g. "spn_name", "protocol.bgp", "ip_pools" ) the entry is synced but that field keeps the
+     * value of the target; "create": what a field rule does with a new entry - "send" ( default: the value of the
+     * source is sent and the operation says so ), "remove" ( the field is left out ), "block"; "note": why
+     * @return array rules
+     */
+    public static function readExceptions( $file )
+    {
+        $j = is_readable($file) ? json_decode( (string)file_get_contents($file), TRUE ) : null;
+        if( !is_array($j) || ( $j['schema'] ?? null ) !== self::EXCEPTIONS_SCHEMA || !isset($j['exceptions']) || !is_array($j['exceptions']) )
+            derr( "exceptions=" . $file . " is not an exceptions file ({\"schema\": \"" . self::EXCEPTIONS_SCHEMA . "\", \"exceptions\": [ … ]})", null, FALSE );
+        $rules = array();
+        foreach( $j['exceptions'] as $n => $r )
+        {
+            $at = "exceptions=" . $file . ", rule " . ( $n + 1 ) . ": ";
+            if( !is_array($r) )
+                derr( $at . "not an object", null, FALSE );
+            $rule = array();
+            foreach( array('area', 'container', 'endpoint', 'name', 'field', 'create', 'note') as $k )
+                if( isset($r[$k]) && $r[$k] !== '' )
+                {
+                    if( !is_string($r[$k]) )
+                        derr( $at . "'" . $k . "' must be a text", null, FALSE );
+                    $rule[$k] = $r[$k];
+                }
+            if( count( array_diff( array_keys($r), array('area', 'container', 'endpoint', 'name', 'field', 'create', 'note') ) ) > 0 )
+                derr( $at . "unknown key '" . implode( "', '", array_diff( array_keys($r), array('area', 'container', 'endpoint', 'name', 'field', 'create', 'note') ) ) . "'", null, FALSE );
+            if( count( array_intersect( array_keys($rule), array('area', 'container', 'endpoint', 'name', 'field') ) ) == 0 )
+                derr( $at . "names nothing (area, container, endpoint, name or field)", null, FALSE );
+            if( isset($rule['create']) && ( !isset($rule['field']) || !in_array($rule['create'], array('send', 'remove', 'block'), TRUE) ) )
+                derr( $at . "'create' is send, remove or block and belongs to a rule with 'field'", null, FALSE );
+            $rules[] = $rule;
+        }
+        return $rules;
+    }
+
+    /** * as wildcard, the rest literal ( a path may hold [ ] ) */
+    private static function wild( $pattern, $text )
+    {
+        return (bool)preg_match( '/^' . str_replace( '\\*', '.*', preg_quote( (string)$pattern, '/' ) ) . '$/s', (string)$text );
+    }
+
+    /** a field rule covers the path itself and everything below it: "ip_pools" covers "ip_pools[a].ip_pool" */
+    private static function fieldCovers( $field, $path )
+    {
+        return self::wild( $field, $path ) || self::wild( $field . '.*', $path ) || self::wild( $field . '[*', $path );
+    }
+
+    private function ruleFor( $rule, $op )
+    {
+        if( isset($rule['area']) && !self::wild( $rule['area'], $op['area'] ) )
+            return FALSE;
+        if( isset($rule['endpoint']) && !self::wild( $rule['endpoint'], $op['endpoint'] ) && !self::wild( $rule['endpoint'], $op['endpoint_key'] ) )
+            return FALSE;
+        if( isset($rule['container']) )
+        {
+            $c = (string)$op['container'];
+            if( !self::wild( $rule['container'], $c ) && !self::wild( $rule['container'], strpos($c, ':') !== FALSE ? substr($c, strpos($c, ':') + 1) : $c ) )
+                return FALSE;
+        }
+        if( isset($rule['name']) && !self::wild( $rule['name'], $op['name'] ) && !self::wild( $rule['name'], (string)( $op['source_name'] ?? '' ) ) )
+            return FALSE;
+        return TRUE;
+    }
+
+    private static function ruleText( $rule )
+    {
+        return ( !empty($rule['default']) ? "built-in exception" : "exception" ) . ( isset($rule['note']) ? " (" . $rule['note'] . ")" : "" );
+    }
+
+    /**
+     * an operation after the exceptions: left alone as a whole ( blocked ), or sent with the excepted fields at the
+     * value of the target
+     * @param array|null $changes the field changes of an update
+     * @param array|null $tgtObj the entry of the target of an update
+     */
+    private function applyExceptions( $op, $changes = null, $tgtObj = null )
+    {
+        $fieldRules = array();
+        foreach( $this->exceptionRules as $i => $rule )
+        {
+            if( !$this->ruleFor( $rule, $op ) )
+                continue;
+            if( isset($rule['field']) )
+            {
+                $fieldRules[$i] = $rule;
+                continue;
+            }
+            $this->exceptionRules[$i]['used']++;
+            // exception_hits: which rule ( its place in "exceptions" of the plan ) did what to this operation
+            $op['exception_hits'][] = array( 'rule' => $i, 'fields' => array() );
+            if( $op['blocked'] === null )
+                $op['blocked'] = self::ruleText( $rule ) . ": the entry is left alone";
+            return $op;
+        }
+        if( count($fieldRules) == 0 || $op['blocked'] !== null || !is_array($op['body']) )
+            return $op;
+
+        if( $op['action'] === 'update' && is_array($changes) && is_array($tgtObj) )
+        {
+            $kept = array(); $rest = array(); $why = array();
+            foreach( $changes as $c )
+            {
+                $hit = null;
+                foreach( $fieldRules as $i => $rule )
+                    if( self::fieldCovers( $rule['field'], $c['path'] ) )
+                    {
+                        $hit = $i;
+                        break;
+                    }
+                if( $hit === null )
+                    $rest[] = $c['path'];
+                else
+                {
+                    $kept[] = $c['path'];
+                    $why[$hit][] = $c['path'];
+                }
+            }
+            if( count($kept) == 0 )
+                return $op;
+            foreach( $why as $i => $paths )
+            {
+                $this->exceptionRules[$i]['used']++;
+                $op['exception_hits'][] = array( 'rule' => $i, 'fields' => $paths );
+            }
+            $text = self::ruleText( $this->exceptionRules[ array_keys($why)[0] ] );
+            $list = implode( ", ", array_slice( $kept, 0, 6 ) ) . ( count($kept) > 6 ? ", …" : "" );
+            if( count($rest) == 0 )
+            {
+                $op['blocked'] = $text . ": only fields that keep the value of the target differ (" . $list . ")";
+                return $op;
+            }
+            // the body is the entry of the source: the excepted fields get the value of the target. A plain path is
+            // set where it is; a path inside a list of named entries ( ip_pools[<name>].… ) can only be kept with its
+            // whole top field - not when another change of that field is to be sent
+            $top = function( $path ) { return preg_split( '/[.\[]/', $path )[0]; };
+            foreach( $kept as $path )
+            {
+                if( strpos( $path, '[' ) === FALSE )
+                {
+                    $seg = explode( ".", $path ); $found = TRUE; $v = $tgtObj;
+                    foreach( $seg as $x )
+                    {
+                        if( !is_array($v) || !array_key_exists( $x, $v ) )
+                        {
+                            $found = FALSE;
+                            break;
+                        }
+                        $v = $v[$x];
+                    }
+                    $op['body'] = $found ? self::setPath( $op['body'], $seg, $v ) : self::unsetPath( $op['body'], $seg );
+                    continue;
+                }
+                $t = $top( $path );
+                foreach( $rest as $other )
+                    if( $top( $other ) === $t )
+                    {
+                        $op['blocked'] = $text . ": '" . $path . "' keeps the value of the target, but '" . $other . "' of the same list is to change - "
+                            . "this entry can not be sent in parts, change it in the target by hand";
+                        return $op;
+                    }
+                if( array_key_exists( $t, $tgtObj ) )
+                    $op['body'][$t] = $tgtObj[$t];
+                else
+                    unset( $op['body'][$t] );
+            }
+            $op['notes'][] = $text . ": " . $list . " keep" . ( count($kept) == 1 ? "s" : "" ) . " the value of the target";
+            $op['excepted_fields'] = $kept;
+            $op['reason'] = 'changed: ' . implode( ", ", array_slice( $rest, 0, 10 ) ) . ( count($rest) > 10 ? ", …" : "" );
+            return $op;
+        }
+
+        if( $op['action'] === 'create' || $changes === null )
+        {
+            foreach( $fieldRules as $i => $rule )
+            {
+                // a rule that names one field ( no wildcard ): is it in the new entry?
+                if( strpos( $rule['field'], '*' ) !== FALSE || strpos( $rule['field'], '[' ) !== FALSE )
+                    continue;
+                $seg = explode( ".", $rule['field'] ); $v = $op['body']; $found = TRUE;
+                foreach( $seg as $x )
+                {
+                    if( !is_array($v) || !array_key_exists( $x, $v ) )
+                    {
+                        $found = FALSE;
+                        break;
+                    }
+                    $v = $v[$x];
+                }
+                if( !$found )
+                    continue;
+                $this->exceptionRules[$i]['used']++;
+                $op['exception_hits'][] = array( 'rule' => $i, 'fields' => array( $rule['field'] ) );
+                $how = $rule['create'] ?? 'send';
+                if( $how === 'block' )
+                {
+                    $op['blocked'] = self::ruleText( $rule ) . ": a new entry with '" . $rule['field'] . "' is not created";
+                    return $op;
+                }
+                if( $how === 'remove' )
+                {
+                    $op['body'] = self::unsetPath( $op['body'], $seg );
+                    $op['notes'][] = self::ruleText( $rule ) . ": '" . $rule['field'] . "' is left out of the new entry";
+                }
+                else
+                    $op['notes'][] = self::ruleText( $rule ) . ": the new entry is sent with '" . $rule['field'] . "' of the source"
+                        . ( is_scalar($v) ? " (" . $v . ")" : "" ) . " - check that it fits the target";
+            }
+        }
+        return $op;
     }
 
     /**
      * reason why an endpoint is not written, or null
      */
-    private function writeBlock( $meta, $area )
+    /** Enterprise DLP: a missing custom object is created only when the plan was made with allow-dlp */
+    const DLP_NOT_ALLOWED = "Enterprise DLP: creates a custom object in the target tenant - a data profile can not be deleted any more once it exists (option allow-dlp)";
+
+    private function writeBlock( $meta, $area, $action = 'create' )
     {
+        if( $area == SCMPrismaAccessExport::AREA_DLP && $meta['write'] == 'dlp' )
+        {
+            // only a missing custom object is created: a data profile can not be deleted any more once it exists, and an
+            // object of the target tenant is never overwritten by the one of another tenant
+            if( $action == 'update' )
+                return "Enterprise DLP: an object the target tenant has is not overwritten (only missing objects are created) - compare and change it there";
+            if( $action != 'create' )
+                return "Enterprise DLP: nothing is deleted or moved (only missing objects are created)";
+            return empty($this->options['allow_dlp']) ? self::DLP_NOT_ALLOWED : null;
+        }
         if( $meta['endpoint'] == 'config/devices' )
             return "device onboarding / folder assignment is done in Strata Cloud Manager device management (not by the config API)";
         if( $meta['write'] == 'none' )
@@ -957,14 +1467,24 @@ class SCMPrismaAccessSync
         $md .= "| mode | **" . $plan['mode'] . "** |\n";
         $md .= "| source | TSG " . $plan['source']['tsg_id'] . ", export " . $plan['source']['created_at'] . " |\n";
         $md .= "| target | TSG " . $plan['target']['tsg_id'] . ", export " . $plan['target']['created_at'] . " |\n";
-        $md .= "| options | allow-delete " . ( $plan['options']['allow_delete'] ? "yes" : "no" ) . ", allow-infra " . ( $plan['options']['allow_infra'] ? "yes" : "no" ) . ", allow-network " . ( !empty($plan['options']['allow_network']) ? "yes" : "no" ) . " |\n";
+        $md .= "| options | allow-delete " . ( $plan['options']['allow_delete'] ? "yes" : "no" ) . ", allow-infra " . ( $plan['options']['allow_infra'] ? "yes" : "no" ) . ", allow-network " . ( !empty($plan['options']['allow_network']) ? "yes" : "no" ) . ", allow-dlp " . ( !empty($plan['options']['allow_dlp']) ? "yes" : "no" ) . " |\n";
         $md .= "| created | " . $plan['created_at'] . " |\n\n";
         $s = $plan['summary'];
         $md .= "**" . $s['operations'] . " operations**: " . $s['enabled'] . " to execute, " . $s['blocked'] . " blocked";
         foreach( $s['by_action'] as $a => $n )
             $md .= " · " . $a . " " . $n;
         $md .= ( $s['conflicts'] > 0 ? " · **" . $s['conflicts'] . " conflicts** (merge, not sent)" : "" ) . "\n\n";
-        $md .= "Nothing is sent by creating this plan. Review it, set `\"enabled\": false` in `" . $planFile . "` for operations you do not want, then run `scm_pa_sync.php apply` (dry-run first).\n\n";
+        $md .= "Nothing is sent by creating this plan. Review it, set `\"enabled\": false` in `" . $planFile . "` for operations you do not want, then run `pan-os-php type=scm-sync apply` (dry-run first).\n\n";
+
+        $used = array_filter( $plan['exceptions'] ?? array(), function($r){ return $r['used'] > 0; } );
+        if( count($used) > 0 )
+        {
+            $md .= "## Exceptions that took effect\n\n| rule | area | container | endpoint | name | field | operations | note |\n|---|---|---|---|---|---|---|---|\n";
+            foreach( $used as $r )
+                $md .= "| " . ( $r['default'] ? "built-in" : "own" ) . " | " . self::cell($r['area'] ?? '') . " | " . self::cell($r['container'] ?? '') . " | " . self::cell($r['endpoint'] ?? '', 40)
+                    . " | " . self::cell($r['name'] ?? '', 40) . " | " . self::cell($r['field'] ?? '(whole entry)', 50) . " | " . $r['used'] . " | " . self::cell($r['note'] ?? '', 100) . " |\n";
+            $md .= "\n";
+        }
 
         $blocked = array_filter( $plan['operations'], function($o){ return $o['blocked'] !== null; } );
         if( count($blocked) > 0 )
@@ -1039,6 +1559,23 @@ class SCMPrismaAccessSync
             if( !isset($ids[$k]) )
                 $ids[$k] = $id;
 
+        // Enterprise DLP: "<endpoint>:<key>" => id in the target tenant - of its export, of the objects created in this
+        // run, and ( only when neither knows it ) of the tenant itself
+        $dlpIds = null;
+        $dlpLive = array();
+        $dlpIdOf = function( $ref, $live ) use ( &$dlpIds, &$dlpLive, $connector, $plan ) {
+            if( $dlpIds === null )
+                $dlpIds = array_flip( array_map( 'strval', SCMPrismaAccessExport::dlpNamesOfExport( $plan['target']['dir'] ) ) );
+            if( isset($dlpIds[$ref]) )
+                return $dlpIds[$ref];
+            if( !$live )
+                return null;
+            list($ep) = explode( ':', $ref, 2 );
+            if( !array_key_exists($ep, $dlpLive) )
+                $dlpLive[$ep] = self::dlpLiveIds( $connector, $plan['target']['tsg_id'], $ep );
+            return is_array($dlpLive[$ep]) && isset($dlpLive[$ep][$ref]) ? $dlpLive[$ep][$ref] : null;
+        };
+
         $done = array();
         $failed = false;
         $folders = array();
@@ -1077,9 +1614,20 @@ class SCMPrismaAccessSync
             };
 
             $body = null;
+            $opSecrets = array();
             if( $op['body'] !== null )
             {
                 $body = $sync->resolveSecrets( $op['body'], $op['secrets'], $sourceDir, $missing );
+                // the cleartext of this operation: never in the log, also not inside an error text of the API
+                if( $missing === null )
+                    foreach( $op['secrets'] as $x )
+                    {
+                        $v = $body;
+                        foreach( explode( ".", $x['path'] ) as $seg )
+                            $v = is_array($v) && array_key_exists( $seg, $v ) ? $v[$seg] : null;
+                        if( is_string($v) && strlen($v) >= 4 )
+                            $opSecrets[] = $v;
+                    }
                 if( $missing !== null )
                 {
                     $res['status'] = 'failed';
@@ -1091,8 +1639,52 @@ class SCMPrismaAccessSync
                 }
             }
 
+            // Enterprise DLP: the references of the body get the ids of the target tenant
+            $isDlp = $op['area'] == SCMPrismaAccessExport::AREA_DLP;
+            if( $isDlp && $body !== null )
+            {
+                if( $op['action'] != 'create' )
+                {
+                    $res['status'] = 'failed';
+                    $res['message'] = 'Enterprise DLP: only missing objects are created';
+                }
+                else
+                {
+                    $unresolved = array();
+                    $body = self::dlpFillRefs( $body, function( $ref ) use ( $dlpIdOf, $opts ) { return $dlpIdOf( $ref, $opts['execute'] ); }, $unresolved );
+                    // dry-run: a reference the export of the target does not hold is looked up by the execute run
+                    if( count($unresolved) > 0 && $opts['execute'] )
+                    {
+                        $res['status'] = 'failed';
+                        $res['message'] = 'no id in the target tenant for: ' . implode( ', ', $unresolved ) . ' - nothing was sent for this object';
+                    }
+                    elseif( count($unresolved) > 0 )
+                        $res['message'] = 'id looked up in the target tenant by the execute run: ' . implode( ', ', $unresolved );
+                }
+            }
+
+            // Enterprise DLP: an object the target tenant has by now is not sent again. The tenant creates the DLP rule of a
+            // data profile itself, with the name of the profile ( measured 2026-12-18: the POST of that rule is refused,
+            // HTTP 400 ) - and a second run of a plan finds what the first one created
+            if( $isDlp && !isset($res['status']) && $op['action'] == 'create' && $opts['execute'] )
+            {
+                $ref = $op['endpoint'] . ':' . $op['name'];
+                if( !array_key_exists($op['endpoint'], $dlpLive) )
+                    $dlpLive[$op['endpoint']] = self::dlpLiveIds( $connector, $plan['target']['tsg_id'], $op['endpoint'] );
+                if( is_array($dlpLive[$op['endpoint']]) && isset($dlpLive[$op['endpoint']][$ref]) )
+                {
+                    $dlpIdOf( $ref, FALSE );
+                    $dlpIds[$ref] = $ids[$idKey] = $dlpLive[$op['endpoint']][$ref];
+                    $res['status'] = 'done';
+                    $res['message'] = 'exists in the target tenant by now (created by the tenant with its data profile, or by an earlier run) - nothing sent; the next compare shows whether it is as in the source';
+                    $res['requests'] = array();
+                }
+            }
+
             $requests = array();
-            if( $op['action'] == 'create' )
+            if( isset($res['status']) )
+                $requests = array();
+            elseif( $op['action'] == 'create' )
                 $requests[] = array( 'POST', $base . $qs( $op['position'] !== null ? array( 'position' => $op['position'] ) : array() ), $body );
             elseif( $op['action'] == 'update' )
             {
@@ -1158,7 +1750,11 @@ class SCMPrismaAccessSync
                         $line['dry_run'] = true;
                         $res['requests'][] = $line;
                         if( $op['action'] == 'create' )
+                        {
                             $ids[$idKey] = "<new " . $op['id'] . ">";
+                            if( $isDlp && $dlpIdOf( '', FALSE ) === null )
+                                $dlpIds[$op['endpoint'] . ':' . $op['name']] = "<new " . $op['id'] . ">";
+                        }
                         continue;
                     }
                     $sendBody = $r[2] === null ? false : json_encode( self::restoreEmptyObjects( $op['endpoint'], $r[2] ) );
@@ -1166,7 +1762,10 @@ class SCMPrismaAccessSync
                     $line['http_code'] = $answer['http_code'];
                     if( $answer['errors'] !== null )
                     {
-                        $line['error'] = SCMPrismaAccessExport::errorMessage( $answer['errors'] );
+                        $line['error'] = str_replace( $opSecrets, '(secret)', (string)SCMPrismaAccessExport::errorMessage( $answer['errors'] ) );
+                        // Enterprise DLP: the answer as it came ( it names the field the API refuses )
+                        if( $isDlp )
+                            $line['answer'] = substr( (string)json_encode( isset($answer['json']) && $answer['json'] !== null ? $answer['json'] : $answer['errors'], JSON_UNESCAPED_SLASHES ), 0, 2000 );
                         $res['requests'][] = $line;
                         $res['status'] = 'failed';
                         break;
@@ -1175,6 +1774,32 @@ class SCMPrismaAccessSync
                     {
                         $ids[$idKey] = $answer['json']['id'];
                         $line['id'] = $answer['json']['id'];
+                    }
+                    if( $isDlp && $op['action'] == 'create' )
+                    {
+                        $ref = $op['endpoint'] . ':' . $op['name'];
+                        $line['answer_fields'] = is_array($answer['json']) ? array_keys($answer['json']) : array();
+                        // the answer names no id: read from the tenant ( the next object needs it )
+                        if( !isset($line['id']) )
+                        {
+                            $live = self::dlpLiveIds( $connector, $plan['target']['tsg_id'], $op['endpoint'] );
+                            if( is_array($live) && isset($live[$ref]) )
+                                $line['id'] = $ids[$idKey] = $live[$ref];
+                        }
+                        // what the tenant creates along with it is read again when it is needed
+                        $dlpLive = array();
+                        if( isset($line['id']) )
+                        {
+                            $dlpIdOf( $ref, FALSE );
+                            $dlpIds[$ref] = $line['id'];
+                        }
+                        else
+                        {
+                            $res['requests'][] = $line;
+                            $res['status'] = 'failed';
+                            $res['message'] = 'the object was created ( HTTP ' . $answer['http_code'] . ' ), but its id is not known: export the target tenant again and plan again - the objects after it are then created';
+                            break;
+                        }
                     }
                     $res['requests'][] = $line;
                 }
@@ -1221,8 +1846,47 @@ class SCMPrismaAccessSync
         return isset($byArea[$op['area']]) ? $byArea[$op['area']] : "";
     }
 
+    /** seconds between two questions for the state of a push job */
+    public static $pushPollSeconds = 10;
+
     /**
-     * push the candidate configuration of the given folders and wait for the job
+     * the state of a job of the SCM operations API. Two fields: status_str says how far it is (ACT, PEND, PUSHSENT, FIN,
+     * PUSHFAIL), result_str how it ended (OK, FAIL, PEND, WAIT, CANCELLED) - FIN alone is no success.
+     * @return array status, result, ok (TRUE: finished without an error, FALSE: failed, null: not finished / not known), text
+     */
+    public static function jobState( array $job ): array
+    {
+        $status = strtoupper( trim( (string)SCMPrismaAccessExport::firstOf( $job, array('status_str', 'status') ) ) );
+        $result = strtoupper( trim( (string)SCMPrismaAccessExport::firstOf( $job, array('result_str', 'result') ) ) );
+        $bad = array( 'FAIL', 'FAILED', 'PUSHFAIL', 'CANCELLED', 'CANCELED', 'ERROR' );
+        $good = array( 'OK', 'SUCCESS' );
+        $ok = null;
+        if( in_array( $status, $bad, TRUE ) || in_array( $result, $bad, TRUE ) )
+            $ok = FALSE;
+        elseif( in_array( $status, $good, TRUE ) || ( in_array( $result, $good, TRUE ) && in_array( $status, array('FIN', 'COMPLETED', ''), TRUE ) ) )
+            $ok = TRUE;
+        $text = $result !== '' ? $status . ' / ' . $result : $status;
+        foreach( array('summary', 'details', 'description') as $k )
+            if( !empty($job[$k]) )
+                $text .= ' - ' . substr( is_scalar($job[$k]) ? (string)$job[$k] : (string)json_encode( $job[$k], JSON_UNESCAPED_SLASHES ), 0, 500 );
+        return array( 'status' => $status, 'result' => $result, 'ok' => $ok, 'text' => $text );
+    }
+
+    /** the jobs a push job started (parent_id): id, device, and the fields of jobState(); empty when the list can not be read */
+    private static function childJobs( $connector, $jobId ): array
+    {
+        $answer = $connector->sendSCMAPIRequest( "GET", $connector->url_api . "/config/operations/v1/jobs?limit=200&offset=0", false, FALSE );
+        $children = array();
+        if( $answer['errors'] === null && isset($answer['json']['data']) && is_array($answer['json']['data']) )
+            foreach( $answer['json']['data'] as $j )
+                if( is_array($j) && (string)($j['parent_id'] ?? '') === (string)$jobId && (string)($j['id'] ?? '') !== (string)$jobId )
+                    $children[] = array( 'id' => (string)($j['id'] ?? ''), 'device' => is_scalar($j['device_name'] ?? null) ? (string)$j['device_name'] : '' ) + self::jobState( $j );
+        return $children;
+    }
+
+    /**
+     * push the candidate configuration of the given folders and wait for the job: status 'done' only when the job and the
+     * jobs below it ended without an error, 'failed' (with "error"), 'check job <id>' when that is not known
      */
     public static function push( $connector, $folders, $execute, $maxWait = 1800 )
     {
@@ -1269,18 +1933,37 @@ class SCMPrismaAccessSync
             return $result;
         }
         $start = time();
+        $children = array();
         do
         {
-            sleep(10);
+            sleep( self::$pushPollSeconds );
             $job = $connector->sendSCMAPIRequest( "GET", $connector->url_api . "/config/operations/v1/jobs/" . rawurlencode($jobId), false, FALSE );
             $data = isset($job['json']['data'][0]) ? $job['json']['data'][0] : $job['json'];
-            $status = is_array($data) ? (string)SCMPrismaAccessExport::firstOf($data, array('status_str', 'status', 'result_str')) : "";
-            $result['job_status'] = $status;
-            if( in_array(strtoupper($status), array('FIN', 'OK', 'SUCCESS', 'COMPLETED', 'FAIL', 'FAILED', 'PUSHFAIL'), TRUE) )
+            // an answer that is no job (server error): asked again
+            if( $job['errors'] !== null || !is_array($data) )
+                continue;
+            $state = self::jobState( $data );
+            $result['job_status'] = $state['status'];
+            $result['job_result'] = $state['result'];
+            if( $state['ok'] === null )
+                continue;
+            // the job per firewall / Prisma Access deployment below it: the push is done when all of them are
+            $children = self::childJobs( $connector, $jobId );
+            if( $state['ok'] === FALSE || count( array_filter( $children, function( $c ) { return $c['ok'] === null; } ) ) == 0 )
                 break;
         }
         while( time() - $start < $maxWait );
-        $result['status'] = in_array(strtoupper($result['job_status']), array('FIN', 'OK', 'SUCCESS', 'COMPLETED'), TRUE) ? 'done' : 'check job ' . $jobId;
+        $bad = array_filter( $children, function( $c ) { return $c['ok'] === FALSE; } );
+        $openJobs = array_filter( $children, function( $c ) { return $c['ok'] === null; } );
+        $ok = isset($state) ? $state['ok'] : null;
+        $result['status'] = $ok === FALSE || count($bad) > 0 ? 'failed' : ( $ok === TRUE && count($openJobs) == 0 ? 'done' : 'check job ' . $jobId );
+        if( $result['status'] == 'failed' )
+        {
+            $why = $ok === FALSE ? array( $state['text'] ) : array();
+            foreach( $bad as $c )
+                $why[] = 'job ' . $c['id'] . ( $c['device'] !== '' ? ' (' . $c['device'] . ')' : '' ) . ': ' . $c['text'];
+            $result['error'] = substr( implode( '; ', array_filter( $why, 'strlen' ) ), 0, 2000 );
+        }
         return $result;
     }
 

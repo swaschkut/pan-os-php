@@ -1820,6 +1820,9 @@ class PanoramaConf
 
         // with "ancestor-objects-take-precedence yes" rebind references to the highest same-name copy
         $this->applyAncestorObjectsPrecedence();
+
+        // variables: the definitions of the templates / template stacks / firewall overrides, what uses them
+        VariableUses::bind( $this );
     }
 
 
@@ -1978,7 +1981,7 @@ class PanoramaConf
         $this->display_mainDevice_statistics($stdoutarray, $statsArray, $sub, $subName, $header);
 
 
-        $this->display_size_NEW($stdoutarray);
+        $this->display_size_NEW($stdoutarray, false, $statsArray);
 
 
         if( !PH::$shadow_json && $actions == "display"  )
@@ -2445,7 +2448,8 @@ class PanoramaConf
         $this->templates[] = $newTemplate;
 
 
-        if( $this->version >= 70 )
+        // ( the id of a template is kept in the configuration from PAN-OS 8.0 on: nothing to write before )
+        if( $this->version >= 80 )
         {
             if( $this->version >= 80 )
                 $tempMetaDataNode = DH::findXPathSingleEntryOrDie('/config/readonly/max-internal-id', $this->xmlroot);
@@ -2561,7 +2565,8 @@ class PanoramaConf
         $this->templatestacks[] = $newTemplateStack;
 
 
-        if( $this->version >= 70 )
+        // ( the id of a template is kept in the configuration from PAN-OS 8.0 on: nothing to write before )
+        if( $this->version >= 80 )
         {
             if( $this->version >= 80 )
                 $tempMetaDataNode = DH::findXPathSingleEntryOrDie('/config/readonly/max-internal-id', $this->xmlroot);

@@ -447,7 +447,8 @@ trait sp_action_spyware
             }
 
             $tmp_advanced_dns_security_categories = DH::findFirstElement('advanced-dns-security-categories', $tmp_rule);
-            if( $tmp_advanced_dns_security_categories === FALSE )
+            // SCM: not read (internal UI API) - unknown, not the PAN-OS default
+            if( $tmp_advanced_dns_security_categories === FALSE && !$this->isScmNotRead( 'advanced-dns-security-categories' ) )
             {
                 $xmlstring = '<advanced-dns-security-categories>
 <entry name="pan-adns-sec-dnsmisconfig">
@@ -994,6 +995,8 @@ trait sp_action_spyware
             // spyware -> advanced-dns -> bp not listed: not checked -> N/A
             if( empty( PH::getBPjsonFile()['spyware']['advanced-dns']['bp']['action'] ) )
                 return null;
+            if( $this->isScmNotRead( 'advanced-dns-security-categories' ) )
+                return $this->scmNotReadNA();
 
             $bp_set = false;
             if( isset($this->additional['botnet-domain']['advanced-dns-security-categories']) )
@@ -1022,6 +1025,8 @@ trait sp_action_spyware
             // spyware -> advanced-dns -> visibility not listed: not checked -> N/A
             if( empty( PH::getBPjsonFile()['spyware']['advanced-dns']['visibility']['action'] ) )
                 return null;
+            if( $this->isScmNotRead( 'advanced-dns-security-categories' ) )
+                return $this->scmNotReadNA();
 
             $bp_set = false;
             if( isset($this->additional['botnet-domain']['advanced-dns-security-categories']) )
@@ -1061,7 +1066,7 @@ trait sp_action_spyware
             || $this->owner->owner->isVirtualSystem() )
         {
             // each part returns null where the PAN-OS version has no such setting (SecurityProfile2::$bpFeatureMinVersion)
-            return PH::bpCombine( array( $this->spyware_rules_best_practice(), $this->cloud_inline_analysis_best_practice($this->owner->bp_json_file), $this->spyware_dnslist_best_practice(), $this->spyware_dns_security_best_practice(), $this->spyware_advanced_dns_security_best_practice() ) );
+            return $this->bpCombineRead( function() { return array( $this->spyware_rules_best_practice(), $this->cloud_inline_analysis_best_practice($this->owner->bp_json_file), $this->spyware_dnslist_best_practice(), $this->spyware_dns_security_best_practice(), $this->spyware_advanced_dns_security_best_practice() ); } );
         }
         else
         {
@@ -1069,8 +1074,8 @@ trait sp_action_spyware
             // an anti-spyware profile is checked without it; each part returns null where the PAN-OS version has
             // no such setting (SecurityProfile2::$bpFeatureMinVersion)
             if( $this instanceof AntiSpywareProfile )
-                return PH::bpCombine( array( $this->spyware_rules_best_practice(), $this->cloud_inline_analysis_best_practice($this->owner->bp_json_file) ) );
-            return PH::bpCombine( array( $this->spyware_rules_best_practice(), $this->cloud_inline_analysis_best_practice($this->owner->bp_json_file), $this->spyware_dns_security_best_practice(), $this->spyware_advanced_dns_security_best_practice() ) );
+                return $this->bpCombineRead( function() { return array( $this->spyware_rules_best_practice(), $this->cloud_inline_analysis_best_practice($this->owner->bp_json_file) ); } );
+            return $this->bpCombineRead( function() { return array( $this->spyware_rules_best_practice(), $this->cloud_inline_analysis_best_practice($this->owner->bp_json_file), $this->spyware_dns_security_best_practice(), $this->spyware_advanced_dns_security_best_practice() ); } );
         }
 
     }
@@ -1083,15 +1088,15 @@ trait sp_action_spyware
             || $this->owner->owner->isVirtualSystem() )
         {
             // each part returns null where the PAN-OS version has no such setting (SecurityProfile2::$bpFeatureMinVersion)
-            return PH::bpCombine( array( $this->spyware_rules_visibility(), $this->cloud_inline_analysis_visibility($this->owner->bp_json_file), $this->spyware_dnslist_visibility(), $this->spyware_dns_security_visibility(), $this->spyware_advanced_dns_security_visibility() ) );
+            return $this->bpCombineRead( function() { return array( $this->spyware_rules_visibility(), $this->cloud_inline_analysis_visibility($this->owner->bp_json_file), $this->spyware_dnslist_visibility(), $this->spyware_dns_security_visibility(), $this->spyware_advanced_dns_security_visibility() ); } );
         }
         else
         {
             //Todo: validation for SCM needed - what version
             // SCM: the DNS part of PAN-OS anti-spyware is a dns-security profile (DNSSecurityProfile checks it)
             if( $this instanceof AntiSpywareProfile )
-                return PH::bpCombine( array( $this->spyware_rules_visibility(), $this->cloud_inline_analysis_visibility($this->owner->bp_json_file) ) );
-            return PH::bpCombine( array( $this->spyware_rules_visibility(), $this->cloud_inline_analysis_visibility($this->owner->bp_json_file), $this->spyware_dnslist_visibility(), $this->spyware_dns_security_visibility(), $this->spyware_advanced_dns_security_visibility() ) );
+                return $this->bpCombineRead( function() { return array( $this->spyware_rules_visibility(), $this->cloud_inline_analysis_visibility($this->owner->bp_json_file) ); } );
+            return $this->bpCombineRead( function() { return array( $this->spyware_rules_visibility(), $this->cloud_inline_analysis_visibility($this->owner->bp_json_file), $this->spyware_dnslist_visibility(), $this->spyware_dns_security_visibility(), $this->spyware_advanced_dns_security_visibility() ); } );
         }
     }
 

@@ -68,7 +68,13 @@ $snippet = $snippets[0];
 $a = $snippet->addressStore->newAddress( 'a-snippet', 'ip-netmask', '192.0.2.1' );
 $before = PH::isPredefinedObject( $a );
 $snippet->setPredefined( TRUE );
-$eq( array( $before, PH::isPredefinedObject( $a ), CallContext::readOnlyReason( $a ) ), array( FALSE, TRUE, 'predefined' ), 'SCM: an object of the predefined snippet is predefined' );
+$att = $snippet->attachedToFolders();
+$where = count( $att ) ? ' - attached to ' . implode( ', ', $att ) : '';
+$eq( array( $before, PH::isPredefinedObject( $a ), CallContext::readOnlyReason( $a ) ), array( FALSE, TRUE, "predefined snippet '" . $snippet->name() . "'" . $where ),
+    'SCM: an object of the predefined snippet is predefined - the reason names the snippet and its folders (config viewer: location = the snippet, not "predefined")' );
+SCMCommon::setDisplayName( $snippet, 'Shown-Name' );
+$eq( array( CallContext::readOnlyReason( $a ), SCMCommon::displayName( $snippet ) ), array( "predefined snippet '" . $snippet->name() . "' (Shown-Name)" . $where, 'Shown-Name' ),
+    'SCM: the reason with the display_name of the snippet' );
 
 // ---- location=predefined: firewall, Panorama and SCM alike - the predefined objects of the type; a type without
 // predefined objects lists nothing (no error), a rule base has no such location

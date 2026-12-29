@@ -103,6 +103,37 @@ pan-os-php type=scm-change in=scm-api://<TSG> changes=change.json ui-api-host=<u
   sections)
 * stops at the first failed request (`continue-on-error` to continue); nothing is pushed unless `push` is given
 
+## The same from an SCM XML: type=scm-changes / type=scm-apply (2026-12-24)
+
+A changed SCM configuration file (e.g. the result of `type=playbook` in the config viewer, or the Visibility Change Plan
+of the plug-in `cdss`, which writes `scm-changes.json` itself) goes to the tenant without an export folder:
+
+```
+pan-os-php type=scm-changes file1=before.xml file2=after.xml out=scm-changes.json
+pan-os-php type=scm-apply changes=scm-changes.json dry-run
+pan-os-php type=scm-apply changes=scm-changes.json tsg=<TSG>
+```
+
+One request per new or changed object (`POST` / `PUT` of the public API). The settings of security profiles the public
+API has no field for - antivirus decoder actions, inline ML models, inline cloud analysis, rule action `default`,
+advanced DNS security - are the `internal` part of the request of their profile:
+
+```json
+"internal": { "api": "internal-ui", "path": "/api/config/v9.2/multiConfigure", "prefix": "profiles/virus-and-wildfire-analysis",
+              "sections": [ "decoder" ], "entry": { "@name": "…", "decoder": { "entry": [ … ] }, … }, "base": { … } }
+```
+
+`type=scm-apply` writes it after the public request through the internal UI API of the tenant (the call of the SCM web
+UI; host: `ui-api-host=`, else the one the tenant names): the profile is read first, written only when a section
+differs, and read again to check. A section the change touches that was changed in SCM since the change was made
+(`base`) is a conflict - nothing is written and the request fails. A profile changed only in these settings has a
+request with method `INTERNAL`. Not written, with a warning in the file: a profile of a snippet or device (the edit
+works on folders), and a profile whose sections the import could not read from SCM (`scm-not-read`).
+
+The same code as steps 4 - 6 (`SCMInternalProfile`, used by `scm_pa_xml_to_change.php` / `scm_pa_change.php` as well).
+Not verified against a tenant yet: the write for anti-spyware and DNS security profiles (see
+`SECURITY_PROFILES_public_vs_internal_api.md`), and `type=scm-apply` with an internal part.
+
 ## Known limits (2026-11-14)
 
 * references from snippet objects (zones) to profiles in folder `All` (zone protection / log forwarding profile

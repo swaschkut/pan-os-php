@@ -306,6 +306,25 @@ class DHCP
         $this->relay_ipv4 = $members;
     }
 
+    /**
+     * the interface of this DHCP entry got a new name ( the entry has the name of its interface ), or was replaced by
+     * another interface
+     * @ignore
+     */
+    public function referencedObjectRenamed($h, $old = "")
+    {
+        $oldName = is_object($old) ? $old->name() : $old;
+        if( $this->name !== $oldName && $this->name !== $h->name() )
+            return;
+        if( is_object($old) && $old !== $h )
+        {
+            $old->removeReference($this);
+            $h->addReference($this);
+        }
+        $this->name = $h->name();
+        $this->xmlroot->setAttribute('name', $h->name());
+    }
+
     public function setName($name)
     {
         if( $this->name == $name )

@@ -85,6 +85,9 @@ $p = parse_url( $_SERVER["REQUEST_URI"], PHP_URL_PATH );
 header( "Content-Type: application/json" );
 if( $p === "/token" ) { echo json_encode( array( "access_token" => "T", "expires_in" => 900 ) ); return; }
 if( $p === "/token-bad" ) { http_response_code( 401 ); echo json_encode( array( "error" => "invalid_client", "error_description" => "Client authentication failed" ) ); return; }
+$auth = $_SERVER["HTTP_AUTHORIZATION"] ?? "";
+if( $p === "/token-n" ) { $n = (int)@file_get_contents( __DIR__ . "/n" ) + 1; file_put_contents( __DIR__ . "/n", (string)$n ); echo json_encode( array( "access_token" => "T" . $n, "expires_in" => 900 ) ); return; }
+if( strpos( $p, "/refuse" ) === 0 && ( strpos( $p, "/refuse-all" ) === 0 || $auth === "Bearer T1" ) ) { http_response_code( 401 ); echo json_encode( array( "error" => array( "code" => "AUTHN_INVALID_TOKEN", "message" => "Invalid Request Token.", "message_id" => "test-0002" ) ) ); return; }
 if( strpos( $p, "/ipr" ) === 0 ) { http_response_code( 403 ); echo json_encode( array( "error" => array( "code" => "NETWORK_IP_RESTRICTED", "message" => "API Access is IP restricted.", "message_id" => "test-0001" ) ) ); return; }
 if( strpos( $p, "/gone" ) === 0 ) { http_response_code( 404 ); header( "Content-Type: text/html" ); echo "<html>Not Found</html>"; return; }
 if( strpos( $p, "/denied" ) === 0 ) { echo json_encode( array( "msg" => "Access denied" ) ); return; }
@@ -126,6 +129,19 @@ eq( array( strpos( $o4, 'PAR [[{"name":"a"}],"HTTP 404"]' ) !== FALSE, strpos( $
 eq( array( strpos( $o5, 'invalid_client: Client authentication failed' ) !== FALSE, strpos( $o5, 'NOT STOPPED' ), strpos( $o6, 'HTTP 404' ) !== FALSE, strpos( $o6, 'NOT STOPPED' ),
         strpos( $o7, 'E003: Object Not Unique' ) !== FALSE, strpos( $o7, 'NOT STOPPED' ) ),
     array( TRUE, FALSE, TRUE, FALSE, TRUE, FALSE ), 'token (OAuth error), a failed write request (POST), _errors: stop with the reason' );
+
+// the API refuses a token it has just issued: a new token, the same request again - not the end of the export
+$new = 'file_put_contents( ' . var_export( $dir . '/n', TRUE ) . ', "0" ); $c->url_token = "http://127.0.0.1:' . $port . '/token-n"; PanSCMAPIConnector::$tokenRetryWait = array( 0, 0 ); ';
+list( $rc8, $o8 ) = $run( $new . '$r = $c->getSCMResourceAllParallel( array( "a" => "/refuse/1", "b" => "/refuse/2", "c" => "/refuse/3" ), 200, 3 ); print "PAR " . json_encode( array_map( function( $x ) { return array( count( $x["data"] ), $x["errors"] ); }, $r ) ) . " " . $c->access_token;' );
+list( $rc9, $o9 ) = $run( $new . '$r = $c->getSCMResourceAll( "/refuse/1" ); print "ALL " . count( $r["data"] ); $c->access_token = "T1"; $r = $c->getSCMapi( "/refuse/x" ); print " ONE " . $r["total"]; $c->access_token = "T1"; $r = $c->sendSCMAPIRequest( "POST", $c->url_api . "/refuse/w", "{}" ); print " POST " . $r["http_code"];' );
+list( $rc10, $o10 ) = $run( $new . '$c->getSCMResourceAllParallel( array( "a" => "/refuse-all/1" ) ); print "NOT STOPPED";' );
+list( $rc11, $o11 ) = $run( $new . '$c->getSCMResourceAll( "/refuse-all/1" ); print "NOT STOPPED";' );
+eq( array( $rc8, strpos( $o8, 'PAR {"a":[1,null],"b":[1,null],"c":[1,null]} T2' ) !== FALSE, substr_count( $o8, 'access token refused by the API' ) >= 1 ),
+    array( 0, TRUE, TRUE ), 'token refused, parallel requests: one new token for all of them, every list complete' );
+eq( array( $rc9, strpos( $o9, 'ALL 1' ) !== FALSE, strpos( $o9, ' ONE 1' ) !== FALSE, strpos( $o9, ' POST 200' ) !== FALSE ), array( 0, TRUE, TRUE, TRUE ),
+    'token refused, single requests (list, getSCMapi, POST): repeated with a new token' );
+eq( array( $rc10 !== 0, strpos( $o10, 'AUTHN_INVALID_TOKEN' ) !== FALSE, strpos( $o10, 'NOT STOPPED' ), $rc11 !== 0, substr_count( $o11, 'access token refused by the API' ), strpos( $o11, 'NOT STOPPED' ) ),
+    array( TRUE, TRUE, FALSE, TRUE, 2, FALSE ), 'every token refused: stops with the reason after the retries' );
 
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )

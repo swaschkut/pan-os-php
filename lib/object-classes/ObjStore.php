@@ -178,6 +178,26 @@ class ObjStore
     }
 
     /**
+     * true when this store holds an object of that name - hasZoneNamed(), hasCertificateNamed(), … of the stores call it
+     * (they called a method no store had: "Call to undefined method ZoneStore::has()")
+     * @param object|string $obj an object (its name is taken) or a name
+     */
+    public function has($obj, $caseSensitive = TRUE)
+    {
+        $name = is_object($obj) ? (string)$obj->name() : (string)$obj;
+        if( $caseSensitive && isset($this->nameIndex[$name]) )
+            return TRUE;
+        foreach( $this->o as $o )
+        {
+            if( !is_object($o) || !method_exists($o, 'name') )
+                continue;
+            if( $caseSensitive ? $o->name() === $name : strtolower((string)$o->name()) === strtolower($name) )
+                return TRUE;
+        }
+        return FALSE;
+    }
+
+    /**
      * Returns 'true' if this object is in the store
      *
      */
@@ -379,6 +399,21 @@ class ObjStore
     }
 
     /**
+     * the name of this store at its owner ("zoneStore", "securityProfileGroupStore", …): the property of the owner
+     * that holds it. resultingObjectSet() asks every store for it and only six store classes had the method ("Call to
+     * undefined method SecurityProfileGroupStore::storeName()", e.g. type=securityprofilegroup with
+     * loadpanoramapushedconfig)
+     */
+    public function storeName()
+    {
+        if( is_object($this->owner) )
+            foreach( get_object_vars($this->owner) as $property => $value )
+                if( $value === $this )
+                    return $property;
+        return lcfirst(get_class($this));
+    }
+
+    /**
      * Returns an Array with all Address|AddressGroup inside this store
      * @return Tag[]|Schedule[]
      */
@@ -432,7 +467,7 @@ class ObjStore
         if( !( $location instanceof DeviceGroup ) )
         {
             foreach( $source->refrules as $ref )
-                $target->addReference( $ref );
+                $target->adoptReference( $ref );
             return;
         }
 
@@ -449,7 +484,7 @@ class ObjStore
             // static method of the trait ReferenceableObject, called through a class that uses it
             $refLocation = Address::findLocationOwner( $ref );
             if( $refLocation === null || isset($chain[spl_object_id($refLocation)]) )
-                $target->addReference( $ref );
+                $target->adoptReference( $ref );
         }
     }
 

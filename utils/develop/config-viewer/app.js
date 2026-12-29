@@ -97,6 +97,17 @@ const VIEWER_MENU = [
     ['Objects', 'security-profiles', 'Security Profiles', 'securityprofile'],
     ['Objects', 'security-profile-groups', 'Security Profile Groups', 'securityprofilegroup'],
     ['Objects', 'log-forwarding', 'Log Forwarding', 'log-profile'],
+    ['Objects', 'decryption-profiles', 'Decryption Profiles', 'profile', { profiletype: 'decryption', one: 'Decryption profile', classes: ['DecryptionProfile'] }],
+    ['Objects', 'hip-objects', 'HIP Objects', 'profile', { profiletype: 'hip-objects', one: 'HIP object', classes: ['HipObjectsProfile'] }],
+    ['Objects', 'hip-profiles', 'HIP Profiles', 'profile', { profiletype: 'hip-profiles', one: 'HIP profile', classes: ['HipProfilesProfile'] }],
+    ['Objects', 'data-patterns', 'Data Patterns', 'profile', { profiletype: 'data-objects', one: 'Data pattern', classes: ['DataObjectsProfile'] }],
+    ['Objects', 'packet-broker-profiles', 'Packet Broker Profiles', 'profile', { profiletype: 'packet-broker', one: 'Packet broker profile', classes: ['PacketBrokerProfile'] }],
+    ['Objects', 'gtp-profiles', 'GTP Profiles', 'profile', { profiletype: 'gtp', one: 'GTP profile', classes: ['GTPProfile'] }],
+    ['Objects', 'sdwan-path-quality', 'SD-WAN Path Quality', 'profile', { profiletype: 'sdwan-path-quality', one: 'SD-WAN path quality profile', classes: ['SDWanPathQualityProfile'] }],
+    ['Objects', 'sdwan-saas-quality', 'SD-WAN SaaS Quality', 'profile', { profiletype: 'sdwan-saas-quality', one: 'SD-WAN SaaS quality profile', classes: ['SDWanSaasQualityProfile'] }],
+    ['Objects', 'sdwan-traffic-distribution', 'SD-WAN Traffic Distribution', 'profile', { profiletype: 'sdwan-traffic-distribution', one: 'SD-WAN traffic distribution profile', classes: ['SDWanTrafficDistributionProfile'] }],
+    ['Objects', 'sdwan-error-correction', 'SD-WAN Error Correction', 'profile', { profiletype: 'sdwan-error-correction', one: 'SD-WAN error correction profile', classes: ['SDWanErrorCorrectionProfile'] }],
+    ['Objects', 'variables', 'Variables', 'variable'],
     ['Objects', 'threats', 'Threats', 'threat'],
     ['Policies', 'rule-security', 'Security', 'rule', { ruletype: 'security', window: 'rule', one: 'Security rule' }],
     ['Policies', 'rule-nat', 'NAT', 'rule', { ruletype: 'nat', window: 'rule', one: 'NAT rule' }],
@@ -130,6 +141,7 @@ const VIEWER_MENU = [
     ['Device', 'devices', 'Devices', 'device'],
     ['Device', 'certificates', 'Certificates', 'certificate'],
     ['Device', 'certificate-profiles', 'Certificate Profiles', 'certificate-profile'],
+    ['Device', 'scep-profiles', 'SCEP', 'profile', { profiletype: 'scep', one: 'SCEP profile', classes: ['SCEPProfile'] }],
     ['Device', 'ssl-tls-profiles', 'SSL/TLS Service Profiles', 'ssl-tls-service-profile'],
     // DNS rules are comparable to the threat rules (no policies): both under Other
     ['Other', 'threat-rules', 'Threat Rules', 'threat-rule'],
@@ -203,7 +215,7 @@ async function showViewer(config, preset) {
                 onclick: () => run(() => showSystem(viewerContext)) }))].filter(x => x), ...VIEWER_MENU_SECTIONS.map(sec => {
             const list = entries.filter(e => e.section === sec && (entryOffered(e) || e.id === cur.id));
             return list.length === 0 ? null : el('div', { class: 'vsec' }, el('div', { class: 'vsechead', text: sec }),
-                list.map(e => el('button', { type: 'button', class: 'ventry' + (e.id === cur.id ? ' on' : ''), text: e.label, title: e.type + (e.ruletype ? ' / ' + e.ruletype : '') + (e.filter ? ' - ' + e.filter : ''),
+                list.map(e => el('button', { type: 'button', class: 'ventry' + (e.id === cur.id ? ' on' : ''), text: e.label, title: e.type + (e.ruletype ? ' / ' + e.ruletype : '') + (e.profiletype ? ' / ' + e.profiletype : '') + (e.filter ? ' - ' + e.filter : ''),
                     onclick: () => run(async () => { if (e.id === cur.id && !cur.noBase) return; cur = e; state.viewerEntry[pid] = e.id; filter.value = ''; typeChanged(); drawMenu(); await load(false); }) })));
         }).filter(x => x));
     }
@@ -258,7 +270,7 @@ async function showViewer(config, preset) {
     filterLocations();
     let locationsLoaded = false;
     let locData = null;
-    const locationInfo = { config: null, ancestor: false, version: null, predefined: [] };
+    const locationInfo = { config: null, ancestor: false, version: null, predefined: [], labels: {} };
     // Panorama, network types (zones, interfaces, routers, …): no device groups - template= picks the template /
     // template stack; location: shared (= the PANConf of the template, where the objects live) or one of its vsys
     // (what the vsys imports)
@@ -301,7 +313,8 @@ async function showViewer(config, preset) {
             // is the tooltip
             groups = [...new Set(locs.map(l => l.group || l.kind))].map(k => el('optgroup', { label: kinds[k] || k },
                 locs.filter(l => (l.group || l.kind) === k).map(l => {
-                    const o = el('option', { value: l.name, text: l.depth > 0 ? '\u00a0'.repeat(l.depth * 3 - 2) + '\u2514\u00a0' + l.name : l.name });
+                    const shown = locationLabel(locationInfo, l.name);
+                    const o = el('option', { value: l.name, text: l.depth > 0 ? '\u00a0'.repeat(l.depth * 3 - 2) + '\u2514\u00a0' + shown : shown });
                     if (l.parent) o.dataset.parent = l.parent;
                     if (l.parent) {
                         const path = [l.name];
@@ -322,7 +335,9 @@ async function showViewer(config, preset) {
         locationsLoaded = true;
         const r = await api('GET', base() + '/locations').catch(() => null);
         if (r) Object.assign(locationInfo, { config: r.config, ancestor: !!r.ancestor, version: Number.isInteger(r.version) ? r.version : null,
-            predefined: Array.isArray(r.predefined) ? r.predefined : [] });
+            predefined: Array.isArray(r.predefined) ? r.predefined : [],
+            // SCM: name -> display name (Strata Cloud Manager shows "Global" for All)
+            labels: Object.fromEntries((r.locations || []).filter(l => typeof l.label === 'string' && l.label !== '').map(l => [l.name, l.label])) });
         if (r) {
             // the rule base of this PAN-OS version: authentication (8.0 and later) / captive portal (before)
             if (!entryOffered(cur) && cur.ruletype) {
@@ -431,6 +446,43 @@ async function showViewer(config, preset) {
     // on the saved version, its file in the tab "Exports" of the project; not with access limited to locations / types
     const exportEl = exportBox({ pid, cid: () => state.config.cid, type: () => type.value, query: () => query(), dirty: () => !!(lastStatus && lastStatus.dirty), allowed: !p.scope && !p.types });
     const heading = el('h3', { class: 'vheading' });
+    // a project of an SCM tenant: the list shown read again from SCM alone - of every location or of the chosen one; the
+    // rest of the configuration stays as in the last import; the result is a new version (POST …/import/runs {sync})
+    const syncOne = el('input', { type: 'checkbox' });
+    const syncOneField = el('label', { class: 'syncone', title: 'only the folder / snippet / device chosen under Location - a few queries instead of one per folder' }, syncOne, ' only this location');
+    const syncBtn = el('button', { type: 'button', text: 'Sync from SCM', title: 'reads this list again from the SCM tenant (read only, with your API key of the tenant) - everything else stays as in the last import; the result is a new version',
+        onclick: () => run(async () => {
+            const one = syncOne.checked && location.value && location.value !== 'any';
+            const fol = syncFollows();
+            if (!confirm('Read "' + cur.label + '" of ' + (one ? location.value : 'every folder / snippet / device') + ' again from SCM?\n\n'
+                + (fol.length ? 'Read as well, when the objects read refer to them (and the last import has them): ' + fol.join(', ') + '.\n\n' : '')
+                + (one ? 'Of this location also what it inherits: changed and new objects are updated at their owners.\n\n' : '')
+                + 'Everything else stays as in the last import. The result is a new version'
+                + (lastStatus && lastStatus.dirty ? ' - the unsaved changes of this version are not in it.' : '.'))) return;
+            const job = await api('POST', 'projects/' + pid + '/import/runs', Object.assign({ sync: true, type: cur.type }, cur.type === 'rule' ? { ruletype: ruletype.value } : {}, one ? { location: location.value } : {}));
+            syncBtn.disabled = true;
+            message('sync queued - it becomes a new version when it is done (Runs and project files)');
+            const t = setInterval(async () => {
+                const x = await api('GET', 'projects/' + pid + '/runs/' + job.jid).catch(() => null);
+                if (!x || x.state === 'queued' || x.state === 'running') return;
+                clearInterval(t); syncBtn.disabled = false;
+                if (x.state === 'done') message('sync done - a new version of the project: open it from the project (Configuration versions)' + (x.error ? '. Attention: ' + x.error : ''), x.error ? 'error' : undefined);
+                else message('sync ' + x.state + ': ' + (x.error || 'see Runs and project files'), 'error');
+            }, 2000);
+            state.timers.push(t);
+        }) });
+    // what the sync reads besides the list: the lists its objects refer to (project.scm_sync.follows)
+    const syncFollows = () => ((p.scm_sync || {}).follows || {})[cur.type === 'rule' ? 'rule:' + ruletype.value : cur.type] || [];
+    const syncHint = el('span', { class: 'muted synchint' });
+    const syncBox = el('span', { class: 'syncbox', hidden: true }, syncBtn, syncOneField, syncHint);
+    const syncShow = () => {
+        const s = p.scm_sync;
+        syncBox.hidden = !(s && canWrite && !(p.types || p.scope) && s.types.includes(cur.type) && (cur.type !== 'rule' || s.ruletypes.includes(ruletype.value)));
+        syncOneField.hidden = !location.value || location.value === 'any' || location.value === 'predefined';
+        if (syncOneField.hidden) syncOne.checked = false;
+        const fol = syncFollows();
+        syncHint.textContent = fol.length ? 'also reads what the list refers to, when used: ' + fol.join(', ') : 'refers to no other list';
+    };
     const info = el('span', { class: 'muted' });
     const tableWrap = el('div', { class: 'tablewrap' });
     const pager = el('div', { class: 'pager' });
@@ -477,6 +529,7 @@ async function showViewer(config, preset) {
         drawExtra();
         exportEl.draw();
         heading.textContent = cur.section + ' › ' + cur.label;
+        syncShow();
         action.value = '';
         actionChanged();
     }
@@ -497,6 +550,7 @@ async function showViewer(config, preset) {
         if (type.value === 'rule') q.set('ruletype', ruletype.value);
         if (type.value === 'securityprofile') q.set('securityprofiletype', sptype.value);
         if (type.value === 'device') q.set('devicetype', devtype.value);
+        if (type.value === 'profile' && cur.profiletype) q.set('profiletype', cur.profiletype);
         if (view.template) q.set('template', view.template);
         const extra = (state.extraCols || {})[type.value] || [];
         if (extra.length) q.set('columns', extra.join('|'));
@@ -645,7 +699,7 @@ async function showViewer(config, preset) {
                 const win = cur.window && typeof r.name === 'string' && r.name !== '' && r.location;
                 const row = el('tr', win ? { class: 'clickable' + (typeof r.effective === 'string' && r.effective !== 'used' ? ' overridden' : ''), title: 'open ' + r.name, onclick: (ev) => { if (ev.target.closest('button, a')) return; run(() => openObject(viewerContext, r)); } } : {}, view.columns.map(c => {
                     if (c === 'refcount' && refs) return el('td', { class: 'refcell' }, refButton());
-                    const t = cell(r[c]);
+                    const t = c === 'location' ? locationLabel(locationInfo, cell(r[c])) : cell(r[c]);
                     // effective view: the copy a firewall of the location gets, or the one it is hidden by
                     if (c === 'effective' && t) return el('td', {}, el('span', { class: 'badge ' + (t === 'used' ? 'effused' : 'effover'), text: t }));
                     return el('td', { text: t, title: t.length > 40 ? t : null });
@@ -673,6 +727,7 @@ async function showViewer(config, preset) {
         if (profile) q.set('profile', profile);
         if (cur.type === 'rule') q.set('ruletype', ruletype.value);
         if (cur.type === 'securityprofile') q.set('securityprofiletype', spTypeOf({ type: cls }));
+        if (cur.type === 'profile' && cur.profiletype) q.set('profiletype', cur.profiletype);
         return api('GET', base() + '/object?' + q.toString());
     }
 
@@ -724,12 +779,13 @@ async function showViewer(config, preset) {
         el('div', { class: 'viewer' }, menu, el('div', { class: 'vmain' },
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(() => load(false)); } },
                 tplField, field('Location', el('div', { class: 'locpick' }, locFilter, location, locCount)), dgScopeField, sameNameField, spField, devField, el('label', { class: 'grow' }, 'pan-os-php filter (runs on the server)', filterBox),
-                el('button', { class: 'primary', type: 'submit', text: 'Show' }), el('button', { type: 'button', text: 'Reload', onclick: () => run(() => load(true)) })),
+                el('button', { class: 'primary', type: 'submit', text: 'Show' }), el('button', { type: 'button', text: 'Reload', onclick: () => run(() => load(true)) }), syncBox),
             heading,
             el('div', { class: 'row' }, field('Quick filter (in the browser)', quick), extraBox, exportEl, info),
             tableWrap, pager, changesCard, changeBox)));
     // a new location / device group scope / same-name choice / profile or device type: the list at once (no "Show")
     for (const sel of [tplSel, location, dgScope, sameName, sptype, devtype]) if (sel) sel.addEventListener('change', () => { view.page = 1; run(() => load(false)); });
+    location.addEventListener('change', syncShow);
     drawMenu();
     typeChanged();
     if (preset) {

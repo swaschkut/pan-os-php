@@ -154,6 +154,8 @@ IKEprofileCallContext::$supportedActions[] = array(
 
                 $lines .= $context->encloseFunction($object->encryption);
 
+                // ( a profile without a lifetime: an empty cell )
+                $text = "";
                 if( $object->lifetime_seconds != "" )
                     $text = $object->lifetime_seconds . " seconds";
 
@@ -179,12 +181,7 @@ IKEprofileCallContext::$supportedActions[] = array(
                 }
                 if( $addUsedInLocation )
                 {
-                    $refTextArray = array();
-                    foreach( $object->getReferences() as $ref )
-                    {
-                        $location = PH::getLocationString($object->owner);
-                        $refTextArray[$location] = $location;
-                    }
+                    $refTextArray = PH::locationsOfUse( $object );
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }

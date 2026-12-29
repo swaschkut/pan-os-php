@@ -135,7 +135,7 @@ UTIL scripts under development
 
 - **spiffy.php** : extract Fawkes XML configuration, from a spiffy XML configuration file 
 
-- **ssh_connector.php** : this script use SSH to connect to 3rd party vendor devices or also Palo Alto Networks to download the FW configuration which then can be used by Expedition-Converter for migration to a valid PAN-OS XML configuration file.
+- **ssh_connector.php** : this script use SSH to connect to 3rd party vendor devices or also Palo Alto Networks to download the FW configuration which then can be used by the migration parser (pan-os-php_migration) for the migration to a valid PAN-OS XML configuration file.
 
 - **system-log.php** : display and filter of device system log  - please use 'shadow-json' for automation usage
 

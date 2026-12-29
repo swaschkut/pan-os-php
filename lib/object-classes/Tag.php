@@ -385,7 +385,8 @@ class Tag
      */
     public function getColor(): string
     {
-        $ret = $this->color;
+        // a placeholder (a tag a rule names that is no object: no XML) has no colour
+        $ret = (string)$this->color;
 
         $lsearch = array_search($this->color, self::$TagColors);
         if( $lsearch !== FALSE )

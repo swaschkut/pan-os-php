@@ -21,7 +21,7 @@
  * config-viewer API. JSON only. Routes (api.php/<route>):
  *   POST login, POST logout, GET me, POST password, GET meta, GET playbooks, GET playbooks?all=1 + PUT playbooks (admin)
  *   GET|POST keys, POST keys/generate (API key from user + password), PUT|DELETE keys/<kid> (own API keys), PUT keys/token-access (what API tokens may do with them), GET|POST ldap, PUT|DELETE ldap/<qid> (own LDAP queries), GET|PUT network (admin), PUT offline (admin: offline mode, no internet), GET diagnostics, GET diagnostics/file?note= (admin: encrypted for the support), PUT projects/<pid>/network (owner), PUT projects/<pid>/mcp (owner), POST projects/<pid>/import/runs
- *   GET central, POST central/appid|geoip[/runs], DELETE central/appid|geoip (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
+ *   GET central, POST central/appid|geoip|dlp[/runs], DELETE central/appid|geoip|dlp (admin); GET|POST|DELETE projects/<pid>/appid, POST projects/<pid>/appid/runs
  *   POST projects/<pid>/configs/<cid>/device-write/runs {kid, mode dry-run|apply, dry_run}, POST projects/<pid>/device-commit/runs {kid}, POST projects/<pid>/device-push/runs {kid, devicegroups}, GET approvals, POST projects/<pid>/runs/<jid>/approval {decision approve|refuse}
  *   GET|POST csp/shares, DELETE csp/shares/<id> (the owner shares a CSP account: user, perms read|sync, parts), GET csp/accounts (own + shared), GET csp/<csp>/<part>?serial=&q=&offset=&limit=&owner=, POST csp/<csp>/sync {full, owner}; GET|POST user-tokens, DELETE user-tokens/<tid> (API tokens without project: csp_perms, csp_ids)
  *   GET panw-data, GET panw-data/<source>?<filter>=…&offset=&limit=, GET panw-data/<source>/export?format=csv|json&<filter>=…, GET panw-data/trace[?download=1] (the user's last live queries), POST panw-data/<source>/calc {input} (the calculator of a source, e.g. the credits estimators), GET panw-data/support (the copy of the support portal of the user), POST panw-data/support/sync {csp, full}, POST panw-data/support/refresh {csp, serial}, PUT panw-data/support/auto {csp, on}, POST / GET panw-data/support/licences (the licence files of a device), POST panw-data/support/download {csp, kind, content, file}, GET panw-data/support/files[/<folder>/<file>], DELETE panw-data/support/files/<folder>/<file>
@@ -29,6 +29,7 @@
  *   GET|POST users, PUT|DELETE users/<name> (network, conntest, ssh, hosts), POST users/<name>/password, GET audit   (admin)
  *   GET plugin-pages/<plugin>-<page>?<params> (a global page of a plug-in: its reports), POST plugin-pages/<plugin>-<page>/blocks/<block>/action?<params> {action, kid, values}, GET plugin-pages/<plugin>-<page>/blocks/<block>/export?<params>&format=; a project page: …/projects/<pid>/pages/<plugin>-<page>/blocks/<block>/action | export
  *   GET update (version, newer one?), POST update/check, POST update {"force": bool}     (update: admin or a user allowed to)
+ *   POST update/channel {"channel": name}    change to another channel (admin, in the browser only)
  *   PUT projects/<pid> {name} (rename, owner), GET projects/<pid>/members/candidates (the users to add, owner)
  *   POST conntest (connection test), GET|POST requests, DELETE requests/<rid> (own requests: network to hosts, connection test),
  *   GET requests?all=1, PUT requests/<rid> (admin: approve / reject)
@@ -38,7 +39,7 @@
  *   GET|POST projects/<pid>/tokens, DELETE projects/<pid>/tokens/<tid>                (API tokens for scripts)
  *   GET|POST projects/<pid>/configs, DELETE projects/<pid>/configs/<cid>, GET …/<cid>/download
  *   GET …/<cid>/<resource>[/<name>], POST …/<cid>/<resource>/actions            (REST per type, e.g. addresses, rules)
- *   POST …/<cid>/stats/runs; GET projects/<pid>/runs[/<jid>[/files/<name>]], DELETE projects/<pid>/runs/<jid>   (jobs)
+ *   POST …/<cid>/stats/runs; GET projects/<pid>/runs[/<jid>[/files/<name>|/zip]], DELETE projects/<pid>/runs/<jid>   (jobs)
  *   GET …/<cid>/objects, GET …/<cid>/status, POST …/<cid>/change, POST …/<cid>/undo, POST …/<cid>/save, POST …/<cid>/discard
  *   POST mcp                                       (MCP server, Streamable HTTP, API token only: lib/ViewerMcp.php)
  *   GET ssh, POST ssh/sessions {kid | host, port, user, password; transcript, cols, rows}, GET ssh/sessions/<sid>/output?since=&wait=,
@@ -319,6 +320,14 @@ try
             viewerOut( array( 'playbooks' => $app->playbooksSet( viewerBody()['enabled'] ?? null ) ) );
         }
     }
+    // the rule sets of type=config-validation shipped with pan-os-php (the template of a new rule set in the editor)
+    if( $key === 'GET validation-default' && count( $route ) === 1 )
+    {
+        viewerAudit( 200 );
+        header( 'Content-Type: application/json' );
+        readfile( $app->validationDefaultFile( isset( $_GET['area'] ) && $_GET['area'] === 'network' ? 'network' : 'device' ) );
+        exit;
+    }
     // the BP JSON shipped with pan-os-php (the template of a new BP JSON in the editor)
     if( $key === 'GET bp-default' && count( $route ) === 1 )
     {
@@ -337,11 +346,11 @@ try
     {
         $mayUpdate = $app->updateAllowed( $user );
         if( $method === 'GET' && count( $route ) === 1 )
-            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) );
+            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) + ( $admin ? array( 'channel' => $app->channelInfo() ) : array() ) );
         if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'check' )
         {
             $app->updateCheck( TRUE, $admin ? 0 : ViewerApp::$updateCheckUser );
-            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) );
+            viewerOut( $app->updateInfo( $mayUpdate ) + array( 'offline_set' => (bool)$admin && !$byToken ) + ( $admin ? array( 'channel' => $app->channelInfo() ) : array() ) );
         }
         if( !$mayUpdate )
             throw new ViewerException( 'not found', 404 );
@@ -350,6 +359,16 @@ try
             $b = viewerBody();
             $viewerAudit['body'] = array( 'maintenance' => !empty( $b['on'] ) ? 'on' : 'off', 'reason' => is_string( $b['reason'] ?? null ) ? substr( $b['reason'], 0, 200 ) : '' );
             viewerOut( $app->maintenanceRequest( $user, !empty( $b['on'] ), is_string( $b['reason'] ?? null ) ? $b['reason'] : '' ) );
+        }
+        // the change of the channel: an administrator in the browser only (not with an API token)
+        if( $method === 'POST' && count( $route ) === 2 && $route[1] === 'channel' )
+        {
+            if( !$admin || $byToken )
+                throw new ViewerException( 'only an administrator changes the channel, in the browser (not with an API token)', 403 );
+            $b = viewerBody();
+            $name = is_string( $b['channel'] ?? null ) ? substr( $b['channel'], 0, 31 ) : '';
+            $viewerAudit['body'] = array( 'target' => $name );
+            viewerOut( $app->channelRequest( $user, $name ) + array( 'offline_set' => TRUE, 'channel' => $app->channelInfo() ), 202 );
         }
         if( $method === 'POST' && count( $route ) === 1 )
         {
@@ -458,7 +477,7 @@ try
         $b = viewerBody();
         $viewerAudit['body'] = array( 'offline' => !empty( $b['on'] ) && $b['on'] !== 'false' ? 'on' : 'off' );
         $app->offlineSet( $user, $b['on'] ?? FALSE );
-        viewerOut( $app->updateInfo( $app->updateAllowed( $user ) ) + array( 'offline_set' => TRUE ) );
+        viewerOut( $app->updateInfo( $app->updateAllowed( $user ) ) + array( 'offline_set' => TRUE, 'channel' => $app->channelInfo() ) );
     }
     // network for runs (administrator): on / off, allow list, deny list
     if( $r0 === 'network' && count( $route ) === 1 )
@@ -477,6 +496,23 @@ try
         $what = $route[1] ?? '';
         if( $method === 'GET' && $n === 1 )
             viewerOut( $app->centralInfo( $user ) );
+        // the reference of the predefined Enterprise DLP entries of the installation: from a tenant (a run with the own SCM
+        // key), an uploaded file, back to the one of the image
+        if( $what === 'dlp' )
+        {
+            if( $n === 3 && $route[2] === 'runs' && $method === 'POST' )
+            {
+                $app->systemProject( $user );
+                viewerOut( $app->jobCreate( $user, ViewerApp::SYSTEM_PID, null, 'dlpref', viewerBody() ), 202 );
+            }
+            if( $n === 2 && $method === 'POST' )
+                viewerOut( $app->dlprefUpload( $user, $_FILES['file'] ?? null ) );
+            if( $n === 2 && $method === 'DELETE' )
+            {
+                $app->dlprefReset( $user );
+                viewerOut( array( 'ok' => TRUE ) );
+            }
+        }
         if( in_array( $what, array( 'appid', 'geoip' ), TRUE ) )
         {
             if( $n === 3 && $route[2] === 'runs' && $method === 'POST' )
@@ -680,7 +716,15 @@ try
             header( 'Content-Type: ' . $mime );
             header( 'X-Content-Type-Options: nosniff' );
             header( "Content-Security-Policy: default-src 'none'; sandbox" );
-            header( 'Cache-Control: private, max-age=3600' );
+            // kept by the browser, but asked again every time: a picture an update changed (e.g. its background) is shown at once
+            $etag = '"' . md5_file( $path ) . '"';
+            header( 'Cache-Control: private, no-cache' );
+            header( 'ETag: ' . $etag );
+            if( trim( (string)( $_SERVER['HTTP_IF_NONE_MATCH'] ?? '' ) ) === $etag )
+            {
+                http_response_code( 304 );
+                exit;
+            }
             header( 'Content-Length: ' . filesize( $path ) );
             readfile( $path );
             exit;
@@ -1006,6 +1050,7 @@ try
         // runs (jobs): …/projects/<pid>/runs                      GET  list
         //              …/projects/<pid>/runs/<jid>                GET  state + result files, DELETE cancel / delete
         //              …/projects/<pid>/runs/<jid>/files/<name…>  GET  one result file
+        //              …/projects/<pid>/runs/<jid>/zip            GET  all result files as one zip
         //              …/projects/<pid>/runs/<jid>/stats-compare?other=<jid>  GET  two stats runs compared
         //              …/projects/<pid>/runs/<jid>/diff-view  GET  the differences of a diff run, by object
         //              …/projects/<pid>/exports[?cid=]           GET  the exports (runs of type export) with what was exported
@@ -1084,15 +1129,58 @@ try
                 print $f['content'];
                 exit;
             }
-            if( $n >= 6 && $method === 'GET' && $route[4] === 'files' )
+            // all result files of a run as one zip (an SCM import: its whole export)
+            if( $n == 5 && $method === 'GET' && $route[4] === 'zip' )
             {
-                $f = $app->jobFile( $user, $pid, $route[3], implode( '/', array_map( 'rawurldecode', array_slice( $route, 5 ) ) ) );
+                $d = $app->jobZip( $user, $pid, $route[3] );
+                // removed before it is sent: nothing stays when the download is cut off
+                $size = filesize( $d['path'] );
+                $h = fopen( $d['path'], 'rb' );
+                unlink( $d['path'] );
                 $viewerAudit['download'] = TRUE;
                 viewerAudit( 200 );
-                header( 'Content-Type: application/octet-stream' );
+                header( 'Content-Type: application/zip' );
+                header( 'Content-Disposition: attachment; filename="' . $d['name'] . '"' );
+                header( 'X-Content-Type-Options: nosniff' );
+                header( 'Cache-Control: no-store' );
+                header( 'Content-Length: ' . $size );
+                fpassthru( $h );
+                exit;
+            }
+            if( $n >= 6 && $method === 'GET' && $route[4] === 'files' )
+            {
+                $name = implode( '/', array_map( 'rawurldecode', array_slice( $route, 5 ) ) );
+                // ?zip=1: the file as a zip - a large result in a fraction of its size
+                $asZip = isset( $_GET['zip'] ) && $_GET['zip'] === '1';
+                $f = $asZip ? $app->jobFileZip( $user, $pid, $route[3], $name ) : $app->jobFileDownload( $user, $pid, $route[3], $name );
+                $h = null;
+                if( isset( $f['path'] ) )
+                {
+                    // sent from the disk in pieces: a file of any size, nothing of it in memory
+                    $size = filesize( $f['path'] );
+                    $h = fopen( $f['path'], 'rb' );
+                    // the zip is removed before it is sent: nothing stays when the download is cut off
+                    if( $asZip )
+                        unlink( $f['path'] );
+                    if( $h === FALSE )
+                        throw new ViewerException( 'the file can not be read', 500 );
+                }
+                $viewerAudit['download'] = TRUE;
+                viewerAudit( 200 );
+                header( 'Content-Type: ' . ( $asZip ? 'application/zip' : 'application/octet-stream' ) );
                 header( 'Content-Disposition: attachment; filename="' . preg_replace( '/[^A-Za-z0-9._-]/', '_', $f['name'] ) . '"' );
-                header( 'Content-Length: ' . strlen( $f['content'] ) );
-                print $f['content'];
+                header( 'X-Content-Type-Options: nosniff' );
+                header( 'Content-Length: ' . ( $h !== null ? $size : strlen( $f['content'] ) ) );
+                if( $h === null )
+                {
+                    print $f['content'];
+                    exit;
+                }
+                // a slow line: the download of some hundred MB is not cut off by the time limit; no output buffer holds the file
+                set_time_limit( 0 );
+                while( ob_get_level() > 0 )
+                    ob_end_clean();
+                fpassthru( $h );
                 exit;
             }
         }
@@ -1180,7 +1268,7 @@ catch( ViewerException $e )
 {
     $code = $e->getCode();
     // a refused download is logged as well
-    if( $viewerAudit['method'] === 'GET' && preg_match( '#/download$|/runs/[0-9a-f]+/(files|sensitive)/#', $viewerAudit['route'] ) )
+    if( $viewerAudit['method'] === 'GET' && preg_match( '#/download$|/runs/[0-9a-f]+/((files|sensitive)/|zip$)#', $viewerAudit['route'] ) )
         $viewerAudit['download'] = TRUE;
     viewerOut( array( 'error' => $e->getMessage() ) + ( $e instanceof ViewerDetailException ? array( 'details' => $e->details ) : array() )
         + ( $e instanceof ViewerFieldException ? array( 'fields' => (object)$e->fields ) : array() ), $code >= 400 && $code < 600 ? $code : 400 );

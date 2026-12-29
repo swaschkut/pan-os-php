@@ -34,6 +34,9 @@ class ManagedDevice
     public $template;
     public $template_stack;
 
+    /** @var VariableStore|null its override of variables in its template stack (VariableUses::bindPanorama) */
+    public $variableStore = null;
+
     public $deviceContainer;
     public $vsysContainer;
 

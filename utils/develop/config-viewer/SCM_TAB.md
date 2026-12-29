@@ -25,6 +25,7 @@ infrastructure and connections, identity, deployment, licences, monitoring.
 | | Mobile User Explicit Proxy | `explicit-proxy/*` |
 | | Prisma Browser | `prisma-browser/*` |
 | **Identity & Access** | Service accounts | `iam/*` (`scm_iam_export.php`) - never a secret |
+| **Enterprise DLP** | DLP configuration | `dlp/*` (`scm_pa_export.php area=dlp`, README_pa_export.md "dlp") |
 | **Cloud Identity Engine (CIE)** | (later) | CIE API |
 | **Configuration** | Config versions and push status | `scm_config-versions.php` |
 | | Variables | folder / snippet / device (pan-os-php `DeviceVariables`, already in the configuration) |
@@ -132,6 +133,9 @@ A page shows endpoints of one area of `scm_pa_export.php` (`ViewerApp::SCM_PA_PA
 | Mobile User Explicit Proxy | explicit-proxy | all of the area (internal UI API) |
 | Prisma Browser | prisma-browser | all of the area |
 | Service accounts (Identity & Access) | iam | all of the area |
+| DLP configuration (Enterprise DLP) | dlp | all of the area |
+| CIE (Cloud Identity Engine) | cie | all of the area; the groups of the directories only with the tick "also the groups" of Read live (slow), else their number; the page lists what no API returns (not checked) |
+| Licences and instances (Tenant) | tenant | all of the area |
 
 - **States**: from the SCM import of the project (`scm-export area=config,infra`) and from "Read live" (run `scm-pa`:
   `pan-os-php type=scm-export in=scm-api://<TSG> area=<area>` with the SCM key of the user - network as for an import,
@@ -145,4 +149,5 @@ A page shows endpoints of one area of `scm_pa_export.php` (`ViewerApp::SCM_PA_PA
 - **Compare** (button tab, per endpoint when its card is opened, at most 1000 keys / changes per list shown): two states with `SCMPrismaAccessCompare` - the same as `scm_pa_compare.php` on the CLI:
   added / removed entries (by their key field), changed fields (path: old -> new).
 - the internal UI API (PAA, explicit proxy, GP portal / clientless) is region specific: scm_pa_export.php
-  `ui-api-host=` (default the EU host); otherwise these endpoints are "not available".
+  the host is found with the run (Subscription Service, else the known hosts are asked), `ui-api-host=` overrides it - in the viewer the *UI API host* of the SCM key (Account, My API keys);
+  otherwise these endpoints are "not available".

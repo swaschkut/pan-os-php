@@ -329,7 +329,7 @@ A self-signed certificate: switch off "SSL certificate verification" in the Post
 | `projects/<pid>/configs/<cid>/ldap-users/runs` | POST | write | users of the security rules of a version against the LDAP of a query (`qid`, `action` `show` / `remove`): `type=rule actions=user-check-ldap`; `remove` → result configuration (`…/save`) |
 | `projects/<pid>/runs/<jid>/convert` | POST | write (no token) | a failed SCM import: only the conversion (`scm-export-xml`) again on the export the run has - no network, no key; the run is queued again (old log → `run-<n>.log`), its result becomes a new version |
 | `projects/<pid>/network` | PUT | owner | network for the runs of the project (`enabled`); works only while the administrator allows it |
-| `projects/<pid>/import/runs` | POST | write | import from a device with an own key: `kid`, `source` (`candidate` / `running`, PAN-OS) → a new version when done; see `docs/6-import-from-devices.md` |
+| `projects/<pid>/import/runs` | POST | write | import from a device with an own key: `kid`, `source` (`candidate` / `running`, PAN-OS) → a new version when done; SCM, one list only: `sync: true`, `type`, `ruletype`, `location` (the rest from the newest import); see `docs/6-import-from-devices.md` |
 | `users/<name>/password` | POST | admin | a new password for the user, made by the viewer → `password` (shown once) |
 | `users/<name>` | DELETE | admin | delete a user and the projects the user owns |
 | `users/<name>` | PUT | admin | what the user may beyond projects: `network`, `conntest`, `update` (start the update of the viewer) - true / false; `hosts` (own allow list) |
@@ -363,12 +363,14 @@ A self-signed certificate: switch off "SSL certificate verification" in the Post
 | `playbooks?all=1` / `playbooks` | GET / PUT | admin | all predefined playbooks with `on`, `usable`, `why` / turn them on: body `enabled` (list of names; only usable ones) |
 | `…/<cid>/diff/runs` | POST | read, whole configuration | queues `type=diff`: this version = `file1`, body `other` (cid) = `file2`; optional `setcommands` (→ `set-commands.txt`, file1 → file2), `noruleordercheck`, `xpath` (an XPath of the configuration: `/config…`, `/policy…`, `/template…`, `/cloud_services…`; never a file) **or** `filter` (file id of a diff filter of the project → `filter=<file>.json`, checked again); no `in=`. **Two parts of this version:** `name1`, `name2` (e.g. two device groups) and `xpath` with `{{name}}` once (e.g. `/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='{{name}}']`) → `file1=<this version> filter=<xpath> name1= name2=`; no `other`, runs or diff filter |
 | `…/runs/<jid>/diff-filter` | POST | write | changes of a finished diff run accepted: body `items` (list of `entry` = index of the diff view, `mode` `expected` / `ignore`, `anyname`), optional `base` (a diff filter file to start from - it stays), `name` → `201` with a **new** project file (kind `difffilter`: `fid`, `name`, `filter`, `changed`) |
+| `…/<cid>/config-validation/runs` | POST | read, whole configuration | queues `type=config-validation` (the device / network settings of the version against a rule set, read only): optional `target` (`device` - the firewall / Panorama itself, default - \| `template:<name>` \| `template-stack:<name>` \| `template-stack:any` \| `firewall:<serial>`), `area` (`device` \| `network`), `rules` (fid of a project file of kind `validation`, default: the rule sets shipped with pan-os-php), `all`. Result files: `config-validation.html`, `config-validation.json` |
+| `validation-default` | GET | signed in | the rule set shipped with pan-os-php (`?area=device` \| `network`) - the start of a new rule set in the editor |
 | `projects/<pid>/runs/<jid>/save` | POST | write | the result configuration (`out.xml`) of a finished playbook run becomes a new version |
 | `…/<cid>/export/runs` | POST | read, whole configuration | an export of a list (tab **Exports**): body `type`, `action` (one of `exports` of the type in `meta`), the query of the list (`location`, `filter`, `ruletype`, `securityprofiletype`, `devicetype`, `template` - checked as for the list) and `args` (the other arguments of the action by name: a value of its `choices`, several as a list or with `\|`, or plain text) → `type=<type> … actions=<action>:<file>,…`; the file name is set by the viewer (`<type>[-<rule / profile / device type>]-<action>.html` / `.csv`) |
 | `projects/<pid>/exports` | GET | read, whole configuration | the exports (runs of type `export`), newest first, with `export` (type, action, file, format, location, filter, args, …), `version` and the files of a finished one; `?cid=` only of one version. Files, view and delete: as runs |
 | `projects/<pid>/runs` | GET | read, whole configuration | the last 200 runs |
 | `projects/<pid>/runs/<jid>` | GET / DELETE | read / who started it or write | `state` (`queued`, `running`, `done`, `failed`, `cancelled`), `files` / cancel an open run, delete a finished one with its files |
-| `projects/<pid>/runs/<jid>/files/<name>` | GET | read, whole configuration | one result file (e.g. `json/debugAPI_string.json`, `run.log`) |
+| `projects/<pid>/runs/<jid>/files/<name>` | GET | read, whole configuration | one result file (e.g. `json/debugAPI_string.json`, `run.log`). A result (XML, HTML, JSON, CSV) is sent from the disk - of any size (an `exportToExcel` of a large Panorama: some hundred MB); a log / text up to 100 MB (its server paths are replaced). `?zip=1`: the file as `<name>.zip` - a fraction of the size; the page offers it ("zip" / "Download as zip") for a file of more than 10 MB. Shown in the page: up to 30 MB |
 | `…/<cid>/playbook` | GET | read | the change list as a pan-os-php playbook: `source=unsaved` (the unsaved changes of the loaded version) or `version` (the changes the version was saved from; `configs` lists `playbook: true` for these) → `header-comment`, `command` (one step per change: `comment`, `type`, `location`, `ruletype`, `filter`, `actions`) |
 | `…/<cid>/object` | GET | read | one object for the object window: query `type`, `location` (of the object, not `any`), `name` (+ `ruletype` / `securityprofiletype`) → `row` (the fields of the list), `model` (scm-v1 item: values, members, tags as lists) |
 | `…/<cid>/objects` | GET | read | query `type`, `location`, `filter`, `ruletype`, `securityprofiletype` → `total`, `columns`, `rows`, `status` (`changes`: the unsaved changes, each `time`, `user`, `type`, `location`, `filter`, `actions`, `field`); starts the worker if needed |
@@ -422,7 +424,7 @@ setting `playbooks` in `viewer.sqlite`); by default only `visibility.json`. Ship
 * no keys `in`, `out`, `projectfolder`, `json` – input, output and folders are set by the run;
 * every step: `type` out of `ViewerApp::PLAYBOOK_TYPES` (types that work on the configuration file only), every
   argument out of `PLAYBOOK_ARGS` (`actions`, `filter`, `location`, `template`, `ruletype`, `securityprofiletype`,
-  `devicetype`, `outputformatset`, `exportCSV`, …) – `in=`, `out=`, `shadow-bpjsonfile=` and anything else is refused;
+  `devicetype`, `outputformatset`, `exportCSV`, `addDefaultHTML`, `pretty`, …) – `in=`, `out=`, `shadow-bpjsonfile=` and anything else is refused;
 * file names (`outputformatset=`, `exportCSV=`, first argument of `export…` actions) are plain names without a path;
   filters that read a file and actions that reach other systems are refused; the `scm` variant of a step is checked
   the same way.
@@ -433,7 +435,8 @@ result files. `POST …/runs/<jid>/save` takes `out.xml` as a new version.
 
 **Large configurations.** The run body takes the memory options of `type=playbook` (all optional, checked):
 `subprocess` (true: every step its own PHP process), `memorythreshold` (MB, 64 - 1048576: a step runs as its own process
-when the container uses more), `debugmemory` (true: memory use per step in `run.log`), `removestagefiles` (true). The
+when the container uses more), `debugmemory` (true: memory use per step in `run.log`), `removestagefiles` (true),
+`inmemory` (true: the configuration is loaded once and stays in memory for every step - faster; not with `subprocess`). The
 page offers them under "Options for large configurations". What they do: [utils/api/v1/playbook/README.md](../../api/v1/playbook/README.md).
 The memory one run may use is the limit of its container - compose: `VIEWER_RUN_MEMORY` in `.env` (default `2g`; also
 `VIEWER_RUN_CPUS`, `VIEWER_RUN_TIMEOUT` in seconds; a comment after the value is fine), then `./panosphp-viewer restart`.
@@ -675,7 +678,7 @@ A plug-in adds to the viewer without changing its code (`lib/ViewerPlugins.php`)
 | What | How it shows |
 |---|---|
 | run types | `POST …/configs/<cid>/<plugin>-<run>/runs`; in the page: the "Runs" card with the fields the plug-in declares (`text`, `location`, `select`, `multi`, `file:<kind>`, `image`: another pan-os-php image by name - see "A run with another image") |
-| run types without a version (`'input' => 'none'`) | `POST …/projects/<pid>/<plugin>-<run>/runs` - the input is a project file, the result becomes a version (e.g. a migration) |
+| run types without a version (`'input' => 'none'`) | `POST …/projects/<pid>/<plugin>-<run>/runs` - the input is a project file, the result becomes a version (e.g. a migration); or the input is what the project already has (see "A run that reads the project") and the results are the files of the run (`'result'` is optional) |
 | file kinds | files of a project for its runs: `…/files?kind=<plugin>-<kind>`, with a check by the plug-in at upload. JSON, or `'format' => 'raw'` for any file (a 3rd party configuration) with its own size limit (`'max'`, up to 200 MB) |
 | result into another project | `POST …/runs/<jid>/save` with `{"project": "<pid>"}` (write permission there): the version's note names the run and the project it comes from |
 | playbook step types | pan-os-php types a playbook may use in addition |
@@ -691,7 +694,76 @@ What a plug-in run can do is limited by the viewer, not by the plug-in:
 
 A plug-in is PHP code inside the web part and the job runner - install only what you would install as part of the viewer. `'feature' => '<name>'` marks a plug-in as a licensed feature; `ViewerApp::featureOn()` is the one place for that check and says yes to everything until licences are built ([todo/config-viewer-license.md](../../../todo/config-viewer-license.md)).
 
+**A run that reads the project** (steps that build on each other, e.g. compare two tenants → plan → review page):
+
+* `ViewerPluginRun::roleExport( '<role>' )` - a project with a project type: the JSON export (`type=scm-export`) of the
+  newest finished import of the tenant of that role, as the run sees it (read only), e.g.
+  `'left=' . $run->roleExport( 'a' )` for `type=scm-compare`. Only an import counts ("Read live" of the SCM tab reads no
+  configuration). Refused (409) with what is missing: the project has no such role, the role is not bound to a tenant
+  yet, no import of the tenant has its export any more.
+* `ViewerPluginRun::result( '<run>', '<file>' )` - a `.json` result file of the newest finished run of another run type
+  of the same plug-in (`<run>` as the plug-in declares it, `<file>` with at most one folder: `plan/plan.json`); 409 when
+  there is no finished run or it has no such file.
+* The job runner checks both again when it takes the run (only `jobs/<run>/scm-export/<TSG>/<time>` with its manifest
+  and `jobs/<run>/[<folder>/]<name>.json` of this project; no hidden file or folder). The arguments of the run show
+  which import / run it used (`%PROJECT%/jobs/<run>/…`).
+* A page shows which import that is: `ViewerPluginPage::roleExport( '<role>' )` - jid, tsg, finished, by, created_at,
+  areas; null when there is none. Never a path.
+
+**A run that reaches a tenant** (after a review: dry run, send) - a run type without a version declares
+
+```php
+'dry'  => array( 'tool' => '…', 'input' => 'none', 'tenant' => array( 'role' => 'b', 'write' => FALSE ), 'approval' => 'sync/review',
+    'args' => function( $run ) { return array( 'plan=' . $run->approvedResult( 'plan/plan.json' ), 'approval=' . $run->approved(), 'out=' . $run->out( 'apply' ) ); } ),
+'send' => array( 'tool' => '…', 'input' => 'none', 'tenant' => array( 'role' => 'b', 'write' => TRUE ), 'approval' => 'sync/review',
+    'needs' => array( 'run' => 'dry', 'max_age' => 1800 ), 'once' => TRUE, 'args' => … ),
+```
+
+* `tenant`: the role (kind scm) must be bound. The run uses the **own SCM key of the person** for that tenant - none:
+  refused. Network as for an import (installation, project, the tenant allowed for the user), checked when the run is
+  queued and again when it starts. The viewer adds `in=scm-api://<TSG>` itself; the run gets a key store with this one
+  entry (removed when it ends, the key taken out of `run.log`) and is the only step with network.
+* `'write' => TRUE`: only into a role marked `write`, only with `approval`, write members only, **never by an API
+  token**, one such run per project at a time.
+* `approval` naming a **review block**: refused unless at least one item is approved. `$run->approved()` is the approval
+  as a file - `{schema: pan-os-php-viewer-review-approval, run: {jid, …}, file, sha256 (of the reviewed file), items:
+  [ids], approvals: {id: {by, at}}}` as it was when the run was queued; `$run->approvedResult( '<file>' )` a `.json` of
+  the run whose result was approved (the plan next to the reviewed file). The tool must check that the approval fits
+  the plan it gets.
+* `needs`: only after a run of that run type that finished **without an error** for exactly these approvals, started
+  by the same person, not older than `max_age` seconds (60 … 86400). `once`: one run of this type per approved result,
+  also when it failed.
+* `'follows' => '<run>'`: a run that finishes what another run type of the plug-in did (a push after a send). It may
+  write (`'write' => TRUE`) without an approval of its own - the run it follows must have one - and is refused until
+  a run of that type has ended in the project (done or failed). `$run->result( '<run>', '<file>.json', TRUE )` is the
+  file of the newest run of that type that **ended** and has it, also of one that failed (without `TRUE`: the newest
+  finished run only). Everything else of a writing run holds: the person's own key, write members, never an API token.
+  A plug-in sees that the viewer knows `follows` by `defined( 'ViewerApp::PLUGIN_RUN_FOLLOWS' )`.
+* **A file built from a page** - `$run->pageFile( '<page>', function( ViewerPluginPage $page ) { return array( … ); } )`:
+  what a page of the plug-in holds in this project (stored values, table rows with their changes, runs and their
+  results) as a JSON file for the run. The viewer writes it once per content
+  (`plugin-pages/<plugin>-<page>/inputs/<sha256>.json`, at most 1 MB, never changed afterwards) and gives the run
+  `%PROJECT%/…` (read only); the callable returns `null` for "no file" and `pageFile()` is `null` then. E.g. the rules
+  of a table of the page as the rule file of the tool. A plug-in sees that the viewer knows it by
+  `defined( 'ViewerApp::PLUGIN_RUN_PAGE_FILE' )`.
+* **A secret store of the plug-in in the project** - `'store' => 'read'` or `'write'` at a run type: files with secrets
+  the runs of the plug-in need again and again (e.g. the list of pre-shared keys of a tenant). The run gets them as a
+  folder, `$run->store()` (`%JOB%/.secret/store`: plain while the run runs, removed with the hidden folder when it
+  ends). `'write'`: what the run leaves there is the store from then on - only when it finishes without an error; no
+  file left: no store any more. Kept as **one file encrypted with the key of the installation**
+  (`projects/<pid>/plugin-store/<plugin>.sealed`; at most 200 files, 16 MB), next to it the names and sizes
+  (`ViewerPluginPage::store()`: saved, run, files - no content). A run with `store` is started by a write member in the
+  viewer, **never by an API token**; one run that can change the store at a time. The tool decides what the files are;
+  the plug-in writes nothing of them into `run.log` or a result file. A plug-in sees that the viewer knows it by
+  `defined( 'ViewerApp::PLUGIN_RUN_STORE' )`.
+* A page shows what a run did: `ViewerPluginPage::runJson( <jid of runs()>, '<file>.json' )` (at most 2 MB, any state of
+  the run). A cell action of a matrix may ask first: `'action' => array( 'label', 'run', 'confirm' => '…' )`.
+* Arguments named `x-tenant-…` / `x-approval…` are the notes of the viewer for the job runner: a plug-in can not give
+  them, and they never reach the tool.
+
 **Files of a plug-in in its runs:** a run type can set environment variables for pan-os-php (`'env' => array( 'PANOSPHP_MIGRATION_PARSERS' => '%PLUGIN%/parser' )`; names `PANOSPHP_…`, not `PANOSPHP_VIEWER_…`; `%PLUGIN%` is the folder of the plug-in). With one container per run that folder is mounted read-only at `/plugin`. Actions of a plug-in: `'env' => array( 'PANOSPHP_LOADPLUGIN' => '%PLUGIN%/actions-<type>.php' )` - pan-os-php loads these files as with `loadplugin=` (a licensed package: `ppp://<name>/…`, only when the licence holds its feature).
+
+**Raw data for an HTML result:** a run type can declare exports of the version it ran on - `'exports' => array( 'av' => array( 'title' => 'Antivirus profiles', 'type' => 'securityprofile', 'securityprofiletype' => 'virus', 'fields' => array( 'BestPractice', 'Visibility' ) ) )` (also `ruletype`, `devicetype`, `template`; always `exportToExcel`, every location). The page in the sandbox shows a button per name next to its data and can only send that name (`postMessage`: `hello`, `export`, `open`); the viewer starts the export as "Export as file" does (same checks, tab "Exports"), answers with its state and opens the file in a tab of its own. An export that is there already is used again. No access to the API or the network for the page; outside of the viewer nobody answers and the page hides its buttons (js/run-file.js, `runFileSourceData()`). A page can also hand over a JPEG it made (`save`) - the sandbox may not download, the viewer saves it (`runFileSave()`).
 
 **Install a plug-in that is not in the image (Docker):** put its folder (e.g. `migrationcisco/` with `plugin.php`) into a folder on the host and start with that folder:
 
@@ -879,6 +951,40 @@ one; a run type with `'approval' => '<page>/<block>'` starts only when every are
   `plugin-pages/<page>/approved/<sha256>.json`); without all areas approved: 409.
 
 
+**Review blocks** - the single items of the result of a run (the operations of a plan), each with before / after and
+approved or not by a person. Where an approval block decides on whole areas, a review decides item by item; the viewer
+draws everything from the data of the plug-in:
+
+```php
+'pages' => array( 'sync' => array( 'blocks' => array(
+    array( 'name' => 'review', 'kind' => 'review', 'run' => 'plan', 'file' => 'plan/review.json',   // a .json of the run
+        'items' => function( $data, ViewerPluginPage $page ) { return array(
+            'head' => array( array( 'label' => 'Target', 'value' => 'TSG …', 'sub' => 'export …' ) ),
+            'items' => array( array( 'id' => 'op-0001', 'group' => array( 'remote-networks', 'ike-gateways' ),   // area, group
+                'title' => 'gw-1', 'badge' => 'update', 'tone' => 'change',          // tone: add | change | remove
+                'text' => 'changed: subnets', 'needs' => array( 'op-0002' ),          // approved together with what it needs
+                'locked' => null,                                                     // a text: can not be approved, and why
+                'notes' => array( '…' ),
+                'fields' => array( array( 'name' => 'subnets', 'before' => array( … ), 'after' => array( … ), 'kept' => FALSE, 'hint' => '' ) ),
+                'values' => array( array( 'name' => 'name', 'value' => '…' ) ), 'values_title' => 'New in the target' ) ),   // a new entry
+            'excluded' => array( array( 'group' => 'infra / locations', 'badge' => 'create', 'reason' => 'read-only', 'names' => array( … ) ) ),
+            'sections' => array( array( 'title' => 'Warnings', 'lines' => array( … ) ), array( 'title' => '…', 'columns' => array( … ), 'rows' => array( … ) ) ) ); } ) ) ) ),
+```
+
+* The newest finished run of `run` gives the result; approvals are bound to that run and the content of `file` - a new
+  result starts without approvals. Stored per item: who approved it and when (never a value of the result).
+* The page: areas and groups to fold, a tick per item / group / area, a filter, lists of plain values with what leaves
+  and what comes marked, a kept field, what is not part of the review by reason. Ticks are changes on the page until
+  **Save approvals** (`PUT …/pages/<page>/blocks/<block> {plan, approve: [ids], clear: [ids]}`, write members).
+* Approving an item approves the items it `needs`; taking an approval back takes back those of the items that need it.
+  An item that is `locked`, or needs a locked or missing one, can not be approved. A page drawn for an older result is
+  refused (409).
+* Four eyes of the project: the person who made the result does not approve it. An API token never approves.
+* Limits: 5000 items, 300 fields per item, 4000 characters per value, 500 entries per list (`ViewerApp::REVIEW_…`; a
+  plug-in sees by `defined( 'ViewerApp::REVIEW_ITEMS' )` that the viewer knows the block).
+* A run type may name a review block as its `'approval'` (see "A run that reaches a tenant"): it starts with at least
+  one approved item and gets the approval as a file.
+
 **Project types** - a project with roles, each bound to its own device / tenant (e.g. a tenant migration: source and
 target SCM tenant in one project); pages can belong to project types:
 
@@ -898,7 +1004,8 @@ target SCM tenant in one project); pages can belong to project types:
   role only. Keys and egress files are offered / taken only for the tenants of the roles (or a free role).
 * Writing (e.g. an upload into an SCM tenant): only into a role with `'write' => TRUE` (`ViewerApp::writeAllowed()`).
 * The plug-in reads the roles: `ViewerPluginPage::role( <role> )` (name, title, kind, write, target),
-  `scmPa( <page>, <endpoint>, <role> )` (the newest state of the tenant of that role).
+  `scmPa( <page>, <endpoint>, <role> )` (the newest state of the tenant of that role), `roleExport( <role> )` (the
+  newest import of the tenant of that role); a run gets that export with `ViewerPluginRun::roleExport( <role> )`.
 * The administrator releases the binding of all roles (Release binding), as for a project without a type.
 
 **Sensitive files** (e.g. the PSK list of a customer):

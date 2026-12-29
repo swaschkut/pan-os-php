@@ -111,9 +111,8 @@ class IKEGatewayStore extends ObjStore
     {
         if( $this->xmlroot === null )
         {
-            $xml = DH::findFirstElementOrCreate('devices', $this->owner->xmlroot);
-            $xml = DH::findFirstElementOrCreate('entry', $xml);
-            $xml = DH::findFirstElementOrCreate('network', $xml);
+            // SCM folder / snippet / device: devices/entry[@name='localhost.localdomain']/network (SCMCommon)
+            $xml = SCMCommon::storeNetworkRoot( $this->owner );
             $xml = DH::findFirstElementOrCreate('ike', $xml);
 
             $this->xmlroot = DH::findFirstElementOrCreate('gateway', $xml);

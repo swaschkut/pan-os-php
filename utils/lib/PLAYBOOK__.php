@@ -28,6 +28,48 @@ class PLAYBOOK__
     public $outputformatset = false;
     public $outputformatscmjsonFile = null;
     public $subprocessMode = false;
+
+    /**
+     * inmemory: the configuration is loaded once and every step works on it in this process (UTIL::$sharedConfig, as
+     * the config viewer does) - no stage file is read and written per step, the configuration is saved once at the
+     * end. Set commands (outputformatset): not one comparison per step, but one per run of steps that write into the
+     * same file - a copy of the configuration when the run of steps starts, compared with it when it ends.
+     */
+    public $inMemory = false;
+    /**
+     * Pages of a playbook run (report=<name>:<file>, with inmemory): name => function( array $data ): string - the HTML
+     * that is written to <file> (in the project folder) when the last step is done. A plug-in registers one in a file
+     * loaded with loadplugin= / PANOSPHP_LOADPLUGIN (as the actions of a type). Instead of the function:
+     * array( 'page' => function, 'stats' => 'full' | 'all' | 'none' ) - which statistics the page needs ('full', the
+     * default: the whole configuration; 'all': also every location - on a large Panorama that takes minutes). $data:
+     *   'input', 'output', 'projectfolder', 'file' (the report file), 'options' (report-options=, decoded JSON)
+     *   'playbook' (the JSON of the playbook), 'commands' (its steps as they ran on this platform)
+     *   'setcommands' (outputformatset file => its lines, in the order the files were first written)
+     *   'statsBefore' / 'statsAfter' (the statistic blocks of display_bp_statistics() before the first step in memory
+     *                 and after the last: [0] the whole configuration; with 'stats' => 'all' then, on a Panorama,
+     *                 shared and every device group, on a firewall every vsys, on SCM every folder and snippet)
+     *   'setfile' (the outputformatset file of the playbook itself - the steps without one of their own - or null)
+     *   'pan' (the configuration after the last step), 'xmlDoc' (its DOMDocument), 'configType', 'diagram' (folder of the diagram of pan-os-php)
+     */
+    public static $reportPages = array();
+    /** playbooks of plug-ins for json=plugin:<name>: name => the playbook (the array of its JSON), registered as a page is */
+    public static $playbooks = array();
+    /** report=: [name, file] or null; the statistics before the first step; outputformatset files in the order they were written */
+    private $report = null;
+    private $reportOptions = array();
+    private $reportStatsBefore = null;
+    private $reportStats = 'full';
+    private $setCommandFiles = array();
+
+    /** inmemory: file of the configuration in memory (the in= the steps get), the copy the set commands are compared with, their file */
+    private $memIn = null;
+    private $memBefore = null;
+    private $memSetFile = FALSE;
+    private $memConfigType = null;
+    /** inmemory: the step before wrote XML the objects in memory do not know (type=device: create actions) - the objects are built again from the XML before the next step */
+    private $memRebuild = FALSE;
+    /** inmemory: types whose actions write XML without the objects of pan-os-php (the next step must see what they created) */
+    const MEMORY_REBUILD_TYPES = array( 'device' );
     // continue-on-error (argument or top-level key of the playbook): a failing step is reported, the run goes on with the
     // stage file of the step before; the failed steps are listed at the end and in playbook-failed-steps.json
     public $continueOnError = false;
@@ -57,6 +99,10 @@ class PLAYBOOK__
         $this->supportedArguments['debugapi'] = array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls when they happen');
         $this->supportedArguments['debugmemory'] = array('niceName' => 'DebugMemory', 'shortHelp' => 'prints memory usage information after each playbook step');
         $this->supportedArguments['subprocess'] = array('niceName' => 'subprocess', 'shortHelp' => 'run each playbook step as a separate PHP process (slower but uses less memory)');
+        $this->supportedArguments['inmemory'] = array('niceName' => 'inmemory', 'shortHelp' => 'load the configuration once and run every step on it in this process: no stage file per step, the configuration is saved once at the end (much faster on a large configuration; needs the memory of one loaded configuration, with outputformatset of two). Set commands are calculated once per run of steps that write into the same outputformatset file. Steps that work on the file itself (xml-issue, html-merger, tsf, diff, …) or name their own in= / out= run as without it. Not with subprocess / continue-on-error, not for in=api://');
+        $this->supportedArguments['report'] = array('niceName' => 'report', 'shortHelp' => 'with inmemory: a page of a plug-in for the whole run, written when the last step is done - report=<name>:<file> (the name a plug-in registered in PLAYBOOK__::$reportPages; the file in the project folder). The page gets the set commands of the run, the statistics before and after it and the configuration', 'argDesc' => 'name:file');
+        $this->supportedArguments['report-options'] = array('niceName' => 'report-options', 'shortHelp' => 'options for the page of report=: a JSON object, or a file with one', 'argDesc' => 'json|file');
+        $this->supportedArguments['loadplugin'] = array('niceName' => 'loadplugin', 'shortHelp' => 'a PHP file of a plug-in (also PANOSPHP_LOADPLUGIN): loaded before the steps, e.g. the page of report=', 'argDesc' => 'file');
         $this->supportedArguments['continue-on-error'] = array('niceName' => 'continue-on-error', 'shortHelp' => 'a failing step does not end the playbook: it is reported, the next step goes on with the configuration of the step before; the failed steps are listed at the end and in playbook-failed-steps.json (also the top-level key "continue-on-error": true of the playbook). Every step runs as its own process');
         $this->supportedArguments['memorythreshold'] = array('niceName' => 'memorythreshold', 'shortHelp' => 'memory threshold in MB before switching to subprocess mode (e.g., memorythreshold=512)', 'argDesc' => 'memorythreshold=MB');
         $this->supportedArguments['outputformatset'] = array('niceName' => 'outputformatset', 'shortHelp' => 'get all PAN-OS set commands about the task the UTIL script is doing. outputformatset=FILENAME -> store set commands in file', 'argDesc' => 'outputformatset');
@@ -163,6 +209,9 @@ class PLAYBOOK__
         if( isset(PH::$args['memorythreshold']) )
             $this->memoryThreshold = intval(PH::$args['memorythreshold']) * 1024 * 1024; // Convert MB to bytes
 
+        if( isset(PH::$args['inmemory']) )
+            $this->inMemory = TRUE;
+
         if( isset(PH::$args['projectfolder']) )
         {
             $this->projectFolder = PH::$args['projectfolder'];
@@ -215,7 +264,21 @@ class PLAYBOOK__
             }
 
             PH::print_stdout("using JSON input file: ".$jsonFile);
-            $filedata = file_get_contents($jsonFile);
+            if( strpos( $jsonFile, 'plugin:' ) === 0 )
+            {
+                // json=plugin:<name>: a playbook a plug-in registered (PLAYBOOK__::$playbooks)
+                self::loadPluginFiles();
+                $name = substr( $jsonFile, 7 );
+                if( !isset( self::$playbooks[$name] ) || !is_array( self::$playbooks[$name] ) )
+                    derr( "json=plugin:".$name.": no plug-in registered this playbook (loadplugin= / PANOSPHP_LOADPLUGIN); known: ".( count( self::$playbooks ) ? implode( ", ", array_keys( self::$playbooks ) ) : "none" ), null, FALSE );
+                $filedata = json_encode( self::$playbooks[$name] );
+            }
+            else
+            {
+                if( !is_file($jsonFile) )
+                    derr( "json=" . $jsonFile . ": the file does not exist", null, FALSE );
+                $filedata = file_get_contents($jsonFile);
+            }
             $details = json_decode( $filedata, true );
 
             if( $details === null )
@@ -321,6 +384,50 @@ class PLAYBOOK__
         }
         $failedSteps = array();
         $stepCount = 0;
+
+        // report=<name>:<file>: the page of a plug-in for the run (needs inmemory: it reads the configuration and its
+        // statistics before and after the steps)
+        if( isset(PH::$args['report']) )
+        {
+            $parts = explode( ':', (string)PH::$args['report'], 2 );
+            if( count( $parts ) != 2 || !preg_match( '/^[a-z][a-z0-9-]{0,40}$/', $parts[0] ) || !preg_match( '/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/', $parts[1] ) )
+                derr( "report: report=<name>:<file> - the name of a page and a plain file name (written into the project folder)", null, FALSE );
+            if( !$this->inMemory )
+                derr( "report: needs 'inmemory' (the page reads the configuration in memory before and after the steps)", null, FALSE );
+            $this->report = $parts;
+            if( isset(PH::$args['report-options']) && is_string( PH::$args['report-options'] ) && PH::$args['report-options'] !== '' )
+            {
+                $o = PH::$args['report-options'];
+                $this->reportOptions = json_decode( is_file( $o ) ? (string)file_get_contents( $o ) : $o, TRUE );
+                if( !is_array( $this->reportOptions ) )
+                    derr( "report-options: a JSON object, or a file with one", null, FALSE );
+            }
+            self::loadPluginFiles();
+            if( isset( self::$reportPages[$parts[0]] ) && is_array( self::$reportPages[$parts[0]] ) && isset( self::$reportPages[$parts[0]]['page'] ) )
+            {
+                $this->reportStats = in_array( self::$reportPages[$parts[0]]['stats'] ?? 'full', array( 'full', 'all', 'none' ), TRUE ) ? ( self::$reportPages[$parts[0]]['stats'] ?? 'full' ) : 'full';
+                self::$reportPages[$parts[0]] = self::$reportPages[$parts[0]]['page'];
+            }
+            if( !isset( self::$reportPages[$parts[0]] ) || !is_callable( self::$reportPages[$parts[0]] ) )
+                derr( "report: no page '".$parts[0]."' - a plug-in registers it (loadplugin= / PANOSPHP_LOADPLUGIN); known: ".( count( self::$reportPages ) ? implode( ", ", array_keys( self::$reportPages ) ) : "none" ), null, FALSE );
+        }
+
+        // inmemory: one process holds the configuration - not with a process per step, not for an API input
+        if( $this->inMemory && ( $this->subprocessMode || $this->isAPI || $input === null || strpos( (string)$input, '://' ) !== FALSE ) )
+        {
+            PH::print_stdout( "inmemory: not used - it needs a configuration file as in= and no subprocess / continue-on-error" );
+            $this->inMemory = FALSE;
+        }
+        if( !$this->inMemory && $this->report !== null )
+            derr( "report: needs 'inmemory', which is not used for this run", null, FALSE );
+        if( $this->inMemory )
+        {
+            PH::print_stdout( "inmemory: the configuration is loaded once, every step works on it in memory; it is saved once at the end" );
+            // a step never becomes its own process on the way (it would not see the configuration in memory)
+            $this->memoryThreshold = 0;
+        }
+        // types that work on the file itself or on no configuration: they run as without inmemory
+        $memoryFileTypes = array_merge( $in_exclude, array_diff( $out_exclude, array( 'stats' ) ), array( 'xml-issue', 'playbook', 'playbook-validation' ) );
 
         $this->isSCM = self::inputIsSCM( $input );
         if( $this->isSCM )
@@ -444,12 +551,105 @@ class PLAYBOOK__
             if( $script == "html-merger" )
                 $arguments[] = "json_playbook=".$jsonFile;
 
+            // inmemory: does this step work on the configuration in memory? Not a type that works on the file, not a
+            // step that names its own in= / out=
+            $memStep = $this->inMemory && !in_array( $script, $memoryFileTypes ) && !isset( PH::SCM_SCRIPT_TYPES[$script] );
+            foreach( $arguments as $entry )
+                if( strpos( $entry, 'in=' ) === 0 || strpos( $entry, 'out=' ) === 0 )
+                    $memStep = FALSE;
+            if( !$memStep )
+                foreach( $arguments as $entry )
+                    if( strpos( $entry, 'outputformatset=' ) === 0 )
+                    {
+                        $f = substr( $entry, 16 );
+                        if( $this->projectFolder !== null && strpos( $f, $this->projectFolder ) === FALSE )
+                            $f = $this->projectFolder."/".$f;
+                        $this->setCommandFiles[$f] = TRUE;
+                    }
+            if( $this->inMemory && !$memStep && UTIL::$sharedConfig !== null )
+            {
+                // this step reads a file: the configuration in memory becomes the stage file it gets
+                $this->memorySetCommands();
+                $out = $stage_name.$out_counter.".xml";
+                $out_counter = $out_counter+10;
+                $stageFiles[$out] = TRUE;
+                $this->memorySave( $out );
+            }
+
             ###############################################################################
             //IN / OUT specification
             ###############################################################################
             //what to do with playbook, stats, all script which do not need output
 
-            if( $key == 0 )
+            if( $memStep )
+            {
+                // the configuration: loaded once from the input (first step) or from the stage file of the step before
+                if( UTIL::$sharedConfig === null )
+                {
+                    $this->memIn = ( $key == 0 || $out === "" || $out === "/dev/null" ) ? $input : $out;
+                    $in = $this->memIn;
+                    $doc = new DOMDocument();
+                    PH::print_stdout( " - inmemory: reading XML file from disk... ".$this->memIn );
+                    if( !file_exists( $this->memIn ) || !$doc->load( $this->memIn, XML_PARSE_BIG_LINES ) )
+                        derr( "inmemory: error while reading xml config file '".$this->memIn."'", null, FALSE );
+                    UTIL::$sharedConfig = array( 'xmlDoc' => $doc, 'pan' => null );
+                    unset( $doc );
+                    // report=: the statistics before the first step in memory - the objects are built for them by a
+                    // read that finds nothing (as the config viewer loads a version)
+                    if( $this->report !== null && $this->reportStatsBefore === null )
+                    {
+                        $load = array( "", "in=".$this->memIn, "out=/dev/null", "location=any", "actions=display", "filter=(name eq playbook-report-load)" );
+                        if( PH::$shadow_bp_jsonfile && PH::$shadow_bp_jsonfilename !== null )
+                            $load[] = "shadow-bpjsonfile=".PH::$shadow_bp_jsonfilename;
+                        if( PH::$shadow_loadreduce )
+                            $load[] = "shadow-loadreduce";
+                        PH::resetCliArgs( $load );
+                        $util = PH::callPANOSPHP( 'address', PH::$argv, $argc, $PHP_FILE );
+                        if( isset( $util->configType ) )
+                            $this->memConfigType = $util->configType;
+                        unset( $util );
+                        $this->reportStatsBefore = self::memoryStatistics( $this->reportStats );
+                        PH::print_stdout( " - report: statistics before the steps taken (".count( $this->reportStatsBefore )." block(s))" );
+                    }
+                }
+                // set commands: the file of this step (its own outputformatset=, else the one of the playbook); steps
+                // one after the other with the same file are one comparison
+                $setFile = FALSE;
+                foreach( $arguments as $akey => $entry )
+                    if( $entry === 'outputformatset' || strpos( $entry, 'outputformatset=' ) === 0 )
+                    {
+                        $setFile = $entry === 'outputformatset' ? null : substr( $entry, 16 );
+                        if( $setFile !== null && $this->projectFolder !== null && strpos( $setFile, $this->projectFolder ) === FALSE )
+                            $setFile = $this->projectFolder."/".$setFile;
+                        unset( $arguments[$akey] );
+                    }
+                if( $setFile !== $this->memSetFile )
+                {
+                    $this->memorySetCommands();
+                    $this->memSetFile = $setFile;
+                    if( $setFile !== FALSE )
+                        $this->memBefore = UTIL::$sharedConfig['xmlDoc']->cloneNode( TRUE );
+                }
+                // the step before created objects as XML only (type=device): the objects are built again from the XML in
+                // memory - no file is read, nothing is compared
+                if( $this->memRebuild && UTIL::$sharedConfig['pan'] !== null )
+                {
+                    PH::print_stdout( " - inmemory: the step before wrote XML directly - the objects are built again from the configuration in memory" );
+                    // the objects are released as after a step without inmemory (their references among each other and to
+                    // the predefined objects) - the XML stays, it belongs to UTIL::$sharedConfig
+                    $oldPan = UTIL::$sharedConfig['pan'];
+                    UTIL::$sharedConfig['pan'] = null;
+                    if( method_exists( $oldPan, 'cleanupMemory' ) )
+                        $oldPan->cleanupMemory();
+                    unset( $oldPan );
+                    PH::clearGlobalMemory( TRUE, $this->debugMemory );
+                }
+                $this->memRebuild = FALSE;
+                $arguments[] = "in=".$this->memIn;
+                $arguments[] = "out=/dev/null";
+                $arguments = array_values( $arguments );
+            }
+            elseif( $key == 0 )
             {
                 $out_counter = 0;
                 $in = $input;
@@ -489,7 +689,7 @@ class PLAYBOOK__
             }
 
             $inSupplied = FALSE;    // the playbook gives this step $in: the stage file it may remove after the step
-            if( !in_array( $script, $in_exclude ) )
+            if( !$memStep && !in_array( $script, $in_exclude ) )
             {
                 $IN_inarray = false;
                 foreach($arguments as $entry)
@@ -507,7 +707,7 @@ class PLAYBOOK__
 
 
             $outSupplied = FALSE;   // the playbook gives this step its stage file as out=: the next step reads it
-            if( !in_array( $script, $out_exclude ) && !$this->isAPI )
+            if( !$memStep && !in_array( $script, $out_exclude ) && !$this->isAPI )
             {
                 $OUT_inarray = false;
                 $IN_API_inarray = false;
@@ -553,8 +753,31 @@ class PLAYBOOK__
             $stepCount++;
             $stepLine = $tool." ".implode( " ", array_filter( PH::$argv, function( $a ) { return $a !== '' && strpos( $a, 'in=' ) !== 0 && strpos( $a, 'out=' ) !== 0; } ) );
 
+            if( $memStep )
+            {
+                // on the configuration in memory (UTIL::$sharedConfig): nothing is loaded, nothing is saved, the
+                // configuration stays for the next step
+                $util = PH::callPANOSPHP( $script, PH::$argv, $argc, $PHP_FILE );
+                if( isset( $util->configType ) && $util->configType !== null )
+                    $this->memConfigType = $util->configType;
+                if( in_array( $script, self::MEMORY_REBUILD_TYPES, TRUE ) )
+                    $this->memRebuild = TRUE;
+                unset( $util );
+                $this->display_container_memory_usage($currentContainerTotalMemory, $memMBtotal);
+
+                PH::print_stdout();
+                PH::print_stdout( "############################################################################");
+                PH::print_stdout();
+                if( $SLEEP_inarray )
+                    sleep(5);
+                continue;
+            }
+
             // Check if we should use subprocess mode
-            $useSubprocess = $this->subprocessMode;
+            // inmemory: a step that works on the file runs as its own process - the memory it needed (a whole
+            // configuration, with outputformatset two) is free again before the configuration is loaded for the steps
+            // in memory
+            $useSubprocess = $this->subprocessMode || $this->inMemory;
 
             // If memory threshold is set, check current memory usage
             if( !$useSubprocess && $this->memoryThreshold > 0 )
@@ -742,6 +965,38 @@ class PLAYBOOK__
         }
         */
 
+        // inmemory: the set commands of the last run of steps, the configuration into a stage file (copied to out= below)
+        if( $this->inMemory && UTIL::$sharedConfig !== null )
+        {
+            $this->memorySetCommands();
+            // report=: the page of the plug-in, while the configuration is still in memory
+            if( $this->report !== null && UTIL::$sharedConfig['pan'] !== null )
+            {
+                $file = ( $this->projectFolder !== null ? $this->projectFolder."/" : "" ).$this->report[1];
+                $set = array();
+                foreach( array_keys( $this->setCommandFiles ) as $f )
+                    $set[$f] = is_file( $f ) ? array_values( array_filter( array_map( 'rtrim', file( $f ) ), 'strlen' ) ) : array();
+                PH::print_stdout( " - report: page '".$this->report[0]."' into ".$file );
+                $html = call_user_func( self::$reportPages[$this->report[0]], array(
+                    'input' => $input, 'output' => $finaloutput, 'projectfolder' => $this->projectFolder, 'file' => $file, 'options' => $this->reportOptions,
+                    'playbook' => $details, 'commands' => $command_array, 'setcommands' => $set,
+                    'statsBefore' => $this->reportStatsBefore === null ? array() : $this->reportStatsBefore, 'statsAfter' => self::memoryStatistics( $this->reportStats ),
+                    'setfile' => $this->outputformatsetFile, 'pan' => UTIL::$sharedConfig['pan'], 'xmlDoc' => UTIL::$sharedConfig['xmlDoc'], 'configType' => $this->memConfigType, 'diagram' => dirname( __FILE__ ).'/../common/html/diagram' ) );
+                if( !is_string( $html ) || $html === '' )
+                    derr( "report: the page '".$this->report[0]."' returned nothing", null, FALSE );
+                if( !is_dir( dirname( $file ) ) )
+                    mkdir( dirname( $file ), 0755, TRUE );
+                file_put_contents( $file, $html );
+                unset( $html, $set );
+            }
+            $out = $stage_name.$out_counter.".xml";
+            $stageFiles[$out] = TRUE;
+            if( $finaloutput != null && $finaloutput !== "/dev/null" )
+                $this->memorySave( $out );
+            else
+                UTIL::$sharedConfig = null;
+        }
+
         // continue-on-error: the failed steps at the end and as JSON (next to the output, else in the project folder / here)
         if( $this->continueOnError )
         {
@@ -780,6 +1035,14 @@ class PLAYBOOK__
             copy( $out, $output );
         }
 
+        // outputformatscmjson= on a configuration that is not SCM (a Panorama, a firewall): nothing to write - said here,
+        // not as an error after the whole run is done (a plug-in run names the file for every configuration)
+        if( $this->outputformatscmjsonFile !== null && $finaloutput != null && $finaloutput !== "/dev/null" && !$this->isAPI && !self::isScmFile( $input ) )
+        {
+            PH::print_stdout();
+            PH::print_stdout( " - outputformatscmjson: '".$input."' is not an SCM configuration - no SCM API requests are written (".$this->outputformatscmjsonFile.")" );
+            $this->outputformatscmjsonFile = null;
+        }
         if( $this->outputformatscmjsonFile !== null && $finaloutput != null && $finaloutput !== "/dev/null" && !$this->isAPI )
         {
             PH::print_stdout();
@@ -796,6 +1059,161 @@ class PLAYBOOK__
         {
             self::printCOMMENTS( $details['footer-comment'] );
         }
+    }
+
+    /**
+     * inmemory: the set commands of the steps since the copy $this->memBefore was taken - one comparison of that copy
+     * with the configuration in memory, appended to their file (as UTIL does it for one step)
+     */
+    private function memorySetCommands()
+    {
+        $before = $this->memBefore;
+        $file = $this->memSetFile;
+        $this->memBefore = null;
+        $this->memSetFile = FALSE;
+        if( is_string( $file ) )
+            $this->setCommandFiles[$file] = TRUE;
+        if( $before === null || $file === FALSE || UTIL::$sharedConfig === null || UTIL::$sharedConfig['pan'] === null )
+            return;
+        $pan = UTIL::$sharedConfig['pan'];
+        PH::print_stdout( " * inmemory: set commands of the steps".( $file !== null ? " into ".$file : "" )." - please wait for calculation" );
+        $utilDiff = new DIFF( "custom", array(), array(), "" );
+        $utilDiff->outputFormatSet = TRUE;
+        $utilDiff->outputformatsetFile = $file;
+        $utilDiff->pan = $pan;
+        $utilDiff->configType = $this->memConfigType;
+        if( $this->debugAPI )
+            $utilDiff->debugAPI = TRUE;
+        // as UTIL: the document itself when its first element is the configuration, else a copy of the configuration
+        $doc = UTIL::$sharedConfig['xmlDoc'];
+        $root = DH::firstChildElement( $doc );
+        if( $root === FALSE || !$root->isSameNode( $pan->xmlroot ) )
+        {
+            $doc = new DOMDocument();
+            $doc->appendChild( $doc->importNode( $pan->xmlroot, TRUE ) );
+        }
+        if( PH::$shadow_multivsys )
+            $utilDiff->runDiff( $before, $doc, TRUE );
+        else
+            $utilDiff->runDiff( $before, $doc );
+        $utilDiff->display_outputformatset();
+        unset( $utilDiff, $before, $doc );
+    }
+
+    /** is the file an SCM configuration (its first element carries the attribute buckbeak, as SCMCHANGES asks for it) ? */
+    private static function isScmFile( $file )
+    {
+        if( !is_string( $file ) || !is_file( $file ) )
+            return FALSE;
+        $reader = new XMLReader();
+        if( !@$reader->open( $file ) )
+            return FALSE;
+        $scm = FALSE;
+        while( @$reader->read() )
+            if( $reader->nodeType === XMLReader::ELEMENT )
+            {
+                $scm = $reader->getAttribute( 'buckbeak' ) !== null;
+                break;
+            }
+        $reader->close();
+        return $scm;
+    }
+
+    /** the files of loadplugin= and PANOSPHP_LOADPLUGIN, as UTIL::loadplugin() loads them for a step */
+    private static function loadPluginFiles()
+    {
+        $files = array();
+        if( isset(PH::$args['loadplugin']) && is_string( PH::$args['loadplugin'] ) && PH::$args['loadplugin'] !== '' )
+            $files[] = PH::$args['loadplugin'];
+        foreach( explode( ',', (string)getenv( 'PANOSPHP_LOADPLUGIN' ) ) as $f )
+            if( trim( $f ) !== '' )
+                $files[] = trim( $f );
+        foreach( $files as $f )
+        {
+            PH::print_stdout( " * loadPlugin was used. Now loading file: '".$f."'..." );
+            $isPackage = strpos( $f, 'ppp://' ) === 0;
+            if( $isPackage ? PluginPackage::content( $f ) === null : !is_file( $f ) )
+                derr( "loadplugin: file '".$f."' not found".( $isPackage
+                    ? " - the plug-in package is not mounted (PANOSPHP_PLUGIN_PACKAGES, and PANOSPHP_LICENSE with its feature)" : "" ), null, FALSE );
+            require_once $f;
+        }
+    }
+
+    /**
+     * the statistic blocks of the configuration in memory, as type=securityprofile takes them for its pages
+     * (display_bp_statistics(): the whole configuration; 'all': then, Panorama: shared and every device group; firewall: every vsys;
+     * SCM: every folder and snippet)
+     */
+    private static function memoryStatistics( $which = 'full' )
+    {
+        if( $which === 'none' )
+            return array();
+        $all = $which === 'all';
+        $pan = UTIL::$sharedConfig['pan'];
+        $json = PH::$shadow_json;
+        $tmp = PH::$JSON_TMP;
+        PH::$shadow_json = TRUE;
+        PH::$JSON_TMP = array();
+        ob_start();
+        try
+        {
+            if( $pan->isPanorama() )
+            {
+                $pan->display_bp_statistics( TRUE, "display" );
+                if( $all )
+                {
+                    $pan->display_bp_shared_statistics( TRUE, "display" );
+                    foreach( $pan->getDeviceGroups() as $dg )
+                        $dg->display_bp_statistics( TRUE, "display" );
+                }
+            }
+            elseif( $pan->isFirewall() )
+            {
+                $pan->display_bp_statistics( TRUE, "display" );
+                if( $all )
+                    foreach( $pan->getVirtualSystems() as $vsys )
+                        $vsys->display_bp_statistics( TRUE, "display" );
+            }
+            elseif( ( method_exists( $pan, 'isBuckbeak' ) && $pan->isBuckbeak() ) || ( method_exists( $pan, 'isFawkes' ) && $pan->isFawkes() ) )
+            {
+                // Strata Cloud Manager, as type=securityprofile takes them (bp-stats): the whole tenant, then folders and snippets
+                $pan->display_bp_statistics( TRUE, "display", FALSE, TRUE );
+                if( $all )
+                {
+                    foreach( $pan->getContainers() as $container )
+                        $container->display_bp_statistics( TRUE, "display", FALSE, TRUE );
+                    foreach( $pan->getSnippets() as $snippet )
+                        $snippet->display_bp_statistics( TRUE, "display", FALSE, TRUE );
+                }
+            }
+        }
+        finally
+        {
+            ob_end_clean();
+            $blocks = array_values( PH::$JSON_TMP );
+            PH::$JSON_TMP = $tmp;
+            PH::$shadow_json = $json;
+        }
+        return $blocks;
+    }
+
+    /** inmemory: the configuration in memory into $file; the memory is free for a step that reads the file */
+    private function memorySave( $file )
+    {
+        $dir = dirname( $file );
+        if( !is_dir( $dir ) && !mkdir( $dir, 0755, TRUE ) )
+            derr( "inmemory: not possible to create ".$dir, null, FALSE );
+        $pan = UTIL::$sharedConfig['pan'];
+        PH::print_stdout( " - inmemory: saving the configuration to ".$file );
+        if( $pan !== null )
+            $pan->save_to_file( $file, FALSE );
+        else
+            UTIL::$sharedConfig['xmlDoc']->save( $file );
+        if( $pan !== null && method_exists( $pan, 'cleanupMemory' ) )
+            $pan->cleanupMemory();
+        UTIL::$sharedConfig = null;
+        unset( $pan );
+        PH::clearGlobalMemory( TRUE, $this->debugMemory );
     }
 
     function endOfScript()

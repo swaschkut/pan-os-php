@@ -278,8 +278,10 @@ class ViewerContainer
      * @param string $old "<image> <id>" of the image before the pull: removed by the update when it is replaced
      * @return string[]
      */
-    public function updateCommand( string $hostDir, string $old, string $name ): array
+    public function updateCommand( string $hostDir, string $old, string $name, string $channel = '' ): array
     {
+        if( $channel !== '' && !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $channel ) )
+            throw new Exception( 'not the name of a channel' );
         if( !preg_match( '#^/[A-Za-z0-9._ /@+-]{1,250}$#', $hostDir ) || strpos( $hostDir, '..' ) !== FALSE )
             throw new Exception( 'the folder of the installation is not a valid path' );
         if( $old !== '' && !preg_match( '#^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254} (sha256:)?[0-9a-f]{64}$#', $old ) )
@@ -298,16 +300,19 @@ class ViewerContainer
         foreach( array( 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY' ) as $k )
             if( ( $v = (string)getenv( $k ) ) !== '' && preg_match( '#^[A-Za-z0-9._:/@,*%+-]{1,500}$#', $v ) )
                 array_push( $cmd, '--env', $k . '=' . $v );
+        // the change of the channel (Account, Version): the helper runs ./panosphp-viewer channel <name> instead of update
+        if( $channel !== '' )
+            array_push( $cmd, '--env', 'VIEWER_UPDATE_CHANNEL=' . $channel );
         array_push( $cmd, '--entrypoint', '/bin/bash', $this->image, dirname( $this->tool ) . '/develop/config-viewer/docker/update.sh' );
         return $cmd;
     }
 
     /** starts the helper container; null: started, else the error */
-    public function updateHelper( string $hostDir, string $old, string $name ): ?string
+    public function updateHelper( string $hostDir, string $old, string $name, string $channel = '' ): ?string
     {
         try
         {
-            $cmd = $this->updateCommand( $hostDir, $old, $name );
+            $cmd = $this->updateCommand( $hostDir, $old, $name, $channel );
         }
         catch( Exception $e )
         {

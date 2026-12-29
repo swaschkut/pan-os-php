@@ -55,6 +55,8 @@ require_once dirname(__FILE__) . '/../../../../lib/misc-classes/ConfigObjectSpli
 // compare of two stats results: the same code as type=playbook-validation compare-stats-…
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/StatsCompare.php';
 require_once dirname(__FILE__) . '/../../../../lib/misc-classes/DiffLog.php';
+// the rule sets of type=config-validation (a project file of kind 'validation' is checked as pan-os-php checks it)
+require_once dirname(__FILE__) . '/../../../common/ConfigValidation.php';
 
 class ViewerException extends Exception
 {
@@ -86,6 +88,19 @@ class ViewerDetailException extends ViewerException
 
 class ViewerApp
 {
+    /**
+     * review block of a plug-in page (ViewerAppPluginPages): at most that many items, fields of an item, characters of a
+     * value and entries of a list value reach the page. A plug-in sees by REVIEW_ITEMS that the viewer knows the block.
+     */
+    const REVIEW_ITEMS = 5000;
+    const REVIEW_FIELDS = 300;
+    const REVIEW_VALUE = 4000;
+    const REVIEW_LIST = 500;
+    /** a run type of a plug-in may name another one it follows ('follows') - a plug-in sees by this that the viewer knows it */
+    const PLUGIN_RUN_FOLLOWS = TRUE;
+    /** a run of a plug-in can get a file built from a page (ViewerPluginRun::pageFile()) - a plug-in sees it by this */
+    const PLUGIN_RUN_PAGE_FILE = TRUE;
+
     use ViewerAppScmTab;
     use ViewerAppWorker;
     use ViewerAppPluginPages;
@@ -134,8 +149,16 @@ class ViewerApp
         return $own === $st || ( $own === 'virus-and-wildfire-analysis' && in_array( $st, array( 'virus', 'wildfire-analysis' ), TRUE ) );
     }
 
+    /** type=profile: profiletype (PROFILEUTIL::$profileTypeStores) by the class of a profile */
+    const PROFILECLASSES = array( 'DecryptionProfile' => 'decryption', 'HipObjectsProfile' => 'hip-objects', 'HipProfilesProfile' => 'hip-profiles',
+        'DataObjectsProfile' => 'data-objects', 'GTPProfile' => 'gtp', 'SCEPProfile' => 'scep', 'PacketBrokerProfile' => 'packet-broker',
+        'SDWanPathQualityProfile' => 'sdwan-path-quality', 'SDWanSaasQualityProfile' => 'sdwan-saas-quality',
+        'SDWanTrafficDistributionProfile' => 'sdwan-traffic-distribution', 'SDWanErrorCorrectionProfile' => 'sdwan-error-correction' );
+    const PROFILETYPES = array( 'any', 'decryption', 'hip-objects', 'hip-profiles', 'data-objects', 'gtp', 'scep', 'packet-broker',
+        'sdwan-path-quality', 'sdwan-saas-quality', 'sdwan-traffic-distribution', 'sdwan-error-correction' );
+
     /** types a grant limited to locations (scope) can use: their objects live in a location (device group, vsys, shared, SCM folder) */
-    const SCOPE_TYPES = array( 'address', 'service', 'tag', 'rule', 'schedule', 'securityprofile', 'securityprofilegroup', 'edl', 'log-profile', 'region' );
+    const SCOPE_TYPES = array( 'address', 'service', 'tag', 'rule', 'schedule', 'securityprofile', 'securityprofilegroup', 'edl', 'log-profile', 'region', 'profile' );
     /** REST resource name of a type, where "<type>s" does not fit */
     const RESOURCES = array( 'address' => 'addresses', 'securityprofile' => 'security-profiles', 'securityprofilegroup' => 'security-profile-groups',
         'routing' => 'routing', 'dhcp' => 'dhcp', 'virtualwire' => 'virtual-wires' );
@@ -229,7 +252,32 @@ class ViewerApp
         $this->db->exec( 'PRAGMA foreign_keys = ON' );
         $this->db->exec( 'PRAGMA busy_timeout = 5000' );
         @chmod( $this->dataDir . '/viewer.sqlite', 0600 );
+        $this->dataSchemaCheck();
         $this->schema();
+    }
+
+    /**
+     * The number of the data layout of this viewer ( database, files of the data directory ). It goes up by one with a
+     * change an older viewer can not read. The database keeps the highest number that ever opened it ( SQLite
+     * user_version ): a viewer with a smaller number does not open it - the change to an older channel ( alpha ->
+     * beta ) on data a newer viewer wrote is refused instead of breaking them. 0: data of a viewer before this number.
+     */
+    const DATA_SCHEMA = 1;
+
+    /** the data schema number in the database ( 0: written before the number existed ) */
+    public function dataSchema(): int
+    {
+        return (int)$this->db->query( 'PRAGMA user_version' )->fetchColumn();
+    }
+
+    private function dataSchemaCheck(): void
+    {
+        $have = $this->dataSchema();
+        if( $have > self::DATA_SCHEMA )
+            throw new ViewerException( 'the data of this installation were written by a newer config viewer (data schema ' . $have . ', this viewer: ' . self::DATA_SCHEMA
+                . ') - go back to the channel / image that wrote them, or restore the backup made before the change of the channel', 500 );
+        if( $have < self::DATA_SCHEMA )
+            $this->db->exec( 'PRAGMA user_version = ' . (int)self::DATA_SCHEMA );
     }
 
     private function schema(): void
@@ -305,9 +353,13 @@ class ViewerApp
         $this->cspSchema();
         // the kind of device a project is bound to by its first import / read from an API: 'panos' (firewall /
         // Panorama) or 'scm' (with the TSG of the tenant in bind_target); set from the runs a project already has
-        // the scope of the SCM import of the project (JSON: kind, areas, egress, config scope; null = all)
+        // the scope of the SCM import of the project (JSON: kind, areas, egress, config scope; null = not chosen: the
+        // default scope DEFAULT_SCOPE, objects + policies)
         if( !in_array( 'import_scope', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE projects ADD COLUMN import_scope TEXT' );
+        // what the parts of the SCM import cost: seconds per config group / area of the last imports that read them
+        if( !in_array( 'import_timing', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE projects ADD COLUMN import_timing TEXT' );
         // approvals of plug-in pages: 1 = an area is approved by another person than the one who made the plan
         if( !in_array( 'approval_four_eyes', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE projects ADD COLUMN approval_four_eyes INTEGER NOT NULL DEFAULT 0' );
@@ -336,6 +388,10 @@ class ViewerApp
         // TOKEN_KEY_PERMS); NULL = the general setting of the user (users.token_key_perms)
         if( !in_array( 'token_perms', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE user_keys ADD COLUMN token_perms TEXT' );
+        // SCM: the host of the internal UI API of the tenant region (security profile sections the public API does not
+        // return: AV decoder, inline ML, ...); NULL = the default host (EU)
+        if( !in_array( 'ui_host', $cols, TRUE ) )
+            $this->db->exec( 'ALTER TABLE user_keys ADD COLUMN ui_host TEXT' );
         // … in general for all keys of the user (off = empty) …
         $cols = array_column( $this->db->query( 'PRAGMA table_info(users)' )->fetchAll(), 'name' );
         if( !in_array( 'token_key_perms', $cols, TRUE ) )
@@ -1042,7 +1098,10 @@ class ViewerApp
         return array( 'pid' => $p['pid'], 'name' => $p['name'], 'owner' => $p['owner'], 'role' => $p['role'], 'created' => (int)$p['created'],
             'types' => $p['types'] ?? null, 'scope' => $p['scope'] ?? null, 'network' => !empty( $p['network'] ), 'mcp' => !empty( $p['mcp'] ),
             'binding' => !empty( $p['bind_kind'] ) ? array( 'kind' => $p['bind_kind'], 'target' => $p['bind_target'] ?? null ) : null,
-            'import_scope' => self::scopeOf( $p ), 'scm_areas' => self::scmPaAreas(), 'scm_config_groups' => self::SCM_CONFIG_GROUPS,
+            'import_scope' => self::scopeOf( $p ), 'import_scope_default' => self::DEFAULT_SCOPE, 'import_timing' => self::timingOf( $p ),
+            'scm_areas' => self::scmPaAreas(), 'scm_config_groups' => self::SCM_CONFIG_GROUPS,
+            // a project of an SCM tenant: the lists the viewer can read again alone ("Sync from SCM", syncCheck())
+            'scm_sync' => ( $p['bind_kind'] ?? null ) === 'scm' ? self::syncLists() : null,
             'four_eyes' => !empty( $p['approval_four_eyes'] ),
             'type' => !empty( $p['ptype'] ) ? array( 'key' => $p['ptype'], 'roles' => array_values( self::rolesOf( $p ) ) ) : null );
     }
@@ -1168,8 +1227,27 @@ class ViewerApp
 
     // ------------------------------------------------------------------ scope of the SCM import
 
+    /** the lists with a sync: pan-os-php types and, for rules, rule types (SCMPrismaAccessExport::CONFIG_SYNC_AREAS) */
+    private static function syncLists(): array
+    {
+        require_once dirname( __FILE__ ) . '/../../sase/scm/lib/SCMPrismaAccessExport.php';
+        // follows: what a sync of a list can read besides the list - the types its objects refer to (shown at the button)
+        $follows = array();
+        foreach( array_merge( array_keys( SCMPrismaAccessExport::CONFIG_SYNC_AREAS ), array_map( function( $r ) { return 'rule:' . $r; }, array_keys( SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES ) ) ) as $a )
+            $follows[$a] = SCMPrismaAccessExport::configSyncFollows( $a );
+        return array( 'types' => array_keys( SCMPrismaAccessExport::CONFIG_SYNC_AREAS ), 'ruletypes' => array_keys( SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES ), 'follows' => $follows );
+    }
+
     /** groups of the config area (scm_pa_export.php config-scope=, SCMPrismaAccessExport::CONFIG_GROUPS) */
     const SCM_CONFIG_GROUPS = array( 'objects', 'policies', 'network', 'identity', 'device' );
+
+    /**
+     * the scope of an SCM import while the project has none chosen: objects and policies of the configuration - the
+     * part every project needs and the cheap one (a large tenant: about a quarter of the time of everything). The
+     * other groups, the Prisma Access areas and the egress IPs are chosen on purpose (form: what each cost last time).
+     * Until 2.1.63 an import without a chosen scope read everything.
+     */
+    const DEFAULT_SCOPE = array( 'kind' => 'config', 'areas' => array(), 'egress' => FALSE, 'config_scope' => array( 'objects', 'policies' ) );
 
     /**
      * a scope as given (import form / PUT): kind config (configuration only), areas (the areas given + egress IPs yes /
@@ -1211,6 +1289,39 @@ class ViewerApp
     {
         $s = isset( $p['import_scope'] ) && is_string( $p['import_scope'] ) ? json_decode( $p['import_scope'], TRUE ) : null;
         return is_array( $s ) && isset( $s['kind'] ) ? $s : null;
+    }
+
+    /** what the parts of the SCM import cost (null: not measured yet) - see timingFromExport() */
+    private static function timingOf( array $p ): ?array
+    {
+        $t = isset( $p['import_timing'] ) && is_string( $p['import_timing'] ) ? json_decode( $p['import_timing'], TRUE ) : null;
+        return is_array( $t ) ? $t : null;
+    }
+
+    /**
+     * what the parts of an SCM import cost, from manifest.json of its export (config.seconds / config.by_group,
+     * area_timing), merged into $old: every config group and area keeps its last measurement (an import that did not
+     * read a part leaves its older value). known_areas: the areas the viewer knew - a later area shows as new.
+     */
+    public static function timingFromManifest( ?array $old, array $m, int $time ): array
+    {
+        $t = is_array( $old ) ? $old : array();
+        $t += array( 'groups' => array(), 'areas' => array(), 'known_areas' => array() );
+        $cfg = isset( $m['config'] ) && is_array( $m['config'] ) ? $m['config'] : null;
+        $areaTiming = isset( $m['area_timing'] ) && is_array( $m['area_timing'] ) ? $m['area_timing'] : array();
+        if( $cfg !== null )
+            foreach( (array)( $cfg['by_group'] ?? array() ) as $g => $v )
+                if( in_array( $g, self::SCM_CONFIG_GROUPS, TRUE ) && is_array( $v ) )
+                    $t['groups'][$g] = array( 'seconds' => round( (float)( $v['seconds'] ?? 0 ), 1 ), 'types' => (int)( $v['types'] ?? 0 ),
+                        'objects_received' => (int)( $v['objects_received'] ?? 0 ), 'measured' => $time );
+        foreach( $areaTiming as $a => $v )
+            if( $a !== 'config' && in_array( $a, self::scmPaAreas(), TRUE ) && is_array( $v ) )
+                $t['areas'][$a] = array( 'seconds' => round( (float)( $v['seconds'] ?? 0 ), 1 ), 'measured' => $time );
+        if( $cfg !== null && isset( $cfg['seconds'] ) )
+            $t['config'] = array( 'seconds' => round( (float)$cfg['seconds'] + (float)( $areaTiming['config']['seconds'] ?? 0 ), 1 ), 'measured' => $time,
+                'groups_read' => array_keys( (array)( $cfg['by_group'] ?? array() ) ) );
+        $t['known_areas'] = array_values( array_unique( array_merge( (array)$t['known_areas'], self::scmPaAreas() ) ) );
+        return $t;
     }
 
     /** the areas an import with $scope reads (besides config) */
@@ -1371,7 +1482,7 @@ class ViewerApp
      * Job types: the pan-os-php arguments are built here from checked values only - never an argument, file name or
      * path of the request. 'in=' is the version file, the working directory is the folder of the job.
      */
-    const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover',
+    const JOB_TYPES = array( 'stats', 'playbook', 'diff', 'config-validation', 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-users', 'ldap-discover',
         'object-merger', 'rule-merger', 'merger-possible-report', 'support-file', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support',
         'device-write', 'device-commit', 'device-push', 'export' );
     /** the mergers of the Merger tab: their arguments (checked here, the merger checks their combination again) */
@@ -1392,7 +1503,7 @@ class ViewerApp
     // job runner queues them as the queue of the project has room again (state 'waiting'); at most this many per project
     const JOB_WAIT_MAX = 2000;
     /** run types that may wait (no secret / sensitive input that would sit in the folder of the run longer) */
-    const JOB_WAIT_TYPES = array( 'playbook', 'stats', 'diff' );
+    const JOB_WAIT_TYPES = array( 'playbook', 'stats', 'diff', 'config-validation' );
     const JOB_FILE_MAX = 104857600;    // largest result file that can be downloaded
 
     private function jobDir( array $project, string $jid ): string
@@ -1620,7 +1731,8 @@ class ViewerApp
             if( !$on )
                 continue;
             foreach( $p['runs'] as $name => $r )
-                $out['runs'][$name] = array( 'title' => $r['title'], 'fields' => $r['fields'], 'bp' => $r['bp'], 'result' => $r['result'] !== null, 'input' => $r['input'] );
+                $out['runs'][$name] = array( 'title' => $r['title'], 'fields' => $r['fields'], 'bp' => $r['bp'], 'result' => $r['result'] !== null, 'input' => $r['input'],
+                    'exports' => (object)( $r['exports'] ?? array() ) );
             foreach( $p['pages'] ?? array() as $name => $pg )
                 $out['pages'][$name] = array( 'title' => $pg['title'], 'plugin' => $p['name'], 'types' => $pg['types'], 'scope' => $pg['scope'] ?? 'project',
                     'anchor' => $pg['anchor'] ?? null, 'params' => array_keys( $pg['params'] ?? array() ) );
@@ -1695,6 +1807,96 @@ class ViewerApp
         @chmod( $dir . '/' . $token . '.dat', 0600 );
         file_put_contents( $dir . '/' . $token . '.json', json_encode( array( 'user' => (int)$user['id'], 'created' => time() ) ) );
         return array( 'token' => $token, 'size' => (int)$upload['size'], 'expires' => time() + self::SECRET_UPLOAD_TTL );
+    }
+
+    // ---- the secret store of a plug-in in a project (run types with 'store'): files with secrets (e.g. the list of
+    // pre-shared keys of a tenant), kept as one file encrypted with the key of the installation
+    // (projects/<pid>/plugin-store/<plugin>.sealed; <plugin>.json: when, which run, names and sizes - no content).
+    // A run gets them plain in <run>/.secret/store while it runs.
+    const PLUGIN_STORE_FILES = 200;
+    const PLUGIN_STORE_BYTES = 16777216;
+    /** a run type of a plug-in can use a secret store ('store') - a plug-in sees by this that the viewer knows it */
+    const PLUGIN_RUN_STORE = TRUE;
+
+    private function pluginStoreBase( string $pid, string $plugin ): string
+    {
+        return $this->dataDir . '/projects/' . $pid . '/plugin-store/' . $plugin;
+    }
+
+    public function pluginStoreInfo( string $pid, string $plugin ): ?array
+    {
+        $m = is_file( $this->pluginStoreBase( $pid, $plugin ) . '.sealed' ) ? json_decode( (string)@file_get_contents( $this->pluginStoreBase( $pid, $plugin ) . '.json' ), TRUE ) : null;
+        return is_array( $m ) ? array( 'saved' => (int)( $m['saved'] ?? 0 ), 'run' => (string)( $m['run'] ?? '' ), 'files' => array_map( 'intval', (array)( $m['files'] ?? array() ) ) ) : null;
+    }
+
+    /** the store as plain files into a folder of a run (empty store: an empty folder) */
+    private function pluginStoreOut( string $pid, string $plugin, string $dir ): void
+    {
+        $old = umask( 0077 );
+        try
+        {
+            if( !is_dir( $dir ) && !mkdir( $dir, 0700, TRUE ) )
+                throw new ViewerException( 'the secret store of the run can not be written' );
+            $f = $this->pluginStoreBase( $pid, $plugin ) . '.sealed';
+            if( !is_file( $f ) )
+                return;
+            $plain = $this->unseal( (string)file_get_contents( $f ) );
+            $doc = $plain !== null ? json_decode( $plain, TRUE ) : null;
+            if( !is_array( $doc ) || !is_array( $doc['files'] ?? null ) )
+                throw new ViewerException( 'the secret store of the project can not be read (key of the installation changed?) - store the secrets again' );
+            foreach( $doc['files'] as $name => $b64 )
+            {
+                if( !is_string( $name ) || !preg_match( self::PLUGIN_STORE_NAME, $name ) || !is_string( $b64 ) )
+                    continue;
+                if( !is_dir( dirname( $dir . '/' . $name ) ) )
+                    mkdir( dirname( $dir . '/' . $name ), 0700, TRUE );
+                file_put_contents( $dir . '/' . $name, (string)base64_decode( $b64, TRUE ) );
+                @chmod( $dir . '/' . $name, 0600 );
+            }
+        }
+        finally
+        {
+            umask( $old );
+        }
+    }
+
+    const PLUGIN_STORE_NAME = '#^[A-Za-z0-9][A-Za-z0-9._-]{0,80}(/[A-Za-z0-9][A-Za-z0-9._-]{0,80}){0,2}$#';
+
+    /** the files a run left in its store folder become the store (no file: no store any more); FALSE: too much, kept as it was */
+    private function pluginStoreIn( string $pid, string $plugin, string $dir, string $jid ): bool
+    {
+        $files = array(); $sizes = array(); $bytes = 0;
+        if( is_dir( $dir ) )
+        {
+            $it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir, FilesystemIterator::SKIP_DOTS ) );
+            foreach( $it as $f )
+            {
+                $name = substr( $f->getPathname(), strlen( $dir ) + 1 );
+                if( $f->isLink() || !$f->isFile() || !preg_match( self::PLUGIN_STORE_NAME, $name ) )
+                    continue;
+                $bytes += $f->getSize();
+                if( count( $files ) >= self::PLUGIN_STORE_FILES || $bytes > self::PLUGIN_STORE_BYTES )
+                    return FALSE;
+                $files[$name] = base64_encode( (string)file_get_contents( $f->getPathname() ) );
+                $sizes[$name] = $f->getSize();
+            }
+        }
+        $base = $this->pluginStoreBase( $pid, $plugin );
+        if( count( $files ) === 0 )
+        {
+            @unlink( $base . '.sealed' );
+            @unlink( $base . '.json' );
+            return TRUE;
+        }
+        ksort( $files ); ksort( $sizes );
+        $old = umask( 0077 );
+        if( !is_dir( dirname( $base ) ) )
+            mkdir( dirname( $base ), 0700, TRUE );
+        file_put_contents( $base . '.sealed.tmp', $this->seal( (string)json_encode( array( 'version' => 1, 'files' => $files ) ) ) );
+        rename( $base . '.sealed.tmp', $base . '.sealed' );
+        file_put_contents( $base . '.json', json_encode( array( 'saved' => time(), 'run' => $jid, 'files' => $sizes ) ) );
+        umask( $old );
+        return TRUE;
     }
 
     /** the fields 'secret' of a plug-in run: their uploads (of this user, not expired) into <run>/.secret/<field> */
@@ -1840,16 +2042,44 @@ class ViewerApp
 
     // ------------------------------------------------------------------ project files (playbook JSON, BP JSON)
 
-    /** playbook JSON, BP JSON, filter JSON of type=diff (include / exclude / added / deleted / …, DiffLog::filterCheck()) */
-    const FILE_KINDS = array( 'playbook', 'bp', 'difffilter' );
+    /**
+     * playbook JSON, BP JSON (security profiles), filter JSON of type=diff (include / exclude / added / deleted / …,
+     * DiffLog::filterCheck()), rule set of type=config-validation (device / network settings, ConfigValidation::checkRules())
+     */
+    const FILE_KINDS = array( 'playbook', 'bp', 'difffilter', 'validation' );
+
+    /** what is wrong with a rule set of type=config-validation (decoded JSON), or null */
+    public static function validationRulesCheck( $j ): ?string
+    {
+        if( !is_array( $j ) || ( $j['schema'] ?? null ) !== ConfigValidation::SCHEMA || !isset( $j['rules'] ) || !is_array( $j['rules'] ) )
+            return 'no rule set of type=config-validation ("schema": "' . ConfigValidation::SCHEMA . '", "rules": [...])';
+        if( count( $j['rules'] ) > 5000 )
+            return 'too many rules';
+        try
+        {
+            ConfigValidation::checkRules( $j['rules'] );
+        }
+        catch( Exception $e )
+        {
+            return substr( $e->getMessage(), 0, 250 );
+        }
+        return null;
+    }
+
+    /** the rule sets shipped with pan-os-php: the template of a new rule set in the editor */
+    public function validationDefaultFile( $area ): string
+    {
+        $files = ConfigValidation::defaultRulesFiles();
+        return $area === 'network' ? $files[1] : $files[0];
+    }
     const FILE_MAX = 2097152;
 
     /** types a playbook step may run: they work on the configuration file only (no device, no other system) */
     const PLAYBOOK_TYPES = array( 'xml-issue', 'address', 'service', 'tag', 'schedule', 'rule', 'zone', 'zone-protection-profile', 'securityprofile',
-        'securityprofilegroup', 'log-profile', 'device', 'edl', 'application', 'threat-rule', 'dns-rule', 'interface', 'routing', 'static-route', 'stats', 'html-merger' );
+        'securityprofilegroup', 'log-profile', 'device', 'edl', 'application', 'threat-rule', 'dns-rule', 'interface', 'routing', 'static-route', 'stats', 'variable', 'html-merger' );
     /** arguments a playbook step may have (lower case name); everything else - in, out, json, projectfolder, shadow-bpjsonfile, … - is refused */
     const PLAYBOOK_ARGS = array( 'actions', 'filter', 'location', 'template', 'ruletype', 'securityprofiletype', 'devicetype', 'outputformatset', 'exportcsv',
-        'adddefaulthtml', 'json-to-folder', 'debugapi', 'stats', 'shadow-ignoreinvalidaddressobjects' );
+        'adddefaulthtml', 'pretty', 'json-to-folder', 'debugapi', 'stats', 'shadow-ignoreinvalidaddressobjects' );
     /** keys of a step that are no arguments (PLAYBOOK__.php removes them) */
     const PLAYBOOK_NOARG_KEYS = '/^(comment|pie_slice|platform|html-merger-.*)$/';
     /** actions of a step that reach other systems or read files of the server */
@@ -1999,8 +2229,10 @@ class ViewerApp
      *   memorythreshold   MB: a step runs as its own process when the run uses more than this (memory of the container)
      *   debugmemory       memory use after every step in run.log
      *   removestagefiles  remove a stage file once the next step has written its own (less disk / page cache)
+     *   inmemory          the configuration is loaded once, every step works on it in memory, it is saved once at the
+     *                     end - much faster on a large configuration; not together with subprocess
      */
-    const PLAYBOOK_OPTIONS = array( 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles' );
+    const PLAYBOOK_OPTIONS = array( 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'inmemory' );
 
     public static function playbookOptions( array $in ): array
     {
@@ -2013,9 +2245,11 @@ class ViewerApp
             throw new ViewerException( $k . ': true or false', 400 );
         };
         $out = array();
-        foreach( array( 'subprocess', 'debugmemory', 'removestagefiles' ) as $k )
+        foreach( array( 'subprocess', 'debugmemory', 'removestagefiles', 'inmemory' ) as $k )
             if( $flag( $k ) )
                 $out[] = $k;
+        if( in_array( 'inmemory', $out, TRUE ) && in_array( 'subprocess', $out, TRUE ) )
+            throw new ViewerException( 'inmemory and subprocess: only one of them (one process holds the configuration, or every step is its own process)', 400 );
         $mb = $in['memorythreshold'] ?? null;
         if( $mb !== null && $mb !== '' && $mb !== 0 && $mb !== '0' )
         {
@@ -2130,6 +2364,8 @@ class ViewerApp
             $this->playbookCheck( $j );
         if( $kind === 'difffilter' && ( $why = DiffLog::filterCheck( $j ) ) !== null )
             throw new ViewerException( 'diff filter: ' . $why, 400 );
+        if( $kind === 'validation' && ( $why = self::validationRulesCheck( $j ) ) !== null )
+            throw new ViewerException( 'validation rules: ' . $why, 400 );
         $ext = $raw ? '.dat' : '.json';
         if( isset( $pluginKinds[$kind]['check'] ) )
         {
@@ -2228,12 +2464,12 @@ class ViewerApp
         $config = $j['file'] !== null && preg_match( '/^[0-9a-f]{32}\.xml$/', $j['file'] ) ? $dir . '/' . $j['file'] : null;
         $args = json_decode( $j['args'], TRUE );
         // a run type of a plug-in without a version: no in=
-        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE ) ) && (int)$j['config_id'] === 0;
+        $noVersion = ( ( $this->pluginRuns()[$j['type']]['input'] ?? 'version' ) === 'none' || in_array( $j['type'], array( 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE ) ) && (int)$j['config_id'] === 0;
         // type=diff: its versions are file1= / file2= (%PROJECT%), never in=; device-write: the version gives only its changes
         $noIn = $noVersion || $j['type'] === 'diff' || $j['type'] === 'device-write';
         // App-ID database / MaxMind data of the installation or of the project: for every run (not for the runs that
         // fetch them) - %CENTRAL% / %PROJECT% / %JOB% become the folders of the run (ViewerContainer: /central, …)
-        $dataEnv = in_array( $j['type'], array( 'appid', 'geoip', 'panw-data', 'panw-support' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
+        $dataEnv = in_array( $j['type'], array( 'appid', 'geoip', 'dlpref', 'panw-data', 'panw-support' ), TRUE ) ? array() : $this->dataEnv( $j['pid'] );
         if( ( !$noVersion && ( $config === null || !is_file( $config ) ) ) || !in_array( $j['type'], $this->jobTypes(), TRUE ) || !is_array( $args ) || !preg_match( '/^[0-9a-f]{32}$/', $j['jid'] ) )
         {
             $this->runnerFinish( (int)$j['id'], 'failed', 'the configuration version does not exist any more' );
@@ -2256,12 +2492,20 @@ class ViewerApp
                 return $this->runnerTake();
             }
             // %PROJECT%: a version of this project (type=diff) - only <32 hex>.xml, and it must still exist; the approved plan
-            // of a plug-in run (plugin-pages/<page>/approved/<32 hex>.json); the result configuration of another run of
+            // of a plug-in run (plugin-pages/<page>/approved/<32 hex>.json) and a file the viewer built from a page for a
+            // run (ViewerPluginRun::pageFile(): plugin-pages/<page>/inputs/<32 hex>.json); the result configuration of another run of
             // the project (type=diff of two run results: jobs/<32 hex>/<name>.xml)
-            if( strpos( $a, '%PROJECT%' ) !== FALSE && ( !preg_match( '#^[a-z0-9-]+=%PROJECT%/((?:plugin-pages/[a-z][a-z0-9-]{0,62}/approved/)?[0-9a-f]{32}\.(?:xml|json)|jobs/[0-9a-f]{32}/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.xml)$#', $a, $m )
+            // a run type of a plug-in also: the JSON export of an import of this project (ViewerPluginRun::roleExport():
+            // jobs/<32 hex>/scm-export/<TSG>/<time>, a folder) and a JSON result file of another run of this project
+            // (ViewerPluginRun::result(): jobs/<32 hex>/[<folder>/]<name>.json) - never a hidden file or folder
+            $ofPlugin = isset( $this->pluginRuns()[$j['type']] ) && strpos( $a, '%PROJECT%' ) !== FALSE
+                && preg_match( '#^[a-z0-9-]+=%PROJECT%/(jobs/[0-9a-f]{32}/(?:scm-export/[0-9]{1,20}/[0-9][0-9A-Za-z_-]{0,40}|[A-Za-z0-9][A-Za-z0-9._-]{0,80}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,80})?\.json))$#', $a, $pm )
+                && !is_link( $dir . '/' . $pm[1] ) && ( substr( $pm[1], -5 ) === '.json' ? is_file( $dir . '/' . $pm[1] ) : is_file( $dir . '/' . $pm[1] . '/manifest.json' ) );
+            if( strpos( $a, '%PROJECT%' ) !== FALSE && !$ofPlugin && ( !preg_match( '#^[a-z0-9-]+=%PROJECT%/((?:plugin-pages/[a-z][a-z0-9-]{0,62}/(?:approved|inputs)/)?[0-9a-f]{32}\.(?:xml|json)|jobs/[0-9a-f]{32}/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.xml)$#', $a, $m )
                 || ( substr( $m[1], -5 ) === '.json' && strpos( $m[1], 'plugin-pages/' ) !== 0 ) || !is_file( $dir . '/' . $m[1] ) ) )
             {
-                $this->runnerFinish( (int)$j['id'], 'failed', 'a version of the run does not exist any more' );
+                $this->runnerFinish( (int)$j['id'], 'failed', isset( $this->pluginRuns()[$j['type']] ) && strpos( $a, '%PROJECT%/jobs/' ) !== FALSE
+                    ? 'an input of the run (an export of an import / a result of another run) does not exist any more' : 'a version of the run does not exist any more' );
                 return $this->runnerTake();
             }
             $args[$i] = str_replace( array( '%FILES%', '%JOB%', '%PROJECT%' ), array( $dir . '/files', $jobDir, $dir ), $a );
@@ -2269,7 +2513,7 @@ class ViewerApp
         // an import: checked again now (the administrator / owner may have turned network off, the lists may have changed),
         // the key store of the run (only this one entry; removed when the run ends: runnerFinish), and its steps
         $steps = null;
-        if( in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
+        if( in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
         {
             try
             {
@@ -2319,6 +2563,24 @@ class ViewerApp
             $env['PANOSPHP_PLUGIN_PACKAGES'] = $package;
             $env['PANOSPHP_LICENSE'] = $licenceText;
         }
+        // a run type of a plug-in with notes of the viewer (x-tenant-… / x-approval…: its tenant and key, its approval): they never reach the
+        // tool. A run with a secret store ('store'): the store as plain files into the hidden folder of the run.
+        // A run with a tenant: everything checked again now, the key store of the run (only this one entry, gone
+        // when the run ends), in=scm-api://<TSG> set by the viewer, and only this run reaches the network.
+        if( $pr !== null && $steps === null && ( ( $pr['tenant'] ?? null ) !== null || ( $pr['store'] ?? null ) !== null || count( array_filter( $rawArgs, function( $a ) { return preg_match( '/^x-(tenant-|approval)/', $a ) === 1; } ) ) > 0 ) )
+        {
+            try
+            {
+                $steps = $this->pluginTenantSteps( $j, $rawArgs, $jobDir, $pr, $tool, $dataEnv );
+            }
+            catch( ViewerException $e )
+            {
+                $this->runnerFinish( (int)$j['id'], 'failed', $e->getMessage() );
+                return $this->runnerTake();
+            }
+            $args = $steps[0]['args'];
+            $rawArgs = $steps[0]['rawArgs'];
+        }
         return array( 'env' => $env, 'rawEnv' => $pr['env'] ?? array(), 'plugin' => $pr['plugin'] ?? null, 'pluginBuiltin' => $pr['builtin'] ?? FALSE,
             'pluginPackage' => $package, 'licence' => $licenceText,
             'id' => (int)$j['id'], 'type' => $j['type'], 'tool' => $tool, 'args' => $args, 'dir' => $jobDir, 'config' => $noIn ? null : $config,
@@ -2328,6 +2590,60 @@ class ViewerApp
             // steps of a run with more than one pan-os-php call (import); 'network': only this step reaches the network
             'steps' => $steps ?? array( array( 'tool' => $tool, 'args' => $args, 'rawArgs' => $rawArgs, 'network' => FALSE,
                 'rawEnv' => $dataEnv, 'env' => $this->resolveEnv( $dataEnv, $j['pid'], $jobDir ) ) ) );
+    }
+
+    /**
+     * the step of a run type of a plug-in whose arguments hold notes of the viewer (x-tenant-…, x-approval…): without
+     * them (other x-… arguments are the plug-in's own and stay). With a tenant ('tenant' of the run type): the role of the project is still bound to that tenant (and still
+     * 'write' for a run that writes), the key is still the one of the user who started the run, network is still on for
+     * the project and allowed for the user and the tenant - then the key store of the run and in=scm-api://<TSG>.
+     */
+    private function pluginTenantSteps( array $j, array $rawArgs, string $jobDir, array $pr, string $tool, array $dataEnv ): array
+    {
+        $x = array();
+        foreach( $rawArgs as $a )
+            if( preg_match( '/^x-tenant-(key|target|role|write)=(.*)$/', $a, $m ) )
+                $x[$m[1]] = $m[2];
+        $raw = array_values( array_filter( $rawArgs, function( $a ) { return preg_match( '/^x-(tenant-|approval)/', $a ) !== 1; } ) );
+        $network = FALSE;
+        if( ( $pr['tenant'] ?? null ) !== null || count( $x ) > 0 )
+        {
+            if( ( $pr['tenant'] ?? null ) === null || !preg_match( '/^scm:([0-9]{1,20})$/', (string)( $x['target'] ?? '' ), $m ) || ( $x['role'] ?? '' ) !== $pr['tenant']['role']
+                || ( ( $x['write'] ?? '' ) === 'yes' ) !== $pr['tenant']['write'] )
+                throw new ViewerException( 'the run does not fit its run type any more (the plug-in changed)' );
+            $tsg = $m[1];
+            $p = $this->q( 'SELECT * FROM projects WHERE pid = ?', array( $j['pid'] ) )->fetch();
+            $role = $p ? ( self::rolesOf( $p )[$pr['tenant']['role']] ?? null ) : null;
+            if( $role === null || $role['kind'] !== 'scm' || (string)$role['target'] !== $tsg )
+                throw new ViewerException( 'the role of the run is not bound to TSG ' . $tsg . ' any more' );
+            if( $pr['tenant']['write'] && ( empty( $role['write'] ) || !self::writeAllowed( $p, 'scm', $tsg ) ) )
+                throw new ViewerException( 'this project does not write into ' . $role['title'] . ' (any more)' );
+            $k = $this->q( "SELECT * FROM user_keys WHERE kid = ? AND user_id = ? AND kind = 'scm' AND target = ?", array( (string)( $x['key'] ?? '' ), (int)$j['user_id'], $tsg ) )->fetch();
+            if( !$k )
+                throw new ViewerException( 'the SCM key of the run does not exist any more' );
+            if( empty( $p['network'] ) )
+                throw new ViewerException( 'network is off for this project' );
+            if( ( $why = $this->networkRefusal( 'scm', $tsg, array( 'id' => (int)$j['user_id'] ) ) ) !== null )
+                throw new ViewerException( $why );
+            $secret = $this->unseal( $k['secret'] );
+            if( $secret === null )
+                throw new ViewerException( 'the API key can not be read (key of the installation changed?) - store it again' );
+            $old = umask( 0077 );
+            $ok = file_put_contents( $jobDir . '/.panconfkeystore', self::keystoreLine( 'scm', $tsg, null, $secret ) . "\n" ) !== FALSE;
+            umask( $old );
+            if( !$ok )
+                throw new ViewerException( 'the key store of the run can not be written' );
+            $this->q( 'UPDATE user_keys SET last_used = ? WHERE id = ?', array( time(), $k['id'] ) );
+            array_unshift( $raw, 'in=scm-api://' . $tsg );
+            $network = TRUE;
+        }
+        // a run type with 'store': the secret store of the plug-in in this project, plain, into the hidden folder of the run
+        if( ( $pr['store'] ?? null ) !== null )
+            $this->pluginStoreOut( $j['pid'], $pr['plugin'], $jobDir . '/.secret/store' );
+        $projectDir = $this->dataDir . '/projects/' . $j['pid'];
+        return array( array( 'tool' => $tool, 'rawArgs' => $raw, 'network' => $network, 'rawEnv' => $dataEnv, 'env' => $this->resolveEnv( $dataEnv, $j['pid'], $jobDir ),
+            'args' => array_map( function( $a ) use ( $jobDir, $projectDir ) {
+                return str_replace( array( '%FILES%', '%JOB%', '%PROJECT%' ), array( $projectDir . '/files', $jobDir, $projectDir ), $a ); }, $raw ) ) );
     }
 
     /** 'running' (still wanted), 'cancelled', or null when the job / project was deleted */
@@ -2347,7 +2663,7 @@ class ViewerApp
         $type = $j['type'];
         $x = array();
         foreach( $args as $a )
-            if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope|full)=(.*)$/', $a, $m ) )
+            if( preg_match( '/^x-[a-z-]+?-(key|target|source|zip|resume|areas|egress|cscope|full|start|sync|syncloc|syncbase)=(.*)$/', $a, $m ) )
                 $x[$m[1]] = $m[2];
         $projectDir = $this->dataDir . '/projects/' . $j['pid'];
         $step = function( string $tool, array $raw, bool $network, array $rawEnv = array() ) use ( $jobDir, $projectDir, $j ) {
@@ -2404,13 +2720,17 @@ class ViewerApp
         {
             $this->panwLoad();
             $src = $this->panwSource( (string)( $x['source'] ?? '' ) );
-            foreach( $src->hosts() as $h )
+            // the start addresses of the run (a source with startOption: the price lists of the licences)
+            $start = $src->startOption() && ( $x['start'] ?? '' ) !== '' ? explode( ' ', (string)$x['start'] ) : array();
+            if( $this->offlineOn() )
+                throw new ViewerException( self::OFFLINE_WHY );
+            foreach( $src->hostsFor( PanwData::meta( $this->panwRoot( $src->id() )['root'], $src->id() ), $start ) as $h )
                 if( ( $why = $this->networkRefusal( 'panos', $h ) ) !== null )
                     throw new ViewerException( $why );
             return array( $step( 'panw-data', array_merge( array( 'source=' . $src->id(), 'update', 'dir=%JOB%/panw-data' ),
-                ( $x['full'] ?? '' ) === 'yes' ? array( 'full' ) : array() ), TRUE ) );
+                ( $x['full'] ?? '' ) === 'yes' ? array( 'full' ) : array(), count( $start ) ? array( 'start=' . implode( ',', $start ) ) : array() ), TRUE ) );
         }
-        $kinds = array( 'import' => array( 'panos', 'scm' ), 'appid' => array( 'panos' ), 'geoip' => array( 'named' ), 'ldap' => array( 'ldap' ), 'ldap-users' => array( 'ldap' ),
+        $kinds = array( 'import' => array( 'panos', 'scm' ), 'appid' => array( 'panos' ), 'geoip' => array( 'named' ), 'dlpref' => array( 'scm' ), 'ldap' => array( 'ldap' ), 'ldap-users' => array( 'ldap' ),
             'egress-ip' => array( 'egressip' ), 'scm-pa' => array( 'scm' ), 'psk-list' => array( 'scm' ),
             'device-write' => array( 'panos', 'scm' ), 'device-commit' => array( 'panos', 'scm' ), 'device-push' => array( 'panos', 'scm' ) )[$type];
         $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( (string)( $x['key'] ?? '' ), (int)$j['user_id'] ) )->fetch();
@@ -2485,21 +2805,40 @@ class ViewerApp
                 throw new ViewerException( 'unknown page of the SCM tab' );
             // all: every area of the pages and the egress IPs (as the SCM import, without the configuration)
             if( $page === 'all' )
-                return array( $step( 'scm-export', array( 'in=scm-api://' . $k['target'], 'area=' . implode( ',', self::scmPaAreas() ), 'outdir=%JOB%/scm-export',
-                    'egressip-key-out=%JOB%/.egress-key', 'egressip', 'egressip-env=auto' ), TRUE ) );
+                return array( $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . implode( ',', self::scmPaAreas() ), 'outdir=%JOB%/scm-export',
+                    'egressip-key-out=%JOB%/.egress-key', 'egressip', 'egressip-env=auto' ), self::uiHostArgs( $k ) ), TRUE ) );
             $area = self::SCM_PA_PAGES[$page]['area'];
-            return array( $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . $area, 'outdir=%JOB%/scm-export' ),
-                $area === 'infra' ? array( 'egressip-key-out=%JOB%/.egress-key' ) : array() ), TRUE ) );
+            return array( $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . $area, 'outdir=%JOB%/scm-export' ), self::uiHostArgs( $k ),
+                $area === 'infra' ? array( 'egressip-key-out=%JOB%/.egress-key' ) : array(),
+                $area === 'cie' && in_array( 'x-scmpa-ciegroups=1', $args, TRUE ) ? array( 'cie-groups' ) : array() ), TRUE ) );
         }
         // writing to a device (step 4a): the token again, dry run / apply / commit / push
         if( in_array( $type, self::DEVICE_TYPES, TRUE ) )
             return $this->deviceSteps( $j, $args, $k, $step );
+        // the reference of the predefined DLP entries of the installation: scm_pa_export.php area=dlp of a tenant (read
+        // only) writes it into the folder of the run; put in place when the run is done (importFinish)
+        if( $type === 'dlpref' )
+            return array( $step( 'scm-export', array( 'in=scm-api://' . $k['target'], 'area=dlp', 'outdir=%JOB%/scm-export', 'dlp-predefined-update', 'dlp-predefined-out=%JOB%/dlp_predefined.json' ), TRUE ) );
         if( $type === 'appid' )
             return array( $step( 'download-predefined', array( 'in=api://' . $k['target'], 'predefined-out=%JOB%/predefined.xml' ), TRUE ) );
         if( $type === 'geoip' )
             return array( $step( 'maxmind-update', array(), TRUE, array( 'PANOSPHP_GEOIP_DIR' => '%JOB%/geoip' ) ) );
         if( $k['kind'] === 'panos' )
             return array( $step( 'upload', array( 'in=api://' . $k['target'] . ( ( $x['source'] ?? '' ) === 'running' ? '/running-config' : '' ), 'out=%JOB%/out.xml' ), TRUE ) );
+        // a sync: only the SCM types of one list (config-sync=), of every location or of one (container=) - what it does
+        // not read from the export of an earlier import of this project (config-base=, read only): the export of this
+        // run holds the whole configuration again, converted as after an import
+        if( $type === 'import' && isset( $x['sync'] ) )
+        {
+            if( !preg_match( '/^[a-z-]{1,40}(:[a-z]{1,30})?$/', $x['sync'] ) || !preg_match( '/^[0-9a-f]{32}$/', (string)( $x['syncbase'] ?? '' ) )
+                || !preg_match( '/^[0-9]{1,20}$/', (string)$k['target'] ) || count( glob( $projectDir . '/jobs/' . $x['syncbase'] . '/scm-export/' . $k['target'] . '/*/manifest.json' ) ?: array() ) === 0 )
+                throw new ViewerException( 'the export of the import this sync builds on (run ' . substr( (string)( $x['syncbase'] ?? '' ), 0, 8 ) . ') is not there any more - run an import' );
+            return array(
+                $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=config', 'outdir=%JOB%/scm-export', 'config-devices', 'config-sync=' . $x['sync'],
+                    'config-base=%PROJECT%/jobs/' . $x['syncbase'] . '/scm-export/' . $k['target'] ),
+                    isset( $x['syncloc'] ) && $x['syncloc'] !== '' ? array( 'container=' . $x['syncloc'] ) : array(), self::uiHostArgs( $k ) ), TRUE ),
+                $step( 'scm-export-xml', array( 'in=scm-export://%JOB%/scm-export/' . $k['target'], 'out=%JOB%/out.xml' ), FALSE ) );
+        }
         // SCM: the areas of the scope of the run (a run queued before the scope existed: every area + egress IPs)
         $areas = array( 'config' );
         foreach( explode( ',', $x['areas'] ?? implode( ',', array_merge( array( 'config' ), self::scmPaAreas() ) ) ) as $a )
@@ -2507,12 +2846,25 @@ class ViewerApp
                 $areas[] = $a;
         $egress = ( $x['egress'] ?? 'yes' ) === 'yes' && in_array( 'infra', $areas, TRUE );
         $cscope = array_values( array_intersect( self::SCM_CONFIG_GROUPS, explode( ',', $x['cscope'] ?? '' ) ) );
+        // config-devices always: the firewalls (device folders) hold variables / interfaces the objects and policies of
+        // their folders use ($ae1 in NAT, a zone variable) - without them those read as undefined, their definitions as
+        // unused. The security profile sections only the internal UI API returns (AV decoder actions, inline ML, inline
+        // cloud analysis, rule action default, advanced DNS) are read as well (config/internal/, host of the tenant region:
+        // UI API host of the SCM key) - refused (other region, token not accepted): the import goes on without them,
+        // run.log says so ("[config internal] … error(s)")
         return array(
-            $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . implode( ',', array_unique( $areas ) ), 'outdir=%JOB%/scm-export', 'config-internal=no' ),
+            $step( 'scm-export', array_merge( array( 'in=scm-api://' . $k['target'], 'area=' . implode( ',', array_unique( $areas ) ), 'outdir=%JOB%/scm-export', 'config-devices' ),
+                self::uiHostArgs( $k ),
                 count( $cscope ) > 0 ? array( 'config-scope=' . implode( ',', $cscope ) ) : array(),
                 in_array( 'infra', $areas, TRUE ) ? array( 'egressip-key-out=%JOB%/.egress-key' ) : array(),
                 $egress ? array( 'egressip', 'egressip-env=auto' ) : array() ), TRUE ),
             $step( 'scm-export-xml', array( 'in=scm-export://%JOB%/scm-export/' . $k['target'], 'out=%JOB%/out.xml' ), FALSE ) );
+    }
+
+    /** ui-api-host= of an SCM key (the host of the internal UI API of the tenant region), none: the default host */
+    private static function uiHostArgs( array $k ): array
+    {
+        return ( $k['kind'] ?? '' ) === 'scm' && is_string( $k['ui_host'] ?? null ) && $k['ui_host'] !== '' ? array( 'ui-api-host=' . $k['ui_host'] ) : array();
     }
 
     // ------------------------------------------------------------------ App-ID database / MaxMind data
@@ -2529,11 +2881,37 @@ class ViewerApp
         if( $changed === 0 )
             return;
         $j = $this->q( 'SELECT j.*, p.pid FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?', array( $id ) )->fetch();
+        // a run type of a plug-in with 'store' => 'write' that finished without an error: what it left in its store folder
+        // is the secret store of the plug-in in this project from now on (a failed or cancelled run changes nothing)
+        if( $j && $state === 'done' && ( $this->pluginRuns()[$j['type']]['store'] ?? null ) === 'write' && is_dir( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret/store' ) )
+        {
+            if( !$this->pluginStoreIn( $j['pid'], $this->pluginRuns()[$j['type']]['plugin'], $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret/store', $j['jid'] ) )
+                $this->q( "UPDATE jobs SET state = 'failed', error = ?, reason = 'error' WHERE id = ?", array( 'the secret store of the run is too large (' . self::PLUGIN_STORE_FILES . ' files, '
+                    . (int)( self::PLUGIN_STORE_BYTES / 1048576 ) . ' MB) - it was not kept', $id ) );
+        }
         // sensitive inputs of the run (fields 'secret' of a plug-in): gone when the run ends
         if( $j )
             self::rmTree( $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'] . '/.secret' );
-        if( $j && in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
+        if( $j && in_array( $j['type'], array_merge( array( 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-users', 'ldap-discover', 'egress-ip', 'scm-pa', 'psk-list', 'panw-data', 'panw-support' ), self::DEVICE_TYPES ), TRUE ) )
             $this->importFinish( $j );
+        // a run type of a plug-in that reached a tenant: its key store goes, the key is taken out of run.log
+        elseif( $j && isset( $this->pluginRuns()[$j['type']] ) )
+        {
+            $dir = $this->dataDir . '/projects/' . $j['pid'] . '/jobs/' . $j['jid'];
+            if( is_file( $dir . '/.panconfkeystore' ) )
+            {
+                $line = trim( (string)file_get_contents( $dir . '/.panconfkeystore' ) );
+                $secret = substr( $line, strpos( $line, ':' ) + 1 );
+                @unlink( $dir . '/.panconfkeystore' );
+                if( $secret !== '' && is_file( $dir . '/run.log' ) )
+                {
+                    $log = (string)file_get_contents( $dir . '/run.log' );
+                    $clean = str_replace( array_filter( array_merge( array( $secret ), explode( '%', $secret ) ), function( $x ) { return strlen( $x ) >= 8; } ), '********', $log );
+                    if( $clean !== $log )
+                        file_put_contents( $dir . '/run.log', $clean );
+                }
+            }
+        }
     }
 
     /**
@@ -2607,6 +2985,12 @@ class ViewerApp
                     $page === 'all' ? array_keys( self::SCM_PA_PAGES ) : self::scmPaPagesOfArea( self::SCM_PA_PAGES[$page]['area'] ) );
                 if( $page === 'all' && $this->egressFromExport( $p, $dir, $m[1], $j['jid'], $u['name'] ?? '?', 'live' ) )
                     $n++;
+                // the time of the areas read (shown at the scope of the SCM import)
+                $manifests = glob( $dir . '/scm-export/' . $m[1] . '/*/manifest.json' ) ?: array();
+                rsort( $manifests );
+                $man = count( $manifests ) > 0 ? json_decode( (string)file_get_contents( $manifests[0] ), TRUE ) : null;
+                if( is_array( $man ) )
+                    $this->q( 'UPDATE projects SET import_timing = ? WHERE id = ?', array( json_encode( self::timingFromManifest( self::timingOf( $p ), $man, time() ) ), $p['id'] ) );
                 if( $n > 0 )
                     $this->bindSet( $j['pid'], 'scm', $m[1], self::runRole( $j ) );
             }
@@ -2634,6 +3018,28 @@ class ViewerApp
             return;
         }
         // App-ID database / MaxMind data: in place for the installation (project of the installation) or the project
+        // the reference of the predefined DLP entries: in place for the installation. The export of the tenant the run
+        // made is removed - only the reference (vendor content, nothing of the tenant) stays
+        if( $j['type'] === 'dlpref' )
+        {
+            self::rmTree( $dir . '/scm-export' );
+            if( $j['state'] !== 'done' )
+                return;
+            $u = $this->userById( (int)$j['user_id'] );
+            try
+            {
+                $f = $dir . '/dlp_predefined.json';
+                if( !is_file( $f ) || is_link( $f ) )
+                    throw new ViewerException( 'no reference was written (see run.log: Enterprise DLP not licensed / no DLP role of the service account, or an identifier of the tenant was found in an entry)' );
+                $this->dlprefInstall( $f, 'run ' . substr( $j['jid'], 0, 8 ), $u['name'] ?? '?' );
+                @unlink( $f );
+            }
+            catch( ViewerException $e )
+            {
+                $this->q( "UPDATE jobs SET state = 'failed', error = ?, reason = 'error' WHERE id = ?", array( $e->getMessage(), $j['id'] ) );
+            }
+            return;
+        }
         if( $j['type'] === 'appid' || $j['type'] === 'geoip' )
         {
             if( $j['state'] !== 'done' )
@@ -2684,17 +3090,67 @@ class ViewerApp
         list( $kind, $host ) = array_pad( explode( ':', $target, 2 ), 2, '' );
         $role = self::runRole( $j );
         $again = in_array( 'x-import-again=yes', (array)json_decode( $j['args'], TRUE ), TRUE );
+        // a sync: what was read now, the rest from the import it builds on
+        $sx = $this->jobArgsX( $j );
+        $sync = isset( $sx['sync'] ) ? ' - sync of ' . $sx['sync'] . ( isset( $sx['syncloc'] ) ? ' of ' . $sx['syncloc'] : '' ) . ', the rest from run ' . substr( (string)( $sx['syncbase'] ?? '' ), 0, 8 ) : '';
+        // … and what the objects read referred to (manifest.json of the export: config_sync)
+        if( $sync !== '' )
+        {
+            $manifests = glob( $dir . '/scm-export/' . $host . '/*/manifest.json' ) ?: array();
+            rsort( $manifests );
+            $cs = count( $manifests ) > 0 ? ( json_decode( (string)file_get_contents( $manifests[0] ), TRUE )['config_sync'] ?? null ) : null;
+            $followed = is_array( $cs ) ? array_values( array_filter( (array)( $cs['followed'] ?? array() ), 'is_string' ) ) : array();
+            if( count( $followed ) > 0 )
+                $sync .= '; with what it refers to: ' . substr( implode( ', ', $followed ), 0, 600 );
+        }
         $this->configInsert( $p, $u, ( $kind === 'scm' ? 'scm-' . $host : $host ) . '.xml', $file, null, 'import run ' . substr( $j['jid'], 0, 8 ) . ' from ' . $target
-            . ( $role !== null ? ' (role ' . $role . ')' : '' ) . ( $again ? ' - converted again' : '' ) );
+            . ( $role !== null ? ' (role ' . $role . ')' : '' ) . $sync . ( $again ? ' - converted again' : '' ) );
         if( in_array( $kind, array( 'panos', 'scm' ), TRUE ) )
             $this->bindSet( $p['pid'], $kind, $host, $role );
+        // the run is done, but not everything could be read: said at the run (state done, with a text)
+        if( $kind === 'scm' && ( $note = self::scmNotReadNote( $out ) ) !== null )
+            $this->q( 'UPDATE jobs SET error = ? WHERE id = ?', array( $note, $j['id'] ) );
         // the SCM import reads the Prisma Access areas as well (scm-export area=config,infra): a state of their pages
-        if( $kind === 'scm' && preg_match( '/^[0-9]{1,20}$/', $host ) && !$again )
+        // not after a sync: it read a part of the configuration only (its time is not the time of a group)
+        if( $kind === 'scm' && preg_match( '/^[0-9]{1,20}$/', $host ) && !$again && $sync === '' )
         {
+            // what the parts cost (shown at the scope of the SCM import)
+            $manifests = glob( $dir . '/scm-export/' . $host . '/*/manifest.json' ) ?: array();
+            if( count( $manifests ) > 0 )
+            {
+                rsort( $manifests );
+                $m = json_decode( (string)file_get_contents( $manifests[0] ), TRUE );
+                if( is_array( $m ) )
+                    $this->q( 'UPDATE projects SET import_timing = ? WHERE id = ?',
+                        array( json_encode( self::timingFromManifest( self::timingOf( $p ), $m, time() ) ), $p['id'] ) );
+            }
             $this->paCollect( $p, $dir, $host, $j['jid'], 'import', $u['name'] ?? '?', time(), array_keys( self::SCM_PA_PAGES ) );
             // the egress IPs (scm-export egressip with the api_key of the tenant, prod8 / prod6 / prod): a state of Egress IP
             $this->egressFromExport( $p, $dir, $host, $j['jid'], $u['name'] ?? '?' );
         }
+    }
+
+    /**
+     * the security profiles of an SCM configuration with sections that were not read (attribute scm-not-read,
+     * SCMCommon::markNotRead()): a text for the user, null: none
+     */
+    public static function scmNotReadNote( string $file ): ?string
+    {
+        $names = array();
+        $n = 0;
+        $r = new XMLReader();
+        if( !@$r->open( $file, null, LIBXML_NONET | LIBXML_PARSEHUGE ) )
+            return null;
+        while( @$r->read() )
+            if( $r->nodeType === XMLReader::ELEMENT && $r->localName === 'entry' && $r->getAttribute( 'scm-not-read' ) !== null )
+            {
+                $n++;
+                if( count( $names ) < 5 )
+                    $names[] = (string)$r->getAttribute( 'name' );
+            }
+        $r->close();
+        return $n === 0 ? null : $n . ' security profile' . ( $n === 1 ? '' : 's' ) . ' not read completely (' . implode( ', ', $names ) . ( $n > count( $names ) ? ', …' : '' )
+            . '): AV decoder / inline ML / advanced DNS settings unknown - the internal UI API of SCM gave no answer for them (run.log: [config internal])';
     }
 
     /**
@@ -2802,9 +3258,9 @@ class ViewerApp
     // ------------------------------------------------------------------ audit log
 
     /** fields of a request body that are kept in the audit log - never passwords, tokens or file content */
-    const AUDIT_FIELDS = array( 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
-        'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'other', 'setcommands', 'noruleordercheck', 'xpath',
-        'kid', 'source', 'target', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw', 'csp', 'perms', 'parts', 'csp_perms', 'csp_ids', 'full', 'ssh', 'transcript' );
+    const AUDIT_FIELDS = array( 'sync', 'type', 'location', 'filter', 'actions', 'ruletype', 'securityprofiletype', 'user', 'role', 'types', 'scope', 'label', 'days',
+        'name', 'playbook', 'predefined', 'bp', 'admin', 'kind', 'enabled', 'subprocess', 'memorythreshold', 'debugmemory', 'removestagefiles', 'inmemory', 'other', 'setcommands', 'noruleordercheck', 'xpath',
+        'kid', 'source', 'target', 'ui_host', 'allow', 'deny', 'qid', 'mode', 'server', 'action', 'domain', 'field', 'hosts', 'decision', 'users', 'conntest', 'network', 'port', 'path', 'row', 'column', 'force', 'result', 'update', 'maintenance', 'reason', 'panw', 'csp', 'perms', 'parts', 'csp_perms', 'csp_ids', 'full', 'ssh', 'transcript' );
 
     /** one line of the audit log; old lines are removed after PANOSPHP_VIEWER_AUDIT_DAYS (default 365) */
     public function auditWrite( ?string $user, ?string $token, string $ip, ?string $pid, string $method, string $route, int $status, array $detail = array() ): void
@@ -3297,7 +3753,7 @@ class ViewerApp
      * another argument of a file / path / folder, the deny list of playbooks; fields that need a live device or are a
      * secret (EXPORT_FIELDS_NOT) are not among the choices.
      *
-     * @return array action => array( 'args' => [ name, default, help, choices? ], 'format' => html | csv, 'file' => bool )
+     * @return array action => array( 'args' => [ name, default, help, choices? ], 'format' => html | csv | xlsx, 'file' => bool )
      */
     private function exportActions( string $type, array $def ): array
     {
@@ -3330,7 +3786,7 @@ class ViewerApp
             }
             if( $deny )
                 continue;
-            $out[$name] = array( 'args' => $args, 'format' => in_array( strtolower( $name ), self::EXPORT_CSV, TRUE ) ? 'csv' : 'html', 'file' => $fileAt !== null );
+            $out[$name] = array( 'args' => $args, 'format' => self::EXPORT_FORMAT[strtolower( $name )] ?? 'html', 'file' => $fileAt !== null );
         }
         ksort( $out );
         return $out;
@@ -3338,8 +3794,8 @@ class ViewerApp
 
     /** export fields that need a live device (hit count, application seen) or show a secret - never in an export */
     const EXPORT_FIELDS_NOT = array( 'HitCount', 'ApplicationSeen', 'PSKcleartext' );
-    /** export actions that write CSV (the others: HTML) */
-    const EXPORT_CSV = array( 'display-ancestor-precedence-impact' );
+    /** export actions that do not write HTML: the format (= file extension) */
+    const EXPORT_FORMAT = array( 'display-ancestor-precedence-impact' => 'csv' );
 
     public static function resourceName( string $type ): string
     {
@@ -3470,6 +3926,14 @@ class ViewerApp
                 throw new ViewerException( 'unknown securityprofiletype', 400 );
             $args[] = 'securityprofiletype=' . $st;
         }
+        // the other profiles (PROFILEUTIL): one kind per menu entry
+        if( $type === 'profile' )
+        {
+            $pt = $in['profiletype'] ?? 'any';
+            if( !in_array( $pt, self::PROFILETYPES, TRUE ) )
+                throw new ViewerException( 'profiletype: ' . implode( ', ', self::PROFILETYPES ), 400 );
+            $args[] = 'profiletype=' . $pt;
+        }
         // devices: device groups, templates, template stacks, managed firewalls, … (before: only the default of
         // pan-os-php, the device groups)
         if( $type === 'device' )
@@ -3559,6 +4023,12 @@ class ViewerApp
         'muep' => array( 'area' => 'explicit-proxy', 'endpoints' => null ),
         'pb' => array( 'area' => 'prisma-browser', 'endpoints' => null ),
         'sa' => array( 'area' => 'iam', 'endpoints' => null ),
+        // Enterprise DLP (api.dlp.paloaltonetworks.com): the custom entries, what is not as the reference of the predefined ones, the settings
+        'dlp' => array( 'area' => 'dlp', 'endpoints' => null ),
+        // Cloud Identity Engine (public Directory Sync API): domains, groups, cloud dynamic user groups
+        'cie' => array( 'area' => 'cie', 'endpoints' => null ),
+        // the product instances of the TSG (Subscription Service): products, licence, status, region, the CIE that belongs to it
+        'licences' => array( 'area' => 'tenant', 'endpoints' => null ),
     );
 
     /** at most so many keys / changes per list of a compare (the counts are always complete) */

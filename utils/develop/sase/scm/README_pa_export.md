@@ -17,6 +17,9 @@ The export is the input for the later steps:
 
 | `prisma-browser` | Prisma Browser (`/seb-api/v1`): user / device groups, applications, application groups / plugins, sign-in / access-and-data / security / customization policy, pending draft changes |
 | `iam` | IAM (`/iam/v1`): roles, custom roles, permission sets, service accounts, access policies, permissions – **documentation / compare only, not imported** |
+| `dlp` | Enterprise DLP (`api.dlp.paloaltonetworks.com`): data patterns, dictionaries, document types, EDM data sets, data profiles, DLP rules (data filtering profiles), endpoint policies, peripherals, OCR; settings of data filtering, exclusion lists, tenant settings, ICAP, end user coaching – **documentation / compare only, not imported**; see [dlp](#dlp) |
+| `cie` | Cloud Identity Engine, public Directory Sync API (`/cie/directory-sync/v1`): domains (directories), groups per domain, cloud dynamic user groups and their categories – **documentation / compare only**; see [cie and tenant](#cie-and-tenant) |
+| `tenant` | Subscription Service (`/subscription/v1/instances`): the product instances of the TSG - products, licence, status, region, associations; which Cloud Identity Engine belongs to the TSG – **documentation / compare only** |
 
 Every export also writes `MIGRATION_CHECKLIST.md` (see below).
 
@@ -47,13 +50,20 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
 | argument | description |
 |---|---|
 | `in=scm-api://<TSG_ID>` | tenant; service account `client_id` / `client_secret` are taken from `~/.panconfkeystore` (`tsg_id<TSG_ID>`) or asked for and stored |
-| `area=` | comma separated: `infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`; default: all |
+| `area=` | comma separated: `infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`, `dlp`, `cie`, `tenant`; default: all |
+| `cie-groups` | cie area: also read the groups of the directories (`cie/05_groups.json`, slow); default: only their number |
+| `dlp-api-host=` | dlp area: host of the Enterprise DLP API (default `api.dlp.paloaltonetworks.com`) |
+| `dlp-predefined-full` | dlp area: store the predefined entries completely (default: compact against the reference, see [dlp](#dlp)) |
+| `dlp-predefined-update` | dlp area: write the reference `dlp_predefined.json` of pan-os-php from this tenant (maintainer, on demand) |
+| `dlp-predefined-out=` | with `dlp-predefined-update`: write the reference into this file instead |
 | `container=` | config: comma separated folder / snippet names (default: all containers; the hierarchy is always exported) |
 | `config-scope=` | config: groups `identity`, `objects`, `network`, `policies`, `device` (default: all) |
-| `config-mode=all\|leaf` | config: `all` (default) queries every container directly - the complete configuration; `leaf` only the deepest folders (faster, **not complete**: the SCM API may leave out inherited objects of a parent folder in the answer of a child folder) |
+| `config-mode=leaf\|all` | config: `leaf` (default) queries the deepest folders and every snippet, checks every folder in between by count and queries it directly if the count differs - complete; `all` queries every container directly (slow: every answer repeats all inherited objects) |
 | `config-types=` | config: comma separated types, e.g. `addresses,security-rules` (default: all) |
-| `config-parallel=N` | config: concurrent API requests (default `8`, `1` = one after the other); HTTP 429 / 5xx are retried with backoff |
-| `config-page-size=N` | config: entries per API page (default `1000`; if the server returns fewer, the next offsets follow the received count) |
+| `config-sync=` | config: the SCM types of one list of pan-os-php / the config viewer: `address`, `service`, `tag`, `rule`, `rule:nat`, `securityprofile`, `zone`, `interface`, `routing`, … (instead of `config-types=`) - see *Sync* below |
+| `config-base=` | config: sync - an earlier export of the same tenant (`<outdir>/<TSG_ID>` = its newest export, or `<outdir>/<TSG_ID>/<timestamp>`); what this run does not read is taken from it |
+| `config-parallel=N` | config: concurrent API requests (default `16`, `1` = one after the other); HTTP 429 / 5xx are retried with backoff; after an HTTP 429 the rest of the export runs with 8 |
+| `config-page-size=N` | config: entries per API page (default `10000`, the largest page the configuration API answers; if the server returns fewer, the next offsets follow the received count; a page size refused with HTTP 400 is read again with pages of 1000) |
 | `config-heavy-types` | config: also export `applications` – skipped by default because every folder answer contains the complete predefined catalog (~100,000 objects, with SaaS applications ~1,000,000); `config-types=applications` (best with `container=`) exports it as well |
 | `config-internal=no` | config: skip the internal UI API answers of the security profiles (default: exported, see `config/internal/` below; host of the tenant region: `ui-api-host=`) |
 | `config-devices` | config: also the NGFW device folders (Prisma Access deployment folders – Mobile Users GlobalProtect / Explicit Proxy, Remote Networks, Service Connections – are always exported, although their folder type is not `container`) (type `cloud` / `on-prem`): device specific interfaces, routing, settings (recommended for NGFW) |
@@ -353,8 +363,14 @@ ordered by parent, independent of the response order.
 Every object is stored only at its owner (field `snippet`, else `folder` of the object): in
 `folders/<container>/` or `snippets/<snippet>/` (`<container>` with unsafe characters replaced by `_`). Each file
 contains `container`, `container_kind`, `inherited_skipped` (objects of other owners in that answer) and `data`
-(owned objects). Objects without owner field are kept. Inherited objects whose owner is not exported (predefined
-snippet, `container=` filter, device folders, predefined snippets) are counted per owner in
+(owned objects). Objects without owner field are kept. Objects of a predefined snippet that is not queried (without
+`config-predefined-snippets`) that the answers of the exported folders hold (e.g. the zone protection profile
+`best-practice` of the predefined snippet `default`, attached to `All`) are kept in `snippets/<snippet>/` (`"predefined":
+true`, `fetched_as` inherited; not with `container=`) - read by `in=scm-export://`, not listed in the manifest endpoints
+(compare / sync / change leave predefined content out); counted in `manifest.json` → `config.predefined_snippets_inherited`.
+The same for the security / decryption profiles and profile groups of the owner `predefined` (e.g. `best-practice`):
+`snippets/predefined/`; its other objects (regions, certificate authorities, …) are counted only.
+Other inherited objects whose owner is not exported (`container=` filter, device folders) are counted per owner in
 `manifest.json` → `config.owners_not_exported` (each object once).
 
 **Internal UI API sections of security profiles (`config/internal/<type>.json`).** The public API returns only part
@@ -367,15 +383,26 @@ once per exported folder (the answer contains the folder, its parents and attach
 loads these profiles complete; `scm_pa_xml_to_change.php` turns changes of these sections into `_internal`. If the
 first folder is refused (wrong region host, no permission) the type is skipped with a message (`ui-api-host=`).
 
-**Query plan (`config-mode`).** `all` (default): every container (folder, device folder with `config-devices`,
-snippet) is queried directly per type; the answer of a container also contains the inherited objects of its parents and
-snippets, they are split by owner and every object is stored once, in its own container.
-`leaf` (on request only, faster): per type only the deepest eligible folders are queried and their answers are split
-by owner; device folders and snippets not attached to a queried folder are queried directly. **Not complete:** on a
-live tenant the answer of a child folder left out objects of its parent folder that the direct query of the parent
-returned (services and service groups of a folder were missing in the export, rules of the child folder then
-referred to objects that seemed not to exist). The export prints a warning in `leaf` mode. Use it only for a quick
-look, never as the base of a migration or a report.
+**Query plan (`config-mode`).** The answer of a folder is its *effective view*: its own objects and the inherited
+objects of its parents and their snippets - but an inherited object is left out when a nearer scope has an object of
+the same name (measured on a live tenant with `scm_cloud_api_probe.php area=config-pages`: 4899 addresses and 58
+services of a snippet attached to `All` were missing in the answer of a child folder, every one of them shadowed by an
+object of the same name of a folder in between; the pages themselves were complete).
+`leaf` (default): per type the deepest eligible folders are queried, device folders and every snippet directly (the
+answer of a snippet holds its own objects). Every folder in between is then checked by count: one request with one
+entry per page gives `total` of its answer, compared with the number of names of its scopes already read (the folders
+and snippets of its inheritance chain, the predefined owners, snippets attached nowhere; a name counted once). A folder
+with another count (or without an answer) is queried directly - then its objects shadowed below are read as well.
+The check runs in rounds: only the topmost folders with another count are read directly; the folders below them are
+counted again with every owner that direct answer held (what a folder sees, the folders below it inherit - e.g.
+predefined snippets whose objects only the answers of `All` and the folders in between show, not the deepest
+folders). "total" is asked once per folder. The
+console shows per type `leaf check: N folder(s) in between, M complete by count, K queried directly - count differs:
+<folder> (<total> <> <names>)`; `manifest.json` → `config.leaf_check`. The check errs only on the safe side: a count
+that differs for another reason (rules of the same name in two folders) costs one direct query, nothing is lost.
+`all` (on request): every container (folder, device folder with `config-devices`, snippet) is queried directly per
+type - complete as well, but slow: every answer repeats all inherited objects.
+Both modes: the answers are split by owner and every object is stored once, in its own container.
 Both modes: a type that answers 401 / 403 / 404 is not queried again for the same kind of container (folder / device /
 snippet). Rule bases: folders have a `pre` and a `post` rule base (files `<nn>_<type>-pre.json` / `-post.json`),
 snippets have one rule base, queried without `position` (file `<nn>_<type>.json`); the folder answer does not contain
@@ -387,11 +414,32 @@ Every file lists the queries it was built from (`source_queries`); `manifest.jso
 
 **Speed.** Every leaf answer repeats all inherited objects (e.g. everything in `All` / `Shared` and the predefined
 objects), so the volume is roughly *queries × inherited objects*. Per type the queries run in parallel
-(`config-parallel`, default 8): first one query per container kind (folder / device / snippet) to find out whether the
+(`config-parallel`, default 16): first one query per container kind (folder / device / snippet) to find out whether the
 type is available, then all others; remaining pages of a query are requested in parallel as soon as the first page
-reports `total`. Large pages (`config-page-size`, default 1000) cut the number of requests. The console shows per type
-the number of objects received and the time. Lower `config-parallel` if the tenant answers with many HTTP 429.
-Answers are fetched in chunks of 2 × `config-parallel` while they are processed, so memory stays bounded (console:
+reports `total`. Large pages (`config-page-size`, default 10000) cut the number of requests. A list whose pages hold
+fewer different ids than `total` (pages without an order can repeat entries and leave out others) is read again in the
+order of the ids (`sort=id`) - console `! … different ids … read again`. The console shows per type
+the number of objects received and the time. Measured on a large tenant: the time goes into the number of requests
+(about 3 - 4 s per answer), not into the data - an empty type costs as much as a full one.
+Up to 8 types are read at the same time; `config-parallel` is the limit of the requests of all of them together. The
+files, the manifest and the console follow in the order of the types - the export is the same as with
+`config-parallel=1`, a line of the console comes when the types before it are done. The time of a type overlaps with the
+others; `config.by_group` holds the share of each group in the whole time.
+
+HTTP 429 (rate limit): the export lowers `config-parallel` once to 8 for the rest of the run (console `! HTTP 429 …`,
+warning, `manifest.json` → `config.parallel_lowered`); lower it further by hand if 429 answers stay frequent.
+A type whose first 8 queries all answer HTTP 5xx (on some tenants route-access-lists, route-prefix-lists and the device
+setting types answer HTTP 500 in every folder) is not queried any further: console `! the first 8 queries answered
+HTTP 500 - N container(s) not queried`, `manifest.json` → `config.server_error_types`, one checklist item "Types
+answering with a server error" instead of one failed endpoint per container. Read such a type again later with
+`config-types=<type>`. Until a type answered once, its queries are fetched in chunks of 8.
+A type that is not available in the deepest folders (HTTP 401/403/404, type not allowed in the folder - e.g.
+`qos-profiles` in the Prisma Access folders) is not asked directly in the folders above them either (console `N folder(s)
+not queried: the type is not available in the folders below them`; measured: 28 such queries cost 250 s and found
+nothing). A leaf query that failed otherwise (HTTP 5xx, timeout) still leads to direct queries of the folders above.
+Predefined entries every folder answer holds (owners outside the hierarchy, objects without a folder / snippet field)
+count as visible everywhere in the leaf check.
+Answers are fetched in chunks of 2 × `config-parallel` (of all types together) while they are processed, so memory stays bounded (console:
 peak memory per type). Objects of owners that are not exported (predefined, filtered) are only counted
 (`owners_not_exported`: per owner the maximum of one answer – every answer that includes an owner contains all of its
 objects). Owners `snippet:predefined` / `folder:predefined` (`PREDEFINED_OWNERS`) are predefined content and only counted. The
@@ -415,6 +463,40 @@ API refuses that (HTTP 400 / 404), `device=<serial>` is used for that device. An
 `Mobile Users Container`, `Mobile Users Explicit Proxy`): only the groups `objects` and `policies` are exported in the
 config area – their network / identity settings are exported by the areas `remote-networks`, `service-connections`
 and `mobile-users`.
+
+**Sync** (`config-base=`) - a part of the configuration read again, the rest from an earlier export. The time of an
+export grows with types x containers (a query each, about 7 - 9 queries per second with `config-parallel=16`); a sync
+asks only for what changed:
+
+```
+# the addresses and address groups of every folder / snippet / device
+php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> area=config outdir=export config-sync=address config-base=export/<TSG_ID>
+# the NAT rules of one folder
+php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> area=config outdir=export config-sync=rule:nat container="Branches" config-base=export/<TSG_ID>
+```
+
+The new export folder holds the whole configuration again (`in=scm-export://`, `scm_pa_compare.php`, …). Per file
+(one container, one type): read now - the new file, also an empty one (objects deleted in SCM are gone); read now with
+an error while the base has it - the file of the base stays (console, `config_sync.kept_on_error`); not read now - the
+file of the base, but not of a container the tenant does not have any more. The hierarchy (folders, snippets, devices)
+is always read. `manifest.json`: `config_sync` (base, types, containers, files taken over), the endpoints of the files
+of the base carry `from_base`.
+
+- **What the objects read refer to is read as well** (`config-sync=`): after the types of the list the types its objects
+  name, and theirs, until nothing new is named - a rule read again shows the address it names as it is now. Rules: by
+  their fields (`source` / `destination`: addresses, address groups, regions, external dynamic lists; `service`;
+  `application`; `category`; `tag`; `profile_setting`: profile groups and their profiles; `log_setting`; `schedule`;
+  HIP; `from` / `to`: zones) - a field no rule read uses (only `any`) reads nothing. Other types: address groups →
+  addresses, tags; service groups → services; profile groups → the profiles; … (`CONFIG_TYPE_REFERENCES`,
+  `CONFIG_RULE_TYPE_FIELDS`). Only types the base export has (the scope the tenant was read with); the console and
+  `config_sync.followed` / `followed_not_in_base` name them. `config-types=` reads exactly the types given.
+- `container=` asks only the named folder / snippet / device. Its answer holds what it **inherits** as well: changed
+  and new objects are updated in the files of their owners (`config_sync.inherited_updated`, `sync_inherited` in the
+  file). Nothing is removed there - an object missing in the answer of a folder below can be hidden by one of the same
+  name. Rules of other folders are not taken over. The security profile sections of the internal UI API (one file for
+  all folders) stay as in the base.
+- What is not read stays as old as the base: the result is a **mixed state** for every list the sync did not reach
+  (e.g. the rules after a sync of the addresses: a rule created since then is missing).
 
 **Types** (pan.dev, not pan-os-php's own list – so the verification can find gaps), in import order, per group
 (`config-scope=`):
@@ -459,6 +541,93 @@ cannot be read – create new service accounts on the target tenant and update `
 `manifest.json` → `iam`: `access_policies`, `access_policies_by_role`, `access_policies_by_principal_type`, counts of
 `roles`, `permission_sets`, `permissions` (names in the `iam/*.json` files), names of `custom_roles` and
 `service_accounts`.
+
+### dlp
+
+Enterprise DLP is a service of its own: its configuration is not in the SCM configuration API, the security rules /
+profile groups of SCM only reference it. `area=dlp` reads it with the same service account (an account without a DLP
+role / a tenant without the licence: the endpoints are `unavailable`, no error).
+
+| File | Source | Content |
+|---|---|---|
+| `01_data-patterns` … `08_peripherals`, `09_ocr-settings` | public API v2 (`/v2/api/…`, pan.dev) | the **custom** entries; OCR per service |
+| `NN_<name>-predefined` | the same answer | the **predefined** entries of the vendor (data patterns, dictionaries, document types, data profiles, DLP rules) |
+| `20_data-filtering-settings`, `21_exclusion-apps`, `22_exclusion-urls`, `23_tenant-settings`, `24_icap-configs`, `25_euc-templates` | the API the DLP pages of Strata Cloud Manager use (`/v1/api/…`, not documented - may change without notice) | what the public API lacks |
+| `90_channels`, `91_supported-regions`, `92_role` | the same | context: the channels of the tenant, the DLP role of the service account (what it may read) |
+
+Every file keeps the data of the API, plus `_refs` per entry: the names of the DLP entries it references by id
+(DLP rule → data profile → data patterns / dictionaries). Ids differ per tenant; `scm_pa_compare.php` compares these
+references by name.
+
+**Predefined entries.** They are vendor content, the same in every tenant (more than a thousand data patterns) - so
+they are held once in pan-os-php and **not stored per tenant**: `utils/develop/sase/scm/dlp_predefined.json` (by name;
+references as `@<endpoint>:<name>`).
+
+* With the reference, `NN_<name>-predefined.json` of a tenant holds only what is **not as the reference**: `name`,
+  `id`, `hash`, `reference`: `differs` (then `differs`: the fields with the values of this tenant, e.g. another
+  `status`) | `unknown` (not in the reference: the complete `entry`); `predefined.missing_in_tenant`: entries of the
+  reference this tenant does not have; `predefined.equal`: how many are as the reference. A tenant that is as the
+  reference has an empty list.
+* `93_predefined-ids.json`: the names behind the ids of predefined entries the stored entries reference (a custom data
+  profile with a predefined data pattern) - ids differ per tenant, the compare needs the names.
+* Without the reference, or with `dlp-predefined-full`: all predefined entries, complete.
+* The key of an entry is its name (`_key`). Palo Alto Networks uses some names of predefined data patterns more than
+  once: there the key is the name with the fields that tell the entries apart (`<name> {detection_technique=…}`); the
+  reference names these fields (`key_fields`), so that every tenant builds the same keys. `format` 2 - a file of the
+  first format (by name only) is not used, the export says so.
+* Which file: `PANOSPHP_DLP_PREDEFINED` of the environment (the config viewer: the reference of the installation,
+  Account → App-ID and MaxMind), else the one shipped with pan-os-php. `dlp-predefined-out=<file>` writes the update
+  into another file.
+* The reference is updated only on demand, by the maintainer: `area=dlp dlp-predefined-update` against a tenant
+  writes the file (then commit it). A tenant on a newer content state shows up as `differs` / `unknown` - that is the
+  signal to update.
+
+**Nothing of a tenant is in the reference** (it is part of pan-os-php): ids, `tenant` / `tenant_id`, authors and time
+stamps are left out at every depth, and before the file is written it is searched for the identifiers of the tenant
+(TSG id, DLP tenant id, the account, the values of the `tenant` fields) - one found inside a value: the update stops,
+the file is not written.
+
+A list that holds fewer entries than the API names (seen with the data patterns) is said in the output and kept in
+`manifest.json` → `dlp.incomplete`. `manifest.json` → `dlp`: per endpoint `custom` and `predefined` (stored, equal,
+differs, unknown, missing_in_tenant), `predefined_reference` (date of the reference).
+
+Not exported yet (no path known: pages not read yet): alert settings, syslog / data transfer, API tokens, Email DLP
+policies - `todo/scm-cie-dlp-iam-coverage.md`.
+
+### cie and tenant
+
+`area=cie` reads the Cloud Identity Engine of the TSG with the public Directory Sync API (the service account token is
+accepted on the SCM API host):
+
+| File | Request | Content |
+|---|---|---|
+| `01_domains` | `GET domains` | the directories of the tenant |
+| `02_group-counts` | `POST cache-groups` per domain, one entry asked for (a query: it reads) | how many groups a directory has |
+| `03_dug-categories` | `GET cloud-dug-definition/category?domain=` | categories / attributes of the cloud dynamic user groups, one entry per domain |
+| `04_dug-groups` | `GET cloud-dug-definition/group?domain=` | the cloud dynamic user groups, one entry per group with its definition (`_definition`) |
+| `05_groups` - **only with `cie-groups`** | `POST cache-groups` per domain, 1000 per page | the groups: common name, distinguished name. A directory with thousands of groups takes minutes |
+| `06_auth-profiles` | `GET /cie/cas/v1/detailed-auth-profiles` (+ `auth-profiles` for mode / MFA) | the authentication profiles: name, their authentication types, the default one and the group map **by name**, the directory attributes |
+| `07_auth-types` | the same answer | the authentication types the profiles use (SAML, OIDC, client certificate): IdP addresses and settings, `_profiles`. No id of the tenant, no secret; a certificate as subject, serial number, expiry and SHA-256. A type no profile uses is not returned by the API |
+
+The entries of 2-5 get `_domain` and `_name` (added by the export: the key of the compare). Users are not exported
+(personal data). **Not exported, because no API returns it to a service account** (the API of the CIE pages works with
+the session of the browser only): agents, sync intervals, group filters, the attribute mapping, authentication types /
+profiles, CA chains. `scm_pa_compare.php` names these parts as **not checked**.
+
+`area=tenant`: `02_scm-version` - the release of Strata Cloud Manager (`software_version`, e.g. `<year>.R<n>.<n>`: the
+"Cloud Management Version" of the overview; `GET https://api.apps.paloaltonetworks.com/config/settings/software-version`).
+`03_prisma-access-version` - the Prisma Access version with its release type and the PAN-OS of its dataplane
+(`dp_curr_version_display`, `dp_curr_version`), the content version, plugin, the GlobalProtect versions offered
+(internal UI API `/api/extensions/gpcs/pa-panos-versions/current` on the UI host of the region: `ui-api-host=`; only the
+version fields are stored - not the help texts, not the contact data of the customer). Both are optional: an API that
+refuses the token is listed as unavailable. Compared by `type=scm-compare` (the content version is not).
+`01_instances` - the product instances of the TSG (`app_id`, licence / `sku`, `status`, `region`,
+`associations`, the ids of the tenant). The instance with `app_id` = `directory_sync` is the Cloud Identity Engine of the
+TSG (its `tenant_id` is the CIE tenant id). The activation code (`auth_code`) is not stored. `manifest.json` →
+`tenant`: the products, region / status of CIE, `scm_version`, `prisma_access` (version, PAN-OS of the dataplane, content); → `cie`: domains, groups (per domain), cloud dynamic user groups.
+
+Enterprise DLP reads the lists of the public API in a fixed order (`sort=id,asc`): without one the API pages without
+an order and returns about half of a long list (`todo/scm-cie-dlp-iam-coverage.md`).
 
 ### MIGRATION_CHECKLIST.md
 

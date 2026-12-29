@@ -240,9 +240,11 @@
                             "WhereUsed",
                             "UsedInLocation",
                             "ResolveIP",
-                            "NestedMembers"
+                            "NestedMembers",
+                            "ResolveGroupPath",
+                            "ReachedDevices"
                         ],
-                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)', Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
                     }
                 }
             },
@@ -264,9 +266,11 @@
                             "WhereUsed",
                             "UsedInLocation",
                             "ResolveIP",
-                            "NestedMembers"
+                            "NestedMembers",
+                            "ResolveGroupPath",
+                            "ReachedDevices"
                         ],
-                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)', Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
                     }
                 }
             },
@@ -1021,6 +1025,26 @@
                             "fString": "(%PROP% grp-in-grp-test-1)",
                             "input": "input\/panorama-8.0-merger.xml"
                         }
+                    },
+                    "is.variable": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable ($name) - the placeholder of a rule \/ group, or an address object with a variable as value"
+                    },
+                    "is.variable.undefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable no definition serves where it is used (no folder \/ device of its place defines it)"
+                    },
+                    "is.variable.missing.on.device": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable that at least one firewall \/ deployment of its place gets no value for"
+                    },
+                    "is.variable.unattached": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable used in a snippet attached to no folder \/ device (no firewall gets a value)"
                     }
                 }
             },
@@ -2588,6 +2612,11 @@
         "action": [],
         "filter": []
     },
+    "config-validation": {
+        "name": "config-validation",
+        "action": [],
+        "filter": []
+    },
     "custom-report": {
         "name": "custom-report",
         "action": [],
@@ -2800,6 +2829,10 @@
                     }
                 }
             },
+            "display-variable-check": {
+                "name": "display-variable-check",
+                "MainFunction": {}
+            },
             "displayreferences": {
                 "name": "displayReferences",
                 "MainFunction": {}
@@ -2848,7 +2881,7 @@
                             "WhereUsed",
                             "UsedInLocation"
                         ],
-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                        "help": "SCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment is marked '(not known)') and reached_devices_count.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
                     }
                 }
             },
@@ -2870,7 +2903,7 @@
                             "WhereUsed",
                             "UsedInLocation"
                         ],
-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                        "help": "SCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment is marked '(not known)') and reached_devices_count.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
                     }
                 }
             },
@@ -3313,6 +3346,15 @@
                     }
                 }
             },
+            "folder": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "SCM \/ Prisma Access (devicetype=container): TRUE for a folder with no firewall and no Prisma Access deployment in it or in the folders below it - what it holds is pushed nowhere. A Prisma Access deployment (Remote Networks, Mobile Users, \u2026) counts as used: the configuration does not say whether it is deployed. e.g. 'filter=(folder is.unused)'"
+                    }
+                }
+            },
             "level": {
                 "operators": {
                     ">,<,=,!": {
@@ -3421,6 +3463,15 @@
                             "fString": "(%PROP% 1)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    }
+                }
+            },
+            "snippet": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "SCM \/ Prisma Access (devicetype=snippet): TRUE for a snippet that is attached to no firewall, no Prisma Access deployment and no folder that has one in it or below it (see 'folder is.unused') - also a snippet that is attached to nothing. The predefined objects of SCM ('predefined-snippet') are available everywhere and count as used. e.g. 'filter=(snippet is.unused)'"
                     }
                 }
             },
@@ -9192,6 +9243,9 @@
                             "ResolveServiceAppDefaultSummary",
                             "ResolveApplicationSummary",
                             "ResolveScheduleSummary",
+                            "ResolveGroupPath",
+                            "ResolveZoneSummary",
+                            "ReachedDevices",
                             "ApplicationSeen",
                             "HitCount",
                             "BestPractice",
@@ -9200,7 +9254,7 @@
                             "Visibility-from-ZPP",
                             "Visibility-from-LFP"
                         ],
-                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
+                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment is marked '(not known)' - the configuration does not say whether it is deployed. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
                     }
                 }
             },
@@ -9225,6 +9279,9 @@
                             "ResolveServiceAppDefaultSummary",
                             "ResolveApplicationSummary",
                             "ResolveScheduleSummary",
+                            "ResolveGroupPath",
+                            "ResolveZoneSummary",
+                            "ReachedDevices",
                             "ApplicationSeen",
                             "HitCount",
                             "BestPractice",
@@ -9233,7 +9290,7 @@
                             "Visibility-from-ZPP",
                             "Visibility-from-LFP"
                         ],
-                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
+                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment is marked '(not known)' - the configuration does not say whether it is deployed. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
                     }
                 }
             },
@@ -11168,6 +11225,11 @@
                         "Function": {},
                         "arg": false,
                         "help": "returns TRUE if object location is DeviceOnPrem"
+                    },
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "TRUE for a rule whose location reaches no firewall: SCM \/ Prisma Access - a folder with no firewall and no Prisma Access deployment in it or below it, or a snippet attached to no such place (as type=device 'folder is.unused' \/ 'snippet is.unused'); Panorama - a device group with no firewall in it or in the device groups below it ('shared': no firewall in any device group). The target of a rule is not looked at (see exportToExcel \u2026 ReachedDevices). FALSE on a firewall. e.g. 'filter=(location is.unused)'"
                     }
                 }
             },
@@ -15892,9 +15954,11 @@
                             "WhereUsed",
                             "UsedInLocation",
                             "ResolveSRV",
-                            "NestedMembers"
+                            "NestedMembers",
+                            "ResolveGroupPath",
+                            "ReachedDevices"
                         ],
-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveSRV\n"
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)', Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
                     }
                 }
             },
@@ -15916,9 +15980,11 @@
                             "WhereUsed",
                             "UsedInLocation",
                             "ResolveSRV",
-                            "NestedMembers"
+                            "NestedMembers",
+                            "ResolveGroupPath",
+                            "ReachedDevices"
                         ],
-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ResolveSRV\n"
+                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)', Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
                     }
                 }
             },
@@ -16533,6 +16599,26 @@
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.variable": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable ($name) - the placeholder of a rule \/ group, or an address object with a variable as value"
+                    },
+                    "is.variable.undefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable no definition serves where it is used (no folder \/ device of its place defines it)"
+                    },
+                    "is.variable.missing.on.device": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable that at least one firewall \/ deployment of its place gets no value for"
+                    },
+                    "is.variable.unattached": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable used in a snippet attached to no folder \/ device (no firewall gets a value)"
                     }
                 }
             },
@@ -18517,6 +18603,128 @@
         "action": [],
         "filter": []
     },
+    "variable": {
+        "name": "variable",
+        "action": {
+            "display": {
+                "name": "display",
+                "MainFunction": {}
+            },
+            "displayreferences": {
+                "name": "displayReferences",
+                "MainFunction": {}
+            },
+            "exporttoexcel": {
+                "name": "exportToExcel",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
+            },
+            "exporttohtml": {
+                "name": "exportToHtml",
+                "MainFunction": {},
+                "GlobalInitFunction": {},
+                "GlobalFinishFunction": {},
+                "args": {
+                    "filename": {
+                        "type": "string",
+                        "default": "*nodefault*"
+                    }
+                }
+            }
+        },
+        "filter": {
+            "location": {
+                "operators": {
+                    "is": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "the folder \/ snippet \/ device (template \/ template stack) of the definition"
+                    }
+                }
+            },
+            "name": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if the name of the variable is the argument (with the $: (name eq $srv-web))"
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true
+                    },
+                    "regex": {
+                        "Function": {},
+                        "arg": true
+                    },
+                    "eq.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name matches the one specified in argument, ignoring upper \/ lower case"
+                    },
+                    "contains.nocase": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "returns TRUE if object name contains the string specified in argument, ignoring upper \/ lower case"
+                    },
+                    "is.in.file": {
+                        "Function": {},
+                        "arg": true
+                    }
+                }
+            },
+            "object": {
+                "operators": {
+                    "is.unused": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "defined, but nothing that this definition serves uses the name (rules, groups, address objects, NAT, network, \u2026)"
+                    },
+                    "is.serving.no.device": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "no firewall \/ deployment takes its value from this definition (another one is nearer, or no device below)"
+                    }
+                }
+            },
+            "refcount": {
+                "operators": {
+                    ">,<,=,!": {
+                        "eval": {},
+                        "arg": true
+                    }
+                }
+            },
+            "type": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true,
+                        "help": "ip-netmask, ip-range, ip-wildcard, fqdn, zone, port, as-number, \u2026"
+                    }
+                }
+            },
+            "value": {
+                "operators": {
+                    "eq": {
+                        "Function": {},
+                        "arg": true
+                    },
+                    "contains": {
+                        "Function": {},
+                        "arg": true
+                    }
+                }
+            }
+        }
+    },
     "vendor-migration": {
         "name": "vendor-migration",
         "action": [],
@@ -19074,6 +19282,26 @@
                             "fString": "(%PROP%)",
                             "input": "input\/panorama-8.0.xml"
                         }
+                    },
+                    "is.variable": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable ($name) - the placeholder of a rule \/ group, or an address object with a variable as value"
+                    },
+                    "is.variable.undefined": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable no definition serves where it is used (no folder \/ device of its place defines it)"
+                    },
+                    "is.variable.missing.on.device": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable that at least one firewall \/ deployment of its place gets no value for"
+                    },
+                    "is.variable.unattached": {
+                        "Function": {},
+                        "arg": false,
+                        "help": "a variable used in a snippet attached to no folder \/ device (no firewall gets a value)"
                     }
                 }
             },

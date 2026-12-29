@@ -85,6 +85,61 @@ What runs:
 - PAN-OS: `type=upload in=api://<host>[/running-config] out=out.xml`
 - SCM: `type=scm-export in=scm-api://<TSG> area=config` (read only), then offline `type=scm-export-xml` → `out.xml`
 
+**Scope of an SCM import** (box *SCM import: scope* of the import card) - what the import reads:
+
+- *configuration only* with the groups ticked (`objects`, `policies`, `network`, `identity`, `device`; at least one -
+  the form refuses a scope without a group: an empty list read the whole configuration unasked),
+  *configuration + selected areas* (Prisma Access areas, egress IPs), *all (the areas of today)*, *all, also future
+  areas*.
+- **Default: objects + policies of the configuration.** A project without a chosen scope reads only these - the part every
+  project needs and the cheap one (measured on a large tenant: about 16 of 60 minutes for the whole configuration). The
+  other groups, the areas and the egress IPs are chosen on purpose. Until 2.1.63 an import without a chosen scope read
+  everything - such a project now reads objects + policies until its owner chooses more.
+- **What each part costs**: next to every group and area the time of the last import (or live read of the SCM tab) that
+  read it ("last time 9 min", "not measured yet"); below the boxes what the import reads, what it leaves out and about how
+  long it took last time. Taken from `manifest.json` of the export (`config.by_group`, `area_timing`) when the run is
+  done; a part not read keeps its older value. An area a newer pan-os-php adds shows as "(new)", not ticked.
+- The scope is saved with the first SCM import (or *Save scope*); afterwards the owner changes it.
+- **Security profiles: the internal UI API of SCM is read as well.** The public API has no AV decoder actions, inline ML,
+  inline cloud analysis, rule action `default` and advanced DNS categories - without them the viewer shows "not set".
+  Its host belongs to the tenant; the import asks the Subscription Service for it (`runtime_attributes.paas_api_url`), the
+  log says which one (`internal UI API host: ...`). When it gives none, the import asks the known hosts (Europe, Australia,
+  hosts without a region) and takes the one that has the configuration of the tenant (`found`). Only if the log says `default`: enter it
+  at *Account, My API keys*, SCM key, **UI API host**. To find it: open SCM in the browser, developer tools, Network, filter `v9.2` - paste the address of one request to
+  `/api/config/v9.2/...`, the host is taken from it (only hosts of `paloaltonetworks.com`: the token goes there). A wrong
+  host does not stop the import; the log of the run then says `[config internal] ... error(s)`.
+  Profiles without an answer (host refused, profiles of a firewall folder, of a snippet attached nowhere) are marked: the
+  run says how many, the object window and the reports say *not read from SCM*, their checks are N/A - never a default value.
+- **The firewalls (device folders) are always read** (`config-devices`), with the groups of the scope: objects and
+  policies of a folder use the variables and interfaces of its firewalls (`$ae1` in NAT, zone variables) - without them
+  those read as undefined and their definitions as unused (`type=variable`, `display-variable-check`). More API calls:
+  one container per firewall.
+
+**Download zip** - all files of an SCM import in one zip: the export as JSON (`scm-export/<TSG>/<time>/`), `run.log` and
+`out.xml`. In the list of runs at the run of the import, also for imports of before, as long as the run is not deleted.
+Unpacked, the folder of the export can be read again: `in=scm-export://<folder>`. The zip holds the configuration of the
+tenant: keep it like a configuration file. Every other run has *Download all as zip* under *Result files*.
+
+**Sync from SCM** - one list read again instead of the whole tenant. An import asks SCM once per type and per folder /
+snippet / device; a tenant with some hundred folders takes half an hour. In a version of an SCM tenant the list shown
+(Addresses, Services, Tags, a rule base, Security Profiles, Zones, Interfaces, …) has the button *Sync from SCM*: only the
+SCM types of this list are read (`type=scm-export config-sync=<type>`), with *only this location* ticked only of the
+folder / snippet / device chosen under Location (`container=`). Everything else comes from the export of the newest
+import of the project (`config-base=`); the result is converted as an import and becomes a **new version** - its note
+says "sync of address of <location>, the rest from run …". API: `POST projects/<pid>/import/runs {sync: true, type,
+ruletype?, location?}` (your API key of the tenant is taken when `kid` is not given).
+
+- Needs an SCM import of the project whose run is still there (its export); the next sync builds on the sync before.
+- **What the list refers to is read as well**: a sync of the security rules also reads the addresses, services, tags,
+  applications, profile groups (and their profiles), log profiles, … the rules read name - only the lists they really
+  use, and only lists the last import has (its scope). The line next to the button names what a sync of this list can
+  read; the note of the new version and `run.log` name what it did read.
+- *only this location* asks only this folder / snippet / device. What it inherits comes with the answer: changed and new
+  objects are updated at their owners; nothing is removed there (a whole sync or an import does that).
+- The version is a mixed state for the lists the sync did not reach: they are as old as their last import / sync.
+- Read only, with network and key as an import; one import or sync of a project at a time. The time a sync takes is not
+  shown at the scope of the SCM import (it is not the time of a group).
+
 **Convert again** - the downloaded export stays with the run of an SCM import. *Convert again* in the list of runs
 runs only the conversion (`scm-export-xml`) once more on it: no download, no network, no key; the log of the attempt
 before stays as `run-1.log`. When it works the configuration becomes a new version. For a failed conversion (keep the
@@ -105,6 +160,14 @@ the **MaxMind GeoLite2** data (countries of IP addresses). By default the ones s
     `predefined.xml` (air gap); **Back to the image**.
   - MaxMind: **Download** with the own `maxmind-licensekey` entry (needs `download.maxmind.com` on the allow list), or
     **Upload** the `GeoLite2-Country-CSV` zip of MaxMind (air gap - converted without network).
+  - Enterprise DLP - predefined entries (`dlp_predefined.json`): the predefined data patterns, dictionaries, document
+    types, data profiles and DLP rules of Palo Alto Networks are the same in every tenant. The installation holds them
+    once; an export of a tenant (SCM tab, Enterprise DLP) then stores only what is not as this reference. **Update**
+    from a tenant with an own SCM key (a run: `type=scm-export area=dlp dlp-predefined-update`, read only - the export
+    of the tenant it makes is removed when the run ends, only the reference stays; no id and nothing of the tenant is
+    in it, the update stops when it finds one), or **Upload** a `dlp_predefined.json`; **Back to the image**. Only
+    for the installation (one reference for all projects, so that two tenants are compared against the same one). An
+    image without a reference: every export stores all predefined entries.
 - **Project** (write permission, tab **Configuration versions → App-ID database**): an own App-ID database, e.g. the
   one of the firewall the project is about - download (network of the project, own key) or upload. It wins over the
   one of the installation.

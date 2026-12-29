@@ -322,16 +322,10 @@ class Zone
                     }
                     elseif( in_array( get_class($this->owner->owner), array( "DeviceCloud", "DeviceOnPrem", "Container", "Snippet" ), TRUE ) )
                     {
-                        if( isset($this->owner->owner->network) )
-                        {
-                            $tmp_zpp =  $this->owner->owner->network->zoneProtectionProfileStore->find( $this->zoneProtectionProfile );
-                            if( is_object( $tmp_zpp ) )
-                                $tmp_zpp->addReference( $this );
-                        }
-                        else
-                        {
-                            //Todo: 20260309 is it sharedgateway????
-                        }
+                        // SCM: as a template stack on Panorama - the zone's own place first, then the places it inherits
+                        // from (bindZoneProtectionProfile). Not found yet (a parent or 'All' not loaded yet, the network
+                        // part of a snippet read after its zones): bound - or warned - once the configuration is loaded
+                        $this->bindZoneProtectionProfile( FALSE );
                     }
                     else
                         mwarning("Zone-protection-profile: '".$this->zoneProtectionProfile."'  found in Zone: '".$this->name()."'. References for class: '".get_class($this->owner->owner)." not yet implemented", null, false);
@@ -350,12 +344,7 @@ class Zone
                         }
                         else
                         {
-                            $tmp_logprof =  $this->owner->owner->LogProfileStore->find( $this->logsetting );
-                            if( is_object( $tmp_logprof ) )
-                            {
-                                $tmp_logprof->addReference( $this );
-                                $this->logsetting_Obj = $tmp_logprof;
-                            }
+                            $this->resolveLogSetting();
                         }
                     }
                     else
@@ -508,6 +497,38 @@ class Zone
         return $panConf->network->zoneProtectionProfileStore->find( $name );
     }
 
+    /** @var ZoneProtectionProfile|null SCM: the zone protection profile the zone is bound to (bindZoneProtectionProfile) */
+    private $zppBound = null;
+
+    /**
+     * SCM (folder, snippet, cloud / on-prem device): the zone protection profile the zone names, looked up as SCM
+     * inherits it (PH::findInNetworkScope): the zone's own place, the snippets attached to it, its parent folder and the
+     * snippets attached to that one, ... up to 'All' and its snippets (PH::scmResolutionLevels - a snippet that is not
+     * attached is never looked at); a zone of a snippet: the snippet, 'All', the snippets attached to 'All' (PH::scmObjectLevels). Found: the
+     * profile gets the zone as reference. Not found and $warn: a warning, as on a firewall / Panorama.
+     * @return bool TRUE: no profile named, or found
+     */
+    public function bindZoneProtectionProfile( bool $warn ): bool
+    {
+        if( $this->zoneProtectionProfile === null || $this->zoneProtectionProfile === '' )
+            return TRUE;
+        if( $this->zppBound !== null && $this->zppBound->name() === $this->zoneProtectionProfile )
+            return TRUE;
+        $location = isset($this->owner->owner) ? $this->owner->owner : null;
+        if( !SCMCommon::isNetworkLocation( $location ) )
+            return FALSE;
+        $zpp = PH::findInNetworkScope( $location, 'zoneProtectionProfileStore', $this->zoneProtectionProfile );
+        if( is_object( $zpp ) )
+        {
+            $zpp->addReference( $this );
+            $this->zppBound = $zpp;
+            return TRUE;
+        }
+        if( $warn )
+            mwarning( "Zone '" . $this->name() . "' (" . $location->name() . "): zone-protection-profile '" . $this->zoneProtectionProfile . "' not found", null, false );
+        return FALSE;
+    }
+
     public function API_setName($newname)
     {
         if( !$this->isTmp() )
@@ -562,7 +583,7 @@ class Zone
 
         if( $newZPP != 'none' )
         {
-            $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+            $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
             $zppRoot = DH::findFirstElementOrCreate('zone-protection-profile', $valueRoot);
             $c->sendSetRequest($xpath . "/network", DH::dom_to_xml($zppRoot, -1, FALSE));
         }
@@ -585,7 +606,7 @@ class Zone
             $vsys_name = $vsys;
 
 
-        $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+        $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
         $externalRoot = DH::findFirstElementOrCreate('external', $valueRoot);
         $externalMemberRoot = DH::findFirstElementOrCreate('member', $externalRoot);
         $externalMemberRoot->textContent = $vsys_name;
@@ -654,7 +675,7 @@ class Zone
             $this->packetBufferProtection = FALSE;
 
 
-        $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+        $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
         $zppRoot = DH::findFirstElementOrCreate('enable-packet-buffer-protection', $valueRoot);
 
 
@@ -680,7 +701,7 @@ class Zone
 
         if( $bool )
         {
-            $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+            $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
             $zppRoot = DH::findFirstElementOrCreate('enable-packet-buffer-protection', $valueRoot);
             $c->sendSetRequest($xpath . "/network", DH::dom_to_xml($zppRoot, -1, FALSE));
         }
@@ -690,6 +711,21 @@ class Zone
         return TRUE;
     }
     //                <enable-packet-buffer-protection>yes</enable-packet-buffer-protection>
+
+    /**
+     * the reference to the log forwarding profile the zone names. SCM: again once the whole configuration is loaded
+     * (SCMCommon::resolveLogSettings). Not in a template: PanoramaConf does it once shared is loaded.
+     */
+    public function resolveLogSetting(): void
+    {
+        if( empty( $this->logsetting ) || !is_object( $this->owner ) || !isset( $this->owner->owner ) )
+            return;
+        $profile = PH::findForLocation( $this->owner->owner, 'LogProfileStore', $this->logsetting );
+        if( $profile === null )
+            return;
+        $profile->addReference( $this );
+        $this->logsetting_Obj = $profile;
+    }
 
     /**
      * @param string $newLogSetting
@@ -703,7 +739,7 @@ class Zone
             $this->logsetting = $newLogSetting;
 
 
-        $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+        $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
         $logsettingRoot = DH::findFirstElementOrCreate('log-setting', $valueRoot);
 
 
@@ -729,7 +765,7 @@ class Zone
 
         if( $newLogSetting != 'none' )
         {
-            $valueRoot = DH::findFirstElement('network', $this->xmlroot);
+            $valueRoot = DH::findFirstElementOrCreate('network', $this->xmlroot);
             $logsettingRoot = DH::findFirstElementOrCreate('log-setting', $valueRoot);
             $c->sendSetRequest($xpath . "/network", DH::dom_to_xml($logsettingRoot, -1, FALSE));
         }

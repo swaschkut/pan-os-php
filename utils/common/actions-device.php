@@ -1716,7 +1716,8 @@ DeviceCallContext::$supportedActions['ManagedDevice-delete-any'] = array(
                         $xpath .= "/entry[@name='{$serial}']";
                         $con->sendDeleteRequest($xpath);
 
-                        $user_group_source_node = DH::findFirstElement("user-group-source", $this->xmlroot);
+                        // ( the template stack - $this does not exist in an action )
+                        $user_group_source_node = DH::findFirstElement("user-group-source", $ref->xmlroot);
                         if( $user_group_source_node !== false )
                         {
                             $master_device_node = DH::findFirstElement("master-device", $user_group_source_node);
@@ -1839,7 +1840,19 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
 
 
         #$headers = '<th>location</th><th>name</th><th>template</th>';
-        $headers = '<th>ID</th><th>name</th><th>managed-device</th><th>device-group</th><th>template-stack</th><th>template</th><th>log-collector</th><th>child-devicegroup</th>';
+        // SCM / Prisma Access: a folder, a snippet, a deployment, a firewall in a folder has none of the Panorama columns
+        $scmClasses = array( 'Container', 'Snippet', 'DeviceCloud', 'DeviceOnPrem' );
+        $scmObjects = 0;
+        foreach( $context->objectList as $object )
+            if( in_array( get_class($object), $scmClasses, TRUE ) )
+                $scmObjects++;
+        $addScm = $scmObjects > 0;
+        $addPanorama = $scmObjects == 0 || $scmObjects < count($context->objectList);
+        $headers = '<th>ID</th><th>name</th>';
+        if( $addPanorama )
+            $headers .= '<th>managed-device</th><th>device-group</th><th>template-stack</th><th>template</th><th>log-collector</th><th>child-devicegroup</th>';
+        if( $addScm )
+            $headers .= '<th>type</th><th>parent</th><th>snippets</th><th>attached to</th><th>reached_devices</th><th>reached_devices_count</th>';
 
         if( $addWhereUsed )
             $headers .= '<th>where used</th>';
@@ -2111,10 +2124,44 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                     //child-devicegroups
                     $lines .= $context->encloseFunction("---");
                 }
+                elseif( $addPanorama && in_array( get_class($object), $scmClasses, TRUE ) )
+                {
+                    for( $i = 0; $i < 6; $i++ )
+                        $lines .= $context->encloseFunction("---");
+                }
+
+                if( $addScm )
+                {
+                    $isScm = in_array( get_class($object), $scmClasses, TRUE );
+                    $isSnippet = get_class($object) == "Snippet";
+                    $types = array( 'Container' => 'folder', 'Snippet' => 'snippet', 'DeviceCloud' => 'prisma access', 'DeviceOnPrem' => 'firewall', 'ManagedDevice' => 'managed-device' );
+                    $type = $types[get_class($object)] ?? get_class($object);
+                    if( $isSnippet && $object->isPredefined() )
+                        $type .= ' (predefined)';
+                    $lines .= $context->encloseFunction( $type );
+
+                    $parent = $isScm && !$isSnippet ? ( $object->parentContainer ?? null ) : null;
+                    $lines .= $context->encloseFunction( is_object($parent) ? $parent->name() : '---' );
+
+                    $names = $isScm && !$isSnippet && method_exists( $object, 'getAttachedSnippetNames' ) ? array_values( $object->getAttachedSnippetNames() ) : array();
+                    // the predefined objects: attached to 'All' in memory only, not by the tenant
+                    $names = array_values( array_diff( $names, array( 'predefined-snippet' ) ) );
+                    $lines .= $context->encloseFunction( count($names) == 0 ? '---' : $names );
+
+                    if( $isSnippet && $object->name() == 'predefined-snippet' )
+                        $names = array( 'available everywhere' );
+                    else
+                        $names = $isSnippet ? array_map( 'strval', array_keys( ReachedDevices::placesOfSnippet($object) ) ) : array();
+                    $lines .= $context->encloseFunction( count($names) == 0 ? '---' : $names );
+
+                    $reached = $isScm ? ReachedDevices::ofLocation($object) : array();
+                    $lines .= $context->encloseFunction( count($reached) == 0 ? '---' : ReachedDevices::names($reached) );
+                    $lines .= $context->encloseFunction( $isScm ? (string)count($reached) : '---' );
+                }
 
                 if( $addWhereUsed )
                 {
-                    if( get_class($object) !== "DeviceGroup" )
+                    if( get_class($object) !== "DeviceGroup" && method_exists( $object, 'getReferences' ) )
                     {
                         $refTextArray = array();
                         foreach( $object->getReferences() as $ref )
@@ -2127,14 +2174,9 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 }
                 if( $addUsedInLocation )
                 {
-                    if( get_class($object) !== "DeviceGroup" )
+                    if( get_class($object) !== "DeviceGroup" && method_exists( $object, 'getReferences' ) )
                     {
-                        $refTextArray = array();
-                        foreach( $object->getReferences() as $ref )
-                        {
-                            $location = PH::getLocationString($object->owner);
-                            $refTextArray[$location] = $location;
-                        }
+                        $refTextArray = PH::locationsOfUse( $object );
 
                         $lines .= $context->encloseFunction($refTextArray);
                     }
@@ -2156,6 +2198,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 'default' => '*NONE*',
                 'choices' => array('WhereUsed', 'UsedInLocation'),
                 'help' =>
+                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment is marked '(not known)') and reached_devices_count.\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n")
@@ -2236,6 +2279,7 @@ DeviceCallContext::$supportedActions['variable-set'] = array(
             PH::ACTIONstatus( $context, "SKIPPED", $e->getMessage() );
             return;
         }
+        VariableUses::rebindFor( $object );
         $string = "variable '" . $name . "' [" . $context->arguments['type'] . "] = " . $value . " on " . get_class( $object ) . " '" . $object->name() . "'" . ( $serial !== null ? " for firewall " . $serial : "" );
         PH::ACTIONlog( $context, $string );
     },
@@ -2246,6 +2290,60 @@ DeviceCallContext::$supportedActions['variable-set'] = array(
         'serial' => array('type' => 'string', 'default' => '*nodefault*', 'help' => 'template stack: the variable of this firewall (override)'),
         'description' => array('type' => 'string', 'default' => '*nodefault*'),
     ),
+);
+
+/**
+ * The variables a folder / device uses - SCM: its rules, groups, address objects, NAT, … and those of every place of its
+ * chain (snippets, parent folders, 'All'); Panorama (firewall / template stack / template): the template configuration
+ * of its chain (its stack, the templates of the stack) - with the value it gets (DeviceVariables::effective),
+ * "UNDEFINED" when no place of its chain defines it; and the variables it gets but nothing of its chain uses.
+ */
+DeviceCallContext::$supportedActions['display-variable-check'] = array(
+    'name' => 'display-variable-check',
+    'MainFunction' => function( DeviceCallContext $context ) {
+        $object = $context->object;
+        if( !( $object instanceof Container || $object instanceof DeviceOnPrem || $object instanceof DeviceCloud || $object instanceof Snippet
+            || $object instanceof ManagedDevice || $object instanceof TemplateStack || $object instanceof Template ) )
+        {
+            PH::ACTIONstatus( $context, "SKIPPED", "variables of SCM folders / devices and Panorama templates / template stacks / firewalls only (" . get_class( $object ) . ")" );
+            return;
+        }
+        $levels = VariableUses::chainOf( $object );
+        $used = array();
+        foreach( $levels as $level )
+            foreach( VariableUses::usedAt( $level ) as $name => $objects )
+                $used[$name][$level->name()] = ( $used[$name][$level->name()] ?? 0 ) + count( $objects );
+        ksort( $used, SORT_NATURAL );
+        $eff = DeviceVariables::effective( $object );
+
+        $j = &PH::$JSON_TMP['sub']['object'][$object->name()]['variablecheck'];
+        $j = array( 'used' => array(), 'unused' => array() );
+        $undefined = 0;
+        PH::print_stdout( $context->padding . "- variables used by " . get_class( $object ) . " '" . $object->name() . "': " . count( $used ) );
+        foreach( $used as $name => $where )
+        {
+            $wh = array();
+            foreach( $where as $l => $n )
+                $wh[] = $l . " (" . $n . ")";
+            if( isset( $eff[$name] ) )
+                PH::print_stdout( $context->padding . "  " . $name . " [" . $eff[$name]['type'] . "] = " . $eff[$name]['value'] . "   (from " . $eff[$name]['from'] . ")   used in: " . implode( ', ', $wh ) );
+            else
+            {
+                $undefined++;
+                PH::print_stdout( $context->padding . "  " . $name . " = UNDEFINED   used in: " . implode( ', ', $wh ) );
+            }
+            $j['used'][$name] = array( 'value' => $eff[$name]['value'] ?? null, 'type' => $eff[$name]['type'] ?? null,
+                'from' => $eff[$name]['from'] ?? null, 'undefined' => !isset( $eff[$name] ), 'usedin' => $where );
+        }
+        foreach( $eff as $name => $v )
+            if( !isset( $used[$name] ) )
+                $j['unused'][$name] = array( 'value' => $v['value'], 'type' => $v['type'], 'from' => $v['from'] );
+        if( count( $j['unused'] ) )
+            PH::print_stdout( $context->padding . "- variables it gets, not used by its chain: " . implode( ', ', array_keys( $j['unused'] ) ) );
+        if( $undefined > 0 )
+            PH::ACTIONstatus( $context, "WARNING", $undefined . " variable(s) used without a value for '" . $object->name() . "'" );
+        unset( $j );
+    },
 );
 
 DeviceCallContext::$supportedActions['variable-remove'] = array(
@@ -2265,6 +2363,7 @@ DeviceCallContext::$supportedActions['variable-remove'] = array(
             PH::ACTIONstatus( $context, "SKIPPED", "variable '" . $name . "' is not set here" );
             return;
         }
+        VariableUses::rebindFor( $object );
         PH::ACTIONlog( $context, "variable '" . $name . "' removed from " . get_class( $object ) . " '" . $object->name() . "'" . ( $serial !== null ? " for firewall " . $serial : "" ) );
     },
     'args' => array(
@@ -3330,6 +3429,9 @@ DeviceCallContext::$commonActionFunctions['sp_spg-create'] = array(
 DeviceCallContext::$supportedActions['sp_spg-create-alert-only-BP'] = array(
     'name' => 'sp_spg-create-alert-only-bp',
     'GlobalInitFunction' => function (DeviceCallContext $context) {
+        // a configuration in the Fawkes format has the profile stores of SCM ( no AntiVirus / Wildfire store ) - not written for it
+        if( $context->subSystem->isFawkes() )
+            derr("action 'sp_spg-create-alert-only-BP' does not support a configuration in the Fawkes format", null, FALSE);
         $context->first = true;
 
         $context->av_xmlString = "";
@@ -3521,6 +3623,9 @@ DeviceCallContext::$supportedActions['sp_spg-create-alert-only-BP'] = array(
 DeviceCallContext::$supportedActions['sp_spg-create-BP'] = array(
     'name' => 'sp_spg-create-bp',
     'GlobalInitFunction' => function (DeviceCallContext $context) {
+        // a configuration in the Fawkes format has the profile stores of SCM ( no AntiVirus / Wildfire store ) - not written for it
+        if( $context->subSystem->isFawkes() )
+            derr("action 'sp_spg-create-BP' does not support a configuration in the Fawkes format", null, FALSE);
         $context->first = true;
 
         $context->av_xmlString = "";

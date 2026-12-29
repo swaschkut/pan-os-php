@@ -128,6 +128,8 @@ AddressCallContext::$supportedActions[] = array(
                 if( $text === FALSE )
                     derr("cannot open file '{$context->arguments['file']}");
 
+                // ( a file without a line: an empty list - before: foreach() over null )
+                $list = array();
                 $lines = explode("\n", $text);
                 foreach( $lines as $line )
                 {
@@ -578,6 +580,10 @@ AddressCallContext::$supportedActions[] = array(
         if( count( $locations ) == 0 )
             return FALSE;
 
+        // ( a region has no tags )
+        if( !isset($object->tags) || $object->tags === null )
+            return FALSE;
+
         $objectFind = $object->tags->centralStore()->find($context->arguments['tagName']);
         if( $objectFind === null )
             derr("tag named '{$context->arguments['tagName']}' not found");
@@ -631,6 +637,12 @@ AddressCallContext::$supportedActions[] = array(
             if( $member->type() == 'fqdn' )
             {
                 $listOfNotConvertibleObjects[] = $member;
+            }
+            // an IPv6 object stays a member as it is: the ranges of this action are IPv4 ( long2ip() )
+            if( !$member->isTmpAddr() && strpos((string)$member->value(), ':') !== FALSE )
+            {
+                $listOfNotConvertibleObjects[] = $member;
+                continue;
             }
 
             $mapping->addMap($member->getIP4Mapping(), TRUE);
@@ -687,6 +699,8 @@ AddressCallContext::$supportedActions[] = array(
             $filename = "project/html/".$filename;
 
         $addWhereUsed = FALSE;
+        // the firewalls / Prisma Access deployments the rules reach that use the object
+        $addReachedDevices = isset($context->arguments['additionalFields']['ReachedDevices']);
         $addUsedInLocation = FALSE;
         $addResolveGroupIPCoverage = FALSE;
         $addNestedMembers = FALSE;
@@ -714,16 +728,21 @@ AddressCallContext::$supportedActions[] = array(
         }
 
 
-        $headers = '<th>ID</th><th>location</th><th>name</th><th>type</th><th>value</th><th>description</th><th>Memberscount</th><th>IPcount</th><th>tags</th>';
+        // the groups the members come from
+        $addGroupPath = isset($optionalFields['ResolveGroupPath']);
+
+        $headers = '<th>ID</th><th>location</th><th>name</th><th>type</th><th>value</th>' . ( $addGroupPath ? '<th>member type</th>' : '' ) . '<th>description</th><th>Memberscount</th><th>IPcount</th><th>tags</th>';
 
         if( $addWhereUsed )
             $headers .= '<th>where used</th>';
+        if( $addReachedDevices )
+            $headers .= '<th>reached_devices</th><th>reached_devices_count</th>';
         if( $addUsedInLocation )
             $headers .= '<th>location used</th>';
         if( $addResolveGroupIPCoverage )
             $headers .= '<th>ip resolution</th>';
         if( $addNestedMembers )
-            $headers .= '<th>nested members</th>';
+            $headers .= '<th>nested members</th>' . ( $addGroupPath ? '<th>parent of nested member</th>' : '' );
         if( $addResolveIPNestedMembers )
             $headers .= '<th>nested members ip resolution</th>';
         if( $addResolveLocationNestedMembers )
@@ -776,16 +795,17 @@ AddressCallContext::$supportedActions[] = array(
                         $lines .= $context->encloseFunction('group-static');
                         $lines .= $context->encloseFunction($object->members());
                     }
+                    if( $addGroupPath )
+                        $lines .= $context->encloseFunction( GroupPath::memberTypes( $object ) );
                     $lines .= $context->encloseFunction($object->description(), FALSE);
                     if( $object->isGroup() )
                         $lines .= $context->encloseFunction( (string)count( $object->members() ));
                     else
                         $lines .= $context->encloseFunction( '---' );
 
-                    $counter = 0;
-                    $members = $object->expand(FALSE, $tmp_array, $object->owner->owner);
-                    foreach( $members as $member )
-                        $counter += $member->getIPcount();
+                    // each address once, also when members overlap (as "ip resolution")
+                    $tmp_array = array();
+                    $counter = Address::countIPs( $object->expand(FALSE, $tmp_array, $object->owner->owner) );
                     $lines .= $context->encloseFunction((string)$counter);
 
                     $lines .= $context->encloseFunction($object->tags->tags());
@@ -794,8 +814,13 @@ AddressCallContext::$supportedActions[] = array(
                 {
                     if( $object->isTmpAddr() )
                     {
-                        $lines .= $context->encloseFunction('tmp');
-                        $lines .= $context->encloseFunction($object->value());
+                        // a variable ($name): type "variable" with the value it gets (as actions=display); an address written into
+                        // the rule itself: by its form (ip-netmask, ip-range), as ..._resolved_type of type=rule; else tmp - a name
+                        // no object has
+                        $lines .= $context->encloseFunction( GroupPath::typeOf( $object ) );
+                        $lines .= $context->encloseFunction( VariableUses::shownValue( $object ) ?? $object->value() );
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction( (string)$object->getIPcount() );
@@ -804,7 +829,10 @@ AddressCallContext::$supportedActions[] = array(
                     else
                     {
                         $lines .= $context->encloseFunction($object->type());
-                        $lines .= $context->encloseFunction($object->value());
+                        // an address object whose value is a variable: "$name = " and the value the variable gets
+                        $lines .= $context->encloseFunction( VariableUses::shownValue( $object ) ?? $object->value() );
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction('');
                         $lines .= $context->encloseFunction($object->description(), FALSE);
                         $lines .= $context->encloseFunction( '---' );
                         $lines .= $context->encloseFunction( (string)$object->getIPcount() );
@@ -813,36 +841,80 @@ AddressCallContext::$supportedActions[] = array(
                 }
                 elseif( $object->isRegion() )
                 {
-                    //swaschkut - 20220417
-                    //what to do here?
+                    $lines .= $context->encloseFunction($object->type());
+                    $lines .= $context->encloseFunction($object->value());
+                    if( $addGroupPath )
+                        $lines .= $context->encloseFunction('');
+                    $lines .= $context->encloseFunction($object->description(), FALSE);
+                    $lines .= $context->encloseFunction( '---' );
+                    $lines .= $context->encloseFunction( (string)$object->getIPcount() );
+                    $lines .= $context->encloseFunction('');
                 }
 
                 if( $addWhereUsed )
                 {
                     $refTextArray = array();
                     foreach( $object->getReferences() as $ref )
-                        $refTextArray[] = $ref->_PANC_shortName();
+                        // the translated destination of a NAT rule is referenced by the rule itself: named as the other fields
+                        $refTextArray[] = $ref->_PANC_shortName() . ( $ref instanceof NatRule && $ref->dnathost === $object ? '/dnathost' : '' );
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }
+                if( $addReachedDevices )
+                {
+                    $reached = ReachedDevices::ofObject( $object );
+                    $lines .= $context->encloseFunction( $reached === null ? ' ' : ( count( $reached ) == 0 ? '---' : ReachedDevices::names( $reached ) ) );
+                    $lines .= $context->encloseFunction( $reached === null ? ' ' : (string)count( $reached ) );
+                }
                 if( $addUsedInLocation )
                 {
-                    $refTextArray = array();
-                    foreach( $object->getReferences() as $ref )
-                    {
-                        $location = PH::getLocationString($object->owner);
-                        $refTextArray[$location] = $location;
-                    }
+                    $refTextArray = PH::locationsOfUse( $object );
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }
                 if( $addResolveGroupIPCoverage )
                 {
-                    $mapping = $object->getIP4Mapping();
-                    $strMapping = explode(',', $mapping->dumpToString());
+                    // a variable / an address object with a variable as value: the addresses of every value it gets
+                    $other = array();
+                    $mapping = VariableUses::definedIP4Map( $object, $other );
+                    // a group with such a member: its other members as before, the variables by their values
+                    if( $mapping === null && $object->isGroup() )
+                    {
+                        $tmp_array = array();
+                        $leaves = $object->expand( FALSE, $tmp_array, $object->owner->owner );
+                        $withVariable = FALSE;
+                        foreach( $leaves as $leaf )
+                            $withVariable = $withVariable || count( (array)VariableUses::definedValues( $leaf ) ) > 0;
+                        if( $withVariable )
+                        {
+                            $mapping = new IP4Map();
+                            foreach( $leaves as $leaf )
+                            {
+                                $leafMap = VariableUses::definedIP4Map( $leaf, $other );
+                                if( $leafMap === null && method_exists( $leaf, 'getIP4Mapping' ) )
+                                {
+                                    $leafMap = $leaf->getIP4Mapping();
+                                    foreach( array_keys( $leafMap->unresolved ) as $unresolved )
+                                        $other[] = $unresolved;
+                                }
+                                if( $leafMap !== null )
+                                    $mapping->addMap( $leafMap, TRUE );
+                            }
+                        }
+                    }
+                    if( $mapping !== null )
+                    {
+                        $mapping->sortAndRecalculate();
+                        $strMapping = array_merge( array_filter( explode(',', $mapping->dumpToString()), 'strlen' ), $other );
+                    }
+                    else
+                    {
+                        $mapping = $object->getIP4Mapping();
+                        $strMapping = explode(',', $mapping->dumpToString());
 
-                    foreach( array_keys($mapping->unresolved) as $unresolved )
-                        $strMapping[] = $unresolved;
+                        foreach( array_keys($mapping->unresolved) as $unresolved )
+                            $strMapping[] = $unresolved;
+                    }
 
                     $lines .= $context->encloseFunction($strMapping);
                 }
@@ -853,9 +925,15 @@ AddressCallContext::$supportedActions[] = array(
                         $tmp_array = array();
                         $members = $object->expand(FALSE, $tmp_array, $object->owner->owner);
                         $lines .= $context->encloseFunction($members);
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction( GroupPath::parentLines( $object, $object->owner->owner ) );
                     }
                     else
+                    {
                         $lines .= $context->encloseFunction('');
+                        if( $addGroupPath )
+                            $lines .= $context->encloseFunction('');
+                    }
                 }
                 if( $addResolveIPNestedMembers )
                 {
@@ -864,7 +942,7 @@ AddressCallContext::$supportedActions[] = array(
                         $tmp_array = array();
                         $members = $object->expand(FALSE, $tmp_array, $object->owner->owner);
                         foreach( $members as $member )
-                            $resolve[] = $member->value();
+                            $resolve[] = VariableUses::shownValue( $member ) ?? $member->value();
                         $lines .= $context->encloseFunction($resolve);
                     }
                     else
@@ -914,10 +992,12 @@ AddressCallContext::$supportedActions[] = array(
             array('type' => 'pipeSeparatedList',
                 'subtype' => 'string',
                 'default' => '*NONE*',
-                'choices' => array('WhereUsed', 'UsedInLocation', 'ResolveIP', 'NestedMembers'),
+                'choices' => array('WhereUsed', 'UsedInLocation', 'ResolveIP', 'NestedMembers', 'ResolveGroupPath', 'ReachedDevices'),
                 'help' =>
                     "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n" .
                     "  - NestedMembers: lists all members, even the ones that may be included in nested groups\n" .
+                    "  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls / Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)', Panorama with the target of the rule. '---' / 0: the object reaches nothing. Empty on a firewall\n" .
+                    "  - ResolveGroupPath : beside the members a column 'member type' (address / address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n" .
                     "  - ResolveIP\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n"
@@ -926,7 +1006,6 @@ AddressCallContext::$supportedActions[] = array(
 
 );
 AddressCallContext::$supportedActions[] = array_merge(AddressCallContext::$supportedActions[array_key_last(AddressCallContext::$supportedActions)], array('name' => 'exportToHtml'));
-
 
 AddressCallContext::$supportedActions[] = array(
     'name' => 'replaceByMembersAndDelete',
@@ -1696,6 +1775,9 @@ AddressCallContext::$supportedActions[] = array(
             foreach( $resolvMap->getMapArray() as &$resolvRecord )
             {
                 //Todo: swaschkut 20210421 - long2ip not working with IPv6 use cidr::inet_itop
+                // ( the entry of an IPv6 member is no integer: not shown )
+                if( !is_int($resolvRecord['start']) || !is_int($resolvRecord['end']) )
+                    continue;
                 $string = str_pad(long2ip($resolvRecord['start']), 14) . " - " . long2ip($resolvRecord['end']);
                 PH::ACTIONlog( $context, $string );
             }
@@ -1731,6 +1813,12 @@ AddressCallContext::$supportedActions[] = array(
                 $resolvMap = $object->getIP4Mapping()->getMapArray();
                 $resolvMap = reset($resolvMap);
                 //Todo: swaschkut 20210421 - long2ip not working with IPv6 use cidr::inet_itop
+                // ( an IPv6 object has no IPv4 mapping: its start / end are no integers )
+                if( !is_array($resolvMap) || !is_int($resolvMap['start']) || !is_int($resolvMap['end']) )
+                {
+                    PH::ACTIONlog( $context, "UNSUPPORTED (no IPv4 address)" );
+                    return;
+                }
                 $string = str_pad(long2ip($resolvMap['start']), 14) . " - " . long2ip($resolvMap['end']);
                 PH::ACTIONlog($context, $string);
             }
@@ -1765,21 +1853,15 @@ AddressCallContext::$supportedActions[] = array(
         {
             if( $object->isDynamic() )
             {
-                $tag_string = "";
-                if( count($object->tags->tags()) > 0 )
-                {
-                    $toStringInline = $object->tags->toString_inline();
-                    TAG::revertreplaceNamewith( $toStringInline );
-                    $tag_string = "tag: '".$toStringInline."'";
-                }
+                // the label is for the text only - in the JSON output (list of the config viewer) the key says it
+                $tag_string = count($object->tags->tags()) > 0 ? "tag: '" . $object->tags->namesText() . "'" : "";
 
-
-                $tmpFilter = $object->filter;
+                // ( a dynamic group without <filter> has none )
+                $tmpFilter = (string)$object->filter;
                 TAG::revertreplaceNamewith( $tmpFilter );
                 PH::print_stdout( $context->padding . "* " . get_class($object) . " '{$object->name()}' (DYNAMIC)  ({$object->count()} members)  desc: '{$object->description()}' $tag_string filter: '{$tmpFilter}" );
                 PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = get_class($object)." (DYNAMIC)";
 
-                PH::$JSON_TMP['sub']['object'][$object->name()]['tag'] = $tag_string;
                 PH::$JSON_TMP['sub']['object'][$object->name()]['filter'] = $object->filter;
             }
             else
@@ -1788,6 +1870,7 @@ AddressCallContext::$supportedActions[] = array(
                 PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = get_class($object);
             }
 
+            PH::$JSON_TMP['sub']['object'][$object->name()]['tag'] = $object->tags->namesText();
             PH::$JSON_TMP['sub']['object'][$object->name()]['memberscount'] = $object->count();
             PH::$JSON_TMP['sub']['object'][$object->name()]['description'] = $object->description();
 
@@ -1807,18 +1890,16 @@ AddressCallContext::$supportedActions[] = array(
         }
         elseif( $object->isAddress() )
         {
-            $tag_string = "";
-            if( count($object->tags->tags()) > 0 )
-            {
-                $toStringInline = $object->tags->toString_inline();
-                TAG::revertreplaceNamewith( $toStringInline );
-                $tag_string = "tag: '".$toStringInline."'";
-            }
+            $tag_string = count($object->tags->tags()) > 0 ? "tag: '" . $object->tags->namesText() . "'" : "";
 
-            PH::print_stdout( $context->padding . "* " . get_class($object) . " '{$object->name()}'  type: '{$object->type()}'  value: '{$object->value()}'  desc: '{$object->description()}' IPcount: '{$object->getIPcount()}' $tag_string" );
-            PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = $object->type();
-            PH::$JSON_TMP['sub']['object'][$object->name()]['value'] = $object->value();
-            PH::$JSON_TMP['sub']['object'][$object->name()]['tag'] = $tag_string;
+            // a variable ($name): type "variable", the value it gets and where from (VariableUses)
+            $isVar = VariableUses::isVariablePlaceholder( $object );
+            $type = $isVar ? 'variable' : $object->type();
+            $value = VariableUses::shownValue( $object ) ?? $object->value();
+            PH::print_stdout( $context->padding . "* " . get_class($object) . " '{$object->name()}'  type: '{$type}'  value: '{$value}'  desc: '{$object->description()}' IPcount: '{$object->getIPcount()}' $tag_string" );
+            PH::$JSON_TMP['sub']['object'][$object->name()]['type'] = $type;
+            PH::$JSON_TMP['sub']['object'][$object->name()]['value'] = $value;
+            PH::$JSON_TMP['sub']['object'][$object->name()]['tag'] = $object->tags->namesText();
             PH::$JSON_TMP['sub']['object'][$object->name()]['description'] = $object->description();
             PH::$JSON_TMP['sub']['object'][$object->name()]['ipcount'] = $object->getIPcount();
         }
@@ -3141,6 +3222,11 @@ AddressCallContext::$supportedActions[] = Array(
 
         if( !isset($context->cachedList) )
         {
+            // ( checked first: a file that is missing gave the PHP warning of file_get_contents() instead of the message
+            //   below; a file without a line left $list undefined - a TypeError in count() )
+            $list = array();
+            if( !is_file( $context->arguments['file'] ) )
+                derr("cannot open file '{$context->arguments['file']}'", null, FALSE);
             $text = file_get_contents( $context->arguments['file'] );
 
             if( $text === false )
@@ -3170,6 +3256,8 @@ AddressCallContext::$supportedActions[] = Array(
             $create_addressGroup = false;
 
             $address_information = explode(",", $key);
+            if( count($address_information) < 2 )
+                derr("file '{$context->arguments['file']}': the line '" . $key . "' is not '<name>,<value>[,<address group>]'", null, FALSE);
 
             $address_name = $address_information[0];
             $address_value = $address_information[1];
@@ -3692,6 +3780,11 @@ AddressCallContext::$supportedActions['combine-addressgroups'] = array(
 
         $new_addressgroup_name = $context->arguments['new_addressgroup_name'];
 
+        // the new group is created in the location of the run: a root without objects of its own ( Fawkes with
+        // location=any ) has no place for it
+        if( !isset($context->subSystem->addressStore) || $context->subSystem->addressStore === null )
+            derr("action 'combine-addressgroups' needs a location with address objects: give location=<name>", null, FALSE);
+
         $obj = $context->subSystem->addressStore->find($new_addressgroup_name);
         if( $obj !== null )
         {
@@ -3719,6 +3812,9 @@ AddressCallContext::$supportedActions['combine-addressgroups'] = array(
 
         foreach( $context->objectList as $group )
         {
+            // ( a region is in the list of type=address too: its members are texts, no objects )
+            if( !( $group instanceof AddressGroup ) )
+                continue;
             /** @var AddressGroup $group*/
             foreach( $group->members() as $member )
             {

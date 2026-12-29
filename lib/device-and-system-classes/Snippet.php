@@ -134,6 +134,9 @@ class Snippet
     /** @var LogProfileStore */
     public $LogProfileStore = null;
 
+    /** @var VariableStore|null the variables defined here (VariableUses::bind, once the configuration is loaded) */
+    public $variableStore = null;
+
     /** @var CertificateStore */
     public $certificateStore = null;
 
@@ -435,23 +438,27 @@ class Snippet
 
 
     /**
-     * !! Should not be used outside of a PanoramaConf constructor. !!
-     * @param DOMElement $xml
-     */
-    /**
-     * SCM: a snippet can use the objects of 'All' (every object type), as a Panorama template can use
-     * the Shared objects. The view of a snippet ends there: snippet, then 'All' - no other snippet (also
-     * not one attached to 'All'), no other folder. Called after 'All' is loaded: names the snippet could
-     * not resolve while loading (TMP objects, profile names in profile groups, profile group names in
-     * rules, CA certificates) are looked up in 'All' itself.
+     * SCM: the names a snippet uses, resolved once the whole configuration is loaded (a snippet is loaded before the
+     * folders; file, in=scm-api://, in=scm-export:// alike - SCMCommon::resolveSnippetReferences).
+     * A snippet can use its own objects, the objects of 'All' and of the snippets attached to 'All' (global snippets) -
+     * wherever it is attached, also when it is attached nowhere (PH::scmObjectLevels). The placeholder (TMP object, name
+     * only) is replaced by that object. A name that exists only in another folder or snippet is not available to it:
+     * the placeholder stays and a warning names where it exists - also when the snippet is attached there.
+     * A folder can override the object: the reference stays with the object of the snippet / 'All' / the global snippet
+     * (it has to exist there), the value a firewall gets is effectiveObject().
      *
-     * @param Container|null $all
+     * @param array $places all folders, devices and snippets of the configuration (for the warning)
+     * @return int TMP objects replaced
      */
-    public function linkToAll( $all ): void
+    public function resolveReferences( array $places = array() ): int
     {
-        if( $all === null || $all === $this )
-            return;
+        $levels = array();
+        foreach( PH::scmObjectLevels( $this ) as $level )
+            if( $level !== $this )
+                $levels[] = $level;
 
+        $replaced = 0;
+        $onlyIn = array();   // where it exists => names the snippet uses but cannot use from there
         $storeClasses = self::inheritableStoreClasses();
         foreach( get_object_vars($this) as $property => $store )
         {
@@ -459,48 +466,234 @@ class Snippet
                 continue;
             if( !isset($store->owner) || $store->owner !== $this )
                 continue;
-            if( !isset($all->$property) || !is_object($all->$property) || get_class($all->$property) !== get_class($store) )
-                continue;
-            if( !method_exists($all->$property, 'find') )
-                continue;
 
             $objects = method_exists($store, 'all') ? $store->all() : $store->getAll();
+            // the service store keeps its placeholders apart (not in all())
+            if( method_exists($store, 'serviceTmpObjects') )
+                foreach( $store->serviceTmpObjects() as $t )
+                    if( !in_array($t, $objects, TRUE) )
+                        $objects[] = $t;
             foreach( $objects as $tmp )
             {
                 if( !self::isTmpObject($tmp) )
                     continue;
 
-                $real = $all->$property->find( $tmp->name(), null, FALSE );
-                if( $real === null || $real === $tmp || self::isTmpObject($real) || !method_exists($real, 'addReference') )
+                $real = self::findOnLevels( $levels, $property, $tmp->name(), get_class($store) );
+                if( $real === null )
+                {
+                    $where = $this->existsOnlyIn( $places, $levels, $property, $tmp );
+                    if( $where !== '' )
+                        $onlyIn[$where][] = $tmp->name();
+                    continue;
+                }
+                if( !method_exists($real, 'addReference') )
                     continue;
 
                 $tmp->replaceMeGlobally( $real );
+                $replaced++;
 
                 // the store may already have dropped the unused TMP object
                 if( $tmp->owner !== $store || $tmp->countReferences() > 0 )
                     continue;
                 if( method_exists($store, 'removeSecurityProfile') )
                     $store->removeSecurityProfile( $tmp );
+                elseif( $store instanceof TagStore )
+                    $store->removeTag( $tmp );
                 elseif( is_callable( array($store, 'remove') ) )
                     $store->remove( $tmp );
             }
         }
 
-        // security profile groups naming a profile of 'All'
-        if( $this->securityProfileGroupStore !== null )
-            foreach( $this->securityProfileGroupStore->getAll() as $securityProfileGroup )
-                $securityProfileGroup->resolveNameOnlyProfiles( $all );
+        foreach( $levels as $level )
+        {
+            // security profile groups naming a profile of 'All' / a global snippet
+            if( $this->securityProfileGroupStore !== null )
+                foreach( $this->securityProfileGroupStore->getAll() as $securityProfileGroup )
+                    $securityProfileGroup->resolveNameOnlyProfiles( $level );
 
-        // security rules naming a profile group of 'All'
+            // security rules naming a profile group of 'All' / a global snippet
+            if( $this->securityRules !== null )
+                foreach( $this->securityRules->rules() as $rule )
+                    if( method_exists( $rule, 'resolveNameOnlySecurityProfileGroup' ) )
+                        $rule->resolveNameOnlySecurityProfileGroup( $level );
+        }
+
+        // HIP profiles named by the rules have no placeholder
         if( $this->securityRules !== null )
             foreach( $this->securityRules->rules() as $rule )
-                if( method_exists( $rule, 'resolveNameOnlySecurityProfileGroup' ) )
-                    $rule->resolveNameOnlySecurityProfileGroup( $all );
+                if( method_exists( $rule, 'extract_hip_references_from_domxml' ) )
+                    $rule->extract_hip_references_from_domxml( $levels );
 
-        // CA certificates of the certificate profiles can be in 'All'
+        // CA certificates of the certificate profiles can be in 'All' / a global snippet
         if( $this->certificateProfileStore !== null )
             foreach( $this->certificateProfileStore->getAll() as $certificateProfile )
                 $certificateProfile->resolveCACertificates();
+
+        foreach( $onlyIn as $where => $names )
+            mwarning( "Snippet '" . $this->name . "': " . self::nameList( $names ) . " exists only in " . $where . " - a snippet can use its own objects, the objects of 'All' and of snippets attached to 'All'; left unresolved", null, FALSE );
+        $this->warnDifferentOverrides();
+        return $replaced;
+    }
+
+    /** the first real object (no placeholder) of this name on the levels, or null */
+    private static function findOnLevels( array $levels, string $property, string $name, ?string $storeClass = null )
+    {
+        foreach( $levels as $level )
+        {
+            if( !isset($level->$property) || !is_object($level->$property) || !method_exists($level->$property, 'find') )
+                continue;
+            if( $storeClass !== null && get_class($level->$property) !== $storeClass )
+                continue;
+            $o = $level->$property->find( $name, null, FALSE );
+            if( is_object($o) && !self::isTmpObject($o) )
+                return $o;
+        }
+        return null;
+    }
+
+    /** the names for a warning: 'a', 'b', … - not more than 20 (all of them: filter 'object is.tmp') */
+    private static function nameList( array $names ): string
+    {
+        $names = array_values( array_unique( $names ) );
+        $text = "'" . implode( "', '", array_slice( $names, 0, 20 ) ) . "'";
+        return count($names) > 20 ? $text . " and " . ( count($names) - 20 ) . " more" : $text;
+    }
+
+    /** a placeholder left: the places that have the object, which the snippet cannot use ('': none; a value or a variable is no missing object) */
+    private function existsOnlyIn( array $places, array $levels, string $property, $tmp ): string
+    {
+        $name = $tmp->name();
+        if( $name === '' || $name[0] === '$' || preg_match( '/^[0-9.\-\/]+$/', $name ) || strpos( $name, ':' ) !== FALSE || $tmp->countReferences() === 0 )
+            return '';
+        $where = array();
+        foreach( $places as $place )
+            if( $place !== $this && !in_array( $place, $levels, TRUE ) && self::findOnLevels( array( $place ), $property, $name, get_class($this->$property) ) !== null )
+                $where[] = ( $place instanceof Snippet ? 'snippet ' : '' ) . $place->name();
+        return implode( ', ', $where );
+    }
+
+    /**
+     * the snippet is attached to several places and refers to an object they override differently: a report of the
+     * snippet can show one value only - warning with the places
+     */
+    private function warnDifferentOverrides(): void
+    {
+        $attached = $this->attachedLevels();
+        if( count($attached) < 2 )
+            return;
+        $base = PH::scmObjectLevels( $this );
+        $below = array();   // the levels that can override
+        foreach( $attached as $levels )
+            foreach( $levels as $level )
+                if( !in_array( $level, $base, TRUE ) && !in_array( $level, $below, TRUE ) )
+                    $below[] = $level;
+
+        $differs = array();   // object the snippet refers to / the places => names
+        foreach( get_object_vars($this) as $property => $store )
+        {
+            if( !is_object($store) || !in_array(get_class($store), self::inheritableStoreClasses(), TRUE) || !isset($store->owner) || $store->owner !== $this )
+                continue;
+            $names = array();
+            foreach( $below as $level )
+                if( isset($level->$property) && is_object($level->$property) )
+                    foreach( method_exists($level->$property, 'all') ? $level->$property->all() : $level->$property->getAll() as $o )
+                        if( is_object($o) && !self::isTmpObject($o) )
+                            $names[$o->name()] = TRUE;
+            foreach( array_keys($names) as $name )
+            {
+                $name = (string)$name;
+                $e = $this->effectiveObjects( $property, $name );
+                if( $e === null || !method_exists( $e['base'], 'getReferences' ) )
+                    continue;
+                $where = array();
+                $ids = array();
+                foreach( $e['at'] as $placeName => $o )
+                {
+                    $ids[spl_object_id($o)] = TRUE;
+                    $where[] = $placeName . " -> " . PH::getLocationString( $o );
+                }
+                if( count($ids) < 2 )
+                    continue;
+                foreach( $e['base']->getReferences() as $ref )
+                    if( $e['base']::findLocationOwner( $ref ) === $this )
+                    {
+                        $differs[implode( ', ', $where ) . ') - a report of the snippet shows the object of ' . PH::getLocationString( $e['base'] )][] = $name;
+                        break;
+                    }
+            }
+        }
+        foreach( $differs as $where => $names )
+            mwarning( "Snippet '" . $this->name . "': " . self::nameList( $names ) . " is overridden differently where the snippet is attached (" . $where, null, FALSE );
+    }
+
+    /** @var int counts the attachments made: the levels kept in $attachedLevels are read again after a new one */
+    public static $attachments = 0;
+    /** @var array|null array( 'state' => $attachments, 'levels' => place name => levels, nearest first ) */
+    private $attachedLevels = null;
+
+    /**
+     * for every folder / device this snippet is attached to: the levels its firewalls take a name from
+     * (PH::scmResolutionLevels), this snippet before the other snippets attached to the same place
+     * @return array place name => array of locations
+     */
+    private function attachedLevels(): array
+    {
+        if( $this->attachedLevels !== null && $this->attachedLevels['state'] === self::$attachments )
+            return $this->attachedLevels['levels'];
+        $out = array();
+        foreach( array( 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems' ) as $m )
+        {
+            if( !is_object($this->owner) || !method_exists( $this->owner, $m ) )
+                continue;
+            foreach( $this->owner->$m() as $place )
+            {
+                if( !in_array( $this, (array)$place->getAttachedSnippets(), TRUE ) )
+                    continue;
+                $levels = array( $place, $this );
+                foreach( PH::scmResolutionLevels( $place ) as $level )
+                    if( !in_array( $level, $levels, TRUE ) )
+                        $levels[] = $level;
+                $out[$place->name()] = $levels;
+            }
+        }
+        $this->attachedLevels = array( 'state' => self::$attachments, 'levels' => $out );
+        return $out;
+    }
+
+    /**
+     * the object the firewalls get for a name this snippet uses. The name has to exist in the snippet itself, in 'All'
+     * or in a snippet attached to 'All' (else null: not available); a folder the snippet is attached to, or one
+     * above it, can override it.
+     * @return array|null array( 'base' => the object the snippet refers to, 'at' => place name => the object there )
+     */
+    public function effectiveObjects( string $property, string $name ): ?array
+    {
+        $base = self::findOnLevels( PH::scmObjectLevels( $this ), $property, $name );
+        if( $base === null )
+            return null;
+        $at = array();
+        foreach( $this->attachedLevels() as $placeName => $levels )
+            $at[$placeName] = self::findOnLevels( $levels, $property, $name ) ?? $base;
+        return array( 'base' => $base, 'at' => $at );
+    }
+
+    /**
+     * one object for a report of the snippet: the overriding object when all places the snippet is attached to get the
+     * same one; places with different objects (or attached nowhere): the object the snippet refers to
+     */
+    public function effectiveObject( string $property, string $name )
+    {
+        $e = $this->effectiveObjects( $property, $name );
+        if( $e === null )
+            return null;
+        $first = null;
+        foreach( $e['at'] as $o )
+        {
+            if( $first !== null && $o !== $first )
+                return $e['base'];
+            $first = $o;
+        }
+        return $first ?? $e['base'];
     }
 
     private static function isTmpObject( $o ): bool
@@ -530,12 +723,12 @@ class Snippet
             derr("VirtualSystem name not found\n");
 
 
+        // "predefined-snippet" is predefined by its name - also in a file written before it was marked
         $tmp_predefined = DH::findAttribute('predefined', $xml);
-        if( $tmp_predefined !== FALSE && $tmp_predefined == 1 )
+        if( ( $tmp_predefined !== FALSE && $tmp_predefined == 1 ) || $this->name === 'predefined-snippet' )
             $this->predefined = TRUE;
         else
             $this->predefined = False;
-
         //
         // Extract Tag objects
         //
@@ -883,8 +1076,22 @@ class Snippet
 
 
         //
+        // Extract network related configs - before the zones (their interfaces and zone protection profiles)
+        //
+        $tmp = SCMCommon::networkNode($xml); // SCM: devices/entry[@name='localhost.localdomain']/network
+        if( $tmp !== FALSE )
+        {
+            if( $debugLoadTime )
+                PH::print_DEBUG_loadtime("network");
+            $this->network->load_from_domxml($tmp);
+            // part 2: IKE / IPsec crypto profiles and gateways, tunnels, GlobalProtect, ... (as PANConf does)
+            $this->network->load_from_domxml_2($tmp);
+        }
+
+        //
         // Extract Zone objects (SCM: zones are folder / snippet configuration; load them before the rules
-        // reference them, otherwise every zone becomes a temporary placeholder)
+        // reference them, otherwise every zone becomes a temporary placeholder) - once (they were read a second time
+        // after the policies: every zone of a snippet was there twice)
         //
         $tmp = DH::findFirstElement('zone', $xml);
         if( $tmp !== FALSE )
@@ -1273,29 +1480,7 @@ class Snippet
         $this->LogProfileStore->nestedPointOfView();
         $this->appStore->nestedPointOfView();
 
-        //
-        // Extract network related configs
-        //
-        //Todo: 20250101 - can network part be moved after vsys reading ?? - virutalsystem reading interfaces, must be done later to get address references
-        $tmp = SCMCommon::networkNode($xml); // SCM: devices/entry[@name='localhost.localdomain']/network
-        if( $tmp !== FALSE )
-        {
-            if( $debugLoadTime )
-                PH::print_DEBUG_loadtime("network");
-            $this->network->load_from_domxml($tmp);
-            // part 2: IKE / IPsec crypto profiles and gateways, tunnels, GlobalProtect, ... (as PANConf does)
-            $this->network->load_from_domxml_2($tmp);
-        }
-
-        //
-        // Extract Zone objects (SCM: every folder and snippet can hold zones; after the network part, so
-        // interfaces and zone protection profiles are known)
-        //
-        $tmp = DH::findFirstElement('zone', $xml);
-        if( $tmp !== FALSE )
-            $this->zoneStore->load_from_domxml($tmp);
-        // End of Zone objects extraction
-        //
+        // (network part and zones: read before the policies, see above)
     }
 
     public function &getXPath()
@@ -1372,6 +1557,31 @@ class Snippet
     public function isPredefined()
     {
         return $this->predefined;
+    }
+
+    /** the folders this snippet is attached to (names) */
+    public function attachedToFolders(): array
+    {
+        $names = array();
+        $root = $this->owner ?? null;
+        if( is_object($root) && method_exists($root, 'getContainers') )
+            foreach( $root->getContainers() as $container )
+                if( method_exists($container, 'getAttachedSnippetNames') && isset($container->getAttachedSnippetNames()[$this->name]) )
+                    $names[] = $container->name();
+        return $names;
+    }
+
+    /** "predefined snippet 'default' (Global-Default) - attached to All": where a predefined object of SCM is */
+    public function predefinedLabel(): string
+    {
+        $label = "predefined snippet '" . $this->name . "'";
+        $display = SCMCommon::displayName( $this );
+        if( $display !== null )
+            $label .= " (" . $display . ")";
+        $folders = $this->attachedToFolders();
+        if( count($folders) > 0 )
+            $label .= " - attached to " . implode(", ", $folders);
+        return $label;
     }
 
     static public $templateXml = '<entry name="temporarynamechangemeplease"></entry>';

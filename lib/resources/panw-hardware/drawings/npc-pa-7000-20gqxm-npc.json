@@ -1,0 +1,8 @@
+{
+  "pins": [
+    {"n": "1", "x": 38, "y": 50, "name": "SFP+ ports 1-12", "category": "Data port", "summary": "12x SFP+", "text": "The hardware reference has no table of components for this card - named by the labels of its drawing."},
+    {"n": "2", "x": 67, "y": 62, "name": "QSFP+ ports 13-14", "category": "Data port", "summary": "2x QSFP+", "text": "The hardware reference has no table of components for this card - named by the labels of its drawing."},
+    {"n": "3", "x": 89.5, "y": 52, "name": "LED indicators", "category": "Status", "summary": "PWR, STS, ALM, TMP", "text": "The hardware reference has no table of components for this card - named by the labels of its drawing."},
+    {"n": "4", "x": 12, "y": 88, "name": "Ejector levers", "category": "Other", "summary": "", "text": "The hardware reference has no table of components for this card - named by the labels of its drawing."}
+  ]
+}

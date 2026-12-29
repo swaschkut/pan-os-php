@@ -64,6 +64,14 @@ class PROFILEUTIL extends UTIL
         'decryption' => 'DecryptionProfileStore',
         'hip-objects' => 'HipObjectsProfileStore',
         'hip-profiles' => 'HipProfilesProfileStore',
+        'data-objects' => 'DataObjectsProfileStore',
+        'gtp' => 'GTPProfileStore',
+        'scep' => 'SCEPProfileStore',
+        'packet-broker' => 'PacketBrokerProfileStore',
+        'sdwan-path-quality' => 'SDWanPathQualityProfileStore',
+        'sdwan-saas-quality' => 'SDWanSaasQualityProfileStore',
+        'sdwan-traffic-distribution' => 'SDWanTrafficDistributionProfileStore',
+        'sdwan-error-correction' => 'SDWanErrorCorrectionProfileStore',
     );
 
     public function supportedArguments()

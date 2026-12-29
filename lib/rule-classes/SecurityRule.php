@@ -628,7 +628,10 @@ class SecurityRule extends RuleWithUserID
 
         if( $this->secprofgroup_obj ==  null )
         {
-            $this->secprofgroup_obj = $this->owner->owner->securityProfileGroupStore->find( $this->secprofgroup );
+            // SCM: a rule of a snippet can use a group of 'All' / of the snippets attached to 'All' - the store of the
+            // snippet does not look there (a group set in memory, e.g. securityProfile-Group-Set in a playbook that runs
+            // in memory, was not found: the statistics counted the rule as without profiles until the file was loaded again)
+            $this->secprofgroup_obj = PH::findForLocation( $this->owner->owner, 'securityProfileGroupStore', $this->secprofgroup );
         }
         return $this->secprofgroup_obj;
     }
@@ -993,8 +996,12 @@ class SecurityRule extends RuleWithUserID
         return array( 'source-hip', 'destination-hip' );
     }
 
-    /** reads the members of the HIP fields and references the HIP profiles they name */
-    public function extract_hip_references_from_domxml(): void
+    /**
+     * reads the members of the HIP fields and references the HIP profiles they name
+     * @param array $places SCM, a rule of a snippet: the places the snippet is attached to - a profile the snippet does
+     * not hold is looked up there
+     */
+    public function extract_hip_references_from_domxml( array $places = array() ): void
     {
         $this->hipProfileFields = array();
         if( $this->xmlroot === null )
@@ -1019,6 +1026,9 @@ class SecurityRule extends RuleWithUserID
                 if( $store !== null && $name !== 'any' && $name !== 'no-hip' )
                 {
                     $found = $store->find( $name );
+                    foreach( $places as $place )
+                        if( $found === null && isset( $place->HipProfilesProfileStore ) )
+                            $found = $place->HipProfilesProfileStore->find( $name );
                     if( is_object($found) && $found instanceof HipProfilesProfile )
                     {
                         $object = $found;
@@ -1029,6 +1039,29 @@ class SecurityRule extends RuleWithUserID
             }
             $this->hipProfileFields[$field] = $entries;
         }
+    }
+
+    /**
+     * writes the HIP fields of the rule as they are and reads them again (import of an SCM rule)
+     * @param array $fields field ('source-hip', 'destination-hip') => names
+     */
+    public function setHipFieldsXml( array $fields ): void
+    {
+        foreach( $fields as $field => $names )
+        {
+            if( !in_array( $field, $this->hipProfileFieldNames(), TRUE ) )
+                continue;
+            $node = DH::findFirstElementOrCreate( $field, $this->xmlroot );
+            DH::clearDomNodeChilds( $node );
+            foreach( $names as $name )
+                DH::createElement( $node, 'member', (string)$name );
+            if( $field === 'source-hip' )
+            {
+                $this->hipprofroot = $node;
+                $this->extract_hip_profile_from_domxml();
+            }
+        }
+        $this->extract_hip_references_from_domxml();
     }
 
     /** @return HipProfilesProfile[] the HIP profile objects used by this rule (all HIP fields) */
@@ -1135,9 +1168,9 @@ class SecurityRule extends RuleWithUserID
     }
 
     /**
-     * enable or disabled logging at end
-     * @param bool $yes
-     * @return bool
+     * adds a URL category to the rule
+     * @param string $category
+     * @return bool FALSE: the rule has it already
      */
     public function setUrlCategories($category)
     {
@@ -1145,8 +1178,10 @@ class SecurityRule extends RuleWithUserID
         {
             $tmp = DH::findFirstElementOrCreate('category', $this->xmlroot);
 
-            $tmp_member = DH::findFirstElementOrCreate('member', $tmp);
-            $tmp_member->textContent = $category;
+            // the first category takes the place of <member>any</member>, every other one gets its own <member>
+            if( count( $this->_urlCategories ) === 0 )
+                DH::clearDomNodeChilds( $tmp );
+            DH::createElement( $tmp, 'member', $category );
 
             $this->_urlCategories[ $category ] = $category;
 

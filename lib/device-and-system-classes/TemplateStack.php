@@ -40,6 +40,9 @@ class TemplateStack
 
     public $xmlroot = null;
 
+    /** @var VariableStore|null the variables defined here (made when they are asked for: VariableUses::placesOf / chainOf / usedAt) */
+    public $variableStore = null;
+
     public $FirewallsSerials = array();
 
     /** @var CertificateStore */
@@ -95,6 +98,12 @@ class TemplateStack
                 $ldv = $node->textContent;
 
                 $template = $this->owner->findTemplate( $ldv );
+                if( $template === null )
+                {
+                    // a member that is no template of this configuration ( a partial or broken configuration )
+                    mwarning("template stack '" . $this->name() . "': its template '" . $ldv . "' is not found - ignored", $node, FALSE);
+                    continue;
+                }
                 $this->templates[] = $template;
 
                 $template->addReference( $this );

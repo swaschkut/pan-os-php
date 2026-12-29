@@ -72,9 +72,12 @@ class VirtualWire
     public function &findConcernedVsys()
     {
         $vsysList = array();
-        foreach( $this->attachedInterfaces->interfaces() as $if )
+        // the two interfaces of a virtual wire are kept by name ( attachedInterface1 / 2 )
+        foreach( array($this->attachedInterface1, $this->attachedInterface2) as $ifName )
         {
-            $vsys = $this->owner->owner->network->findVsysInterfaceOwner($if->name());
+            if( $ifName === null || $ifName === '' )
+                continue;
+            $vsys = $this->owner->owner->network->findVsysInterfaceOwner($ifName);
             if( $vsys !== null )
                 $vsysList[$vsys->name()] = $vsys;
         }

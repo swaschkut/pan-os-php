@@ -238,9 +238,22 @@ class AppOverrideRule extends Rule
         DH::setDomNodeText($portRoot, $this->_ports);
     }
 
+    /** @return App|null */
     public function application()
     {
-        return $this->application();
+        return $this->_app;
+    }
+
+    /**
+     * the application of this rule got a new name
+     * @ignore
+     */
+    public function referencedObjectRenamed($h, $oldname = "")
+    {
+        if( $h !== $this->_app )
+            return;
+        $root = DH::findFirstElementOrCreate('application', $this->xmlroot);
+        DH::setDomNodeText($root, $h->name());
     }
 
     /** @param App|null $app

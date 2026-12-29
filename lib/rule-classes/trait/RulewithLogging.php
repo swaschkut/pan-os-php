@@ -38,7 +38,7 @@ trait RulewithLogging
 
     public function logSettingObj(): ?LogProfile
     {
-        $tmp_logprof =  $this->owner->owner->LogProfileStore->find( $this->logSetting );
+        $tmp_logprof = is_object( $this->owner ) && isset( $this->owner->owner ) ? PH::findForLocation( $this->owner->owner, 'LogProfileStore', $this->logSetting ) : null;
         if( is_object( $tmp_logprof ) )
             return $tmp_logprof;
 
@@ -62,13 +62,30 @@ trait RulewithLogging
             {
                 $this->logSetting = $node->textContent;
 
-                $tmp_logprof =  $this->owner->owner->LogProfileStore->find( $this->logSetting );
-                if( is_object( $tmp_logprof ) )
-                    $tmp_logprof->addReference( $this );
+                $this->resolveLogSetting();
             }
         }
     }
 
+    /**
+     * the reference to the log forwarding profile the rule names. SCM: again once the whole configuration is loaded
+     * (SCMCommon::resolveLogSettings) - a snippet is loaded before 'All', whose profiles its rules use
+     */
+    public function resolveLogSetting(): void
+    {
+        $profile = $this->logSettingObj();
+        if( $profile !== null )
+            $profile->addReference( $this );
+    }
+
+
+    /** the rule names another profile, or none: it is no use of the one it named */
+    private function unreferenceLogSetting(): void
+    {
+        $profile = $this->logSettingObj();
+        if( $profile !== null && in_array( $this, $profile->getReferences(), TRUE ) )
+            $profile->removeReference( $this );
+    }
 
     /**
      * @param string $newLogSetting
@@ -81,6 +98,7 @@ trait RulewithLogging
             if( $this->logSetting == FALSE )
                 return FALSE;
 
+            $this->unreferenceLogSetting();
             $this->logSetting = FALSE;
 
             $logXmlRoot = DH::findFirstElement('log-setting', $this->xmlroot);
@@ -94,8 +112,10 @@ trait RulewithLogging
         if( $this->logSetting == $newLogSetting )
             return FALSE;
 
+        $this->unreferenceLogSetting();
         $this->logSetting = $newLogSetting;
         DH::createOrResetElement($this->xmlroot, 'log-setting', $newLogSetting);
+        $this->resolveLogSetting();
 
         return TRUE;
     }

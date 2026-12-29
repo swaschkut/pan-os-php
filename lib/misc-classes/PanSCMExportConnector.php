@@ -49,7 +49,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         $this->manifest = json_decode(file_get_contents($dir . "/manifest.json"), TRUE);
         if( !is_array($this->manifest) )
             derr( "scm-export://: manifest.json of '" . $dir . "' is not readable", null, FALSE );
-        $tsg = isset($this->manifest['tsg_id']) ? (string)$this->manifest['tsg_id'] : "export";
+        $tsg = isset($this->manifest['tsg_id']) && is_scalar($this->manifest['tsg_id']) ? (string)$this->manifest['tsg_id'] : "export";
 
         parent::__construct( $tsg );
 
@@ -90,8 +90,10 @@ class PanSCMExportConnector extends PanSCMAPIConnector
     /** UTIL types whose SCM types together cover everything the loader knows */
     // order: referenced types first (log forwarding / zone protection profiles, tags) - the objects that refer to
     // them get their references while loading
-    const ALL_UTIL_TYPES = array( 'log-profile', 'zone-protection-profile', 'tag', 'application', 'upload', 'rule',
-        'schedule', 'zone', 'securityprofile', 'securityprofilegroup', 'address', 'service', 'device', 'network' );
+    // zone and application (filters, groups) before every step that loads rules (tag, rule, ..): a rule naming an object
+    // not loaded yet makes a placeholder of that name, and the object itself was then left out as already there
+    const ALL_UTIL_TYPES = array( 'log-profile', 'zone-protection-profile', 'zone', 'application', 'tag', 'upload', 'rule', 'profile',
+        'schedule', 'securityprofile', 'securityprofilegroup', 'address', 'service', 'device', 'network', 'certificate', 'authentication' );
 
     /**
      * the whole export into a BuckbeakConf (all containers, all types the loader knows) - e.g. as the original for
@@ -103,8 +105,17 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         $folders = PanSCMAPIConnector::$folderArray;
         $folders = array_merge( $folders, $this->getSnippetsavailable($pan) );
         $folders = array_merge( $folders, $this->getFolderavailable($pan) );
+        // objects of the owner "predefined", the snippet list of the tenant does not name their snippet
+        if( isset( $this->files['snippet']['predefined'] ) && $pan->findSnippet( 'predefined-snippet' ) === null )
+        {
+            $pan->createSnippet( 'predefined-snippet' )->setPredefined( true );
+            $folders[] = 'predefined-snippet';
+        }
         $folders = array_values(array_unique($folders));
         // parents and attached snippets before a folder (PanSCMAPIConnector::loadOrder)
+        // without it a profile group / decryption rule did not find 'best-practice'
+        SCMCommon::attachPredefinedSnippet( $pan );
+        $pan->variablesNotLoaded = !$this->hasType( 'variables' );
         $folders = PanSCMAPIConnector::loadOrder( $pan, $folders );
         $loaded = array();
         foreach( $folders as $folder )
@@ -123,13 +134,143 @@ class PanSCMExportConnector extends PanSCMAPIConnector
             }
             if( $sub === null )
                 continue;
-            foreach( $utilTypes === null ? self::ALL_UTIL_TYPES : $utilTypes as $ut )
-                $this->loadSCMConfig( $folder, $sub, $ut );
+            // the zones are loaded before the objects (see ALL_UTIL_TYPES): without the rules type=zone loads on its own
+            $this->zoneTypeWithRules = FALSE;
+            try
+            {
+                foreach( $utilTypes === null ? self::ALL_UTIL_TYPES : $utilTypes as $ut )
+                    $this->loadSCMConfig( $folder, $sub, $ut );
+            }
+            finally
+            {
+                $this->zoneTypeWithRules = TRUE;
+            }
             // one entry per container (the static folder list and the folder answer overlap)
             $loaded[get_class($sub) . "|" . $sub->name()] = $sub->name();
         }
+        // the names the snippets use of 'All' and of the snippets attached to 'All' (as a configuration file is loaded)
+        SCMCommon::resolveSnippetReferences( $pan );
+        $this->reportUnresolvedMembers();
+        VariableUses::bind( $pan );
         return array_values($loaded);
     }
+
+    /**
+     * what of the export arrived in the loaded configuration: per type the objects of the export (config/folders,
+     * config/snippets, config/devices) and how many of them the XML holds - found by their SCM id (@uuid), else by name
+     * at the place of the type (variables, network objects). Not counted: predefined objects, the places of snippets in
+     * a rule list. Types without objects in the export are left out.
+     * @return array type => ['exported' => n, 'loaded' => n, 'read' => bool (the loader reads this type), 'missing' => [location/name, …]]
+     */
+    public function coverage( BuckbeakConf $pan ): array
+    {
+        $ids = array();
+        $xp = new DOMXPath( $pan->xmldoc );
+        foreach( $xp->query( '//entry/@uuid' ) as $a )
+            $ids[$a->nodeValue] = TRUE;
+        $nameHere = function( $location, array $path, $name ) {
+            if( !is_object( $location ) || !isset( $location->xmlroot ) || !$location->xmlroot instanceof DOMElement )
+                return FALSE;
+            $node = $location->xmlroot;
+            foreach( $path as $tag )
+                if( ( $node = DH::findFirstElement( $tag, $node ) ) === FALSE )
+                    return FALSE;
+            return DH::findFirstElementByNameAttr( 'entry', $name, $node ) !== null;
+        };
+
+        $types = array();
+        foreach( $this->files as $kind => $containers )
+            foreach( $containers as $dirName => $files )
+            {
+                $location = null;
+                foreach( $files as $key => $file )
+                {
+                    $type = preg_replace( '/-rules-(pre|post)$/', '-rules', $key );
+                    $r = $this->readFile( $file );
+                    if( $r === null )
+                        continue;
+                    foreach( $r['data'] as $o )
+                    {
+                        if( !is_array( $o ) )
+                            continue;
+                        if( ( $o['folder'] ?? null ) === 'predefined' || in_array( $o['snippet'] ?? null, array( 'predefined', 'predefined-snippet' ), TRUE ) )
+                            continue;
+                        $isRule = strpos( $type, '-rules' ) !== FALSE;
+                        if( $isRule && self::isSnippetPlace( $o ) )
+                            continue;
+                        $name = isset( $o['name'] ) && is_scalar( $o['name'] ) ? (string)$o['name'] : '';
+                        $owner = $dirName;
+                        foreach( array( 'device', 'folder', 'snippet' ) as $ownerKey )
+                            if( isset( $o[$ownerKey] ) && is_string( $o[$ownerKey] ) )
+                                $owner = $o[$ownerKey];
+                        if( $location === null )
+                        {
+                            $n = self::OWNER_ALIASES[$owner] ?? $owner;
+                            foreach( $kind === 'snippet' ? array( 'findSnippet' ) : array( 'findContainer', 'findDeviceCloud', 'findDeviceOnPrem' ) as $m )
+                                if( $location === null )
+                                    $location = $pan->$m( $n );
+                        }
+                        if( !isset( $types[$type] ) )
+                            $types[$type] = array( 'exported' => 0, 'loaded' => 0, 'read' => isset( $this->typesRead[$type] ), 'missing' => array() );
+                        $types[$type]['exported']++;
+
+                        $there = isset( $o['id'] ) && is_scalar( $o['id'] ) && isset( $ids[(string)$o['id']] );
+                        if( !$there && $type === 'variables' )
+                            $there = $nameHere( $location, array( 'variable' ), $name );
+                        elseif( !$there && isset( self::NETWORK_XML_TYPES[$type] ) && $location !== null && isset( $location->xmlroot ) )
+                        {
+                            $network = SCMCommon::networkNode( $location->xmlroot );
+                            if( is_object( $network ) && preg_match( '/^(layer[23])-subinterfaces$/', $type, $m ) )
+                            {
+                                foreach( $xp->query( 'interface/*/entry/' . $m[1] . '/units/entry', $network ) as $e )
+                                    $there = $there || $e->getAttribute( 'name' ) === $name;
+                            }
+                            else
+                                $there = is_object( $network ) && $nameHere( (object)array( 'xmlroot' => $network ), self::NETWORK_XML_TYPES[$type], $name );
+                        }
+                        elseif( !$there && isset( self::LOCATION_XML_TYPES[$type] ) )
+                            $there = $nameHere( $location, array( self::LOCATION_XML_TYPES[$type] ), $name );
+                        elseif( !$there && in_array( $type, self::DEVICE_SETTINGS_TYPES, TRUE ) && $location !== null && isset( $location->xmlroot ) )
+                        {
+                            $settings = DH::findFirstElement( 'device-settings', $location->xmlroot );
+                            $there = $settings !== FALSE && DH::findFirstElement( $type, $settings ) !== FALSE;
+                        }
+                        if( $there )
+                            $types[$type]['loaded']++;
+                        else
+                            $types[$type]['missing'][] = $owner . ( $name !== '' ? "/" . $name : "" );
+                    }
+                }
+            }
+        ksort( $types );
+        return $types;
+    }
+
+    /** prints coverage(): the types that are not (or not completely) in the XML, then the number of complete ones */
+    public static function printCoverage( array $types, int $maxNames = 5 ): void
+    {
+        $complete = 0;
+        PH::print_stdout( " - objects of the export in the XML (type: in the XML / in the export):" );
+        foreach( $types as $type => $t )
+        {
+            if( $t['loaded'] === $t['exported'] )
+            {
+                $complete++;
+                continue;
+            }
+            $line = "     x " . $type . ": " . $t['loaded'] . " / " . $t['exported'];
+            if( !$t['read'] )
+                $line .= " - type not converted";
+            else
+                $line .= " - missing: " . implode( ", ", array_slice( $t['missing'], 0, $maxNames ) )
+                    . ( count( $t['missing'] ) > $maxNames ? ", … (+" . ( count( $t['missing'] ) - $maxNames ) . ")" : "" );
+            PH::print_stdout( $line );
+        }
+        PH::print_stdout( "     " . $complete . " type(s) complete, " . ( count( $types ) - $complete ) . " type(s) not or not completely in the XML" );
+    }
+
+    /** @var array type => TRUE: the types the loader asked for */
+    private $typesRead = array();
 
     /** @var array type => uuid => internal UI API entry (config/internal/<type>.json), FALSE = not in the export */
     private $internalEntries = array();
@@ -179,15 +320,56 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         derr( "scm-export:// works offline - no SCM API access", null, FALSE );
     }
 
-    private function readFile( $file )
+    /** does the export hold a file of this type (config-types= of the export can leave it out) */
+    public function hasType( string $type ): bool
     {
-        $json = json_decode(file_get_contents($file), TRUE);
-        if( !is_array($json) )
-            return null;
-        if( !isset($json['data']) || !is_array($json['data']) )
-            return null;
-        return array( 'data' => $json['data'], 'total' => count($json['data']), 'limit' => count($json['data']) + 1, 'offset' => 0 );
+        foreach( $this->files as $containers )
+            foreach( $containers as $files )
+                if( isset( $files[$type] ) )
+                    return TRUE;
+        foreach( (array)( $this->manifest['endpoints'] ?? array() ) as $e )
+            if( is_array( $e ) && ( $e['area'] ?? '' ) === 'config' && ( $e['name'] ?? '' ) === $type )
+                return TRUE;
+        return FALSE;
     }
+
+    /** custom applications (config-heavy-types=applications of the export): read from the files, no request with the whole catalog */
+    function getTypeArray( $utilType, $ruleType = "security" )
+    {
+        $types = parent::getTypeArray( $utilType, $ruleType );
+        $i = array_search( 'application-filters', $types, TRUE );
+        if( $utilType == 'rule' && $i !== FALSE && !in_array( 'applications', $types, TRUE ) && $this->hasType( 'applications' ) )
+            array_splice( $types, $i, 0, array( 'applications' ) );
+        return $types;
+    }
+
+    private function readFile( $file, $needsName = FALSE )
+    {
+        // a file of the export that is no file, is empty or is no JSON list of entries is said once and read as "no
+        // entries" ( before: PHP warnings and errors at the first use of an entry )
+        $short = substr( $file, strlen( $this->exportDir ) + 1 );
+        if( !is_file($file) )
+        {
+            if( file_exists($file) )
+                mwarning( "scm-export://: '" . $short . "' is no file - ignored", null, FALSE );
+            return null;
+        }
+        $text = (string)file_get_contents($file);
+        if( strncmp($text, "\xEF\xBB\xBF", 3) === 0 )
+            $text = substr($text, 3);
+        $json = json_decode($text, TRUE);
+        if( !is_array($json) || !isset($json['data']) || !is_array($json['data']) || ( count($json['data']) > 0 && !array_is_list($json['data']) ) )
+        {
+            // ( the record of an endpoint that did not answer - status error / unavailable, data null: the export says so
+            //   itself in its manifest and checklist, no warning per file )
+            $notAnswered = is_array($json) && !isset($json['data']) && isset($json['status']) && is_string($json['status']) && $json['status'] !== 'ok';
+            if( !$notAnswered && ( !is_array($json) || array_key_exists('data', $json) ) )
+                mwarning( "scm-export://: '" . $short . "' is no JSON with a list 'data' - ignored", null, FALSE );
+            return null;
+        }
+        // ( the entries themselves are checked where they are used: PanSCMAPIConnector::cleanEntries() )
+        $data = $needsName ? self::cleanEntries( $json['data'], $short, TRUE ) : $json['data'];
+        return array( 'data' => $data, 'total' => count($data), 'limit' => count($data) + 1, 'offset' => 0 );    }
 
     /** folders / snippets of the export */
     function getResourceSetup( $type = null, $foldertype = "folder", $folderName = null, $limit = 200, $prePost = "pre", $offset = 0, $runtime = 1 )
@@ -195,7 +377,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         $map = array( 'folders' => '01_folders.json', 'snippets' => '02_snippets.json', 'devices' => '03_devices.json' );
         if( !isset($map[$type]) || !is_file($this->exportDir . "/config/" . $map[$type]) )
             return array( 'data' => array() );
-        $r = $this->readFile( $this->exportDir . "/config/" . $map[$type] );
+        $r = $this->readFile( $this->exportDir . "/config/" . $map[$type], TRUE );
         return $r === null ? array( 'data' => array() ) : $r;
     }
 
@@ -214,6 +396,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
     {
         if( $type === null || $folderName === null )
             return null;
+        $this->typesRead[$type] = TRUE;
         $kind = $foldertype == "snippet" ? "snippet" : ( $foldertype == "device" ? "device" : "folder" );
         $key = strpos($type, "-rules") !== FALSE ? $type . "-" . $prePost : $type;
         // the export writes every folder (also the cloud folders Mobile Users, Remote Networks, Service Connections -
@@ -229,14 +412,25 @@ class PanSCMExportConnector extends PanSCMAPIConnector
                     elseif( strpos($type, "-rules") !== FALSE && $prePost == "pre" && isset($this->files[$k][$n][$type]) )
                         $file = $this->files[$k][$n][$type];
                 }
-        if( $file === null )
+        // the owner "predefined" of the API is the snippet predefined-snippet; its own query answers without these objects
+        $more = $kind == 'snippet' && $folderName === 'predefined-snippet' ? ( $this->files['snippet']['predefined'][$key] ?? null ) : null;
+        if( $file === null && $more === null )
             return null;
         PH::print_stdout( "       - " . $type . ( strpos($type, "-rules") !== FALSE ? " (" . $prePost . ")" : "" ) . " - " . $foldertype . " - " . $folderName . " [export]" );
-        $r = $this->readFile( $file );
+        $r = $file !== null ? $this->readFile( $file ) : null;
+        if( $more !== null && ( $m = $this->readFile( $more ) ) !== null )
+        {
+            $data = $r !== null ? $r['data'] : array();
+            $ids = array_flip( array_filter( array_column( $data, 'id' ), 'is_scalar' ) );
+            foreach( $m['data'] as $o )
+                if( is_array( $o ) && !( isset( $o['id'] ) && is_scalar( $o['id'] ) && isset( $ids[$o['id']] ) ) )
+                    $data[] = $o;
+            $r = array( 'data' => $data, 'total' => count( $data ), 'limit' => count( $data ) + 1, 'offset' => 0 );
+        }
         // objects of the folder "Prisma Access" carry the former owner name "Shared": they belong to this folder
         if( $r !== null )
             foreach( $r['data'] as $i => $e )
-                if( is_array($e) && isset($e['folder']) && isset(self::OWNER_ALIASES[$e['folder']]) && self::OWNER_ALIASES[$e['folder']] === $folderName )
+                if( is_array($e) && isset($e['folder']) && is_string($e['folder']) && isset(self::OWNER_ALIASES[$e['folder']]) && self::OWNER_ALIASES[$e['folder']] === $folderName )
                     $r['data'][$i]['folder'] = $folderName;
         return $r;
     }
@@ -256,7 +450,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         derr( "scm-export:// works offline - no SCM API request (" . $url . ")", null, FALSE );
     }
 
-    public function sendSCMAPIRequest( $requestMethod, $url, $body = false, $exitOnError = TRUE )
+    public function sendSCMAPIRequest( $requestMethod, $url, $body = false, $exitOnError = TRUE, array $extraHeaders = array() )
     {
         derr( "scm-export:// works offline - nothing is sent (" . $requestMethod . " " . $url . "); write the result with out= and use scm_pa_xml_to_change.php", null, FALSE );
     }

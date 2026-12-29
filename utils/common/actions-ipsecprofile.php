@@ -171,6 +171,8 @@ IPsecprofileCallContext::$supportedActions[] = array(
                 $lines .= $context->encloseFunction($object->dhgroup);
 
 
+                // ( a profile without a lifetime: an empty cell )
+                $text = "";
                 if( $object->lifetime_seconds != "" )
                     $text =  $object->lifetime_seconds . " seconds";
                 elseif( $object->lifetime_minutes != "" )
@@ -181,6 +183,8 @@ IPsecprofileCallContext::$supportedActions[] = array(
                     $text =  $object->lifetime_days . " days";
                 $lines .= $context->encloseFunction($text);
 
+                // ( a profile without a lifesize: an empty cell - before: the lifetime once more )
+                $text = "";
                 if( $object->lifesize_kb != "" )
                     $text =  $object->lifesize_kb . " kb";
                 elseif( $object->lifesize_mb != "" )
@@ -204,12 +208,7 @@ IPsecprofileCallContext::$supportedActions[] = array(
                 }
                 if( $addUsedInLocation )
                 {
-                    $refTextArray = array();
-                    foreach( $object->getReferences() as $ref )
-                    {
-                        $location = PH::getLocationString($object->owner);
-                        $refTextArray[$location] = $location;
-                    }
+                    $refTextArray = PH::locationsOfUse( $object );
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }

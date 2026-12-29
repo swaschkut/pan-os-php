@@ -1141,7 +1141,7 @@ class RULEMERGER extends UTIL
 
                     if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                         $parentStore = $findLocation->parentDeviceGroup->securityRules;
-                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                         $parentStore = $findLocation->parentContainer->securityRules;
                     elseif( isset( $findLocation->owner->securityRules ) )
                         $parentStore = $findLocation->owner->securityRules;

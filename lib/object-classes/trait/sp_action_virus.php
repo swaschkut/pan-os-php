@@ -134,6 +134,10 @@ trait sp_action_virus
 
     public function load_from_domxml_virus_inlineml( DOMElement $xml )
     {
+        // SCM: the models were not read - unknown, not 'disable'
+        if( $this->isScmNotRead( 'mlav-engine-filebased-enabled' ) )
+            return;
+
         $tmp_rule = DH::findFirstElement('mlav-engine-filebased-enabled', $xml);
         if( $tmp_rule !== FALSE && !$tmp_rule->hasChildNodes() )
         {
@@ -294,6 +298,8 @@ trait sp_action_virus
 
     public function display_virus_decoder(): void
     {
+        if( $this->isScmNotRead( 'decoder' ) )
+            PH::print_stdout( "       - decoder: " . self::SCM_NOT_READ_TEXT );
         foreach( $this->tmp_virus_prof_array as $key => $type )
         {
             PH::print_stdout(  "       o " . PH::boldText($type) );
@@ -342,6 +348,9 @@ trait sp_action_virus
 
     public function display_virus_inlineml(): void
     {
+        foreach( array( 'mlav-engine-filebased-enabled', 'mica-engine-wildfire-rules' ) as $section )
+            if( $this->isScmNotRead( $section ) )
+                PH::print_stdout( "        - " . $section . ": " . self::SCM_NOT_READ_TEXT );
         if( !empty( $this->additional['mlav-engine-filebased-enabled'] ) )
         {
             if( !empty( $this->additional['mlav-engine-filebased-enabled'] ) )
@@ -472,13 +481,13 @@ trait sp_action_virus
     /** @return bool|null null: none of action / wildfire-action / mlav-action listed in the visibility JSON (N/A) */
     public function av_actions_visibility()
     {
-        return PH::bpCombine( array( $this->av_action_visibility(), $this->av_wildfireaction_visibility(), $this->av_mlavaction_visibility() ) );
+        return $this->bpCombineRead( function() { return array( $this->av_action_visibility(), $this->av_wildfireaction_visibility(), $this->av_mlavaction_visibility() ); } );
     }
 
     /** @return bool|null null: none of action / wildfire-action / mlav-action listed in the BP JSON (N/A) */
     public function av_actions_best_practice()
     {
-        return PH::bpCombine( array( $this->av_action_best_practice(), $this->av_wildfireaction_best_practice(), $this->av_mlavaction_best_practice() ) );
+        return $this->bpCombineRead( function() { return array( $this->av_action_best_practice(), $this->av_wildfireaction_best_practice(), $this->av_mlavaction_best_practice() ); } );
     }
 
     public function av_action_visibility()
@@ -528,6 +537,8 @@ trait sp_action_virus
         // not listed in the JSON: not checked -> N/A
         if( empty( $check_array ) )
             return null;
+        if( $this->isScmNotRead( 'decoder' ) )
+            return $this->scmNotReadNA();
 
         if( isset($this->tmp_virus_prof_array) )
         {
@@ -571,6 +582,8 @@ trait sp_action_virus
         // not listed in the JSON: not checked -> N/A
         if( empty( $check_array ) )
             return null;
+        if( $this->isScmNotRead( 'decoder' ) )
+            return $this->scmNotReadNA();
 
         if( isset($this->tmp_virus_prof_array) )
         {
@@ -598,6 +611,11 @@ trait sp_action_virus
 
     public function getFullActionTextSPhtml( &$array, $bestPractice = false, $visibility = false, $bp_NOT_sign = "", $visible_NOT_sign = "" )
     {
+        if( $this->isScmNotRead( 'decoder' ) )
+        {
+            $array[] = "decoder: " . self::SCM_NOT_READ_TEXT;
+            return;
+        }
         if( !empty( $this->tmp_virus_prof_array ) )
         {
             foreach( $this->tmp_virus_prof_array as $key => $type )
@@ -708,6 +726,8 @@ trait sp_action_virus
     private function av_decoder_setFromJSON( string $section ): void
     {
         $tmp_decoder = DH::findFirstElement( 'decoder', $this->xmlroot );
+        if( $tmp_decoder === FALSE )
+            $this->scmNotReadWarning( 'decoder' );
         if( $tmp_decoder === FALSE || empty( $this->tmp_virus_prof_array ) )
             return;
 

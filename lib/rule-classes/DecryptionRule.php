@@ -22,6 +22,10 @@
 
 class DecryptionRule extends RuleWithUserID
 {
+    /** the rule the constructor makes with $fromTemplateXML (before: self::$templatexml was not declared) */
+    static public $templatexml = '<entry name="**temporarynamechangeme**"><from><member>any</member></from><to><member>any</member></to>
+<source><member>any</member></source><destination><member>any</member></destination><service><member>any</member></service><category><member>any</member></category><action>no-decrypt</action></entry>';
+
     use NegatableRule;
     use RulewithLogging;
     use RuleDirectReferences;
@@ -410,6 +414,39 @@ class DecryptionRule extends RuleWithUserID
         return $this->_profile;
     }
 
+    /**
+     * the decryption profile or a certificate of this rule got a new name
+     * @ignore
+     */
+    public function referencedObjectRenamed($h, $oldname = "")
+    {
+        if( $this->_profile !== null && $oldname !== "" && $this->_profile === $oldname && !( $h instanceof Certificate ) )
+        {
+            $this->setDecryptionProfile($h->name());
+            return;
+        }
+
+        // an SSL inbound inspection certificate: <type><ssl-inbound-inspection> as text, or its <certificates><member>
+        $key = array_search($oldname, $this->_SSLinboundInspectionCertificates, TRUE);
+        if( $oldname === "" || $key === FALSE )
+            return;
+        $this->_SSLinboundInspectionCertificates[$key] = $h->name();
+        $typeXML = DH::findFirstElement('type', $this->xmlroot);
+        $inboundXML = $typeXML !== FALSE ? DH::findFirstElement('ssl-inbound-inspection', $typeXML) : FALSE;
+        if( $inboundXML === FALSE )
+            return;
+        $certificatesXML = DH::findFirstElement('certificates', $inboundXML);
+        if( $certificatesXML === FALSE )
+        {
+            if( trim($inboundXML->textContent) === $oldname )
+                DH::setDomNodeText($inboundXML, $h->name());
+            return;
+        }
+        foreach( $certificatesXML->childNodes as $member )
+            if( $member->nodeType == XML_ELEMENT_NODE && $member->nodeValue === $oldname )
+                DH::setDomNodeText($member, $h->name());
+    }
+
     public function setDecryptionProfile( $newDecryptName )
     {
         //Todo: swaschkut 20210323 - check if decryptionprofile is available
@@ -495,9 +532,9 @@ class DecryptionRule extends RuleWithUserID
     }
 
     /**
-     * enable or disabled logging at end
-     * @param bool $yes
-     * @return bool
+     * adds a URL category to the rule
+     * @param string $category
+     * @return bool FALSE: the rule has it already
      */
     public function setUrlCategories($category)
     {
@@ -505,8 +542,10 @@ class DecryptionRule extends RuleWithUserID
         {
             $tmp = DH::findFirstElementOrCreate('category', $this->xmlroot);
 
-            $tmp_member = DH::findFirstElementOrCreate('member', $tmp);
-            $tmp_member->textContent = $category;
+            // the first category takes the place of <member>any</member>, every other one gets its own <member>
+            if( count( $this->_urlCategories ) === 0 )
+                DH::clearDomNodeChilds( $tmp );
+            DH::createElement( $tmp, 'member', $category );
 
             $this->_urlCategories[ $category ] = $category;
 

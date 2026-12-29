@@ -154,9 +154,6 @@ if( is_file( $basedir . '/../vendor/autoload.php' ) )
     require_once $basedir . '/../vendor/autoload.php';
 
 require_once $basedir . '/ErrorReporter.php';
-require_once $basedir . '/classes/taskManagement/TaskReporter.php';
-require_once $basedir . '/classes/taskManagement/ExpeditionTaskReporter.php';
-require_once $basedir . '/classes/taskManagement/FileTaskReporter.php';
 
 require_once $basedir . '/../git-php/src/IRunner.php';
 require_once $basedir . '/../git-php/src/Runners/CliRunner.php';
@@ -195,6 +192,7 @@ require_once $basedir . '/misc-classes/ServiceRQueryContext.php';
 require_once $basedir . '/misc-classes/TagRQueryContext.php';
 require_once $basedir . '/misc-classes/ZoneRQueryContext.php';
 require_once $basedir . '/misc-classes/ScheduleRQueryContext.php';
+require_once $basedir . '/misc-classes/VariableRQueryContext.php';
 require_once $basedir . '/misc-classes/EDLRQueryContext.php';
 
 require_once $basedir . '/misc-classes/ThreatRQueryContext.php';
@@ -248,6 +246,10 @@ require_once $basedir . '/misc-classes/PluginPackage.php';
 // encrypted plug-in packages of a run (PANOSPHP_PLUGIN_PACKAGES + PANOSPHP_LICENSE): mounted as ppp://<name>/…
 PluginPackage::bootFromEnv();
 require_once $basedir . '/misc-classes/SCMCommon.php';
+require_once $basedir . '/misc-classes/SCMInternalProfile.php';
+require_once $basedir . '/misc-classes/VariableUses.php';
+require_once $basedir . '/misc-classes/ReachedDevices.php';
+require_once $basedir . '/misc-classes/GroupPath.php';
 require_once $basedir . '/misc-classes/IKEPSKList.php';
 require_once $basedir . '/misc-classes/ChainGuard.php';
 // Panorama / firewall -> SCM import: part of the SCM migration - from the plug-in scm-migration (PANOSPHP_SCM_MIGRATION),
@@ -309,6 +311,8 @@ require_once $basedir . '/object-classes/ThreatSpyware.php';
 
 require_once $basedir . '/object-classes/ScheduleStore.php';
 require_once $basedir . '/object-classes/Schedule.php';
+require_once $basedir . '/object-classes/VariableStore.php';
+require_once $basedir . '/object-classes/Variable.php';
 
 require_once $basedir . '/object-classes/EDLStore.php';
 require_once $basedir . '/object-classes/EDL.php';
@@ -721,7 +725,7 @@ function derr($msg, $object = null, $print_backtrace = TRUE)
         $class = get_class($object);
         if( $class == 'DOMNode' || $class == 'DOMElement' || is_subclass_of($object, 'DOMNode') )
         {
-            $msg .= "\nXML line #" . $object->getLineNo() . ", XPATH: " . DH::elementToPanXPath($object) . "\n" . DH::dom_to_xml($object, 0, TRUE, 3);
+            $msg .= "\nXML line #" . $object->getLineNo() . ", XPATH: " . DH::elementToPanXPathForMessage($object) . "\n" . DH::dom_to_xml($object, 0, TRUE, 3);
         }
     }
 
@@ -873,7 +877,7 @@ function mwarning($msg, $object = null, $print_backtrace = TRUE, $print_object =
         $class = get_class($object);
         if( $class == 'DOMNode' || $class == 'DOMElement' || is_subclass_of($object, 'DOMNode') )
         {
-            $msg .= "\n"."XML line #" . $object->getLineNo() . ", XPATH: " . DH::elementToPanXPath($object);
+            $msg .= "\n"."XML line #" . $object->getLineNo() . ", XPATH: " . DH::elementToPanXPathForMessage($object);
             if( $print_object )
                 $msg .= "\n". DH::dom_to_xml($object, 0, TRUE, 3);
         }

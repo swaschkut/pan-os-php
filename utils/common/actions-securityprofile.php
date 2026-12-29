@@ -1175,12 +1175,12 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         {
                             if( $bestPractice )
                             {
-                                $lines .= $context->encloseFunction( $bpCell( PH::bpCombine( array( $object->av_actions_best_practice(), $object->wildfire_rules_best_practice() ) ),
+                                $lines .= $context->encloseFunction( $bpCell( $object->bpCombineRead( function() use ( $object ) { return array( $object->av_actions_best_practice(), $object->wildfire_rules_best_practice() ); } ),
                                     $bp_text_yes.' BP AV/WF rules set', $bp_text_no.' BP AV/WF rules' ) );
                             }
                             if( $visibility )
                             {
-                                $lines .= $context->encloseFunction( $bpCell( PH::bpCombine( array( $object->av_actions_visibility(), $object->wildfire_rules_visibility() ) ),
+                                $lines .= $context->encloseFunction( $bpCell( $object->bpCombineRead( function() use ( $object ) { return array( $object->av_actions_visibility(), $object->wildfire_rules_visibility() ); } ),
                                     $bp_text_yes.' Visibility AV/WF rules set', $bp_text_no.' Visibility AV/WF rules' ) );
                             }
                             if( $adoption )
@@ -1245,7 +1245,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 $string_adns_security = array();
                 $string_dns_whitelist = array();
                 $string_mica_engine = array();
-                if( !empty( $object->additional ) )
+                if( !empty( $object->additional ) || ( $object instanceof SecurityProfile2 && count( $object->scmNotRead() ) > 0 ) )
                 {
                     if( !empty( $object->additional['botnet-domain'] ) )
                     {
@@ -1342,6 +1342,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         || !empty( $object->additional['mica-engine-vulnerability-enabled'] )
                         || !empty( $object->additional['mlav-engine-filebased-enabled'] )
                         || !empty( $object->additional['mica-engine-wildfire-rules'] )
+                        || ( $object instanceof SecurityProfile2 && count( $object->scmNotRead() ) > 0 )
                     )
                     {
                         $object->mica_getFullTextHTML( $string_mica_engine, $bestPractice, $visibility, $bp_NOT_sign, $visible_NOT_sign);
@@ -1414,12 +1415,12 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         {
                             if( $bestPractice )
                             {
-                                $lines .= $context->encloseFunction( $bpCell( PH::bpCombine( array( $object->spyware_dns_security_best_practice(), $object->spyware_advanced_dns_security_best_practice() ) ),
+                                $lines .= $context->encloseFunction( $bpCell( $object->bpCombineRead( function() use ( $object ) { return array( $object->spyware_dns_security_best_practice(), $object->spyware_advanced_dns_security_best_practice() ); } ),
                                     $bp_text_yes.' BP AS dns_security set', $bp_text_no.' BP AS dns_security' ) );
                             }
                             if( $visibility )
                             {
-                                $lines .= $context->encloseFunction( $bpCell( PH::bpCombine( array( $object->spyware_dns_security_visibility(), $object->spyware_advanced_dns_security_visibility() ) ),
+                                $lines .= $context->encloseFunction( $bpCell( $object->bpCombineRead( function() use ( $object ) { return array( $object->spyware_dns_security_visibility(), $object->spyware_advanced_dns_security_visibility() ); } ),
                                     $bp_text_yes.' Visibility AS dns_security set', $bp_text_no.' Visibility AS dns_security' ) );
                             }
                         }
@@ -1615,12 +1616,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 }
                 if( $addUsedInLocation )
                 {
-                    $refTextArray = array();
-                    foreach( $object->getReferences() as $ref )
-                    {
-                        $location = PH::getLocationString($object->owner);
-                        $refTextArray[$location] = $location;
-                    }
+                    $refTextArray = PH::locationsOfUse( $object );
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }
@@ -1814,6 +1810,41 @@ SecurityProfileCallContext::$commonActionFunctions['SPR-zones']= array(
                     $loc['unprotected']++;
             }
             $out[$name] = $loc;
+        }
+        return $out;
+    }
+);
+
+/**
+ * log forwarding per location and log forwarding profile: the rules of a rule store that match the filter, by the
+ * profile they use. 'name' '' = rules without a profile; 'location' = where the profile is defined, '' = the profile is
+ * not in the configuration (or there is none).
+ *
+ * @return array location => list of array( name, location, rules )
+ */
+SecurityProfileCallContext::$commonActionFunctions['SPR-logprofiles']= array(
+    'name' => 'SPR-logprofiles',
+    'MainFunction' => function (SecurityProfileCallContext $context, $ruleFilter, $ruleStore = 'securityRules')
+    {
+        $nameOf = SecurityProfileCallContext::$commonActionFunctions['SPR-location-name']['MainFunction'];
+        $out = array();
+        foreach( SecurityProfileCallContext::$commonActionFunctions['SPR-locations']['MainFunction']( $context ) as $owner )
+        {
+            if( !isset( $owner->$ruleStore ) || !is_object( $owner->$ruleStore ) )
+                continue;
+            $list = array();
+            foreach( $owner->$ruleStore->rules( $ruleFilter ) as $rule )
+            {
+                $name = (string)$rule->logSetting();
+                if( !isset( $list[$name] ) )
+                {
+                    $profile = $name === '' ? null : $rule->logSettingObj();
+                    $list[$name] = array( 'name' => $name, 'location' => $profile === null ? '' : $nameOf( $profile->owner->owner ), 'rules' => 0 );
+                }
+                $list[$name]['rules']++;
+            }
+            if( count( $list ) > 0 )
+                $out[$nameOf( $owner )] = array_values( $list );
         }
         return $out;
     }
@@ -2035,6 +2066,24 @@ SecurityProfileCallContext::$supportedActions[] = array(
             $dnssec_blank_at = $f($context, $ruleFilter." and !(secprof dnssec-profile.is.set)", TRUE);
             $dnssec_blank = array_sum( $dnssec_blank_at );
 
+            // the same for the disabled allow rules and for the default rules (allow, enabled), and log forwarding by
+            // profile - for the pages of $exportSPPages
+            $blank_filters = array( 'sec-av' => 'av', 'sec-as' => 'as', 'sec-vp' => 'vuln', 'sec-url' => 'url', 'sec-fb' => 'file', 'sec-wf' => 'wf',
+                'sec-avwf' => 'avwf', 'sec-dnssec' => 'dnssec' );
+            $blank_disabled_at = array();
+            $blank_default_at = array();
+            foreach( $blank_filters as $sectionId => $type )
+            {
+                $blank_disabled_at[$sectionId] = $f($context, "(action is.allow) and (rule is.disabled) and !(secprof ".$type."-profile.is.set)", TRUE);
+                $blank_default_at[$sectionId] = $f($context, $ruleFilter." and !(secprof ".$type."-profile.is.set)", TRUE, 'defaultSecurityRules');
+            }
+            $l = SecurityProfileCallContext::$commonActionFunctions['SPR-logprofiles']['MainFunction'];
+            $logprofiles_at = array(
+                'enabled' => $l($context, "(rule is.enabled)"),
+                'disabled' => $l($context, "(rule is.disabled)"),
+                'default' => $l($context, $ruleFilter, 'defaultSecurityRules'),
+            );
+
             // decryption rules (enabled) and those with a log forwarding profile, per location - for the pages of
             // $exportSPPages (log forwarding of decryption rules)
             $decryption_at = $f($context, "(rule is.enabled)", TRUE, 'decryptionRules');
@@ -2247,35 +2296,48 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 $info['profile'] = $object->name();
 
             $info['count'] = 0;
-            // count_at: the same count per location of the rules (for the pages of $exportSPPages; not part of the page of exportSPtoHTML)
+            // for the pages of $exportSPPages, not part of the page of exportSPtoHTML - rules per location of the rules:
+            // count_at (the rules of 'count'), count_disabled_at (disabled allow rules), count_default_at (default rules:
+            // allow, enabled)
             $info['count_at'] = array();
+            $info['count_disabled_at'] = array();
+            $info['count_default_at'] = array();
             $countRule = function( $rule ) use ( &$info ) {
-                $info['count']++;
+                $class = get_class( $rule );
+                if( ( $class !== "SecurityRule" && $class !== "DefaultSecurityRule" ) || !$rule->actionIsAllow() )
+                    return;
+                if( $class === "DefaultSecurityRule" )
+                {
+                    if( !$rule->isEnabled() )
+                        return;
+                    $at = 'count_default_at';
+                }
+                elseif( $rule->isEnabled() )
+                {
+                    $info['count']++;
+                    $at = 'count_at';
+                }
+                else
+                    $at = 'count_disabled_at';
                 $owner = $rule->owner->owner;
                 $name = method_exists( $owner, 'isPanorama' ) && ( $owner->isPanorama() || $owner->isFirewall() ) ? '' : (string)$owner->name();
                 $name = $name === '' ? 'shared' : $name;
-                $info['count_at'][$name] = ( $info['count_at'][$name] ?? 0 ) + 1;
+                $info[$at][$name] = ( $info[$at][$name] ?? 0 ) + 1;
             };
             foreach( $object->refrules as $rule )
             {
                 /** @var SecurityRule|SecurityProfileGroup $rule */
-                if( get_class($rule) == "SecurityRule" )
-                {
-                    if( $rule->isEnabled() && $rule->actionIsAllow() )
-                        $countRule( $rule );
-                }
-                elseif( get_class($rule) == "SecurityProfileGroup" )
-                {
+                if( get_class($rule) == "SecurityProfileGroup" )
                     foreach( $rule->refrules as $rule2 )
-                    {
-                        if( get_class($rule2) == "SecurityRule" )
-                        {
-                            if( $rule2->isEnabled() && $rule2->actionIsAllow() )
-                                $countRule( $rule2 );
-                        }
-                    }
-                }
+                        $countRule( $rule2 );
+                else
+                    $countRule( $rule );
             }
+
+            // the checks below write 'count' (passed), 0 (not passed) or 'N/A' into the numbers: they run with the count 1,
+            // so that 'passed' is known for a profile without rules as well - the numbers are set after the checks
+            $ruleCount = $info['count'];
+            $info['count'] = 1;
 
             $tmp_check = $object->is_visibility();
             if( $tmp_check === null )     // not listed in the BP JSON: not checked
@@ -2326,7 +2388,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( $tmp_check === null )     // not listed in the BP JSON: not checked
                 {
                     $info['actions'] = 'N/A';
-                    $info['actions_detail'] = 'N/A';
+                    $info['actions_detail'] = $object->isScmNotRead( 'decoder' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                 }
                 elseif( $tmp_check )
                     $info['actions'] = $info['count'];
@@ -2339,7 +2401,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     if( empty( $info['actions_detail'] ) )
                     {
                         if( $isSCM )
-                            $info['actions_detail'] = "[SCM no export - missing settings]";
+                            $info['actions_detail'] = "[SCM: decoder actions not in the export - internal UI API not read or refused (UI API host of the tenant region: SCM key of the config viewer / ui-api-host=)]";
                         else
                             $info['actions_detail'] = "[missing settings]";
                     }
@@ -2351,7 +2413,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( $tmp_check === null )     // not listed in the BP JSON: not checked
                 {
                     $info['bp_actions'] = 'N/A';
-                    $info['bp_actions_detail'] = 'N/A';
+                    $info['bp_actions_detail'] = $object->isScmNotRead( 'decoder' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                 }
                 elseif( $tmp_check )
                     $info['bp_actions'] = $info['count'];
@@ -2364,7 +2426,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     if( empty( $info['bp_actions_detail'] ) )
                     {
                         if( $isSCM )
-                            $info['bp_actions_detail'] = "[SCM no export - missing settings]";
+                            $info['bp_actions_detail'] = "[SCM: decoder actions not in the export - internal UI API not read or refused (UI API host of the tenant region: SCM key of the config viewer / ui-api-host=)]";
                         else
                             $info['bp_actions_detail'] = "[missing settings]";
                     }
@@ -2388,7 +2450,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     else
                     {
                         $info['inline_ml'] = 'N/A';
-                        $info['inline_ml_detail'] = 'N/A';
+                        $info['inline_ml_detail'] = $object->isScmNotRead( 'mica-engine-vulnerability-enabled' ) || $object->isScmNotRead( 'local-deep-learning' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                         if (get_class($object) == "VirusAndWildfireProfile")
                         {
                             $info['av_inline_ml'] = 'N/A';
@@ -2468,7 +2530,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                     else
                     {
                         $info['bp_inline_ml'] = 'N/A';
-                        $info['bp_inline_ml_detail'] = 'N/A';
+                        $info['bp_inline_ml_detail'] = $object->isScmNotRead( 'mica-engine-vulnerability-enabled' ) || $object->isScmNotRead( 'local-deep-learning' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                         if (get_class($object) == "VirusAndWildfireProfile")
                         {
                             $info['bp_av_inline_ml'] = 'N/A';
@@ -2548,7 +2610,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                         if( $check === null )
                         {
                             $info[$pre . $col] = 'N/A';
-                            $info[$pre . $col . '_detail'] = 'N/A';
+                            $info[$pre . $col . '_detail'] = $object->isScmNotRead( $part == 'av' ? 'mlav-engine-filebased-enabled' : 'mica-engine-wildfire-rules' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                         }
                         elseif( $check )
                         {
@@ -2909,7 +2971,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( $tmp_check === null )     // not listed in the BP JSON: not checked
                 {
                     $info['adns_security'] = 'N/A';
-                    $info['adns_security_detail'] = 'N/A';
+                    $info['adns_security_detail'] = $object->isScmNotRead( 'advanced-dns-security-categories' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                 }
                 elseif( $tmp_check )
                     $info['adns_security'] = $info['count'];
@@ -2929,7 +2991,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( $tmp_check === null )     // not listed in the BP JSON: not checked
                 {
                     $info['bp_adns_security'] = 'N/A';
-                    $info['bp_adns_security_detail'] = 'N/A';
+                    $info['bp_adns_security_detail'] = $object->isScmNotRead( 'advanced-dns-security-categories' ) ? SecurityProfile2::SCM_NOT_READ_TEXT : 'N/A';
                 }
                 elseif( $tmp_check )
                     $info['bp_adns_security'] = $info['count'];
@@ -3097,6 +3159,16 @@ SecurityProfileCallContext::$supportedActions[] = array(
 
 
 
+            // passed: number => TRUE / FALSE (without 'N/A'), for the pages of $exportSPPages; the numbers with the real count
+            $info['passed'] = array();
+            foreach( $info as $key => $value )
+                if( $key !== 'count' && is_int( $value ) )
+                {
+                    $info['passed'][$key] = $value === 1;
+                    $info[$key] = $value * $ruleCount;
+                }
+            $info['count'] = $ruleCount;
+
             // rules_reasons / bp_rules_reasons: why the rules of the profile fail, one reason per line (e.g. "no rule covers
             // severity: medium") - for the pages of $exportSPPages; not part of the page of exportSPtoHTML
             if( get_class($object) == "AntiSpywareProfile" )
@@ -3146,6 +3218,14 @@ SecurityProfileCallContext::$supportedActions[] = array(
         $sections['sec-vp']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $vp_blank, "count_at" => $vp_blank_at, "visible" => 0], $blankDefaults);
         $sections['sec-fb']['rows'][]  = array_merge(["location" => "N/A", "profile" => "blank", "count" => $fb_blank, "count_at" => $fb_blank_at, "visible" => 0], $blankDefaults);
         $sections['sec-url']['rows'][] = array_merge(["location" => "N/A", "profile" => "blank", "count" => $url_blank, "count_at" => $url_blank_at, "visible" => 0], $blankDefaults);
+
+        // the rows of the rules without a profile: disabled allow rules and default rules per location
+        foreach( $sections as $sectionId => $section )
+        {
+            $last = array_key_last( $section['rows'] );
+            $sections[$sectionId]['rows'][$last]['count_disabled_at'] = $blank_disabled_at[$sectionId] ?? array();
+            $sections[$sectionId]['rows'][$last]['count_default_at'] = $blank_default_at[$sectionId] ?? array();
+        }
 
         // --- MOCK INFRAS DATA SET ---
         $network_zone_protection = [
@@ -3204,6 +3284,8 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 'decryption' => array( 'rules' => $decryption_at ?? array(), 'lfp' => $decryption_lfp_at ?? array() ),
                 // zone protection per location and zone (SPR-zones)
                 'zones' => $zones_at ?? array(),
+                // log forwarding per location and profile (SPR-logprofiles): security rules enabled / disabled, default rules
+                'logprofiles' => $logprofiles_at ?? array(),
                 'isSCM' => $isSCM,
                 // the diagram of pan-os-php (d3, createCoxcombChart, font Lato) - the BP JSON editor uses it as well
                 'diagram' => dirname( __FILE__ ) . '/html/diagram',
@@ -3216,7 +3298,8 @@ SecurityProfileCallContext::$supportedActions[] = array(
         // the page of exportSPtoHTML stays as it is: without the data only the other pages use
         foreach( $sections as $sectionId => $section )
             foreach( $section['rows'] as $rowId => $row )
-                unset( $sections[$sectionId]['rows'][$rowId]['count_at'], $sections[$sectionId]['rows'][$rowId]['rules_reasons'], $sections[$sectionId]['rows'][$rowId]['bp_rules_reasons'] );
+                unset( $sections[$sectionId]['rows'][$rowId]['count_at'], $sections[$sectionId]['rows'][$rowId]['count_disabled_at'],
+                    $sections[$sectionId]['rows'][$rowId]['count_default_at'], $sections[$sectionId]['rows'][$rowId]['passed'], $sections[$sectionId]['rows'][$rowId]['rules_reasons'], $sections[$sectionId]['rows'][$rowId]['bp_rules_reasons'] );
 
         // the overview at the top (visibility / best-practice / adoption): the diagram of pan-os-php
         // (utils/common/html/diagram, as in the BP JSON editor) with every value at the start, the table by a button
@@ -4693,7 +4776,9 @@ SecurityProfileCallContext::$supportedActions['virus.alert-only-set'] = array(
     'MainFunction' => function (SecurityProfileCallContext $context) {
         $object = $context->object;
 
-        if( get_class( $object) !== "AntiVirusProfile")
+        // SCM: the antivirus part of a combined antivirus and WildFire profile as well (securityprofiletype=virus reaches
+        // these profiles; the WildFire part is done by wildfire.alert-only-set)
+        if( get_class( $object) !== "AntiVirusProfile" && get_class( $object) !== "VirusAndWildfireProfile" )
             return null;
 
         $object->av_decoder_AlertOnlySet();
@@ -5205,7 +5290,7 @@ SecurityProfileCallContext::$supportedActions['wildfire.rules.alert-only-set'] =
         $object->wf_rules_AlertOnlySet( $add_WF_alert);
 
         if( $add_WF_alert && $context->isAPI )
-            $this->API_sync();
+            $object->API_sync();
     }
 );
 
@@ -5215,7 +5300,8 @@ SecurityProfileCallContext::$supportedActions['wildfire.alert-only-set'] = array
     {
         $object = $context->object;
 
-        if (get_class($object) !== "WildfireProfile")
+        // SCM: the WildFire part of a combined antivirus and WildFire profile as well
+        if (get_class($object) !== "WildfireProfile" && get_class( $object) !== "VirusAndWildfireProfile" )
             return null;
 
         $object->wf_inlineML_AlertOnlySet();
@@ -5559,6 +5645,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( PH::getLocationString($ref) != $targetLocation )
                 {
                     $skipped = TRUE;
+                    $locations = array();
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
                         $locations = $findSubSystem->childLocations(TRUE);
@@ -5825,6 +5912,7 @@ SecurityProfileCallContext::$supportedActions[] = array(
                 if( PH::getLocationString($ref) != $targetLocation )
                 {
                     $skipped = TRUE;
+                    $locations = array();
                     //check if targetLocation is parent of reflocation
                     if( $findSubSystem->owner->isPanorama() )
                         $locations = $findSubSystem->childLocations(TRUE);

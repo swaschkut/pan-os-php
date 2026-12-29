@@ -312,6 +312,8 @@ class FawkesConf
 */
 
         $containerNodes = array();
+        // ( a configuration without a container: nothing to order )
+        $parentToContainer = array();
 
         foreach( $this->containerroot->childNodes as $node )
         {
@@ -465,10 +467,13 @@ class FawkesConf
         // end of DeviceCloud
         //
 
-        // snippets are loaded before 'All': link them to 'All' now (they can use every 'All' object)
-        $containerAll = $this->findContainer( "All" );
-        foreach( $this->snippets as $snippet )
-            $snippet->linkToAll( $containerAll );
+        // snippets are loaded before the folders: the names they use of 'All' and of the snippets attached to 'All'
+        SCMCommon::resolveSnippetReferences( $this );
+        // variables: the definitions of each folder / snippet / device, what uses them
+        VariableUses::bind( $this );
+
+        // zones -> zone protection profiles: now that every folder, snippet and device is loaded (parents, 'All')
+        SCMCommon::bindZoneProtectionProfiles( $this );
 
         #$this->managedFirewallsSerials = $this->managedFirewallsStore->get_serial_from_xml($tmp, TRUE);
         if( $tmp !== false )

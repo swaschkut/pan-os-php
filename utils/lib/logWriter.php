@@ -131,9 +131,6 @@ class logWriter
     public function writeLog($message, $severity)
     {
 
-        global $expedition;
-
-
         // open log file
         if( !is_resource($this->file) )
         {
@@ -143,37 +140,6 @@ class logWriter
         #$path = $_SERVER["SERVER_NAME"] . $_SERVER["REQUEST_URI"];
         $path = "EMPTY - define";
 
-        if( $expedition != null )
-        {
-            $path = "EXPEDITION";
-
-            /*
-                MariaDB [(none)]> use pandbRBAC;
-                Reading table information for completion of table and column names
-                You can turn off this feature to get a quicker startup with -A
-
-                Database changed
-                MariaDB [pandbRBAC]> describe tasks;
-                +---------------+--------------+------+-----+---------------------+----------------+
-                | Field         | Type         | Null | Key | Default             | Extra          |
-                +---------------+--------------+------+-----+---------------------+----------------+
-                | id            | int(11)      | NO   | PRI | NULL                | auto_increment |
-                | job_id        | int(11)      | NO   |     | NULL                |                |
-                | taskType      | varchar(45)  | NO   |     | NULL                |                |
-                | processCode   | varchar(255) | NO   |     | NULL                |                |
-                | params        | text         | NO   |     | NULL                |                |
-                | statusCode    | int(11)      | YES  |     | 0                   |                |
-                | created_at    | timestamp    | NO   |     | 0000-00-00 00:00:00 |                |
-                | updated_at    | timestamp    | NO   |     | 0000-00-00 00:00:00 |                |
-                | statusMessage | text         | NO   |     | NULL                |                |
-                | taskName      | varchar(255) | NO   |     | Remote Task         |                |
-                | resultCode    | varchar(255) | YES  |     | NULL                |                |
-                | retry         | int(11)      | YES  |     | NULL                |                |
-                | pid           | int(11)      | YES  |     | NULL                |                |
-                +---------------+--------------+------+-----+---------------------+----------------+
-                13 rows in set (0.01 sec)
-             */
-        }
 
         //Grab time - based on timezone in php.ini
         //

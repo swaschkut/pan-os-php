@@ -327,12 +327,7 @@ InterfaceCallContext::$supportedActions['exportToExcel'] = array(
                 }
                 if( $addUsedInLocation )
                 {
-                    $refTextArray = array();
-                    foreach( $object->getReferences() as $ref )
-                    {
-                        $location = PH::getLocationString($object->owner);
-                        $refTextArray[$location] = $location;
-                    }
+                    $refTextArray = PH::locationsOfUse( $object );
 
                     $lines .= $context->encloseFunction($refTextArray);
                 }
@@ -669,8 +664,14 @@ InterfaceCallContext::$supportedActions['type-aggregate-ethernet-set'] = array(
         {
             foreach( $object->refrules as $rule )
             {
-                if( get_class($rule) !== "InterfaceContainer" )
-                    $rule->referencedObjectRenamed( $newMainInterface, $object);
+                if( get_class($rule) === "InterfaceContainer" )
+                    continue;
+                if( !method_exists($rule, 'referencedObjectRenamed') )
+                {
+                    mwarning(get_class($rule) . " that uses interface '" . $object->name() . "' cannot be moved to '" . $newMainInterface->name() . "' - it keeps the old interface", null, FALSE);
+                    continue;
+                }
+                $rule->referencedObjectRenamed( $newMainInterface, $object);
             }
         }
         $vsys_obj->importedInterfaces->removeInterface($object);

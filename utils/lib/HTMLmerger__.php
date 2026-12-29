@@ -35,7 +35,7 @@ class HTMLmerger__
 
         if( isset(PH::$args['help']) )
         {
-            $help_string = PH::boldText('USAGE: ')."php ".basename(__FILE__)." exportCSV=[spreadsheet.xlsx] projectfolder=[DIRECTORY]";
+            $help_string = PH::boldText('USAGE: ')."php ".basename(__FILE__)." exportCSV=[spreadsheet.xlsx] projectfolder=[DIRECTORY] [pretty]";
 
             PH::print_stdout( $help_string );
 
@@ -59,6 +59,7 @@ class HTMLmerger__
         $this->supportedArguments['exportcsv'] = array('niceName' => 'exportCSV', 'shortHelp' => 'when this argument is specified, it instructs the script to display the kept and removed objects per value');
         $this->supportedArguments['adddefaulthtml'] = array('niceName' => 'addDefaultHTML', 'shortHelp' => 'adding default HTML as an explanation for the EXCEL file');
         $this->supportedArguments['json_playbook'] = array('niceName' => 'JSON_Playbook', 'shortHelp' => 'if triggered by type=playbook');
+        $this->supportedArguments['pretty'] = array('niceName' => 'pretty', 'shortHelp' => 'the Excel workbook with the look of the HTML reports: header colours, borders, every second row shaded, each column fitted to the lines of its cells');
 
         $this->usageMsg = PH::boldText('USAGE: ')."php ".basename(__FILE__)." projectfolder=[DIRECTORY]";
 
@@ -156,6 +157,8 @@ class HTMLmerger__
         try
         {
             $cli = "python3 " . escapeshellarg( $filename ) . " " . escapeshellarg( $this->projectfolder ) . " " . escapeshellarg( $excelfilename );
+            if( isset(PH::$args['pretty']) )
+                $cli .= " pretty";
 
             exec($cli, $output, $retValue);
 

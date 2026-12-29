@@ -91,6 +91,44 @@ RQuery::$defaultFilters['rule']['description']['operators']['is.geq'] = Array(
 **Available UTIL scripts, provided by Alias:**
 ---
 These UTIL scripts can help to manipulate/improve PAN-OS config files or help automating the daily work. 
+- Excel reports: `exportToExcel` and `type=html-merger`
+  
+      pan-os-php type=rule in=config.xml location=any 'actions=exportToExcel:rules.html,ResolveAddressSummary|ResolveServiceSummary'
+      pan-os-php type=rule in=config.xml location=any 'actions=exportToExcel:rules.xls,ResolveAddressSummary|ResolveServiceSummary'
+      pan-os-php type=html-merger projectfolder=reports exportCSV=report.xlsx pretty
+
+  - a `.html` name: the report as a page for the browser (search, filter per column).
+  - a `.xls` name: the same table as a sheet for Excel - Tahoma 10, each column as wide as its lines need (a few very
+    long lines do not widen a column for every row; at most about 100 characters), cells aligned to the top, every
+    second row shaded, the header row fixed and with Excel's filter. Excel keeps 32,767 characters of a cell: a longer
+    cell is cut at a line, ends with a line that says so and is named in the output (`WARNING: cell cut at the Excel
+    limit`) - a `.html` name has all of it, and so has the JSON table of `shadow-json`.
+  - columns of the rule report, each directly beside its column, line for line:
+    - `ResolveAddressSummary`: `src_resolved_type` / `dst_resolved_type` - what each entry of source / destination is,
+      in the words of the `type` column of the address report: `ip-netmask`, `ip-range`, `ip-wildcard`, `fqdn`,
+      `group-static`, `group-dynamic`, `region`, `EDL`, `variable` (a `$name`), `tmp` (a name no object has; an
+      address written into the rule itself has the type of its form). `any`: no line.
+    - `ResolveServiceSummary`: `service_resolved_type` - `service-tcp`, `service-udp`, `group`, `variable`, `unknown`;
+      `any` / `application-default`: no line.
+    - `ResolveZoneSummary`: `from_resolved_value` / `to_resolved_value` - the zone of each entry; for a zone variable
+      (`$name`, Strata Cloud Manager) the zone it gets and where from, as `actions=display` prints it
+      (`trust (from folder-a)`, `differs per firewall: …`, `UNDEFINED`, `unattached`).
+    - `ResolveGroupPath`: `..._resolved_nested_group`; in the group reports (`type=address` / `type=service` with
+      `NestedMembers|ResolveGroupPath`) the column `member type` has the words of the type columns above.
+  - `type=variable actions=exportToExcel:<file>` / `exportToHtml`: the variables of a Strata Cloud Manager tenant, one
+    row per definition - location, name, type, value, description, what uses it, the firewalls / deployments that take
+    the value.
+  - variables of a Strata Cloud Manager tenant are resolved in every report: the placeholder of a variable (`$name` in
+    a rule / group) has the type `variable` and the value it gets (`10.0.0.1 (from folder-a)`, `differs per firewall:
+    …`, `UNDEFINED`, `unattached`); an address object whose value is a variable shows `$name = ` and that value; the
+    summaries (`src_resolved_sum`, `dst_resolved_sum`, `ip resolution`) hold the addresses of every value.
+  - the cells read line for line: a column beside another has as many lines, none empty (`---`: an entry that comes
+    from no group; `unresolved`: a name no object has). `service_resolved_sum` has one line per port / range, the
+    timeouts of a service behind it: `udp/4455 timeout:3600`.
+  - `type=html-merger`: every `.html` report of `projectfolder` as one tab of a workbook (`exportCSV=<name>.xlsx`).
+    `pretty`: the workbook with the look of the HTML reports and the column widths of a `.xls` export; without it the
+    workbook is plain. In a playbook step: `"pretty": "pretty"`.
+
 - **pan-os-php type=**
   - address
   - address-merger

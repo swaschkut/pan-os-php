@@ -330,7 +330,7 @@ class SCMPrismaAccessReport
         if( $this->hasArea(SCMPrismaAccessExport::AREA_INFRA) && count($this->rows(SCMPrismaAccessExport::AREA_INFRA, 'internal-dns-servers')) == 0 && count($sc) > 0 )
             $this->finding( 'low', 'infrastructure', "no internal DNS servers configured", "internal DNS servers for the internal domains (resolution of private applications through the service connections)" );
         if( $this->hasArea(SCMPrismaAccessExport::AREA_INFRA) && count($this->rows(SCMPrismaAccessExport::AREA_INFRA, 'egress-ip')) == 0 )
-            $this->finding( 'info', 'infrastructure', "egress IP addresses not exported", "export with egress-api-key= for the allow list documentation" );
+            $this->finding( 'info', 'infrastructure', "egress IP addresses not exported", "export with egressip for the allow list documentation" );
         $IAM = SCMPrismaAccessExport::AREA_IAM;
         if( $this->hasArea($IAM) )
         {
@@ -464,7 +464,7 @@ class SCMPrismaAccessReport
             $blocks[] = self::table( array( 'location', 'service', 'addresses' ), $rows );
         }
         else
-            $blocks[] = self::p( "not exported (egress IP API key: `egress-api-key=` of scm_pa_export.php)" );
+            $blocks[] = self::p( "not exported (argument `egressip` of scm_pa_export.php)" );
         $this->section( 'infra', '2. Infrastructure', $blocks );
     }
 
@@ -1132,6 +1132,9 @@ class SCMPrismaAccessReport
     const NC = 'Not Configured';
     const PAD = 'Prisma Access Default';
     const NIE = 'not in export';
+    /** the kind of an authentication profile ( key of its "method" ) as the documents name it */
+    const AUTH_METHOD_DISPLAY = array( 'saml_idp' => 'SAML', 'cloud' => 'Cloud Identity Engine', 'local_database' => 'Local Database', 'ldap' => 'LDAP',
+        'radius' => 'RADIUS', 'tacacs_plus' => 'TACACS+', 'kerberos' => 'Kerberos' );
     const REGION_DISPLAY = array( 'europe' => 'Africa, Europe & Middle East', 'apac' => 'Asia, Australia & Japan', 'americas' => 'North America & South America', 'worldwide' => 'Worldwide' );
 
     private static function v( $v, $default = self::NC )
@@ -1214,13 +1217,38 @@ class SCMPrismaAccessReport
     {
         $A = SCMPrismaAccessExport::AREA_INFRA; $MU = SCMPrismaAccessExport::AREA_MU; $EP = SCMPrismaAccessExport::AREA_EP;
         $SC = SCMPrismaAccessExport::AREA_SC; $RN = SCMPrismaAccessExport::AREA_RN; $IAM = SCMPrismaAccessExport::AREA_IAM;
+        $TN = SCMPrismaAccessExport::AREA_TENANT; $CIE = SCMPrismaAccessExport::AREA_CIE;
         $m = $this->manifest; $tsg = isset($m['tsg_id']) ? (string)$m['tsg_id'] : self::NIE;
         $t = array();
+        // values that belong into a line of text of the document ( "<label>: <value>" below a heading ), not into a table
+        $texts = array();
         $list = function( $id, $heading, $columns, $rows, $extra = array() ) use ( &$t ) { $t[] = array_merge( array( 'id' => $id, 'heading' => $heading, 'type' => 'list', 'columns' => $columns, 'rows' => array_values($rows) ), $extra ); };
         $kv = function( $id, $heading, $values, $extra = array() ) use ( &$t ) { $t[] = array_merge( array( 'id' => $id, 'heading' => $heading, 'type' => 'kv', 'values' => (object)$values ), $extra ); };
 
         // common services
-        $list( 'subscriptions', 'Subscriptions', array( 'CSP Account ID', 'TSG', 'Instance name', 'Subscription and Add-ons' ), array( array( self::NIE, $tsg, self::NIE, self::NIE ) ) );
+        // one row per instance of the tenant ( area tenant ); without that area: the TSG only
+        $rows = array();
+        foreach( $this->rows( $TN, 'instances' ) as $i )
+            if( is_array($i) )
+            {
+                $license = self::get($i, 'license_name');
+                $rows[] = array( self::v(self::get($i, 'support_account_id'), self::NIE), self::v(self::get($i, 'tsg_id'), $tsg),
+                    self::v(self::get($i, 'tenant_instance_name'), self::v(self::get($i, 'app_id'), self::NIE)),
+                    self::v(self::get($i, 'app_id'), self::NIE) . ( is_string($license) && $license !== '' && $license !== self::get($i, 'app_id') ? " (" . $license . ")" : "" ) );
+            }
+        $list( 'subscriptions', 'Subscriptions', array( 'CSP Account ID', 'TSG', 'Instance name', 'Subscription and Add-ons' ), count($rows) ? $rows : array( array( self::NIE, $tsg, self::NIE, self::NIE ) ) );
+        // the Prisma Access version: lines of text of the template
+        $pv = $this->data( $TN, 'prisma-access-version' );
+        if( is_array($pv) )
+        {
+            $display = (string)self::get($pv, 'dp_curr_version_display', '');
+            if( self::get($pv, 'dp_curr_version') )
+                $texts[] = array( 'heading' => 'Prisma Access Version', 'label' => 'Dataplane PAN-OS Version', 'value' => (string)self::get($pv, 'dp_curr_version') );
+            if( preg_match('/^(\d+(?:\.\d+)+)/', $display, $mm) )
+                $texts[] = array( 'heading' => 'Prisma Access Version', 'label' => 'Prisma Access Version', 'value' => $mm[1] );
+            if( preg_match('/(Preferred|Innovation)/i', $display, $mm) )
+                $texts[] = array( 'heading' => 'Prisma Access Version', 'label' => 'Release Type', 'value' => ucfirst(strtolower($mm[1])) );
+        }
         if( $this->hasArea($IAM) )
         {
             $rows = array();
@@ -1313,12 +1341,24 @@ class SCMPrismaAccessReport
                 'Portal Host Name' => self::v($host !== null ? $host : self::get($is, 'name')),
                 'Portal DNS CNAME' => self::v(self::get($is, 'portal_hostname.custom_domain.cname')),
                 'SSL-TLS Service Profile' => self::v(self::get($is, 'portal_hostname.custom_domain.ssl_tls_service_profile')),
-                'Prisma Access Agent Domain Name' => self::v(self::findKey($this->data($MU, 'pa-agent-tenant-settings'), '/domain/i'), self::NIE),
+                // ( the endpoint answered and has no domain: not configured )
+                'Prisma Access Agent Domain Name' => self::v(self::findKey($this->data($MU, 'pa-agent-tenant-settings'), '/domain/i'), $this->status($MU, 'pa-agent-tenant-settings') == 'ok' ? self::NC : self::NIE),
                 'GlobalProtect App Version' => self::v(self::get($gs, 'agent_version')),
             ), array( 'parent' => 'Onboarding' ) );
+            // the method of an authentication entry: the kind of its authentication profile
+            $methodOf = array();
+            foreach( $this->rows( $MU, 'authentication-profiles' ) as $p )
+                if( isset($p['name']) && is_array(self::get($p, 'method')) && count($p['method']) )
+                {
+                    $kind = (string)key($p['method']);
+                    $methodOf[$p['name']] = isset(self::AUTH_METHOD_DISPLAY[$kind]) ? self::AUTH_METHOD_DISPLAY[$kind] : str_replace('_', ' ', $kind);
+                }
             $rows = array();
             foreach( $this->rows( $MU, 'mobile-agent-authentication-settings' ) as $a )
-                $rows[] = array( self::v(self::get($a, 'os', 'Any'), 'Any'), self::v(self::findKey($a, '/method/i'), self::NIE), self::v(self::get($a, 'authentication_profile')) );
+            {
+                $profile = self::get($a, 'authentication_profile');
+                $rows[] = array( self::v(self::get($a, 'os', 'Any'), 'Any'), self::v(self::findKey($a, '/method/i'), is_string($profile) && isset($methodOf[$profile]) ? $methodOf[$profile] : self::NIE), self::v($profile) );
+            }
             $list( 'gp-auth', 'GlobalProtect', array( 'Authentication User OS', 'Authentication Method', 'Authentication Profile' ), $rows, array( 'nth' => 0 ) );
             // app settings (agent profiles) and tunnel settings (tunnel profiles): one column per profile
             $ap = $this->rows( $MU, 'mobile-agent-agent-profiles' );
@@ -1381,11 +1421,11 @@ class SCMPrismaAccessReport
             // Prisma Access Agent
             $rows = array();
             $ca = $this->data( $MU, 'pa-agent-client-auth' );
-            foreach( is_array($ca) ? ( array_keys($ca) === range(0, count($ca) - 1) ? $ca : array( $ca ) ) : array() as $a )
-                if( is_array($a) )
+            foreach( is_array($ca) && count($ca) ? ( array_keys($ca) === range(0, count($ca) - 1) ? $ca : array( $ca ) ) : array() as $a )
+                if( is_array($a) && count($a) )
                     $rows[] = array( self::v(self::findKey($a, '/^os$/i'), 'Any'), self::v(self::findKey($a, '/method|type/i'), self::NIE), self::v(self::findKey($a, '/auth.*profile|profile/i'), self::NIE) );
             if( count($rows) || $this->status($MU, 'pa-agent-client-auth') == 'ok' )
-                $list( 'paa-auth', 'Prisma Access Agent', array( 'Authentication User OS', 'Authentication Method', 'Authentication Profile' ), $rows, array( 'nth' => 0 ) );
+                $list( 'paa-auth', 'Prisma Access Agent', array( 'Authentication User OS', 'Authentication Method', 'Authentication Profile' ), $rows, array( 'nth' => 0, 'empty_text' => 'No client authentication configured' ) );
             $rows = array();
             foreach( $this->rows( $EP, 'forwarding-profiles' ) as $f )
                 $rows[] = array( self::v(self::get($f, 'name')), self::v(self::findKey($f, '/application/i'), self::PAD), self::v(self::findKey($f, '/user.?location/i'), self::PAD), self::v(self::findKey($f, '/destination/i'), self::PAD), self::v(self::findKey($f, '/connectivity|forward|proxy/i'), self::PAD) );
@@ -1426,6 +1466,21 @@ class SCMPrismaAccessReport
             $kv( 'mu-manual-gateways', 'Manual Gateway Locations', $mg, array( 'default' => self::PAD ) );
         }
 
+        // Cloud Identity Engine: the directories of the tenant
+        if( $this->hasArea($CIE) && $this->status($CIE, 'domains') == 'ok' )
+        {
+            $dirs = array();
+            foreach( $this->rows( $CIE, 'domains' ) as $d )
+                if( is_array($d) )
+                {
+                    $name = self::get($d, 'primary', self::get($d, 'domain'));
+                    $kind = array_filter( array( self::get($d, 'vendor'), self::get($d, 'provider') ), function( $x ) { return is_string($x) && $x !== ''; } );
+                    if( is_string($name) && $name !== '' )
+                        $dirs[] = $name . ( count($kind) ? " (" . implode(", ", $kind) . ")" : "" );
+                }
+            $kv( 'cie-integration', 'Group Mapping Settings', array( 'Cloud Identity Engine Integration' => count($dirs) ? "Enabled\n" . implode("\n", $dirs) : self::NC ), array( 'nth' => 0 ) );
+        }
+
         // explicit proxy
         if( $this->hasArea($EP) && $this->status($EP, 'ep-settings') == 'ok' )
         {
@@ -1444,11 +1499,20 @@ class SCMPrismaAccessReport
             if( is_array($epLoc) )
             {
                 $loc = array();
+                if( isset($epLoc['entry']) && is_array($epLoc['entry']) )
+                    $epLoc = array_keys($epLoc['entry']) === range(0, count($epLoc['entry']) - 1) ? $epLoc['entry'] : array( $epLoc['entry'] );
                 foreach( $epLoc as $r )
-                    if( is_array($r) && isset($r['name']) )
-                        $loc[$this->regionName($r['name'])] = implode("\n", array_map(array($this, 'locationDisplay'), (array)self::findKey($r, '/locations?|member/i')));
+                {
+                    $name = is_array($r) ? ( isset($r['name']) ? $r['name'] : ( isset($r['@name']) ? $r['@name'] : null ) ) : null;
+                    if( !is_string($name) )
+                        continue;
+                    $members = self::findKey($r, '/locations?|member/i');
+                    if( is_array($members) && isset($members['member']) )
+                        $members = $members['member'];
+                    $loc[$this->regionName($name)] = implode("\n", array_map(array($this, 'locationDisplay'), (array)$members));
+                }
                 if( count($loc) )
-                    $kv( 'ep-locations', 'Locations', $loc, array( 'parent' => 'Client DNS' ) );
+                    $kv( 'ep-locations', 'Locations', $loc, array( 'parent' => 'Mobile Users – Explicit Proxy', 'default' => self::NC ) );
             }
         }
 
@@ -1495,7 +1559,7 @@ class SCMPrismaAccessReport
         return array( 'schema' => 'pan-os-php-asbuilt-data', 'version' => 1, 'tsg_id' => $tsg,
             'export_created_at' => isset($m['created_at']) ? $m['created_at'] : null, 'created_at' => date('c'),
             'conventions' => array( 'not_configured' => self::NC, 'default' => self::PAD, 'not_in_export' => self::NIE ),
-            'tables' => $t );
+            'tables' => $t, 'texts' => $texts );
     }
 
     /** writes report.md, report.html, prisma-access.drawio into $outDir */

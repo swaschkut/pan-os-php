@@ -2806,6 +2806,8 @@ class XMLISSUE_new extends UTIL
                                     $objectType = "zone";
                                     $text = $objectType." '" . $node->getAttribute('name') . "' - '" . $results[0][0] . "' ";
                                     $text .= "at XML line #{$zone_type->getLineNo()}";
+                                    // ( before: $text1 of an earlier check - or none: "Undefined variable $text1" )
+                                    $text1 = " has a zone type that is not written in lower case";
                                     $text2 = " ... (*FIX_MANUALLY*)";
 
                                     $this->logFinding($locationName, $objectName, $objectType, $text.$text1, false);

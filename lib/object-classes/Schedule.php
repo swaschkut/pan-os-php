@@ -207,6 +207,12 @@ class Schedule
                             continue;
 
                         $startEnd = explode("-", $childNode->textContent);
+                        if( count($startEnd) < 2 )
+                        {
+                            // not '<start>-<end>'
+                            mwarning("schedule '" . $this->name() . "': the non-recurring entry '" . $childNode->textContent . "' has no start and end - ignored", $childNode, FALSE);
+                            continue;
+                        }
                         $tmp = array();
                         $tmp['start'] = $startEnd[0];
                         $tmp['end'] = $startEnd[1];

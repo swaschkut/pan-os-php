@@ -22,6 +22,9 @@
 
 class SDWanRule extends RuleWithUserID
 {
+    /** @var null|App the application of setApplication(); declared: setApplication() read it before it existed */
+    protected $_app = null;
+
     use NegatableRule;
 
     static public $templatexml = '<entry name="**temporarynamechangeme**"><from><member>any</member></from><to><member>any</member></to>

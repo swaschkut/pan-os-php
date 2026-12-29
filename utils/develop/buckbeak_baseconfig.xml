@@ -135,79 +135,6 @@
               </entry>
             </profiles>
           </log-settings>
-          <pre-rulebase>
-            <decryption>
-              <rules>
-                <entry name="best-practice-no-decryption">
-                  <category>
-                    <member>financial-services</member>
-                    <member>government</member>
-                    <member>health-and-medicine</member>
-                    <member>shopping</member>
-                  </category>
-                  <service>
-                    <member>any</member>
-                  </service>
-                  <type>
-                    <ssl-forward-proxy/>
-                  </type>
-                  <from>
-                    <member>trust</member>
-                  </from>
-                  <to>
-                    <member>untrust</member>
-                  </to>
-                  <source>
-                    <member>any</member>
-                  </source>
-                  <destination>
-                    <member>any</member>
-                  </destination>
-                  <source-user>
-                    <member>any</member>
-                  </source-user>
-                  <action>no-decrypt</action>
-                  <disabled>yes</disabled>
-                  <profile>best-practice-no-decryption</profile>
-                  <description>Best practice no decryption policy</description>
-                </entry>
-                <entry name="best-practice-decryption">
-                  <category>
-                    <member>parked</member>
-                    <member>questionable</member>
-                    <member>unknown</member>
-                    <member>web-based-email</member>
-                    <member>web-hosting</member>
-                  </category>
-                  <service>
-                    <member>any</member>
-                  </service>
-                  <type>
-                    <ssl-forward-proxy/>
-                  </type>
-                  <from>
-                    <member>trust</member>
-                  </from>
-                  <to>
-                    <member>untrust</member>
-                  </to>
-                  <source>
-                    <member>any</member>
-                  </source>
-                  <destination>
-                    <member>any</member>
-                  </destination>
-                  <source-user>
-                    <member>any</member>
-                  </source-user>
-                  <action>decrypt</action>
-                  <profile>best-practice-ssl-decryption</profile>
-                  <disabled>yes</disabled>
-                  <description>Best practice decryption policy</description>
-                </entry>
-              </rules>
-            </decryption>
-          </pre-rulebase> 
         </entry>
         <entry name="Mobile Users Container">
           <parent>Prisma Access</parent>
@@ -871,38 +798,6 @@
             <devices>
               <entry name="localhost.localdomain"/>
             </devices>
-            <rulebase>
-              <security>
-                <rules>
-                  <entry name="BlockBadIPs">
-                    <to>
-                      <member>any</member>
-                    </to>
-                    <from>
-                      <member>any</member>
-                    </from>
-                    <source>
-                      <member>PA-SWG-bulletproof-ip-list</member>
-                      <member>PA-SWG-highrisk-ip-list</member>
-                      <member>PA-SWG-known-ip-list</member>
-                    </source>
-                    <destination>
-                      <member>any</member>
-                    </destination>
-                    <source-user>
-                      <member>any</member>
-                    </source-user>
-                    <application>
-                      <member>any</member>
-                    </application>
-                    <service>
-                      <member>any</member>
-                    </service>
-                    <action>deny</action>
-                  </entry>
-                </rules>
-              </security>
-            </rulebase>
             <external-list>
               <entry name="PA-SWG-bulletproof-ip-list">
                 <type>

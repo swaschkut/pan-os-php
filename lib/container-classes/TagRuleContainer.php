@@ -118,6 +118,14 @@ class TagRuleContainer extends ObjRuleContainer
         return $change;
     }
 
+    /** the names of the tags as text, "a, b" ( '' = none ): what a list or the JSON output shows, no label in front */
+    public function namesText(): string
+    {
+        $names = $this->toString_inline();
+        TAG::revertreplaceNamewith( $names );
+        return $names;
+    }
+
     /**
      * @param Tag|string can be Tag object or tag name (string). this is case sensitive
      * @param bool
@@ -223,7 +231,7 @@ class TagRuleContainer extends ObjRuleContainer
             }
             else
             {
-                $f = $this->centralStore()->findOrCreate($node->textContent, $this);
+                $f = $this->centralStore()->findOrCreateWhileLoading($node->textContent, $this);
                 $this->o[] = $f;
 
                 if( !PH::$shadow_loadreduce )

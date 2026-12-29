@@ -403,7 +403,7 @@ class MERGER extends UTIL
 
                     if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                         $parentStore = $findLocation->parentDeviceGroup->addressStore;
-                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                         $parentStore = $findLocation->parentContainer->addressStore;
                     elseif( (!$pan->isFawkes() && !$pan->isBuckbeak()) )
                         $parentStore = $findLocation->owner->addressStore;
@@ -414,7 +414,7 @@ class MERGER extends UTIL
 
                     if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                         $parentStore = $findLocation->parentDeviceGroup->serviceStore;
-                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                         $parentStore = $findLocation->parentContainer->serviceStore;
                     elseif( (!$pan->isFawkes() && !$pan->isBuckbeak()) )
                         $parentStore = $findLocation->owner->serviceStore;
@@ -425,7 +425,7 @@ class MERGER extends UTIL
 
                     if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                         $parentStore = $findLocation->parentDeviceGroup->tagStore;
-                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                         $parentStore = $findLocation->parentContainer->tagStore;
                     elseif( (!$pan->isFawkes() && !$pan->isBuckbeak()) )
                         $parentStore = $findLocation->owner->tagStore;
@@ -436,7 +436,7 @@ class MERGER extends UTIL
 
                     if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                         $parentStore = $findLocation->parentDeviceGroup->customURLProfileStore;
-                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                         $parentStore = $findLocation->parentContainer->customURLProfileStore;
                     elseif( !$pan->isFawkes() && !$pan->isBuckbeak() )
                         $parentStore = $findLocation->owner->customURLProfileStore;
@@ -448,7 +448,7 @@ class MERGER extends UTIL
 
                     if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                         $parentStore = $findLocation->parentDeviceGroup->$storeProp;
-                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                    elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                         $parentStore = $findLocation->parentContainer->$storeProp;
                     elseif( !$pan->isFawkes() && !$pan->isBuckbeak() )
                         $parentStore = $findLocation->owner->$storeProp;
@@ -541,7 +541,7 @@ class MERGER extends UTIL
 
                             if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                                 $parentStore = $findLocation->parentDeviceGroup->addressStore;
-                            elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                            elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                                 $parentStore = $findLocation->parentContainer->addressStore;
                             elseif( !$pan->isFawkes() && !$pan->isBuckbeak() )
                                 $parentStore = $findLocation->owner->addressStore;
@@ -552,7 +552,7 @@ class MERGER extends UTIL
 
                             if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                                 $parentStore = $findLocation->parentDeviceGroup->serviceStore;
-                            elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                            elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                                 $parentStore = $findLocation->parentContainer->serviceStore;
                             elseif( !$pan->isFawkes() && !$pan->isBuckbeak() )
                                 $parentStore = $findLocation->owner->serviceStore;
@@ -563,7 +563,7 @@ class MERGER extends UTIL
 
                             if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                                 $parentStore = $findLocation->parentDeviceGroup->tagStore;
-                            elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                            elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                                 $parentStore = $findLocation->parentContainer->tagStore;
                             elseif( !$pan->isFawkes() && !$pan->isBuckbeak() )
                                 $parentStore = $findLocation->owner->tagStore;
@@ -574,7 +574,7 @@ class MERGER extends UTIL
 
                             if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                                 $parentStore = $findLocation->parentDeviceGroup->customURLProfileStore;
-                            elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                            elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                                 $parentStore = $findLocation->parentContainer->customURLProfileStore;
                             elseif( !$pan->isFawkes() && !$pan->isBuckbeak() )
                                 $parentStore = $findLocation->owner->customURLProfileStore;
@@ -586,7 +586,7 @@ class MERGER extends UTIL
 
                             if( $pan->isPanorama() && isset($findLocation->parentDeviceGroup) && $findLocation->parentDeviceGroup !== null )
                                 $parentStore = $findLocation->parentDeviceGroup->$storeProp;
-                            elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($current->owner->parentContainer) && $current->owner->parentContainer !== null )
+                            elseif( ($pan->isFawkes() || $pan->isBuckbeak()) && isset($findLocation->parentContainer) && $findLocation->parentContainer !== null )
                                 $parentStore = $findLocation->parentContainer->$storeProp;
                             elseif( !$pan->isFawkes() && !$pan->isBuckbeak() )
                                 $parentStore = $findLocation->owner->$storeProp;

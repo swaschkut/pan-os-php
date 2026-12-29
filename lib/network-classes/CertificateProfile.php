@@ -234,7 +234,7 @@ class CertificateProfile
 
         $location = $this->owner->owner;
 
-        // SCM: folder / device / snippet chain (a snippet also uses 'All')
+        // SCM: folder / device / snippet chain (a snippet also uses 'All' and the snippets attached to it)
         if( $location instanceof Container || $location instanceof Snippet || $location instanceof DeviceCloud || $location instanceof DeviceOnPrem )
         {
             foreach( PH::scmObjectLevels( $location ) as $level )

@@ -286,7 +286,7 @@ eq( array( $rc, (bool)preg_match( "/Affected:\\n\\s+PAN-OS 12\\.2: < 12\\.2\\.4-
     array( 0, TRUE, TRUE ), 'advisories, cli: affected / fixed below the row, one line per version' );
 try { PanwData::update( $root, $adv, $fetch ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
 eq( array( strpos( (string)$err, 'not the JSON list expected' ) !== FALSE, PanwData::table( $root, $adv )['total'] ), array( TRUE, 3 ), 'advisories: another format - error, the cache stays' );
-eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-accounts', 'support-assets', 'support-members', 'support-devices', 'support-updates', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison', 'ngfw-credits', 'training-credits' ), 'the sources' );
+eq( array_keys( PanwData::sources() ), array( 'panos-release-notes', 'panos-features', 'security-advisories', 'threat-vault', 'threat-vault-web', 'support-accounts', 'support-assets', 'support-members', 'support-devices', 'support-updates', 'hardware', 'vm-series', 'eol-policy', 'eol-announcements', 'eol-hardware', 'eol-software', 'product-comparison', 'ngfw-credits', 'training-credits', 'licences' ), 'the sources' );
 
 // ---- 8. Threat Vault (live, the user's key): the request, the answer, the errors
 $tv = PanwData::source( 'threat-vault' );
@@ -475,10 +475,41 @@ $put( $D . $B . 'pa-3400-hardware-reference/pa-3400-series-overview/front-panel-
     . '</div></body></html>' );
 $put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3410-3420-front.png', $png . 'pa-3410-3420' );
 $put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png', $png . 'pa-3430-3440' );
+// its electrical specifications (the power cord page is not read: it is not there)
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3200-series-specifications/electrical-specs-pa-3200-series.html', '<html><body><h1>PA-3200 Series Electrical Specifications</h1><table>'
+    . '<tr><td>Specification</td><td>Value</td></tr><tr><td>Input voltage</td><td><ul><li>AC power supplies&mdash;100 to 240VAC</li><li>DC power supplies&mdash;-48 to -60VDC</li></ul></td></tr>'
+    . '<tr><td>Power consumption</td><td><p>PA-3220</p><ul><li>Maximum&mdash;200W</li></ul><p>PA-3260</p><ul><li>Maximum&mdash;240W</li></ul></td></tr></table></body></html>' );
 // PA-3200: no link to the front panel on the start page - the next pages of the book; one picture of every model
 $put( $D . $B . 'pa-3200-hardware-reference.html', '<html><body><a class="next" href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html">next</a></body></html>' );
 $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview.html', '<html><body><a class="prev" href="' . $B . 'pa-3200-hardware-reference.html">prev</a>'
-    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html">Front panel</a></body></html>' );
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html">Front panel</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/back-panel-3200-series.html">Back panel</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-series-specifications/electrical-specs-pa-3200-series.html">Electrical</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-series-specifications/pa-3200-series-firewall-power-cord-types.html">Power cords</a>'
+    // a chapter of cards (as a chassis has it): the page of a card, its component descriptions, an LED page, an overview
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc.html">XPC</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a.html">XPC-A</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a/pa-3200-xpc-a-component-descriptions.html">XPC-A components</a>'
+    . '<a href="' . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a/interpret-the-pa-3200-xpc-a-leds.html">LEDs</a></body></html>' );
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 Series Firewall Processing Card (XPC)</h1><p>An overview without a drawing.</p></div></body></html>' );
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 XPC-A</h1>'
+    . '<p>The XPC-A of the PA-3260 firewall.</p><figure><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/PA-3200-XPC-A-card.png"></figure></div></body></html>' );
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3200-module-and-interface-card-information/pa-3200-processing-card-xpc/pa-3200-xpc-a/pa-3200-xpc-a-component-descriptions.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 XPC-A Component Descriptions</h1>'
+    . '<table><tr><th>Item</th><th>Component</th><th>Description</th></tr>'
+    . '<tr><td>1</td><td>QSFP28 ports 1 and 2</td><td>Two QSFP28 40Gbps/100Gbps ports.</td></tr>'
+    . '<tr><td>2</td><td>Ejector lever</td><td>Releases the card.</td></tr></table></div></body></html>' );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/PA-3200-XPC-A-card.png', $png . 'pa-3200-xpc' );
+// the back panel: its drawing and its components (no data ports)
+$put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/back-panel-3200-series.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 Series Back Panel</h1>'
+    . '<p>The following image shows the back panel of the PA-3200 Series firewall. The PA-3220, PA-3250, and PA-3260 back-panel components are identical.</p>'
+    . '<figure><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/back-panel-3200.png"></figure>'
+    . '<table><tr><th>Item</th><th>Component</th><th>Description</th></tr>'
+    . '<tr><td>1</td><td>System drive</td><td>One 240GB solid-state drive (SSD) for the system files and logs.</td></tr>'
+    . '<tr><td>2</td><td>Exhaust fan tray</td><td>Provides ventilation and cooling.</td></tr>'
+    . '<tr><td>3, 4</td><td>Power supply inputs</td><td>Two power supplies (AC or DC). The second one is for redundancy.</td></tr>'
+    . '<tr><td></td><td>Note</td><td>No row of the drawing.</td></tr></table>'
+    . '</div></body></html>' );
+$put( $D . '/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/back-panel-3200.png', $png . 'pa-3200-back' );
 $put( $D . $B . 'pa-3200-hardware-reference/pa-3220-series-overview/front-panel-3200-series.html', '<html><body><div class="book-pdf-content"><h1>PA-3200 Series Front Panel</h1>'
     . '<p>The only differences between the PA-3220, PA-3250, and PA-3260 (shown) front panels are the ports. Connect two PA-3200 Series firewalls in HA.</p>'
     . '<figure><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3200/front-panel-3260.png"></figure>'
@@ -509,13 +540,13 @@ $fx = PanwData::folderFetcher( $hw );
 $asked = array();
 $fetch9 = function( string $url ) use ( $fx, &$asked ) { $asked[] = $url; return $fx( $url ); };
 $meta = PanwData::update( $root9, 'hardware', $fetch9 );
-eq( array( $meta['families'], $meta['pictures'] ), array( 4, 5 ), 'hardware: 4 families (the quick start a document, the comparison no family), 5 pictures' );
+eq( array( $meta['families'], $meta['pictures'] ), array( 4, 7 ), 'hardware: 4 families (the quick start a document, the comparison no family), 7 pictures (front and back panel, a card)' );
 eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'pa-3050.svg' ) !== FALSE && strpos( $w, 'no png / jpg / gif' ) !== FALSE; } ) ), 1, 'hardware: an SVG is no picture (warning)' );
 eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'm-200.png' ) !== FALSE; } ) ), 1, 'hardware: an HTML page named .png is no picture (warning)' );
 eq( count( array_filter( $meta['warnings'], function( $w ) { return strpos( $w, 'M-200 and M-600: ' ) === 0 && strpos( $w, 'not found' ) !== FALSE; } ) ), 1, 'hardware: a missing reference is a warning' );
 $files = PanwData::files( $root9 . '/hardware/data' );
 sort( $files );
-eq( $files, array( 'hardware.json', 'pa-3200-series-front-1.png', 'pa-3200-series-picture.gif', 'pa-3400-series-front-1.png', 'pa-3400-series-front-2.png', 'pa-3400-series-picture.png' ), 'hardware: the pictures in the cache (by their bytes: .gif)' );
+eq( $files, array( 'hardware.json', 'pa-3200-series-back-1.png', 'pa-3200-series-card-1.png', 'pa-3200-series-front-1.png', 'pa-3200-series-picture.gif', 'pa-3400-series-front-1.png', 'pa-3400-series-front-2.png', 'pa-3400-series-picture.png' ), 'hardware: the pictures in the cache (by their bytes: .gif)' );
 $t = PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3400 Series' ) );
 eq( array_map( function( $r ) { return $r['model'] . ':' . implode( ',', $r['front'] ) . ':' . $r['state']; }, $t['rows'] ),
     array( 'PA-3410:pa-3400-series-front-1.png:current', 'PA-3420:pa-3400-series-front-1.png:current', 'PA-3430:pa-3400-series-front-2.png:current', 'PA-3440:pa-3400-series-front-2.png:current' ),
@@ -555,6 +586,223 @@ eq( $ports, array(
 $r3440 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3440' ) )['rows'][0];
 eq( array( PanwDataPorts::counts( $r3440['port_list'] ), $r3440['port_list'][2]['physical'], $r3440['port_list'][0]['source'] ),
     array( array( 'RJ-45 (copper)' => 8, 'SFP+ (10G)' => 4, 'QSFP28 (100G)' => 2 ), 2, 'page' ), 'hardware: the port list (physical ports by connector, breakout counted once)' );
+// the port numbers at the start of the text are no count ("Ports 1 through 8 Eight …"), "Ports 23 and 24 Two …", a text per
+// model without "firewall —" ("PA-9550 Two SFP … (Ports 13 and 14) PA-9560 Four SFP … (Ports 17 through 20)")
+$rowText = function( string $model, array $rows ): string {
+    $entries = array();
+    foreach( $rows as $r )
+        foreach( PanwDataPorts::row( $r[0], $r[1] ) as $e )
+            $entries[] = $e;
+    return PanwDataPorts::text( PanwDataPorts::forModel( $model, array( array( 'models' => array(), 'entries' => $entries ) ) ) );
+};
+$newRows = array( array( 'Copper RJ-45 Ports', 'Ports 1 through 8 Eight 10Mbps/100Mbps/1Gbps/10Gbps RJ-45 ports. Port 1 is used for Zero Touch Provisioning (ZTP).' ),
+    array( 'SFP/SFP+ Ports', 'Ports 9 through 20 Twelve 1Gbps/10Gbps SFP/SFP+ ports.' ),
+    array( 'QSFP28 Ports', 'Ports 21 and 22 Two 40Gbps/100Gbps QSFP28 ports.' ) );
+$perModel = array( array( 'SFP Ports', 'PA-9550 Two SFP 1Gbps ports for network traffic. (Ports 13 and 14) PA-9560 Four SFP 1Gbps ports for network traffic. (Ports 17 through 20)' ) );
+eq( array( $rowText( 'PA-9510', $newRows ), $rowText( 'PA-9550', $perModel ), $rowText( 'PA-9560', $perModel ) ),
+    array( "ethernet1/1-1/8: 8x RJ-45 10M/100M/1G/10G (port 1: ZTP)\nethernet1/9-1/20: 12x SFP+ 1G/10G\nethernet1/21-1/22: 2x QSFP28 40G/100G",
+        'ethernet1/13-1/14: 2x SFP 1G', 'ethernet1/17-1/20: 4x SFP 1G' ),
+    'hardware: data ports - port numbers before the count are no count, "Ports 23 and 24", a text per model without "firewall"' );
+// Prisma SD-WAN ION: a picture is for the model its name names (a variant is the same model); a model with a family of
+// its own is not one of another family
+$ion = PanwDataHardware::assign( array( 'name' => 'ION 9300', 'models' => array( 'ION 9300', 'ION 9300H' ), 'parts' => array(),
+    'front' => array( array( 'url' => 'https://x/ion-9300-parts.png', 'models' => array() ), array( 'url' => 'https://x/ion-9300h-c5g-ww-front-panel.jpg', 'models' => array() ),
+        array( 'url' => 'https://x/cgnx-led.png', 'models' => array() ) ), 'back' => array() ) );
+$build = new ReflectionMethod( 'PanwDataHardware', 'build' );
+$build->setAccessible( TRUE );
+$ionRows = $build->invoke( null, array(
+    array( 'key' => 'ion-9100-s', 'name' => 'ION 9100-S', 'kind' => 'Prisma SD-WAN ION', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array( 'ION 9100-S', 'ION 9100' ), 'front' => array(), 'back' => array(), 'parts' => array() ),
+    array( 'key' => 'ion-9100', 'name' => 'ION 9100', 'kind' => 'Prisma SD-WAN ION', 'reference' => '', 'pdf' => '', 'docs' => array(), 'models' => array( 'ION 9100' ), 'front' => array(), 'back' => array(), 'parts' => array() ) ), array() );
+eq( array( array_column( $ion['front'], 'models' ), array_map( function( $r ) { return $r['family'] . ': ' . $r['model']; }, $ionRows ) ),
+    array( array( array( 'ION 9300' ), array( 'ION 9300H' ), array() ), array( 'ION 9100-S: ION 9100-S', 'ION 9100: ION 9100' ) ),
+    'hardware: ION - the pictures per model by their names, a model with a family of its own only there' );
+// every component of the panel tables per model: the number of the drawing, category, a short form, front and back
+$r3260 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3260' ) )['rows'][0];
+eq( array_map( function( $c ) { return $c['panel'] . ' ' . $c['item'] . ' | ' . $c['name'] . ' | ' . $c['category'] . ' | ' . $c['summary']; }, array_values( array_filter( $r3260['parts'], function( $c ) { return strpos( $c['panel'], 'card:' ) !== 0; } ) ) ), array(
+    'front 1 | Ethernet ports 1 through 4 | Data port | 4x RJ-45 10M/100M/1G',
+    'front 2 | SFP ports 5 through 8 | Data port | 4x SFP/SFP+ 1G, 10G',
+    'front 3 | QSFP+ ports | Data port | 2x QSFP+ 40G',
+    'front 4 | SFP28 Ports | Data port | 4x SFP28 25G',
+    'front 5 | HA1-A and HA1-B ports | High availability | 2x RJ-45 10M/100M/1G',
+    'back 1 | System drive | Storage | ',
+    'back 2 | Exhaust fan tray | Cooling | ',
+    'back 3, 4 | Power supply inputs | Power | 2x' ),
+    'hardware: the components of a model - every row of the panel tables (HA1 as well), back panel, a row without a number is none' );
+$r3220 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0];
+eq( array( array_column( array_filter( $r3220['parts'], function( $c ) { return $c['panel'] === 'front'; } ), 'summary' ), $r3220['back'], $r3220['back_exact'], $r3220['shared'], $r3220['shared_back'], $r3220['parts'][5]['text'] ),
+    array( array( '4x RJ-45 10M/100M/1G', '5-6: 2x SFP 1G; 7-8: 2x SFP/SFP+ 10G', '4x SFP28 25G', '2x RJ-45 10M/100M/1G' ), array( 'pa-3200-series-back-1.png' ), TRUE,
+        array( 'PA-3220', 'PA-3250', 'PA-3260' ), array( 'PA-3220', 'PA-3250', 'PA-3260' ), 'Provides ventilation and cooling.' ),
+    'hardware: the components per model (a row for another model only is left out, ranges of one row), the back panel picture, the models that share a drawing' );
+eq( array( PanwDataPorts::category( 'MGT port' ), PanwDataPorts::category( 'Console port (RJ-45)' ), PanwDataPorts::category( 'HSCI port' ), PanwDataPorts::category( 'USB port' ), PanwDataPorts::category( 'LED status indicators' ), PanwDataPorts::category( 'Brackets' ),
+        PanwDataPorts::summary( 'Console port (micro USB)', 'One micro USB port for the console.' ), PanwDataPorts::summary( 'Fans', 'Provides cooling for 4 zones.' ), PanwDataHardware::panelOf( 'https://x/a/pa-440-rear-panel.html' ), PanwDataHardware::panelOf( 'https://x/a/components-pa-3500.html' ) ),
+    array( 'Management', 'Console', 'High availability', 'USB', 'Status', 'Other', '1x Micro USB', '', 'back', 'front' ), 'hardware: category and short form of a component, the panel of a page by its address' );
+// pictures and component tables of a family assigned to its models: the file name of a picture, the title of its page, the
+// group of the component table; a family name is no model; a table without models belongs to the table before it
+$fam = PanwDataHardware::assign( array( 'name' => 'PA-9400 Series', 'models' => array( 'PA-9420', 'PA-9400' ),
+    'front' => array( array( 'url' => 'https://x/a/PA-9420-series-front.png', 'label' => 'PA-9400 Series Front Panel', 'models' => array( 'PA-9420' ) ),
+        array( 'url' => 'https://x/a/PA-9400-front-view.png', 'label' => 'PA-9450 Front Panel', 'models' => array( 'PA-9400' ) ),
+        array( 'url' => 'https://x/a/pa-9460-9480-front-view.png', 'label' => 'Components', 'models' => array( 'PA-9460' ) ),
+        array( 'url' => 'https://x/a/pa-94r-poe-d-5g-front.png', 'label' => 'Components', 'models' => array() ),
+        array( 'url' => 'https://x/a/overview.png', 'label' => 'PA-9400 Series Front Panel', 'models' => array( 'PA-9400' ) ),
+        array( 'url' => 'https://x/a/pa-9420-top.png', 'label' => 'Components', 'models' => array( 'PA-9420' ) ), array( 'url' => 'https://x/a/pa-94r-5g-side-sim.png', 'label' => 'Components', 'models' => array() ),
+        array( 'url' => 'https://x/a/pa-9450-bottom-dc.png', 'label' => 'Components', 'models' => array() ) ),
+    'back' => array( array( 'url' => 'https://x/a/back-panel-9460-AC.png', 'label' => 'Back Panel', 'models' => array() ),
+        array( 'url' => 'https://x/a/pa-9470-rear-view.png', 'label' => 'Components', 'models' => array( 'PA-9470' ), 'seen' => array( array( 'PA-9450' ), array( 'PA-9470' ) ) ) ),
+    'parts' => array( array( 'panel' => 'front', 'models' => array( 'PA-9410', 'PA-9420' ), 'page' => 'p1', 'entries' => array() ), array( 'panel' => 'back', 'models' => array(), 'page' => 'p1', 'entries' => array() ),
+        array( 'panel' => 'front', 'models' => array( 'PA-9450' ), 'page' => 'p2', 'entries' => array() ), array( 'panel' => 'front', 'models' => array( 'PA-9460', 'PA-9470', 'PA-9480' ), 'page' => 'p3', 'entries' => array() ),
+        array( 'panel' => 'back', 'models' => array( 'PA-9460' ), 'page' => 'p3', 'entries' => array() ), array( 'panel' => 'front', 'models' => array( 'PA-94R' ), 'page' => 'p4', 'entries' => array() ) ) ) );
+eq( array( array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $fam['front'] ), array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $fam['back'] ), $fam['parts'][1]['models'], $fam['models'] ),
+    array( array( 'PA-9410 PA-9420', 'PA-9450', 'PA-9460 PA-9470 PA-9480', 'PA-94R', '' ), array( 'PA-9460', 'PA-9470 PA-9450' ), array( 'PA-9410', 'PA-9420' ), array( 'PA-9420', 'PA-9410', 'PA-9450', 'PA-9460', 'PA-9470', 'PA-9480', 'PA-94R' ) ),
+    'hardware: a picture belongs to the group of its component table (by file name, page title, text); the group of its own panel first; the family name is no model; a table without models inherits; a picture shown in the sections of two models is for both; views from the top / bottom / side are left out' );
+// PoE models: the full names of the vendor (PA-9510-POE, PA-94R-POE-D-5G) - from the data and from the pages of the tables; a
+// short name of a text / of older data is replaced, a table of an overview page that cannot say which model is left out
+eq( PanwDataHardware::modelsIn( 'The PA-9510-POE, PA-94R-POE-D-5G and PA-96R-POE-5G; PA-415-5G; the PA-9500 Series' ), array( 'PA-9510-POE', 'PA-94R-POE-D-5G', 'PA-96R-POE-5G', 'PA-415-5G' ), 'hardware: models with -POE / -D / -5G' );
+$poe = PanwDataHardware::assign( array( 'name' => 'PA-90R Series', 'models' => array( 'PA-94R', 'PA-92R-5G' ),
+    'front' => array( array( 'url' => 'https://x/a/pa-94r-poe-5g-front.png', 'label' => 'Components', 'models' => array() ), array( 'url' => 'https://x/a/pa-94r-poe-d-5g-front.png', 'label' => 'Components', 'models' => array() ) ),
+    'back' => array(),
+    'parts' => array( array( 'panel' => 'front', 'models' => array( 'PA-94R' ), 'page' => 'https://x/a/pa-90r-series-firewall-components.html', 'entries' => array( 1 ) ),
+        array( 'panel' => 'front', 'models' => array( 'PA-94R' ), 'page' => 'https://x/a/pa-94r-poe-components.html', 'entries' => array( 2 ) ),
+        array( 'panel' => 'front', 'models' => array( 'PA-94R' ), 'page' => 'https://x/a/pa-94r-poe-d-5g-components.html', 'entries' => array( 3 ) ),
+        array( 'panel' => 'front', 'models' => array( 'PA-92R-5G' ), 'page' => 'https://x/a/pa-90r-series-firewall-components.html', 'entries' => array( 4 ) ) ) ) );
+eq( array( $poe['models'], array_map( function( $s ) { return implode( ' ', $s['models'] ) . ':' . $s['entries'][0]; }, $poe['parts'] ), array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $poe['front'] ) ),
+    array( array( 'PA-94R-POE', 'PA-94R-POE-D-5G', 'PA-92R-5G' ), array( 'PA-94R-POE:2', 'PA-94R-POE-D-5G:3', 'PA-92R-5G:4' ), array( 'PA-94R-POE', 'PA-94R-POE-D-5G' ) ),
+    'hardware: PoE models by their full names - models, tables (by their page), drawings (by their file name)' );
+
+// the specifications of a hardware reference: the pages by their address, the table "Specification | Value" with the lines of
+// a cell (paragraphs, bullets), per model the lines of this model; a table with more columns as it is; AC / DC
+eq( array( PanwDataHardware::specOf( 'https://x/hardware/pa-9500-hardware-reference/pa-9500-series-firewall-specifications/pa-9500-series-firewall-electrical-specifications.html' ),
+        PanwDataHardware::specOf( 'https://x/hardware/pa-9400-hardware-reference/pa-9400-series-specifications/physical-specs-pa-9400-series' ),
+        PanwDataHardware::specOf( 'https://x/a/misc-specs-pa-9400-series.html' ), PanwDataHardware::specOf( 'https://x/a/pa-9500-series-firewall-component-electrical-specifications.html' ),
+        PanwDataHardware::specOf( 'https://x/a/pa-9500-series-firewall-specifications.html' ), PanwDataHardware::specOf( 'https://x/a/pa-9500-series-firewall-power-cord-types.html' ),
+        PanwDataHardware::panelOf( 'https://x/a/electrical-specs-pa-9400-series.html' ) ),
+    array( 'electrical', 'physical', 'miscellaneous', 'electrical', null, null, 'spec:electrical' ), 'hardware: the pages of the specifications by their address' );
+$specHtml = '<html><body><h1>PA-9500 Series Firewall Electrical Specifications</h1><table><tr><th>Specification</th><th>Value</th></tr>'
+    . '<tr><td><p>Power Supplies</p></td><td><p>All PA-9500 Series firewalls</p><ul><li>PAN-PWR-1200W-AC-A</li><li>PAN-PWR-1200W-DC-A</li></ul><p>Up to two load sharing AC or DC power supplies.</p></td></tr>'
+    . '<tr><td>Power Consumption</td><td><p>PA-9510 and PA-9520</p><ul><li>Maximum&mdash;770W</li><li>Average<ul><li>48 VDC input &mdash; 400 W</li></ul></li></ul><p>PA-9530</p><ul><li>Maximum&mdash;1066 W</li></ul><p>Measured at 25 C.</p></td></tr></table>'
+    . '<table><tr><td>Component</td><td>Quantity</td><td>Idle (Watts)</td></tr><tr><td>Fan Assembly</td><td>15</td><td>1,095W</td></tr></table></body></html>';
+$specTables = array_map( function( $t ) { return array( 'kind' => 'electrical', 'page' => 'https://x/p' ) + $t; }, PanwDataPorts::specs( $specHtml ) );
+$spec = PanwDataPorts::specsForModel( 'PA-9530', $specTables );
+$specText = function( array $s ) { return array_map( function( $i ) { return $i['name'] . ': ' . implode( ' | ', array_map( function( $l ) { return $l['d'] . ' ' . $l['t']; }, $i['lines'] ) ); }, $s['items'] ); };
+eq( array( count( $specTables ), $spec[0]['title'], $specText( $spec[0] ), $spec[1]['columns'], $spec[1]['rows'], PanwDataPorts::power( $spec ),
+        $specText( PanwDataPorts::specsForModel( 'PA-9510', $specTables )[0] )[1], PanwDataPorts::power( array() ) ),
+    array( 2, 'PA-9500 Series Firewall Electrical Specifications',
+        array( 'Power Supplies: 0 All PA-9500 Series firewalls | 1 PAN-PWR-1200W-AC-A | 1 PAN-PWR-1200W-DC-A | 0 Up to two load sharing AC or DC power supplies.', 'Power Consumption: 0 PA-9530 | 1 Maximum—1066 W | 0 Measured at 25 C.' ),
+        array( 'Component', 'Quantity', 'Idle (Watts)' ), array( array( 'Fan Assembly', '15', '1,095W' ) ), 'AC / DC',
+        'Power Consumption: 0 PA-9510 and PA-9520 | 1 Maximum—770W | 1 Average | 2 48 VDC input — 400 W | 0 Measured at 25 C.', '' ),
+    'hardware: the specifications - lines of a cell with their depth, the lines of the model only, a table with more columns, AC / DC by the electrical specifications' );
+
+// one drawing per model of a shared table (back-panel-9820 / back-panel-9850): not widened to the group of the table
+$two = PanwDataHardware::assign( array( 'name' => 'PA-9800 Series', 'models' => array( 'PA-9820', 'PA-9850' ),
+    'front' => array( array( 'url' => 'https://x/a/front-panel-9820.png', 'label' => 'Front Panel', 'models' => array() ) ),
+    'back' => array( array( 'url' => 'https://x/a/back-panel-9820.png', 'label' => 'Back Panel', 'models' => array() ), array( 'url' => 'https://x/a/back-panel-9850.png', 'label' => 'Back Panel', 'models' => array() ) ),
+    'parts' => array( array( 'panel' => 'front', 'models' => array( 'PA-9820', 'PA-9850' ), 'page' => 'p1', 'entries' => array() ), array( 'panel' => 'back', 'models' => array( 'PA-9820', 'PA-9850' ), 'page' => 'p2', 'entries' => array() ) ) ) );
+eq( array( array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $two['front'] ), array_map( function( $p ) { return implode( ' ', $p['models'] ); }, $two['back'] ) ),
+    array( array( 'PA-9820 PA-9850' ), array( 'PA-9820', 'PA-9850' ) ), 'hardware: a drawing named after one model stays with it when another drawing of the panel is named after the other model of the table' );
+
+// a product picture on black: white, cut to the device (needs the GD extension - without it nothing changes)
+if( function_exists( 'imagecreatetruecolor' ) )
+{
+    $im = imagecreatetruecolor( 200, 100 );
+    imagefilledrectangle( $im, 0, 0, 199, 99, imagecolorallocate( $im, 12, 12, 12 ) );
+    imagefilledrectangle( $im, 80, 40, 119, 59, imagecolorallocate( $im, 30, 110, 190 ) );
+    imagefilledrectangle( $im, 90, 45, 99, 49, imagecolorallocate( $im, 0, 0, 0 ) );
+    imagepng( $im, $tmp . '/black.png' );
+    $share = PanwDataHardware::whiten( $tmp . '/black.png' );
+    $im = imagecreatefrompng( $tmp . '/black.png' );
+    eq( array( $share > 0.9, imagesx( $im ), imagesy( $im ), imagecolorat( $im, 0, 0 ) & 0xFFFFFF, imagecolorat( $im, 3, 3 ) & 0xFFFFFF, imagecolorat( $im, 13, 8 ) & 0xFFFFFF, PanwDataHardware::whiten( $tmp . '/black.png' ) ),
+        array( TRUE, 44, 24, 0xFFFFFF, 0x1E6EBE, 0x000000, 0.0 ), 'hardware: a picture on black - the background white, cut to the device with a margin, black inside the device stays; a second run changes nothing' );
+}
+eq( PanwDataHardware::whiten( $tmp . '/no-such-file.png' ), null, 'hardware: whiten - no file' );
+
+// the cards of a chassis: the pages of the chapter of the cards - a card is a view of its own with its drawing and components
+$c3260 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3260' ) )['rows'][0];
+eq( array( $c3260['cards'], array_values( array_map( function( $c ) { return $c['item'] . ' ' . $c['name'] . ' | ' . $c['category'] . ' | ' . $c['summary']; }, array_filter( $c3260['parts'], function( $c ) { return $c['panel'] === 'card:pa-3200-xpc-a'; } ) ) ),
+        $c3260['names']['pa-3200-series-card-1.png'] ?? null, PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0]['cards'] ),
+    array( array( array( 'id' => 'card:pa-3200-xpc-a', 'label' => 'XPC-A', 'title' => 'PA-3200 XPC-A', 'files' => array( 'pa-3200-series-card-1.png' ) ) ),
+        array( '1 QSFP28 ports 1 and 2 | Data port | 2x QSFP28 40G/100G', '2 Ejector lever | Other | ' ), 'pa-3200-xpc-a-card', array() ),
+    'hardware: the cards of a chassis - drawing and components per card (one key for the page of the card and its component descriptions; no LED page, no overview), only for the models the pages name' );
+eq( array( PanwDataHardware::cardOf( 'https://x/hardware/pa-7000-hardware-reference/pa-7000-series-firewall-module-and-interface-card-information/pa-7000-series-firewall-network-processing-cards/pa-7000-100g-npc-a.html' ),
+        PanwDataHardware::cardOf( 'https://x/hardware/pa-7000-hardware-reference/pa-7000-series-firewall-module-and-interface-card-information/x/interpret-the-pa-7000-100g-npc-leds.html' ),
+        PanwDataHardware::cardOf( 'https://x/hardware/pa-7000-hardware-reference/pa-7000-overview/pa-7050-front-panel-ac.html' ),
+        PanwDataHardware::cardLabel( 'PA-5400 MPC-A' ), PanwDataHardware::cardLabel( 'PA-7000 Series Firewall 100G NPC' ), PanwDataHardware::cardLabel( 'PA-7500-NPC-A Component Descriptions' ), PanwDataHardware::cardLabel( 'Switch Management Card' ) ),
+    array( 'card:pa-7000-100g-npc-a', null, null, 'MPC-A', '100G NPC', 'NPC-A', 'Switch Management Card' ), 'hardware: the pages of cards by their address, the short name of a card' );
+eq( array( PanwDataHardware::cardOf( 'https://x/hardware/pa-7500-hardware-reference/pa-7500-series-firewall-overview/pa-7500-series-module-and-interface-card-descriptions/pa-7500-series-firewall-network-processing-card-npc' ),
+        PanwDataHardware::cardOf( 'https://x/hardware/pa-7500-hardware-reference/pa-7500-series-firewall-overview/pa-7500-series-module-and-interface-card-descriptions.html' ),
+        PanwDataHardware::cardOf( 'https://x/hardware/pa-7500-hardware-reference/pa-7500-series-firewall-overview/pa-7500-series-firewall-front-and-back-panel-descriptions/pa-7500-series-front-panel' ),
+        PanwDataHardware::cardLabel( 'PA-7500 Series Firewall Network Processing Card (NPC)' ), PanwDataHardware::cardLabel( 'PA-7500 Series Firewall Switch Fabric Card (SFC)' ) ),
+    array( 'card:pa-7500-series-firewall-network-processing-card-npc', null, null, 'NPC', 'SFC' ), 'hardware: the chapter of the cards named "… Card Descriptions" (PA-7500), the short name in brackets' );
+eq( array_map( function( $e ) { return $e['item']; }, PanwDataPorts::renumbered( array( array( 'item' => '1' ), array( 'item' => '2' ), array( 'item' => '2' ), array( 'item' => '4' ) ) ) ), array( '1', '2', '3', '4' ),
+    'hardware: a number written twice in a table of components gets the missing one after it' );
+eq( array_map( function( $e ) { return $e['item']; }, PanwDataPorts::renumbered( array( array( 'item' => '1' ), array( 'item' => '2' ), array( 'item' => '2' ), array( 'item' => '3' ), array( 'item' => '5, 6' ) ) ) ), array( '1', '2', '2', '3', '5, 6' ),
+    'hardware: … only when that number is free' );
+
+// what no page gives: the files of lib/resources/panw-hardware (here: a folder of the test) - markers of a drawing, texts of
+// our own, notes, the review date; read with every request; and the check of the data (missing)
+$ov = $tmp . '/overrides';
+mkdir( $ov . '/drawings', 0700, TRUE );
+mkdir( $ov . '/models', 0700, TRUE );
+file_put_contents( $ov . '/drawings/front-panel-3260.json', json_encode( array( 'pins' => array( array( 'n' => 1, 'x' => 20.5, 'y' => 70, 'items' => array( '1', '2' ) ),
+    array( 'n' => 3, 'x' => 60, 'y' => 70 ), array( 'n' => 5, 'x' => 80.1234567, 'y' => 70 ), array( 'n' => 9, 'x' => 140, 'y' => 5 ) ) ) ) );
+file_put_contents( $ov . '/models/pa-3220.json', json_encode( array( 'reviewed' => '2026-12-19', 'notes' => array( 'A note.', 7 ),
+    'parts' => array( 'front:5' => array( 'text' => 'Our own sentence.' ), 'back:2' => array( 'hide' => TRUE ) ) ) ) );
+file_put_contents( $ov . '/models/pa-3250.json', '{ no json' );
+PanwDataHardware::$overridesDir = $ov;
+$o3220 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0];
+eq( array( array_map( function( $x ) { return $x['n'] . '@' . $x['x'] . ',' . $x['y'] . '>' . implode( '+', $x['items'] ) . ' ' . $x['file']; }, $o3220['pins']['front'] ?? array() ), $o3220['reviewed'], $o3220['notes'],
+        array_column( array_filter( $o3220['parts'], function( $c ) { return $c['panel'] === 'back' || $c['item'] === '5'; } ), 'text', 'name' ), $o3220['missing'] ),
+    array( array( '1@20.5,70>1+2 pa-3200-series-front-1.png', '5@80.123,70>5 pa-3200-series-front-1.png' ), '2026-12-19', array( 'A note.' ),
+        array( 'HA1-A and HA1-B ports' => 'Our own sentence.', 'System drive' => 'One 240GB solid-state drive (SSD) for the system files and logs.', 'Power supply inputs' => 'Two power supplies (AC or DC). The second one is for redundancy.' ),
+        array( 'drawings/front-panel-3260.json: a marker needs n, x and y (0-100)' ) ),
+    'hardware: overrides - the markers of a drawing (only of components the model has: no QSFP+ on a PA-3220; a position outside 0-100 is reported), a text of our own, a hidden component, notes, the review date' );
+eq( array( PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3250' ) )['rows'][0]['missing'], PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3000' ) )['rows'][0]['missing'], PanwData::table( $root9, 'hardware', array( 'q' => 'M-200' ) )['rows'][0]['missing'],
+        PanwDataHardware::override( '../../etc/passwd' ), PanwDataHardware::modelKey( 'PA-1510-POE' ) ),
+    array( array( 'models/pa-3250.json is no JSON object', 'drawings/front-panel-3260.json: a marker needs n, x and y (0-100)' ),
+        array( 'no front panel drawing', 'no components (no panel table in the hardware reference, or a table of another form)' ), array(), null, 'pa-1510-poe' ),
+    'hardware: the check of the data - a broken file, a firewall without drawing / components; an appliance is not checked; only files of the folder' );
+// a marker file is named after the picture of the vendor (the same in every installation), not after the file of the cache
+eq( $o3220['names'], array( 'pa-3200-series-front-1.png' => 'front-panel-3260', 'pa-3200-series-back-1.png' => 'back-panel-3200' ), 'hardware: the names of the drawings at the vendor' );
+// a panel that is the one of another model: its drawings and components
+unlink( $ov . '/models/pa-3250.json' );
+file_put_contents( $ov . '/models/pa-3410.json', json_encode( array( 'like' => array( 'back' => 'PA-3220' ) ) ) );
+// (the rows are kept per folder within one process)
+PanwDataHardware::$overridesDir = $ov . '/.';
+$l3410 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3410' ) )['rows'][0];
+eq( array( $l3410['back'], $l3410['shared_back'], array_column( array_filter( $l3410['parts'], function( $c ) { return $c['panel'] === 'back'; } ), 'name' ), $l3410['names']['pa-3200-series-back-1.png'] ?? null ),
+    array( array( 'pa-3200-series-back-1.png' ), array( 'PA-3220', 'PA-3250', 'PA-3260', 'PA-3410' ), array( 'System drive', 'Exhaust fan tray', 'Power supply inputs' ), 'back-panel-3200' ),
+    'hardware: "like" - the back panel of another model (drawing, shared, the components of the reference, the name of the drawing)' );
+// a marker with a name of its own: a component the reference has no row for (its number is ours); the specifications of the model
+file_put_contents( $ov . '/drawings/front-panel-3260.json', json_encode( array( 'pins' => array( array( 'n' => 1, 'x' => 20, 'y' => 70 ), array( 'n' => 40, 'x' => 50, 'y' => 50, 'name' => 'Ejector levers', 'summary' => 'two' ),
+    array( 'n' => 5, 'x' => 50, 'y' => 50, 'name' => 'not taken: the table has a 5' ) ) ) ) );
+PanwDataHardware::$overridesDir = $ov . '/./.';
+$n3260 = PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3260' ) )['rows'][0];
+eq( array( array_values( array_filter( $n3260['parts'], function( $c ) { return $c['item'] === '40'; } ) ), array_map( function( $x ) { return $x['n'] . '>' . implode( '+', $x['items'] ); }, $n3260['pins']['front'] ),
+        count( array_filter( $n3260['parts'], function( $c ) { return $c['panel'] === 'front' && $c['item'] === '5'; } ) ) ),
+    array( array( array( 'panel' => 'front', 'item' => '40', 'name' => 'Ejector levers', 'category' => 'Other', 'summary' => 'two', 'text' => '', 'own' => TRUE ) ), array( '1>1', '40>40', '5>5' ), 1 ),
+    'hardware: a marker with a name is a component of our own (a drawing without a table); a number of the table stays the row of the table' );
+eq( array( $n3260['power'], array_map( function( $i ) { return $i['name'] . ': ' . implode( ' | ', array_column( $i['lines'], 't' ) ); }, $n3260['specs'][0]['items'] ), $n3260['specs'][0]['kind'], basename( $n3260['specs'][0]['page'] ) ),
+    array( 'AC / DC', array( 'Input voltage: AC power supplies—100 to 240VAC | DC power supplies—-48 to -60VDC', 'Power consumption: PA-3260 | Maximum—240W' ), 'electrical', 'electrical-specs-pa-3200-series.html' ),
+    'hardware: the specifications of the reference per model (read with the update), AC / DC' );
+mkdir( $tmp . '/no-overrides' );
+PanwDataHardware::$overridesDir = $tmp . '/no-overrides';
+eq( PanwData::table( $root9, 'hardware', array( 'q' => 'PA-3220' ) )['rows'][0]['pins'], array(), 'hardware: without a file no markers' );
+// the files pan-os-php ships: every one a JSON object with markers n / x / y in 0-100 (a drawing may show a number twice)
+PanwDataHardware::$overridesDir = null;
+$bad = array();
+$shipped = (array)glob( __DIR__ . '/../lib/resources/panw-hardware/drawings/*.json' );
+foreach( $shipped as $file )
+{
+    $j = json_decode( (string)file_get_contents( $file ), TRUE );
+    $ns = array();
+    foreach( (array)( $j['pins'] ?? array( 'x' ) ) as $pin )
+    {
+        if( !is_array( $pin ) || !isset( $pin['n'], $pin['x'], $pin['y'] ) || $pin['x'] < 0 || $pin['x'] > 100 || $pin['y'] < 0 || $pin['y'] > 100 )
+            $bad[basename( $file )] = TRUE;
+        $ns[$pin['n'] ?? ''] = TRUE;
+    }
+    if( !preg_match( '/^[a-z0-9][a-z0-9._-]*\\.json$/', basename( $file ) ) || count( $ns ) === 0 )
+        $bad[basename( $file )] = TRUE;
+}
+eq( array( count( $shipped ) >= 71, array_keys( $bad ) ), array( TRUE, array() ), 'hardware: the marker files of pan-os-php are well formed' );
 list( $rc, $out ) = $cli( 'source=hardware dir=' . escapeshellarg( $root9 ) . ' search=PA-3260' );
 eq( array( $rc, (bool)preg_match( "/Data ports:\\n\\s+ethernet1\\/1-1\\/4: 4x RJ-45/", $out ) ), array( 0, TRUE ), 'hardware, cli: the data ports below the row' );
 eq( array( PanwData::image( $root9, 'hardware', 'pa-3200-series-picture.gif' )[1] ?? null, PanwData::image( $root9, 'hardware', 'hardware.json' ), PanwData::image( $root9, 'hardware', '../meta.json' ),
@@ -565,7 +813,18 @@ PanwData::update( $root9, 'hardware', $fetch9 );
 eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif)$/', $u ); } ) ), 2, 'hardware: second update - only the pictures that failed (svg, m-200.png) are asked again' );
 $asked = array();
 PanwData::update( $root9, 'hardware', $fetch9, array( 'full' => TRUE ) );
-eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif|svg)$/', $u ); } ) ), 8, 'hardware: full - every picture again' );
+eq( count( array_filter( $asked, function( $u ) { return preg_match( '/\.(png|gif|svg)$/', $u ); } ) ), 10, 'hardware: full - every picture again' );
+// an update that cannot read the pages of one family (time-out): what the last update had of it stays
+$metaF = PanwData::update( $root9, 'hardware', function( string $url ) use ( $fetch9 ) {
+    if( strpos( $url, 'front-panel-3200-series' ) !== FALSE )
+        throw new RuntimeException( $url . ': Operation timed out' );
+    return $fetch9( $url );
+} );
+$kept = PanwData::table( $root9, 'hardware', array( 'family' => 'PA-3200 Series' ) )['rows'];
+eq( array( array_column( $kept, 'model' ), $kept[0]['front'], $kept[0]['back'], count( $kept[0]['parts'] ), is_file( $root9 . '/hardware/data/pa-3200-series-front-1.png' ),
+        count( array_filter( (array)$metaF['warnings'], function( $w ) { return (bool)preg_match( '/^PA-3200 Series: .*Operation timed out - models, drawings and components of the last update kept$/', $w ); } ) ) ),
+    array( array( 'PA-3220', 'PA-3250', 'PA-3260' ), array( 'pa-3200-series-front-1.png' ), array( 'pa-3200-series-back-1.png' ), 7, TRUE, 1 ),
+    'hardware: the pages of a family cannot be read - its models, drawings and components of the last update stay, the update says so' );
 // a picture that is gone: removed from the cache
 $fp = $hw . '/docs.paloaltonetworks.com' . $B . 'pa-3400-hardware-reference/pa-3400-series-overview/front-panel-3400-series.html';
 file_put_contents( $fp, str_replace( '<figure class="fig"><img data-src="/content/dam/techdocs/en_US/dita/_graphics/uv/hardware/pa-3400/PA-3430-3440-front.png" class="image lazy"></figure>', '', (string)file_get_contents( $fp ) ) );
@@ -743,6 +1002,12 @@ eq( array( $vals( 'Data ports' )[0] === PanwData::table( $root9, 'hardware', arr
     array( TRUE, array( '8', '4', '', '', '' ), array( '2', '', '', '', '' ), 'Data ports' ), 'compare: the data ports of the hardware (one line per range) and the physical ports by connector' );
 eq( array( $row( 'Product Series' )['p0'] ?? null, $row( 'FACETProduct Series' ), $row( 'Max sessions' ) ), array( 'PA-3500/3400/3200', null, null ), 'compare: FACET rows of the page left out' );
 eq( array( $row( 'App-ID firewall throughput (Appmix)' )['differs'], $t['groups']['Performance'] ?? null ), array( TRUE, '1. measured with AppMix' ), 'compare: differences marked, notes of a group' );
+// a row of numbers carries them (bars, key figures, the requirement check); a value that is no single number stays a text
+$thr = $row( 'App-ID firewall throughput (Appmix)' );
+eq( array( $thr['num']['unit'] ?? null, $thr['num']['max'] ?? null, $thr['num']['p0'] ?? null, $thr['short']['p0'] ?? null, $thr['figure'] ?? null, isset( $row( 'Family' )['num'] ) ),
+    array( 'bps', 35000.0, 35000.0, '35 Gbps', 'Firewall throughput', FALSE ), 'compare: a row of numbers - the numbers in one unit (Mbps), the largest, the short form, the key figure; no numbers for the rows of the product' );
+eq( array_map( function( $v ) { $n = PanwDataProductComparison::number( $v ); return $n === null ? null : $n['n'] . '|' . $n['unit'] . '|' . $n['short']; }, array( '7.5 Gbps', '730 Mbps', '2,200,000', '84,000', '11', '240 GB', '1/11', 'Yes', '25 (50 with a licence)', '' ) ),
+    array( '7500|bps|7.5 Gbps', '730|bps|730 Mbps', '2200000||2.2M', '84000||84K', '11||11', '240000|B|240 GB', null, null, null, null ), 'compare: number() - one number with or without a unit, nothing else' );
 $t2 = PanwData::table( $c13, 'product-comparison', array( 'products' => 'pa-3440,pa-3430', 'differences' => '1' ), 0, 500, $dirOf );
 eq( array_values( array_unique( array_column( array_filter( $t2['rows'], function( $r ) { return $r['group'] !== 'Product'; } ), 'feature' ) ) ), array( 'App-ID firewall throughput (Appmix)' ),
     'compare: only differences (the product rows stay)' );
@@ -1137,6 +1402,173 @@ $fput( $T . 'ngfw/release-notes/12-1/defaults/changes-to-default-behavior-in-pan
 // 11.2: at its address; a row without a release in brackets
 $fput( $T . 'pan-os/11-2/pan-os-release-notes/changes-to-default-behavior/changes-to-default-behavior-in-pan-os-11-2.html', '<html><body><table><tr><th>Feature</th><th>Change</th></tr>'
     . '<tr class="row"><td class="entry"><div class="p"><b>Example timer</b></div></td><td class="entry"><div class="p">In 11.2.2 and earlier the timer is one second.</div><div class="p">In 11.2.3 and later it is 30 seconds.</div></td></tr></table></body></html>' );
+// ---- licences: the part numbers of a price list, the overview of the licences, where the data comes from
+// a synthetic price list as text in the layout of its pages (what pdftotext -layout gives): header, rows with part number
+// and prices, a description over several lines (the lines before its row), a part number without a price
+$priceList = function( float $factor, array $more = array(), string $top = '' ) {
+    $out = $top . "   Group          Product                       Model     Part Name                       Description                                   USD Global Price    CAD Global Price\n";
+    $row = function( string $g, string $p, string $m, string $sku, array $desc, float $usd ) use ( &$out, $factor ) {
+        foreach( array_slice( $desc, 0, -1 ) as $d )
+            $out .= str_repeat( ' ', 82 ) . $d . "\n";
+        $out .= sprintf( "%-13s  %-28s  %-8s  %-30s  %-44s  %s      \$%s\n", $g, $p, $m, $sku, $desc[count( $desc ) - 1], rtrim( rtrim( number_format( $usd * $factor, 2, '.', '' ), '0' ), '.' ), number_format( $usd * $factor * 1.37, 2 ) );
+    };
+    foreach( array( 'PA-9410' => 100, 'PA-9420' => 200, 'PA-9450' => 900 ) as $m => $base )
+    {
+        $row( 'Product', 'Platforms', $m, 'PAN-' . $m, array( 'Palo Alto Networks ' . $m ), $base * 10 );
+        foreach( array( 'ATP' => 'Advanced Threat Prevention', 'AWF' => 'Advanced Wildfire', 'ADVURL' => 'Advanced URL Filtering', 'ADNS' => 'Advanced DNS Security' ) as $code => $name )
+            foreach( array( '' => 1, '-3YR' => 2.7, '-HA2' => 0.9, '-R' => 1 ) as $sfx => $f )
+                $row( 'Subscription', $name, $m, 'PAN-' . $m . '-' . $code . $sfx, array( $m . ', ' . $name . ' subscription,', ( $sfx === '-3YR' ? '3 years (36 months)' : '1 year (12 months)' ) . ', term.' ), $base * $f );
+        $row( 'Subscription', 'Subscription Bundle', $m, 'PAN-' . $m . '-BND-PRECISIONAI', array( $m . ', Precision AI Network Security', 'Subscription Bundle (Advanced Threat Prevention,', 'Advanced URL Filtering, Advanced Wildfire and', 'Advanced DNS Security), 1 years (12 months) term' ), $base * 3 );
+        $row( 'Support', 'Premium Support', $m, 'PAN-SVC-PREM-' . substr( $m, 3 ), array( 'Premium support year 1, ' . $m ), $base * 0.7 );
+        $row( 'Subscription', 'Lab', $m, 'PAN-' . $m . '-LAB', array( 'Palo Alto Networks ' . $m . ' Lab Unit' ), $base * 4 );
+    }
+    $row( 'Subscription', 'Threat Prevention', 'PA-9020', 'PAN-PA-9020-TP', array( 'PA-9020, Threat Prevention subscription, 1 year' ), 50 );
+    $out .= sprintf( "%-13s  %-28s  %-8s  %-30s\n", 'Subscription', 'Threat Prevention', 'PA-9020', 'PAN-PA-9020-TP-LONG-PART-NUMBER-' );
+    foreach( $more as $x )
+        $row( $x[0], $x[1], $x[2], $x[3], array( $x[4] ), $x[5] );
+    return $out;
+};
+PanwData::source( 'licences' );
+$pl = PanwDataLicences::parse( $priceList( 1 ) );
+eq( array( $pl['columns'], count( $pl['rows'] ), $pl['skipped'], $pl['effective'], $pl['rows'][17], $pl['rows'][1]['prices'] ),
+    array( array( 'USD', 'CAD' ), 61, 1, '', array( 'group' => 'Subscription', 'product' => 'Subscription Bundle', 'model' => 'PA-9410', 'sku' => 'PAN-PA-9410-BND-PRECISIONAI',
+        'description' => 'PA-9410, Precision AI Network Security Subscription Bundle (Advanced Threat Prevention, Advanced URL Filtering, Advanced Wildfire and Advanced DNS Security), 1 years (12 months) term',
+        'prices' => array( 'USD' => 300.0, 'CAD' => 411.0 ) ), array( 'USD' => 100.0, 'CAD' => 137.0 ) ),
+    'licences: the rows of a price list - the price columns by their currency, a description over several lines, a part number without a price is counted' );
+$an = function( string $sku, string $model, string $product = '', string $group = 'Subscription', string $d = '' ) { $a = PanwDataLicences::analyse( $sku, $model, $product, $group, $d );
+    return $a['kind'] . '|' . $a['licence'] . '|' . $a['code'] . '|' . $a['term'] . '|' . ( $a['renewal'] ? 'R' : '' ) . ( $a['ha'] ? 'H' : '' ) . '|' . $a['variant'] . '|' . count( $a['includes'] ); };
+eq( array( $an( 'PAN-PA-9410-ATP-HA2-3YR-R', 'PA-9410' ), $an( 'PAN-PA-9410-TP', 'PA-9410' ), $an( 'PAN-PA-9410-DLP-LAB', 'PA-9410' ), $an( 'PAN-PA-9410', 'PA-9410', 'Platforms', 'Product' ),
+        $an( 'PAN-SVC-PREM-9410-5YR', 'PA-9410', 'Premium Support', 'Support' ), $an( 'PAN-PA-9410-BND-NFR4', 'PA-9410', 'NFR' ), $an( 'PAN-PA-9410-VSYS-5', 'PA-9410', 'Accessories' ),
+        $an( 'PAN-PA-9410-SPR', 'PA-9410', 'Spares' ), $an( 'PAN-XYZ-NEW', 'Prisma', 'Something New' ),
+        PanwDataLicences::analyse( 'PAN-PA-9410-BND-X', 'PA-9410', 'Subscription Bundle', 'Subscription', 'PA-9410, Some Bundle (Advanced Threat Prevention, Advanced Wildfire and Device Security ), 1 year' )['includes'] ),
+    array( 'Subscription|Advanced Threat Prevention|ATP|3|RH||4', 'Subscription|Threat Prevention|TP|1|||3', 'Subscription|Enterprise Data Loss Prevention|DLP|1||Lab|2', 'Hardware|Platform||0|||0',
+        'Support|Premium Support|PREM|5|||0', 'Bundle|NFR bundle|BND-NFR4|1||NFR|0', 'Other|Virtual systems|VSYS-5|0|||0', 'Spare|Spares|SPR|0|||0', 'Subscription|Something New||1|||0',
+        array( 'Advanced Threat Prevention', 'Advanced WildFire', 'Device Security' ) ),
+    'licences: what a part number says - licence, term, renewal, HA pair, lab / NFR; what a subscription covers (our catalogue); a bundle holds what its description lists; an unknown licence keeps the name of the list' );
+$plSite = $tmp . '/pl-site';
+@mkdir( $plSite . '/lists.example.org/a', 0755, TRUE );
+file_put_contents( $plSite . '/lists.example.org/a/list-1.txt', $priceList( 1 ) );
+file_put_contents( $plSite . '/lists.example.org/a/list-2.txt', $priceList( 1.1, array( array( 'Subscription', 'Advanced Threat Prevention', 'PA-9460', 'PAN-PA-9460-ATP', 'PA-9460, Advanced Threat Prevention subscription, 1 year', 700 ) ), "   Effective Date: 07/01/2099\n" ) );
+file_put_contents( $plSite . '/lists.example.org/a/short.txt', "  Group   Product   Model   Part Name   Description   USD Price\nSubscription   X   PA-1   PAN-PA-1-ATP   one   5\n" );
+$plFetch = PanwData::folderFetcher( $plSite );
+$errOf = function( callable $f ): string { try { $f(); } catch( Exception $e ) { return $e->getMessage(); } return ''; };
+$t0 = time();
+$m = PanwData::update( $tmp . '/cache-pl', 'licences', $plFetch, array( 'start' => array( 'https://lists.example.org/a/list-1.txt', 'https://lists.example.org/a/list-2.txt' ) ) );
+eq( array( $m['rows'], array_map( function( $s ) { return array( $s['n'], $s['url'], $s['effective'], $s['rows'], strlen( $s['sha256'] ) ); }, $m['sources'] ), $m['sources'][0]['fetched'] >= $t0, count( $m['warnings'] ),
+        strpos( $errOf( function() use ( $tmp, $plFetch ) { PanwData::update( $tmp . '/cache-pl2', 'licences', $plFetch, array( 'start' => array( 'https://lists.example.org/a/short.txt' ) ) ); } ), 'no price list found (1 part numbers' ) !== FALSE ),
+    array( 62, array( array( 1, 'https://lists.example.org/a/list-1.txt', '', 61, 64 ), array( 2, 'https://lists.example.org/a/list-2.txt', '2099-07-01', 62, 64 ) ), TRUE, 2, TRUE ),
+    'licences: update - where the data comes from and when it was downloaded is kept per list (address, time, SHA-256, effective date, part numbers); a file without a price list is refused' );
+$t = PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'PA-9410', 'licence' => 'ATP' ) );
+eq( array( $t['total'], array_map( function( $r ) { return $r['sku'] . ' ' . $r['term'] . ' ' . $r['renewal'] . ' ' . $r['ha'] . ' ' . $r['usd'] . ' ' . $r['cad'] . ' ' . $r['change']; }, $t['rows'] ),
+        preg_replace( '/\d{4}-\d{2}-\d{2}$/', 'DAY', $t['rows'][0]['source'] ), $t['rows'][0]['includes'][0],
+        PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'change' => 'only in list 2' ) )['rows'][0]['source'] === 'lists.example.org · list-2.txt · downloaded ' . gmdate( 'Y-m-d' ) . ' · effective 2099-07-01' ),
+    array( 4, array( 'PAN-PA-9410-ATP 1 no  100 137 price changed', 'PAN-PA-9410-ATP-3YR 3 no  270 369.9 price changed', 'PAN-PA-9410-ATP-HA2 1 no yes 90 123.3 price changed', 'PAN-PA-9410-ATP-R 1 yes  100 137 price changed' ),
+        'lists.example.org · list-1.txt · downloaded DAY', 'Antivirus', TRUE ),
+    'licences: the part numbers of a model and licence - price of the first list that has it, what differs between two lists, every row names its list and the day of the download' );
+$t = PanwData::table( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9420' ) );
+$ov = array_column( $t['rows'], null, 'licence' );
+eq( array( array_keys( $t['columns'] )[0], array_keys( $ov ), $ov['Advanced Threat Prevention']['replaces'], $ov['Advanced Threat Prevention']['bundles'], $ov['Advanced Threat Prevention']['usd_from'],
+        $ov['Precision AI Network Security bundle']['includes'], $ov['Advanced WildFire']['code'], PanwData::table( $tmp . '/cache-pl', 'licences' )['rows'][0]['models'],
+        array_column( PanwData::table( $tmp . '/cache-pl', 'licences', array( 'q' => 'antivirus' ) )['rows'], 'licence' ), PanwData::table( $tmp . '/cache-pl', 'licences', array( 'kind' => 'Support' ) )['total'] ),
+    array( 'family', array( 'Precision AI Network Security bundle', 'Advanced DNS Security', 'Advanced Threat Prevention', 'Advanced URL Filtering', 'Advanced WildFire', 'Premium Support' ),
+        'Threat Prevention', array( 'Precision AI Network Security bundle' ), 200.0, array( 'Advanced Threat Prevention', 'Advanced URL Filtering', 'Advanced WildFire', 'Advanced DNS Security' ), 'AWF',
+        array( 'PA-9410', 'PA-9420', 'PA-9450' ), array( 'Advanced Threat Prevention', 'Threat Prevention' ), 1 ),
+    'licences: the overview (the default view) - one row per licence of the part numbers the filters leave: what it covers, what it replaced, its bundles, its models, the price of one year' );
+// the whole list: a product line (Prisma Access, XSIAM ...) one row per licence - its part number without term / renewal
+// / HA / lab, a short name from its description; family filter (series of the firewalls / product line); a product
+// written with one blank before the model ("Partner Enabled 4-Hour Premium Support PA-9410") is split
+file_put_contents( $plSite . '/lists.example.org/a/list-3.txt', $priceList( 1, array(
+    array( 'Subscription', 'Prisma Access', 'Prisma Access', 'PAN-PRISMA-ACCESS-MU-ENTERPRISE', 'Prisma Access User Enterprise Edition includes private app access, per user per year', 175 ),
+    array( 'Subscription', 'Prisma Access', 'Prisma Access', 'PAN-PRISMA-ACCESS-MU-ENTERPRISE-3YR', 'Prisma Access User Enterprise Edition includes private app access, 3 years', 470 ),
+    array( 'Subscription', 'Prisma Access', 'Prisma Access', 'PAN-PRISMA-ACCESS-MU-ENTERPRISE-LAB', 'Prisma Access User Enterprise Edition for LAB, per user', 35 ),
+    array( 'Subscription', 'Prisma Access', 'Prisma Access', 'PAN-PRISMA-ACCESS-CASB', 'Prisma Access NG-CASB add-on (users), per user per year', 140 ),
+    array( 'Subscription', 'XSIAM', 'XSIAM', 'PAN-XSIAM-BASE-GB', 'XSIAM Base daily ingestion in GB', 400 ),
+    array( 'Support', '', 'Partner Enabled 4-Hour Premium Support PA-9410', 'PAN-SVC-B4HR-9410', '1 year (12 months), term.', 66 ) ) ) );
+PanwData::update( $tmp . '/cache-pl3', 'licences', $plFetch, array( 'start' => array( 'https://lists.example.org/a/list-3.txt' ) ) );
+$ov3 = PanwData::table( $tmp . '/cache-pl3', 'licences', array( 'family' => 'Prisma Access' ) );
+$sup3 = PanwData::table( $tmp . '/cache-pl3', 'licences', array( 'view' => 'part numbers', 'q' => 'PAN-SVC-B4HR-9410' ) )['rows'][0];
+eq( array( array_map( function( $r ) { return $r['family'] . ' | ' . $r['product'] . ' | ' . $r['licence'] . ' | ' . $r['code'] . ' | ' . $r['skus'] . ' | ' . $r['usd_from']; }, $ov3['rows'] ),
+        PanwData::table( $tmp . '/cache-pl3', 'licences' )['total'], array_column( PanwData::table( $tmp . '/cache-pl3', 'licences' )['choices']['family'], 'label' ),
+        array( $sup3['model'], $sup3['product'], $sup3['code'], $sup3['family'] ), PanwData::table( $tmp . '/cache-pl3', 'licences', array( 'family' => 'PA-9400 Series', 'kind' => 'Support' ) )['total'] ),
+    array( array( 'Prisma Access | Prisma Access | Prisma Access NG-CASB add-on (users) | PAN-PRISMA-ACCESS-CASB | 1 | 140', 'Prisma Access | Prisma Access | Prisma Access User Enterprise Edition includes private app access | PAN-PRISMA-ACCESS-MU-ENTERPRISE | 2 | 175' ),
+        11, array( 'PA-9000 Series (1)', 'PA-9400 Series (61)', 'Prisma Access (4)', 'XSIAM (1)' ), array( 'PA-9410', 'Partner Enabled 4-Hour Premium Support', 'B4HR', 'PA-9400 Series' ), 2 ),
+    'licences: the whole list - a licence of a product line per part number (term / lab not apart), family filter and its values, a product and model in one field split' );
+
+// the model: itself (PA-941 is not PA-9410), "PA-94*" every model that starts so; -3Y as -3YR
+eq( array( PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'PA-941' ) )['total'], PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'pa-9410' ) )['total'],
+        PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'part numbers', 'model' => 'PA-94*' ) )['total'], $an( 'PAN-PA-9410-SAAS-INLINE-3Y-R', 'PA-9410' ), $an( 'PAN-SVC-4HR-PLAT-9410', 'PA-9410', '4-hr Platinum Support', 'Support' ) ),
+    array( 0, 20, 61, 'Subscription|SaaS Security Inline|SAAS-INLINE|3|R||2', 'Support|4-hr Platinum Support|4HR-PLAT|1|||0' ),
+    'licences: the model filter (exact, PA-94*: the models that start so); a term written -3Y; the level of a support part number' );
+// the matrix model x licence: the main product, per licence / support level the price of one year for one device
+$mx = PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'matrix' ) );
+eq( array( array_keys( $mx['columns'] ), $mx['total'], $mx['rows'][0], PanwData::table( $tmp . '/cache-pl', 'licences', array( 'view' => 'matrix', 'q' => '9450' ) )['rows'][0]['model'] ),
+    array( array( 'model', 'series', 'platform', 'ADNS', 'ADVURL', 'ATP', 'AWF', 'BND-PRECISIONAI', 'support:PREM' ), 3,
+        array( 'model' => 'PA-9410', 'series' => 'PA-9400 Series', 'platform' => 1000.0, 'ADNS' => 100.0, 'ADVURL' => 100.0, 'ATP' => 100.0, 'AWF' => 100.0, 'BND-PRECISIONAI' => 300.0, 'support:PREM' => 70.0 ), 'PA-9450' ),
+    'licences: the matrix model x licence (models with a main product; the price of one year, one device)' );
+// the composition of an offer (calc): main product, HA pair (the second device with the HA part numbers), term, the
+// licences of a bundle not twice, support per device, further part numbers; what can still be added
+$co = PanwData::calculate( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9420', 'ha' => 'yes', 'quantity' => '2', 'subscriptions' => 'ATP,AWF', 'support' => 'PREM', 'extras' => 'PAN-PA-9410-LAB:1,PAN-NOT-THERE:2' ) );
+$lineOf = function( array $r ) { return $r['section'] . ' ' . $r['sku'] . ' ' . $r['qty'] . ' ' . $r['usd_unit'] . ' ' . $r['usd'] . ' ' . $r['usd_ha'] . ' ' . $r['note']; };
+eq( array( $co['title'], array_map( $lineOf, $co['rows'] ), array_column( $co['summary'], 'value', 'label' )['Devices'], array_column( $co['summary'], 'value', 'label' )['Total USD'], $co['warnings'] ),
+    array( 'Composition: PA-9420 HA pair x 2', array(
+        'Selection PAN-PA-9420 4 2000 8000  two devices per HA pair', 'Selection PAN-PA-9420-ATP 2 200 400  ', 'Selection PAN-PA-9420-ATP-HA2 2 180 360  second device of the HA pair',
+        'Selection PAN-PA-9420-AWF 2 200 400  ', 'Selection PAN-PA-9420-AWF-HA2 2 180 360  second device of the HA pair', 'Selection PAN-SVC-PREM-9420 4 140 560  every device of the HA pair',
+        'Selection PAN-PA-9410-LAB 1 400 400  a part number of PA-9410', 'Total    10480  ',
+        'Can be added PAN-PA-9420-BND-PRECISIONAI  600   ', 'Can be added PAN-PA-9420-ADNS  200  180 HA device: PAN-PA-9420-ADNS-HA2', 'Can be added PAN-PA-9420-ADVURL  200  180 HA device: PAN-PA-9420-ADVURL-HA2' ),
+        '4 (2 HA pairs)', '10,480.00', array( 'PAN-NOT-THERE: not in the price list' ) ),
+    'licences: composition - HA pair x 2 (hardware and support per device, a subscription per pair: first device + HA device), further part numbers, what can be added' );
+$co = PanwData::calculate( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9410', 'term' => '3', 'subscriptions' => 'BND-PRECISIONAI,ATP' ) );
+eq( array( array_map( $lineOf, array_values( array_filter( $co['rows'], function( $r ) { return $r['section'] !== 'Can be added'; } ) ) ), $co['warnings'],
+        array_column( array_filter( $co['rows'], function( $r ) { return $r['section'] === 'Can be added'; } ), 'note', 'sku' ) ),
+    array( array( 'Selection PAN-PA-9410 1 1000 1000  ', 'Selection PAN-PA-9410-ATP-3YR 1 270 270  ', 'Total    1270  ' ),
+        array( 'BND-PRECISIONAI: no part number for PA-9410, 3 years in the price list' ),
+        array( 'PAN-PA-9410-ADNS-3YR' => '', 'PAN-PA-9410-ADVURL-3YR' => '', 'PAN-PA-9410-AWF-3YR' => '' ) ),
+    'licences: composition - a licence the list has not for the term: a warning; what can be added is of that term' );
+$co = PanwData::calculate( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9410', 'subscriptions' => 'BND-PRECISIONAI,ATP', 'ha' => 'yes', 'renewal' => 'no' ) );
+eq( array( array_column( array_filter( $co['rows'], function( $r ) { return $r['section'] === 'Selection'; } ), 'note', 'sku' ), $co['warnings'],
+        array_column( array_filter( $co['rows'], function( $r ) { return $r['section'] === 'Can be added'; } ), 'note', 'sku' ) ),
+    array( array( 'PAN-PA-9410' => 'two devices per HA pair', 'PAN-PA-9410-BND-PRECISIONAI' => 'second device of the HA pair - the list has no HA part number: full price' ),
+        array( 'Precision AI Network Security bundle: no HA part number in the list - the second device at full price', 'Advanced Threat Prevention is part of Precision AI Network Security bundle - not added a second time' ),
+        array( 'PAN-PA-9410-ADNS' => 'part of Precision AI Network Security bundle', 'PAN-PA-9410-ADVURL' => 'part of Precision AI Network Security bundle', 'PAN-PA-9410-AWF' => 'part of Precision AI Network Security bundle', 'PAN-SVC-PREM-9410' => '' ) ),
+    'licences: composition - a bundle: its licences not a second time (and marked in what can be added); no HA part number of a bundle: full price, a warning' );
+$co = PanwData::calculate( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9020', 'subscriptions' => 'TP' ) );
+$form = PanwData::source( 'licences' )->calcForm( $tmp . '/cache-pl/licences' );
+eq( array( array_column( array_filter( $co['rows'], function( $r ) { return $r['section'] === 'Selection'; } ), 'sku' ), $co['warnings'], array_column( $form['model']['choices'], 'value' ),
+        array_column( $form['subscriptions']['choices'], 'value' ), $form['product']['choices'][0]['for'],
+        $errOf( function() use ( $tmp ) { PanwData::calculate( $tmp . '/cache-pl', 'licences', array( 'model' => 'PA-9410', 'product' => 'PAN-PA-9420' ) ); } ),
+        $errOf( function() use ( $tmp ) { PanwData::calculate( $tmp . '/cache-pl', 'licences', array() ); } ) ),
+    array( array( 'PAN-PA-9020-TP' ), array( 'PA-9020: no main product in the price list (end of sale?) - licences and support only' ), array( 'PA-9020', 'PA-9410', 'PA-9420', 'PA-9450', 'PA-9460' ),
+        array( 'BND-PRECISIONAI', 'ADNS', 'ATP', 'ADVURL', 'AWF', 'TP' ), array( 'PA-9410' ),
+        'product: PAN-PA-9420 is no main product of PA-9410 (PAN-PA-9410)', 'model: choose a model (model=PA-440)' ),
+    'licences: composition - a model without main product (end of sale: licences and support), the choices of the form, a main product of another model, no model' );
+// a lab: the lab unit as main product, the lab part numbers of the licences (the lab bundle with what it holds), the
+// support of the device; a licence without a lab part number: a warning
+file_put_contents( $plSite . '/lists.example.org/a/list-4.txt', $priceList( 1, array(
+    array( 'Subscription', 'Subscription Bundle', 'PA-9410', 'PAN-PA-9410-BND-LAB4', 'PA-9410, Lab bundle subscription (Advanced Threat Prevention, Advanced URL Filtering), 1 year', 95 ),
+    array( 'Subscription', 'Device Security', 'PA-9410', 'PAN-PA-9410-DEVICE-SEC-LAB', 'PA-9410, Device Security subscription, Lab subscription 1 year (12 months), term.', 150 ) ) ) );
+PanwData::update( $tmp . '/cache-pl4', 'licences', $plFetch, array( 'start' => array( 'https://lists.example.org/a/list-4.txt' ) ) );
+$co = PanwData::calculate( $tmp . '/cache-pl4', 'licences', array( 'model' => 'PA-9410', 'lab' => 'yes', 'subscriptions' => 'BND-LAB4,AWF', 'support' => 'PREM' ) );
+$labForm = PanwData::source( 'licences' )->calcForm( $tmp . '/cache-pl4/licences' );
+eq( array( $co['title'], array_map( function( $r ) { return $r['section'] . ' ' . $r['sku'] . ' ' . $r['usd_unit'] . ' ' . implode( '+', $r['includes'] ); }, $co['rows'] ), $co['warnings'],
+        array_map( function( $c ) { return $c['value'] . ( $c['lab'] ? ' lab' : '' ); }, array_values( array_filter( $labForm['product']['choices'], function( $c ) { return $c['group'] === 'PA-9410'; } ) ) ),
+        $errOf( function() use ( $tmp ) { PanwData::calculate( $tmp . '/cache-pl4', 'licences', array( 'model' => 'PA-9410', 'lab' => 'yes', 'product' => 'PAN-PA-9410' ) ); } ) ),
+    array( 'Composition: PA-9410 lab', array( 'Selection PAN-PA-9410-LAB 400 ', 'Selection PAN-PA-9410-BND-LAB4 95 Advanced Threat Prevention+Advanced URL Filtering', 'Selection PAN-SVC-PREM-9410 70 ', 'Total   ',
+        'Can be added PAN-PA-9410-DEVICE-SEC-LAB 150 Discovery and classification of devices (IoT, OT, IT)+Risk assessment per device+Policy recommendations for the firewall' ),
+        array( 'AWF: no lab part number for PA-9410, 1 year in the price list' ), array( 'PAN-PA-9410', 'PAN-PA-9410-LAB lab' ), 'product: PAN-PA-9410 is no lab unit of PA-9410 (PAN-PA-9410-LAB)' ),
+    'licences: composition of a lab - the lab unit, lab bundle and lab licences, the support of the device; the lab units as main products of the form' );
+// the lists of an update: given, else the ones of the last update, else the default; https only, at most 4
+eq( array( PanwDataLicences::lists( array(), null ), PanwDataLicences::lists( array(), array( 'sources' => array( array( 'url' => 'https://a.example.org/x.pdf' ) ) ) ),
+        PanwDataLicences::lists( array( 'default', 'https://b.example.org/y.pdf' ), null ), PanwData::source( 'licences' )->hostsFor( array( 'sources' => array( array( 'url' => 'https://a.example.org/x.pdf' ) ) ), array() ),
+        $errOf( function() { PanwDataLicences::lists( array( 'http://a.example.org/x.pdf' ), null ); } ), $errOf( function() { PanwDataLicences::lists( array( 'https://a.example.org/x,y.pdf' ), null ); } ),
+        $errOf( function() { PanwDataLicences::lists( array( 'https://a.b.cd/1', 'https://a.b.cd/2', 'https://a.b.cd/3', 'https://a.b.cd/4', 'https://a.b.cd/5' ), null ); } ),
+        PanwData::source( 'hardware' )->hostsFor( null, array( 'https://x.example.org/' ) ), PanwData::source( 'licences' )->startOption(), PanwData::source( 'hardware' )->startOption() ),
+    array( array( PanwDataLicences::URL ), array( 'https://a.example.org/x.pdf' ), array( PanwDataLicences::URL, 'https://b.example.org/y.pdf' ), array( 'a.example.org' ),
+        'price list: an https:// address of a file, not "http://a.example.org/x.pdf"', 'price list: an https:// address of a file, not "https://a.example.org/x,y.pdf"', 'price list: at most 4 lists',
+        array( 'docs.paloaltonetworks.com', 'www.paloaltonetworks.com' ), TRUE, FALSE ),
+    'licences: the lists of an update (start=, else the lists of the last update, else the default; "default"), their hosts; another source keeps its hosts' );
+$m = PanwData::update( $tmp . '/cache-pl', 'licences', $plFetch );
+eq( array_column( $m['sources'], 'url' ), array( 'https://lists.example.org/a/list-1.txt', 'https://lists.example.org/a/list-2.txt' ), 'licences: an update without start= reads the lists of the last update' );
+
 // the New Features site: cards (12.1: two, 11.2: one, 10.2: not there)
 $card = function( string $title, string $rel, string $upd, string $body ) {
     return '<div class="coveo-results-card"><div class="coveo-results-title-container"><h2 class="coveo-results-title">' . $title . '</h2></div>'

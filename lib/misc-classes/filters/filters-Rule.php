@@ -280,12 +280,19 @@ RQuery::$defaultFilters['rule']['to']['operators']['has.only'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
+        // a PBF rule has no 'to' zone: FALSE - the filter is not for it
+        if( $object->isPbfRule() || $object->to === null )
+            return FALSE;
         return $object->to->centralStore()->find( $value );
     }
 );
 RQuery::$defaultFilters['rule']['to']['operators']['has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
+
+        // a PBF rule has no 'to' zone
+        if( $rule->isPbfRule() || $rule->to === null )
+            return FALSE;
 
         if( $rule->to->isAny() )
             return FALSE;
@@ -323,6 +330,10 @@ RQuery::$defaultFilters['rule']['to']['operators']['has.from.query'] = array(
 RQuery::$defaultFilters['rule']['to']['operators']['all.has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
+
+        // a PBF rule has no 'to' zone
+        if( $rule->isPbfRule() || $rule->to === null )
+            return FALSE;
 
         if( $rule->to->isAny() )
             return FALSE;
@@ -455,6 +466,8 @@ RQuery::$defaultFilters['rule']['from']['operators']['is.in.file'] = array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->value}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {
@@ -496,6 +509,8 @@ RQuery::$defaultFilters['rule']['to']['operators']['is.in.file'] = array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->value}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {
@@ -509,6 +524,10 @@ RQuery::$defaultFilters['rule']['to']['operators']['is.in.file'] = array(
         }
         else
             $list = &$context->cachedList;
+
+        // a PBF rule has no 'to' zone
+        if( $object->isPbfRule() || $object->to === null )
+            return FALSE;
 
         $return = FALSE;
         foreach( $list as $zone => $truefalse )
@@ -1021,6 +1040,8 @@ RQuery::$commonFilters['src-dst']['xxx-get.file'] = function (RuleRQueryContext 
         if( $text === FALSE )
             derr("cannot open file '{$context->value}");
 
+        // ( a file without a line: an empty list - before: foreach() over null )
+        $list = array();
         $lines = explode("\n", $text);
         foreach( $lines as $line )
         {
@@ -1139,11 +1160,8 @@ RQuery::$defaultFilters['rule']['src.ip.count']['operators']['>,<,=,!'] = array(
         if( $operator == '=' )
             $operator = '==';
 
-        $overallCounter = 0;
-        foreach( $members as $member )
-        {
-            $overallCounter += $member->getIPcount();
-        }
+        // each address once, also when members overlap
+        $overallCounter = Address::countIPs( $members );
 
         if( $overallCounter == FALSE )
             return FALSE;
@@ -1166,11 +1184,8 @@ RQuery::$defaultFilters['rule']['dst.ip.count']['operators']['>,<,=,!'] = array(
         if( $operator == '=' )
             $operator = '==';
 
-        $overallCounter = 0;
-        foreach( $members as $member )
-        {
-            $overallCounter += $member->getIPcount();
-        }
+        // each address once, also when members overlap
+        $overallCounter = Address::countIPs( $members );
 
         if( $overallCounter == FALSE )
             return FALSE;
@@ -1578,6 +1593,9 @@ RQuery::$defaultFilters['rule']['dst']['operators']['has.recursive.from.query'] 
 );
 RQuery::$defaultFilters['rule']['service']['operators']['has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
+        // a rule type without a list of services ( NAT: one service, … ) does not match
+        if( !isset($context->object->services) || $context->object->services === null )
+            return FALSE;
         if( $context->object->services->count() == 0 )
             return FALSE;
 
@@ -1609,6 +1627,9 @@ RQuery::$defaultFilters['rule']['service']['operators']['has.from.query'] = arra
 );
 RQuery::$defaultFilters['rule']['service']['operators']['has.recursive.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
+        // a rule type without a list of services ( NAT: one service, … ) does not match
+        if( !isset($context->object->services) || $context->object->services === null )
+            return FALSE;
         if( $context->object->services->count() == 0 )
             return FALSE;
 
@@ -1806,7 +1827,7 @@ RQuery::$defaultFilters['rule']['group-tag']['operators']['is.regex'] = array(
 RQuery::$defaultFilters['rule']['app']['operators']['is.any'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
-        return ($rule->isSecurityRule() || $rule->isQoSRule()) && $rule->apps->isAny();
+        return ($rule->isSecurityRule() || $rule->isQoSRule() || $rule->isPbfRule()) && $rule->apps->isAny();
     },
     'arg' => FALSE,
     'ci' => array(
@@ -1821,13 +1842,14 @@ RQuery::$defaultFilters['rule']['app']['operators']['has'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
-        return $object->apps->parentCentralStore->find( $value );
+        // a rule type without applications: not for this rule
+        return isset( $object->apps ) ? $object->apps->parentCentralStore->find( $value ) : FALSE;
     },
 );
 RQuery::$defaultFilters['rule']['app']['operators']['has.nocase'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
-        return ($rule->isSecurityRule() || $rule->isQoSRule()) && $rule->apps->hasApp($context->value, FALSE) === TRUE;
+        return isset( $rule->apps ) && $rule->apps->hasApp($context->value, FALSE) === TRUE;
     },
     'arg' => TRUE,
     'ci' => array(
@@ -1974,7 +1996,7 @@ RQuery::$defaultFilters['rule']['app']['operators']['custom.has.signature'] = ar
 );
 RQuery::$defaultFilters['rule']['app']['operators']['has.from.query'] = array(
     'Function' => function (RuleRQueryContext $context) {
-        if( $context->object->apps->count() == 0 )
+        if( !isset( $context->object->apps ) || $context->object->apps->count() == 0 )
             return FALSE;
 
         if( $context->value === null || !isset($context->nestedQueries[$context->value]) )
@@ -2090,6 +2112,9 @@ RQuery::$defaultFilters['rule']['service']['operators']['has'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
+        // FALSE: a rule type without a list of services ( NAT, … ) - the filter is not for it
+        if( !isset($object->services) || $object->services === null )
+            return FALSE;
         return $object->services->parentCentralStore->find( $value );
     }
 );
@@ -2112,6 +2137,11 @@ RQuery::$defaultFilters['rule']['service']['operators']['has.only'] = array(
     },
     'arg' => TRUE,
     'argObjectFinder' => function( $object, $value ) {
+        // a NAT rule has one service, looked up from the location of the rule; FALSE: a rule type without services
+        if( $object->isNatRule() )
+            return isset($object->owner->owner->serviceStore) ? $object->owner->owner->serviceStore->find( $value ) : FALSE;
+        if( !isset($object->services) || $object->services === null )
+            return FALSE;
         return $object->services->parentCentralStore->find( $value );
     }
 );
@@ -3136,6 +3166,10 @@ RQuery::$defaultFilters['rule']['secprof']['operators']['has.from.query'] = arra
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
 
+        // only these rule types have security profiles
+        if( !$rule->isSecurityRule() && !$rule->isDefaultSecurityRule() )
+            return FALSE;
+
         if( $context->object->securityProfileIsBlank() )
             return FALSE;
 
@@ -3185,6 +3219,10 @@ RQuery::$defaultFilters['rule']['secprofgroup']['operators']['has.from.query'] =
     'Function' => function (RuleRQueryContext $context) {
         $rule = $context->object;
 
+        // only these rule types have security profiles
+        if( !$rule->isSecurityRule() && !$rule->isDefaultSecurityRule() )
+            return FALSE;
+
         if( $context->object->securityProfileIsBlank() )
             return FALSE;
 
@@ -3215,6 +3253,10 @@ RQuery::$defaultFilters['rule']['secprofgroup']['operators']['has.from.query'] =
         }
         else
             $secprof_objects = $rule->securityProfiles();
+
+        // ( a rule with single profiles, or with a group that is not found, has no group to ask )
+        if( !isset($tmp_group) || $tmp_group === null )
+            return FALSE;
 
         if( $rQuery->matchSingleObject(array('object' => $tmp_group, 'nestedQueries' => &$context->nestedQueries)) )
             return TRUE;
@@ -3573,6 +3615,14 @@ RQuery::$defaultFilters['rule']['location']['operators']['is.type.deviceonprem']
     'arg' => FALSE,
     'help' => 'returns TRUE if object location is DeviceOnPrem'
 );
+// a rule in a place whose configuration is pushed nowhere ( ReachedDevices ): SCM folder / snippet, Panorama device group
+RQuery::$defaultFilters['rule']['location']['operators']['is.unused'] = array(
+    'Function' => function (RuleRQueryContext $context) {
+        return ReachedDevices::isUnused( ReachedDevices::locationOfRule( $context->object ) ) === TRUE;
+    },
+    'arg' => FALSE,
+    'help' => "TRUE for a rule whose location reaches no firewall: SCM / Prisma Access - a folder with no firewall and no Prisma Access deployment in it or below it, or a snippet attached to no such place (as type=device 'folder is.unused' / 'snippet is.unused'); Panorama - a device group with no firewall in it or in the device groups below it ('shared': no firewall in any device group). The target of a rule is not looked at (see exportToExcel … ReachedDevices). FALSE on a firewall. e.g. 'filter=(location is.unused)'"
+);
 RQuery::$defaultFilters['rule']['rule']['operators']['is.unused.fast'] = array(
     'Function' => function (RuleRQueryContext $context) {
         $object = $context->object;
@@ -3774,6 +3824,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.any'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_IsAny') )
+            return FALSE;
         return $rule->userID_IsAny();
     },
     'arg' => FALSE,
@@ -3794,6 +3847,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.known'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_IsKnown') )
+            return FALSE;
         return $rule->userID_IsKnown();
     },
     'arg' => FALSE,
@@ -3814,6 +3870,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.unknown'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_IsUnknown') )
+            return FALSE;
         return $rule->userID_IsUnknown();
     },
     'arg' => FALSE,
@@ -3834,6 +3893,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.prelogon'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_IsPreLogon') )
+            return FALSE;
         return $rule->userID_IsPreLogon();
     },
     'arg' => FALSE,
@@ -3855,6 +3917,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['has'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_getUsers') )
+            return FALSE;
         $users = $rule->userID_getUsers();
 
         if (in_array($context->value, $users)) {
@@ -3882,6 +3947,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['has.regex'] = array(
         if( $rule->isDefaultSecurityRule() )
             return FALSE;
 
+        // a rule type without users ( captive portal, … ) does not match
+        if( !method_exists($rule, 'userID_getUsers') )
+            return FALSE;
         $users = $rule->userID_getUsers();
 
         foreach( $users as $user )
@@ -3925,6 +3993,8 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.in.file'] = array(
             if( $text === FALSE )
                 derr("cannot open file '{$context->value}");
 
+            // ( a file without a line: an empty list - before: foreach() over null )
+            $list = array();
             $lines = explode("\n", $text);
             foreach( $lines as $line )
             {
@@ -3945,6 +4015,9 @@ RQuery::$defaultFilters['rule']['user']['operators']['is.in.file'] = array(
             $searchString = str_replace( "\\", "\\\\", $listuser);
             $searchString = "/".$searchString."/";
 
+            // a rule type without users ( captive portal, … ) does not match
+            if( !method_exists($object, 'userID_getUsers') )
+                return FALSE;
             $users = $object->userID_getUsers();
 
             foreach( $users as $user )
@@ -4887,3 +4960,32 @@ RQuery::$defaultFilters['rule']['nat.security.mismatch']['operators']['has'] = a
         'input' => 'input/panorama-8.0.xml'
     )
 );
+
+// FROM / TO of a rule is not always a list of zones: an interface based PBF rule has a list of interfaces as FROM, a
+// PBF rule has no TO. The filters above are written for zones - for such a rule they do not match ( before: "Call to
+// undefined method InterfaceContainer::…()" / a call on null with ruletype=any or ruletype=pbf ).
+foreach( array('from', 'to') as $zoneField )
+{
+    foreach( RQuery::$defaultFilters['rule'][$zoneField]['operators'] as $zoneOperator => $zoneDefinition )
+    {
+        foreach( array('Function', 'argObjectFinder') as $zoneCallable )
+        {
+            if( !isset($zoneDefinition[$zoneCallable]) || !is_callable($zoneDefinition[$zoneCallable]) )
+                continue;
+            $zoneInner = $zoneDefinition[$zoneCallable];
+            if( $zoneCallable == 'Function' )
+                RQuery::$defaultFilters['rule'][$zoneField]['operators'][$zoneOperator][$zoneCallable] = function (RuleRQueryContext $context) use ($zoneInner, $zoneField) {
+                    if( !( $context->object->$zoneField instanceof ZoneRuleContainer ) )
+                        return FALSE;
+                    return $zoneInner($context);
+                };
+            else
+                RQuery::$defaultFilters['rule'][$zoneField]['operators'][$zoneOperator][$zoneCallable] = function ($object, $value) use ($zoneInner, $zoneField) {
+                    if( !( $object->$zoneField instanceof ZoneRuleContainer ) )
+                        return FALSE;
+                    return $zoneInner($object, $value);
+                };
+        }
+    }
+}
+unset($zoneField, $zoneOperator, $zoneDefinition, $zoneCallable, $zoneInner);

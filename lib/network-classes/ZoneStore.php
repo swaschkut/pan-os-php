@@ -50,6 +50,43 @@ class ZoneStore extends ObjStore
 
 
     /**
+     * As ObjStore::load_from_domxml, but a zone that is already here as a placeholder becomes the zone that is loaded:
+     * a folder of an SCM configuration loads its rules before its zones, so a rule that names a zone of its own folder
+     * made a placeholder (TMP) for it - the zone loaded afterwards was a second object of the same name, and the rule
+     * kept the placeholder (no zone protection profile, 'missing'). The references of the placeholder stay.
+     */
+    public function load_from_domxml(DOMElement $xml)
+    {
+        $this->xmlroot = $xml;
+
+        foreach( $this->xmlroot->childNodes as $node )
+        {
+            if( $node->nodeType != XML_ELEMENT_NODE )
+                continue;
+
+            /** @var DOMElement $node */
+            if( $this->skipEmptyXmlObjects && !$node->hasChildNodes() )
+            {
+                mwarning('XML element had no child, it was skipped', $node);
+                continue;
+            }
+
+            $name = DH::findAttribute('name', $node);
+            if( $name !== FALSE && isset($this->nameIndex[$name]) && $this->nameIndex[$name]->isTmp() )
+            {
+                $this->nameIndex[$name]->load_from_domxml($node);
+                continue;
+            }
+
+            $newObj = new $this->classn('**tmp**', $this);
+            $newObj->load_from_domxml($node);
+
+            $this->o[] = $newObj;
+            $this->nameIndex[$newObj->name()] = $newObj;
+        }
+    }
+
+    /**
      * looks for a zone named $name ,return that Zone object, null if not found
      * @param string $name
      * @return Zone

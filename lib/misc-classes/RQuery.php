@@ -141,6 +141,8 @@ class RQuery
             $this->contextObject = new SecurityProfileGroupRQueryContext($this);
         elseif( $this->objectType == 'schedule' )
             $this->contextObject = new ScheduleRQueryContext($this);
+        elseif( $this->objectType == 'variable' )
+            $this->contextObject = new VariableRQueryContext($this);
         elseif( $this->objectType == 'edl' )
             $this->contextObject = new EDLRQueryContext($this);
         elseif( $this->objectType == 'region' )
@@ -568,6 +570,20 @@ class RQuery
 
         $this->argument = $subtext;
 
+        // a regular expression that does not compile is said here, when the filter is read ( before: the PHP warning of
+        // preg_match() at the first object )
+        if( $this->operator === 'regex' || substr($this->operator, -6) === '.regex' )
+        {
+            set_error_handler(function() { return TRUE; });
+            $compiles = preg_match($subtext, '') !== FALSE;
+            restore_error_handler();
+            if( !$compiles && strpos($subtext, '$$') === FALSE && strpos($subtext, '%') === FALSE )
+            {
+                $errorMessage = "'" . $subtext . "' is no valid regular expression ( give it with delimiters: /text/ ) in expression '$text'";
+                return FALSE;
+            }
+        }
+
         // 'eval' filters with a math operator ( refcount > 1 ): the value has to be a number - said here, when the
         // filter is read, and not for every object
         if( $isMathOp && isset($this->refOperator['eval']) && !isset($this->refOperator['argObjectFinder']) && !is_numeric($subtext) )
@@ -790,6 +806,7 @@ require_once 'filters/filters-VirtualWire.php';
 require_once 'filters/filters-SecurityProfile.php';
 require_once 'filters/filters-SecurityProfileGroup.php';
 require_once 'filters/filters-Schedule.php';
+require_once 'filters/filters-Variable.php';
 require_once 'filters/filters-EDL.php';
 require_once 'filters/filters-Device.php';
 require_once 'filters/filters-DHCP.php';

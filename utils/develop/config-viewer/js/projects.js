@@ -92,7 +92,13 @@ async function showProject(pid) {
         const iSource = el('select', {}, el('option', { value: 'candidate', text: 'candidate configuration' }), el('option', { value: 'running', text: 'running configuration' }));
         const sourceField = field('Configuration', iSource);
         // SCM: the scope of the import - chosen at the first import, changed later by the owner
-        const sc = p.import_scope || { kind: 'all', areas: p.scm_areas, egress: true, config_scope: [] };
+        // not chosen yet: the default of the viewer (objects + policies - the other parts are chosen on purpose)
+        const sc = p.import_scope || p.import_scope_default || { kind: 'config', areas: [], egress: false, config_scope: ['objects', 'policies'] };
+        // what each part cost at the last import that read it (manifest.json of the SCM export)
+        const tm = p.import_timing || null;
+        const dur = sec => sec >= 90 ? Math.round(sec / 60) + ' min' : Math.round(sec) + ' s';
+        const costOf = x => x ? ' – last time ' + dur(x.seconds) : (tm ? ' – not measured yet' : '');
+        const isNew = a => !!(tm && tm.known_areas && tm.known_areas.length && !tm.known_areas.includes(a));
         const scopeLocked = !!p.import_scope && !owner;
         const AREA_LABEL = { infra: 'Infrastructure', 'service-connections': 'Service connections', 'remote-networks': 'Remote networks', 'mobile-users': 'Mobile users',
             'explicit-proxy': 'Explicit proxy', 'prisma-browser': 'Prisma Browser', iam: 'Identity & Access' };
@@ -100,12 +106,35 @@ async function showProject(pid) {
             [['config', 'configuration only'], ['areas', 'configuration + selected areas'], ['all', 'all (the areas of today)'], ['future', 'all, also future areas']]
                 .map(([v, t]) => el('option', { value: v, text: t, selected: sc.kind === v })));
         const box = (v, label, on) => { const c = el('input', { type: 'checkbox', value: v, checked: on, disabled: scopeLocked }); return [c, el('label', { class: 'chk' }, c, ' ' + label)]; };
-        const areaBoxes = (p.scm_areas || []).map(a => box(a, AREA_LABEL[a] || a, (sc.areas || p.scm_areas).includes(a)));
+        const areaBoxes = (p.scm_areas || []).map(a => box(a, (AREA_LABEL[a] || a) + (isNew(a) ? ' (new)' : '') + costOf(tm && tm.areas ? tm.areas[a] : null),
+            (sc.areas || p.scm_areas).includes(a)));
         const egressBox = box('egress', 'egress IPs (needs Infrastructure: its API key)', sc.egress !== false);
-        const cfgBoxes = (p.scm_config_groups || []).map(g => box(g, g, !sc.config_scope || sc.config_scope.length === 0 || sc.config_scope.includes(g)));
+        const cfgBoxes = (p.scm_config_groups || []).map(g => box(g, g + (tm && tm.groups && tm.groups[g] ? ' (' + tm.groups[g].types + ' types)' : '') + costOf(tm && tm.groups ? tm.groups[g] : null),
+            !sc.config_scope || sc.config_scope.length === 0 || sc.config_scope.includes(g)));
         const areaRow = el('div', { class: 'row scopeareas' }, ...areaBoxes.map(x => x[1]), egressBox[1]);
+        // at least one group of the configuration: an empty list meant "all" and read the whole configuration unasked
+        const scopeChecked = () => { if (!cfgBoxes.some(x => x[0].checked)) throw new Error('tick at least one group of the configuration (all five = the whole configuration)'); };
         const scopeOf = () => ({ kind: sKind.value, areas: areaBoxes.filter(x => x[0].checked).map(x => x[0].value), egress: egressBox[0].checked,
             config_scope: cfgBoxes.filter(x => x[0].checked).map(x => x[0].value) });
+        // what the import reads and what it leaves out - with the time each part cost last time
+        const scopeSummary = el('p', { class: 'muted scopesummary' });
+        const summarize = () => {
+            const s2 = scopeOf();
+            if (!s2.config_scope.length) { scopeSummary.className = 'error scopesummary'; scopeSummary.textContent = 'No group of the configuration ticked - tick at least one (all five = the whole configuration).'; return; }
+            scopeSummary.className = 'muted scopesummary';
+            const groups = s2.config_scope;
+            const areas = s2.kind === 'config' ? [] : s2.kind === 'areas' ? s2.areas : (p.scm_areas || []);
+            const skipGroups = (p.scm_config_groups || []).filter(g => !groups.includes(g));
+            const skipAreas = (p.scm_areas || []).filter(a => !areas.includes(a));
+            let sec = 0, known = true;
+            groups.forEach(g => { const x = tm && tm.groups && tm.groups[g]; if (x) sec += x.seconds; else known = false; });
+            areas.forEach(a => { const x = tm && tm.areas && tm.areas[a]; if (x) sec += x.seconds; else known = false; });
+            scopeSummary.textContent = 'The import reads: configuration (' + groups.join(', ') + ')' + (areas.length ? ', ' + areas.map(a => AREA_LABEL[a] || a).join(', ') : '')
+                + (s2.kind !== 'config' && s2.egress ? ', egress IPs' : '')
+                + (tm ? (known ? ' – last time about ' + dur(sec) : ' – last time at least ' + dur(sec) + ' (not every part measured yet)') : '')
+                + '. Not read: ' + ([...skipGroups, ...skipAreas.map(a => AREA_LABEL[a] || a)].join(', ') || 'nothing') + '.';
+        };
+        [sKind, egressBox[0], ...areaBoxes.map(x => x[0]), ...cfgBoxes.map(x => x[0])].forEach(c => c.addEventListener('change', summarize));
         sKind.addEventListener('change', () => { areaRow.hidden = sKind.value !== 'areas'; });
         // the egress IPs need Infrastructure (the API key comes from its settings)
         const infraBox = areaBoxes.find(x => x[0].value === 'infra');
@@ -114,15 +143,18 @@ async function showProject(pid) {
             infraBox[0].addEventListener('change', () => { if (!infraBox[0].checked) egressBox[0].checked = false; });
         }
         areaRow.hidden = sc.kind !== 'areas';
-        const scopeHint = el('span', { class: 'muted', text: p.import_scope ? '' : 'not chosen yet - saved with the first SCM import (or here)' });
+        const scopeHint = el('span', { class: 'muted', text: p.import_scope ? '' : 'not chosen yet: the default reads objects + policies of the configuration only (until 2.1.63 an import without a chosen scope read everything) - saved with the first SCM import (or here)' });
         const scopeField = el('div', { class: 'scmscope' }, el('h3', { text: 'SCM import: scope' }), el('div', { class: 'row' }, field('Scope of the SCM import' + (scopeLocked ? ' (the owner changes it)' : ''), sKind),
             scopeHint,
             scopeLocked ? null : el('button', { type: 'button', text: 'Save scope', onclick: () => run(async () => {
                 // saved without drawing the project again: the key chosen above stays
+                scopeChecked();
                 const x = await api('PUT', base + '/import-scope', scopeOf());
                 p.import_scope = x.import_scope; scopeHint.textContent = 'saved'; scopeHint.className = 'ok';
                 message('scope of the SCM import saved'); }) })), areaRow,
-            el('div', { class: 'row' }, el('span', { class: 'muted', text: 'configuration:' }), ...cfgBoxes.map(x => x[1]), el('span', { class: 'muted', text: '(none ticked = all)' })));
+            el('div', { class: 'row' }, el('span', { class: 'muted', text: 'configuration:' }), ...cfgBoxes.map(x => x[1]), el('span', { class: 'muted', text: '(at least one)' })),
+            scopeSummary);
+        summarize();
         const importStatus = el('span', { class: 'muted' });
         const importBtn = el('button', { class: 'primary', type: 'submit', text: 'Import' });
         // while an import runs: the button is off and the state next to it (one import of a project at a time)
@@ -133,7 +165,7 @@ async function showProject(pid) {
                 if (!x) return;
                 if (x.state === 'queued' || x.state === 'running') { importStatus.className = 'muted'; importStatus.textContent = 'import ' + x.state + ' …'; return; }
                 clearInterval(t); importBtn.disabled = false;
-                if (x.state === 'done') { importStatus.className = 'ok'; importStatus.textContent = 'import done - a new version'; message('import done - a new version'); await showProject(pid); }
+                if (x.state === 'done') { importStatus.className = 'ok'; importStatus.textContent = 'import done - a new version'; const note = 'import done - a new version' + (x.error ? '. Attention: ' + x.error : ''); await showProject(pid); message(note, x.error ? 'error' : undefined); }
                 else { importStatus.className = 'error'; importStatus.textContent = 'import ' + x.state + ': ' + (x.error || 'see Runs and project files'); }
             }, 2000);
             state.timers.push(t);
@@ -153,6 +185,9 @@ async function showProject(pid) {
             why ? el('p', { class: 'muted', text: why }) :
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
                 const k = usable.find(x => x.kid === iKey.value);
+                if (k && k.kind === 'scm' && !scopeLocked) {
+                    try { scopeChecked(); } catch (e) { importStatus.className = 'error'; importStatus.textContent = e.message; throw e; }
+                }
                 importStatus.className = 'muted'; importStatus.textContent = 'starting …';
                 let job;
                 try {
@@ -294,6 +329,7 @@ async function showProject(pid) {
     const plug = state.meta.plugins || { runs: {}, kinds: {}, plugins: [] };
     const fKind = el('select', {}, el('option', { value: 'playbook', text: 'playbook JSON' }), el('option', { value: 'bp', text: 'BP JSON' }),
         el('option', { value: 'difffilter', text: 'diff filter JSON (type=diff)' }),
+        el('option', { value: 'validation', text: 'validation rules JSON (type=config-validation)' }),
         Object.entries(plug.kinds).map(([k, title]) => el('option', { value: k, text: title })));
     const fFile = el('input', { type: 'file', required: true });
     const filesCard = el('div', { class: 'card' }, el('h2', { text: 'Project files' }),
@@ -304,13 +340,15 @@ async function showProject(pid) {
         }); } }, field('Kind', fKind), field('File', fFile), el('button', { class: 'primary', type: 'submit', text: 'Upload' })) : null,
         canWrite && !limited ? el('div', { class: 'row' },
             el('button', { type: 'button', text: 'New playbook (editor)', onclick: () => openEditor('playbook', pid, null, () => showProject(pid)) }),
-            el('button', { type: 'button', text: 'New BP JSON (editor)', onclick: () => openEditor('bp', pid, null, () => showProject(pid)) })) : null,
+            el('button', { type: 'button', text: 'New BP JSON (editor)', onclick: () => openEditor('bp', pid, null, () => showProject(pid)) }),
+            el('button', { type: 'button', text: 'New validation rules: device (editor)', title: 'a copy of the device rules shipped with pan-os-php (type=config-validation)', onclick: () => openEditor('validation', pid, null, () => showProject(pid), 'device') }),
+            el('button', { type: 'button', text: 'New validation rules: network (editor)', title: 'a copy of the network rules shipped with pan-os-php (type=config-validation)', onclick: () => openEditor('validation', pid, null, () => showProject(pid), 'network') })) : null,
         files.files.length === 0 ? el('p', { class: 'muted', text: 'No files.' }) :
         table(['File', 'Kind', 'Created', 'By', 'Size', ''], files.files.map(f => el('tr', {},
             el('td', { text: f.name }), el('td', {}, el('span', { class: 'badge', text: f.kind })), el('td', { text: fmtTime(f.created) }), el('td', { text: f.created_by || '' }),
             el('td', { text: fmtSize(f.size) }),
             el('td', {}, el('a', { href: API + '/' + base + '/files/' + f.fid + '/download', text: 'Download' }), ' ',
-                canWrite && !limited && (f.kind === 'playbook' || f.kind === 'bp') ? el('button', { type: 'button', text: 'Edit', title: 'open a copy in the editor - saving makes a new file',
+                canWrite && !limited && (f.kind === 'playbook' || f.kind === 'bp' || f.kind === 'validation') ? el('button', { type: 'button', text: 'Edit', title: 'open a copy in the editor - saving makes a new file',
                     onclick: () => openEditor(f.kind, pid, f, () => showProject(pid)) }) : null, ' ',
                 canWrite && !limited ? el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
                     if (!confirm('Delete the file "' + f.name + '"?')) return;
@@ -326,6 +364,7 @@ async function showProject(pid) {
         const rVersion = el('select', { required: true }, configs.configs.map(c => el('option', { value: c.cid, text: versionText(c), title: c.note || null })));
         const rType = el('select', {}, el('option', { value: 'stats', text: 'stats (BPA figures)' }), el('option', { value: 'playbook', text: 'playbook' }),
             el('option', { value: 'diff', text: 'diff (compare two versions)' }),
+            el('option', { value: 'config-validation', text: 'config validation (device / network settings)' }),
             canWrite ? el('option', { value: 'psk-list', text: 'IKE gateways / PSK list' }) : null,
             Object.entries(plug.runs).map(([k, r]) => el('option', { value: k, text: r.title })));
         // predefined playbooks (shipped with pan-os-php, turned on by an administrator) and the playbook files of the project
@@ -339,10 +378,14 @@ async function showProject(pid) {
         // playbook options for large configurations (type=playbook: subprocess, memorythreshold, debugmemory, removestagefiles)
         const oSub = el('input', { type: 'checkbox' }), oThr = el('input', { type: 'number', min: 64, max: 1048576, step: 64, placeholder: 'MB', class: 'narrow' });
         const oDbg = el('input', { type: 'checkbox' }), oRm = el('input', { type: 'checkbox' });
+        // inmemory: one process holds the configuration - not together with a process per step
+        const oMem = el('input', { type: 'checkbox', onchange: () => { if (oMem.checked) oSub.checked = false; } });
+        oSub.addEventListener('change', () => { if (oSub.checked) oMem.checked = false; });
         const pbOpts = el('details', { class: 'pbopts' }, el('summary', { text: 'Options for large configurations' }),
-            el('div', { class: 'row' }, field('Every step its own process (subprocess)', oSub), field('Own process above (memorythreshold, MB)', oThr),
+            el('div', { class: 'row' }, field('Configuration in memory (inmemory)', oMem), field('Every step its own process (subprocess)', oSub), field('Own process above (memorythreshold, MB)', oThr),
                 field('Memory use in run.log (debugmemory)', oDbg), field('Remove stage files (removestagefiles)', oRm)),
-            el('p', { class: 'muted', text: 'subprocess: every step runs as its own PHP process, its memory is free again afterwards - slower, needs least memory. memorythreshold: only steps that start while the run uses more than this many MB run as their own process. The memory a run may use at all is set by the administrator of the computer (VIEWER_RUN_MEMORY).' }));
+            el('p', { class: 'muted', text: 'inmemory: the configuration is loaded once and every step works on it in memory, it is saved once at the end - much faster on a large configuration, the same result (it needs the memory of one loaded configuration, with set commands of a second copy of its XML). '
+                + 'subprocess: every step runs as its own PHP process, its memory is free again afterwards - slower, needs least memory. memorythreshold: only steps that start while the run uses more than this many MB run as their own process. The memory a run may use at all is set by the administrator of the computer (VIEWER_RUN_MEMORY).' }));
         // a second playbook whose steps run after the first, in the same run (e.g. stats and security profile overviews of the result)
         const rThen = el('select', { title: 'the steps of this playbook run after the first one, in the same run - e.g. the stats and the security profile overviews of the result' },
             el('option', { value: '', text: '- none -' }), ownPb.map(f => el('option', { value: f.fid, text: f.name })));
@@ -372,6 +415,15 @@ async function showProject(pid) {
         dMode.addEventListener('change', () => { otherFields.hidden = dMode.value !== 'versions'; nameFields.hidden = dMode.value !== 'names'; });
         const diffFields = el('span', { class: 'row' }, field('Compare', dMode), otherFields, nameFields, field('Set commands file1 → file2', dSet),
             field('No rule order check', dOrder));
+        // config validation: the settings of the version against a rule set - of the firewall / Panorama itself, a template,
+        // a template stack (the effective value) or the stack of a firewall
+        const vTarget = el('input', { value: 'device', maxlength: 80, list: 'cvTargets', title: 'device (the firewall / Panorama itself) | template:<name> | template-stack:<name> | template-stack:any | firewall:<serial>' });
+        const vTargets = el('datalist', { id: 'cvTargets' }, ['device', 'template-stack:any', 'template-stack:', 'template:', 'firewall:'].map(v => el('option', { value: v })));
+        const vArea = el('select', {}, el('option', { value: '', text: 'device + network' }), el('option', { value: 'device', text: 'device' }), el('option', { value: 'network', text: 'network' }));
+        const vRules = el('select', {}, el('option', { value: '', text: 'the rules shipped with pan-os-php' }), files.files.filter(f => f.kind === 'validation').map(f => el('option', { value: f.fid, text: f.name })));
+        const vAll = el('input', { type: 'checkbox' });
+        const validationFields = el('span', { class: 'row' }, field('Target', vTarget), vTargets, field('Area', vArea), field('Rules', vRules), field('Also list what is fulfilled / off', vAll),
+            el('span', { class: 'muted', text: 'Read only. Result files: config-validation.html, config-validation.json. Panorama: "device" is Panorama itself - the settings of the firewalls are in the template stacks.' }));
         const pbField = field('Playbook', rPlaybook), locField = field('Location', rLocation), bpField = field('BP JSON', rBp), versionField = field('Version', rVersion);
         // another pan-os-php image for a stats / playbook run (e.g. the same playbook with an older release): the names
         // the installation lists - no field when it lists none
@@ -400,12 +452,13 @@ async function showProject(pid) {
             pbField.hidden = pbOpts.hidden = rType.value !== 'playbook'; locField.hidden = rType.value !== 'stats';
             thenField.hidden = rType.value !== 'playbook' || ownPb.length === 0;
             diffFields.hidden = rType.value !== 'diff';
+            validationFields.hidden = rType.value !== 'config-validation';
             imageField.hidden = !runImages.length || (rType.value !== 'stats' && rType.value !== 'playbook');
             pskFields.hidden = rType.value !== 'psk-list';
             if (rType.value === 'psk-list') { if (!pskNoVersion.parentNode) rVersion.prepend(pskNoVersion); }
             else if (pskNoVersion.parentNode) { if (rVersion.value === '') rVersion.selectedIndex = 1; pskNoVersion.remove(); }
             versionField.firstChild.textContent = rType.value === 'diff' ? 'Version (file1, the original)' : 'Version';
-            bpField.hidden = (!!pr && !pr.bp) || rType.value === 'diff' || rType.value === 'psk-list';
+            bpField.hidden = (!!pr && !pr.bp) || rType.value === 'diff' || rType.value === 'psk-list' || rType.value === 'config-validation';
             // a run type without a version (its input is a project file)
             versionField.hidden = !!pr && pr.input === 'none';
             rVersion.required = !versionField.hidden && rType.value !== 'psk-list';
@@ -456,6 +509,8 @@ async function showProject(pid) {
                             : r.type === 'ldap-discover' ? 'LDAP servers of ' + ((r.args || []).find(a => a.startsWith('x-ldap-discover-target=')) || '').slice(23)
                             : r.type === 'ldap' ? 'LDAP ' + ((r.args || []).find(a => a.startsWith('x-ldap-target=')) || '').slice(14).replace(/^auto:/, 'automatic: ')
                             : r.type === 'import' ? 'from ' + ((r.args || []).find(a => a.startsWith('x-import-target=')) || '').slice(16).replace(/^panos:/, '').replace(/^scm:/, 'SCM TSG ')
+                                + ((r.args || []).some(a => a.startsWith('x-import-sync=')) ? ' - sync of ' + ((r.args || []).find(a => a.startsWith('x-import-sync=')) || '').slice(14)
+                                    + ((r.args || []).some(a => a.startsWith('x-import-syncloc=')) ? ' of ' + ((r.args || []).find(a => a.startsWith('x-import-syncloc=')) || '').slice(17) : '') : '')
                             : r.type === 'psk-list' ? [r.cid ? (configs.configs.find(c => c.cid === r.cid) || { name: '(deleted version)' }).name : null,
                                 (r.args || []).some(a => a.startsWith('x-psk-target=')) ? 'firewalls of SCM TSG ' + ((r.args || []).find(a => a.startsWith('x-psk-target=')) || '').slice(17) : null].filter(Boolean).join(' + ')
                             : !r.cid ? '-' : (configs.configs.find(c => c.cid === r.cid) || { name: '(deleted version)' }).name }),
@@ -468,6 +523,9 @@ async function showProject(pid) {
                                 if (openFiles.has(r.jid)) openFiles.delete(r.jid); else openFiles.add(r.jid);
                                 await drawRuns();
                             }) }), ' ',
+                            // an SCM import: its whole export (JSON), run.log and out.xml as one zip - as long as the run exists
+                            r.type === 'import' && r.state === 'done' && (r.args || []).some(a => a.startsWith('x-import-target=scm:'))
+                                ? [el('a', { class: 'button', href: API + '/' + base + '/runs/' + r.jid + '/zip', title: 'all files of this SCM export (JSON), run.log and the converted configuration as one zip', text: 'Download zip' }), ' '] : null,
                             // the figures of this stats run compared with another one (e.g. the same playbook with two images)
                             // the result configuration of this run in a diff with the one of another run (pick two)
                             canWrite && r.has_result && r.cid && runs.filter(x => x.has_result).length > 1
@@ -511,13 +569,18 @@ async function showProject(pid) {
                         sl.map(f => el('span', { class: 'filelink' }, el('a', { href: API + '/' + base + '/runs/' + r.jid + '/sensitive/' + encodeURIComponent(f.name), text: f.name,
                             onclick: (ev) => { if (!confirm(f.name + ' can be downloaded ONCE - it is removed afterwards. Keep it safe. Download now?')) { ev.preventDefault(); return; } setTimeout(() => refreshRuns(), 1500); } }),
                             el('span', { class: 'muted', text: ' ' + fmtSize(f.size) + ', until ' + fmtTime(f.expires) })))) : null;
-                    return [row, el('tr', {}, el('td', { colspan: 7, class: 'wrap' }, sens, fl.length === 0 ? el('span', { class: 'muted', text: 'no files' }) :
+                    return [row, el('tr', {}, el('td', { colspan: 7, class: 'wrap' }, sens,
+                        fl.length > 1 ? el('p', {}, el('a', { class: 'button', href: API + '/' + base + '/runs/' + r.jid + '/zip', text: 'Download all as zip' }),
+                            el('span', { class: 'muted', text: ' ' + fl.length + ' files, ' + fmtSize(fl.reduce((n, f) => n + f.size, 0)) + ' before compression' })) : null,
+                        fl.length === 0 ? el('span', { class: 'muted', text: 'no files' }) :
                         // a text file opens in a tab of its own (js/run-file.js), with its download next to it; other files download
                         fl.map(f => { const dl = API + '/' + base + '/runs/' + r.jid + '/files/' + f.name.split('/').map(encodeURIComponent).join('/');
                             return el('span', { class: 'filelink' },
                                 runFileViewable(f.name) ? el('a', { href: runFileLink(pid, r.jid, f.name), target: '_blank', rel: 'noopener', title: 'show the file in a new tab', text: f.name }) : el('a', { href: dl, text: f.name }),
                                 el('span', { class: 'muted', text: ' ' + fmtSize(f.size) }),
-                                runFileViewable(f.name) ? el('a', { class: 'filedl', href: dl, title: 'download ' + f.name, text: 'download' }) : null); }))) ];
+                                runFileViewable(f.name) ? el('a', { class: 'filedl', href: dl, title: 'download ' + f.name, text: 'download' }) : null,
+                                // a large file: also as a zip
+                                f.size > RUN_FILE_ZIP_FROM ? el('a', { class: 'filedl', href: dl + '?zip=1', title: 'download ' + f.name + '.zip - the same file, compressed', text: 'zip' }) : null); }))) ];
                 })));
             return runs.some(r => r.state === 'waiting' || r.state === 'queued' || r.state === 'running');
         }
@@ -532,6 +595,7 @@ async function showProject(pid) {
                     if (!rPlaybook.value) throw new Error('choose a playbook (upload one under "Project files")');
                     if (rPlaybook.value.startsWith('predefined:')) body.predefined = rPlaybook.value.slice(11); else body.playbook = rPlaybook.value;
                     if (rThen.value) body.then = rThen.value;
+                    if (oMem.checked) body.inmemory = true;
                     if (oSub.checked) body.subprocess = true;
                     if (oThr.value) body.memorythreshold = oThr.value;
                     if (oDbg.checked) body.debugmemory = true;
@@ -551,6 +615,13 @@ async function showProject(pid) {
                         if (dXpath.value.trim()) body.xpath = dXpath.value.trim();
                         if (dFilter.value) { if (body.xpath) throw new Error('either a diff filter or an XPath'); body.filter = dFilter.value; }
                     }
+                }
+                else if (rType.value === 'config-validation') {
+                    delete body.bp;
+                    body.target = vTarget.value.trim() || 'device';
+                    if (vArea.value) body.area = vArea.value;
+                    if (vRules.value) body.rules = vRules.value;
+                    if (vAll.checked) body.all = true;
                 }
                 else if (rType.value === 'psk-list') {
                     delete body.bp;
@@ -577,7 +648,7 @@ async function showProject(pid) {
                 await api('POST', base + (noVersion ? '' : '/configs/' + rVersion.value) + '/' + rType.value + '/runs', body);
                 message('run queued');
                 await refreshRuns();
-            }); } }, field('Run', rType), versionField, diffFields, pskFields, pbField, thenField, locField, plugFields, bpField, imageField, el('button', { class: 'primary', type: 'submit', text: 'Start run' }), pbOpts),
+            }); } }, field('Run', rType), versionField, diffFields, validationFields, pskFields, pbField, thenField, locField, plugFields, bpField, imageField, el('button', { class: 'primary', type: 'submit', text: 'Start run' }), pbOpts),
             runsBody);
         // while a run is open: refresh the list
         let openRuns = await drawRuns();

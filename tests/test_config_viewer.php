@@ -33,7 +33,7 @@ function eq( $actual, $expected, $msg )
 
 // ---- plug-ins: the example plug-in and three that must be refused
 $plugins = $data . '-plugins';
-foreach( array( 'example', 'wrongapi', 'othername', 'badargs', 'mig', 'pg', 'badpage', 'badtable', 'ap', 'badappr', 'sec', 'img', 'badimg', 'mx' ) as $d )
+foreach( array( 'example', 'wrongapi', 'othername', 'badargs', 'mig', 'pg', 'badpage', 'badtable', 'ap', 'badappr', 'sec', 'img', 'badimg', 'badexp', 'mx' ) as $d )
     mkdir( $plugins . '/' . $d, 0700, TRUE );
 copy( $viewer . '/examples/plugins/example/plugin.php', $plugins . '/example/plugin.php' );
 file_put_contents( $plugins . '/wrongapi/plugin.php', "<?php return array( 'api' => 99, 'name' => 'wrongapi' );" );
@@ -47,9 +47,14 @@ foreach( array( 'badenv' => "'PANOSPHP_VIEWER_DATA' => '/tmp'", 'badenv2' => "'P
 // a run type that can use another pan-os-php image (field of kind "image"); two such fields are refused
 file_put_contents( $plugins . '/img/plugin.php', "<?php return array( 'api' => 1, 'name' => 'img', 'runs' => array( 'show' => array( 'tool' => 'address',
     'fields' => array( array( 'name' => 'release', 'kind' => 'image', 'label' => 'Release' ) ),
+    // raw data its HTML result may ask for
+    'exports' => array( 'spg' => array( 'title' => 'Profile groups', 'type' => 'securityprofilegroup', 'fields' => array( 'TotalUse' ) ), 'defaults' => array( 'type' => 'rule', 'ruletype' => 'defaultsecurity' ) ),
     'args' => function( \$run ) { return array( 'location=shared', 'actions=exportToExcel:addresses-' . ( \$run->image() !== '' ? \$run->image() : 'viewer' ) . '.html' ); } ) ) );" );
 file_put_contents( $plugins . '/badimg/plugin.php', "<?php return array( 'api' => 1, 'name' => 'badimg', 'runs' => array( 'r' => array( 'tool' => 'address',
     'fields' => array( array( 'name' => 'a', 'kind' => 'image' ), array( 'name' => 'b', 'kind' => 'image' ) ), 'args' => function( \$run ) { return array(); } ) ) );" );
+// an export of a run type names a type and its kind, nothing else gets through (here: a filter hidden in the type)
+file_put_contents( $plugins . '/badexp/plugin.php', "<?php return array( 'api' => 1, 'name' => 'badexp', 'runs' => array( 'r' => array( 'tool' => 'address',
+    'exports' => array( 'x' => array( 'type' => 'address filter=(name eq a)' ) ), 'args' => function( \$run ) { return array(); } ) ) );" );
 file_put_contents( $plugins . '/badargs/plugin.php', "<?php return array( 'api' => 1, 'name' => 'badargs', 'runs' => array(
     'in' => array( 'tool' => 'address', 'args' => function( \$run ) { return array( 'in=/etc/passwd' ); } ),
     'out' => array( 'tool' => 'address', 'args' => function( \$run ) { return array( 'actions=display', 'out=/tmp/x.xml' ); } ) ) );" );
@@ -189,14 +194,67 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
 MX
 );
 file_put_contents( $plugins . '/pg/plugin.php', "<?php return array( 'api' => 2, 'name' => 'pg', 'title' => 'Pages',
+    // run types without a version and without a result configuration: they read the project - the export of the newest
+    // import of a role, a result file of the newest run of another run type of the plug-in
+    'runs' => array(
+        'cmp' => array( 'title' => 'Compare A with B', 'tool' => 'scm-compare', 'input' => 'none',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'out=' . \$run->out( 'compare' ) ); } ),
+        'next' => array( 'title' => 'Next step', 'tool' => 'scm-compare', 'input' => 'none',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ),
+                'name-map=' . \$run->result( 'cmp', 'compare/diff.json' ), 'out=' . \$run->out( 'compare' ) ); } ),
+        'badres' => array( 'tool' => 'scm-compare', 'input' => 'none', 'args' => function( \$run ) { return array( 'name-map=' . \$run->result( 'cmp', '../diff.json' ) ); } ),
+        'badrun' => array( 'tool' => 'scm-compare', 'input' => 'none', 'args' => function( \$run ) { return array( 'name-map=' . \$run->result( 'nosuch', 'diff.json' ) ); } ),
+        // runs that reach the tenant of a role with the key of the person, for what was approved in the review block rv:
+        // 'dry' reads, 'send' writes (only after a dry of the same approval, once per result)
+        'dry' => array( 'title' => 'Dry', 'tool' => 'scm-compare', 'input' => 'none', 'tenant' => array( 'role' => 'target', 'write' => FALSE ), 'approval' => 'mig/rv',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'name-map=' . \$run->approved(),
+                'ignore-fields=' . basename( \$run->approvedResult( 'compare/diff.json' ) ), 'out=' . \$run->out( 'compare' ) ); } ),
+        'send' => array( 'title' => 'Send', 'tool' => 'scm-compare', 'input' => 'none', 'tenant' => array( 'role' => 'target', 'write' => TRUE ), 'approval' => 'mig/rv',
+            'needs' => array( 'run' => 'dry', 'max_age' => 600 ), 'once' => TRUE,
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'out=' . \$run->out( 'compare' ) ); } ),
+        // 'fin' finishes what 'send' did (follows): writes without an approval of its own, reads a result of the send run - also of one that failed
+        'fin' => array( 'title' => 'Fin', 'tool' => 'scm-compare', 'input' => 'none', 'tenant' => array( 'role' => 'target', 'write' => TRUE ), 'follows' => 'send',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'name-map=' . \$run->result( 'send', 'sent/done.json', TRUE ), 'out=' . \$run->out( 'compare' ) ); } ),
+        // 'pf' gets a file the viewer builds from the page mig of the project (pageFile); 'pfnone': the page gives nothing
+        'pf' => array( 'title' => 'Pf', 'tool' => 'scm-compare', 'input' => 'none',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ),
+                'name-map=' . \$run->pageFile( 'mig', function( ViewerPluginPage \$page ) { return array( 'schema' => 'test-page-file', 'runs' => count( \$page->runs() ) > 0, 'role' => \$page->role( 'target' )['name'] ?? null ); } ),
+                'out=' . \$run->out( 'compare' ) ); } ),
+        'pfnone' => array( 'title' => 'Pfnone', 'tool' => 'scm-compare', 'input' => 'none',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ),
+                'ignore-fields=' . var_export( \$run->pageFile( 'mig', function( \$page ) { return null; } ), TRUE ), 'out=' . \$run->out( 'compare' ) ); } ),
+        // 'stw' writes into the secret store of the plug-in in the project (its result folder is the store), 'str' reads it
+        'stw' => array( 'title' => 'Stw', 'tool' => 'scm-compare', 'input' => 'none', 'store' => 'write',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'out=' . \$run->store() . '/cmp' ); } ),
+        'str' => array( 'title' => 'Str', 'tool' => 'scm-compare', 'input' => 'none', 'store' => 'read',
+            'args' => function( \$run ) { return array( 'left=' . \$run->roleExport( 'source' ), 'right=' . \$run->roleExport( 'target' ), 'name-map=' . \$run->store() . '/cmp/diff.json', 'out=' . \$run->out( 'compare' ) ); } ),
+        'pfbad' => array( 'title' => 'Pfbad', 'tool' => 'scm-compare', 'input' => 'none',
+            'args' => function( \$run ) { return array( 'name-map=' . \$run->pageFile( 'nosuch', function( \$page ) { return array(); } ) ); } ) ),
     'projectTypes' => array( 'tmig' => array( 'title' => 'Tenant migration', 'roles' => array(
         'source' => array( 'title' => 'Tenant A', 'kind' => 'scm' ), 'target' => array( 'title' => 'Tenant B', 'kind' => 'scm', 'write' => TRUE ) ) ) ),
     'pages' => array( 'mig' => array( 'title' => 'Migration', 'projectTypes' => array( 'tmig' ), 'blocks' => array(
+            // a review: the items of the result of the run cmp, each approved or not (the viewer checks and cuts what the plug-in gives)
+            array( 'name' => 'rv', 'kind' => 'review', 'title' => 'Review', 'run' => 'cmp', 'file' => 'compare/diff.json',
+                'items' => function( \$d, \$page ) { return array(
+                    'head' => array( array( 'label' => 'Left', 'value' => 'TSG ' . \$d['left']['tsg_id'], 'sub' => 'B: ' . ( \$page->role( 'target' )['target'] ?? '-' ) ) ),
+                    'items' => array(
+                        array( 'id' => 'op-1', 'group' => array( 'area one', 'folder x', 'dropped' ), 'title' => 'first', 'badge' => 'update', 'tone' => 'change', 'text' => 'changed: subnets', 'needs' => array( 'op-2' ),
+                            'fields' => array( array( 'name' => 'subnets', 'before' => array( '10.1.0.0/24', '10.2.0.0/24' ), 'after' => array( '10.1.0.0/24' ) ),
+                                array( 'name' => 'nested', 'hint' => 'left_only', 'before' => null, 'after' => array( 'a' => array( 'b' => TRUE ) ) ),
+                                array( 'name' => 'long', 'kept' => TRUE, 'before' => str_repeat( 'x', 9000 ), 'after' => str_repeat( 'x', 9000 ) ) ) ),
+                        array( 'id' => 'op-2', 'group' => array( 'area one', 'folder x' ), 'title' => 'second', 'badge' => 'create', 'tone' => 'add', 'values_title' => 'New', 'values' => array( array( 'name' => 'name', 'value' => 'second' ) ) ),
+                        array( 'id' => 'op-3', 'group' => array( 'area two' ), 'title' => 'waits', 'locked' => 'op-9 is blocked: secret missing' ),
+                        array( 'id' => 'op-4', 'group' => array( 'area two' ), 'title' => 'needs a locked one', 'needs' => array( 'op-3' ) ),
+                        array( 'id' => 'op-5', 'group' => array( 'area two' ), 'title' => 'needs one that is not there', 'needs' => array( 'op-77' ), 'tone' => 'purple', 'notes' => array( 'a note' ) ),
+                        array( 'id' => 'op-6', 'title' => 'alone' ) ),
+                    'excluded' => array( array( 'group' => 'infra / locations', 'badge' => 'create', 'reason' => 'read-only', 'names' => array( 'one', 'two' ) ) ),
+                    'sections' => array( array( 'title' => 'Exceptions', 'columns' => array( 'Rule', 'Field' ), 'rows' => array( array( 'built-in', 'spn_name' ) ) ), array( 'title' => 'Warnings', 'lines' => array( 'w1' ) ) ) ); } ),
             array( 'name' => 'tenants', 'kind' => 'form', 'fields' => array( array( 'name' => 'note', 'type' => 'text' ) ),
                 'defaults' => function( \$page ) {
                     \$a = \$page->role( 'source' ); \$b = \$page->role( 'target' );
                     return array( 'note' => array( 'value' => '', 'hint' => 'A: ' . ( \$a['target'] ?? '-' ) . ', B: ' . ( \$b['target'] ?? '-' ) . ', write B: ' . ( !empty( \$b['write'] ) ? 'yes' : 'no' )
-                        . ', infra of A: ' . json_encode( \$page->scmPa( 'infra', 'shared-infrastructure-settings', 'source' ) ) ) );
+                        . ', infra of A: ' . json_encode( \$page->scmPa( 'infra', 'shared-infrastructure-settings', 'source' ) )
+                        . ', export of A: ' . json_encode( \$page->roleExport( 'source' ) ) ) );
                 } ) ) ),
         'settings' => array( 'title' => 'Settings of tenant B', 'text' => 'new values',
         'blocks' => array(
@@ -567,6 +625,33 @@ eq( array( $locsAt( 'shared' ), $locsAt( 'any' ), $locsAt( 'predefined' ) ), arr
 $r = $alice->call( 'GET', $RO . '/object?type=securityprofile&securityprofiletype=virus&location=predefined&name=default' );
 eq( array( status( $r ), $r[1]['row']['readonly'] ?? null, strpos( (string)( $r[1]['xml'] ?? '' ), '<entry name="default"' ) === 0, array_key_exists( 'history', $r[1] ?? array() ) ? $r[1]['history'] : 'x' ),
     array( 200, 'predefined', TRUE, null ), 'predefined: the window of a predefined virus profile - read only, XML of predefined.xml, no history' );
+// the other profiles (type=profile, one menu entry per profiletype): decryption profile, HIP object / profile, data
+// pattern - each list holds its kind only, the columns and the window show the settings
+$prXml = str_replace( '</service-group>', '</service-group><profiles><decryption><entry name="same"><ssl-protocol-settings><min-version>tls1-2</min-version></ssl-protocol-settings></entry></decryption>'
+    . '<hip-objects><entry name="same"><host-info><criteria><managed>yes</managed></criteria></host-info></entry></hip-objects>'
+    . '<hip-profiles><entry name="hip-1"><match>"same"</match></entry></hip-profiles>'
+    . '<data-objects><entry name="dp-1"><description>synthetic</description></entry></data-objects></profiles>'
+    . '<rulebase><decryption><rules><entry name="d-1"><from><member>any</member></from><to><member>any</member></to><source><member>any</member></source>'
+    . '<destination><member>any</member></destination><service><member>any</member></service><category><member>any</member></category><source-user><member>any</member></source-user>'
+    . '<action>decrypt</action><type><ssl-forward-proxy/></type><profile>same</profile></entry></rules></decryption></rulebase>', file_get_contents( $here . '/input/group-members.xml' ) );
+$r = $alice->call( 'POST', $roP . '/configs', null, array( 'profiles.xml', $prXml ) );
+$PR = $roP . '/configs/' . ( $r[1]['cid'] ?? '' );
+$prList = array();
+foreach( array( 'decryption', 'hip-objects', 'hip-profiles', 'data-objects', 'gtp' ) as $pt )
+    $prList[$pt] = array_column( $alice->call( 'GET', $PR . '/objects?type=profile&profiletype=' . $pt . '&location=any' )[1]['rows'] ?? array( array( 'name' => 'no answer' ) ), 'type', 'name' );
+eq( $prList, array( 'decryption' => array( 'same' => 'DecryptionProfile' ), 'hip-objects' => array( 'same' => 'HipObjectsProfile' ), 'hip-profiles' => array( 'hip-1' => 'HipProfilesProfile' ),
+    'data-objects' => array( 'dp-1' => 'DataObjectsProfile' ), 'gtp' => array() ), 'type=profile: every profiletype lists its kind only' );
+$r = $alice->call( 'GET', $PR . '/object?type=profile&profiletype=decryption&location=vsys1&name=same' );
+$r2 = $alice->call( 'GET', $PR . '/object?type=profile&profiletype=hip-objects&location=vsys1&name=same' );
+eq( array( status( $r ), $r[1]['row']['ssl-protocol-settings'] ?? null, status( $r2 ), $r2[1]['row']['host-info'] ?? null, strpos( (string)( $r[1]['xml'] ?? '' ), '<min-version>tls1-2</min-version>' ) !== FALSE ),
+    array( 200, array( 'min-version: tls1-2' ), 200, array( 'criteria/managed: yes' ), TRUE ), 'type=profile: the window has the settings and the XML of this kind (the same name in two kinds)' );
+$r = $alice->call( 'GET', $PR . '/references?type=profile&profiletype=decryption&location=vsys1&name=same' );
+eq( array( status( $r ), strpos( json_encode( $r[1] ), '"d-1"' ) !== FALSE ), array( 200, TRUE ), 'type=profile: the references of a decryption profile name its decryption rule' );
+eq( status( $alice->call( 'GET', $PR . '/objects?type=profile&profiletype=nope&location=any' ) ), 400, 'type=profile: unknown profiletype - 400' );
+preg_match_all( "/^        '([a-z-]+)' => '\w+ProfileStore',$/m", (string)file_get_contents( $here . '/../utils/lib/PROFILEUTIL.php' ), $prTypes );
+eq( array( count( $prTypes[1] ) >= 11, array_values( array_diff( $prTypes[1], ViewerApp::PROFILETYPES ) ), array_values( array_diff( ViewerApp::PROFILECLASSES, ViewerApp::PROFILETYPES ) ),
+    array_values( array_filter( $prTypes[1], function( $t ) use ( $viewer ) { return strpos( (string)file_get_contents( $viewer . '/app.js' ), "profiletype: '" . $t . "'" ) === FALSE; } ) ) ),
+    array( TRUE, array(), array(), array() ), 'type=profile: the viewer knows every profiletype of pan-os-php and has a menu entry for it' );
 eq( status( $alice->call( 'DELETE', $roP ) ), 200, 'read only: the test project removed (its worker stops)' );
 for( $i = 0; $i < 50 && count( glob( $data . '/projects/*/work/*.pid' ) ) > 1; $i++ )
     usleep( 100000 );
@@ -1214,6 +1299,13 @@ foreach( array_column( $pc[1]['endpoints'] ?? array(), 'endpoint' ) as $epn )
     $byEp[$epn] = $alice->call( 'GET', $EG . '/scm/pa/infra/bbbb2222/compare/aaaa1111?ep=' . $epn )[1];
 $prun = $alice->call( 'POST', $EG . '/scm-pa/runs', array( 'kid' => 'nokey', 'page' => 'infra' ) );
 $pbad = $alice->call( 'GET', $EG . '/scm/pa/nopage' );
+$pdlp = $alice->call( 'GET', $EG . '/scm/pa/dlp' );
+eq( array( status( $pdlp ), $pdlp[1]['page'] ?? null, array_key_exists( 'endpoints', (array)$pdlp[1] ) ? $pdlp[1]['endpoints'] : 'x', in_array( 'dlp', $alice->call( 'GET', $EG )[1]['scm_areas'] ?? array(), TRUE ) ), array( 200, 'dlp', null, TRUE ),
+    'SCM tab Enterprise DLP: the page of the area dlp of scm_pa_export.php ( all its endpoints ); the SCM import reads the area as well' );
+$pcie = $alice->call( 'GET', $EG . '/scm/pa/cie' ); $plic = $alice->call( 'GET', $EG . '/scm/pa/licences' );
+eq( array( status( $pcie ), status( $plic ), count( $pcie[1]['not_checked'] ?? array() ) > 0 && (bool)preg_grep( '/CA chains/', $pcie[1]['not_checked'] ), $plic[1]['not_checked'] ?? null,
+        count( array_intersect( array( 'cie', 'tenant' ), $alice->call( 'GET', $EG )[1]['scm_areas'] ?? array() ) ) ), array( 200, 200, TRUE, array(), 2 ),
+    'SCM tab Cloud Identity Engine / Licences and instances: the pages of the areas cie and tenant; the page of CIE names what no API returns ( not checked ); the SCM import reads both areas' );
 $pdel = $alice->call( 'DELETE', $EG . '/scm/pa/infra/aaaa1111' );
 eq( array( $made, array_column( $pl[1]['states'] ?? array(), 'id' ), array_column( $pl[1]['states'] ?? array(), 'source' ),
     $pairs['api_key'] ?? null, $pairs['infra_bgp_as'] ?? null,
@@ -1335,7 +1427,7 @@ $b4 = array( $role( 'scm', '222', null ), $role( 'scm', '333', 'source' ), $role
     $m['writeAllowed']->invoke( null, $p3, 'scm', '222' ), $m['writeAllowed']->invoke( null, $p3, 'scm', '111' ), $m['writeAllowed']->invoke( null, $p3, 'scm', '333' ),
     $m['bindFits']->invoke( null, $p3, 'scm', '111' ), $m['bindFits']->invoke( null, $p3, 'scm', '333' ) );
 $tmProj = $alice->call( 'GET', $TM );
-$tmHint = $alice->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'][0]['defaults']['note']['hint'] ?? null;
+$tmHint = $alice->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'][1]['defaults']['note']['hint'] ?? null;
 $tmAgain = status( $alice->call( 'PUT', $TM . '/type', array( 'type' => null ) ) );
 $tmReset = status( $alice->call( 'DELETE', $TM . '/binding' ) );
 $tmAfter = array_column( $alice->call( 'GET', $TM )[1]['type']['roles'] ?? array(), 'target' );
@@ -1350,8 +1442,256 @@ eq( array( $b1, $b2, $b3 ),
     'project type: a run takes the role bound to its tenant, or a free role chosen for it; one tenant for one role only' );
 eq( array( $b4, array_column( $tmProj[1]['type']['roles'] ?? array(), 'target' ), array_column( $tmProj[1]['type']['roles'] ?? array(), 'write' ), $tmHint, $tmAgain, $tmReset, $tmAfter ),
     array( array( 'target', 'refused: the role source is bound to 11', 'refused: this project has no free role ', TRUE, FALSE, FALSE, TRUE, FALSE ),
-        array( '111', '222' ), array( FALSE, TRUE ), 'A: 111, B: 222, write B: yes, infra of A: null', 409, 200, array( null, null ) ),
+        array( '111', '222' ), array( FALSE, TRUE ), 'A: 111, B: 222, write B: yes, infra of A: null, export of A: null', 409, 200, array( null, null ) ),
     'project type: writing only into the role with write; keys / files only of the tenants of the roles; the plug-in reads the roles; the type stays once bound; the administrator releases the roles' );
+// a run type of a plug-in reads the project (ViewerPluginRun): roleExport() - the JSON export of the newest import of
+// the tenant of a role, result() - a JSON result file of the newest finished run of another run type of the plug-in
+$syNoType = $alice->call( 'POST', $EG . '/pg-cmp/runs', array() );
+$syUnbound = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+$m['bindSet']->invoke( $vaR, $tmPid, 'scm', '1234567801', 'source' );
+$m['bindSet']->invoke( $vaR, $tmPid, 'scm', '1234567802', 'target' );
+$syNoImport = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+// an import as the job runner leaves it: the run (done) and its export scm-export/<TSG>/<time> (synthetic)
+$syDb = new PDO( 'sqlite:' . $data . '/viewer.sqlite' );
+$syProjectId = (int)$syDb->query( "SELECT id FROM projects WHERE pid = '" . $tmPid . "'" )->fetchColumn();
+$syAliceId = (int)$syDb->query( "SELECT id FROM users WHERE name = 'alice'" )->fetchColumn();
+$syImport = function( string $tsg, int $finished, array $subnets, string $type = 'import' ) use ( $syDb, $syProjectId, $syAliceId, $data, $tmPid ) {
+    $jid = bin2hex( random_bytes( 16 ) );
+    $syDb->prepare( "INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created, started, finished) VALUES (?,?,?,?,?,?,?,?,?,?)" )
+        ->execute( array( $jid, $syProjectId, 0, $syAliceId, $type, json_encode( array( 'x-import-key=k', 'x-import-target=scm:' . $tsg ) ), 'done', $finished - 5, $finished - 5, $finished ) );
+    $d = $data . '/projects/' . $tmPid . '/jobs/' . $jid . '/scm-export/' . $tsg . '/20261228-100000';
+    mkdir( $d . '/remote-networks', 0700, TRUE );
+    file_put_contents( $d . '/remote-networks/07_remote-networks.json', json_encode( array( 'endpoint' => 'remote-networks', 'area' => 'remote-networks', 'status' => 'ok',
+        'data' => array( array( 'id' => 'r-' . $tsg, 'name' => 'RN-1', 'folder' => 'Remote Networks', 'region' => 'eu-central-1', 'subnets' => $subnets ) ) ) ) );
+    file_put_contents( $d . '/manifest.json', json_encode( array( 'format_version' => 8, 'tsg_id' => $tsg, 'areas' => array( 'remote-networks' ), 'created_at' => '2026-12-28T10:00:00+01:00',
+        'endpoints' => array( array( 'area' => 'remote-networks', 'order' => 7, 'name' => 'remote-networks', 'file' => 'remote-networks/07_remote-networks.json', 'status' => 'ok', 'count' => 1,
+            'url' => '/sse/config/v1/remote-networks' ) ) ) ) );
+    return $jid;
+};
+$syA1 = $syImport( '1234567801', time() - 300, array( '10.1.0.0/24', '10.2.0.0/24' ) );
+$syOnlyA = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+$syB1 = $syImport( '1234567802', time() - 200, array( '10.1.0.0/24' ) );
+// "Read live" of the SCM tab reads no configuration: its export is not taken, however new
+$syImport( '1234567801', time() - 10, array( '10.9.0.0/24' ), 'scm-pa' );
+$syHint = $alice->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'][1]['defaults']['note']['hint'] ?? '';
+$syNoCmp = $alice->call( 'POST', $TM . '/pg-next/runs', array() );
+$syRun1 = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+$syRun1Done = waitRun( $alice, $TM . '/runs/' . ( $syRun1[1]['jid'] ?? '' ) );
+$syFiles1 = array_column( $syRun1Done[1]['files'] ?? array(), 'name' );
+$syDiff1 = json_decode( (string)@file_get_contents( $data . '/projects/' . $tmPid . '/jobs/' . ( $syRun1[1]['jid'] ?? '' ) . '/compare/diff.json' ), TRUE );
+// a newer import of tenant A: the next run takes it
+$syA2 = $syImport( '1234567801', time() - 100, array( '10.1.0.0/24' ) );
+$syRun2 = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+$syRun2Done = waitRun( $alice, $TM . '/runs/' . ( $syRun2[1]['jid'] ?? '' ) );
+$syDiff2 = json_decode( (string)@file_get_contents( $data . '/projects/' . $tmPid . '/jobs/' . ( $syRun2[1]['jid'] ?? '' ) . '/compare/diff.json' ), TRUE );
+// the result of the newest compare run for another run type (here as name-map=: the compare refuses a JSON file by its
+// path - the job runner let the argument through and gave the run the file of this project)
+$syNext = $alice->call( 'POST', $TM . '/pg-next/runs', array() );
+$syNextDone = waitRun( $alice, $TM . '/runs/' . ( $syNext[1]['jid'] ?? '' ) );
+$syNextLog = (string)$alice->call( 'GET', $TM . '/runs/' . ( $syNext[1]['jid'] ?? '' ) . '/files/run.log' )[1];
+$syBadRes = $alice->call( 'POST', $TM . '/pg-badres/runs', array() );
+$syBadRun = $alice->call( 'POST', $TM . '/pg-badrun/runs', array() );
+// the export of the import is gone before the job runner takes the run: the run fails, nothing else is read
+$syGone = $syImport( '1234567801', time() - 50, array( '10.1.0.0/24' ) );
+$syArg = function( $r, $name ) { foreach( (array)( $r[1]['args'] ?? array() ) as $a ) if( strpos( $a, $name . '=' ) === 0 ) return substr( $a, strlen( $name ) + 1 ); return null; };
+eq( array( status( $syNoType ), substr( $syNoType[1]['error'] ?? '', 0, 46 ), status( $syUnbound ), substr( $syUnbound[1]['error'] ?? '', 0, 44 ), status( $syNoImport ), substr( $syNoImport[1]['error'] ?? '', 0, 37 ),
+        status( $syOnlyA ), substr( $syOnlyA[1]['error'] ?? '', 0, 37 ), status( $syNoCmp ), substr( $syNoCmp[1]['error'] ?? '', 0, 34 ) ),
+    array( 409, 'this run needs a project with the role "source', 409, 'the role Tenant A is not bound to a tenant y', 409, 'no import of Tenant A (TSG 1234567801',
+        409, 'no import of Tenant B (TSG 1234567802', 409, 'no finished run "Compare A with B"' ),
+    'plug-in run reads the project: refused with what is missing - no such role, role not bound, no import of a role, no run to take the result of' );
+eq( array( status( $syRun1 ), $syArg( $syRun1, 'left' ), $syArg( $syRun1, 'right' ), $syRun1Done[1]['state'] ?? null, in_array( 'compare/diff.json', $syFiles1, TRUE ), in_array( 'compare/DIFF_REPORT.md', $syFiles1, TRUE ),
+        $syDiff1['left']['tsg_id'] ?? null, $syDiff1['right']['tsg_id'] ?? null, $syDiff1['summary']['areas']['remote-networks']['changed'] ?? null,
+        strpos( $syHint, '"jid":"' . $syA1 . '"' ) !== FALSE && strpos( $syHint, '"areas":["remote-networks"]' ) !== FALSE && strpos( $syHint, 'scm-export' ) === FALSE ),
+    array( 202, '%PROJECT%/jobs/' . $syA1 . '/scm-export/1234567801/20261228-100000', '%PROJECT%/jobs/' . $syB1 . '/scm-export/1234567802/20261228-100000', 'done', TRUE, TRUE,
+        '1234567801', '1234567802', 1, TRUE ),
+    'plug-in run reads the project: the export of the newest import of each role (not of "Read live") for type=scm-compare, its result in the folder of the run; a page reads which import it is, never a path' );
+eq( array( $syArg( $syRun2, 'left' ), $syRun2Done[1]['state'] ?? null, $syDiff2['summary']['identical'] ?? null,
+        status( $syNext ), $syArg( $syNext, 'name-map' ), $syNextDone[1]['state'] ?? null, strpos( $syNextLog, '/jobs/' . ( $syRun2[1]['jid'] ?? 'x' ) . "/compare/diff.json has no column 'area'" ) !== FALSE,
+        status( $syBadRes ), status( $syBadRun ) ),
+    array( '%PROJECT%/jobs/' . $syA2 . '/scm-export/1234567801/20261228-100000', 'done', TRUE,
+        202, '%PROJECT%/jobs/' . ( $syRun2[1]['jid'] ?? 'x' ) . '/compare/diff.json', 'failed', TRUE, 500, 500 ),
+    'plug-in run reads the project: a newer import is taken; result() gives the file of the newest finished run of the named run type (only a .json of a run type of the plug-in)' );
+// the job runner checks the argument again: an export that is gone, a path that is not an export / a result file
+$syQueue = function( array $args ) use ( $syDb, $syProjectId, $syAliceId ) {
+    $jid = bin2hex( random_bytes( 16 ) );
+    $syDb->prepare( "INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created) VALUES (?,?,?,?,?,?,?,?)" )
+        ->execute( array( $jid, $syProjectId, 0, $syAliceId, 'pg-cmp', json_encode( $args ), 'queued', time() ) );
+    return $jid;
+};
+$syStates = array();
+foreach( array( 'gone' => 'left=%PROJECT%/jobs/' . $syGone . '/scm-export/1234567801/20261228-000000', 'hidden' => 'left=%PROJECT%/jobs/' . $syGone . '/.sensitive/psk.json',
+    'up' => 'left=%PROJECT%/jobs/' . $syGone . '/scm-export/1234567801/../../x.json', 'db' => 'left=%PROJECT%/../../viewer.sqlite' ) as $k => $a )
+{
+    $jid = $syQueue( array( $a ) );
+    $st = waitRun( $alice, $TM . '/runs/' . $jid );
+    $syStates[$k] = array( $st[1]['state'] ?? null, substr( $st[1]['error'] ?? '', 0, 22 ) );
+}
+eq( $syStates, array_fill_keys( array( 'gone', 'hidden', 'up' ), array( 'failed', 'an input of the run (a' ) ) + array( 'db' => array( 'failed', 'a version of the run d' ) ),
+    'plug-in run reads the project: the job runner takes only an export folder of an import / a .json result file of a run of this project - not one that is gone, no hidden file, no path out of the run' );
+// a review block (pages of plug-ins): the items of the newest result of a run with before / after, each approved or not
+$rvBlock = function( $client ) use ( $TM ) { foreach( $client->call( 'GET', $TM . '/pages/pg-mig' )[1]['blocks'] ?? array() as $b ) if( $b['name'] === 'rv' ) return $b; return null; };
+$rvPut = function( $client, array $in ) use ( $TM ) { return $client->call( 'PUT', $TM . '/pages/pg-mig/blocks/rv', $in ); };
+$rv0 = $rvBlock( $alice );
+$rvItems = array_column( $rv0['items'] ?? array(), null, 'id' );
+eq( array( $rv0['kind'] ?? null, $rv0['plan']['jid'] ?? null, $rv0['token'] ?? null, $rv0['head'] ?? null, $rv0['counts'] ?? null, array_keys( $rvItems ),
+        $rvItems['op-1']['group'] ?? null, $rvItems['op-6']['group'] ?? null, array_key_exists( 'tone', $rvItems['op-5'] ?? array() ) ? $rvItems['op-5']['tone'] : 'x',
+        array_map( function( $i ) { return $i['locked']; }, $rvItems ),
+        $rv0['excluded'] ?? null, array_column( $rv0['sections'] ?? array(), 'title' ), $rv0['sections'][0]['rows'] ?? null, $rv0['sections'][1]['lines'] ?? null ),
+    array( 'review', $syRun2[1]['jid'] ?? 'x', ( $syRun2[1]['jid'] ?? 'x' ) . ':' . hash_file( 'sha256', $data . '/projects/' . $tmPid . '/jobs/' . ( $syRun2[1]['jid'] ?? 'x' ) . '/compare/diff.json' ),
+        array( array( 'label' => 'Left', 'value' => 'TSG 1234567801', 'sub' => 'B: 1234567802' ) ), array( 'items' => 6, 'approvable' => 3, 'approved' => 0 ),
+        array( 'op-1', 'op-2', 'op-3', 'op-4', 'op-5', 'op-6' ), array( 'area one', 'folder x' ), array( 'items' ), null,
+        array( 'op-1' => null, 'op-2' => null, 'op-3' => 'op-9 is blocked: secret missing', 'op-4' => 'needs op-3, which can not be approved', 'op-5' => 'needs op-77, which is not part of this review', 'op-6' => null ),
+        array( array( 'group' => 'infra / locations', 'badge' => 'create', 'reason' => 'read-only', 'count' => 2, 'names' => array( 'one', 'two' ) ) ), array( 'Exceptions', 'Warnings' ),
+        array( array( 'built-in', 'spn_name' ) ), array( 'w1' ) ),
+    'review block: the newest result of the run, the items of the plug-in checked (groups of two levels, unknown tone dropped); an item that needs a locked or missing one is locked; nothing approved at first' );
+$rvF = array_column( $rvItems['op-1']['fields'] ?? array(), null, 'name' );
+eq( array( $rvF['subnets']['before'] ?? null, $rvF['subnets']['after'] ?? null, array_key_exists( 'before', $rvF['nested'] ?? array() ) ? $rvF['nested']['before'] : 'x', strpos( (string)( $rvF['nested']['after'] ?? '' ), '"b": true' ) !== FALSE, $rvF['nested']['hint'] ?? null,
+        strlen( (string)( $rvF['long']['before'] ?? '' ) ), $rvF['long']['kept'] ?? null, $rvItems['op-2']['values'] ?? null, $rvItems['op-2']['values_title'] ?? null ),
+    array( array( '10.1.0.0/24', '10.2.0.0/24' ), array( '10.1.0.0/24' ), null, TRUE, 'left_only', 4000, TRUE, array( array( 'name' => 'name', 'value' => 'second' ) ), 'New' ),
+    'review block: a list of plain values stays a list (the page marks what leaves / comes), nested values as text, a long value is cut, a kept field is marked' );
+// approve: with what the item needs; refused: locked, unknown, both at once, nothing, a read member, a stale page
+$alice->call( 'PUT', $TM . '/members', array( 'user' => 'carol', 'role' => 'read' ) );
+$rvRead = $carol->call( 'PUT', $TM . '/pages/pg-mig/blocks/rv', array( 'approve' => array( 'op-6' ) ) );
+$alice->call( 'DELETE', $TM . '/members/carol' );
+$rvBad = $rvPut( $alice, array( 'approve' => array( 'op-3', 'op-4', 'nope', 'op-6' ), 'clear' => array( 'op-6' ) ) );
+$rvNone = $rvPut( $alice, array( 'approve' => array() ) );
+$rvStale = $rvPut( $alice, array( 'plan' => 'x:y', 'approve' => array( 'op-6' ) ) );
+$rvAfterBad = $rvBlock( $alice )['counts']['approved'] ?? null;
+$rv1 = $rvPut( $alice, array( 'plan' => $rv0['token'] ?? '', 'approve' => array( 'op-1' ) ) );
+$rv1i = array_column( $rv1[1]['items'] ?? array(), null, 'id' );
+$rv2 = $rvPut( $alice, array( 'approve' => array( 'op-6' ) ) );
+// taking back what another one needs takes that one back as well
+$rv3 = $rvPut( $alice, array( 'clear' => array( 'op-2' ) ) );
+$rv3i = array_column( $rv3[1]['items'] ?? array(), null, 'id' );
+eq( array( status( $rvRead ), status( $rvBad ), $rvBad[1]['fields'] ?? null, status( $rvNone ), status( $rvStale ), $rvAfterBad ),
+    array( 403, 400, array( 'nope' => 'not an item of this review', 'op-6' => 'approve and clear at once', 'op-3' => 'can not be approved: op-9 is blocked: secret missing',
+        'op-4' => 'can not be approved: needs op-3, which can not be approved' ), 400, 409, 0 ),
+    'review block: a read member approves nothing; locked / unknown items, approve and clear at once, an empty request and a page of an older result are refused - nothing is stored' );
+eq( array( status( $rv1 ), $rv1[1]['counts'] ?? null, $rv1i['op-1']['approved']['by'] ?? null, $rv1i['op-2']['approved']['by'] ?? null, abs( ( $rv1i['op-1']['approved']['at'] ?? 0 ) - time() ) < 60, array_key_exists( 'approved', $rv1i['op-6'] ?? array() ) ? $rv1i['op-6']['approved'] : 'x',
+        $rv2[1]['counts']['approved'] ?? null, status( $rv3 ), $rv3[1]['counts']['approved'] ?? null, array_key_exists( 'approved', $rv3i['op-1'] ?? array() ) ? $rv3i['op-1']['approved'] : 'x', $rv3i['op-6']['approved']['by'] ?? null, $rv3[1]['saved_by'] ?? null ),
+    array( 200, array( 'items' => 6, 'approvable' => 3, 'approved' => 2 ), 'alice', 'alice', TRUE, null, 3, 200, 1, null, 'alice', 'alice' ),
+    'review block: approving an item approves what it needs, with name and time; taking back what another item needs takes that one back as well' );
+// four eyes (owner): the person who made the result does not approve it, but can take an approval back; another member approves
+$alice->call( 'PUT', $TM . '/members', array( 'user' => 'bob', 'role' => 'write' ) );
+$alice->call( 'PUT', $TM . '/approvals', array( 'four_eyes' => TRUE ) );
+$rvFe = $rvPut( $alice, array( 'approve' => array( 'op-2' ) ) );
+$rvFeClear = $rvPut( $alice, array( 'clear' => array( 'op-6' ) ) );
+$rvBob = $rvPut( $bob, array( 'approve' => array( 'op-1', 'op-6' ) ) );
+$rvBobI = array_column( $rvBob[1]['items'] ?? array(), null, 'id' );
+// a new result of the run: the approvals of the older one do not count for it
+$syRun3 = $alice->call( 'POST', $TM . '/pg-cmp/runs', array() );
+waitRun( $alice, $TM . '/runs/' . ( $syRun3[1]['jid'] ?? '' ) );
+$rvNew = $rvBlock( $alice );
+$rvOld = $rvPut( $bob, array( 'plan' => $rv0['token'] ?? '', 'approve' => array( 'op-6' ) ) );
+eq( array( status( $rvFe ), $rvFe[1]['error'] ?? null, status( $rvFeClear ), $rvFeClear[1]['counts']['approved'] ?? null, $rvFeClear[1]['four_eyes'] ?? null,
+        status( $rvBob ), $rvBob[1]['counts']['approved'] ?? null, array( $rvBobI['op-1']['approved']['by'] ?? null, $rvBobI['op-2']['approved']['by'] ?? null, $rvBobI['op-6']['approved']['by'] ?? null ),
+        $rvNew['plan']['jid'] ?? null, $rvNew['counts']['approved'] ?? null, status( $rvOld ) ),
+    array( 403, 'four eyes: approved by another person than the one who made the plan', 200, 0, TRUE, 200, 3, array( 'bob', 'bob', 'bob' ), $syRun3[1]['jid'] ?? 'x', 0, 409 ),
+    'review block: four eyes - the planner takes back but does not approve, another member approves; a new result of the run starts without approvals, a page of the older one is refused' );
+$alice->call( 'PUT', $TM . '/approvals', array( 'four_eyes' => FALSE ) );
+$alice->call( 'DELETE', $TM . '/members/bob' );
+// a run type of a plug-in that reaches the tenant of a role ('tenant') and takes a review block as its approval: the own
+// SCM key of the person, the network rules, in= set by the viewer; 'needs' (a run before), 'once' (one run per result)
+$tnNothing = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
+$rvPut( $alice, array( 'approve' => array( 'op-6' ) ) );
+$tnNoKey = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
+$tnKey = $alice->call( 'POST', 'keys', array( 'kind' => 'scm', 'target' => '1234567802', 'client_id' => 'synthetic-client-0001', 'client_secret' => 'Synthetic-Secret-0001' ) );
+$tnNoNet = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
+$alice->call( 'PUT', 'network', array( 'enabled' => TRUE, 'allow' => 'tsg:1234567802' ) );
+$tnNoProjectNet = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
+$alice->call( 'PUT', $TM . '/network', array( 'enabled' => TRUE ) );
+$tnSendEarly = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+$tnFinEarly = $alice->call( 'POST', $TM . '/pg-fin/runs', array() );
+// a file the viewer builds from a page for a run
+$pfRun = $alice->call( 'POST', $TM . '/pg-pf/runs', array() );
+$pfArg = implode( ' ', array_filter( (array)( $pfRun[1]['args'] ?? array() ), function( $a ) { return strpos( $a, 'name-map=' ) === 0; } ) );
+$pfDoc = preg_match( '#^name-map=%PROJECT%/(plugin-pages/pg-mig/inputs/[0-9a-f]{32}\.json)$#', $pfArg, $pfM ) ? json_decode( (string)@file_get_contents( $data . '/projects/' . $tmPid . '/' . $pfM[1] ), TRUE ) : null;
+$pfDone = waitRun( $alice, $TM . '/runs/' . ( $pfRun[1]['jid'] ?? '' ) );
+$pfNone = $alice->call( 'POST', $TM . '/pg-pfnone/runs', array() );
+waitRun( $alice, $TM . '/runs/' . ( $pfNone[1]['jid'] ?? '' ) );
+$pfBad = $alice->call( 'POST', $TM . '/pg-pfbad/runs', array() );
+// the secret store of a plug-in in a project: what a run with 'store' => 'write' leaves in its store folder is kept
+// encrypted with the project; every run with 'store' gets it plain in its hidden folder, which is gone when the run ends
+$stBase = $data . '/projects/' . $tmPid . '/plugin-store/pg';
+$stW = $alice->call( 'POST', $TM . '/pg-stw/runs', array() );
+$stWDone = waitRun( $alice, $TM . '/runs/' . ( $stW[1]['jid'] ?? '' ) );
+$stMeta = json_decode( (string)@file_get_contents( $stBase . '.json' ), TRUE );
+$stSealed = (string)@file_get_contents( $stBase . '.sealed' );
+$stOut = new ReflectionMethod( 'ViewerApp', 'pluginStoreOut' );
+$stOut->setAccessible( TRUE );
+$stDir = $data . '/store-check';
+$stOut->invoke( new ViewerApp( $data ), $tmPid, 'pg', $stDir );
+$stDiff = json_decode( (string)@file_get_contents( $stDir . '/cmp/diff.json' ), TRUE );
+exec( 'rm -rf ' . escapeshellarg( $stDir ) );
+$stR = $alice->call( 'POST', $TM . '/pg-str/runs', array() );
+$stRDone = waitRun( $alice, $TM . '/runs/' . ( $stR[1]['jid'] ?? '' ) );
+$stRLog = (string)@file_get_contents( $data . '/projects/' . $tmPid . '/jobs/' . ( $stR[1]['jid'] ?? 'x' ) . '/run.log' );
+eq( array( status( $stW ), in_array( 'out=%JOB%/.secret/store/cmp', (array)( $stW[1]['args'] ?? array() ), TRUE ), $stWDone[1]['state'] ?? null, isset( $stMeta['files']['cmp/diff.json'] ), $stMeta['run'] ?? null,
+        strlen( $stSealed ) > 100 && strpos( $stSealed, 'entries' ) === FALSE && strpos( $stSealed, '1234567' ) === FALSE, is_array( $stDiff['entries'] ?? null ),
+        is_dir( $data . '/projects/' . $tmPid . '/jobs/' . ( $stW[1]['jid'] ?? 'x' ) . '/.secret' ), status( $stR ), is_dir( $data . '/projects/' . $tmPid . '/jobs/' . ( $stR[1]['jid'] ?? 'x' ) . '/.secret' ),
+        strpos( $stRLog, 'No such file' ) === FALSE && strpos( $stRLog, 'not readable' ) === FALSE ),
+    array( 202, TRUE, 'done', TRUE, $stW[1]['jid'] ?? 'x', TRUE, TRUE, FALSE, 202, FALSE, TRUE ),
+    'plug-in run with "store": what a writing run leaves in its store folder is kept as one encrypted file of the project (names and sizes next to it, no content); a run gets the files plain, its hidden folder is gone when it ends' );
+eq( array( status( $pfRun ), $pfDoc, strpos( (string)( $pfDone[1]['error'] ?? '' ), 'does not exist any more' ) === FALSE, status( $pfNone ), in_array( 'ignore-fields=NULL', (array)( $pfNone[1]['args'] ?? array() ), TRUE ),
+        status( $pfBad ), substr( $pfBad[1]['error'] ?? '', 0, 48 ) ),
+    array( 202, array( 'schema' => 'test-page-file', 'runs' => TRUE, 'role' => 'target' ), TRUE, 202, TRUE, 500, 'plug-in: pageFile(): no such page of the plug-in' ),
+    'plug-in run with pageFile(): a JSON file built from a page of the plug-in in this project (its runs, roles, stored values) - written once per content, read by the run; null: no file' );
+$tnDry = $alice->call( 'POST', $TM . '/pg-dry/runs', array() );
+$tnDryDone = waitRun( $alice, $TM . '/runs/' . ( $tnDry[1]['jid'] ?? '' ) );
+$tnDryDir = $data . '/projects/' . $tmPid . '/jobs/' . ( $tnDry[1]['jid'] ?? 'x' );
+$tnDryLog = (string)@file_get_contents( $tnDryDir . '/run.log' );
+$tnApproval = null;
+foreach( (array)( $tnDry[1]['args'] ?? array() ) as $a )
+    if( strpos( $a, 'name-map=%PROJECT%/plugin-pages/pg-mig/approved/' ) === 0 )
+        $tnApproval = json_decode( (string)@file_get_contents( $data . '/projects/' . $tmPid . '/' . substr( $a, 19 ) ), TRUE );
+// the dry run did not end without an error (the tool refuses the arguments): the send still waits for one that did
+$tnSendAfterFailed = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+// a dry run of exactly this approval that finished without an error, by alice
+$tnX = array_values( array_filter( (array)( $tnDry[1]['args'] ?? array() ), function( $a ) { return strpos( $a, 'x-approval' ) === 0; } ) );
+$syDb->prepare( "INSERT INTO jobs (jid, project_id, config_id, user_id, type, args, state, created, started, finished) VALUES (?,?,?,?,?,?,?,?,?,?)" )
+    ->execute( array( bin2hex( random_bytes( 16 ) ), $syProjectId, 0, $syAliceId, 'pg-dry', json_encode( $tnX ), 'done', time() - 20, time() - 20, time() - 10 ) );
+// another approval than the one of the dry run: the send needs a dry run of exactly what is approved now
+$rvPut( $alice, array( 'approve' => array( 'op-1' ) ) );
+$tnSendOther = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+$rvPut( $alice, array( 'clear' => array( 'op-2' ) ) );
+$tnSend = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+waitRun( $alice, $TM . '/runs/' . ( $tnSend[1]['jid'] ?? '' ) );
+$tnSendAgain = $alice->call( 'POST', $TM . '/pg-send/runs', array() );
+// a run that follows the send: after a send ended (done or failed), with a result file of it
+$tnFinNoFile = $alice->call( 'POST', $TM . '/pg-fin/runs', array() );
+$tnSendDir = $data . '/projects/' . $tmPid . '/jobs/' . ( $tnSend[1]['jid'] ?? 'x' );
+@mkdir( $tnSendDir . '/sent', 0700, TRUE );
+file_put_contents( $tnSendDir . '/sent/done.json', '{}' );
+$tnFin = $alice->call( 'POST', $TM . '/pg-fin/runs', array() );
+waitRun( $alice, $TM . '/runs/' . ( $tnFin[1]['jid'] ?? '' ) );
+$msg = function( $r, $n ) { return substr( $r[1]['error'] ?? '', 0, $n ); };
+eq( array( status( $tnNothing ), $msg( $tnNothing, 19 ), status( $tnNoKey ), $msg( $tnNoKey, 46 ), status( $tnKey ), status( $tnNoNet ), status( $tnNoProjectNet ), $msg( $tnNoProjectNet, 31 ),
+        status( $tnSendEarly ), $msg( $tnSendEarly, 11 ) ),
+    array( 409, 'nothing is approved', 409, 'you have no SCM key of Tenant B (TSG 123456780', 201, 403, 403, 'network is off for this project', 409, 'first "Dry"' ),
+    'plug-in run with a tenant: nothing approved, no own SCM key of the tenant of the role, network off (installation / project), no run before it - refused with the reason' );
+eq( array( status( $tnDry ), array_values( array_filter( (array)( $tnDry[1]['args'] ?? array() ), function( $a ) { return strpos( $a, 'x-tenant-' ) === 0 && strpos( $a, 'x-tenant-key=' ) !== 0; } ) ),
+        count( array_filter( (array)( $tnDry[1]['args'] ?? array() ), function( $a ) { return strpos( $a, 'in=' ) === 0 || strpos( $a, 'Synthetic-Secret' ) !== FALSE; } ) ),
+        in_array( 'ignore-fields=diff.json', (array)( $tnDry[1]['args'] ?? array() ), TRUE ),
+        $tnApproval['schema'] ?? null, $tnApproval['items'] ?? null, $tnApproval['approvals']['op-6']['by'] ?? null, $tnApproval['run']['jid'] ?? null, $tnApproval['file'] ?? null,
+        in_array( $tnDryDone[1]['state'] ?? null, array( 'done', 'failed' ), TRUE ), is_file( $tnDryDir . '/.panconfkeystore' ), strpos( $tnDryLog, 'Synthetic-Secret' ) === FALSE ),
+    array( 202, array( 'x-tenant-target=scm:1234567802', 'x-tenant-role=target', 'x-tenant-write=no' ), 0, TRUE,
+        'pan-os-php-viewer-review-approval', array( 'op-6' ), 'alice', $syRun3[1]['jid'] ?? 'x', 'compare/diff.json', TRUE, FALSE, TRUE ),
+    'plug-in run with a tenant and a review as approval: queued with the tenant of the role and a reference to the key (no secret, no in= of the plug-in); approved() is the approval as a file, approvedResult() a file of the approved run; the key store of the run is gone when it ends' );
+eq( array( status( $tnSendAfterFailed ), status( $tnSendOther ), $msg( $tnSendOther, 11 ), status( $tnSend ),
+        count( array_filter( (array)( $tnSend[1]['args'] ?? array() ), function( $a ) { return $a === 'x-tenant-write=yes'; } ) ), status( $tnSendAgain ), $msg( $tnSendAgain, 29 ) ),
+    array( 409, 409, 'first "Dry"', 202, 1, 409, 'this result was used already:' ),
+    'plug-in run with "needs" and "once": only after a run of the named type that finished without an error for exactly the approvals of now; one run per result - a second one is refused' );
+eq( array( status( $tnFinEarly ), $msg( $tnFinEarly, 12 ), status( $tnFinNoFile ), $msg( $tnFinNoFile, 49 ), status( $tnFin ),
+        in_array( 'name-map=%PROJECT%/jobs/' . ( $tnSend[1]['jid'] ?? 'x' ) . '/sent/done.json', (array)( $tnFin[1]['args'] ?? array() ), TRUE ),
+        count( array_filter( (array)( $tnFin[1]['args'] ?? array() ), function( $a ) { return $a === 'x-tenant-write=yes'; } ) ) ),
+    array( 409, 'first "Send"', 409, 'no run "Send" of this project has ended with a do', 202, TRUE, 1 ),
+    'plug-in run with "follows": writes without an approval of its own, but only after a run of the named type ended; result( …, TRUE ) is the file of the newest run that ended, also of one that failed' );
+$alice->call( 'PUT', $TM . '/network', array( 'enabled' => FALSE ) );
+$alice->call( 'PUT', 'network', array( 'enabled' => FALSE ) );
+foreach( (array)( $alice->call( 'GET', 'keys' )[1]['keys'] ?? array() ) as $tnK )
+    if( ( $tnK['target'] ?? '' ) === '1234567802' )
+        $alice->call( 'DELETE', 'keys/' . $tnK['kid'] );
+$alice->call( 'DELETE', $TM . '/binding' );
 // one area, several pages (mobile-users: Gateway / GlobalProtect / PAA): each page gets the endpoints it shows
 $muDir = $data . '/pa-job3/scm-export/1234567890/20261122-120000';
 @mkdir( $muDir . '/mobile-users', 0700, TRUE );
@@ -1495,7 +1835,7 @@ $bob->call( 'POST', $C2 . '/discard' );
 $meta = $alice->call( 'GET', 'meta' )[1]['types'] ?? array();
 eq( array( $meta['address']['columns'] ?? null, in_array( 'WhereUsed', $meta['tag']['columns'] ?? array( 'WhereUsed' ), TRUE ), in_array( 'PSKcleartext', $meta['ike-gateway']['columns'] ?? array(), TRUE ),
     in_array( 'ResolveAddressSummary', $meta['rule']['columns'] ?? array(), TRUE ) ),
-    array( array( 'ResolveIP', 'NestedMembers' ), FALSE, FALSE, TRUE ), 'extra columns: the additional fields of exportToExcel per type (no references, no secret, no live device)' );
+    array( array( 'ResolveIP', 'NestedMembers', 'ResolveGroupPath', 'ReachedDevices' ), FALSE, FALSE, TRUE ), 'extra columns: the additional fields of exportToExcel per type (no references, no secret, no live device)' );
 $r = $bob->call( 'GET', $C2 . '/objects?type=address&location=any&columns=' . urlencode( 'NestedMembers|ResolveIP' ) );
 $dyn = array_values( array_filter( $r[1]['rows'] ?? array(), function( $x ) { return ( $x['name'] ?? '' ) === 'test-dynamic'; } ) )[0] ?? array();
 eq( array( status( $r ), in_array( 'nested members', $r[1]['columns'] ?? array(), TRUE ), in_array( 'ip resolution', $r[1]['columns'] ?? array(), TRUE ), $dyn['nested members'] ?? null,
@@ -1784,6 +2124,66 @@ eq( array( status( $r ), is_string( $r[1] ) ? ( strpos( $r[1], 'adoption' ) !== 
 $log = $alice->call( 'GET', $run . '/files/run.log' );
 eq( array( status( $log ), strpos( is_string( $log[1] ) ? $log[1] : json_encode( $log[1] ), $data ) ), array( 200, FALSE ), 'runs: no server path in the log' );
 eq( status( $alice->call( 'GET', $run . '/files/' . rawurlencode( '../../viewer.sqlite' ) ) ), 404, 'runs: no file outside the run (encoded ..)' );
+// all files of a run as one zip: here with an SCM export in it; nothing hidden (key store, sensitive), no path of the server
+$zipDir = $data . '/projects/' . explode( '/', $run )[1] . '/jobs/' . basename( $run );
+$zipOf = function( $body ) use ( $data ) {
+    file_put_contents( $data . '/t.zip', (string)$body );
+    $z = new ZipArchive();
+    $l = array();
+    if( $z->open( $data . '/t.zip' ) === TRUE )
+        for( $i = 0; $i < $z->numFiles; $i++ )
+            $l[$z->getNameIndex( $i )] = $z->getFromIndex( $i );
+    ksort( $l );
+    unlink( $data . '/t.zip' );
+    return $l;
+};
+$plain = $alice->call( 'GET', $run . '/zip' );
+mkdir( $zipDir . '/scm-export/1234567890/20261222-100000/config/folders/All', 0700, TRUE );
+mkdir( $zipDir . '/.sensitive', 0700, TRUE );
+file_put_contents( $zipDir . '/scm-export/1234567890/20261222-100000/manifest.json', '{"format_version":6}' );
+file_put_contents( $zipDir . '/scm-export/1234567890/20261222-100000/config/folders/All/20_addresses.json', '{"data":[]}' );
+file_put_contents( $zipDir . '/.sensitive/psk-list.csv', 'secret' );
+file_put_contents( $zipDir . '/.panconfkeystore', 'secret' );
+file_put_contents( $zipDir . '/extra.log', 'at ' . $zipDir . '/x' );
+$zr = $alice->call( 'GET', $run . '/zip' );
+$zl = $zipOf( $zr[1] );
+$listed = array_column( $alice->call( 'GET', $run )[1]['files'] ?? array(), 'name' );
+sort( $listed );
+eq( array( status( $plain ), status( $zr ), array_keys( $zl ) === $listed, count( preg_grep( '#(^|/)\.#', array_keys( $zl ) ) ), $zl['scm-export/1234567890/20261222-100000/config/folders/All/20_addresses.json'] ?? null,
+    strpos( (string)( $zl['extra.log'] ?? '' ), 'at <data>' ) === 0, glob( $data . '/central/run-zip/*' ) ),
+    array( 200, 200, TRUE, 0, '{"data":[]}', TRUE, array() ), 'runs: all files as one zip - the files of the list, nothing hidden, no path of the server, no copy stays' );
+eq( array( status( $bob->call( 'GET', $run . '/zip' ) ), status( $alice->call( 'GET', dirname( $run ) . '/' . str_repeat( 'a', 32 ) . '/zip' ) ) ), array( 404, 404 ), 'runs: zip only for members of the project, only of a run of it' );
+// a result larger than the limit of the page (JOB_FILE_MAX): downloaded from the disk, of any size - and as a zip of its own
+$bigSize = ViewerApp::JOB_FILE_MAX + 1048576;
+foreach( array( 'big.html', 'big.log' ) as $bn )
+{
+    $bh = fopen( $zipDir . '/' . $bn, 'wb' );
+    fwrite( $bh, '<html>start' );
+    ftruncate( $bh, $bigSize - 3 );
+    fseek( $bh, 0, SEEK_END );
+    fwrite( $bh, 'end' );
+    fclose( $bh );
+}
+$big = $alice->call( 'GET', $run . '/files/big.html' );
+eq( array( status( $big ), is_string( $big[1] ) ? strlen( $big[1] ) : -1, is_string( $big[1] ) ? substr( $big[1], 0, 11 ) . substr( $big[1], -3 ) : '' ), array( 200, $bigSize, '<html>startend' ),
+    'runs: a result file larger than ' . ( ViewerApp::JOB_FILE_MAX / 1048576 ) . ' MB is downloaded, complete' );
+unset( $big );
+eq( status( $alice->call( 'GET', $run . '/view/big.html' ) ), 413, 'runs: … but not shown in the page' );
+$bz = $alice->call( 'GET', $run . '/files/big.html?zip=1' );
+$bzHead = implode( "\n", $alice->headers );
+$bzSize = is_string( $bz[1] ) ? strlen( $bz[1] ) : -1;
+$bl = $zipOf( $bz[1] );
+eq( array( status( $bz ), array_keys( $bl ), strlen( (string)( $bl['big.html'] ?? '' ) ), $bzSize > 0 && $bzSize < 1048576, (bool)preg_match( '/filename="big\.html\.zip"/', $bzHead ), (bool)preg_match( '#Content-Type: application/zip#i', $bzHead ),
+    glob( $data . '/central/run-zip/*' ) ), array( 200, array( 'big.html' ), $bigSize, TRUE, TRUE, TRUE, array() ), 'runs: one result file as a zip (?zip=1) - the file complete, a fraction of the size, no copy stays' );
+unset( $bz, $bl );
+$lz = $zipOf( $alice->call( 'GET', $run . '/files/extra.log?zip=1' )[1] );
+eq( array( array_keys( $lz ), strpos( (string)( $lz['extra.log'] ?? '' ), 'at <data>' ) ), array( array( 'extra.log' ), 0 ), 'runs: a log as a zip - no path of the server' );
+eq( array( status( $alice->call( 'GET', $run . '/files/big.log' ) ), status( $alice->call( 'GET', $run . '/files/big.log?zip=1' ) ) ), array( 413, 413 ), 'runs: a log / text larger than the limit stays refused (its server paths are replaced in memory)' );
+eq( array( status( $bob->call( 'GET', $run . '/files/big.html?zip=1' ) ), status( $bob->call( 'GET', $run . '/files/big.html' ) ), status( $alice->call( 'GET', $run . '/files/' . rawurlencode( '../../viewer.sqlite' ) . '?zip=1' ) ) ),
+    array( 404, 404, 404 ), 'runs: download / zip of a file only for members of the project, no file outside the run' );
+unlink( $zipDir . '/big.html' );
+unlink( $zipDir . '/big.log' );
+exec( 'rm -rf ' . escapeshellarg( $zipDir . '/scm-export' ) . ' ' . escapeshellarg( $zipDir . '/.sensitive' ) . ' ' . escapeshellarg( $zipDir . '/.panconfkeystore' ) . ' ' . escapeshellarg( $zipDir . '/extra.log' ) );
 eq( status( $alice->call( 'GET', $run . '/files/nosuchfile' ) ), 404, 'runs: unknown file' );
 eq( count( $alice->call( 'GET', $J . '/runs' )[1]['runs'] ?? array() ), 1, 'runs: list' );
 eq( status( $bob->call( 'GET', $run ) ), 404, 'runs: other user' );
@@ -1811,6 +2211,19 @@ $m = $alice->call( 'GET', 'meta' )[1]['types'] ?? array();
 eq( array( isset( $m['rule']['exports']['exportToExcel'] ) || isset( $m['rule']['exports']['exporttoexcel'] ), count( $m['address']['exports'] ?? array() ) > 0,
     isset( $m['device']['exports']['display-shadowrule'] ), isset( $m['device']['exports']['threat-report-bp-change-plan'] ) ),
     array( TRUE, TRUE, FALSE, FALSE ), 'exports: offered per type; actions that need a live device are no export' );
+// the options of a report come from utils/lib/util_action_filter.json (generated) and the allow list action-classes.json:
+// both have to be built again with every new action / option - the rule export offers the new option, the variables
+// report is an export
+$ruleFields = array();
+foreach( $m['rule']['exports'] ?? array() as $an => $ad )
+    if( strtolower( $an ) === 'exporttoexcel' )
+        foreach( $ad['args'] as $aa )
+            if( ( $aa['name'] ?? '' ) === 'additionalFields' )
+                $ruleFields = $aa['choices'] ?? array();
+eq( array( in_array( 'ResolveZoneSummary', $ruleFields, TRUE ), in_array( 'ResolveGroupPath', $ruleFields, TRUE ), in_array( 'ResolveZoneSummary', $m['rule']['export_columns'] ?? $ruleFields, TRUE ) ), array( TRUE, TRUE, TRUE ),
+    'exports: the rule export offers ResolveZoneSummary (the generated action list is up to date)' );
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $here . '/../utils/develop/config-viewer/bin/action-classes.php' ) . ' check 2>&1', $acOut, $acRc );
+eq( $acRc, 0, 'action-classes.json is up to date with the actions of pan-os-php' . ( $acRc !== 0 ? ' - ' . implode( ' ', array_slice( $acOut, -3 ) ) : '' ) );
 $withExports = count( array_filter( $m, function( $t ) { return count( $t['exports'] ?? array() ) > 0; } ) );
 eq( $withExports >= 10, TRUE, 'exports: many types offer exports (' . $withExports . ')' );
 $xf = null;
@@ -1904,6 +2317,13 @@ $badPlaybooks = array(
 );
 foreach( $badPlaybooks as $what => $content )
     eq( status( $up( $alice, $PB, 'playbook', $content ) ), 400, 'playbook refused: ' . $what );
+$r = $up( $alice, $PB, 'playbook', json_encode( array( 'command' => array( array( 'type' => 'rule', 'actions' => 'actions=exportToExcel:r.html', 'location' => 'location=any' ),
+    array( 'type' => 'html-merger', 'exportCSV' => 'exportCSV=report.xlsx', 'pretty' => 'pretty' ) ) ) ) );
+eq( status( $r ), 201, 'playbook accepted: an html-merger step with the option pretty' );
+$alice->call( 'DELETE', $PB . '/files/' . ( $r[1]['fid'] ?? 'x' ) );
+$r = $up( $alice, $PB, 'playbook', json_encode( array( 'command' => array( array( 'type' => 'variable', 'actions' => 'actions=exportToExcel:variables.html', 'location' => 'location=any' ) ) ) ) );
+eq( status( $r ), 201, 'playbook accepted: the variables report (type=variable actions=exportToExcel)' );
+$alice->call( 'DELETE', $PB . '/files/' . ( $r[1]['fid'] ?? 'x' ) );
 foreach( array( 'the visibility playbook shipped with pan-os-php (with scm variants)' => $here . '/../utils/api/v1/playbook/visibility.json',
              'a shipped playbook with subquery and shadow-ignoreInvalidAddressObjects' => $here . '/../utils/api/v1/playbook/visibility_misconfiguration.json',
              'a shipped playbook with subquery' => $here . '/../utils/api/v1/playbook/best-practice_SP.json' ) as $what => $file )
@@ -2091,6 +2511,41 @@ $upF = function( $content ) use ( $alice, $PB ) { return $alice->call( 'POST', $
 eq( array( status( $upF( '{"exclude":["/config/shared/address"],"move":[{"from":"/a","to":"/b"}]}' ) ), status( $upF( '{"exclude":["/config/shared"],"other":[]}' ) ),
         status( $upF( '{"exclude":["config/shared"]}' ) ), status( $upF( '{"move":[{"from":"/a"}]}' ) ), status( $upF( '["/config"]' ) ) ),
     array( 201, 400, 400, 400, 400 ), 'upload of a diff filter: the keys of type=diff only, XPaths starting with /, move with from / to' );
+
+// ---- config validation: a rule set as a project file ( kind validation ), the run type config-validation
+$rule = function( array $more = array() ) { return $more + array( 'id' => 'own.hostname', 'xpath' => 'deviceconfig/system/hostname', 'logic' => array( '!!' => array( array( 'var' => 'exists' ) ) ), 'expected' => 'set' ); };
+$upV = function( $content ) use ( $alice, $PB ) { return $alice->call( 'POST', $PB . '/files?kind=validation', null, array( 'rules.json', is_string( $content ) ? $content : json_encode( $content ), 'file' ) ); };
+$set = function( array $rules ) { return array( 'schema' => 'pan-os-php-config-validation', 'version' => 1, 'rules' => $rules ); };
+$rv = $upV( $set( array( $rule(), $rule( array( 'id' => 'own.banner', 'xpath' => 'deviceconfig/system/login-banner', 'severity' => 'high' ) ) ) ) );
+$vfid = $rv[1]['fid'] ?? '';
+eq( array( status( $rv ), $rv[1]['kind'] ?? null, status( $upV( array( 'rules' => array( $rule() ) ) ) ), status( $upV( $set( array( $rule(), $rule() ) ) ) ),
+        status( $upV( $set( array( $rule( array( 'logic' => array( 'frobnicate' => array( 1 ) ) ) ) ) ) ) ), status( $upV( $set( array( $rule( array( 'xpath' => '/config/shared' ) ) ) ) ) ),
+        (bool)preg_match( '/operator\(s\) not known: frobnicate/', (string)( $upV( $set( array( $rule( array( 'logic' => array( 'frobnicate' => array( 1 ) ) ) ) ) ) )[1]['error'] ?? '' ) ) ),
+    array( 201, 'validation', 400, 400, 400, 400, TRUE ),
+    'upload of validation rules: checked as pan-os-php checks a rule set - no schema, an id twice, an operator that is not known, an absolute XPath are refused, with the reason' );
+$vd = $alice->call( 'GET', 'validation-default?area=network' ); $vd2 = $alice->call( 'GET', 'validation-default' );
+eq( array( status( $vd ), $vd[1]['schema'] ?? null, array_unique( array_column( $vd[1]['rules'] ?? array(), 'area' ) ), array_unique( array_column( $vd2[1]['rules'] ?? array(), 'area' ) ) ),
+    array( 200, 'pan-os-php-config-validation', array( 'network' ), array( 'device' ) ), 'the rule sets shipped with pan-os-php ( device, network ): the start of a new rule set in the editor' );
+$bpFile = array_values( array_filter( $alice->call( 'GET', $PB . '/files' )[1]['files'] ?? array(), function( $f ) { return $f['kind'] !== 'validation'; } ) )[0]['fid'] ?? str_repeat( 'e', 32 );
+eq( array( status( $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'target' => 'template:../x' ) ) ), status( $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'target' => 'device rules=/etc/passwd' ) ) ),
+        status( $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'area' => 'policy' ) ) ), status( $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'rules' => str_repeat( 'f', 32 ) ) ) ),
+        status( $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'rules' => $bpFile ) ) ), status( $bob->call( 'POST', $PBC . '/config-validation/runs', array() ) ) ),
+    array( 400, 400, 400, 400, 400, 404 ),
+    'config validation run: a target / area that is none, an unknown rule file, a project file of another kind - refused; no access' );
+$r = $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'target' => 'template-stack:My Stack.1', 'area' => 'device', 'rules' => $vfid, 'all' => TRUE, 'bp' => $bpFile ) );
+$a = $r[1]['args'] ?? array();
+eq( array( status( $r ), $a[0] ?? null, $a[1] ?? null, (bool)preg_match( '#^rules=%FILES%/[0-9a-f]{32}\.json$#', $a[2] ?? '' ), array_slice( $a, 3 ) ),
+    array( 202, 'target=template-stack:My Stack.1', 'area=device', TRUE, array( 'all', 'actions=validate/exportToHtml:config-validation.html/exportToJson:config-validation.json' ) ),
+    'config validation run: queued with the checked target, the area, the rule file of the project and the report files - no BP JSON argument' );
+$r = $alice->call( 'POST', $PBC . '/config-validation/runs', array( 'rules' => $vfid, 'all' => TRUE ) );
+$vrun = $PB . '/runs/' . ( $r[1]['jid'] ?? '' );
+$r = waitRun( $alice, $vrun );
+$rep = $alice->call( 'GET', $vrun . '/files/config-validation.json' )[1];
+$rep = is_array( $rep ) ? $rep : json_decode( (string)$rep, TRUE );
+$html = (string)$alice->call( 'GET', $vrun . '/files/config-validation.html' )[1];
+eq( array( $r[1]['state'] ?? null, $rep['kind'] ?? null, array_column( $rep['results'] ?? array(), 'id' ), array_sum( $rep['summary'] ?? array() ), strpos( $html, 'own.banner' ) !== FALSE ),
+    array( 'done', 'panorama', array( 'own.hostname', 'own.banner' ), 2, TRUE ),
+    'config validation run: done - the version checked with the rule file of the project, the report as config-validation.json and config-validation.html' );
 // with the set commands the XML differences stay in run.log (type=diff alone prints only the set commands then)
 // stats compare: the figures of two finished stats runs of the project (two versions: one security rule less in the second)
 $xml3 = preg_replace( '#(<security>\s*<rules>\s*)<entry name=.*?</entry>#s', '$1', $xml, 1 );
@@ -2409,6 +2864,43 @@ $APC = $AP . '/configs/' . ( $alice->call( 'POST', $AP . '/configs', null, array
 $r = $alice->call( 'GET', $APC . '/objects?type=application&location=predefined&filter=' . rawurlencode( '(name eq zz-viewer-test-app)' ) );
 eq( array( status( $r ), $r[1]['total'] ?? null, $alice->call( 'GET', $AP . '/appid' )[1]['from'] ?? null ), array( 200, 1, 'installation' ), 'installation App-ID: the viewer uses it (an application only it has)' );
 $alice->call( 'DELETE', 'central/appid' );
+// the reference of the predefined Enterprise DLP entries of the installation: upload ( format 2 ), used by the runs, back
+$dlpRef = json_encode( array( 'format' => 2, 'updated' => '2026-01-02', 'key_fields' => array( 'data-patterns' => array() ),
+    'endpoints' => array( 'data-patterns' => array( 'Pattern A' => array( 'name' => 'Pattern A', 'type' => 'predefined' ), 'Pattern B' => array( 'name' => 'Pattern B', 'type' => 'predefined' ) ) ) ) );
+$dr0 = $alice->call( 'GET', 'central' )[1];
+$dr1 = $bob->call( 'POST', 'central/dlp', null, array( 'dlp_predefined.json', $dlpRef, 'file' ) );
+$dr2 = $alice->call( 'POST', 'central/dlp', null, array( 'dlp_predefined.json', json_encode( array( 'format' => 1, 'endpoints' => array() ) ), 'file' ) );
+$dr3 = $alice->call( 'POST', 'central/dlp', null, array( 'dlp_predefined.json', $dlpRef, 'file' ) );
+$dr4 = $alice->call( 'GET', 'central' )[1];
+$dataEnvM = new ReflectionMethod( 'ViewerApp', 'dataEnv' ); $dataEnvM->setAccessible( TRUE );
+$dEnv = $dataEnvM->invoke( new ViewerApp( $data ), $pid )['PANOSPHP_DLP_PREDEFINED'] ?? null;
+$dr6 = $bob->call( 'POST', 'central/dlp/runs', array( 'kid' => 'nokey' ) );
+// the run that reads it from a tenant, when it is done: the reference is put in place, the export of the tenant is not kept
+$alice->call( 'DELETE', 'central/dlp' );
+// SCM import: the security profiles that could not be read completely are said at the finished run
+$nrFile = $data . '/not-read.xml';
+file_put_contents( $nrFile, '<config><entry name="a"/><entry name="av-1" scm-not-read="decoder"><x/></entry><entry name="vp-1" scm-not-read="mica-engine-vulnerability-enabled"/></config>' );
+$nrNote = (string)ViewerApp::scmNotReadNote( $nrFile );
+file_put_contents( $nrFile, '<config><entry name="a"/></config>' );
+eq( array( strpos( $nrNote, '2 security profiles not read completely (av-1, vp-1)' ), ViewerApp::scmNotReadNote( $nrFile ) ), array( 0, null ), 'SCM import: profiles not read completely - a text at the run' );
+unlink( $nrFile );
+$dj = array( 'id' => 0, 'pid' => ViewerApp::SYSTEM_PID, 'jid' => str_repeat( 'd', 32 ), 'type' => 'dlpref', 'state' => 'done', 'user_id' => 1, 'args' => '["x-dlpref-target=1234567890"]' );
+$djDir = $data . '/projects/' . ViewerApp::SYSTEM_PID . '/jobs/' . $dj['jid'];
+mkdir( $djDir . '/scm-export/1234567890/20260101-000000/dlp', 0700, TRUE );
+file_put_contents( $djDir . '/scm-export/1234567890/20260101-000000/dlp/01_data-patterns.json', '{}' );
+file_put_contents( $djDir . '/dlp_predefined.json', $dlpRef );
+$fin = new ReflectionMethod( 'ViewerApp', 'importFinish' ); $fin->setAccessible( TRUE );
+$fin->invoke( new ViewerApp( $data ), $dj );
+clearstatcache();
+$dr7 = $alice->call( 'GET', 'central' )[1]['dlp'] ?? null;
+eq( array( $dr7['entries'] ?? null, strpos( (string)( $dr7['source'] ?? '' ), 'run dddddddd' ) === 0, is_dir( $djDir . '/scm-export' ), is_file( $djDir . '/dlp_predefined.json' ) ), array( array( 'data-patterns' => 2 ), TRUE, FALSE, FALSE ),
+    'installation, DLP reference from a tenant ( run dlpref done ): the reference is in place; the export of the tenant the run made is removed' );
+$alice->call( 'DELETE', 'central/dlp' );
+clearstatcache();
+eq( array( array_key_exists( 'dlp', $dr0 ) ? $dr0['dlp'] : 'x', status( $dr1 ), status( $dr2 ), status( $dr3 ), $dr4['dlp']['updated'] ?? null, $dr4['dlp']['entries'] ?? null, $dr4['dlp']['user'] ?? null, $dEnv,
+        status( $dr6 ), $alice->call( 'GET', 'central' )[1]['dlp'], is_file( $data . '/central/dlp_predefined.json' ) ),
+    array( null, 404, 400, 200, '2026-01-02', array( 'data-patterns' => 2 ), 'alice', '%CENTRAL%/dlp_predefined.json', 404, null, FALSE ),
+    'installation, reference of the predefined DLP entries: upload by an administrator only ( a file of the first format is refused ), its date / entries / who; the runs get it ( PANOSPHP_DLP_PREDEFINED ); the update from a tenant: not for a user who is no administrator; back to the image' );
 $alice->call( 'DELETE', $AP );
 @unlink( $preFile );
 
@@ -2717,11 +3209,11 @@ eq( status( $alice->call( 'DELETE', $G ) ), 200, 'grants project deleted' );
 
 // ---- 12p. plug-ins: run types, file kinds
 $m = $alice->call( 'GET', 'meta' )[1]['plugins'] ?? array();
-eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'sec-use' ), 'plug-ins: run types in meta' );
+eq( array_keys( $m['runs'] ?? array() ), array( 'ap-plan', 'ap-apply', 'badargs-in', 'badargs-out', 'example-export', 'example-tag-rules', 'img-show', 'mig-import', 'pg-cmp', 'pg-next', 'pg-badres', 'pg-badrun', 'pg-dry', 'pg-send', 'pg-fin', 'pg-pf', 'pg-pfnone', 'pg-stw', 'pg-str', 'pg-pfbad', 'sec-use' ), 'plug-ins: run types in meta' );
 eq( array( $m['kinds'] ?? null, $m['runs']['example-tag-rules']['fields'][0]['kind'] ?? null, $m['runs']['example-tag-rules']['result'] ?? null ),
     array( array( 'example-taglist' => 'tag list (JSON)', 'mig-source' => 'source' ), 'file:example-taglist', TRUE ), 'plug-ins: file kind and fields in meta' );
 eq( array( $m['rawKinds'] ?? null, $m['runs']['mig-import']['input'] ?? null, $m['runs']['mig-import']['fields'][0]['options'] ?? null ), array( array( 'mig-source' ), 'none', array( 'ciscoswitch' => 'Cisco switch', 'ciscoisr' => 'Cisco router' ) ), 'plug-ins: raw kind, run without a version, options in meta' );
-eq( array( array_keys( $m['errors'] ?? array() ), strpos( $m['errors']['wrongapi'] ?? '', '"api"' ) !== FALSE ), array( array( 'badappr', 'badenv', 'badenv2', 'badimg', 'badpage', 'badtable', 'othername', 'wrongapi' ), TRUE ), 'plug-ins: refused ones are named to the admin with the reason (also: env of the viewer, path with ..)' );
+eq( array( array_keys( $m['errors'] ?? array() ), strpos( $m['errors']['wrongapi'] ?? '', '"api"' ) !== FALSE ), array( array( 'badappr', 'badenv', 'badenv2', 'badexp', 'badimg', 'badpage', 'badtable', 'othername', 'wrongapi' ), TRUE ), 'plug-ins: refused ones are named to the admin with the reason (also: env of the viewer, path with ..)' );
 eq( array_key_exists( 'errors', $bob->call( 'GET', 'meta' )[1]['plugins'] ?? array( 'errors' => 1 ) ), FALSE, 'plug-ins: no reasons for other users' );
 $r = $alice->call( 'POST', 'projects', array( 'name' => 'Plug-ins' ) );
 $PL = 'projects/' . $r[1]['pid'];
@@ -2741,6 +3233,10 @@ eq( array( $r[1]['state'] ?? null, in_array( 'addresses.html', array_column( $r[
 eq( status( $alice->call( 'POST', $PL . '/runs/' . $r[1]['jid'] . '/save' ) ), 409, 'plug-ins: a run type without a result configuration can not become a version' );
 eq( status( $alice->call( 'POST', $PLC . '/example-export/runs', array( 'location' => 'a;b' ) ) ), 400, 'plug-ins: field checked' );
 // a run with another pan-os-php image: chosen by name from the list of the installation, never an image reference
+eq( $m['runs']['img-show']['exports'] ?? null, array(
+    'spg' => array( 'title' => 'Profile groups', 'query' => array( 'action' => 'exportToExcel', 'location' => 'any', 'type' => 'securityprofilegroup', 'args' => array( 'additionalFields' => array( 'TotalUse' ) ) ) ),
+    'defaults' => array( 'title' => 'rule', 'query' => array( 'action' => 'exportToExcel', 'location' => 'any', 'type' => 'rule', 'ruletype' => 'defaultsecurity', 'args' => array() ) ) ),
+    'raw data of a run type: the declared exports in meta, as the export of a version takes them' );
 eq( array( $m['images'] ?? null, $m['runs']['img-show']['fields'][0]['kind'] ?? null ), array( array( 'beta', 'main' ), 'image' ), 'another image: the names of the installation and the field in meta (no image reference)' );
 foreach( array( array( 'alpha', 'a name that is not in the list' ), array( 'example.test/pan-os-php:beta', 'an image reference' ), array( array( 'beta' ), 'a list' ) ) as $bad )
     eq( status( $alice->call( 'POST', $PLC . '/img-show/runs', array( 'release' => $bad[0] ) ) ), 400, 'another image: ' . $bad[1] . ' is refused' );

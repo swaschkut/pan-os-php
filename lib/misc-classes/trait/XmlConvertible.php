@@ -77,7 +77,7 @@ trait XmlConvertible
     {
         $tmp_att_array = array("error", "warning", "info");
         if( !in_array($att_name, $tmp_att_array) )
-            derr($att_name . " message - for object: " . $this->name() . " can not be set");
+            derr($att_name . " message - for object: " . ( method_exists($this, 'name') ? $this->name() : get_class($this) ) . " can not be set");
 
 
         if( !isset($this->{$att_name}) )
@@ -96,28 +96,6 @@ trait XmlConvertible
     }
 
 
-    /*
-     * not working due to validation problems in PAN-OS
-    #public function addExpeditionElement( $att_name, $message, $type_message, $subtype_message, $comment )
-    public function set_node_attribute( $att_name, $message, $type_message = "", $subtype_message="", $comment="" )
-    {
-        $att_name = "expedition-".$att_name;
-
-        $element = DH::findFirstElementOrCreate( $att_name, $this->xmlroot, $withText = null);
-        $element->setAttribute( "app", "converter" );
-
-        $converter_version = PH::frameworkVersion();
-        $element->setAttribute( "version", $converter_version );
-
-        $entry = DH::createElement( $element, 'item', $message );
-
-
-        $entry->setAttribute( 'type', $type_message );
-        $entry->setAttribute( 'subtype', $subtype_message );
-        $entry->setAttribute( 'comment', $comment );
-
-    }
-    */
 
 }
 

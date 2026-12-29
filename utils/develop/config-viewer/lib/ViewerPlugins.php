@@ -22,7 +22,9 @@
  * Plug-ins of the config viewer (interface version 1 and 2). A plug-in adds to the viewer without changing its code:
  *   - run types   POST …/configs/<cid>/<plugin>-<run>/runs: the plug-in builds the pan-os-php arguments of the run;
  *                 with 'input' => 'none' the run needs no version (POST …/projects/<pid>/<plugin>-<run>/runs) - e.g.
- *                 a migration, whose input is a project file and whose result becomes the first version
+ *                 a migration, whose input is a project file and whose result becomes the first version; such a run
+ *                 can read the project (ViewerPluginRun::roleExport(): the export of the newest import of a role,
+ *                 result(): a result file of the newest run of another run type of the plug-in)
  *   - file kinds  files of a project that its runs use (…/files?kind=<plugin>-<kind>): JSON, or 'format' => 'raw'
  *                 for any other file (a 3rd party configuration), with its own size limit
  *   - step types  pan-os-php types that a playbook may use in addition
@@ -30,7 +32,9 @@
  *                 plug-in brings no script for the page: 'form' (typed fields, values stored with the project,
  *                 defaults / check of the plug-in), 'table' (rows of the plug-in, editable columns - stored are the
  *                 changes per row), 'approval' (the areas of the result of a run - a plan - approved / rejected one by
- *                 one; a run type with 'approval' => '<page>/<block>' starts only when all are approved)
+ *                 one; a run type with 'approval' => '<page>/<block>' starts only when all are approved), 'review'
+ *                 (the single items of the result of a run - the operations of a plan - with before / after, each
+ *                 approved or not by a person; bound to that result)
  *   - sensitive   (interface 2) a run field 'secret': a file (e.g. a PSK list of the customer) uploaded only for this
  *                 run - never a project file, never downloadable, removed when the run ends; results the run writes
  *                 into %JOB%/.sensitive/ are downloadable once (then removed), by write members
@@ -249,13 +253,59 @@ class ViewerPlugins
             $input = $r['input'] ?? 'version';
             if( !in_array( $input, array( 'version', 'none' ), TRUE ) )
                 throw new Exception( 'run ' . $run . ': "input" is version or none' );
-            if( $input === 'none' && $result === null )
-                throw new Exception( 'run ' . $run . ': a run without a version needs "result"' );
             $approval = $r['approval'] ?? null;
             if( $approval !== null && ( !is_string( $approval ) || !preg_match( '#^[a-z][a-z0-9-]{0,30}/[a-z][a-z0-9_-]{0,30}$#', $approval ) ) )
                 throw new Exception( 'run ' . $run . ': "approval" must be <page>/<block>' );
+            // a run that reaches the SCM tenant of a role of the project with the key of the person who starts it:
+            // 'tenant' => array( 'role' => <role>, 'write' => bool ) - the viewer adds in=scm-api://<TSG> itself
+            $tenant = $r['tenant'] ?? null;
+            if( $tenant !== null )
+            {
+                if( !is_array( $tenant ) || !is_string( $tenant['role'] ?? null ) || !preg_match( '/^[a-z][a-z0-9-]{0,20}$/', $tenant['role'] ) || count( array_diff( array_keys( $tenant ), array( 'role', 'write' ) ) ) > 0 )
+                    throw new Exception( 'run ' . $run . ': "tenant" is array( \'role\' => <role of the project type>, \'write\' => bool )' );
+                if( $input !== 'none' )
+                    throw new Exception( 'run ' . $run . ': a run with "tenant" has no version (\'input\' => \'none\')' );
+                $tenant = array( 'role' => $tenant['role'], 'write' => !empty( $tenant['write'] ) );
+            }
+            // 'needs' => array( 'run' => <run>, 'max_age' => seconds ): only after a finished run of that run type by the
+            // same person for the same approval, not older than max_age (a dry run before the run that sends)
+            $needs = $r['needs'] ?? null;
+            if( $needs !== null )
+            {
+                if( !is_array( $needs ) || !is_string( $needs['run'] ?? null ) || !isset( $p['runs'][$needs['run']] ) || $needs['run'] === $run
+                    || !is_int( $needs['max_age'] ?? null ) || $needs['max_age'] < 60 || $needs['max_age'] > 86400 )
+                    throw new Exception( 'run ' . $run . ': "needs" is array( \'run\' => <another run type of the plug-in>, \'max_age\' => 60 … 86400 seconds )' );
+                if( $approval === null )
+                    throw new Exception( 'run ' . $run . ': "needs" only for a run with "approval"' );
+                $needs = array( 'run' => $name . '-' . $needs['run'], 'max_age' => $needs['max_age'] );
+            }
+            // 'follows' => <run>: a run that finishes what another run type of the plug-in did (a push after an apply):
+            // only when a run of that type of this project has ended (done or failed)
+            $follows = $r['follows'] ?? null;
+            if( $follows !== null )
+            {
+                if( !is_string( $follows ) || !isset( $p['runs'][$follows] ) || $follows === $run )
+                    throw new Exception( 'run ' . $run . ': "follows" names another run type of the plug-in' );
+                $follows = $name . '-' . $follows;
+            }
+            // 'store' => 'read' | 'write': the run gets the secret store of the plug-in in this project (files with
+            // secrets, kept encrypted with the project) as a folder - ViewerPluginRun::store(); 'write': what the run
+            // leaves there is kept when it finishes without an error
+            $store = $r['store'] ?? null;
+            if( $store !== null && !in_array( $store, array( 'read', 'write' ), TRUE ) )
+                throw new Exception( 'run ' . $run . ': "store" is read or write' );
+            // 'once' => TRUE: one run of this run type per approved result (what was sent is not sent again)
+            $once = !empty( $r['once'] );
+            if( $once && $approval === null )
+                throw new Exception( 'run ' . $run . ': "once" only for a run with "approval"' );
+            // the raw data an HTML result of the run may ask for (js/run-file.js): name => an export of the version of the run
+            $exports = array();
+            foreach( (array)( $r['exports'] ?? array() ) as $k => $e )
+                $exports[self::exportName( $run, $k )] = self::checkExport( $run . ': export ' . $k, $e );
+            if( count( $exports ) > 40 )
+                throw new Exception( 'run ' . $run . ': 40 "exports" at most' );
             $out['runs'][$name . '-' . $run] = array( 'plugin' => $name, 'feature' => $out['feature'], 'input' => $input, 'tool' => $r['tool'], 'title' => self::text( $r['title'] ?? $run, 'title', 80 ), 'fields' => $fields,
-                'bp' => !empty( $r['bp'] ), 'result' => $result, 'args' => $r['args'], 'env' => $env, 'approval' => $approval,
+                'bp' => !empty( $r['bp'] ), 'result' => $result, 'args' => $r['args'], 'env' => $env, 'approval' => $approval, 'tenant' => $tenant, 'needs' => $needs, 'once' => $once, 'follows' => $follows, 'store' => $store, 'exports' => $exports,
                 'imageField' => count( $imageFields ) ? $imageFields[0]['name'] : null );
         }
         foreach( (array)( $p['playbookTypes'] ?? array() ) as $t )
@@ -280,16 +330,68 @@ class ViewerPlugins
             if( $r['approval'] !== null )
             {
                 list( $page, $block ) = explode( '/', $r['approval'] );
-                if( ( $out['pages'][$name . '-' . $page]['blocks'][$block]['kind'] ?? null ) !== 'approval' )
-                    throw new Exception( 'run ' . $k . ': "approval" ' . $r['approval'] . ' is not an approval block of this plug-in' );
+                $kind = $out['pages'][$name . '-' . $page]['blocks'][$block]['kind'] ?? null;
+                if( $kind !== 'approval' && $kind !== 'review' )
+                    throw new Exception( 'run ' . $k . ': "approval" ' . $r['approval'] . ' is not an approval or review block of this plug-in' );
                 if( $out['pages'][$name . '-' . $page]['blocks'][$block]['run'] === $k )
                     throw new Exception( 'run ' . $k . ': can not need the approval of its own result' );
-                $out['runs'][$k]['approval'] = array( 'page' => $name . '-' . $page, 'block' => $block );
+                $out['runs'][$k]['approval'] = array( 'page' => $name . '-' . $page, 'block' => $block, 'kind' => $kind );
+            }
+        // a run that reaches a tenant: a role (kind scm) of a project type of this plug-in; writing only into a role marked 'write'
+        foreach( $out['runs'] as $k => $r )
+            if( $r['tenant'] !== null )
+            {
+                $found = FALSE;
+                foreach( $out['projectTypes'] as $t )
+                    if( isset( $t['roles'][$r['tenant']['role']] ) && $t['roles'][$r['tenant']['role']]['kind'] === 'scm' && ( !$r['tenant']['write'] || !empty( $t['roles'][$r['tenant']['role']]['write'] ) ) )
+                        $found = TRUE;
+                if( !$found )
+                    throw new Exception( 'run ' . $k . ': "tenant" names no SCM role of a project type of this plug-in' . ( $r['tenant']['write'] ? ' that is marked \'write\'' : '' ) );
+                if( $r['tenant']['write'] && $r['approval'] === null && $r['follows'] === null )
+                    throw new Exception( 'run ' . $k . ': a run that writes into a tenant needs "approval", or "follows" a run that had it' );
+                if( $r['follows'] !== null && ( $out['runs'][$r['follows']]['approval'] ?? null ) === null )
+                    throw new Exception( 'run ' . $k . ': "follows" must name a run type with "approval"' );
             }
         return $out;
     }
 
     /** a project type (interface 2): title, roles (name => title, kind panos | scm, write) */
+    private static function exportName( string $run, $k ): string
+    {
+        if( !is_string( $k ) || !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $k ) )
+            throw new Exception( 'run ' . $run . ': "exports" need a lower case name' );
+        return $k;
+    }
+
+    /**
+     * an export a run declares: 'title', 'type' (pan-os-php type), optional 'ruletype' / 'securityprofiletype' /
+     * 'devicetype' / 'template', 'fields' (additionalFields of the action). Always exportToExcel on every location; the
+     * values themselves are checked when the export is started, as for "Export as file" (ViewerApp::exportArgs).
+     * @return array title, query (what POST …/configs/<cid>/export/runs takes)
+     */
+    private static function checkExport( string $where, $e ): array
+    {
+        if( !is_array( $e ) || !is_string( $e['type'] ?? null ) )
+            throw new Exception( 'run ' . $where . ': "type" and "title" are needed' );
+        $query = array( 'action' => 'exportToExcel', 'location' => 'any' );
+        foreach( array( 'type', 'ruletype', 'securityprofiletype', 'devicetype', 'template' ) as $k )
+            if( isset( $e[$k] ) )
+            {
+                if( !is_string( $e[$k] ) || !preg_match( '/^[a-z][a-z-]{0,40}$/', $e[$k] ) )
+                    throw new Exception( 'run ' . $where . ': "' . $k . '": lower case letters and -' );
+                $query[$k] = $e[$k];
+            }
+        $fields = array();
+        foreach( (array)( $e['fields'] ?? array() ) as $f )
+        {
+            if( !is_string( $f ) || !preg_match( '/^[A-Za-z][A-Za-z-]{0,40}$/', $f ) )
+                throw new Exception( 'run ' . $where . ': "fields" are names of additional fields' );
+            $fields[] = $f;
+        }
+        $query['args'] = count( $fields ) ? array( 'additionalFields' => $fields ) : array();
+        return array( 'title' => self::text( $e['title'] ?? $e['type'], 'title', 80 ), 'query' => $query );
+    }
+
     private static function checkProjectType( string $plugin, ?string $feature, $type, $t ): array
     {
         if( !is_string( $type ) || !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $type ) || !is_array( $t ) )
@@ -322,8 +424,8 @@ class ViewerPlugins
             if( !is_array( $b ) || !is_string( $b['name'] ?? null ) || !preg_match( '/^[a-z][a-z0-9_-]{0,30}$/', $b['name'] ) || isset( $blocks[$b['name']] ) )
                 throw new Exception( 'page ' . $page . ': a block needs a "name" (lower case, unique)' );
             $kind = $b['kind'] ?? null;
-            if( !in_array( $kind, array( 'form', 'table', 'approval', 'matrix', 'report' ), TRUE ) )
-                throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': "kind" must be form, table, approval, matrix or report' );
+            if( !in_array( $kind, array( 'form', 'table', 'approval', 'review', 'matrix', 'report' ), TRUE ) )
+                throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': "kind" must be form, table, approval, review, matrix or report' );
             if( $kind === 'report' )
             {
                 $blocks[$b['name']] = self::checkReport( 'page ' . $page . ', block ' . $b['name'], $b );
@@ -346,6 +448,23 @@ class ViewerPlugins
                     throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': a matrix needs "cells" (callable)' );
                 $blocks[$b['name']] = array( 'name' => $b['name'], 'kind' => 'matrix', 'title' => self::text( $b['title'] ?? $b['name'], 'title', 120 ),
                     'text' => self::text( $b['text'] ?? '', 'text', 1000 ), 'fields' => array(), 'cells' => $b['cells'], 'defaults' => null, 'check' => null );
+                continue;
+            }
+            // a review: the single items of the result of a run (the operations of a plan) with before / after, approved
+            // one by one - the viewer draws them from the data "items" gives
+            if( $kind === 'review' )
+            {
+                $where = 'page ' . $page . ', block ' . $b['name'];
+                $run = $b['run'] ?? null;
+                if( !is_string( $run ) || !isset( $runs[$plugin . '-' . $run] ) )
+                    throw new Exception( $where . ': "run" must name a run type of this plug-in (its result is reviewed)' );
+                if( !is_string( $b['file'] ?? null ) || !preg_match( '#^[A-Za-z0-9][A-Za-z0-9._-]{0,60}(/[A-Za-z0-9][A-Za-z0-9._-]{0,60})?\.json$#', $b['file'] ) )
+                    throw new Exception( $where . ': "file" must be a .json file of the run (at most one folder)' );
+                if( !isset( $b['items'] ) || !is_callable( $b['items'] ) )
+                    throw new Exception( $where . ': "items" (callable: the items of the result) is needed' );
+                $blocks[$b['name']] = array( 'name' => $b['name'], 'kind' => 'review', 'title' => self::text( $b['title'] ?? $b['name'], 'title', 120 ),
+                    'text' => self::text( $b['text'] ?? '', 'text', 1000 ), 'fields' => array(), 'run' => $plugin . '-' . $run, 'file' => $b['file'],
+                    'items' => $b['items'], 'defaults' => null, 'check' => null );
                 continue;
             }
             if( $kind === 'approval' )
@@ -842,11 +961,15 @@ class ViewerPluginRun
     /** the approved plan of a run type with 'approval' (a copy, as it was approved) */
     private $approved;
 
-    public function __construct( array $in, callable $file, array $fields = array(), ?string $approved = null )
+    /** what the run reads of the project (ViewerApp::pluginRunReader); null: nothing */
+    private $project;
+
+    public function __construct( array $in, callable $file, array $fields = array(), ?string $approved = null, ?callable $project = null )
     {
         $this->in = $in;
         $this->file = $file;
         $this->approved = $approved;
+        $this->project = $project;
         foreach( $fields as $f )
             $this->fields[$f['name']] = $f;
     }
@@ -941,12 +1064,76 @@ class ViewerPluginRun
         return $this->approved;
     }
 
+    /**
+     * a project with a project type: the JSON export (type=scm-export) of the newest import of the tenant of a role, as
+     * the run sees it (read only) - e.g. left= / right= of type=scm-compare. Refused (409) with what is missing: the
+     * project has no such role, the role is not bound to a tenant yet, or no import of the tenant has its export any more.
+     */
+    public function roleExport( string $role ): string
+    {
+        if( $this->project === null || !preg_match( '/^[a-z][a-z0-9-]{0,20}$/', $role ) )
+            throw new ViewerException( 'plug-in: roleExport() needs the name of a role', 500 );
+        return ( $this->project )( 'role-export', $role );
+    }
+
+    /**
+     * a JSON result file of the newest finished run of another run type of this plug-in (e.g. the diff.json of its
+     * compare run for its plan run), as the run sees it (read only): $run - the name of the run type as the plug-in
+     * declares it, $file - a .json file in the folder of that run (at most one folder: plan/plan.json). Refused (409)
+     * when there is no finished run or it has no such file. $ended: also a run that failed counts (the newest run that
+     * ended and has the file) - for a run that finishes what another one did, also when that one stopped at an error.
+     */
+    public function result( string $run, string $file, bool $ended = FALSE ): string
+    {
+        if( $this->project === null || !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $run ) )
+            throw new ViewerException( 'plug-in: result() needs the name of a run type of the plug-in', 500 );
+        return $ended ? ( $this->project )( 'result', $run, $file, TRUE ) : ( $this->project )( 'result', $run, $file );
+    }
+
+    /**
+     * a run type with 'approval' that names a review block: a .json file (at most one folder) of the run whose result
+     * was approved - e.g. the plan next to the reviewed file. approved() is then the approval itself: a JSON file
+     * {schema: pan-os-php-viewer-review-approval, run {jid}, file, sha256 (of the reviewed file), items [ids],
+     * approvals {id: {by, at}}} as it was when the run was queued.
+     */
+    public function approvedResult( string $file ): string
+    {
+        if( $this->project === null || $this->approved === null )
+            throw new ViewerException( 'plug-in: approvedResult() only for a run type with "approval"', 500 );
+        return ( $this->project )( 'approved-result', $file );
+    }
+
     /** the decoded content of a project file (JSON) of the given kind; null when the field is not given */
     public function json( string $field, string $kind )
     {
         if( !isset( $this->in[$field] ) || $this->in[$field] === '' )
             return null;
         return json_decode( (string)file_get_contents( ( $this->file )( $this->in[$field], $kind )['path'] ), TRUE );
+    }
+
+    /**
+     * a JSON file for this run, built from what a page of the plug-in holds in this project (its stored values, table
+     * rows, runs and their results): $build( ViewerPluginPage $page ) returns the content - an array, or null for "no
+     * file". The viewer writes it once per content (plugin-pages/<page>/inputs/<sha256>.json, at most 1 MB) and the
+     * run reads it (read only). null: the page gave no content.
+     */
+    public function pageFile( string $page, callable $build ): ?string
+    {
+        if( $this->project === null || !preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $page ) )
+            throw new ViewerException( 'plug-in: pageFile() needs the name of a page of the plug-in', 500 );
+        return ( $this->project )( 'page-file', $page, $build );
+    }
+
+    /**
+     * a run type with 'store': the folder with the files of the secret store of the plug-in in this project, as the
+     * run sees it (plain while the run runs, removed when it ends; 'write': kept again when it finishes without an
+     * error). The tool decides which files there are; nothing of it belongs into run.log or a result file.
+     */
+    public function store(): string
+    {
+        if( $this->project === null )
+            throw new ViewerException( 'plug-in: store() only for a run type with "store"', 500 );
+        return ( $this->project )( 'store' );
     }
 
     /** a file in the folder of the run (result files) */
@@ -999,10 +1186,39 @@ class ViewerPluginPage
         return ( $this->reader )( 'scm-pa', $page, $endpoint, $role );
     }
 
+    /**
+     * the secret store of the plug-in in this project, without its content: saved (time), run (the run that wrote it),
+     * files (name => size); null: nothing is stored
+     */
+    public function store(): ?array
+    {
+        return ( $this->reader )( 'store' );
+    }
+
     /** a project with a project type: a role and its binding - name, title, kind, write, target (null: not bound yet) */
     public function role( string $role ): ?array
     {
         return ( $this->reader )( 'role', $role );
+    }
+
+    /**
+     * a project with a project type: the newest import of the tenant of a role that still has its JSON export - jid (the
+     * run), tsg, finished (seconds since 1970), by (who started it), created_at (of the export) and areas (the areas it
+     * read); null: the role is not bound, or there is no such import. What ViewerPluginRun::roleExport() gives a run.
+     */
+    public function roleExport( string $role ): ?array
+    {
+        return ( $this->reader )( 'role-export', $role );
+    }
+
+    /**
+     * a small JSON result file of a run of this plug-in in this project (a jid of runs(), any state - also a failed
+     * one): decoded, or null (no such run / file, more than 2 MB, not JSON). $file: a .json in the folder of the run,
+     * at most one folder. For a page that shows what a run did (e.g. the result per operation of an apply).
+     */
+    public function runJson( string $jid, string $file ): ?array
+    {
+        return ( $this->reader )( 'run-json', $jid, $file );
     }
 
     /**

@@ -95,6 +95,7 @@ require_once(dirname(__FILE__)."/HTMLmerger__.php");
 require_once(dirname(__FILE__)."/TSF__.php");
 require_once(dirname(__FILE__)."/XPATH.php");
 require_once(dirname(__FILE__)."/CONFIG_SECTION__.php");
+require_once(dirname(__FILE__)."/CONFIG_VALIDATION__.php");
 require_once(dirname(__FILE__)."/URL_CHECK__.php");
 require_once(dirname(__FILE__)."/SCM_TENANTS__.php");
 require_once(dirname(__FILE__)."/MASTER_KEY__.php");
@@ -172,11 +173,6 @@ class UTIL
     public $loadUsedMem = 0;
     public $loadArrayMem = array( "0", "b");
 
-    public $expedition = null;
-    public $expedition_db_ip = null;
-    public $expedition_db_user = null;
-    public $expedition_db_pw = null;
-    protected $taskId = 0;
     public $log = null;
 
     public $utilType = "";
@@ -315,7 +311,6 @@ class UTIL
         if( $this->utilType == 'certificate' )
             $this->supportedArguments['ca-archive'] = array('niceName' => 'ca-archive', 'shortHelp' => 'issuers not in the configuration from the CA certificates of the browsers (type=chainguard): ccadb (built from CCADB itself - Mozilla / Chrome / Apple / Microsoft, needs internet, kept one day) | [file.tgz] (type=chainguard actions=build-archive) | content (pan-chainguard-content, only when named)', 'argDesc' => 'ccadb|[file.tgz]|content');
 
-        $this->supportedArguments['expedition'] = array('niceName' => 'expedition', 'shortHelp' => 'only used if called from Expedition Tool');
         $this->supportedArguments['template'] = array('niceName' => 'template', 'shortHelp' => 'specify if you want to limit your query to a TEMPLATE. By default template=any for Panorama', 'argDesc' => 'template');
 
         $this->supportedArguments['loadpanoramapushedconfig'] = array('niceName' => 'loadPanoramaPushedConfig', 'shortHelp' => 'load Panorama pushed config from the firewall to take in account panorama objects and rules');
@@ -459,6 +454,7 @@ class UTIL
         'securityprofile'              => 'SecurityProfileCallContext',
         'securityprofilegroup'         => 'SecurityProfileGroupCallContext',
         'schedule'                     => 'ScheduleCallContext',
+        'variable'                     => 'VariableCallContext',
         'edl'                          => 'EDLCallContext',
         'region'                       => 'RegionCallContext',
         'application'                  => 'ApplicationCallContext',
@@ -956,26 +952,6 @@ class UTIL
         if( isset(PH::$args['apiTimeout']) )
             $this->apiTimeoutValue = PH::$args['apiTimeout'];
 
-
-        if( isset(PH::$args['expedition']) )
-        {
-            $this->expedition = PH::$args['expedition'];
-            $tmp_expedition = explode(",", $this->expedition);
-
-            if( isset($tmp_expedition[0]) && isset($tmp_expedition[1]) && isset($tmp_expedition[2]) && isset($tmp_expedition[3]) )
-            {
-                $this->expedition_db_ip = $tmp_expedition[0];
-                $this->expedition_db_user = $tmp_expedition[1];
-                $this->expedition_db_pw = $tmp_expedition[2];
-                $this->taskId = $tmp_expedition[3];
-            }
-            else
-            {
-                $this->display_error_usage_exit('"expedition" argument has an invalid value. This argument can be only used directly from Expedition Tool');
-            }
-            unset($tmp_expedition);
-        }
-
         if( isset(PH::$args['auditcomment']) )
         {
             $this->auditComment = PH::$args['auditcomment'];
@@ -1089,6 +1065,8 @@ class UTIL
                 $this->configOutput = PH::$args['out'];
                 if( !is_string($this->configOutput) || strlen($this->configOutput) < 1 )
                     $this->display_error_usage_exit('"out" argument is not a valid string');
+                if( is_dir($this->configOutput) )
+                    $this->display_error_usage_exit('"out" argument "' . $this->configOutput . '" is a folder, not a file');
             }
 
             $this->apiMode = FALSE;
@@ -1104,8 +1082,8 @@ class UTIL
             {
                 $this->xmlDoc = new DOMDocument();
                 PH::print_stdout( " - Reading XML file from disk... ".$this->configInput['filename'] );
-                if( !$this->xmlDoc->load($this->configInput['filename'], XML_PARSE_BIG_LINES) )
-                    derr("error while reading xml config file");
+                if( !DH::loadXmlFile($this->xmlDoc, $this->configInput['filename'], $xmlError) )
+                    derr("error while reading xml config file '" . $this->configInput['filename'] . "': " . $xmlError, null, FALSE);
             }
 
             if( $this->outputformatset )
@@ -1166,6 +1144,8 @@ class UTIL
                 $this->configOutput = PH::$args['out'];
                 if( !is_string($this->configOutput) || strlen($this->configOutput) < 1 )
                     $this->display_error_usage_exit('"out" argument is not a valid string');
+                if( is_dir($this->configOutput) )
+                    $this->display_error_usage_exit('"out" argument "' . $this->configOutput . '" is a folder, not a file');
             }
             $baseFile = dirname(__FILE__)."/../develop/buckbeak_baseconfig.xml";
             $this->configType = 'buckbeak';
@@ -1196,6 +1176,8 @@ class UTIL
                 $this->configOutput = PH::$args['out'];
                 if( !is_string($this->configOutput) || strlen($this->configOutput) < 1 )
                     $this->display_error_usage_exit('"out" argument is not a valid string');
+                if( is_dir($this->configOutput) )
+                    $this->display_error_usage_exit('"out" argument "' . $this->configOutput . '" is a folder, not a file');
             }
 
             ##############################################
@@ -1779,6 +1761,10 @@ class UTIL
                 # predefined: the predefined objects of the type (location_filter_object) - a type without predefined
                 # objects lists nothing
             }
+            elseif( $this->utilType == 'variable' && $this->pan instanceof PanoramaConf )
+            {
+                # Panorama variables: a template / template stack / firewall (serial) - location_filter_object
+            }
             else
             {
                 $this->sub = $this->pan->findSubSystemByName($this->location);
@@ -1894,7 +1880,11 @@ class UTIL
         // parents and attached snippets before a folder - its rules / groups find their objects while loading;
         // location=<folder>: with them (PanSCMAPIConnector::loadOrder)
         if( $this->configInput['type'] == 'scm-api' || $this->configInput['type'] == 'scm-export' )
+        {
+            SCMCommon::attachPredefinedSnippet( $this->pan );
             $folderArray = PanSCMAPIConnector::loadOrder( $this->pan, $folderArray, $this->objectsLocation !== "any" );
+            $this->pan->variablesNotLoaded = $this->sase_connector instanceof PanSCMExportConnector && !$this->sase_connector->hasType( 'variables' );
+        }
 
 
         //Todo: swaschkut if location is set reduce/replce $folderArray with this
@@ -1958,6 +1948,17 @@ class UTIL
             PH::print_stdout( "     runtime: ".$runtime_seconds." seconds"." [until now: ".round($overall_runtime/60, 2)." minutes]");
 
 
+        }
+
+        // zones -> zone protection profiles of the folders loaded (parents and snippets are loaded before a folder)
+        if( $this->configInput['type'] == 'scm-api' || $this->configInput['type'] == 'scm-export' )
+        {
+            // the names the snippets use of 'All' and of the snippets attached to 'All'
+            SCMCommon::resolveSnippetReferences( $this->pan );
+            if( is_object( $this->sase_connector ) && method_exists( $this->sase_connector, 'reportUnresolvedMembers' ) )
+                $this->sase_connector->reportUnresolvedMembers();
+            VariableUses::bind( $this->pan );
+            SCMCommon::bindZoneProtectionProfiles( $this->pan );
         }
 
         PH::print_stdout();
@@ -2058,6 +2059,21 @@ class UTIL
                 else
                     // the global init of the actions (e.g. application display: its counters) - as for every location
                     self::GlobalInitAction( $this->pan );
+                continue;
+            }
+
+            // Panorama: variables are defined in templates, template stacks and the overrides of a firewall in its stack -
+            // not in device groups: location=any, or the name of the template / stack / the serial of the firewall
+            if( $this->utilType == 'variable' && $this->pan instanceof PanoramaConf )
+            {
+                foreach( VariableUses::placesOf( $this->pan ) as $place )
+                    if( isset( $place->variableStore ) && $place->variableStore !== null && ( $location == 'any' || $place->name() === $location ) )
+                    {
+                        $this->objectsToProcess[] = array( 'store' => $place->variableStore, 'objects' => $place->variableStore->getAll() );
+                        $locationFound = TRUE;
+                    }
+                if( !$locationFound && $location != 'any' )
+                    $this->locationNotFound( $location );
                 continue;
             }
 
@@ -2340,6 +2356,8 @@ class UTIL
                             $this->objectsToProcess[] = array('store' => $sub->DNSPolicyStore, 'objects' => $sub->DNSPolicyStore->getall());
                         elseif( $this->utilType == 'log-profile' )
                             $this->objectsToProcess[] = array('store' => $sub->LogProfileStore, 'objects' => $sub->LogProfileStore->getall());
+                        elseif( $this->utilType == 'variable' && isset( $sub->variableStore ) && $sub->variableStore !== null )
+                            $this->objectsToProcess[] = array('store' => $sub->variableStore, 'objects' => $sub->variableStore->getAll());
 
                         $locationFound = TRUE;
                         $this->GlobalInitAction($sub);

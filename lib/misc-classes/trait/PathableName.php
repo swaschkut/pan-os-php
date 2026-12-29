@@ -109,7 +109,10 @@ trait PathableName
     public function setSaseID( $saseID )
     {
         $this->saseID = $saseID;
-        $this->xmlroot->setAttribute('uuid', $saseID);
+        // ( an entry of SCM without id: no attribute )
+        if( $saseID === null || !is_scalar($saseID) )
+            return;
+        $this->xmlroot->setAttribute('uuid', (string)$saseID);
     }
 
     public function getSaseID()

@@ -234,6 +234,14 @@ class PH
 
     public static $ignoreDestructors = FALSE;
 
+    /**
+     * TRUE while an object that is being destroyed takes itself off the objects it used (ObjRuleContainer::__destruct):
+     * a reference that is gone already is then not a warning. PHP destroys the objects of a released configuration
+     * later, during a next load - by then PH::dropPredefinedReferences() / cleanupMemory() have removed the
+     * references in one go.
+     */
+    public static $quietUnreference = FALSE;
+
     public static $useExceptions = FALSE;
     public static $doNotDisableExceptions = FALSE;
 
@@ -1423,6 +1431,17 @@ class PH
         else
         {
             //assuming it's a file
+            // ( '<name>://' that is none of the kinds above is no file name: file_exists() ends with a PHP warning there )
+            if( preg_match('#^([a-zA-Z][a-zA-Z0-9+.-]*)://#', $str, $unknownKind) )
+            {
+                $ret['msg'] = "'" . $unknownKind[1] . "://' is no known kind of input / output: \"" . $str . '"';
+                return $ret;
+            }
+            if( is_dir($str) )
+            {
+                $ret['msg'] = '"' . $str . '" is a folder, not a file';
+                return $ret;
+            }
             if( $checkFileExists && !file_exists($str) )
             {
                 $ret['msg'] = 'file "' . $str . '" does not exist';
@@ -2341,6 +2360,7 @@ class PH
      * SCM: is the location part of Prisma Access - a Prisma Access folder (DeviceCloud: Mobile Users, Remote Networks,
      * Service Connections, …), or the folder "Prisma Access" / "Mobile Users Container" or a folder below them.
      * Prisma Access has no zone protection profile (statistics 'zone protection': N/A there).
+     * A snippet: when every folder / device it is attached to is part of Prisma Access (attached nowhere: no).
      */
     public static function scmInPrismaAccess( $location ): bool
     {
@@ -2348,6 +2368,22 @@ class PH
             return FALSE;
         if( get_class( $location ) == 'DeviceCloud' )
             return TRUE;
+        if( get_class( $location ) == 'Snippet' )
+        {
+            $root = $location->owner ?? null;
+            if( !is_object( $root ) || !method_exists( $root, 'getContainers' ) )
+                return FALSE;
+            $attached = 0;
+            foreach( array_merge( $root->getContainers(), $root->getDeviceClouds(), $root->getDeviceOnPrems() ) as $place )
+            {
+                if( !method_exists( $place, 'getAttachedSnippets' ) || !in_array( $location, $place->getAttachedSnippets(), TRUE ) )
+                    continue;
+                if( !self::scmInPrismaAccess( $place ) )
+                    return FALSE;
+                $attached++;
+            }
+            return $attached > 0;
+        }
         for( $c = $location, $i = 0; is_object( $c ) && $i < 50; $c = $c->parentContainer ?? null, $i++ )
         {
             if( !in_array( get_class( $c ), array( 'Container', 'DeviceCloud', 'DeviceOnPrem' ), TRUE ) )
@@ -2559,9 +2595,34 @@ class PH
     }
 
     /**
+     * The object $name of the store $property (e.g. 'securityProfileGroupStore', 'LogProfileStore') a rule or zone of
+     * $location can use: the lookup of the location's own store, and for an SCM snippet also the objects of 'All' and
+     * of the snippets attached to 'All' (scmObjectLevels) - the store of a snippet does not look there by itself.
+     * @return object|null
+     */
+    public static function findForLocation( $location, string $property, $name )
+    {
+        if( $name === null || $name === '' || $name === FALSE || !is_object( $location ) )
+            return null;
+        $found = isset( $location->$property ) && is_object( $location->$property ) ? $location->$property->find( $name ) : null;
+        if( is_object( $found ) || !( $location instanceof Snippet ) )
+            return is_object( $found ) ? $found : null;
+        foreach( self::scmObjectLevels( $location ) as $level )
+        {
+            if( $level === $location || !isset( $level->$property ) || !is_object( $level->$property ) || !method_exists( $level->$property, 'find' ) )
+                continue;
+            $found = $level->$property->find( $name, null, FALSE );
+            if( is_object( $found ) )
+                return $found;
+        }
+        return null;
+    }
+
+    /**
      * SCM: locations a name used by an object stored in $location is looked up in.
-     * Folder / device: as scmResolutionLevels(). Snippet: the snippet itself, then 'All' - the view of a
-     * snippet ends there (no other snippet, also not the ones attached to 'All'; no predefined-snippet).
+     * Folder / device: as scmResolutionLevels(). Snippet: the snippet itself, then 'All', then the snippets attached to
+     * 'All' (global snippets; predefined-snippet last) - not the folder it is attached to, not the other snippets there
+     * (a folder can only override an object that exists on one of these levels: Snippet::effectiveObject).
      */
     public static function scmObjectLevels( $location ): array
     {
@@ -2570,8 +2631,10 @@ class PH
 
         $levels = array( $location );
         $all = ( isset($location->owner) && method_exists($location->owner, 'findContainer') ) ? $location->owner->findContainer( 'All' ) : null;
-        if( $all !== null && $all !== $location )
-            $levels[] = $all;
+        if( $all !== null )
+            foreach( self::scmResolutionLevels( $all ) as $level )
+                if( $level !== $location )
+                    $levels[] = $level;
 
         return $levels;
     }
@@ -2718,9 +2781,18 @@ class PH
 
     public static function resolveNameForFirewalls( string $storeProperty, string $name, $location )
     {
+        // SCM snippet: its own objects, 'All' and the global snippets, as the folders it is attached to override them
+        if( $location instanceof Snippet )
+        {
+            $found = $location->effectiveObject( $storeProperty, $name );
+            if( $found !== null )
+                return $found;
+        }
+
         $levels = self::firewallResolutionLevels($location);
 
         $copies = array();
+        $placeholders = array();
         $seen = array();
         foreach( $levels as $level )
         {
@@ -2732,9 +2804,17 @@ class PH
             $seen[spl_object_id($store)] = TRUE;
 
             $found = $store->find($name, null, FALSE);
-            if( $found !== null )
+            if( $found === null )
+                continue;
+            if( self::isPlaceholder($found) )
+                $placeholders[] = $found;
+            else
                 $copies[] = $found;
         }
+        // a placeholder (a rule / group of that place names an object it does not have) is no copy: it does not hide
+        // the object of another level
+        if( count($copies) == 0 )
+            $copies = $placeholders;
 
         if( count($copies) == 0 )
         {
@@ -2748,6 +2828,15 @@ class PH
         $ancestorPrecedence = ( $root instanceof PanoramaConf ) && $root->ancestorObjectsTakePrecedence();
 
         return $ancestorPrecedence ? end($copies) : $copies[0];
+    }
+
+    /** the placeholder of a name without object (address / service / application … of type tmp) */
+    public static function isPlaceholder( $object ): bool
+    {
+        foreach( array( 'isTmpAddr', 'isTmpSrv', 'isTmp' ) as $m )
+            if( is_object($object) && method_exists($object, $m) )
+                return (bool)$object->$m();
+        return FALSE;
     }
 
     /**
@@ -2963,6 +3052,33 @@ class PH
         return $name;
     }
 
+    /**
+     * "location used" of a report: the locations of everything that uses the object, each once - not the location of the
+     * object itself. A use in a Panorama template / template stack: the template first ("TMPL-A/vsys1"; its shared part:
+     * "TMPL-A"). A use without a location names none.
+     * @return array location => location
+     */
+    public static function locationsOfUse( $object ): array
+    {
+        $locations = array();
+        foreach( $object->getReferences() as $ref )
+        {
+            $name = self::getLocationString( $ref );
+            if( $name === FALSE )
+                continue;
+            for( $cur = $ref; is_object( $cur ); $cur = $cur->owner ?? null )
+            {
+                $template = self::templateScopeOwner( $cur );
+                if( $template === null )
+                    continue;
+                $name = $name === 'shared' || $cur === $template ? $template->name() : $template->name() . '/' . $name;
+                break;
+            }
+            $locations[$name] = $name;
+        }
+        return $locations;
+    }
+
     public static function getLocationString($panConfObject)
     {
         /** @var PANConf|PanoramaConf|DeviceGroup|VirtualSystem|FawkesConf|BuckbeakConf|Container $panConfObject */
@@ -3048,7 +3164,7 @@ class PH
 
     public static $supportedUTILTypes = array(
         "stats",
-        "address", "service", "tag", "schedule", "application", "threat", "edl", "region", "threat-rule", "dns-rule",
+        "address", "service", "tag", "schedule", "variable", "application", "threat", "edl", "region", "threat-rule", "dns-rule",
         "rule",
         "device", "securityprofile", "securityprofilegroup", "profile",
         "zone",  "interface", "virtualwire", "routing", "dhcp", "certificate", "static-route", "ssl-tls-service-profile", "certificate-profile",
@@ -3115,6 +3231,7 @@ class PH
         "device-config-bundle",
         "idmz-onboarding",
         "config-section",
+        "config-validation",
         "master-key",
         "config-anonymize",
         "support-file",
@@ -3162,6 +3279,7 @@ class PH
         "gcp",
         "device-config-bundle",
         "config-section",
+        "config-validation",
         "master-key",
         "config-anonymize",
         "support-file",
@@ -3540,6 +3658,9 @@ class PH
         elseif( $type == "config-section" )
             $util = new CONFIG_SECTION__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
 
+        elseif( $type == "config-validation" )
+            $util = new CONFIG_VALIDATION__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+
         elseif( $type == "master-key" )
             $util = new MASTER_KEY__($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
 
@@ -3565,6 +3686,7 @@ class PH
             || $type == 'service'
             || $type == 'tag'
             || $type == 'schedule'
+            || $type == 'variable'
             || $type == 'edl'
             || $type == 'region'
             || $type == 'securityprofilegroup'
@@ -3780,6 +3902,9 @@ class PH
 
     public static function panosphp_htmlspecialchars( $string )
     {
-        return htmlspecialchars( $string, ENT_QUOTES|ENT_XML1, 'UTF-8' );
+        // ( null or a value that is no text: an empty text - htmlspecialchars( null ) is deprecated )
+        if( !is_scalar($string) )
+            return '';
+        return htmlspecialchars( (string)$string, ENT_QUOTES|ENT_XML1, 'UTF-8' );
     }
 }

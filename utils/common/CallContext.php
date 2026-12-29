@@ -186,7 +186,13 @@ class CallContext
             return "a rule of a security profile (threat rule / DNS rule) - change the security profile";
         // predefined (PAN-OS / SCM) - the same answer as the filter (object is.predefined)
         if( PH::isPredefinedObject( $object ) )
+        {
+            // SCM: an object of a predefined snippet is in that snippet (location: the snippet) - the reason names it
+            $location = is_object( $object->owner ?? null ) ? ( $object->owner->owner ?? null ) : null;
+            if( $location instanceof Snippet && $location->isPredefined() )
+                return $location->predefinedLabel();
             return "predefined";
+        }
         foreach( array( 'isTmpAddr', 'isTmpSrv', 'isTmp' ) as $m )
             if( method_exists( $object, $m ) && $object->$m() )
                 return "temporary - a value used directly (e.g. in a rule) or a name that is not an object of the configuration";
@@ -443,6 +449,15 @@ class CallContext
             // refused: SKIPPED with the reason - a run over many objects goes on; the config viewer shows a SKIPPED
             // that changed nothing as an error at the field
             PH::ACTIONstatus( $this, "SKIPPED", $e->getMessage() );
+            return;
+        }
+        catch( Error $e )
+        {
+            // the type lists objects of several classes ( type=interface: also IPsec and GRE tunnels ) and this class
+            // has no such edit… method: SKIPPED - any other error is passed on
+            if( !is_object($this->object) || strpos($e->getMessage(), 'Call to undefined method ' . get_class($this->object) . '::edit') !== 0 )
+                throw $e;
+            PH::ACTIONstatus( $this, "SKIPPED", "not supported for an object of class " . get_class($this->object) );
             return;
         }
         if( is_string( $msg ) && $msg !== '' )

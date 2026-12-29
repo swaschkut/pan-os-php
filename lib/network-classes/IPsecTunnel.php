@@ -291,8 +291,9 @@ class IPsecTunnel
                             $remoteport = $localport;
 
                         }
-                        elseif( $protocol_any !== FALSE )
+                        else
                         {
+                            // ( <any>, or a <protocol> without one of the known kinds: any )
                             $protocol = "any";
                             $protocol_ports = null;
                             $localport = '';

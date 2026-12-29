@@ -13,8 +13,11 @@ php utils/develop/sase/scm/scm_pa_report.php in=scm-export://scmtest/<TSG>/<time
   directly, it does not load the configuration through the pan-os-php loader)
 * `out` – output directory, default `<export>/report`
 
-Recommended export for the report: `pan-os-php type=scm-export in=scm-api://<TSG> area=all outdir=scmtest ui-api-host=<ui-host> egress-api-key=<key>`
-(without `area=config` the configuration section and the security rule checks are empty).
+Recommended export for the report: `pan-os-php type=scm-export in=scm-api://<TSG> outdir=scmtest egressip`
+(no `area=`: every area is exported; with an `area=` list that leaves out `config` the configuration section and the
+security rule checks are empty. `egressip` also downloads the egress IPs - the API key comes from the key store, else
+from the infrastructure settings of the tenant, else it is asked for. `ui-api-host=<host>` only when the internal UI
+API host of the tenant is not the one the export finds by itself).
 
 ## Output
 
@@ -74,9 +77,14 @@ where needed) and has one of three shapes:
 | `kv` | `values` label → value, optional `select` (row that identifies the table, e.g. `Region = Worldwide`) | infrastructure settings, routing, IP pools, network services per region |
 | `matrix` | `columns` = profiles, `values` "parameter" → value per profile | GlobalProtect app settings (agent profiles), tunnel settings (tunnel profiles) |
 
+Beside `tables` the file has `texts`: values that stand in a line of text of the template, not in a table - each
+with the `heading` the line stands under, its `label` and the `value` (the line `<label>: …` becomes
+`<label>: <value>`): the Prisma Access version, the dataplane PAN-OS version and the release type.
+
 Values follow the conventions of the document: `Not Configured`, `Prisma Access Default`, `Enabled` / `Disabled`;
-`not in export` marks what the export does not contain (CSP account, licences, tenant name, ZTNA connectors, Cloud
-Identity Engine). The document builder (claude.ai project, `templates/`) fills the as-built Word template with it:
+`not in export` marks what the export does not contain (tenant name, parent TSG, ZTNA connectors). The CSP account
+and the subscriptions come from the area `tenant`, the Cloud Identity Engine directories from the area `cie` - an
+export without these areas has `not in export` / no table there. The document builder (claude.ai project, `templates/`) fills the as-built Word template with it:
 load the template and `asbuilt-data.json`, document type *As-built*, output step.
 
 ## Secrets

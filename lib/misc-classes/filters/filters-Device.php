@@ -447,6 +447,28 @@ RQuery::$defaultFilters['device']['template']['operators']['manageddevice.with-n
     'help' => "TRUE when at least one firewall that receives the template (through any template stack) or the template-stack is not assigned to a device group, e.g. 'filter=(template manageddevice.with-no-dg)'"
 );
 
+// Strata Cloud Manager / Prisma Access: a folder / snippet whose configuration is pushed nowhere ( ReachedDevices )
+RQuery::$defaultFilters['device']['folder']['operators']['is.unused'] = array(
+    'Function' => function (DeviceRQueryContext $context) {
+        if( get_class( $context->object ) !== "Container" )
+            return null;
+
+        return ReachedDevices::isUnused( $context->object );
+    },
+    'arg' => FALSE,
+    'help' => "SCM / Prisma Access (devicetype=container): TRUE for a folder with no firewall and no Prisma Access deployment in it or in the folders below it - what it holds is pushed nowhere. A Prisma Access deployment (Remote Networks, Mobile Users, …) counts as used: the configuration does not say whether it is deployed. e.g. 'filter=(folder is.unused)'"
+);
+RQuery::$defaultFilters['device']['snippet']['operators']['is.unused'] = array(
+    'Function' => function (DeviceRQueryContext $context) {
+        if( get_class( $context->object ) !== "Snippet" )
+            return null;
+
+        return ReachedDevices::isUnused( $context->object );
+    },
+    'arg' => FALSE,
+    'help' => "SCM / Prisma Access (devicetype=snippet): TRUE for a snippet that is attached to no firewall, no Prisma Access deployment and no folder that has one in it or below it (see 'folder is.unused') - also a snippet that is attached to nothing. The predefined objects of SCM ('predefined-snippet') are available everywhere and count as used. e.g. 'filter=(snippet is.unused)'"
+);
+
 // </editor-fold>
 // the level of a device in the hierarchy, counted as the level of objects (shared = 1, a top device group = 2, …; SCM:
 // the folder chain with its snippets): a device group / SCM folder / device its own, a firewall / template stack /

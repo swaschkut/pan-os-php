@@ -52,6 +52,17 @@ if( !class_exists( 'IKEPSKList', FALSE ) )
  *           folders/<container>/NN_<type>.json, snippets/<snippet>/NN_<type>.json   (objects owned by that container)
  *       iam/                                        (documentation / compare only, not imported)
  *           01_roles.json ... 06_access-policies.json, access-policies.csv
+ *       dlp/                                        (Enterprise DLP, api.dlp.paloaltonetworks.com; documentation / compare only)
+ *           01_data-patterns.json ... 09_ocr-settings.json            (public API v2; the custom entries)
+ *           NN_<name>-predefined.json                                 (the predefined entries that are not as the
+ *                                                                      reference dlp_predefined.json; no reference: all)
+ *           20_data-filtering-settings.json ... 25_euc-templates.json (API of the DLP pages, /v1/api/…)
+ *           90_channels.json ... 92_role.json                         (context)
+ *       cie/                                        (Cloud Identity Engine, public Directory Sync API; documentation / compare only)
+ *           01_domains.json, 02_group-counts.json, 03_dug-categories.json, 04_dug-groups.json   (2-4: per domain, '_domain')
+ *           05_groups.json                          (the groups of the directories - only with cie-groups: slow)
+ *       tenant/                                     (Subscription Service; documentation / compare only)
+ *           01_instances.json                       (the product instances of the TSG: licence, status, region, associations)
  *       MIGRATION_CHECKLIST.md
  *
  * Areas are exported/imported in the order of self::AREAS; inside an area the numbered "dependency" endpoints are in
@@ -70,8 +81,11 @@ class SCMPrismaAccessExport
     const AREA_IAM = 'iam';
     const AREA_CONFIG = 'config';
     const AREA_EP = 'explicit-proxy';
+    const AREA_DLP = 'dlp';
+    const AREA_CIE = 'cie';
+    const AREA_TENANT = 'tenant';
     /** area order == import order (iam, explicit-proxy: documentation / compare only) */
-    const AREAS = array( self::AREA_INFRA, self::AREA_CONFIG, self::AREA_RN, self::AREA_SC, self::AREA_MU, self::AREA_EP, self::AREA_PB, self::AREA_IAM );
+    const AREAS = array( self::AREA_INFRA, self::AREA_CONFIG, self::AREA_RN, self::AREA_SC, self::AREA_MU, self::AREA_EP, self::AREA_PB, self::AREA_IAM, self::AREA_DLP, self::AREA_CIE, self::AREA_TENANT );
 
     /** internal UI API host (region specific, see browser developer tools: requests to /api/config/v9.2/...) */
     const UI_API_HOST_DEFAULT = 'paas-3.prod.eu.panorama.paloaltonetworks.com';
@@ -79,7 +93,7 @@ class SCMPrismaAccessExport
     const EP_FOLDER = 'Mobile Users Explicit Proxy';
 
     /** config area options, set by the CLI: container / type filter, device folders, predefined snippets */
-    public $configOptions = array( 'containers' => null, 'types' => null, 'scope' => null, 'devices' => false, 'predefined_snippets' => false, 'mode' => 'all' );
+    public $configOptions = array( 'containers' => null, 'types' => null, 'scope' => null, 'devices' => false, 'predefined_snippets' => false, 'mode' => 'leaf' );
 
     /** @var array|null config hierarchy (folders, snippets) after exportConfig() */
     public $configHierarchy = null;
@@ -123,6 +137,33 @@ class SCMPrismaAccessExport
     /** @var array endpoint result per "area/endpoint": ['meta' => ..., 'data' => ...] */
     public $results = array();
     public $manifest = array();
+
+    /** host of the Enterprise DLP API (public API /v2/api/…, the API of the DLP pages /v1/api/…) */
+    const DLP_API_HOST_DEFAULT = 'api.dlp.paloaltonetworks.com';
+    public $dlpApiHost = self::DLP_API_HOST_DEFAULT;
+    /** the request headers the DLP pages of Strata Cloud Manager send to /v1/api/… */
+    const DLP_UI_HEADERS = array( 'client-name: dlp-micro-app', 'service-name: prisma-access' );
+    /**
+     * fields of a DLP entry that belong to the tenant / the moment, not to the definition: not in the reference of the
+     * predefined entries, not in their hash, ignored by the compare
+     */
+    const DLP_VOLATILE = array( 'id', 'tenant', 'tenant_id', 'tenantId', 'dss_tenant_id', 'dssTenantId', 'created_at', 'createdAt', 'created_by', 'createdBy',
+        'updated_at', 'updatedAt', 'updated_by', 'updatedBy', 's3Path', 'checksumFilePath', '_refs', '_key' );
+    /** the reference of the predefined DLP entries shipped with pan-os-php (written by dlp-predefined-update) */
+    public $dlpPredefinedFile = null;
+    /** TRUE: the predefined entries are stored completely also when the reference is there */
+    public $dlpPredefinedFull = FALSE;
+    private $dlpReference = FALSE;
+    /** TRUE: there is a reference file of an older format - it is not used ( said by the export ) */
+    public $dlpReferenceOld = FALSE;
+    /** @var array identifiers of this tenant (TSG id, DLP tenant id, account) as keys: must never be in the reference */
+    private $dlpTenantIdentifiers = array();
+    /** @var array "<id>" => true: the ids of the predefined DLP entries of this tenant */
+    private $dlpPredefinedIds = array();
+    /** @var array endpoint name => number of predefined entries read */
+    private $dlpPredefinedCount = array();
+    /** @var array endpoint name => the predefined entries of this run (normalised), for dlpPredefinedUpdate() */
+    private $dlpPredefinedSeen = array();
 
     /** @var array secret values kept in memory only, e.g. ['shared-infrastructure-settings.api_key' => '...'] */
     private $secrets = array();
@@ -200,8 +241,16 @@ class SCMPrismaAccessExport
         $ep = self::AREA_EP;
         $epF = rawurlencode( self::EP_FOLDER );
         $ui = "https://" . $this->uiApiHost;
+        $dlp = self::AREA_DLP;
+        $dlp2 = "https://" . $this->dlpApiHost . "/v2/api/";
+        $dlp1 = "https://" . $this->dlpApiHost . "/v1/api/";
+        // one DLP endpoint: public API v2 (pages: page / size) or the API of the DLP pages ('internal', with its headers)
+        $d = function( $order, $name, $url, array $more = array() ) use ( $dlp ) {
+            return $more + array( 'area' => $dlp, 'order' => $order, 'name' => $name, 'category' => $order >= 90 ? 'context' : 'documentation', 'scope' => 'tenant',
+                'optional' => true, 'pagination' => 'dlp', 'url' => $url, 'depends_on' => array() );
+        };
 
-        return array(
+        return array_merge( array(
             //Prisma Access infrastructure - tenant wide, mostly single objects
             array( 'area' => $infra, 'order' => 1, 'name' => 'shared-infrastructure-settings', 'category' => 'dependency', 'scope' => 'tenant', 'url' => "/config/deployment/v1/shared-infrastructure-settings", 'depends_on' => array() ),
             array( 'area' => $infra, 'order' => 2, 'name' => 'bgp-routing', 'category' => 'dependency', 'scope' => 'tenant', 'url' => "/config/deployment/v1/bgp-routing", 'depends_on' => array('infra/shared-infrastructure-settings') ),
@@ -289,6 +338,59 @@ class SCMPrismaAccessExport
             array( 'area' => $iam, 'order' => 5, 'name' => 'access-policies', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'url' => $iamUrl . "access_policies", 'depends_on' => array('iam/roles', 'iam/custom-roles', 'iam/service-accounts') ),
             array( 'area' => $iam, 'order' => 90, 'name' => 'permissions', 'category' => 'context', 'scope' => 'tenant', 'optional' => true, 'url' => $iamUrl . "permissions", 'depends_on' => array() ),
 
+            //Enterprise DLP - documentation / compare only. Public API v2 for the objects; what it lacks comes from the API
+            //the DLP pages of Strata Cloud Manager use (same host, /v1/api/…, accepts the service account token, not
+            //documented: may change without notice). 'predefined': the predefined entries go to <name>-predefined
+            $d( 1, 'data-patterns', $dlp2 . "data-patterns", array( 'paging' => 'size', 'predefined' => true, 'fallback' => $dlp1 . "data-pattern" ) ),
+            $d( 2, 'dictionaries', $dlp2 . "dictionaries", array( 'paging' => 'size', 'predefined' => true ) ),
+            $d( 3, 'document-types', $dlp2 . "document-types", array( 'paging' => 'size', 'predefined' => true ) ),
+            $d( 4, 'edm-datasets', $dlp2 . "edm-datasets", array( 'paging' => 'size' ) ),
+            $d( 5, 'data-profiles', $dlp2 . "data-profiles", array( 'paging' => 'size', 'predefined' => true,
+                'depends_on' => array( 'dlp/data-patterns', 'dlp/dictionaries', 'dlp/document-types', 'dlp/edm-datasets' ) ) ),
+            $d( 6, 'data-filtering-profiles', $dlp2 . "data-filtering-profiles", array( 'paging' => 'size', 'predefined' => true, 'depends_on' => array( 'dlp/data-profiles' ) ) ),
+            $d( 7, 'endpoint-policies', $dlp2 . "endpoint-policies", array( 'paging' => 'size' ) ),
+            $d( 8, 'peripherals', $dlp2 . "peripherals", array( 'paging' => 'size' ) ),
+            $d( 9, 'ocr-settings', $dlp2 . "ocr" ),
+            $d( 20, 'data-filtering-settings', $dlp1 . "data-filtering-profile/setting", array( 'internal' => true ) ),
+            $d( 21, 'exclusion-apps', $dlp1 . "data-filtering-profile/exclusion-apps", array( 'internal' => true ) ),
+            $d( 22, 'exclusion-urls', $dlp1 . "data-filtering-profile/exclusion-urls", array( 'internal' => true ) ),
+            $d( 23, 'tenant-settings', $dlp1 . "tenant-common-config/properties", array( 'internal' => true ) ),
+            $d( 24, 'icap-configs', $dlp1 . "icap/configs", array( 'internal' => true ) ),
+            $d( 25, 'euc-templates', $dlp1 . "euc-templates", array( 'internal' => true ) ),
+            $d( 90, 'channels', $dlp1 . "channels", array( 'internal' => true ) ),
+            $d( 91, 'supported-regions', $dlp1 . "supported-regions", array( 'internal' => true ) ),
+            // the DLP role of the service account: what it may read (not its e-mail / ids)
+            $d( 92, 'role', $dlp1 . "role", array( 'internal' => true, 'keep' => array( 'role', 'roles', 'privileges', 'managementPlatform', 'service' ) ) ),
+
+            //Cloud Identity Engine - the public Directory Sync API mounted on SCM ( /cie/directory-sync/v1 ); documentation /
+            //compare only. The API of the CIE pages ( agents, attributes, CA chains ) does not accept the service account
+            //token: SCMPrismaAccessCompare::NOT_CHECKED. 2-5 are read per domain of 1.
+            array( 'area' => self::AREA_CIE, 'order' => 1, 'name' => 'domains', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => "/cie/directory-sync/v1/domains", 'depends_on' => array() ),
+            // 2: how many groups a directory has ( one small request per directory ); the groups themselves ( 5 ): only when
+            // asked for ( cieGroups / cie-groups ) - a large directory takes minutes
+            array( 'area' => self::AREA_CIE, 'order' => 2, 'name' => 'group-counts', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'count', 'url' => "/cie/directory-sync/v1/cache-groups", 'depends_on' => array( 'cie/domains' ) ),
+            array( 'area' => self::AREA_CIE, 'order' => 3, 'name' => 'dug-categories', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'object', 'url' => "/cie/directory-sync/v1/cloud-dug-definition/category?useNormalizedAttrs=true", 'depends_on' => array( 'cie/domains' ) ),
+            array( 'area' => self::AREA_CIE, 'order' => 4, 'name' => 'dug-groups', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'get', 'url' => "/cie/directory-sync/v1/cloud-dug-definition/group?useNormalizedAttrs=true", 'depends_on' => array( 'cie/domains', 'cie/dug-categories' ) ),
+
+        ), $this->cieGroups ? array(
+            array( 'area' => self::AREA_CIE, 'order' => 5, 'name' => 'groups', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'per_domain' => 'post', 'url' => "/cie/directory-sync/v1/cache-groups", 'depends_on' => array( 'cie/domains' ) ),
+        ) : array(), array(
+            // 6-7: authentication ( measured 2026-12-18 ): the proxy of the Cloud Authentication Service on the API host,
+            // /cie/cas/v1 - named by the Prisma Browser guide of pan.dev, takes the token of the service account. One
+            // answer holds the profiles with their authentication types: both files come from it.
+            array( 'area' => self::AREA_CIE, 'order' => 6, 'name' => 'auth-profiles', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'cas' => 'profiles', 'url' => "/cie/cas/v1/detailed-auth-profiles", 'depends_on' => array() ),
+            array( 'area' => self::AREA_CIE, 'order' => 7, 'name' => 'auth-types', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'cas' => 'types', 'url' => "/cie/cas/v1/detailed-auth-profiles", 'depends_on' => array( 'cie/auth-profiles' ) ),
+            //the product instances of the TSG ( Subscription Service ): which products, licence, status, region - and which
+            //Cloud Identity Engine tenant belongs to the TSG ( app_id directory_sync ). The activation code is not stored.
+            array( 'area' => self::AREA_TENANT, 'order' => 1, 'name' => 'instances', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => $this->saseApiUrl() . "/subscription/v1/instances", 'depends_on' => array() ),
+            // 2: the release of Strata Cloud Manager ( "Cloud Management Version" of the overview ) - what its pages / its
+            // configuration API know. 3: the Prisma Access version, its release type and the PAN-OS of its dataplane, the
+            // content version, the GlobalProtect versions offered - from the internal UI API ( the overview reads it there;
+            // host: uiApiHost ). Both seen in the requests of the overview page 2026-12-19; only the version fields are kept.
+            array( 'area' => self::AREA_TENANT, 'order' => 2, 'name' => 'scm-version', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'pagination' => 'cie', 'url' => self::SCM_VERSION_URL, 'keep' => array( 'software_version' ), 'depends_on' => array() ),
+            array( 'area' => self::AREA_TENANT, 'order' => 3, 'name' => 'prisma-access-version', 'category' => 'documentation', 'scope' => 'tenant', 'optional' => true, 'internal' => true, 'pagination' => 'cie', 'url' => $ui . self::PA_VERSION_PATH,
+                'unwrap' => array( 'msg', '@response' ), 'keep' => self::PA_VERSION_FIELDS, 'depends_on' => array() ),
+
             //Mobile Users Explicit Proxy - no public API: internal UI API (accepts the service account token,
             //may change without notice); documentation / compare only
             array( 'area' => $ep, 'order' => 1, 'name' => 'ep-settings', 'category' => 'dependency', 'scope' => 'folder', 'optional' => true, 'internal' => true, 'pagination' => 'none', 'url' => $ui . "/api/config/v9.2/Plugins/CloudServices/MobileUsersExplicitProxy?type=cloud&folder=" . $epF, 'depends_on' => array('mobile-users/mobile-agent-infrastructure-settings') ),
@@ -306,7 +408,7 @@ class SCMPrismaAccessExport
             array( 'area' => $ep, 'order' => 24, 'name' => 'forwarding-profiles', 'category' => 'dependency', 'scope' => 'folder', 'optional' => true, 'internal' => true, 'pagination' => 'none', 'url' => $ui . "/api/sase/config/v1/device-config/sase-forwarding-profiles/forwarding-profile?pagination=false&folder=" . $muF, 'depends_on' => array('explicit-proxy/forwarding-destinations', 'explicit-proxy/forwarding-proxies', 'explicit-proxy/forwarding-user-locations', 'explicit-proxy/forwarding-source-applications') ),
             //Mobile Users plugin settings: context (overlaps the public mobile-agent infrastructure settings)
             array( 'area' => $ep, 'order' => 90, 'name' => 'mu-plugin-settings', 'category' => 'context', 'scope' => 'folder', 'optional' => true, 'internal' => true, 'pagination' => 'none', 'url' => $ui . "/api/config/v9.2/Plugins/CloudServices/MobileUsers?type=cloud&folder=" . $muF, 'depends_on' => array() ),
-        );
+        ) );
     }
 
     /**
@@ -372,23 +474,73 @@ class SCMPrismaAccessExport
         return $endpoint['area'] . "/" . sprintf("%02d", $endpoint['order']) . "_" . $endpoint['name'] . ".json";
     }
 
+    /** @var array area => ['seconds' => …, 'endpoints' => …] of exportEndpoints() (manifest.json area_timing) */
+    public $areaTiming = array();
+
+    /** time of one endpoint of $area since $start, added to its area */
+    private function areaTime( $area, $start )
+    {
+        if( $area === null || $start === null )
+            return;
+        if( !isset($this->areaTiming[$area]) )
+            $this->areaTiming[$area] = array( 'seconds' => 0.0, 'endpoints' => 0 );
+        $this->areaTiming[$area]['seconds'] = round( $this->areaTiming[$area]['seconds'] + microtime(TRUE) - $start, 1 );
+        $this->areaTiming[$area]['endpoints']++;
+    }
+
     public function exportEndpoints()
     {
+        $endpointStart = null;
+        $endpointArea = null;
         foreach( $this->getEndpoints() as $endpoint )
         {
+            $this->areaTime( $endpointArea, $endpointStart );
+            $endpointArea = $endpoint['area'];
+            $endpointStart = microtime(TRUE);
             PH::print_stdout( " - [" . $endpoint['area'] . " " . sprintf("%02d", $endpoint['order']) . "] " . $endpoint['name'] . ( $endpoint['fetched_as'] == 'context' ? " (context)" : "" ) . " ... " );
 
-            if( isset($endpoint['pagination']) && $endpoint['pagination'] == 'cursor' )
+            if( isset($endpoint['pagination']) && $endpoint['pagination'] == 'dlp' )
+                $result = $this->fetchDLP( $endpoint );
+            elseif( isset($endpoint['pagination']) && $endpoint['pagination'] == 'cie' )
+                $result = $this->fetchCIE( $endpoint );
+            elseif( isset($endpoint['pagination']) && $endpoint['pagination'] == 'cursor' )
                 $result = $this->connector->getCursorResourceAll( $endpoint['url'] );
             elseif( isset($endpoint['pagination']) && $endpoint['pagination'] == 'none' )
                 $result = $this->fetchInternal( $endpoint['url'] );
             else
                 $result = $this->connector->getSCMResourceAll( $endpoint['url'] );
 
+            // Enterprise DLP: the references by id get their names ('_refs'); the predefined entries go to a file of their own
+            $predefined = null;
+            if( $endpoint['area'] == self::AREA_DLP && $result['errors'] === null && $result['is_list'] )
+            {
+                // the objects: '_key' - the name, made unique where the vendor uses a name more than once
+                if( (int)$endpoint['order'] < 9 )
+                    foreach( $this->dlpKeys( $endpoint['name'], $result['data'] ) as $i => $k )
+                        $result['data'][$i]['_key'] = $k;
+                $this->dlpRemember( $endpoint['name'], $result['data'] );
+                $result['data'] = $this->dlpAddRefs( $result['data'] );
+                if( !empty($endpoint['predefined']) )
+                    list( $result['data'], $predefined ) = self::dlpSplit( $result['data'] );
+            }
+
             $meta = $endpoint;
             $meta['file'] = self::fileName($endpoint);
             $meta['http_code'] = $result['http_code'];
             $meta['fetched_at'] = date('c');
+            if( isset($result['read_as']) )
+            {
+                $meta['read_as'] = $result['read_as'];
+                if( strpos($result['read_as'], 'public API, sort=id,asc') !== 0 )
+                    PH::print_stdout( "     read from: " . $result['read_as'] );
+            }
+            if( isset($result['repeated']) )
+                PH::print_stdout( "     (" . $result['repeated'] . " entries came more than once - the pages of the API overlap: each taken once)" );
+            if( isset($result['incomplete']) )
+            {
+                $meta['incomplete'] = $result['incomplete'];
+                PH::print_stdout( "     ! " . $result['incomplete'] );
+            }
 
             if( $result['errors'] !== null && !empty($endpoint['optional']) && in_array($result['http_code'], array(401, 403, 404), TRUE) )
             {
@@ -429,7 +581,994 @@ class SCMPrismaAccessExport
             $this->writeJson( $meta['file'], $fileContent );
 
             $this->results[self::key($endpoint['area'], $endpoint['name'])] = array( 'meta' => $meta, 'data' => $this->redactSecrets( $endpoint['name'], $result['data'], TRUE ) );
+            if( $predefined !== null )
+                $this->dlpWritePredefined( $endpoint, $meta, $predefined );
         }
+        $this->areaTime( $endpointArea, $endpointStart );
+        if( $this->hasArea(self::AREA_DLP) )
+            $this->dlpWritePredefinedIds();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    // Cloud Identity Engine, product instances (todo/scm-cie-dlp-iam-coverage.md)
+
+    /** the list in an answer of the Directory Sync API / Subscription Service: {"result": [...]}, {"value(s)": [...]}, {"result": {"<x>": [...]}}, [...] */
+    public static function cieListOf( $json )
+    {
+        $isList = function( $v ) { return is_array($v) && ( $v === array() || array_keys($v) === range(0, count($v) - 1) ); };
+        if( !is_array($json) )
+            return null;
+        if( $isList($json) )
+            return $json;
+        foreach( array('result', 'value', 'values', 'data', 'items', 'groups', 'content') as $k )
+        {
+            if( !isset($json[$k]) || !is_array($json[$k]) )
+                continue;
+            if( $isList($json[$k]) )
+                return $json[$k];
+            // one level below: the only list of the object
+            $lists = array_filter( $json[$k], $isList );
+            if( count($lists) == 1 )
+                return reset($lists);
+        }
+        return null;
+    }
+
+    /**
+     * the entries in the answer of a query of the Directory Sync API ( cache-groups ):
+     * {"result": {"data": {"domains": [ {"domain": …, "<objects>": [...]} ]}}} - the lists of the domain elements; an
+     * answer of another form: cieListOf(). null: no list found
+     */
+    public static function cieQueryEntries( $json )
+    {
+        $isList = function( $v ) { return is_array($v) && ( $v === array() || array_keys($v) === range(0, count($v) - 1) ); };
+        if( is_array($json) && isset($json['result']['data']['domains']) && $isList($json['result']['data']['domains']) )
+        {
+            $out = array(); $found = false;
+            foreach( $json['result']['data']['domains'] as $d )
+            {
+                if( !is_array($d) )
+                    continue;
+                foreach( $d as $v )
+                    if( $isList($v) )
+                    {
+                        $found = true;
+                        foreach( $v as $e )
+                            $out[] = $e;
+                    }
+            }
+            // a domain element without any list and a count of 0: no entries
+            if( $found || ( isset($json['result']['count']) && (int)$json['result']['count'] === 0 ) )
+                return $out;
+            return null;
+        }
+        return self::cieListOf($json);
+    }
+
+    /** the name of a CIE entry for '_name': the first of the usual name attributes; none: a hash of the entry */
+    public static function cieNameOf( $entry )
+    {
+        if( is_array($entry) )
+            foreach( array('name', 'Name', 'Common-Name', 'groupName', 'displayName', 'Distinguished Name', 'Unique Identifier') as $k )
+                foreach( array( $entry, isset($entry['attrs']) && is_array($entry['attrs']) ? $entry['attrs'] : array() ) as $src )
+                    if( isset($src[$k]) && is_scalar($src[$k]) && (string)$src[$k] !== '' )
+                        return (string)$src[$k];
+        return 'entry-' . substr( sha1( json_encode($entry) ), 0, 12 );
+    }
+
+    /**
+     * one endpoint of the Cloud Identity Engine ( public Directory Sync API ) or the instances of the Subscription Service.
+     * 'per_domain': read once per domain of cie/domains, every entry gets '_domain' and '_name':
+     *   'get'    GET <url>&domain=<domain>: a list
+     *   'object' GET <url>&domain=<domain>: one object per domain
+     *   'post'   POST <url> {"domain", "attrs", "useNormalizedAttrs", "pageNum", "pageSz"} - a query ( it reads ), page by page
+     * @return array as PanSCMAPIConnector::getSCMResourceAll()
+     */
+    public function fetchCIE( $endpoint )
+    {
+        $out = array( 'http_code' => 0, 'data' => null, 'total' => null, 'is_list' => true, 'raw' => null, 'errors' => null );
+        $base = strpos($endpoint['url'], 'https://') === 0 ? '' : rtrim( (string)$this->connector->url_api, '/' );
+        $call = function( $method, $url, $body = false ) use ( &$out ) {
+            $r = $this->connector->sendSCMAPIRequest( $method, $url, $body, FALSE );
+            $out['http_code'] = $r['http_code'];
+            if( $r['errors'] !== null || $r['http_code'] >= 400 || !is_array($r['json']) )
+            {
+                $out['errors'] = $r['errors'] !== null ? $r['errors'] : array( array( 'message' => 'HTTP ' . $r['http_code'] . ( is_array($r['json']) ? '' : ' (no JSON answer)' ) ) );
+                return null;
+            }
+            return $r['json'];
+        };
+
+        if( !empty($endpoint['cas']) )
+        {
+            if( $this->cieCas === null )
+            {
+                $json = $call( "GET", $base . $endpoint['url'] );
+                if( $json === null )
+                    return $out;
+                // mode / MFA / client certificate of a profile: the short list knows them ( not needed: left out when refused )
+                $short = $this->connector->sendSCMAPIRequest( "GET", $base . dirname($endpoint['url']) . "/auth-profiles", false, FALSE );
+                $this->cieCas = self::cieCasEntries( $json, $short['errors'] === null && is_array($short['json']) ? $short['json'] : array() );
+            }
+            $out['http_code'] = 200;
+            $out['data'] = $this->cieCas[$endpoint['cas']];
+            $out['total'] = count($out['data']);
+            return $out;
+        }
+
+        if( empty($endpoint['per_domain']) )
+        {
+            $json = $call( "GET", $base . $endpoint['url'] );
+            if( $json === null )
+                return $out;
+            // one object: a part of the answer ( 'unwrap' ), only the named fields ( 'keep' )
+            if( isset($endpoint['unwrap']) || isset($endpoint['keep']) )
+            {
+                foreach( isset($endpoint['unwrap']) ? $endpoint['unwrap'] : array() as $k )
+                    $json = is_array($json) && isset($json[$k]) && is_array($json[$k]) ? $json[$k] : null;
+                $json = is_array($json) ? array_intersect_key( $json, array_flip($endpoint['keep']) ) : array();
+                if( $json === array() )
+                {
+                    $out['http_code'] = 0;
+                    $out['errors'] = array( array( 'message' => 'the answer holds none of the expected fields (' . implode(', ', array_slice($endpoint['keep'], 0, 3)) . ', ...)' ) );
+                    return $out;
+                }
+                $out['data'] = $json;
+                $out['is_list'] = false;
+                return $out;
+            }
+            $list = self::cieListOf($json);
+            if( $list === null )
+            {
+                $out['data'] = $json;
+                $out['is_list'] = false;
+                return $out;
+            }
+            // the instances: the activation code of a licence is a secret - not stored
+            if( $endpoint['area'] == self::AREA_TENANT )
+                foreach( $list as $i => $e )
+                    if( is_array($e) && isset($e['auth_code']) && $e['auth_code'] !== '' && $e['auth_code'] !== null )
+                        $list[$i]['auth_code'] = self::REDACTED;
+            $out['data'] = $list;
+            $out['total'] = count($list);
+            return $out;
+        }
+
+        // per domain: the names of the domains of cie/domains
+        $dk = self::key(self::AREA_CIE, 'domains');
+        if( isset($this->results[$dk]) && $this->results[$dk]['meta']['status'] !== 'ok' )
+        {
+            // the domains could not be read: the same answer for what is read per domain
+            $out['http_code'] = (int)$this->results[$dk]['meta']['http_code'];
+            $out['errors'] = array( array( 'message' => 'the domains could not be read (HTTP ' . $out['http_code'] . ')' ) );
+            return $out;
+        }
+        $domains = array();
+        foreach( $this->listData('domains', self::AREA_CIE) as $d )
+            if( is_array($d) && isset($d['domain']) && is_scalar($d['domain']) && (string)$d['domain'] !== '' )
+                $domains[] = (string)$d['domain'];
+        $all = array();
+        foreach( array_unique($domains) as $domain )
+        {
+            if( $endpoint['per_domain'] === 'count' )
+            {
+                // how many groups the directory has: the query with one entry per page, its "count"
+                $json = $call( "POST", $base . $endpoint['url'], json_encode( array( 'domain' => $domain, 'attrs' => array( 'Common-Name' ), 'useNormalizedAttrs' => 'True', 'pageNum' => 1, 'pageSz' => 1 ) ) );
+                if( $json === null )
+                    return $out;
+                $all[] = array( '_domain' => $domain, '_name' => $domain, 'groups' => isset($json['result']['count']) && is_numeric($json['result']['count'])
+                    ? (int)$json['result']['count'] + ( isset($json['result']['remains']) && is_numeric($json['result']['remains']) && (int)$json['result']['count'] <= 1 ? (int)$json['result']['remains'] : 0 ) : null );
+                continue;
+            }
+            if( $endpoint['per_domain'] === 'post' )
+            {
+                // the answer ( seen 2026-12-18 ): {"success", "result": {"count", "data": {"domains": [ {<domain>, <list of
+                // the entries>} ]}, "pageNum", "pageSz", "remains"}} - 'remains': entries after this page
+                for( $page = 1; $page <= 2000; $page++ )
+                {
+                    $json = $call( "POST", $base . $endpoint['url'], json_encode( array( 'domain' => $domain, 'attrs' => array( 'Common-Name', 'Distinguished Name', 'Unique Identifier' ),
+                        'useNormalizedAttrs' => 'True', 'pageNum' => $page, 'pageSz' => 1000 ) ) );
+                    if( $json === null )
+                        return $out;
+                    $list = self::cieQueryEntries($json);
+                    if( $list === null )
+                    {
+                        // an answer without a list is not "no groups": the export does not know its form
+                        $out['http_code'] = 0;
+                        $out['errors'] = array( array( 'message' => 'the answer of ' . basename($endpoint['url']) . ' holds no list (fields: ' . implode(', ', array_slice(array_keys($json), 0, 8))
+                            . ( isset($json['result']) && is_array($json['result']) ? '; result: ' . implode(', ', array_slice(array_keys($json['result']), 0, 8)) : '' ) . ') - its form is not known to the export' ) );
+                        return $out;
+                    }
+                    foreach( $list as $e )
+                        $all[] = ( is_array($e) ? $e : array( 'value' => $e ) ) + array( '_domain' => $domain, '_name' => self::cieNameOf($e) );
+                    $remains = isset($json['result']['remains']) && is_numeric($json['result']['remains']) ? (int)$json['result']['remains'] : null;
+                    if( count($list) == 0 || ( $remains !== null ? $remains <= 0 : count($list) < 1000 ) )
+                        break;
+                }
+                continue;
+            }
+            $json = $call( "GET", $base . $endpoint['url'] . ( strpos($endpoint['url'], '?') === FALSE ? '?' : '&' ) . 'domain=' . rawurlencode($domain) );
+            if( $json === null )
+                return $out;
+            if( $endpoint['per_domain'] === 'object' )
+            {
+                $all[] = array( '_domain' => $domain, '_name' => $domain ) + $json;
+                continue;
+            }
+            foreach( (array)self::cieListOf($json) as $e )
+            {
+                // cloud dynamic user groups: a definition per category with its groups ( {"category", "defID", "domain",
+                // "groups": [...]} ) - one entry per group, the fields of its definition with it
+                if( is_array($e) && isset($e['groups']) && is_array($e['groups']) && ( $e['groups'] === array() || array_keys($e['groups']) === range(0, count($e['groups']) - 1) ) )
+                {
+                    $def = array_diff_key( $e, array( 'groups' => 1 ) );
+                    foreach( $e['groups'] as $g )
+                        $all[] = ( is_array($g) ? $g : array( 'value' => $g ) ) + array( '_definition' => $def, '_domain' => $domain, '_name' => is_scalar($g) ? (string)$g : self::cieNameOf($g) );
+                    continue;
+                }
+                $all[] = ( is_array($e) ? $e : array( 'value' => $e ) ) + array( '_domain' => $domain, '_name' => self::cieNameOf($e) );
+            }
+        }
+        $out['data'] = $all;
+        $out['total'] = count($all);
+        return $out;
+    }
+
+    /** the release of Strata Cloud Manager: {"software_version": "<year>.R<n>.<n>"} */
+    const SCM_VERSION_URL = 'https://api.apps.paloaltonetworks.com/config/settings/software-version';
+    /** internal UI API: Prisma Access version / dataplane of the tenant ( {"msg": {"@response": {...}}} ) */
+    const PA_VERSION_PATH = '/api/extensions/gpcs/pa-panos-versions/current';
+    /** its fields that are versions; not kept: help texts, the contact data of the customer */
+    const PA_VERSION_FIELDS = array( 'tenant_onboarded', 'dp_curr_version', 'dp_curr_version_major', 'dp_curr_version_display', 'running_content_version', 'dp_up_avail_version', 'dp_up_version',
+        'dp_last_up_version', 'dp_last_up_status', 'plugin_curr_version', 'plugin_up_version', 'panorama_curr_version', 'gpclient_avail_vers' );
+
+    /** the answer of /cie/cas/v1/detailed-auth-profiles, once per export */
+    private $cieCas = null;
+    /** fields of the Cloud Authentication Service that belong to the tenant / the moment: not stored */
+    const CIE_CAS_VOLATILE = array( '_id', 'casTId', 'cspId', 'cas_tenant_id', 'dateCreated', 'dateModified' );
+
+    /**
+     * the authentication profiles and types of the Cloud Identity Engine, as they are stored and compared:
+     *   profiles: by name ( '_name' = profileName ); their authentication types, the default one and the ones of the group
+     *             map by NAME ( the ids differ per tenant ); mode / MFA / client certificate from the short list
+     *   types:    one entry per authentication type the profiles use ( '_name' = authTypeName ), with '_profiles'. A
+     *             certificate is stored as its subject, serial number, expiry and SHA-256 - not its text. A field that
+     *             holds a secret is not stored.
+     * No id of the tenant is kept. An authentication type no profile uses is not in the answer of the API.
+     * @param array $detailed the answer of detailed-auth-profiles
+     * @param array $short the answer of auth-profiles ( [ {cas_tenant_id, profiles: [ {profile_id, mode, ...} ]} ] )
+     * @return array( 'profiles' => [...], 'types' => [...] )
+     */
+    public static function cieCasEntries( $detailed, $short = array() )
+    {
+        $isList = function( $v ) { return is_array($v) && ( $v === array() || array_keys($v) === range(0, count($v) - 1) ); };
+        $extra = array();
+        foreach( $isList($short) ? $short : array() as $t )
+            foreach( is_array($t) && isset($t['profiles']) && $isList($t['profiles']) ? $t['profiles'] : array() as $p )
+                if( is_array($p) && isset($p['profile_id']) && is_scalar($p['profile_id']) )
+                    $extra[(string)$p['profile_id']] = array_intersect_key( $p, array( 'mode' => 1, 'mfa_enforceable' => 1, 'client_cert_exists' => 1 ) );
+
+        // the names of the authentication types by their id
+        $typeNames = array();
+        foreach( $isList($detailed) ? $detailed : array() as $p )
+            foreach( is_array($p) && isset($p['auth_types']) && $isList($p['auth_types']) ? $p['auth_types'] : array() as $t )
+                if( is_array($t) && isset($t['_id'], $t['authTypeName']) && is_scalar($t['_id']) && is_scalar($t['authTypeName']) )
+                    $typeNames[(string)$t['_id']] = (string)$t['authTypeName'];
+
+        $clean = function( $v, $key = '' ) use ( &$clean, $typeNames, $isList ) {
+            if( !is_array($v) )
+            {
+                if( is_string($v) && $v !== '' && preg_match('/secret|passw|private|token|credential/i', (string)$key) )
+                    return self::REDACTED;
+                // a reference to an authentication type by id: its name
+                return is_scalar($v) && isset($typeNames[(string)$v]) ? '@' . $typeNames[(string)$v] : $v;
+            }
+            if( $isList($v) )
+            {
+                foreach( $v as $i => $x )
+                    $v[$i] = $clean( $x, $key );
+                return $v;
+            }
+            $out = array();
+            foreach( array_diff_key( $v, array_flip(self::CIE_CAS_VOLATILE) ) as $k => $x )
+            {
+                // a certificate: not its text
+                if( $k === 'cert' && is_string($x) && $x !== '' )
+                {
+                    $out['cert_sha256'] = hash( 'sha256', preg_replace('/\s+/', '', $x) );
+                    continue;
+                }
+                $out[ isset($typeNames[(string)$k]) ? '@' . $typeNames[(string)$k] : $k ] = $clean( $x, $k );
+            }
+            return $out;
+        };
+
+        $profiles = array(); $types = array();
+        foreach( $isList($detailed) ? $detailed : array() as $p )
+        {
+            if( !is_array($p) )
+                continue;
+            $name = isset($p['profileName']) && is_scalar($p['profileName']) ? (string)$p['profileName'] : ( isset($p['_id']) && is_scalar($p['_id']) ? '#' . count($profiles) : '' );
+            $used = array();
+            foreach( isset($p['auth_types']) && $isList($p['auth_types']) ? $p['auth_types'] : array() as $t )
+            {
+                if( !is_array($t) )
+                    continue;
+                $tn = isset($t['authTypeName']) && is_scalar($t['authTypeName']) ? (string)$t['authTypeName'] : '#' . count($types);
+                $used[] = $tn;
+                if( !isset($types[$tn]) )
+                    $types[$tn] = $clean( $t ) + array( '_name' => $tn, '_profiles' => array() );
+                $types[$tn]['_profiles'][] = $name;
+            }
+            sort($used);
+            $entry = $clean( array_diff_key( $p, array( 'auth_types' => 1 ) ) );
+            $entry['auth_types'] = $used;
+            if( isset($p['_id']) && is_scalar($p['_id']) && isset($extra[(string)$p['_id']]) )
+                $entry += $extra[(string)$p['_id']];
+            $profiles[] = $entry + array( '_name' => $name );
+        }
+        foreach( $types as $tn => $t )
+        {
+            $t['_profiles'] = array_values( array_unique($t['_profiles']) );
+            sort($t['_profiles']);
+            $types[$tn] = $t;
+        }
+        ksort($types);
+        return array( 'profiles' => $profiles, 'types' => array_values($types) );
+    }
+
+    /** manifest: the Cloud Identity Engine of the TSG ( domains, groups, cloud dynamic user groups ) */
+    public function buildCIESummary()
+    {
+        if( !$this->hasArea(self::AREA_CIE) || !isset($this->results[self::key(self::AREA_CIE, 'domains')]) || $this->results[self::key(self::AREA_CIE, 'domains')]['meta']['status'] !== 'ok' )
+            return null;
+        $out = array( 'domains' => count( $this->listData('domains', self::AREA_CIE) ), 'groups' => null, 'dug_groups' => null, 'groups_by_domain' => array(), 'group_counts' => array(), 'auth_profiles' => null, 'auth_types' => null );
+        foreach( $this->listData('group-counts', self::AREA_CIE) as $g )
+            $out['group_counts'][$g['_domain']] = $g['groups'];
+        foreach( array( 'groups' => 'groups', 'dug-groups' => 'dug_groups', 'auth-profiles' => 'auth_profiles', 'auth-types' => 'auth_types' ) as $ep => $k )
+            if( isset($this->results[self::key(self::AREA_CIE, $ep)]) && $this->results[self::key(self::AREA_CIE, $ep)]['meta']['status'] === 'ok' )
+                $out[$k] = count( $this->listData($ep, self::AREA_CIE) );
+        foreach( $this->listData('groups', self::AREA_CIE) as $g )
+            $out['groups_by_domain'][$g['_domain']] = ( $out['groups_by_domain'][$g['_domain']] ?? 0 ) + 1;
+        return $out;
+    }
+
+    /** manifest: the product instances of the TSG - products, and the Cloud Identity Engine that belongs to it ( region; its id is in tenant/01_instances.json ) */
+    public function buildTenantSummary()
+    {
+        $list = $this->listData('instances', self::AREA_TENANT);
+        if( !$this->hasArea(self::AREA_TENANT) || count($list) == 0 )
+            return null;
+        $out = array( 'products' => array(), 'cie' => null, 'scm_version' => null, 'prisma_access' => null );
+        $one = function( $ep ) {
+            $k = self::key(self::AREA_TENANT, $ep);
+            return isset($this->results[$k]) && $this->results[$k]['meta']['status'] === 'ok' && is_array($this->results[$k]['data']) ? $this->results[$k]['data'] : null;
+        };
+        $v = $one('scm-version');
+        if( $v !== null && isset($v['software_version']) && is_scalar($v['software_version']) )
+            $out['scm_version'] = (string)$v['software_version'];
+        $v = $one('prisma-access-version');
+        if( $v !== null )
+            $out['prisma_access'] = array( 'version' => isset($v['dp_curr_version_display']) && is_scalar($v['dp_curr_version_display']) ? (string)$v['dp_curr_version_display'] : null,
+                'dataplane_panos' => isset($v['dp_curr_version']) && is_scalar($v['dp_curr_version']) ? (string)$v['dp_curr_version'] : null,
+                'content' => isset($v['running_content_version']) && is_scalar($v['running_content_version']) ? (string)$v['running_content_version'] : null );
+        foreach( $list as $i )
+        {
+            if( !is_array($i) || !isset($i['app_id']) || !is_scalar($i['app_id']) )
+                continue;
+            $out['products'][] = (string)$i['app_id'];
+            if( $i['app_id'] === 'directory_sync' )
+                $out['cie'] = array( 'region' => isset($i['region']) && is_scalar($i['region']) ? (string)$i['region'] : null, 'status' => isset($i['status']) && is_scalar($i['status']) ? (string)$i['status'] : null );
+        }
+        sort($out['products']);
+        return $out;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    // Enterprise DLP (todo/scm-cie-dlp-iam-coverage.md)
+
+    /**
+     * all entries of one Enterprise DLP endpoint. Answers of the API:
+     *   {"content": [...], "number", "size", "last", "total_pages"}                       public API v2 (pages: page, size)
+     *   {"page": {"size", "number", "total_elements", "total_pages"}, "resources": [...]} API of the DLP pages
+     *   [...] or one object
+     * A list that holds fewer entries than the API says it has: 'incomplete' (said, kept in the manifest).
+     * @return array as PanSCMAPIConnector::getSCMResourceAll()
+     */
+    public function fetchDLP( $endpoint )
+    {
+        if( !isset($endpoint['paging']) )
+            return $this->fetchDLPOnce( $endpoint, null );
+        // The public API pages its lists without an order ( measured 2026-12-18: 50 entries per page whatever "size"
+        // asks for, "sort": unsorted - of 1129 data patterns the pages returned 559, the others never, the rest twice ).
+        // So: ask for an order; the first one that returns every entry the API names is used.
+        $best = null; $lastError = null;
+        foreach( array( 'id,asc', 'name,asc', null ) as $sort )
+        {
+            $r = $this->fetchDLPOnce( $endpoint, $sort );
+            if( $r['errors'] !== null )
+            {
+                // not licensed / no role: the same answer whatever the order - no further try
+                if( in_array( (int)$r['http_code'], array(401, 403, 404), TRUE ) )
+                    return $r;
+                $lastError = $r;
+                continue;
+            }
+            $r['read_as'] = 'public API' . ( $sort !== null ? ', sort=' . $sort : ', no order' );
+            if( $best === null || count($r['data']) > count($best['data']) )
+                $best = $r;
+            if( !isset($r['incomplete']) )
+                break;
+        }
+        if( $best === null )
+            return $lastError;
+        // still not every entry: the list of the API of the DLP pages ( one answer ), when it holds more
+        if( isset($best['incomplete']) && isset($endpoint['fallback']) )
+        {
+            $f = $this->fetchDLPOnce( array( 'url' => $endpoint['fallback'], 'internal' => true ) + $endpoint, null, FALSE );
+            if( $f['errors'] === null && $f['is_list'] && count($f['data']) > count($best['data']) )
+            {
+                $f['read_as'] = 'the API of the DLP pages (the public API returned ' . count($best['data']) . ' of ' . $best['total'] . ' entries with every order tried)';
+                $best = $f;
+            }
+        }
+        return $best;
+    }
+
+    /** one pass over a DLP endpoint; $sort: "field,direction" for the pages of the public API, null: none */
+    private function fetchDLPOnce( $endpoint, $sort, $paged = TRUE )
+    {
+        $out = array( 'http_code' => 0, 'data' => null, 'total' => null, 'is_list' => false, 'raw' => null, 'errors' => null );
+        $headers = !empty($endpoint['internal']) ? self::DLP_UI_HEADERS : array();
+        $paging = $paged && isset($endpoint['paging']) ? $endpoint['paging'] : null;
+        $all = array(); $seen = array(); $repeated = 0; $nothingNew = 0;
+        for( $page = 0; $page < 1000; $page++ )
+        {
+            $url = $endpoint['url'];
+            if( $paging !== null )
+                $url .= ( strpos($url, '?') === FALSE ? '?' : '&' ) . 'page=' . $page . '&' . $paging . '=50' . ( $sort !== null ? '&sort=' . rawurlencode($sort) : '' );
+            $r = $this->connector->sendSCMAPIRequest( "GET", $url, false, FALSE, $headers );
+            $out['http_code'] = $r['http_code'];
+            $json = $r['json'];
+            if( $r['errors'] !== null || $r['http_code'] >= 400 || !is_array($json) )
+            {
+                $out['errors'] = $r['errors'] !== null ? $r['errors'] : array( array( 'message' => 'HTTP ' . $r['http_code'] . ( is_array($json) ? '' : ' (no JSON answer)' ) ) );
+                return $out;
+            }
+            $isList = function( $v ) { return is_array($v) && ( $v === array() || array_keys($v) === range(0, count($v) - 1) ); };
+            $entries = null; $last = true;
+            if( isset($json['content']) && $isList($json['content']) )
+            {
+                $entries = $json['content'];
+                foreach( array('total_elements', 'totalElements') as $k )
+                    if( isset($json[$k]) && is_numeric($json[$k]) )
+                        $out['total'] = (int)$json[$k];
+                $pages = isset($json['total_pages']) ? (int)$json['total_pages'] : ( isset($json['totalPages']) ? (int)$json['totalPages'] : null );
+                $last = isset($json['last']) ? (bool)$json['last'] : ( $pages === null || $page + 1 >= $pages );
+            }
+            elseif( isset($json['resources']) && $isList($json['resources']) )
+            {
+                $entries = $json['resources'];
+                if( isset($json['page']['total_elements']) && is_numeric($json['page']['total_elements']) )
+                    $out['total'] = (int)$json['page']['total_elements'];
+                $last = !isset($json['page']['total_pages']) || $page + 1 >= (int)$json['page']['total_pages'];
+            }
+            elseif( $isList($json) )
+                $entries = $json;
+            if( $entries === null )
+            {
+                // one object (settings)
+                // the identifiers of this tenant ( the role answer names them ): kept in memory only - the guard of dlpPredefinedUpdate()
+                foreach( array('tsgId', 'dlpTenantId', 'tenantId', 'userEmail') as $k )
+                    if( isset($json[$k]) && is_scalar($json[$k]) && strlen((string)$json[$k]) >= 6 )
+                        $this->dlpTenantIdentifiers[(string)$json[$k]] = true;
+                if( isset($endpoint['keep']) )
+                    $json = array_intersect_key( $json, array_flip($endpoint['keep']) );
+                $out['data'] = $json;
+                return $out;
+            }
+            // The pages of the public API overlap ( seen 2026-12-18: the same entry on two pages, the sum of the pages
+            // equal to the total, only about three quarters of the entries distinct ): an entry is taken once, by its
+            // id, and the pages are read on - past the page the API calls the last one - until every entry the API
+            // names is there or pages bring nothing new.
+            $new = 0;
+            foreach( $entries as $e )
+            {
+                $id = is_array($e) && isset($e['id']) && is_scalar($e['id']) ? (string)$e['id'] : null;
+                if( $id !== null && isset($seen[$id]) )
+                {
+                    $repeated++;
+                    continue;
+                }
+                if( $id !== null )
+                    $seen[$id] = true;
+                $all[] = $e;
+                $new++;
+            }
+            $nothingNew = $new == 0 ? $nothingNew + 1 : 0;
+            if( $paging === null || count($entries) == 0 )
+                break;
+            $complete = $out['total'] !== null ? count($all) >= $out['total'] : $last;
+            if( $complete || $nothingNew >= 2 || ( $last && $repeated == 0 ) )
+                break;
+        }
+        $out['data'] = $all;
+        $out['is_list'] = true;
+        if( $repeated > 0 )
+            $out['repeated'] = $repeated;
+        if( $out['total'] !== null && $out['total'] != count($all) )
+            $out['incomplete'] = count($all) . " entries received, the API names " . $out['total'] . " - the missing ones are not in its answer"
+                . ( $repeated > 0 ? " (" . $repeated . " entries came more than once: the pages of the API overlap)" : "" );
+        if( $out['total'] === null )
+            $out['total'] = count($all);
+        return $out;
+    }
+
+    /** is this DLP entry a predefined one of the vendor (a field "…type" with the value predefined) */
+    public static function dlpIsPredefined( $entry )
+    {
+        if( !is_array($entry) )
+            return false;
+        foreach( $entry as $k => $v )
+            if( is_string($v) && strtolower($v) === 'predefined' && preg_match('/type$/i', (string)$k) )
+                return true;
+        return false;
+    }
+
+    /** @return array( custom entries, predefined entries ) */
+    public static function dlpSplit( $entries )
+    {
+        $custom = array(); $predefined = array();
+        foreach( $entries as $e )
+        {
+            if( self::dlpIsPredefined($e) )
+                $predefined[] = $e;
+            else
+                $custom[] = $e;
+        }
+        return array( $custom, $predefined );
+    }
+
+    /** a DLP entry without the fields of the tenant / the moment, keys sorted: what is compared and hashed */
+    public static function dlpNormalise( $entry )
+    {
+        if( !is_array($entry) )
+            return $entry;
+        $entry = array_diff_key( $entry, array_flip(self::DLP_VOLATILE) );
+        // below the entry as well ( there an "id" is a reference to another entry and stays )
+        $nested = array_flip( array_diff( self::DLP_VOLATILE, array( 'id' ) ) );
+        $sort = function( $v ) use ( &$sort, $nested ) {
+            if( !is_array($v) )
+                return $v;
+            if( array_keys($v) !== range(0, count($v) - 1) )
+            {
+                $v = array_diff_key( $v, $nested );
+                ksort($v);
+            }
+            foreach( $v as $k => $x )
+                $v[$k] = $sort($x);
+            return $v;
+        };
+        return $sort($entry);
+    }
+
+    public static function dlpHash( $entry )
+    {
+        return sha1( json_encode( self::dlpNormalise($entry), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+    }
+
+    /** @var array "<id>" => "<endpoint>:<name>" of every DLP entry read so far (ids differ per tenant, names do not) */
+    private $dlpNames = array();
+
+    /** @var array the values of the fields 'tenant' / 'tenant_id' / ... of the DLP entries of this tenant, as keys */
+    private $dlpTenantValues = array();
+
+    /** @var array endpoint => the fields that make the key of a predefined entry unique next to its name ( dlpKeys ) */
+    private $dlpKeyFields = array();
+    const DLP_KEY_CANDIDATES = array( 'type', 'profile_type', 'detection_technique', 'technique', 'detection_sub_technique', 'category', 'classification',
+        'license_type', 'region_name', 'geography', 'match_type', 'version' );
+
+    /**
+     * '_key' of the entries of a DLP endpoint: the name; for a name the vendor uses more than once ( predefined data
+     * patterns ) the name with the fields that tell the entries apart: "<name> {<field>=<value>; …}". The fields come
+     * from the reference of pan-os-php when it has them, else from the predefined entries read here ( vendor content: the
+     * same in every tenant ) - never from the custom entries, so that two tenants build the same keys.
+     * @return string[] index => key
+     */
+    public function dlpKeys( $endpointName, $entries )
+    {
+        $nameOf = function( $e ) { return is_array($e) && isset($e['name']) && is_scalar($e['name']) ? (string)$e['name'] : null; };
+        $ref = $this->dlpReference();
+        if( $ref !== null && isset($ref['key_fields'][$endpointName]) && is_array($ref['key_fields'][$endpointName]) )
+            $fields = array_values( array_filter( $ref['key_fields'][$endpointName], 'is_string' ) );
+        else
+        {
+            $pre = array_values( array_filter( $entries, array(__CLASS__, 'dlpIsPredefined') ) );
+            $names = array_count_values( array_filter( array_map( $nameOf, $pre ), 'is_string' ) );
+            $dup = array_values( array_filter( $pre, function( $e ) use ( $names, $nameOf ) { $n = $nameOf($e); return $n !== null && $names[$n] > 1; } ) );
+            $fields = array();
+            if( count($dup) > 0 )
+            {
+                $skip = array_flip( array_merge( self::DLP_VOLATILE, array( 'name', 'description', 'status', 'profile_status' ) ) );
+                $other = array();
+                foreach( $dup as $e )
+                    foreach( $e as $k => $v )
+                        if( is_scalar($v) && !isset($skip[$k]) && !in_array($k, self::DLP_KEY_CANDIDATES, TRUE) )
+                            $other[$k] = true;
+                ksort($other);
+                $distinct = function( array $f ) use ( $dup, $nameOf ) {
+                    $seen = array();
+                    foreach( $dup as $e )
+                        $seen[ $nameOf($e) . "\0" . json_encode( array_map( function( $k ) use ( $e ) { return isset($e[$k]) && is_scalar($e[$k]) ? $e[$k] : null; }, $f ) ) ] = true;
+                    return count($seen);
+                };
+                $best = $distinct($fields);
+                foreach( array_merge( self::DLP_KEY_CANDIDATES, array_keys($other) ) as $k )
+                {
+                    if( $best >= count($dup) )
+                        break;
+                    $n = $distinct( array_merge( $fields, array($k) ) );
+                    if( $n > $best )
+                    {
+                        $fields[] = $k;
+                        $best = $n;
+                    }
+                }
+            }
+        }
+        $this->dlpKeyFields[$endpointName] = $fields;
+
+        $all = array_count_values( array_filter( array_map( $nameOf, $entries ), 'is_string' ) );
+        $keys = array(); $used = array();
+        foreach( $entries as $i => $e )
+        {
+            $n = $nameOf($e);
+            if( $n === null )
+                $k = 'entry-' . substr( self::dlpHash($e), 0, 12 );
+            elseif( $all[$n] <= 1 || count($fields) == 0 )
+                $k = $n;
+            else
+                $k = $n . ' {' . implode( '; ', array_map( function( $f ) use ( $e ) { return $f . '=' . ( isset($e[$f]) && is_scalar($e[$f]) ? ( is_bool($e[$f]) ? ( $e[$f] ? 'true' : 'false' ) : $e[$f] ) : '' ); }, $fields ) ) . '}';
+            // still the same key: the hash of the definition tells them apart ( the same definition twice: numbered )
+            if( isset($used[$k]) )
+            {
+                $k .= ' #' . substr( self::dlpHash($e), 0, 8 );
+                for( $n = 2; isset($used[$k . ( $n > 2 ? ' (' . ( $n - 1 ) . ')' : '' )]); $n++ );
+                $k .= $n > 2 ? ' (' . ( $n - 1 ) . ')' : '';
+            }
+            $used[$k] = true;
+            $keys[$i] = $k;
+        }
+        return $keys;
+    }
+
+    private function dlpRemember( $endpointName, $entries )
+    {
+        foreach( $entries as $e )
+            foreach( array('tenant', 'tenant_id', 'tenantId', 'dss_tenant_id', 'dssTenantId') as $k )
+                if( is_array($e) && isset($e[$k]) && is_scalar($e[$k]) && strlen((string)$e[$k]) >= 6 )
+                    $this->dlpTenantValues[(string)$e[$k]] = true;
+        foreach( $entries as $e )
+            if( is_array($e) && isset($e['name'], $e['id']) && is_scalar($e['name']) && is_scalar($e['id']) && strlen((string)$e['id']) >= 5 )
+                $this->dlpNames[(string)$e['id']] = $endpointName . ':' . ( isset($e['_key']) ? $e['_key'] : $e['name'] );
+    }
+
+    /** is this the key of a reference by id: id, …_id, …Id, ids, …_ids, …Ids */
+    private static function dlpIdKey( $key )
+    {
+        return (bool)preg_match( '/(^|_)ids?$|Ids?$/', (string)$key );
+    }
+
+    /**
+     * $value with every reference by id ( a scalar under a key id, …_id, …Id, …ids that $names knows ) replaced by
+     * "@<endpoint>:<name>" - ids differ per tenant, names do not. $names: "<id>" => "<endpoint>:<name>"
+     */
+    public static function dlpResolveIds( $value, array $names, $key = '', $top = TRUE )
+    {
+        if( is_array($value) )
+        {
+            $list = array_keys($value) === range(0, count($value) - 1);
+            foreach( $value as $k => $x )
+                $value[$k] = self::dlpResolveIds( $x, $names, $list ? $key : $k, $list ? $top : FALSE );
+            return $value;
+        }
+        // "id" of the entry itself is no reference; an "id" below it is one ( a data profile names its data patterns as
+        // detection_rules ... rule_item.id - measured 2026-12-18: these ids differ per tenant, also for predefined patterns )
+        if( is_scalar($value) && !( $top && $key === 'id' ) && self::dlpIdKey($key) && isset($names[(string)$value]) )
+            return '@' . $names[(string)$value];
+        return $value;
+    }
+
+    /** "<id>" => "<endpoint>:<name>" of the DLP entries of an export directory ( for the compare ) */
+    public static function dlpNamesOfExport( $dir )
+    {
+        $names = array();
+        foreach( (array)glob( $dir . '/' . self::AREA_DLP . '/*.json' ) as $file )
+        {
+            $j = json_decode( (string)file_get_contents($file), TRUE );
+            if( !is_array($j) || !isset($j['data'], $j['endpoint']) || !is_array($j['data']) )
+                continue;
+            $endpoint = preg_replace( '/-predefined$/', '', (string)$j['endpoint'] );
+            foreach( $j['data'] as $e )
+                if( is_array($e) && isset($e['name'], $e['id']) && is_scalar($e['name']) && is_scalar($e['id']) && strlen((string)$e['id']) >= 5 )
+                    $names[(string)$e['id']] = $endpoint . ':' . ( isset($e['_key']) ? $e['_key'] : $e['name'] );
+            // the predefined entries the stored ones reference ( 93_predefined-ids.json: id => "<endpoint>:<name>" )
+            if( $j['endpoint'] === 'predefined-ids' )
+                foreach( $j['data'] as $id => $n )
+                    if( is_string($n) )
+                        $names[(string)$id] = $n;
+        }
+        return $names;
+    }
+
+    /**
+     * a DLP entry with every reference by id replaced by its name and without the fields of the tenant: the form of
+     * the reference of the predefined entries and of their hash
+     */
+    private function dlpDefinition( $entry )
+    {
+        return self::dlpResolveIds( self::dlpNormalise($entry), $this->dlpNames );
+    }
+
+    /**
+     * the DLP entries with '_refs': the names of the other DLP entries they reference by id (a field "id", "…_id",
+     * "…Id", "…ids" somewhere in the entry) - e.g. a DLP rule -> its data profile -> its data patterns. Only entries
+     * read before are known: the endpoints are read in the order of their dependencies.
+     */
+    private function dlpAddRefs( $entries )
+    {
+        foreach( $entries as $i => $e )
+        {
+            if( !is_array($e) )
+                continue;
+            $own = isset($e['id']) && is_scalar($e['id']) ? (string)$e['id'] : null;
+            $refs = array();
+            $walk = function( $v, $key ) use ( &$walk, &$refs, $own ) {
+                if( is_array($v) )
+                {
+                    $list = array_keys($v) === range(0, count($v) - 1);
+                    foreach( $v as $k => $x )
+                        $walk( $x, $list ? $key : $k );
+                    return;
+                }
+                if( !is_scalar($v) || !self::dlpIdKey($key) )
+                    return;
+                $id = (string)$v;
+                if( $id !== $own && isset($this->dlpNames[$id]) )
+                    $refs[$this->dlpNames[$id]] = true;
+            };
+            foreach( $e as $k => $v )
+                if( $k !== 'id' )
+                    $walk( $v, $k );
+            if( count($refs) > 0 )
+            {
+                $names = array_keys($refs);
+                sort($names);
+                $entries[$i]['_refs'] = $names;
+            }
+        }
+        return $entries;
+    }
+
+    /** TRUE: area cie also reads the groups of the directories ( cie/05_groups - a large directory takes minutes ); else only their number */
+    public $cieGroups = FALSE;
+
+    /** where dlpPredefinedUpdate() writes; null: over the reference that is read */
+    public $dlpPredefinedOut = null;
+
+    /**
+     * the file of the reference: the one set here, else PANOSPHP_DLP_PREDEFINED of the environment ( the config viewer:
+     * the reference of the installation, kept in its data ), else the one shipped with pan-os-php
+     */
+    public function dlpPredefinedPath()
+    {
+        if( $this->dlpPredefinedFile !== null )
+            return $this->dlpPredefinedFile;
+        $env = (string)getenv('PANOSPHP_DLP_PREDEFINED');
+        return $env !== '' && is_file($env) ? $env : dirname(__FILE__) . '/../dlp_predefined.json';
+    }
+
+    /** the reference of the predefined DLP entries: endpoint => name => normalised entry; null: there is none */
+    public function dlpReference()
+    {
+        if( $this->dlpReference === FALSE )
+        {
+            $file = $this->dlpPredefinedPath();
+            $j = is_file($file) ? json_decode( (string)file_get_contents($file), TRUE ) : null;
+            // format 2: the entries by '_key' with 'key_fields' ( format 1 was by name: names of predefined data patterns are not unique )
+            $this->dlpReferenceOld = is_array($j) && isset($j['endpoints']) && (int)( $j['format'] ?? 1 ) < 2;
+            $this->dlpReference = is_array($j) && isset($j['endpoints']) && is_array($j['endpoints']) && (int)( $j['format'] ?? 1 ) >= 2 ? $j : null;
+        }
+        return $this->dlpReference;
+    }
+
+    /**
+     * the file <name>-predefined of an endpoint. The predefined entries are vendor content, the same in every tenant:
+     * with the reference of pan-os-php (dlp_predefined.json) only what is NOT as the reference is stored per tenant -
+     * one compact entry: name, id, hash, 'reference' differs (then 'differs': the fields with the values of this
+     * tenant) | unknown (not in the reference: the complete 'entry'); the entries of the reference this tenant does not
+     * have: 'missing_in_tenant'; how many are equal: the count. Without the reference (or dlpPredefinedFull): all,
+     * complete.
+     */
+    private function dlpWritePredefined( $endpoint, $meta, $predefined )
+    {
+        $name = $endpoint['name'];
+        $normal = array();
+        foreach( $predefined as $e )
+            if( isset($e['_key']) )
+                $normal[(string)$e['_key']] = $this->dlpDefinition($e);
+        $this->dlpPredefinedSeen[$name] = $normal;
+        $this->dlpPredefinedCount[$name] = count($predefined);
+        foreach( $predefined as $e )
+            if( isset($e['id']) && is_scalar($e['id']) )
+                $this->dlpPredefinedIds[(string)$e['id']] = true;
+
+        $ref = $this->dlpReference();
+        $refEntries = $ref !== null && isset($ref['endpoints'][$name]) && is_array($ref['endpoints'][$name]) ? $ref['endpoints'][$name] : null;
+        $compact = $refEntries !== null && !$this->dlpPredefinedFull;
+        $stats = array( 'predefined' => count($predefined), 'reference' => $refEntries === null ? null : ( isset($ref['updated']) ? (string)$ref['updated'] : 'yes' ),
+            'equal' => 0, 'differs' => 0, 'unknown' => 0, 'missing_in_tenant' => array() );
+        $data = $predefined;
+        if( $refEntries !== null )
+        {
+            $data = array();
+            foreach( $predefined as $e )
+            {
+                $n = isset($e['_key']) ? (string)$e['_key'] : null;
+                // 'id': the id of this tenant - other entries reference it ( the compare resolves it to the name )
+                $row = array( 'name' => isset($e['name']) && is_scalar($e['name']) ? (string)$e['name'] : null, '_key' => $n, 'id' => isset($e['id']) && is_scalar($e['id']) ? $e['id'] : null, 'hash' => $n !== null ? sha1( json_encode( $normal[$n], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) ) : self::dlpHash($e) );
+                if( $n === null || !isset($refEntries[$n]) )
+                {
+                    $row['reference'] = 'unknown';
+                    $row['entry'] = $e;
+                    $stats['unknown']++;
+                }
+                else
+                {
+                    $mine = $normal[$n]; $theirs = self::dlpNormalise($refEntries[$n]);
+                    $diff = array();
+                    foreach( array_unique( array_merge( array_keys($mine), array_keys($theirs) ) ) as $k )
+                        if( !array_key_exists($k, $mine) || !array_key_exists($k, $theirs) || $mine[$k] !== $theirs[$k] )
+                            $diff[$k] = array_key_exists($k, $mine) ? $mine[$k] : null;
+                    $row['reference'] = count($diff) > 0 ? 'differs' : 'equal';
+                    if( count($diff) > 0 )
+                        $row['differs'] = $diff;
+                    $stats[$row['reference']]++;
+                }
+                // compact: only what is not as the reference is stored per tenant
+                if( !$compact )
+                    $data[] = $e;
+                elseif( $row['reference'] !== 'equal' )
+                    $data[] = $row;
+            }
+            $stats['missing_in_tenant'] = array_values( array_diff( array_keys($refEntries), array_keys($normal) ) );
+        }
+
+        $ep = $endpoint;
+        $ep['name'] = $name . '-predefined';
+        $ep['category'] = 'context';
+        $ep['depends_on'] = array();
+        unset( $ep['predefined'] );
+        $m = array_merge( $meta, $ep );
+        $m['file'] = $endpoint['area'] . "/" . sprintf("%02d", $endpoint['order']) . "_" . $ep['name'] . ".json";
+        $m['count'] = count($data);
+        $m['predefined'] = array( 'stored' => $compact ? 'compact' : 'complete' ) + $stats;
+        unset( $m['incomplete'] );
+        $this->writeJson( $m['file'], array(
+            'endpoint' => $ep['name'], 'area' => $endpoint['area'], 'url' => $endpoint['url'], 'tsg_id' => $this->tsg, 'fetched_at' => $meta['fetched_at'],
+            'http_code' => $meta['http_code'], 'status' => 'ok', 'error' => null,
+            'predefined' => $m['predefined'], 'data' => $data ) );
+        $this->results[self::key($endpoint['area'], $ep['name'])] = array( 'meta' => $m, 'data' => $data );
+        PH::print_stdout( "     + " . count($predefined) . " predefined -> " . basename($m['file']) . " (" . ( $refEntries === null ? "no reference dlp_predefined.json: complete"
+            : $stats['equal'] . " as the reference, " . $stats['differs'] . " differ, " . $stats['unknown'] . " not in it, " . count($stats['missing_in_tenant']) . " of it not in the tenant" ) . ")" );
+    }
+
+    /**
+     * dlp/93_predefined-ids.json: "<id of this tenant>" => "<endpoint>:<name>" of the predefined entries the stored
+     * entries reference ( a custom data profile with a predefined data pattern, ... ). The predefined entries themselves
+     * are not stored per tenant when they are as the reference; the compare needs the names behind these ids.
+     */
+    private function dlpWritePredefinedIds()
+    {
+        if( count($this->dlpPredefinedIds) == 0 )
+            return;
+        $used = array();
+        $walk = function( $v, $key ) use ( &$walk, &$used ) {
+            if( is_array($v) )
+            {
+                $list = array_keys($v) === range(0, count($v) - 1);
+                foreach( $v as $k => $x )
+                    $walk( $x, $list ? $key : $k );
+            }
+            elseif( is_scalar($v) && $key !== 'id' && self::dlpIdKey($key) && isset($this->dlpPredefinedIds[(string)$v], $this->dlpNames[(string)$v]) )
+                $used[(string)$v] = $this->dlpNames[(string)$v];
+        };
+        foreach( $this->results as $r )
+            if( $r['meta']['area'] === self::AREA_DLP && is_array($r['data']) )
+                foreach( $r['data'] as $k => $e )
+                    $walk( $e, is_int($k) ? '' : $k );
+        ksort($used);
+        $ep = array( 'area' => self::AREA_DLP, 'order' => 93, 'name' => 'predefined-ids', 'category' => 'context', 'scope' => 'tenant', 'optional' => true, 'url' => null, 'depends_on' => array() );
+        $m = $ep + array( 'file' => self::fileName($ep), 'http_code' => 200, 'fetched_at' => date('c'), 'status' => 'ok', 'count' => count($used), 'is_list' => false, 'fetched_as' => 'selected' );
+        $this->writeJson( $m['file'], array( 'endpoint' => $ep['name'], 'area' => $ep['area'], 'url' => null, 'tsg_id' => $this->tsg, 'fetched_at' => $m['fetched_at'],
+            'http_code' => 200, 'status' => 'ok', 'error' => null, 'data' => $used ) );
+        $this->results[self::key($ep['area'], $ep['name'])] = array( 'meta' => $m, 'data' => $used );
+    }
+
+    /**
+     * writes the reference of the predefined DLP entries (dlp_predefined.json of pan-os-php) from this export: the
+     * predefined entries of the endpoints read without an error, without the fields of the tenant (DLP_VOLATILE).
+     * For the maintainer of pan-os-php (argument dlp-predefined-update), on demand - e.g. after a content update.
+     * @return array|null endpoint => number of entries; null: nothing read; array( 'error' => text ): not written, an
+     *                    identifier of the tenant was found inside an entry
+     */
+    public function dlpPredefinedUpdate( $frameworkVersion )
+    {
+        if( count($this->dlpPredefinedSeen) == 0 )
+            return null;
+        $file = $this->dlpPredefinedOut !== null ? $this->dlpPredefinedOut : $this->dlpPredefinedPath();
+        $old = $this->dlpReference();
+        $endpoints = $old !== null ? $old['endpoints'] : array();
+        $counts = array();
+        foreach( $this->dlpPredefinedSeen as $name => $entries )
+        {
+            // every predefined entry read must be in the reference ( a key used twice would drop one )
+            if( isset($this->dlpPredefinedCount[$name]) && $this->dlpPredefinedCount[$name] != count($entries) )
+                return array( 'error' => $name . ": " . $this->dlpPredefinedCount[$name] . " predefined entries read, " . count($entries) . " keys - the reference was NOT written (the keys are not unique)" );
+            ksort($entries);
+            $endpoints[$name] = $entries;
+            $counts[$name] = count($entries);
+        }
+        ksort($endpoints);
+        // nothing of the tenant may be in the reference ( it is part of pan-os-php ): the values of 'tenant' / 'tenant_id' of
+        // the entries, the TSG id, the DLP tenant id, the account - not as a field ( DLP_VOLATILE ) and not inside a value
+        $identifiers = $this->dlpTenantIdentifiers + array( (string)$this->tsg => true ) + $this->dlpTenantValues;
+        $text = json_encode( $endpoints, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+        foreach( array_keys($identifiers) as $idf )
+            if( strlen((string)$idf) >= 6 && strpos( $text, (string)$idf ) !== FALSE )
+                return array( 'error' => "an identifier of this tenant (TSG id / DLP tenant id / account) is inside a predefined entry - the reference was NOT written. "
+                    . "Please report it (the name of the field): the field has to be added to the fields left out" );
+        $keyFields = $old !== null && isset($old['key_fields']) && is_array($old['key_fields']) ? $old['key_fields'] : array();
+        foreach( array_keys($this->dlpPredefinedSeen) as $n )
+            $keyFields[$n] = isset($this->dlpKeyFields[$n]) ? $this->dlpKeyFields[$n] : array();
+        ksort($keyFields);
+        $json = json_encode( array( 'format' => 2, 'what' => 'predefined Enterprise DLP entries (vendor content, the same in every tenant) - reference of scm-export area dlp; written by dlp-predefined-update',
+            'updated' => date('Y-m-d'), 'pan_os_php_version' => $frameworkVersion, 'key_fields' => $keyFields, 'endpoints' => $endpoints ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+        if( $json === false || file_put_contents( $file, $json . "\n" ) === FALSE )
+            derr( "the reference of the predefined DLP entries could not be written: " . $file, null, FALSE );
+        $this->dlpReference = FALSE;
+        return $counts;
+    }
+
+    /** manifest: Enterprise DLP - per endpoint the custom entries, the predefined ones and how they stand to the reference */
+    public function buildDLPSummary()
+    {
+        if( !$this->hasArea(self::AREA_DLP) )
+            return null;
+        $out = array( 'api_host' => $this->dlpApiHost, 'endpoints' => array(), 'settings' => array(), 'incomplete' => array(), 'predefined_reference' => null );
+        $ref = $this->dlpReference();
+        if( $ref !== null )
+            $out['predefined_reference'] = isset($ref['updated']) ? (string)$ref['updated'] : 'yes';
+        $any = false;
+        foreach( $this->results as $key => $r )
+        {
+            $m = $r['meta'];
+            if( $m['area'] !== self::AREA_DLP || ( isset($m['status']) && $m['status'] !== 'ok' ) )
+                continue;
+            $any = true;
+            if( isset($m['incomplete']) )
+                $out['incomplete'][$m['name']] = $m['incomplete'];
+            if( isset($m['predefined']) && is_array($m['predefined']) )
+            {
+                $base = preg_replace('/-predefined$/', '', $m['name']);
+                $out['endpoints'][$base]['predefined'] = array_diff_key( $m['predefined'], array( 'missing_in_tenant' => 1 ) ) + array( 'missing_in_tenant' => count($m['predefined']['missing_in_tenant']) );
+            }
+            elseif( (int)$m['order'] < 9 )
+                $out['endpoints'][$m['name']]['custom'] = $m['count'];
+            elseif( (int)$m['order'] < 90 )
+                $out['settings'][$m['name']] = $m['count'];
+        }
+        return $any ? $out : null;
     }
 
     /**
@@ -1016,11 +2155,17 @@ class SCMPrismaAccessExport
             'folders' => $this->folders,
             'created_at' => date('c'),
             'import_order' => $this->buildImportOrder(),
+            //seconds per area of the endpoint list (config: only its folders / snippets / devices - the configuration
+            //itself: config.seconds, config.by_group)
+            'area_timing' => $this->areaTiming,
             'endpoints' => $endpoints,
             'infra' => $this->buildInfraSummary(),
             'mobile_users' => $this->buildMobileUsersSummary(),
             'prisma_browser' => $this->buildPrismaBrowserSummary(),
             'iam' => $this->buildIAMSummary(),
+            'dlp' => $this->buildDLPSummary(),
+            'cie' => $this->buildCIESummary(),
+            'tenant' => $this->buildTenantSummary(),
             'config' => $this->buildConfigSummary(),
             'ip_mapping' => count($mappingSummary) > 0 ? $mappingSummary : null,
             'secret_lists' => count($secretStats) > 0 ? $secretStats : null,
@@ -1579,6 +2724,16 @@ class SCMPrismaAccessExport
         //override information depends on the queried folder (view), not on the object
         'overridden', 'override_id', 'override_loc', 'override_type' );
 
+    /** Enterprise DLP: not compared - the fields of the tenant / the moment ( the ids of references are compared by name: dlpResolveIds ) */
+    const DLP_COMPARE_IGNORE = array( 'tenant', 'tenant_id', 'tenantId', 'dss_tenant_id', 'dssTenantId', 'created_at', 'createdAt', 'created_by', 'createdBy',
+        'updated_at', 'updatedAt', 'updated_by', 'updatedBy', 'audit_metadata', 's3Path', 'checksumFilePath' );
+
+    /** the custom DLP objects: "version" counts the edits of the object in its tenant ( set by the API, a create starts at 1 ) */
+    const DLP_CUSTOM_IGNORE = self::DLP_COMPARE_IGNORE + array( 100 => 'version' );
+
+    /** Cloud Identity Engine: not compared - ids and counters / time stamps of the directory sync */
+    const CIE_COMPARE_IGNORE = array( 'objectGUID', 'defID', '_definition.defID', '_definition.domain', 'id', 'Unique Identifier', 'lastSync', 'last_sync', 'lastSyncTime', 'syncTime', 'updatedAt', 'createdAt', 'timestamp' );
+
     const ENDPOINT_META = array(
         'infra/shared-infrastructure-settings' => array( 'singleton' => true, 'write' => 'singleton',
             'ignore' => array( 'loopback_ips', 'tunnel_monitor_ip_address', 'captive_portal_redirect_ip_address', 'egress_ip_notification_url', 'api_key' ) ),
@@ -1662,6 +2817,47 @@ class SCMPrismaAccessExport
         'explicit-proxy/forwarding-profiles' => array( 'write' => 'none' ),
         'explicit-proxy/mu-plugin-settings' => array( 'key' => array( '@name' ), 'ignore' => array( '@uuid' ), 'write' => 'none', 'compare' => false ),
         'iam/permissions' => array( 'write' => 'none', 'compare' => false ),
+        //Cloud Identity Engine: never written. '_domain' / '_name' are added by the export ( the entries of a domain by name )
+        'cie/domains' => array( 'key' => array( 'domain' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
+        'cie/groups' => array( 'key' => array( '_domain', '_name' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
+        'cie/group-counts' => array( 'key' => array( '_domain' ), 'write' => 'none' ),
+        'cie/dug-categories' => array( 'key' => array( '_domain' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
+        'cie/auth-profiles' => array( 'key' => array( '_name' ), 'write' => 'none' ),
+        'cie/auth-types' => array( 'key' => array( '_name' ), 'write' => 'none' ),
+        'cie/dug-groups' => array( 'key' => array( '_domain', '_name' ), 'write' => 'none', 'ignore' => self::CIE_COMPARE_IGNORE ),
+        //the product instances of the TSG: compared by product - the ids, names and dates of the tenant are not
+        'tenant/scm-version' => array( 'singleton' => true, 'write' => 'none' ),
+        // the content version changes every day: stored, not compared
+        'tenant/prisma-access-version' => array( 'singleton' => true, 'write' => 'none', 'ignore' => array( 'running_content_version' ) ),
+        'tenant/instances' => array( 'key' => array( 'app_id' ), 'write' => 'none', 'ignore' => array( 'tenant_id', 'csp_tenant_id', 'tsg_id', 'serial_number', 'csp_serial_number',
+            'support_account_id', 'support_account_name', 'auth_code', 'created_by', '_internal', 'runtime_attributes', 'attached_tsg_ids', 'url', 'license_expiration',
+            'provisioning_message', 'description', 'tenant_instance_name', 'extra', 'associations.tenant_id', 'associations.csp_tenant_id', 'associations.tsg_id', 'associations.serial_number' ) ),
+        //Enterprise DLP: 'write' => 'dlp' - the custom data patterns, data profiles and DLP rules can be planned for another
+        //tenant ( SCMPrismaAccessSync: only a missing object is created; never an update or a delete ); the rest is never written; ids / tenant / time stamps are not compared ('_refs' holds the references by name)
+        'dlp/data-patterns' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_CUSTOM_IGNORE ),
+        'dlp/dictionaries' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/document-types' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/edm-datasets' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-profiles' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_CUSTOM_IGNORE ),
+        'dlp/data-filtering-profiles' => array( 'key' => array( '_key' ), 'write' => 'dlp', 'ignore' => self::DLP_CUSTOM_IGNORE ),
+        'dlp/endpoint-policies' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/peripherals' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/ocr-settings' => array( 'key' => array( 'service_name' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-patterns-predefined' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/dictionaries-predefined' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/document-types-predefined' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-profiles-predefined' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-filtering-profiles-predefined' => array( 'key' => array( '_key' ), 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/data-filtering-settings' => array( 'singleton' => true, 'write' => 'none' ),
+        'dlp/exclusion-apps' => array( 'key' => array( 'app_name' ), 'write' => 'none', 'ignore' => array( 'app_id' ) ),
+        'dlp/exclusion-urls' => array( 'key' => array( 'url_name' ), 'write' => 'none', 'ignore' => array( 'url_id' ) ),
+        'dlp/tenant-settings' => array( 'singleton' => true, 'write' => 'none', 'ignore' => array( 'updated_by' ) ),
+        'dlp/icap-configs' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/euc-templates' => array( 'write' => 'none', 'ignore' => self::DLP_COMPARE_IGNORE ),
+        'dlp/channels' => array( 'singleton' => true, 'write' => 'none' ),
+        'dlp/supported-regions' => array( 'write' => 'none', 'compare' => false ),
+        'dlp/role' => array( 'singleton' => true, 'write' => 'none', 'compare' => false ),
+        'dlp/predefined-ids' => array( 'singleton' => true, 'write' => 'none', 'compare' => false ),
 
         'config/folders' => array( 'write' => 'collection' ),
         'config/devices' => array( 'key' => array('serial_number'), 'write' => 'none', 'secret' => array(), 'keep_owner' => true,
@@ -1799,6 +2995,8 @@ class SCMPrismaAccessExport
         foreach( $t as $i => &$type )
         {
             $type['order'] = $i + 1;
+            if( isset( PanSCMAPIConnector::TYPE_API_NAMES[$type['name']] ) )
+                $type['path'] = dirname( $type['path'] ) . '/' . PanSCMAPIConnector::TYPE_API_NAMES[$type['name']];
             $type['heavy'] = in_array( $type['name'], self::CONFIG_HEAVY_TYPES, TRUE );
         }
         return $t;
@@ -1821,11 +3019,407 @@ class SCMPrismaAccessExport
     const PREDEFINED_OWNERS = array( 'snippet:predefined', 'folder:predefined' );
 
     /**
+     * types whose objects of the owner "predefined" are kept (config/snippets/predefined/, no query of their own): what
+     * profile groups and rules of the tenant name, e.g. the profiles "best-practice". The rest (regions, certificate
+     * authorities, ...) is counted only.
+     */
+    const PREDEFINED_KEPT_TYPES = array( 'anti-spyware-profiles', 'vulnerability-protection-profiles', 'wildfire-anti-virus-profiles',
+        'dns-security-profiles', 'file-blocking-profiles', 'url-access-profiles', 'decryption-profiles', 'profile-groups' );
+
+    /** leaf count check: names of objects without a folder / snippet field (predefined entries, visible everywhere) */
+    const NO_OWNER = '(no owner)';
+
+    /**
      * legacy owner names returned by the API => owner they belong to
      * "Shared" is the former name of the Prisma Access folder (Prisma Access configuration API); seen in a live
      * tenant on url-categories / post security rules, visible only below "Prisma Access"
      */
     const OWNER_ALIASES = array( 'folder:Shared' => 'folder:Prisma Access' );
+
+    /**
+     * sync of a part of the config area (config-sync=<area>, with config-base=): pan-os-php type (the list of the config
+     * viewer) => the SCM types the list shows. A rule type alone: config-sync=rule:<rule type>.
+     */
+    const CONFIG_SYNC_AREAS = array(
+        'address' => array( 'addresses', 'address-groups' ),
+        'service' => array( 'services', 'service-groups' ),
+        'tag' => array( 'tags' ),
+        'region' => array( 'regions' ),
+        'edl' => array( 'external-dynamic-lists' ),
+        'schedule' => array( 'schedules' ),
+        'application' => array( 'application-filters', 'application-groups' ),
+        'securityprofile' => array( 'url-categories', 'anti-spyware-profiles', 'vulnerability-protection-profiles', 'wildfire-anti-virus-profiles',
+            'dns-security-profiles', 'file-blocking-profiles', 'url-access-profiles', 'saas-security-profiles', 'ai-security-profiles' ),
+        'securityprofilegroup' => array( 'profile-groups' ),
+        'profile' => array( 'decryption-profiles', 'hip-objects', 'hip-profiles', 'sdwan-path-quality-profiles', 'sdwan-saas-quality-profiles',
+            'sdwan-traffic-distribution-profiles', 'sdwan-error-correction-profiles' ),
+        'log-profile' => array( 'log-forwarding-profiles' ),
+        'variable' => array( 'variables' ),
+        'rule' => array( 'security-rules', 'decryption-rules', 'authentication-rules', 'app-override-rules', 'nat-rules', 'pbf-rules', 'qos-policy-rules', 'sdwan-rules' ),
+        'zone' => array( 'zones', 'zone-protection-profiles' ),
+        'zone-protection-profile' => array( 'zone-protection-profiles' ),
+        'interface' => array( 'interface-management-profiles', 'ethernet-interfaces', 'aggregate-interfaces', 'layer2-subinterfaces', 'layer3-subinterfaces',
+            'loopback-interfaces', 'tunnel-interfaces', 'vlan-interfaces' ),
+        'interface-management-profile' => array( 'interface-management-profiles' ),
+        'routing' => array( 'logical-routers', 'virtual-routers', 'route-access-lists', 'route-prefix-lists', 'route-community-lists', 'route-path-access-lists',
+            'bgp-route-maps', 'bgp-route-map-redistributions', 'bgp-address-family-profiles', 'bgp-authentication-profiles', 'bgp-filtering-profiles',
+            'bgp-redistribution-profiles', 'ospf-auth-profiles' ),
+        'static-route' => array( 'logical-routers', 'virtual-routers' ),
+        'ike-gateway' => array( 'ike-crypto-profiles', 'ike-gateways' ),
+        'ike-profile' => array( 'ike-crypto-profiles' ),
+        'ipsec-profile' => array( 'ipsec-crypto-profiles' ),
+        'ipsec-tunnel' => array( 'ipsec-crypto-profiles', 'tunnel-interfaces', 'ike-gateways', 'ipsec-tunnels' ),
+        'certificate' => array( 'certificates', 'certificate-profiles' ),
+        'certificate-profile' => array( 'certificates', 'certificate-profiles' ),
+        'authentication' => array( 'authentication-profiles' ),
+        'config-section' => array( 'general-settings', 'management-interface-settings', 'service-settings', 'service-route-settings', 'authentication-settings',
+            'session-settings', 'session-timeouts-settings', 'tcp-settings', 'content-id-settings', 'update-schedule-settings', 'vpn-settings', 'login-banner-settings' ),
+    );
+
+    /**
+     * what an object of an SCM type can name: type => the types of the objects it refers to. A sync (config-sync=) reads
+     * the types of its list and then, step by step, the types the objects it read refer to - a rule read again shows the
+     * address it names as it is now. Rules: the types their fields name (CONFIG_RULE_TYPE_FIELDS); every other type: these
+     * types as soon as it has an object. Zones end the chain (no interfaces: a sync of rules does not read the network).
+     */
+    const CONFIG_TYPE_REFERENCES = array(
+        'addresses' => array( 'tags' ),
+        'address-groups' => array( 'addresses', 'address-groups', 'tags' ),
+        'services' => array( 'tags' ),
+        'service-groups' => array( 'services', 'service-groups', 'tags' ),
+        'application-groups' => array( 'application-filters', 'application-groups' ),
+        'profile-groups' => array( 'anti-spyware-profiles', 'vulnerability-protection-profiles', 'wildfire-anti-virus-profiles', 'dns-security-profiles',
+            'file-blocking-profiles', 'url-access-profiles', 'saas-security-profiles', 'ai-security-profiles' ),
+        'url-access-profiles' => array( 'url-categories', 'external-dynamic-lists' ),
+        'anti-spyware-profiles' => array( 'external-dynamic-lists' ),
+        'dns-security-profiles' => array( 'external-dynamic-lists' ),
+        'hip-profiles' => array( 'hip-objects' ),
+        'log-forwarding-profiles' => array( 'http-server-profiles', 'syslog-server-profiles' ),
+        'zones' => array( 'zone-protection-profiles', 'log-forwarding-profiles' ),
+        'ethernet-interfaces' => array( 'interface-management-profiles' ),
+        'aggregate-interfaces' => array( 'interface-management-profiles' ),
+        'layer3-subinterfaces' => array( 'interface-management-profiles' ),
+        'loopback-interfaces' => array( 'interface-management-profiles' ),
+        'vlan-interfaces' => array( 'interface-management-profiles' ),
+        'tunnel-interfaces' => array( 'interface-management-profiles' ),
+        'ike-gateways' => array( 'ike-crypto-profiles' ),
+        'ipsec-tunnels' => array( 'ike-gateways', 'ipsec-crypto-profiles', 'tunnel-interfaces' ),
+        'certificate-profiles' => array( 'certificates' ),
+    );
+
+    /** the fields of a rule (every rule type) that name objects: field => the SCM types of what it can name */
+    const CONFIG_RULE_FIELDS = array(
+        'from' => array( 'zones' ), 'to' => array( 'zones' ),
+        'source' => array( 'addresses', 'address-groups', 'regions', 'external-dynamic-lists' ),
+        'destination' => array( 'addresses', 'address-groups', 'regions', 'external-dynamic-lists' ),
+        'source_translation' => array( 'addresses', 'address-groups' ), 'destination_translation' => array( 'addresses', 'address-groups' ),
+        'service' => array( 'services', 'service-groups' ),
+        'application' => array( 'application-filters', 'application-groups' ),
+        'category' => array( 'url-categories', 'external-dynamic-lists' ),
+        'tag' => array( 'tags' ),
+        'profile_setting' => array( 'profile-groups' ),
+        'profile' => array( 'decryption-profiles' ),
+        'log_setting' => array( 'log-forwarding-profiles' ),
+        'schedule' => array( 'schedules' ),
+        'source_hip' => array( 'hip-profiles' ), 'destination_hip' => array( 'hip-profiles' ),
+    );
+
+    /** the fields of CONFIG_RULE_FIELDS a rule type has */
+    const CONFIG_RULE_TYPE_FIELDS = array(
+        'security-rules' => array( 'from', 'to', 'source', 'destination', 'source_hip', 'destination_hip', 'application', 'service', 'category', 'tag', 'profile_setting', 'log_setting', 'schedule' ),
+        'nat-rules' => array( 'from', 'to', 'source', 'destination', 'service', 'tag', 'source_translation', 'destination_translation' ),
+        'decryption-rules' => array( 'from', 'to', 'source', 'destination', 'source_hip', 'destination_hip', 'service', 'category', 'tag', 'profile', 'log_setting' ),
+        'authentication-rules' => array( 'from', 'to', 'source', 'destination', 'source_hip', 'destination_hip', 'service', 'category', 'tag', 'log_setting' ),
+        'app-override-rules' => array( 'from', 'to', 'source', 'destination', 'tag' ),
+        'pbf-rules' => array( 'from', 'source', 'destination', 'application', 'service', 'tag', 'schedule' ),
+        'qos-policy-rules' => array( 'from', 'to', 'source', 'destination', 'application', 'service', 'category', 'tag', 'schedule' ),
+        'sdwan-rules' => array( 'from', 'to', 'source', 'destination', 'application', 'service', 'tag' ),
+    );
+
+    /** values of a rule field that name no object */
+    const CONFIG_RULE_NO_OBJECT = array( '', 'any', 'none', 'application-default', 'service-http', 'service-https', 'default', 'best-practice', 'yes', 'no' );
+
+    /**
+     * the types a sync of config-sync=$area can read besides the ones of its list: everything its objects can refer to
+     * (CONFIG_TYPE_REFERENCES / CONFIG_RULE_FIELDS, followed to the end). What a sync really reads of them: only the
+     * types the objects it read refer to (configUsedReferences()) and that the base export has. null: no such area.
+     * @return string[]|null
+     */
+    public static function configSyncFollows( $area )
+    {
+        $own = self::configSyncTypes( $area );
+        if( $own === null )
+            return null;
+        $all = array();
+        $todo = $own;
+        while( count( $todo ) > 0 )
+        {
+            $t = array_shift( $todo );
+            $refs = isset( self::CONFIG_TYPE_REFERENCES[$t] ) ? self::CONFIG_TYPE_REFERENCES[$t] : array();
+            foreach( isset( self::CONFIG_RULE_TYPE_FIELDS[$t] ) ? self::CONFIG_RULE_TYPE_FIELDS[$t] : array() as $field )
+                $refs = array_merge( $refs, self::CONFIG_RULE_FIELDS[$field] );
+            foreach( array_unique( $refs ) as $r )
+                if( !isset( $all[$r] ) && !in_array( $r, $own, TRUE ) )
+                {
+                    $all[$r] = TRUE;
+                    $todo[] = $r;
+                }
+        }
+        return array_keys( $all );
+    }
+
+    /**
+     * the types the objects just read ($typeNames, owned objects in $this->results) refer to: a rule by its fields
+     * (a field with a value that names an object), every other type by CONFIG_TYPE_REFERENCES when it has an object
+     * @return string[]
+     */
+    public function configUsedReferences( array $typeNames )
+    {
+        $used = array();
+        $strings = function( $v ) use ( &$strings ) {
+            if( is_string( $v ) )
+                return in_array( $v, self::CONFIG_RULE_NO_OBJECT, TRUE ) ? array() : array( $v );
+            $out = array();
+            foreach( is_array( $v ) ? $v : array() as $x )
+                $out = array_merge( $out, $strings( $x ) );
+            return $out;
+        };
+        foreach( $this->results as $r )
+        {
+            if( $r['meta']['area'] !== self::AREA_CONFIG || !isset( $r['meta']['container'] ) || !is_array( $r['data'] ) || count( $r['data'] ) == 0 )
+                continue;
+            $type = preg_replace( '/-(pre|post)$/', '', $r['meta']['name'] );
+            if( !in_array( $type, $typeNames, TRUE ) )
+                continue;
+            $fields = isset( self::CONFIG_RULE_TYPE_FIELDS[$type] ) ? self::CONFIG_RULE_TYPE_FIELDS[$type] : array();
+            foreach( $fields as $field )
+            {
+                if( isset( $used[$type . "|" . $field] ) )
+                    continue;
+                foreach( $r['data'] as $rule )
+                    if( is_array( $rule ) && isset( $rule[$field] ) && count( $strings( $rule[$field] ) ) > 0 )
+                    {
+                        $used[$type . "|" . $field] = TRUE;
+                        foreach( self::CONFIG_RULE_FIELDS[$field] as $t )
+                            $used[$t] = TRUE;
+                        break;
+                    }
+            }
+            foreach( isset( self::CONFIG_TYPE_REFERENCES[$type] ) ? self::CONFIG_TYPE_REFERENCES[$type] : array() as $t )
+                $used[$t] = TRUE;
+        }
+        return array_values( array_filter( array_keys( $used ), function( $k ) { return strpos( $k, '|' ) === FALSE; } ) );
+    }
+
+    /** the types (file names without number, rule positions as one type) an export folder has in its config area */
+    public static function configTypesOfExport( $dir )
+    {
+        $types = array();
+        foreach( array_merge( glob( $dir . "/" . self::AREA_CONFIG . "/folders/*/*.json" ) ?: array(), glob( $dir . "/" . self::AREA_CONFIG . "/snippets/*/*.json" ) ?: array() ) as $f )
+            $types[preg_replace( '/-(pre|post)$/', '', preg_replace( '/^\d+_/', '', basename( $f, '.json' ) ) )] = TRUE;
+        return array_keys( $types );
+    }
+
+    /** sync of some containers: objects of other owners their answers held (owner => type[-position] => id => object) */
+    public $configInherited = array();
+
+    /** rule type of pan-os-php (ruletype=) => SCM type */
+    const CONFIG_SYNC_RULETYPES = array( 'security' => 'security-rules', 'decryption' => 'decryption-rules', 'authentication' => 'authentication-rules',
+        'appoverride' => 'app-override-rules', 'nat' => 'nat-rules', 'pbf' => 'pbf-rules', 'qos' => 'qos-policy-rules', 'sdwan' => 'sdwan-rules' );
+
+    /**
+     * the SCM types of config-sync=<area>[:<rule type>]; null: no such area / rule type
+     * @return string[]|null
+     */
+    public static function configSyncTypes( $area )
+    {
+        $parts = explode( ':', (string)$area, 2 );
+        if( !isset( self::CONFIG_SYNC_AREAS[$parts[0]] ) )
+            return null;
+        if( isset( $parts[1] ) && $parts[1] !== '' )
+            return $parts[0] === 'rule' && isset( self::CONFIG_SYNC_RULETYPES[$parts[1]] ) ? array( self::CONFIG_SYNC_RULETYPES[$parts[1]] ) : null;
+        return self::CONFIG_SYNC_AREAS[$parts[0]];
+    }
+
+    /** the export folder config-base= names: the folder itself (manifest.json) or the newest export below it (<TSG>/<time>) */
+    public static function configBaseDir( $dir )
+    {
+        $dir = rtrim( (string)$dir, "/" );
+        for( $i = 0; $i < 2 && is_dir( $dir ) && !is_file( $dir . "/manifest.json" ); $i++ )
+        {
+            $subs = array();
+            foreach( glob( $dir . "/*", GLOB_ONLYDIR ) ?: array() as $d )
+                if( is_file( $d . "/manifest.json" ) ? is_dir( $d . "/config" ) : count( glob( $d . "/*/manifest.json" ) ?: array() ) > 0 )
+                    $subs[] = $d;
+            if( count( $subs ) == 0 )
+                break;
+            sort( $subs );
+            $dir = end( $subs );
+        }
+        return is_file( $dir . "/manifest.json" ) && is_dir( $dir . "/config" ) ? $dir : null;
+    }
+
+    /**
+     * sync (config-base=): this export read a part of the config area (some types and / or some containers) - what it
+     * did not read is taken from the earlier export $baseDir of the same tenant, so this folder holds the whole
+     * configuration again (in=scm-export://). Per file (one container, one type):
+     * - read now: the new file, also an empty one (objects deleted in SCM are gone)
+     * - read now with an error, in the base without: the file of the base stays (named in kept_on_error)
+     * - not read now: the file of the base; not of a container the tenant does not have any more
+     * The hierarchy (folders, snippets, devices) is always the new one. manifest.json: the endpoints of the base files
+     * are added, config_sync says what was read and what was taken over.
+     * A sync of some containers (container=): the objects they inherit are in their answers too - changed and new ones
+     * go into the files of their owners (inherited_updated), nothing is removed there.
+     * @return array ['base' => …, 'from_base' => n, 'kept_on_error' => [file, …], 'containers_gone' => [name, …], 'inherited_updated' => n, 'inherited_files' => [file, …]]
+     */
+    public function mergeConfigBase( $baseDir )
+    {
+        $a = self::AREA_CONFIG;
+        $base = json_decode( (string)file_get_contents( $baseDir . "/manifest.json" ), TRUE );
+        if( !is_array( $base ) || (string)( isset( $base['tsg_id'] ) ? $base['tsg_id'] : '' ) !== (string)$this->tsg )
+            derr( "config-base: '" . $baseDir . "' is no export of the tenant " . $this->tsg, null, FALSE );
+        // the containers of the tenant now (a predefined snippet that is not queried keeps its folder as well)
+        $now = array( 'folders' => array(), 'snippets' => array( 'predefined' => TRUE ) );
+        foreach( isset( $this->configHierarchy['folders'] ) ? $this->configHierarchy['folders'] : array() as $f )
+            $now['folders'][self::slug( $f['name'] )] = TRUE;
+        foreach( isset( $this->configHierarchy['snippets'] ) ? $this->configHierarchy['snippets'] : array() as $sn )
+            $now['snippets'][self::slug( $sn['name'] )] = TRUE;
+
+        $stripped = function( $file ) { return preg_replace( '/^\d+_/', '', basename( $file ) ); };
+        $status = function( $file ) {
+            $j = json_decode( (string)@file_get_contents( $file ), TRUE );
+            return is_array( $j ) && isset( $j['status'] ) ? (string)$j['status'] : null;
+        };
+        $out = array( 'base' => basename( $baseDir ), 'from_base' => 0, 'kept_on_error' => array(), 'containers_gone' => array() );
+        $taken = array();   // file of the base (relative) => file here
+        $walk = function( $rel ) use ( &$walk, $baseDir, $a, $now, $stripped, $status, &$out, &$taken )
+        {
+            $here = $this->exportDir . "/" . $rel;
+            $names = array();
+            foreach( is_dir( $here ) ? scandir( $here ) : array() as $n )
+                if( $n !== '.' && $n !== '..' && is_file( $here . "/" . $n ) )
+                    $names[$stripped( $n )] = $n;
+            foreach( scandir( $baseDir . "/" . $rel ) as $n )
+            {
+                if( $n === '.' || $n === '..' || is_link( $baseDir . "/" . $rel . "/" . $n ) )
+                    continue;
+                $from = $baseDir . "/" . $rel . "/" . $n;
+                if( is_dir( $from ) )
+                {
+                    // config/folders/<container>, config/snippets/<container>: only of a container there is now
+                    if( preg_match( '#^' . preg_quote( $a, '#' ) . '/(folders|snippets)$#', $rel, $m ) && !isset( $now[$m[1]][$n] ) )
+                    {
+                        $out['containers_gone'][] = $n;
+                        continue;
+                    }
+                    $walk( $rel . "/" . $n );
+                    continue;
+                }
+                $key = $stripped( $n );
+                if( isset( $names[$key] ) )
+                {
+                    // read now - with an error and the base has it: the base stays
+                    $to = $here . "/" . $names[$key];
+                    if( substr( $n, -5 ) !== '.json' || $status( $to ) !== 'error' || $status( $from ) !== 'ok' )
+                        continue;
+                    $out['kept_on_error'][] = $rel . "/" . $names[$key];
+                }
+                else
+                {
+                    if( !is_dir( $here ) && !mkdir( $here, 0700, TRUE ) )
+                        derr( "config-base: not possible to create " . $here, null, FALSE );
+                    $to = $here . "/" . $n;
+                    $out['from_base']++;
+                }
+                if( !copy( $from, $to ) )
+                    derr( "config-base: not possible to copy " . $rel . "/" . $n, null, FALSE );
+                $taken[$rel . "/" . $n] = substr( $to, strlen( $this->exportDir ) + 1 );
+            }
+        };
+        if( is_dir( $baseDir . "/" . $a ) )
+            $walk( $a );
+
+        // sync of some containers: the objects they inherit, as their answers held them now, into the files of their
+        // owners - changed and new ones (by id, else by name). Nothing is removed there: an object that is missing in
+        // the answer of a folder below can be hidden by one of the same name, not deleted
+        $out['inherited_updated'] = 0;
+        $out['inherited_files'] = array();
+        $orders = array_column( self::getConfigTypes(), 'order', 'name' );
+        foreach( $this->configInherited as $owner => $byName )
+        {
+            list( $kind, $ownerName ) = explode( ':', $owner, 2 );
+            $dir = $this->exportDir . "/" . $a . "/" . $kind . "s/" . self::slug( $ownerName );
+            foreach( $byName as $name => $objs )
+            {
+                $found = glob( $dir . "/*_" . $name . ".json" ) ?: array();
+                $type = preg_replace( '/-(pre|post)$/', '', $name );
+                $file = count( $found ) > 0 ? $found[0] : $dir . "/" . sprintf( "%02d", isset( $orders[$type] ) ? $orders[$type] : 0 ) . "_" . $name . ".json";
+                $j = count( $found ) > 0 ? json_decode( (string)file_get_contents( $file ), TRUE ) : null;
+                if( !is_array( $j ) || !isset( $j['data'] ) || !is_array( $j['data'] ) )
+                    $j = array( 'endpoint' => $name, 'area' => $a, 'tsg_id' => $this->tsg, 'fetched_at' => date('c'), 'http_code' => 200, 'status' => 'ok', 'error' => null,
+                        'container' => $ownerName, 'container_kind' => $kind, 'data' => array() );
+                $at = array();
+                foreach( $j['data'] as $i => $o )
+                {
+                    if( isset( $o['id'] ) )
+                        $at['i:' . $o['id']] = $i;
+                    if( isset( $o['name'] ) && is_scalar( $o['name'] ) )
+                        $at['n:' . $o['name']] = $i;
+                }
+                $n = 0;
+                foreach( $objs as $id => $o )
+                {
+                    $i = isset( $o['id'], $at['i:' . $o['id']] ) ? $at['i:' . $o['id']] : ( isset( $o['name'] ) && is_scalar( $o['name'] ) && isset( $at['n:' . $o['name']] ) ? $at['n:' . $o['name']] : null );
+                    if( $i !== null && $j['data'][$i] == $o )
+                        continue;
+                    if( $i !== null )
+                        $j['data'][$i] = $o;
+                    else
+                        $j['data'][] = $o;
+                    $n++;
+                }
+                if( $n == 0 )
+                    continue;
+                $j['data'] = array_values( $j['data'] );
+                $j['sync_inherited'] = array( 'objects' => $n, 'at' => date('c'), 'seen_from' => isset( $this->configOptions['containers'] ) ? $this->configOptions['containers'] : null );
+                if( !is_dir( $dir ) && !mkdir( $dir, 0700, TRUE ) )
+                    derr( "config-base: not possible to create " . $dir, null, FALSE );
+                file_put_contents( $file, json_encode( $j, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+                $out['inherited_updated'] += $n;
+                $out['inherited_files'][] = substr( $file, strlen( $this->exportDir ) + 1 );
+            }
+        }
+
+        // the manifest: the endpoints of the files taken from the base instead of / besides the ones read now
+        $file = $this->exportDir . "/manifest.json";
+        $manifest = json_decode( (string)file_get_contents( $file ), TRUE );
+        if( is_array( $manifest ) )
+        {
+            $byFile = array();
+            foreach( isset( $manifest['endpoints'] ) && is_array( $manifest['endpoints'] ) ? $manifest['endpoints'] : array() as $i => $e )
+                if( isset( $e['file'] ) )
+                    $byFile[$e['file']] = $i;
+            foreach( isset( $base['endpoints'] ) && is_array( $base['endpoints'] ) ? $base['endpoints'] : array() as $e )
+            {
+                if( !isset( $e['file'], $taken[$e['file']] ) )
+                    continue;
+                $e['file'] = $taken[$e['file']];
+                $e['from_base'] = $out['base'];
+                if( isset( $byFile[$e['file']] ) )
+                    $manifest['endpoints'][$byFile[$e['file']]] = $e;
+                else
+                    $manifest['endpoints'][] = $e;
+            }
+            $manifest['config_sync'] = $out + array(
+                'followed' => isset( $this->configStats['followed'] ) ? $this->configStats['followed'] : array(),
+                'followed_not_in_base' => isset( $this->configStats['followed_not_in_base'] ) ? $this->configStats['followed_not_in_base'] : array(),
+                'types' => isset( $this->configOptions['types'] ) ? $this->configOptions['types'] : null,
+                'containers' => isset( $this->configOptions['containers'] ) ? $this->configOptions['containers'] : null,
+                'base_created_at' => isset( $base['created_at'] ) ? $base['created_at'] : ( isset( $base['exported_at'] ) ? $base['exported_at'] : null ) );
+            file_put_contents( $file, json_encode( $manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+        }
+        return $out;
+    }
 
     /**
      * config types of the given groups (null = all)
@@ -2041,6 +3635,9 @@ class SCMPrismaAccessExport
         }
         if( $opt['containers'] !== null )
             $containers = array_values( array_filter( $containers, function($c) use( $opt ){ return in_array($c['name'], $opt['containers'], TRUE); } ) );
+        // a sync of some containers (config-base=): none of them is one of the tenant - nothing would be read
+        if( $opt['containers'] !== null && count($containers) == 0 && !empty($opt['base']) )
+            derr( "container: none of '" . implode( "', '", $opt['containers'] ) . "' is a folder / snippet / device of the tenant", null, FALSE );
 
         $types = self::configTypesForScope( isset($opt['scope']) ? $opt['scope'] : null );
         if( $opt['types'] !== null )
@@ -2066,19 +3663,22 @@ class SCMPrismaAccessExport
         foreach( $containers as $c )
             $this->configStats['containers'][$c['kind'] . ":" . $c['name']] = array();
 
-        //query plan: all (default: every container directly) or leaf (on request only); an explicit container filter
-        //always queries exactly those containers. leaf is not complete: on a live tenant the answer of a child folder
-        //left out objects of its parent folder that the direct query of the parent returned
-        $mode = ( isset($opt['mode']) && $opt['mode'] === 'leaf' ) && $opt['containers'] === null ? 'leaf' : 'all';
+        //query plan: leaf (default) or all (on request: every container directly); an explicit container filter
+        //always queries exactly those containers.
+        //leaf: the answer of a folder is its effective view - an object of a parent folder / snippet is left out when a
+        //nearer scope has an object of the same name (measured on a live tenant: 4899 addresses and 58 services of a
+        //snippet attached to All were shadowed by objects of the same name of a child folder). So leaf queries the
+        //deepest folders, every snippet directly (its answer holds its own objects) and checks every folder in between
+        //by count: "total" of its answer (one entry per page) against the names of its scopes already read; a folder
+        //with another count is queried directly
+        $mode = ( isset($opt['mode']) && $opt['mode'] === 'all' ) || $opt['containers'] !== null ? 'all' : 'leaf';
         $this->configStats['mode'] = $mode;
-        if( $mode == 'leaf' )
-            $this->warnings[] = "config-mode=leaf: only the deepest folders are queried - the SCM API may leave out inherited objects of a parent folder in the answer of a child folder; config-mode=all (default) for the complete configuration";
+        $this->configStats['leaf_check'] = array();
 
         $folderInfo = array();
         foreach( $hierarchy['folders'] as $f )
             $folderInfo[$f['name']] = $f;
 
-        $collected = array();      // ckey => name => ['objects' => [], 'seen' => [], 'status' => [], 'queries' => [], 'inherited' => 0, 'errors' => []]
         $knownOwners = array();
         foreach( $hierarchy['folders'] as $f )
             $knownOwners['folder:' . $f['name']] = true;
@@ -2096,28 +3696,49 @@ class SCMPrismaAccessExport
         $orphans = array();          // owner => type => id => object (owner not in the folder / snippet list)
         $orphanSeen = array();       // owner => queried container => true (where the objects are visible)
         $notExportedIds = array();   // owner => type => objects (max. per query: every query that includes the owner returns all its objects)
+        //predefined snippets not queried (config-predefined-snippets not set): what the answers of the exported folders
+        //hold of them (inherited, e.g. the zone protection profile "best-practice" of the snippet "default" attached to
+        //All) is kept and written to snippets/<snippet>/ - no query of its own. Not with a container filter.
+        $predefinedKept = array();   // owner key => snippet name
+        if( $opt['containers'] === null )
+            foreach( $hierarchy['snippets'] as $sn )
+                if( isset($sn['type']) && $sn['type'] === 'predefined' && !isset($exported['snippet:' . $sn['name']]) )
+                    $predefinedKept['snippet:' . $sn['name']] = $sn['name'];
+        if( $opt['containers'] === null )
+            $predefinedKept['snippet:predefined'] = 'predefined';
+        $this->configStats['predefined_snippets_inherited'] = array();
         $unavailable = array();    // type name|class => first container
         $deviceParam = array();    // device container => 'folder' | 'device'
 
-        foreach( $types as $type )
+        // the types are read at the same time (configTypesParallel()), each by this function in a fiber of its own: while it
+        // waits for answers the others go on. What it collects is its own; the files, the manifest and the console lines
+        // follow in the order of the types (below) - the export is the same as with one type after the other.
+        $readType = function( $type ) use ( $containers, $mode, $folderInfo, $hierarchy, $exported, $knownOwners, $ownerAlias, $predefinedKept, &$unavailable, &$deviceParam )
         {
+            $collected = array();      // ckey => name => ['objects' => [], 'seen' => [], 'status' => [], 'queries' => [], 'inherited' => 0, 'errors' => []]
+            $orphans = array();
+            $orphanSeen = array();
+            $notExportedIds = array();
+            $predefinedObjects = array(); // owner key => name => ['seen' => [], 'objects' => [], 'queries' => []]
+            $inherited = array();         // owner key => name => id => object (sync of some containers, no rules)
             $eligible = array();
             foreach( $containers as $c )
                 if( self::configTypeEligible($c, $type) && !( $c['kind'] == 'folder' && isset($this->noConfigFolders[$c['name']]) ) )
                     $eligible[$c['kind'] . ":" . $c['name']] = $c;
             if( count($eligible) == 0 )
-                continue;
+                return null;
 
             //leaf plan per type: variables are overridden per folder (an override hides the parent value in the
             //child answer) -> every folder; rule bases of attached snippets are not part of the folder answer
             //(live tenant) -> snippets queried directly
             $typeMode = ( $mode == 'leaf' && in_array($type['name'], self::CONFIG_ALL_MODE_TYPES, TRUE) ) ? 'all' : $mode;
             $queries = $typeMode == 'all' ? self::queryPlanAll($eligible)
-                : self::queryPlanLeaf( $eligible, $folderInfo, empty($type['position']) && $type['group'] !== 'policies' );
-            PH::print_stdout( " - [config " . sprintf("%03d", $type['order']) . "] " . $type['name'] . " ... " . count($queries) . " quer" . ( count($queries) == 1 ? "y" : "ies" ) . " for " . count($eligible) . " container(s)" );
+                : self::queryPlanLeaf( $eligible, $folderInfo, FALSE );
+            $this->configSay( " - [config " . sprintf("%03d", $type['order']) . "] " . $type['name'] . " ... " . count($queries) . " quer" . ( count($queries) == 1 ? "y" : "ies" ) . " for " . count($eligible) . " container(s)" );
 
             $typeStart = microtime(TRUE);
             $typeObjects = 0;
+            $typeQueries = 0;
             $positionIds = array();      // queried container => pre|post => sorted ids
             $positionHasField = array(); // queried container => objects carry a position field
             foreach( self::rulePositions($type) as $position )
@@ -2158,20 +3779,39 @@ class SCMPrismaAccessExport
                 foreach( $jobs as $i => $j )
                     if( !isset($prefetched[$i]) && !isset($unavailable[$type['name'] . "|" . $j['class']]) )
                         $restUrls[$i] = $j['url'];
-                //fetched in chunks while processing: only a few answers in memory at a time
-                //(every leaf answer repeats all inherited objects - hundreds of thousands per type)
-                $chunkSize = max( 4, $this->configParallel * 2 );
-
                 //queue of the queries; at the end direct queries for containers whose covering (leaf) queries failed
                 $queue = array_keys( $posQueries );
                 $failedCover = array();      // container => covered only by failed queries so far
                 $fallbackDone = false;
+                //leaf: names per owner of every answer (for the count check of the folders in between)
+                $namesByOwner = array();
+                $ownersByQuery = array();    // folder query => owners in its answer (owners every answer holds: global)
+                $leafCheckDone = $typeMode !== 'leaf';
+                $leafState = array( 'totals' => array(), 'checked' => array(), 'direct' => array(), 'differs' => array() );
                 $typeOk = 0;                 // successful queries of this type / position
                 $typeServerError = 0;        // queries answered with HTTP 5xx
                 while( TRUE )
                 {
                     if( count($queue) == 0 )
                     {
+                        //leaf: every folder in between that no query read directly - complete if the count of its
+                        //answer is the number of names of its scopes read so far, otherwise queried directly
+                        if( !$leafCheckDone )
+                        {
+                            $check = $this->leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy, $ownersByQuery, $leafState );
+                            if( count($check) == 0 )
+                                $leafCheckDone = true;
+                            foreach( $check as $fck => $direct )
+                            {
+                                $fi = "check:" . $fck;
+                                $jobs[$fi] = array( 'class' => 'folder', 'url' => $direct['url'] );
+                                $posQueries[$fi] = array( 'container' => $direct['container'], 'covers' => array( $fck ) );
+                                $restUrls[$fi] = $direct['url'];
+                                $queue[] = $fi;
+                            }
+                            if( count($queue) > 0 )
+                                continue;
+                        }
                         if( $fallbackDone )
                             break;
                         $fallbackDone = true;
@@ -2180,9 +3820,10 @@ class SCMPrismaAccessExport
                         if( $typeOk == 0 && $typeServerError > 0 )
                         {
                             if( count($failedCover) > 0 )
-                                PH::print_stdout( "     no direct queries: every query of this type answered HTTP 5xx (server error, not a missing container)" );
+                                $this->configSay( "     no direct queries: every query of this type answered HTTP 5xx (server error, not a missing container)" );
                             break;
                         }
+                        $notAvailableBelow = 0;
                         foreach( $eligible as $fck => $fc )
                         {
                             if( !isset($failedCover[$fck]) || !in_array( $position, self::rulePositions($type, $fc['kind']), TRUE ) )
@@ -2192,6 +3833,16 @@ class SCMPrismaAccessExport
                             $st = isset($collected[$fck][$name]['status']) ? $collected[$fck][$name]['status'] : array();
                             if( count($st) > 0 )
                                 continue;
+                            //every query covering it answered "not available" (e.g. qos-profiles in the Prisma Access
+                            //folders: type not allowed): a folder above them is not asked either - its direct queries
+                            //answered the same, slowly (measured: 28 queries, 250 s, nothing found)
+                            if( $failedCover[$fck] === 'unavailable' && $fc['kind'] == 'folder' && empty($fc['device']) )
+                            {
+                                $collected[$fck][$name]['status'][] = 'unavailable';
+                                $collected[$fck][$name]['errors'][] = "not queried: the type is not available in the folders below it";
+                                $notAvailableBelow++;
+                                continue;
+                            }
                             $fi = "fallback:" . $fck;
                             $fclass = $fc['kind'] == 'snippet' ? 'snippet' : ( $fc['device'] ? 'device' : 'folder' );
                             $fparam = $fc['kind'] == 'snippet' ? 'snippet' : ( isset($deviceParam[$fc['name']]) ? $deviceParam[$fc['name']] : 'folder' );
@@ -2200,9 +3851,11 @@ class SCMPrismaAccessExport
                             $restUrls[$fi] = $jobs[$fi]['url'];
                             $queue[] = $fi;
                         }
+                        if( $notAvailableBelow > 0 )
+                            $this->configSay( "     " . $notAvailableBelow . " folder(s) not queried: the type is not available in the folders below them" );
                         if( count($queue) == 0 )
                             break;
-                        PH::print_stdout( "     " . count($queue) . " direct quer" . ( count($queue) == 1 ? "y" : "ies" ) . " (the leaf queries that cover these containers failed)" );
+                        $this->configSay( "     " . count($queue) . " direct quer" . ( count($queue) == 1 ? "y" : "ies" ) . " (the leaf queries that cover these containers failed)" );
                     }
                     $i = array_shift( $queue );
                     $q = $posQueries[$i];
@@ -2212,7 +3865,13 @@ class SCMPrismaAccessExport
 
                     if( !isset($prefetched[$i]) && isset($restUrls[$i]) )
                     {
-                        $chunk = array_slice( $restUrls, 0, $chunkSize, TRUE );
+                        //fetched in chunks while processing: only a few answers in memory at a time (every leaf answer
+                        //repeats all inherited objects - hundreds of thousands per type); the types read at the same time
+                        //share this number
+                        $chunkSize = max( 4, (int)ceil( $this->configParallel * 2 / max( 1, $this->configTypesRunning ) ) );
+                        //until a query of this type answered: small chunks, so a type that answers HTTP 5xx everywhere
+                        //stops after CONFIG_SERVER_ERROR_ABORT queries
+                        $chunk = array_slice( $restUrls, 0, $typeOk == 0 ? min( $chunkSize, self::CONFIG_SERVER_ERROR_ABORT ) : $chunkSize, TRUE );
                         foreach( $chunk as $k => $u )
                             unset( $restUrls[$k] );
                         $prefetched = $prefetched + $this->fetchConfigQueries( $chunk );
@@ -2231,6 +3890,7 @@ class SCMPrismaAccessExport
                     $result = $prefetched[$i];
                     unset( $prefetched[$i] );
                     $this->configStats['queries']++;
+                    $typeQueries++;
 
                     //device folders: "folder=<serial>", fallback "device=<serial>"
                     if( $c['device'] && !isset($deviceParam[$c['name']]) && $result['errors'] !== null && in_array($result['http_code'], array(400, 404), TRUE) )
@@ -2238,6 +3898,7 @@ class SCMPrismaAccessExport
                         $altUrl = $type['path'] . "?device=" . rawurlencode($c['name']) . ( $position !== null ? "&position=" . $position : "" );
                         $alt = $this->connector->getSCMResourceAll( $altUrl );
                         $this->configStats['queries']++;
+                        $typeQueries++;
                         if( $alt['errors'] === null )
                         {
                             $deviceParam[$c['name']] = 'device';
@@ -2252,6 +3913,25 @@ class SCMPrismaAccessExport
                         $typeServerError++;
                     if( $result['errors'] === null )
                         $typeOk++;
+                    //the first queries of this type all answered HTTP 5xx: the others would answer the same - not
+                    //queried any more (one finding per type instead of one error per container)
+                    if( $typeOk == 0 && $typeServerError >= self::CONFIG_SERVER_ERROR_ABORT && count($queue) > 0 )
+                    {
+                        $skippedNow = 0;
+                        foreach( $queue as $qi )
+                        {
+                            $sq = $posQueries[$qi];
+                            $sk = $sq['container']['kind'] . ":" . $sq['container']['name'];
+                            $collected[$sk][$name]['status'][] = 'error';
+                            $collected[$sk][$name]['errors'][] = "not queried: the first " . $typeServerError . " queries of this type answered HTTP " . $result['http_code'];
+                            unset( $restUrls[$qi], $prefetched[$qi] );
+                            $skippedNow++;
+                        }
+                        $queue = array();
+                        $leafCheckDone = true;
+                        $this->configStats['server_error_types'][$name] = array( 'http_code' => $result['http_code'], 'queried' => $typeServerError, 'not_queried' => $skippedNow );
+                        $this->configSay( "     ! the first " . $typeServerError . " queries answered HTTP " . $result['http_code'] . " - " . $skippedNow . " container(s) not queried (type answers with a server error)" );
+                    }
                     if( $result['errors'] !== null )
                     {
                         $msg = self::errorMessage($result['errors']);
@@ -2265,7 +3945,7 @@ class SCMPrismaAccessExport
                             if( !isset($this->noConfigFolders[$c['name']]) )
                             {
                                 $this->noConfigFolders[$c['name']] = $msg;
-                                PH::print_stdout( "     ! folder '" . $c['name'] . "' has no configuration (API: doesn't exist) - not queried any more" );
+                                $this->configSay( "     ! folder '" . $c['name'] . "' has no configuration (API: doesn't exist) - not queried any more" );
                             }
                         }
                         //type not allowed in this folder (validation answer of the API)
@@ -2275,11 +3955,13 @@ class SCMPrismaAccessExport
                         //are queried directly at the end if no other query covers them
                         $collected[$qkey][$name]['status'][] = $status;
                         $collected[$qkey][$name]['errors'][] = $url . ": " . $msg;
+                        //per covered container: 'unavailable' while every failed query that covers it answered "not
+                        //available" (401/403/404, type not allowed in the folder), 'error' as soon as one failed otherwise
                         foreach( $q['covers'] as $ck )
                             if( $ck !== $qkey )
-                                $failedCover[$ck] = true;
+                                $failedCover[$ck] = ( isset($failedCover[$ck]) && $failedCover[$ck] === 'error' ) || $status !== 'unavailable' ? 'error' : 'unavailable';
                         if( $status == 'error' )
-                            PH::print_stdout( "     x ERROR " . $name . " " . $qkey . ": " . $msg );
+                            $this->configSay( "     x ERROR " . $name . " " . $qkey . ": " . $msg );
                         continue;
                     }
 
@@ -2324,8 +4006,9 @@ class SCMPrismaAccessExport
                         {
                             //no owner field: kept at the queried container (cannot be attributed)
                             $ownerKey = $qkey;
+                            $namesByOwner[self::NO_OWNER][ isset($obj['name']) && is_scalar($obj['name']) ? "n:" . $obj['name'] : "i:" . ( isset($obj['id']) ? (string)$obj['id'] : md5( json_encode($obj) ) ) ] = true;
                             if( $mode == 'leaf' )
-                                $this->warnings[] = "config " . $name . ": object without folder / snippet field in the answer for " . $qkey . " - stored there";
+                                $this->configWarn( "config " . $name . ": object without folder / snippet field in the answer for " . $qkey . " - stored there" );
                         }
                         if( isset($ownerAlias[$ownerKey]) )
                         {
@@ -2334,6 +4017,9 @@ class SCMPrismaAccessExport
                             $ownerKey = $ownerAlias[$ownerKey];
                         }
                         $id = isset($obj['id']) ? (string)$obj['id'] : md5( json_encode($obj) );
+                        $namesByOwner[$ownerKey][ isset($obj['name']) && is_scalar($obj['name']) ? "n:" . $obj['name'] : "i:" . $id ] = true;
+                        if( $class === 'folder' )
+                            $ownersByQuery[$qkey][$ownerKey] = true;
 
                         if( $ownerKey !== $qkey )
                         {
@@ -2349,8 +4035,24 @@ class SCMPrismaAccessExport
                             $orphanSeen[$ownerKey][$qkey] = true;
                             continue;
                         }
+                        if( !isset($exported[$ownerKey]) && isset($predefinedKept[$ownerKey])
+                            && ( $ownerKey !== 'snippet:predefined' || in_array( $type['name'], self::PREDEFINED_KEPT_TYPES, TRUE ) ) )
+                        {
+                            $predefinedObjects[$ownerKey][$name]['queries'][$qkey] = true;
+                            if( !isset($predefinedObjects[$ownerKey][$name]['seen'][$id]) )
+                            {
+                                $predefinedObjects[$ownerKey][$name]['seen'][$id] = true;
+                                $predefinedObjects[$ownerKey][$name]['objects'][] = $obj;
+                            }
+                            continue;
+                        }
                         if( !isset($exported[$ownerKey]) )
                         {
+                            // a sync of some containers: what they inherit is as it is now as well - kept for the
+                            // file of its owner (mergeConfigBase()); not rules (the rules of another folder are
+                            // no object a rule names, and their order is the one of their own answer)
+                            if( !empty($this->configOptions['base']) && $position === null )
+                                $inherited[$ownerKey][$name][$id] = $obj;
                             $notExportedQuery[$ownerKey] = ( isset($notExportedQuery[$ownerKey]) ? $notExportedQuery[$ownerKey] : 0 ) + 1;
                             continue;
                         }
@@ -2370,9 +4072,35 @@ class SCMPrismaAccessExport
                 if( isset($byPos['pre'], $byPos['post']) && count($byPos['pre']) > 0 && $byPos['pre'] === $byPos['post'] && !isset($positionHasField[$qk]) )
                 {
                     $this->configStats['position_identical'][$type['name']][] = $qk;
-                    $this->warnings[] = "config " . $type['name'] . ": answers for pre and post of " . $qk . " are identical (" . count($byPos['pre']) . " rules) - the API seems to ignore 'position' here, both files contain the same rules";
+                    $this->configWarn( "config " . $type['name'] . ": answers for pre and post of " . $qk . " are identical (" . count($byPos['pre']) . " rules) - the API seems to ignore 'position' here, both files contain the same rules" );
                 }
-            PH::print_stdout( "     " . $typeObjects . " objects received, " . round( microtime(TRUE) - $typeStart, 1 ) . "s, peak memory " . round( memory_get_peak_usage(TRUE) / 1048576 ) . " MB" );
+            $this->configSay( "     " . $typeObjects . " objects received, " . round( microtime(TRUE) - $typeStart, 1 ) . "s, peak memory " . round( memory_get_peak_usage(TRUE) / 1048576 ) . " MB" );
+            $result = compact( 'eligible', 'collected', 'predefinedObjects', 'orphans', 'orphanSeen', 'notExportedIds', 'typeQueries', 'typeObjects', 'inherited' );
+            return $result;
+        };
+
+        // one type read: what it cost, its files
+        $writeType = function( $type, $read ) use ( $a, &$orphans, &$orphanSeen, &$notExportedIds, &$unavailable, &$deviceParam, $predefinedKept )
+        {
+            foreach( array( 'orphans' => &$orphans, 'orphanSeen' => &$orphanSeen, 'notExportedIds' => &$notExportedIds ) as $k => &$all )
+                foreach( $read[$k] as $owner => $byKey )
+                    $all[$owner] = ( isset($all[$owner]) ? $all[$owner] : array() ) + $byKey;
+            unset( $all );
+            $eligible = $read['eligible'];
+            $collected = $read['collected'];
+            $predefinedObjects = $read['predefinedObjects'];
+            foreach( $read['inherited'] as $owner => $byName )
+                foreach( $byName as $n => $objs )
+                    $this->configInherited[$owner][$n] = ( isset($this->configInherited[$owner][$n]) ? $this->configInherited[$owner][$n] : array() ) + $objs;
+
+            //what each group of the config area costs (the config viewer shows it at the scope of the SCM import);
+            //'seconds': below, when all types are read
+            $g = $type['group'];
+            if( !isset($this->configStats['by_group'][$g]) )
+                $this->configStats['by_group'][$g] = array( 'types' => 0, 'seconds' => 0.0, 'api_queries' => 0, 'objects_received' => 0 );
+            $this->configStats['by_group'][$g]['types']++;
+            $this->configStats['by_group'][$g]['api_queries'] += $read['typeQueries'];
+            $this->configStats['by_group'][$g]['objects_received'] += $read['typeObjects'];
 
             //one file per exported container and type
             foreach( $eligible as $ck => $c )
@@ -2408,9 +4136,80 @@ class SCMPrismaAccessExport
                     }
                 }
             }
-            unset( $collected );
-            $collected = array();
+
+            //objects of predefined snippets the answers held: not in the manifest (compare / sync / change leave them
+            //out - predefined content cannot be changed), read by in=scm-export:// (config viewer, scm_pa_xml_to_change.php)
+            foreach( $predefinedObjects as $ownerKey => $byName )
+                foreach( $byName as $name => $info )
+                {
+                    $sn = $predefinedKept[$ownerKey];
+                    $this->writeJson( $a . "/snippets/" . self::slug($sn) . "/" . sprintf("%02d", $type['order']) . "_" . $name . ".json", array(
+                        'endpoint' => $name, 'area' => $a, 'url' => $type['path'] . "?snippet=" . $sn, 'tsg_id' => $this->tsg,
+                        'fetched_at' => date('c'), 'http_code' => 200, 'status' => 'ok', 'error' => null,
+                        'container' => $sn, 'container_kind' => 'snippet', 'predefined' => true,
+                        'fetched_as' => 'inherited - from the answers of the folders (predefined snippet, not queried)',
+                        'source_queries' => array_keys($info['queries']), 'data' => $info['objects'] ) );
+                    $this->configStats['predefined_snippets_inherited'][$ownerKey][$name] = count($info['objects']);
+                }
+        };
+
+        $typesStart = microtime(TRUE);
+        $this->configTypesParallel( $types, $readType, $writeType );
+        // a sync (config-sync=): then the types the objects just read refer to, and theirs, until nothing new is
+        // named - only types the base export has (the scope the tenant was read with)
+        $this->configStats['followed'] = array();
+        if( !empty($opt['follow']) )
+        {
+            $byName = array();
+            foreach( self::getConfigTypes() as $t )
+                $byName[$t['name']] = $t;
+            $done = array_column( $types, 'name' );
+            $inBase = !empty($opt['base']) ? self::configTypesOfExport( $opt['base'] ) : null;
+            $batch = $done;
+            $notInBase = array();
+            while( count($batch) > 0 )
+            {
+                $more = array();
+                foreach( $this->configUsedReferences( $batch ) as $n )
+                {
+                    if( in_array($n, $done, TRUE) || !isset($byName[$n]) || !empty($byName[$n]['heavy']) )
+                        continue;
+                    if( $inBase !== null && !in_array($n, $inBase, TRUE) )
+                    {
+                        $notInBase[$n] = TRUE;
+                        continue;
+                    }
+                    $more[$byName[$n]['order']] = $byName[$n];
+                }
+                if( count($more) == 0 )
+                    break;
+                ksort( $more );
+                $more = array_values( $more );
+                $batch = array_column( $more, 'name' );
+                PH::print_stdout( " - [config] sync: the objects read refer to: " . implode( ", ", $batch ) . " - read as well" );
+                $this->configTypesParallel( $more, $readType, $writeType );
+                $done = array_merge( $done, $batch );
+                $types = array_merge( $types, $more );
+                $this->configStats['followed'] = array_merge( $this->configStats['followed'], $batch );
+            }
+            if( count($notInBase) > 0 )
+                PH::print_stdout( " - [config] sync: referred to, but not in the base export (not in the scope it was read with) - not read: " . implode( ", ", array_keys($notInBase) ) );
+            $this->configStats['followed_not_in_base'] = array_keys( $notInBase );
         }
+        //the types run at the same time: the time of a group is its share of the API queries
+        $seconds = microtime(TRUE) - $typesStart;
+        foreach( isset($this->configStats['by_group']) ? $this->configStats['by_group'] : array() as $g => $v )
+            $this->configStats['by_group'][$g]['seconds'] = round( $seconds * $v['api_queries'] / max( 1, $this->configStats['queries'] ), 1 );
+        //in the order of the names, not of the answers
+        foreach( array( 'leaf_check', 'server_error_types', 'position_identical', 'owner_aliases', 'inherited_by_owner' ) as $k )
+            if( isset($this->configStats[$k]) )
+            {
+                foreach( $this->configStats[$k] as &$v )
+                    if( is_array($v) && in_array( $k, array( 'owner_aliases', 'inherited_by_owner' ), TRUE ) )
+                        ksort( $v );
+                unset( $v );
+                ksort( $this->configStats[$k] );
+            }
 
         $this->configStats['owners_not_in_hierarchy'] = array();
         if( count($orphans) > 0 )
@@ -2431,6 +4230,13 @@ class SCMPrismaAccessExport
             }
             $this->writeJson( $a . '/owners-not-in-hierarchy.json', $out );
         }
+        if( count($this->configStats['predefined_snippets_inherited']) > 0 )
+        {
+            $parts = array();
+            foreach( $this->configStats['predefined_snippets_inherited'] as $owner => $byType )
+                $parts[] = substr($owner, 8) . " (" . array_sum($byType) . ")";
+            PH::print_stdout( " - [config] predefined snippets, objects the folder answers hold - kept in snippets/: " . implode(", ", $parts) );
+        }
         foreach( $notExportedIds as $owner => $byType )
         {
             $n = 0;
@@ -2444,6 +4250,7 @@ class SCMPrismaAccessExport
             $this->exportConfigInternal( $containers, $types );
 
         $this->configStats['http_requests'] = $this->connector->parallelRequests - $requestsBefore;
+        $this->configStats['lists_read_again'] = property_exists($this->connector, 'incompleteListsReread') ? $this->connector->incompleteListsReread : 0;
         $this->configStats['parallel'] = $this->configParallel;
         $this->configStats['page_size'] = $this->configPageSize;
         $this->configStats['seconds'] = round( microtime(TRUE) - $configStart, 1 );
@@ -2498,6 +4305,9 @@ class SCMPrismaAccessExport
                     // not reachable / not accepted (wrong region host, no permission): no further folders
                     if( count($queried) == 0 && in_array($r['http_code'], array(0, 401, 403, 404), TRUE) )
                         break;
+                    // the host does not have the configuration of this tenant: the same answer for every folder
+                    if( strpos( (string)json_encode( $r['errors'] ), 'ENOTFOUND paas-cfgserv' ) !== FALSE )
+                        break;
                     continue;
                 }
                 $queried[] = $folder;
@@ -2511,29 +4321,279 @@ class SCMPrismaAccessExport
             $this->configStats['internal'][$type] = array( 'entries' => count($byUuid), 'folders' => count($queried), 'errors' => count($errors) );
             PH::print_stdout( " - [config internal] " . $type . " ... " . count($byUuid) . " entr" . ( count($byUuid) == 1 ? "y" : "ies" )
                 . " from " . count($queried) . " folder(s)" . ( count($errors) > 0 ? ", " . count($errors) . " error(s) (host " . $this->uiApiHost
-                . " - region specific host: ui-api-host=<host>; config-internal=no to skip)" : "" ) . ", " . round( microtime(TRUE) - $start, 1 ) . "s" );
+                . " - region specific host: ui-api-host=<host>; config-internal=no to skip): " . substr( PanSCMAPIConnector::errorText( reset( $errors ) ), 0, 300 ) : "" ) . ", " . round( microtime(TRUE) - $start, 1 ) . "s" );
         }
     }
 
     /** @var int config area: concurrent requests (config-parallel=) */
-    public $configParallel = 8;
-    /** @var int config area: page size (config-page-size=) */
-    public $configPageSize = 1000;
+    public $configParallel = 16;
+
+    /** config area: requests in parallel after HTTP 429 (rate limit) - configParallel drops to this once */
+    const CONFIG_PARALLEL_AFTER_429 = 8;
+
+    /** config area: a type whose first queries all answer HTTP 5xx is not queried further (e.g. the device setting
+     *  types of a tenant that answers HTTP 500 in every folder) */
+    const CONFIG_SERVER_ERROR_ABORT = 8;
+
+    /** @var int HTTP 429 answers of the connector seen by the config area */
+    private $rateLimitSeen = 0;
+    /** @var int config area: page size (config-page-size=; the configuration API answers up to 10000 entries per page) */
+    public $configPageSize = 10000;
 
     /**
      * config queries: in parallel (curl_multi) or, with config-parallel=1, one after the other
      * @param string[] $urls key => url
      */
+    /**
+     * leaf count check of one type / position, in rounds: the folders in between (not device, not read directly,
+     * covered by a leaf query that answered) - "total" of their answer (asked once) against the number of names of the
+     * owners they see: the folders and snippets of the inheritance chain, the predefined owners, objects without
+     * owner, snippets attached nowhere, owners outside the hierarchy every folder answer holds - and every owner the
+     * direct answer of a folder above held (what a folder sees, the folders below it inherit: e.g. predefined
+     * snippets that only the answers of All and the folders in between show). A name is counted once (the nearer
+     * scope shadows the others). Of the folders with another count only the topmost ones are returned (to be read
+     * directly); the next round counts again with what they held. An empty answer: the check is done (printed once).
+     * Returns key => ['container' => ..., 'url' => ...]
+     */
+    private function leafCheckQueries( $type, $position, $name, $eligible, $posQueries, $collected, $namesByOwner, $folderInfo, $hierarchy, $ownersByQuery, &$state )
+    {
+        $read = array();
+        foreach( $posQueries as $pq )
+            $read[$pq['container']['kind'] . ":" . $pq['container']['name']] = true;
+        $global = self::PREDEFINED_OWNERS;
+        $global[] = self::NO_OWNER;
+        foreach( $hierarchy['snippets'] as $sn )
+            if( empty($sn['attached_to']) )
+                $global[] = "snippet:" . $sn['name'];
+        //owners outside the hierarchy (predefined entries under another owner name) that the answer of every folder
+        //query holds: visible everywhere
+        $inHierarchy = array();
+        foreach( $hierarchy['folders'] as $f )
+            $inHierarchy["folder:" . $f['name']] = true;
+        foreach( $hierarchy['snippets'] as $sn )
+            $inHierarchy["snippet:" . $sn['name']] = true;
+        $common = null;
+        foreach( $ownersByQuery as $owners )
+        {
+            $outside = array_diff_key( $owners, $inHierarchy );
+            $common = $common === null ? $outside : array_intersect_key( $common, $outside );
+        }
+        foreach( array_keys( $common !== null ? $common : array() ) as $o )
+            $global[] = $o;
+
+        $chainOf = function( $folder ) use ( $folderInfo ) {
+            return isset($folderInfo[$folder]) ? $folderInfo[$folder]['inheritance_chain'] : array( array( 'kind' => 'folder', 'name' => $folder ) );
+        };
+
+        $candidates = array();
+        $expected = array();
+        foreach( $eligible as $fck => $fc )
+        {
+            if( $fc['kind'] !== 'folder' || !empty($fc['device']) || isset($read[$fck]) || isset($this->noConfigFolders[$fc['name']]) )
+                continue;
+            if( !in_array( $position, self::rulePositions($type, 'folder'), TRUE ) )
+                continue;
+            $st = isset($collected[$fck][$name]['status']) ? $collected[$fck][$name]['status'] : array();
+            if( !in_array('ok', $st, TRUE) )
+                continue;
+            $owners = $global;
+            foreach( $chainOf($fc['name']) as $level )
+            {
+                $owners[] = $level['kind'] . ":" . $level['name'];
+                //what the direct answer of a folder above held, this folder inherits
+                $lk = "folder:" . $level['name'];
+                if( $level['kind'] === 'folder' && $lk !== $fck && isset($read[$lk]) && isset($ownersByQuery[$lk]) )
+                    foreach( array_keys($ownersByQuery[$lk]) as $o )
+                        $owners[] = $o;
+            }
+            $names = array();
+            foreach( array_unique($owners) as $o )
+                if( isset($namesByOwner[$o]) )
+                    $names += $namesByOwner[$o];
+            $expected[$fck] = count($names);
+            $candidates[$fck] = $type['path'] . "?folder=" . rawurlencode($fc['name']) . ( $position !== null ? "&position=" . $position : "" );
+            $state['checked'][$fck] = true;
+        }
+
+        //"total" of every folder once
+        $ask = array_diff_key( $candidates, $state['totals'] );
+        if( count($ask) > 0 )
+            foreach( $this->fetchConfigTotals( $ask ) as $fck => $t )
+                $state['totals'][$fck] = $t !== null && $t['errors'] === null && $t['total'] !== null ? (int)$t['total'] : FALSE;
+
+        $differ = array();
+        foreach( $candidates as $fck => $u )
+        {
+            $t = isset($state['totals'][$fck]) ? $state['totals'][$fck] : FALSE;
+            if( $t !== FALSE && $t === $expected[$fck] )
+                continue;
+            $differ[$fck] = $t === FALSE ? "no count" : $t . " <> " . $expected[$fck];
+        }
+        //only the topmost: a folder below another folder with another count is counted again after that one was read
+        $direct = array();
+        foreach( $differ as $fck => $why )
+        {
+            $topmost = true;
+            foreach( $chainOf($eligible[$fck]['name']) as $level )
+                if( $level['kind'] === 'folder' && "folder:" . $level['name'] !== $fck && isset($differ["folder:" . $level['name']]) )
+                    $topmost = false;
+            if( !$topmost )
+                continue;
+            $direct[$fck] = array( 'container' => $eligible[$fck], 'url' => $candidates[$fck] );
+            $state['direct'][$fck] = true;
+            $state['differs'][] = $eligible[$fck]['name'] . " (" . $why . ")";
+        }
+
+        if( count($direct) == 0 && count($state['checked']) > 0 )
+        {
+            $n = count($state['checked']);
+            $d = count($state['direct']);
+            $this->configStats['leaf_check'][$name] = array( 'checked' => $n, 'complete' => $n - $d, 'queried_directly' => array_keys($state['direct']) );
+            $this->configSay( "     leaf check: " . $n . " folder(s) in between, " . ( $n - $d ) . " complete by count"
+                . ( $d ? ", " . $d . " queried directly - count differs: " . implode(", ", $state['differs']) : "" ) );
+        }
+        return $direct;
+    }
+
+    /** "total" of list queries: only the first page with one entry */
+    private function fetchConfigTotals( $urls )
+    {
+        if( method_exists($this->connector, 'getSCMResourceAllParallel') )
+        {
+            $results = $this->connector->getSCMResourceAllParallel( $urls, 1, $this->configParallel, TRUE );
+            $this->rateLimitCheck();
+            return $results;
+        }
+        $results = array();
+        foreach( $urls as $k => $u )
+            $results[$k] = $this->connector->getSCMResourceAll( $u, 1 );
+        return $results;
+    }
+
     private function fetchConfigQueries( $urls )
     {
         if( count($urls) == 0 )
             return array();
         if( $this->configParallel > 1 && method_exists($this->connector, 'getSCMResourceAllParallel') )
-            return $this->connector->getSCMResourceAllParallel( $urls, $this->configPageSize, $this->configParallel );
-        $results = array();
-        foreach( $urls as $k => $u )
-            $results[$k] = $this->connector->getSCMResourceAll( $u, $this->configPageSize );
+            $results = $this->connector->getSCMResourceAllParallel( $urls, $this->configPageSize, $this->configParallel );
+        else
+        {
+            $results = array();
+            foreach( $urls as $k => $u )
+                $results[$k] = $this->connector->getSCMResourceAll( $u, $this->configPageSize );
+        }
+        $this->rateLimitCheck();
         return $results;
+    }
+
+    /** HTTP 429 (rate limit): fewer requests in parallel for the rest of the export (once) */
+    private function rateLimitCheck()
+    {
+        $seen = property_exists($this->connector, 'rateLimitedAnswers') ? (int)$this->connector->rateLimitedAnswers : 0;
+        if( $seen > $this->rateLimitSeen && $this->configParallel > self::CONFIG_PARALLEL_AFTER_429 )
+        {
+            $this->configSay( "     ! HTTP 429 (rate limit): " . $this->configParallel . " -> " . self::CONFIG_PARALLEL_AFTER_429 . " requests in parallel for the rest of the export" );
+            $this->configWarn( "config: HTTP 429 (rate limit) - requests in parallel lowered from " . $this->configParallel . " to " . self::CONFIG_PARALLEL_AFTER_429 );
+            $this->configStats['parallel_lowered'] = array( 'from' => $this->configParallel, 'to' => self::CONFIG_PARALLEL_AFTER_429 );
+            $this->configParallel = self::CONFIG_PARALLEL_AFTER_429;
+        }
+        $this->rateLimitSeen = $seen;
+        $this->configStats['rate_limited_answers'] = $seen;
+    }
+
+    /** config area: types read at the same time; the API queries of all of them together stay within configParallel */
+    const CONFIG_TYPES_PARALLEL = 8;
+    /** config area: types read and not written yet (a slow type before them) - no further ones are started above this */
+    const CONFIG_TYPES_WAITING = 24;
+
+    /** @var int config area: types read at the moment */
+    private $configTypesRunning = 1;
+    /** @var stdClass|null the type that runs at the moment: its console lines and warnings (written in the order of the types) */
+    private $configJob = null;
+
+    private function configSay( $text )
+    {
+        if( $this->configJob !== null )
+            $this->configJob->out[] = $text;
+        else
+            PH::print_stdout( $text );
+    }
+
+    private function configWarn( $text )
+    {
+        if( $this->configJob !== null )
+            $this->configJob->warnings[] = $text;
+        else
+            $this->warnings[] = $text;
+    }
+
+    /**
+     * reads several types at the same time: $read( type ) runs in a fiber, the connector suspends it while its requests
+     * are on the way (PanSCMAPIConnector::getSCMResourceAllParallel()). $write( type, result ) is called in the order of
+     * $types. The first type runs alone: it finds the folders without configuration, the others leave them out then.
+     * config-parallel=1: one type after the other.
+     */
+    private function configTypesParallel( $types, $read, $write )
+    {
+        $types = array_values( $types );
+        $jobs = array();
+        $next = 0;         // type to start
+        $toWrite = 0;      // type to write
+        $slots = $this->configParallel > 1 ? self::CONFIG_TYPES_PARALLEL : 1;
+        while( $toWrite < count($types) )
+        {
+            $running = array();
+            foreach( $jobs as $i => $job )
+                if( !$job->fiber->isTerminated() )
+                    $running[$i] = $job;
+            while( $next < count($types) && count($running) < ( $toWrite == 0 ? 1 : $slots ) && count($jobs) < $slots + self::CONFIG_TYPES_WAITING )
+            {
+                $job = new stdClass();
+                $job->fiber = new Fiber( $read );
+                $job->out = array();
+                $job->warnings = array();
+                $jobs[$next] = $job;
+                $running[$next] = $job;
+                $next++;
+            }
+            $this->configTypesRunning = count($running);
+            $ended = FALSE;
+            foreach( $running as $i => $job )
+            {
+                $this->configJob = $job;
+                try
+                {
+                    if( !$job->fiber->isStarted() )
+                        $job->fiber->start( $types[$i] );
+                    else
+                        $job->fiber->resume();
+                }
+                finally
+                {
+                    $this->configJob = null;
+                }
+                if( $job->fiber->isTerminated() )
+                    $ended = TRUE;
+            }
+            while( isset($jobs[$toWrite]) && $jobs[$toWrite]->fiber->isTerminated() )
+            {
+                $job = $jobs[$toWrite];
+                unset( $jobs[$toWrite], $running[$toWrite] );
+                foreach( $job->out as $text )
+                    PH::print_stdout( $text );
+                foreach( $job->warnings as $text )
+                    $this->warnings[] = $text;
+                $result = $job->fiber->getReturn();
+                if( $result !== null )
+                    $write( $types[$toWrite], $result );
+                unset( $job, $result );
+                $toWrite++;
+            }
+            //every type waits for answers
+            if( !$ended && count($running) > 0 && method_exists($this->connector, 'waitForAnswers') )
+                $this->connector->waitForAnswers();
+        }
+        $this->configTypesRunning = 1;
     }
 
     /** @var string[] warnings of exportConfig() */
@@ -2720,6 +4780,7 @@ class SCMPrismaAccessExport
             'owned_objects_by_type' => $owned,
             'owned_objects_by_container' => $this->configStats['containers'],
             'owners_not_exported' => $this->configStats['owners_not_exported'],
+            'predefined_snippets_inherited' => isset($this->configStats['predefined_snippets_inherited']) ? $this->configStats['predefined_snippets_inherited'] : array(),
             'types_unavailable' => array_keys($unavailableTypes),
             'folders_without_configuration' => array_keys($this->noConfigFolders),
             'position_identical' => isset($this->configStats['position_identical']) ? $this->configStats['position_identical'] : array(),
@@ -2728,12 +4789,18 @@ class SCMPrismaAccessExport
             'types_skipped_heavy' => isset($this->configStats['skipped_heavy']) ? $this->configStats['skipped_heavy'] : array(),
             'devices' => $this->buildDeviceSummary(),
             'mode' => $this->configStats['mode'],
+            'leaf_check' => isset($this->configStats['leaf_check']) ? $this->configStats['leaf_check'] : array(),
+            'server_error_types' => isset($this->configStats['server_error_types']) ? $this->configStats['server_error_types'] : array(),
+            'rate_limited_answers' => isset($this->configStats['rate_limited_answers']) ? $this->configStats['rate_limited_answers'] : 0,
+            'parallel_lowered' => isset($this->configStats['parallel_lowered']) ? $this->configStats['parallel_lowered'] : null,
+            'lists_read_again' => isset($this->configStats['lists_read_again']) ? $this->configStats['lists_read_again'] : 0,
             'api_queries' => $this->configStats['queries'],
             'skipped_unavailable' => $this->configStats['skipped_unavailable'],
             'http_requests' => isset($this->configStats['http_requests']) ? $this->configStats['http_requests'] : null,
             'parallel' => isset($this->configStats['parallel']) ? $this->configStats['parallel'] : null,
             'page_size' => isset($this->configStats['page_size']) ? $this->configStats['page_size'] : null,
             'seconds' => isset($this->configStats['seconds']) ? $this->configStats['seconds'] : null,
+            'by_group' => isset($this->configStats['by_group']) ? $this->configStats['by_group'] : array(),
             'warnings' => array_values( array_unique($this->warnings) ),
             'options' => $this->configOptions,
         );
@@ -3081,10 +5148,23 @@ class SCMPrismaAccessExport
             'allocate the Prisma Access license (units, MU count, RN bandwidth) to the target TSG before importing'
             . ( $bandwidth > 0 ? '; source RN bandwidth allocated: ' . $bandwidth . ' Mbps' : '' ) );
 
-        if( $manifest['errors'] > 0 )
+        //types answering HTTP 5xx in every folder queried: one finding per type, not one error per container
+        $serverErrorTypes = !empty($manifest['config']['server_error_types']) ? $manifest['config']['server_error_types'] : array();
+        if( count($serverErrorTypes) > 0 )
+        {
+            $lines = array();
+            foreach( $serverErrorTypes as $t => $se )
+                $lines[] = $t . ": HTTP " . $se['http_code'] . " (" . $se['queried'] . " queried, " . $se['not_queried'] . " container(s) not queried)";
+            $add( 'config_server_error_types', 'check', self::AREA_CONFIG, 'Types answering with a server error',
+                'the first queries of these types all answered HTTP 5xx - the other containers were not queried (an API problem of the tenant or of the type, e.g. device settings; run again later or with config-types=<type> to read them)',
+                $lines );
+        }
+        $failedEndpoints = array_filter( $manifest['endpoints'], function($e) use( $serverErrorTypes ){
+            return isset($e['status']) && $e['status'] == 'error'
+                && !( $e['area'] === self::AREA_CONFIG && isset($serverErrorTypes[$e['name']]) ); } );
+        if( count($failedEndpoints) > 0 )
             $add( 'export_errors', 'action_required', 'export', 'Endpoints failed during export', 'check manifest.json endpoints with status error',
-                array_map( function($e){ return self::key($e['area'], $e['name']) . ": " . (isset($e['error']) ? $e['error'] : ''); },
-                    array_filter( $manifest['endpoints'], function($e){ return isset($e['status']) && $e['status'] == 'error'; } ) ) );
+                array_map( function($e){ return self::key($e['area'], $e['name']) . ": " . (isset($e['error']) ? $e['error'] : ''); }, $failedEndpoints ) );
         if( count($manifest['unavailable']) > 0 )
             $add( 'unavailable', 'check', 'export', 'Endpoints not available', 'product not licensed or the service account has no permission (HTTP 401/403/404), type not allowed in the folder, folder without configuration', $manifest['unavailable'] );
         if( !empty($manifest['config']['folders_without_configuration']) )

@@ -42,7 +42,8 @@
 class SCMChangeGenerator
 {
     const FORMAT = "pan-os-php-scm-changes";
-    const VERSION = 1;
+    /** 2: a request can have an 'internal' part (sections written through the internal UI API), method INTERNAL */
+    const VERSION = 2;
 
     /** XML path below a folder / snippet / device entry => SCM resource */
     static public $resourcePaths = array(

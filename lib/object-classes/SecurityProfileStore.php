@@ -569,7 +569,8 @@ class SecurityProfileStore extends ObjStore
                 || get_class($this->owner) == "DeviceCloud"
                 || get_class($this->owner) == "Snippet" )
             {
-                $storeType = self::$storeNameByType[$this->type]['name']."ProfileStore";
+                // the property of the location, as in the constructor ('name' of a type is another spelling, e.g. HIP-Profiles)
+                $storeType = $this->type."Store";
 
                 if( get_class($this->owner) !== "Snippet" )
                 {
@@ -584,16 +585,21 @@ class SecurityProfileStore extends ObjStore
                                 continue;
                             }
 
-                            $f = $snippet->$storeType->findbyName($objectName, $ref, false);
-                            if ($f !== null)
+                            // find(): the profiles of this store are not in the name index findByName() looks at
+                            $f = $snippet->$storeType->find($objectName, null, false);
+                            if ($f !== null && !$f->isTmp())
+                            {
+                                $f->addReference($ref);
                                 return $f;
+                            }
+                            $f = null;
                         }
                     }
                 }
                 else
                 {
                     $snippet = $this->owner->owner->findSnippet("predefined-snippet");
-                    if ($snippet !== null)
+                    if ($snippet !== null && isset($snippet->$storeType))
                         $f = $snippet->$storeType->find($objectName, $ref, false);
                     if ($f !== null)
                         return $f;

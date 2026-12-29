@@ -245,7 +245,9 @@ if( in_array( $tool0, array( 'upload', 'scm-export', 'scm-export-xml' ), TRUE ) 
         if( strpos( $x, 'outdir=' ) === 0 )
         {
             @mkdir( substr( $x, 7 ) . '/1234567890/20261121', 0777, TRUE );
-            file_put_contents( substr( $x, 7 ) . '/1234567890/20261121/manifest.json', '{"tsg_id":"1234567890"}' );
+            // what the parts cost (config.by_group, area_timing): shown at the scope of the SCM import
+            file_put_contents( substr( $x, 7 ) . '/1234567890/20261121/manifest.json', '{"tsg_id":"1234567890","area_timing":{"config":{"seconds":2,"endpoints":3},"infra":{"seconds":40.5,"endpoints":9}},'
+                . '"config":{"seconds":958,"by_group":{"objects":{"types":29,"seconds":610.4,"api_queries":3200,"objects_received":2000000},"policies":{"types":8,"seconds":347.6,"api_queries":1200,"objects_received":10000}}}}' );
         }
     }
     exit( 0 );
@@ -450,6 +452,10 @@ $r = call( 'POST', $P . '/configs/' . $cid . '/playbook/runs', array( 'playbook'
 $r = waitRun( $P . '/runs/' . ( $r[1]['jid'] ?? '' ) );
 eq( array( $r[1]['state'] ?? null, array_slice( $r[1]['args'] ?? array(), 4 ) ), array( 'done', array( 'subprocess', 'debugmemory', 'removestagefiles', 'memorythreshold=512' ) ),
     'playbook options: subprocess, memorythreshold, debugmemory, removestagefiles - the run works with them' );
+$ri = call( 'POST', $P . '/configs/' . $cid . '/playbook/runs', array( 'playbook' => $pb, 'inmemory' => TRUE ) );
+$rm = waitRun( $P . '/runs/' . ( $ri[1]['jid'] ?? '' ) );
+eq( array( $rm[1]['state'] ?? null, array_slice( $rm[1]['args'] ?? array(), 4 ), call( 'POST', $P . '/configs/' . $cid . '/playbook/runs', array( 'playbook' => $pb, 'inmemory' => TRUE, 'subprocess' => TRUE ) )[0] ),
+    array( 'done', array( 'inmemory' ), 400 ), 'playbook option inmemory: the run works with it; not together with subprocess' );
 $log = (string)call( 'GET', $P . '/runs/' . $r[1]['jid'] . '/files/run.log' )[1];
 eq( strpos( $log, 'Running step as subprocess' ) !== FALSE, TRUE, 'playbook options: the steps ran as subprocesses (debugmemory in run.log)' );
 foreach( array( array( 'memorythreshold' => '10' ), array( 'memorythreshold' => 'x' ), array( 'subprocess' => 'yes' ) ) as $bad )
@@ -672,8 +678,9 @@ $vers = array_column( call( 'GET', $P . '/configs' )[1]['configs'] ?? array(), n
 eq( array( $r[1]['state'] ?? null, array_column( $il, 0 ), array_column( $il, 1 ), $il[0][2] ?? null, $il[0][3][0] ?? null, isset( $vers['scm-1234567890.xml'] ) ),
     array( 'done', array( 'scm-export', 'scm-export-xml' ), array( 'bridge', 'none' ), 'tsg_id1234567890:sa-client@1234567890.iam%scm-geheim-4711' . "\n", 'in=scm-api://1234567890', TRUE ),
     'import SCM: scm-export with network (read only), scm-export-xml without, new version' );
-// scope of the SCM import: none chosen = every area + egress IPs; chosen with the import (configuration only, objects
-// and policies) - saved with the project, fixed in the arguments of the run
+// scope of the SCM import: none chosen = the default (objects + policies of the configuration, no area, no egress IPs);
+// chosen with the import (configuration only, objects and policies) - saved with the project, fixed in the arguments
+// of the run
 $a0 = $il[0][3] ?? array();
 $sc = $imp( array( 'kid' => $skid, 'scope' => array( 'kind' => 'config', 'config_scope' => array( 'objects', 'policies' ) ) ) );
 @unlink( $bin . '/import.log' );
@@ -683,11 +690,33 @@ $a1 = $il[0][3] ?? array();
 $bad = $imp( array( 'kid' => $skid, 'scope' => array( 'kind' => 'areas', 'areas' => array( 'nothing' ) ) ) );
 $kindSaved = call( 'GET', $P )[1]['import_scope']['kind'] ?? null;
 $sa = call( 'PUT', $P . '/import-scope', array( 'kind' => 'areas', 'areas' => array( 'remote-networks' ), 'egress' => TRUE ) );
-eq( array( in_array( 'area=config,' . implode( ',', array( 'infra', 'remote-networks', 'service-connections', 'mobile-users', 'explicit-proxy', 'prisma-browser', 'iam' ) ), $a0, TRUE ) || (bool)preg_grep( '/^area=config,infra,/', $a0 ),
+$tm = call( 'GET', $P )[1];
+eq( array( $tm['import_scope_default']['config_scope'] ?? null, $tm['import_timing']['groups']['objects']['seconds'] ?? null, $tm['import_timing']['groups']['policies']['types'] ?? null,
+    $tm['import_timing']['areas']['infra']['seconds'] ?? null, (float)( $tm['import_timing']['config']['seconds'] ?? 0 ), isset( $tm['import_timing']['groups']['network'] ),
+    in_array( 'remote-networks', $tm['import_timing']['known_areas'] ?? array(), TRUE ) ),
+    array( array( 'objects', 'policies' ), 610.4, 8, 40.5, 960.0, FALSE, TRUE ),
+    'scope of the SCM import: the default shown, what each part cost (from manifest.json of the import) per config group and area' );
+eq( array( array_values( preg_grep( '/^(area|config-scope|egressip)/', $a0 ) ) === array( 'area=config', 'config-scope=objects,policies' ),
     in_array( 'egressip', $a0, TRUE ), $r[1]['state'] ?? null, array_values( preg_grep( '/^(area|config-scope|egressip)/', $a1 ) ), $kindSaved,
     $bad[0], $sa[1]['import_scope']['areas'] ?? null, $sa[1]['import_scope']['egress'] ?? null ),
-    array( TRUE, TRUE, 'done', array( 'area=config', 'config-scope=objects,policies' ), 'config', 400, array( 'infra', 'remote-networks' ), TRUE ),
-    'scope of the SCM import: all by default, configuration only (objects, policies) with the import, saved; egress IPs add Infrastructure' );
+    array( TRUE, FALSE, 'done', array( 'area=config', 'config-scope=objects,policies' ), 'config', 400, array( 'infra', 'remote-networks' ), TRUE ),
+    'scope of the SCM import: objects + policies by default, configuration only (objects, policies) with the import, saved; egress IPs add Infrastructure' );
+eq( array( in_array( 'config-devices', $a0, TRUE ), in_array( 'config-devices', $a1, TRUE ) ), array( TRUE, TRUE ),
+    'SCM import: the device folders (firewalls) always - their variables / interfaces belong to the objects and policies that use them' );
+// the security profile sections of the internal UI API (AV decoder, inline ML ...) are read with the import; the host
+// of the tenant region: the UI API host of the SCM key (a host of paloaltonetworks.com only - the token goes there)
+$uiBad = call( 'PUT', 'keys/' . $skid, array( 'ui_host' => 'evil.example.com' ) );
+$uiOk = call( 'PUT', 'keys/' . $skid, array( 'ui_host' => 'https://paas-9.prod.xx.panorama.paloaltonetworks.com/api/config/v9.2/configByPath?type=container&folder=All' ) );
+$uiListed = array_column( call( 'GET', 'keys' )[1]['keys'] ?? array(), 'ui_host', 'kid' )[$skid] ?? null;
+@unlink( $bin . '/import.log' );
+waitRun( $P . '/runs/' . ( $imp( array( 'kid' => $skid ) )[1]['jid'] ?? '' ) );
+$il = array_map( function( $l ) { return json_decode( $l, TRUE ); }, file( $bin . '/import.log', FILE_IGNORE_NEW_LINES ) ?: array() );
+$a2 = $il[0][3] ?? array();
+call( 'PUT', 'keys/' . $skid, array( 'ui_host' => '' ) );
+eq( array( in_array( 'config-internal=no', $a0, TRUE ), preg_grep( '/^ui-api-host=/', $a0 ) === array(), $uiBad[0], $uiListed, array_values( preg_grep( '/^ui-api-host=/', $a2 ) ),
+        array_column( call( 'GET', 'keys' )[1]['keys'] ?? array(), 'ui_host', 'kid' )[$skid] ?? null ),
+    array( FALSE, TRUE, 400, 'paas-9.prod.xx.panorama.paloaltonetworks.com', array( 'ui-api-host=paas-9.prod.xx.panorama.paloaltonetworks.com' ), null ),
+    'SCM import: the internal UI API is read (no config-internal=no); the UI API host of the SCM key (paloaltonetworks.com only) as ui-api-host=' );
 // the conversion fails: only it again, on the export the run has (no download, no network, no key)
 $doneJid = $r[1]['jid'] ?? '';
 touch( $bin . '/fail-scm-xml' );
@@ -713,6 +742,36 @@ $busy = call( 'POST', $P . '/runs/' . $doneJid . '/convert' )[0];
 $r = waitRun( $P . '/runs/' . $fjid );
 eq( array( $again[0], $busy, $r[1]['state'] ?? null, count( call( 'GET', $P . '/configs' )[1]['configs'] ?? array() ), in_array( 'x-import-again=yes', $r[1]['args'] ?? array(), TRUE ) ),
     array( 202, 409, 'done', $nVers + 2, TRUE ), 'convert again: also a done SCM import - a new version; not while another import is queued' );
+// a sync: one list of the viewer read again from the SCM tenant, of every location or of one - the rest from the export
+// of the newest import of the project (config-base=, the project folder is read only in the container); a new version
+$sl = call( 'GET', $P )[1]['scm_sync'] ?? null;
+$syncBad = array( $imp( array( 'sync' => TRUE, 'type' => 'gp-portal' ) )[0], $imp( array( 'sync' => TRUE, 'type' => 'rule', 'ruletype' => 'dos' ) )[0],
+    $imp( array( 'sync' => TRUE, 'type' => 'address', 'location' => 'A,B' ) )[0] );
+$nVers = count( call( 'GET', $P . '/configs' )[1]['configs'] ?? array() );
+@unlink( $bin . '/import.log' );
+$sy = $imp( array( 'sync' => TRUE, 'type' => 'address', 'location' => 'OBJ' ) );
+$r = waitRun( $P . '/runs/' . ( $sy[1]['jid'] ?? '' ) );
+$il = array_map( function( $l ) { return json_decode( $l, TRUE ); }, file( $bin . '/import.log', FILE_IGNORE_NEW_LINES ) ?: array() );
+$sa = $il[0][3] ?? array();
+$vers = call( 'GET', $P . '/configs' )[1]['configs'] ?? array();
+$newest = array_reduce( $vers, function( $c, $v ) { return $c === null || $v['created'] >= $c['created'] ? $v : $c; } );
+eq( array( $sl['follows']['address'] ?? null, in_array( 'addresses', $sl['follows']['rule:nat'] ?? array(), TRUE ), in_array( 'profile-groups', $sl['follows']['rule:nat'] ?? array( 'profile-groups' ), TRUE ),
+    in_array( 'profile-groups', $sl['follows']['rule:security'] ?? array(), TRUE ) ), array( array( 'tags' ), TRUE, FALSE, TRUE ),
+    'sync: the project names what a sync of a list can read besides it - the lists its objects refer to (shown at the button)' );
+eq( array( in_array( 'address', $sl['types'] ?? array(), TRUE ), in_array( 'nat', $sl['ruletypes'] ?? array(), TRUE ), $syncBad, $sy[0],
+        array_values( preg_grep( '/^x-import-sync/', $sy[1]['args'] ?? array() ) ), $r[1]['state'] ?? null, array_column( $il, 0 ), array_column( $il, 1 ),
+        array_values( preg_grep( '/^(area|config-sync|config-base|container|config-scope|egressip)/', $sa ) ), count( $vers ),
+        (bool)preg_match( '/ - sync of address of OBJ, the rest from run ' . substr( $fjid, 0, 8 ) . '$/', (string)( $newest['note'] ?? $newest['source'] ?? $newest['how'] ?? json_encode( $newest ) ) ) ),
+    array( TRUE, TRUE, array( 400, 400, 400 ), 202, array( 'x-import-sync=address', 'x-import-syncloc=OBJ', 'x-import-syncbase=' . $fjid ), 'done', array( 'scm-export', 'scm-export-xml' ), array( 'bridge', 'none' ),
+        array( 'area=config', 'config-sync=address', 'config-base=' . $data . '/projects/' . $pid . '/jobs/' . $fjid . '/scm-export/1234567890', 'container=OBJ' ), $nVers + 1, TRUE ),
+    'sync: one list of one location - config-sync / container / config-base (the export of the newest import, in the project folder the run reads), no scope; a new version that says so' );
+@unlink( $bin . '/import.log' );
+$sy2 = $imp( array( 'sync' => TRUE, 'type' => 'rule', 'ruletype' => 'nat' ) );
+waitRun( $P . '/runs/' . ( $sy2[1]['jid'] ?? '' ) );
+$il = array_map( function( $l ) { return json_decode( $l, TRUE ); }, file( $bin . '/import.log', FILE_IGNORE_NEW_LINES ) ?: array() );
+eq( array_values( preg_grep( '/^(config-sync|config-base|container)/', $il[0][3] ?? array() ) ),
+    array( 'config-sync=rule:nat', 'config-base=' . $data . '/projects/' . $pid . '/jobs/' . ( $sy[1]['jid'] ?? '' ) . '/scm-export/1234567890' ),
+    'sync: a rule type of every location; it builds on the sync before (its export holds the whole configuration)' );
 $bnd = call( 'GET', $P )[1]['binding'] ?? null;
 $r = $imp( array( 'kid' => $kid ) );
 eq( array( $bnd, $r[0] ), array( array( 'kind' => 'scm', 'target' => '1234567890' ), 403 ), 'binding: the SCM tenant by its import, a firewall refused' );

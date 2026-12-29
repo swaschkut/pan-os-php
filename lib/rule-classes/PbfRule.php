@@ -19,6 +19,9 @@ class PbfRule extends RuleWithUserID
 
     protected $_zoneBased = TRUE;
 
+    /** @var AppRuleContainer $apps - a rule without <application>: any */
+    public $apps;
+
     /**
      * For developer use only
      */
@@ -80,6 +83,8 @@ class PbfRule extends RuleWithUserID
         $this->services = new ServiceRuleContainer($this);
         $this->services->name = 'service';
 
+        $this->apps = new AppRuleContainer($this);
+        $this->apps->name = 'apps';
 
         if( $fromTemplateXML )
         {
@@ -117,6 +122,10 @@ class PbfRule extends RuleWithUserID
         if( $tmp !== FALSE )
             $this->services->load_from_domxml($tmp);
         // end of <service> zone extraction
+
+        $tmp = DH::findFirstElement('application', $xml);
+        if( $tmp !== FALSE )
+            $this->apps->load_from_domxml($tmp);
 
         $this->schedule_loadFromXml();
 
@@ -201,8 +210,9 @@ class PbfRule extends RuleWithUserID
         PH::print_stdout( $padding . "  Destination: $destinationNegated " . $this->destination->toString_inline() );
         PH::$JSON_TMP['sub']['object'][$this->name()]['destination'] = $this->destination->toString_inline();
 
-        PH::print_stdout( $padding . "  Service:  " . $this->services->toString_inline() );
+        PH::print_stdout( $padding . "  Service:  " . $this->services->toString_inline() . "    Apps:  " . $this->apps->toString_inline() );
         PH::$JSON_TMP['sub']['object'][$this->name()]['service'] = $this->services->toString_inline();
+        PH::$JSON_TMP['sub']['object'][$this->name()]['application'] = $this->apps->toString_inline();
 
         if( !$this->userID_IsCustom() )
         {
@@ -247,6 +257,7 @@ class PbfRule extends RuleWithUserID
         $this->destination->__destruct();
         $this->tags->__destruct();
         $this->services->__destruct();
+        $this->apps->__destruct();
 
         $this->from = null;
         $this->source = null;
@@ -255,6 +266,7 @@ class PbfRule extends RuleWithUserID
         $this->grouptag = null;
 
         $this->services = null;
+        $this->apps = null;
 
         $this->owner = null;
     }

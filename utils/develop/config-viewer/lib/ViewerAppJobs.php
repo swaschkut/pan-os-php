@@ -38,13 +38,13 @@ trait ViewerAppJobs
         // a run works on the whole configuration
         self::needUnlimited( $p, 'a ' . $type . ' run' );
         // a run type of a plug-in with 'input' => 'none' has no version (its input is a project file); an import neither
-        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE )
+        $noVersion = ( $plugin !== null && $plugin['input'] === 'none' ) || in_array( $type, array( 'import', 'appid', 'geoip', 'dlpref', 'ldap', 'ldap-discover', 'egress-ip', 'scm-pa', 'panw-data', 'panw-support', 'device-commit', 'device-push' ), TRUE )
             // the PSK list: of a version and / or (with an SCM key) of the firewalls managed by SCM
             || ( $type === 'psk-list' && $cid === null );
         // the project of the installation-wide runs has only App-ID / MaxMind / PANW data runs; MaxMind and PANW data are
         // installation-wide only
-        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip', 'panw-data', 'panw-support' ), TRUE ) )
-            || ( in_array( $type, array( 'geoip', 'panw-data', 'panw-support' ), TRUE ) && $p['pid'] !== self::SYSTEM_PID ) )
+        if( ( $p['pid'] === self::SYSTEM_PID && !in_array( $type, array( 'appid', 'geoip', 'dlpref', 'panw-data', 'panw-support' ), TRUE ) )
+            || ( in_array( $type, array( 'geoip', 'dlpref', 'panw-data', 'panw-support' ), TRUE ) && $p['pid'] !== self::SYSTEM_PID ) )
             throw new ViewerException( 'not found', 404 );
         if( $noVersion !== ( $cid === null ) )
             throw new ViewerException( 'not found', 404 );
@@ -57,9 +57,15 @@ trait ViewerAppJobs
             // user; becomes a new version. Needs: network for runs (administrator), network of this project (owner),
             // the target allowed by the lists of the administrator, write permission.
             $this->projectGet( $user, $pid, 'write' );
+            // a sync: one list (type) of the SCM tenant, of every location or of one - the rest from the last import
+            $sync = !empty( $in['sync'] ) && $in['sync'] !== 'false' ? $this->syncCheck( $user, $p, $in ) : null;
+            if( $sync !== null && self::str( $in['kid'] ?? '' ) === '' )
+                $in['kid'] = $sync['kid'];
             $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
             if( !$k || !in_array( $k['kind'], array( 'panos', 'scm' ), TRUE ) )
                 throw new ViewerException( 'kid: one of your API keys of a firewall / Panorama or an SCM tenant (Account, My API keys)', 400 );
+            if( $sync !== null && ( $k['kind'] !== 'scm' || (string)$k['target'] !== $sync['tsg'] ) )
+                throw new ViewerException( 'kid: a sync needs one of your API keys of the SCM tenant TSG ' . $sync['tsg'], 400 );
             // an API token: only with the permission "read" of the token for this key, unlocked by the user (todo/mcp-server.md, step 4)
             $this->tokenKeyCheck( $user, $k, 'read' );
             // the order of the reasons: installation, project, target
@@ -86,7 +92,14 @@ trait ViewerAppJobs
                 $args[] = 'x-role=' . $role;
             // SCM: the scope of the import - given with the import (chosen the first time / changed by the owner) or the
             // one of the project; fixed in the arguments of the run
-            if( $k['kind'] === 'scm' )
+            if( $sync !== null )
+            {
+                $args[] = 'x-import-sync=' . $sync['area'];
+                if( $sync['location'] !== null )
+                    $args[] = 'x-import-syncloc=' . $sync['location'];
+                $args[] = 'x-import-syncbase=' . $sync['base'];
+            }
+            elseif( $k['kind'] === 'scm' )
             {
                 if( isset( $in['scope'] ) )
                 {
@@ -100,10 +113,10 @@ trait ViewerAppJobs
                     $scope = $given;
                 }
                 else
-                    $scope = self::scopeOf( $p );
+                    $scope = self::scopeOf( $p ) ?? self::DEFAULT_SCOPE;
                 $args[] = 'x-import-areas=' . implode( ',', array_merge( array( 'config' ), self::scopeAreas( $scope ) ) );
-                $args[] = 'x-import-egress=' . ( $scope === null || !empty( $scope['egress'] ) ? 'yes' : 'no' );
-                if( $scope !== null && count( $scope['config_scope'] ?? array() ) > 0 )
+                $args[] = 'x-import-egress=' . ( !empty( $scope['egress'] ) ? 'yes' : 'no' );
+                if( count( $scope['config_scope'] ?? array() ) > 0 )
                     $args[] = 'x-import-cscope=' . implode( ',', $scope['config_scope'] );
             }
         }
@@ -171,6 +184,9 @@ trait ViewerAppJobs
             if( ( $why = $this->networkRefusal( 'scm', $k['target'], $user ) ) !== null )
                 throw new ViewerException( $why, 403 );
             $args = array( 'x-scmpa-key=' . $k['kid'], 'x-scmpa-target=scm:' . $k['target'], 'x-scmpa-page=' . $page );
+            // Cloud Identity Engine: the groups of the directories only when asked for (a large directory takes minutes)
+            if( $page === 'cie' && !empty( $in['cie_groups'] ) )
+                $args[] = 'x-scmpa-ciegroups=1';
             if( $role !== null )
                 $args[] = 'x-role=' . $role;
         }
@@ -304,7 +320,29 @@ trait ViewerAppJobs
             $src = $this->panwSource( $in['source'] ?? '' );
             if( $src->mode() !== 'cache' )
                 throw new ViewerException( $src->title() . ' is asked live - nothing to update', 400 );
-            foreach( $src->hosts() as $h )
+            // start addresses of this update (the price lists of the licences): given, else the ones of the data there is
+            // (an "Update all" keeps the lists); every host on the allow list, nothing in offline mode
+            $start = array();
+            if( isset( $in['start'] ) && $in['start'] !== '' && $in['start'] !== array() )
+            {
+                if( !$src->startOption() )
+                    throw new ViewerException( $src->title() . ': no addresses of its own (start)', 400 );
+                $raw = is_array( $in['start'] ) ? $in['start'] : preg_split( '/[\s,]+/', (string)$in['start'] );
+                try
+                {
+                    $start = PanwDataLicences::lists( array_map( 'strval', array_filter( $raw, 'is_scalar' ) ), null );
+                }
+                catch( InvalidArgumentException $e )
+                {
+                    throw new ViewerException( $e->getMessage(), 400 );
+                }
+            }
+            $metaNow = PanwData::meta( $this->panwRoot( $src->id() )['root'], $src->id() );
+            if( $src->startOption() && count( $start ) === 0 && is_array( $metaNow['sources'] ?? null ) )
+                $start = array_values( array_filter( array_map( function( $x ) { return is_array( $x ) ? (string)( $x['url'] ?? '' ) : ''; }, $metaNow['sources'] ), 'strlen' ) );
+            if( $this->offlineOn() )
+                throw new ViewerException( self::OFFLINE_WHY, 403 );
+            foreach( $src->hostsFor( $metaNow, $start ) as $h )
                 if( ( $why = $this->networkRefusal( 'panos', $h ) ) !== null )
                     throw new ViewerException( $why, 403 );
             if( $this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = 'panw-data' AND state IN ('queued', 'running') AND args LIKE ?",
@@ -313,6 +351,8 @@ trait ViewerAppJobs
             $args = array( 'x-panw-source=' . $src->id() );
             if( !empty( $in['full'] ) )
                 $args[] = 'x-panw-full=yes';
+            if( count( $start ) )
+                $args[] = 'x-panw-start=' . implode( ' ', $start );
         }
         if( $type === 'appid' || $type === 'geoip' )
         {
@@ -337,6 +377,19 @@ trait ViewerAppJobs
                 throw new ViewerException( $why, 403 );
             $args = array( 'x-' . $type . '-key=' . $k['kid'], 'x-' . $type . '-target=' . $host );
         }
+        if( $type === 'dlpref' )
+        {
+            // the reference of the predefined DLP entries of the installation from a tenant (scm_pa_export.php area=dlp
+            // dlp-predefined-update, read only): an administrator, with his own SCM key
+            if( isset( $user['token'] ) || empty( $user['is_admin'] ) )
+                throw new ViewerException( 'not found', 404 );
+            $k = $this->q( 'SELECT * FROM user_keys WHERE kid = ? AND user_id = ?', array( self::str( $in['kid'] ?? '' ), $user['id'] ) )->fetch();
+            if( !$k || $k['kind'] !== 'scm' )
+                throw new ViewerException( 'kid: one of your SCM keys (Account, My API keys)', 400 );
+            if( ( $why = $this->networkRefusal( 'scm', $k['target'], $user ) ) !== null )
+                throw new ViewerException( $why, 403 );
+            $args = array( 'x-dlpref-key=' . $k['kid'], 'x-dlpref-target=' . $k['target'] );
+        }
         if( in_array( $type, array( 'object-merger', 'rule-merger', 'merger-possible-report' ), TRUE ) )
             $args = $this->mergerArgs( $user, $pid, $type, $in );
         // another pan-os-php image for a built-in run (stats, playbook): by its name in the list of the installation, as
@@ -353,6 +406,34 @@ trait ViewerAppJobs
             if( !is_string( $location ) || !preg_match( '/^[A-Za-z0-9 _.\-]{1,63}$/', $location ) )
                 throw new ViewerException( 'location: letters, digits, space and . _ - only', 400 );
             $args = array( 'location=' . $location, 'actions=display-bpa', 'json-to-folder', 'debugapi' );
+        }
+        // the device / network settings of the version against a rule set (type=config-validation, read only): the
+        // target is the firewall / Panorama itself, a template, a template stack (or every one), the stack of a firewall
+        if( $type === 'config-validation' )
+        {
+            unset( $in['bp'] );
+            $target = $in['target'] ?? 'device';
+            if( !is_string( $target ) || !preg_match( '/^(device|template-stack:any|(template|template-stack|firewall):[A-Za-z0-9][A-Za-z0-9 _.\-]{0,62})$/', $target ) )
+                throw new ViewerException( 'target: device | template:<name> | template-stack:<name> | template-stack:any | firewall:<serial>', 400 );
+            $area = $in['area'] ?? '';
+            if( !in_array( $area, array( '', null, 'device', 'network' ), TRUE ) )
+                throw new ViewerException( 'area: device | network (or empty: both)', 400 );
+            $args = array( 'target=' . $target );
+            if( $area !== '' && $area !== null )
+                $args[] = 'area=' . $area;
+            // a rule set of the project instead of the ones shipped with pan-os-php - checked again now
+            $rf = $in['rules'] ?? null;
+            if( $rf !== null && $rf !== '' )
+            {
+                $f = $this->fileGet( $p, $rf, 'validation' );
+                if( ( $why = self::validationRulesCheck( json_decode( (string)file_get_contents( $f['path'] ), TRUE ) ) ) !== null )
+                    throw new ViewerException( 'validation rules: ' . $why, 400 );
+                $args[] = 'rules=%FILES%/' . $f['file'];
+            }
+            if( !empty( $in['all'] ) )
+                $args[] = 'all';
+            // the report as result files of the run (its folder is the working directory)
+            $args[] = 'actions=validate/exportToHtml:config-validation.html/exportToJson:config-validation.json';
         }
         if( $type === 'diff' )
         {
@@ -498,8 +579,58 @@ trait ViewerAppJobs
                 if( $f['required'] && ( !isset( $in[$f['name']] ) || $in[$f['name']] === '' || $in[$f['name']] === array() ) )
                     throw new ViewerException( $f['name'] . ' is needed', 400 );
             // a run that needs an approval: only with every area of the newest plan approved - it gets a copy of that plan
-            $approved = ( $plugin['approval'] ?? null ) !== null ? $this->approvalGate( $p, $plugin ) : null;
-            $run = new ViewerPluginRun( $in, function( $fid, $kind ) use ( $p ) { return $this->fileGet( $p, $fid, $kind ); }, $plugin['fields'], $approved );
+            // (a review block: at least one item approved - the run gets the approval as a file and the run it belongs to)
+            $review = ( $plugin['approval']['kind'] ?? null ) === 'review' ? $this->reviewGate( $p, $plugin ) : null;
+            $approved = $review !== null ? $review['path'] : ( ( $plugin['approval'] ?? null ) !== null ? $this->approvalGate( $p, $plugin ) : null );
+            // a run that reaches the tenant of a role: the own SCM key of the person for that tenant, the network rules
+            $tenantArgs = ( $plugin['tenant'] ?? null ) !== null ? $this->pluginTenantCheck( $user, $p, $plugin ) : array();
+            // store: the secret store of the plug-in in this project - write members, a person (never an API token); one
+            // run that changes it at a time
+            if( ( $plugin['store'] ?? null ) !== null )
+            {
+                if( isset( $user['token'] ) )
+                    throw new ViewerException( 'a run that reads the secrets of the project is started by a person in the viewer, not by an API token', 403 );
+                if( ( $p['role'] ?? 'read' ) === 'read' )
+                    throw new ViewerException( 'not allowed: a run that reads the secrets of the project needs the project permission "write"', 403 );
+                if( $plugin['store'] === 'write' )
+                {
+                    $types = array_keys( array_filter( $this->pluginRuns(), function( $r ) use ( $plugin ) { return $r['plugin'] === $plugin['plugin'] && ( $r['store'] ?? null ) === 'write'; } ) );
+                    $busy = $this->q( "SELECT jid, type FROM jobs WHERE project_id = ? AND state IN ('waiting','queued','running','approval') AND type IN (" . implode( ',', array_fill( 0, count( $types ), '?' ) ) . ') LIMIT 1',
+                        array_merge( array( $p['id'] ), $types ) )->fetch();
+                    if( $busy !== FALSE )
+                        throw new ViewerException( 'another run that can change the secrets of the project is not finished yet ("' . ( $this->pluginRuns()[$busy['type']]['title'] ?? $busy['type'] )
+                            . '", run ' . substr( $busy['jid'], 0, 8 ) . ') - wait for it', 409 );
+                }
+            }
+            // follows: finishes what a run of another run type did - one of them must have ended in this project
+            if( ( $plugin['follows'] ?? null ) !== null && !$this->q( "SELECT 1 FROM jobs WHERE project_id = ? AND type = ? AND state IN ('done','failed') LIMIT 1", array( $p['id'], $plugin['follows'] ) )->fetch() )
+                throw new ViewerException( 'first "' . ( $this->pluginRuns()[$plugin['follows']]['title'] ?? $plugin['follows'] ) . '": no such run of this project has ended', 409 );
+            if( $review !== null )
+            {
+                // once: one run of this run type per approved result - what was sent is not sent again
+                if( !empty( $plugin['once'] ) )
+                {
+                    $was = $this->q( "SELECT jid, state, started FROM jobs WHERE project_id = ? AND type = ? AND args LIKE ? ORDER BY id DESC",
+                        array( $p['id'], $type, '%"x-approval-run=' . $review['jid'] . '"%' ) )->fetchAll();
+                    foreach( $was as $w )
+                        if( $w['state'] !== 'cancelled' || $w['started'] !== null )
+                            throw new ViewerException( 'this result was used already: "' . $plugin['title'] . '" ran for it (run ' . substr( $w['jid'], 0, 8 ) . ', ' . $w['state']
+                                . ') - what was sent is not sent again. Read the tenant again and make a new plan.', 409 );
+                }
+                // needs: a finished run of another run type by the same person for exactly this approval, not too old
+                if( ( $plugin['needs'] ?? null ) !== null )
+                {
+                    $before = $this->q( "SELECT jid FROM jobs WHERE project_id = ? AND type = ? AND user_id = ? AND state = 'done' AND finished >= ? AND args LIKE ? ORDER BY id DESC LIMIT 1",
+                        array( $p['id'], $plugin['needs']['run'], $user['id'], time() - $plugin['needs']['max_age'], '%"x-approval=' . $review['name'] . '"%' ) )->fetch();
+                    if( $before === FALSE )
+                        throw new ViewerException( 'first "' . ( $this->pluginRuns()[$plugin['needs']['run']]['title'] ?? $plugin['needs']['run'] ) . '": it must have finished without an error for exactly these approvals, '
+                            . 'started by you, not more than ' . (int)( $plugin['needs']['max_age'] / 60 ) . ' minutes ago', 409 );
+                }
+                $tenantArgs[] = 'x-approval=' . $review['name'];
+                $tenantArgs[] = 'x-approval-run=' . $review['jid'];
+            }
+            $run = new ViewerPluginRun( $in, function( $fid, $kind ) use ( $p ) { return $this->fileGet( $p, $fid, $kind ); }, $plugin['fields'], $approved,
+                $this->pluginRunReader( $p, $plugin, $review['jid'] ?? null ) );
             $args = ( $plugin['args'] )( $run );
             if( !is_array( $args ) )
                 throw new ViewerException( 'plug-in: no arguments', 500 );
@@ -507,7 +638,11 @@ trait ViewerAppJobs
                 if( !is_string( $a ) || strlen( $a ) > 4000 || preg_match( '/[\x00-\x1f]/', $a ) || preg_match( '/^(in|type|projectfolder)=/i', $a )
                     || ( preg_match( '/^out=/i', $a ) && strpos( $a, 'out=%JOB%/' ) !== 0 ) )
                     throw new ViewerException( 'plug-in: an argument is not allowed', 500 );
-            $args = array_values( $args );
+            // what the viewer notes for the job runner (never an argument of the tool): the key and tenant of the run, its approval
+            foreach( $args as $a )
+                if( preg_match( '/^x-(tenant-|approval)/', $a ) )
+                    throw new ViewerException( 'plug-in: an argument is not allowed', 500 );
+            $args = array_merge( array_values( $args ), $tenantArgs );
             if( !$plugin['bp'] )
                 unset( $in['bp'] );
             // another image for this run: one of the names of the installation (a request never names an image itself)
@@ -625,7 +760,7 @@ trait ViewerAppJobs
         // the file: <type>[-<rule / profile / device type>]-<action>.<format>, in the folder of the run
         $kind = '';
         foreach( $query as $q )
-            if( preg_match( '/^(ruletype|securityprofiletype|devicetype)=([a-z0-9-]+)$/', $q, $m ) && $m[2] !== 'any' )
+            if( preg_match( '/^(ruletype|securityprofiletype|profiletype|devicetype)=([a-z0-9-]+)$/', $q, $m ) && $m[2] !== 'any' )
                 $kind = '-' . $m[2];
         $file = null;
         if( $def['file'] )
@@ -637,7 +772,7 @@ trait ViewerAppJobs
         $args = array_merge( $query, array( 'actions=' . $action . ( count( $values ) ? ':' . implode( ',', $values ) : '' ) ) );
         $show = array( 'type' => $type, 'action' => $action, 'file' => $file, 'format' => $def['format'], 'args' => $named );
         foreach( $query as $q )
-            if( preg_match( '/^(location|template|ruletype|securityprofiletype|devicetype|filter)=(.*)$/s', $q, $m ) )
+            if( preg_match( '/^(location|template|ruletype|securityprofiletype|profiletype|devicetype|filter)=(.*)$/s', $q, $m ) )
                 $show[$m[1]] = $m[2];
         return array( $args, array( 'export' => $show ) );
     }
@@ -861,6 +996,50 @@ trait ViewerAppJobs
     }
 
     /**
+     * a sync (POST …/import/runs {sync: true, type, ruletype?, location?}): one list of the config viewer - a pan-os-php
+     * type, for rules its rule type - read again from the SCM tenant, of every folder / snippet / device or only of
+     * $in['location']; everything else comes from the export of the newest import of this project (scm-export
+     * config-sync= config-base=). The result is a new version. Returns area, location, base (run), tsg, kid (the
+     * user's key of the tenant, when none is given).
+     */
+    private function syncCheck( array $user, array $p, array $in ): array
+    {
+        require_once dirname( __FILE__ ) . '/../../sase/scm/lib/SCMPrismaAccessExport.php';
+        $type = self::str( $in['type'] ?? '' );
+        $ruletype = $type === 'rule' ? self::str( $in['ruletype'] ?? '' ) : '';
+        $area = $type . ( $ruletype !== '' ? ':' . $ruletype : '' );
+        if( !preg_match( '/^[a-z-]{1,40}(:[a-z]{1,30})?$/', $area ) || SCMPrismaAccessExport::configSyncTypes( $area ) === null )
+            throw new ViewerException( 'no sync for this list (' . $area . '): SCM has no type for it or the import does not read it - type: '
+                . implode( ', ', array_keys( SCMPrismaAccessExport::CONFIG_SYNC_AREAS ) ) . '; ruletype: ' . implode( ', ', array_keys( SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES ) ), 400 );
+        $location = self::str( $in['location'] ?? '' );
+        if( $location === '' || $location === 'any' )
+            $location = null;
+        elseif( strlen( $location ) > 200 || preg_match( '/[\x00-\x1f,]/', $location ) )
+            throw new ViewerException( 'location: the name of one folder / snippet / device', 400 );
+        // the newest import of the project whose export is still there: what the sync does not read comes from it
+        $base = null;
+        $tsg = null;
+        foreach( $this->q( "SELECT jid, args FROM jobs WHERE project_id = ? AND type = 'import' AND state = 'done' ORDER BY id DESC", array( $p['id'] ) )->fetchAll() as $j )
+        {
+            $t = self::runTarget( $j );
+            if( $t === null || $t[0] !== 'scm' || !preg_match( '/^[0-9]{1,20}$/', (string)$t[1] ) )
+                continue;
+            if( count( glob( $this->jobDir( $p, $j['jid'] ) . '/scm-export/' . $t[1] . '/*/manifest.json' ) ?: array() ) > 0 )
+            {
+                $base = $j['jid'];
+                $tsg = (string)$t[1];
+                break;
+            }
+        }
+        if( $base === null )
+            throw new ViewerException( 'a sync needs an SCM import of this project whose export is still there (Runs and project files) - run an import first', 409 );
+        $k = $this->q( "SELECT kid FROM user_keys WHERE user_id = ? AND kind = 'scm' AND target = ? ORDER BY id LIMIT 1", array( $user['id'], $tsg ) )->fetch();
+        if( !$k && self::str( $in['kid'] ?? '' ) === '' )
+            throw new ViewerException( 'you have no API key of the SCM tenant TSG ' . $tsg . ' - add one under Account, My API keys', 400 );
+        return array( 'area' => $area, 'location' => $location, 'base' => $base, 'tsg' => $tsg, 'kid' => $k ? $k['kid'] : null );
+    }
+
+    /**
      * an SCM import again from its export: only the conversion (type=scm-export-xml) on the JSON the run has already
      * downloaded - no network, no key. A failed import (the conversion failed), or a done one (a newer pan-os-php
      * converts more, e.g. the IKE / IPsec objects). The run is queued again (its run.log stays as run-<n>.log); when it
@@ -1005,25 +1184,149 @@ trait ViewerAppJobs
             'sensitive' => $done && $p['role'] !== 'read' && !isset( $user['token'] ) ? $this->sensitiveFiles( $p, $j ) : array() );
     }
 
-    /** @return array 'name', 'content' of one result file; server paths are replaced in the content */
-    public function jobFile( array $user, $pid, $jid, string $name ): array
+    /** a result file of a finished run by its name in the list of the run: 'run' (row of the run), 'name', 'size', 'path' */
+    private function jobFileEntry( array $user, $pid, $jid, string $name ): array
     {
         $p = $this->projectGet( $user, $pid, 'read' );
         self::needUnlimited( $p, 'a run' );
         $j = $this->jobRow( $p, $jid );
         if( !in_array( $j['state'], array( 'done', 'failed' ), TRUE ) )
             throw new ViewerException( 'the run is not finished', 409 );
+        // the name comes from the list of the folder, never from the request
         foreach( $this->jobFiles( $p, $j['jid'] ) as $f )
             if( $f['name'] === $name )
-            {
-                if( $f['size'] > self::JOB_FILE_MAX )
-                    throw new ViewerException( 'file too large', 413 );
-                // the name comes from the list of the folder, never from the request. A log / text: server paths hidden;
-                // a result (XML, HTML, JSON, CSV) as it is - a replacement would break it (the XML tree, a download)
-                $content = (string)file_get_contents( $this->jobDir( $p, $j['jid'] ) . '/' . $f['name'] );
-                return array( 'name' => basename( $f['name'] ), 'content' => preg_match( '/\.(xml|html?|json|csv)$/i', $f['name'] ) ? $content : $this->hidePaths( $content ) );
-            }
+                return $f + array( 'run' => $j, 'path' => $this->jobDir( $p, $j['jid'] ) . '/' . $f['name'] );
         throw new ViewerException( 'not found', 404 );
+    }
+
+    /** a result (XML, HTML, JSON, CSV) is sent as it is - a replacement would break it (the XML tree, a download); a log / text: server paths hidden */
+    private static function jobFileAsItIs( string $name ): bool
+    {
+        return (bool)preg_match( '/\.(xml|html?|json|csv)$/i', $name );
+    }
+
+    /** @return array 'name', 'content' of one result file; server paths are replaced in the content */
+    public function jobFile( array $user, $pid, $jid, string $name ): array
+    {
+        $f = $this->jobFileEntry( $user, $pid, $jid, $name );
+        // the content is held in memory (shown in the page, MCP): not a file of any size. The download: jobFileDownload()
+        if( $f['size'] > self::JOB_FILE_MAX )
+            throw new ViewerException( 'file too large', 413 );
+        $content = (string)file_get_contents( $f['path'] );
+        return array( 'name' => basename( $f['name'] ), 'content' => self::jobFileAsItIs( $f['name'] ) ? $content : $this->hidePaths( $content ) );
+    }
+
+    /**
+     * The download of one result file, of any size: a result (XML, HTML, JSON, CSV) is sent from the disk ('path'), never
+     * read into memory - an export of some hundred MB (exportToExcel of a large Panorama) can be downloaded. A log / text
+     * has its server paths replaced and is held in memory for that ('content', up to JOB_FILE_MAX).
+     * @return array 'name' and 'path' or 'content'
+     */
+    public function jobFileDownload( array $user, $pid, $jid, string $name ): array
+    {
+        $f = $this->jobFileEntry( $user, $pid, $jid, $name );
+        if( self::jobFileAsItIs( $f['name'] ) )
+            return array( 'name' => basename( $f['name'] ), 'path' => $f['path'] );
+        if( $f['size'] > self::JOB_FILE_MAX )
+            throw new ViewerException( 'file too large', 413 );
+        return array( 'name' => basename( $f['name'] ), 'content' => $this->hidePaths( (string)file_get_contents( $f['path'] ) ) );
+    }
+
+    /**
+     * One result file as a zip (<name>.zip with the file in it): the download of a large result in a fraction of its
+     * size - an HTML / XML / JSON export shrinks to about a tenth. Written to the folder of the run zips and removed by
+     * the caller once it is opened, as jobZip().
+     * @return array 'path' of the zip, 'name' of the download
+     */
+    public function jobFileZip( array $user, $pid, $jid, string $name ): array
+    {
+        $f = $this->jobFileEntry( $user, $pid, $jid, $name );
+        $asItIs = self::jobFileAsItIs( $f['name'] );
+        if( !$asItIs && $f['size'] > self::JOB_FILE_MAX )
+            throw new ViewerException( 'file too large', 413 );
+        $path = $this->runZipPath( $f['size'] );
+        // some hundred MB are compressed
+        set_time_limit( 900 );
+        $zip = new ZipArchive();
+        $ok = $zip->open( $path, ZipArchive::CREATE | ZipArchive::EXCL ) === TRUE;
+        if( $ok )
+            $ok = $asItIs ? $zip->addFile( $f['path'], basename( $f['name'] ) ) : $zip->addFromString( basename( $f['name'] ), $this->hidePaths( (string)file_get_contents( $f['path'] ) ) );
+        if( !$ok || !$zip->close() )
+        {
+            if( is_file( $path ) )
+                unlink( $path );
+            throw new ViewerException( 'the zip can not be written', 500 );
+        }
+        return array( 'path' => $path, 'name' => preg_replace( '/[^A-Za-z0-9._-]/', '_', basename( $f['name'] ) ) . '.zip' );
+    }
+
+    /** the path of a new zip in the folder of the run zips (central/run-zip); zips of before are removed, the free disk space is checked */
+    private function runZipPath( int $bytes ): string
+    {
+        self::needZip();
+        $tmp = $this->dataDir . '/central/run-zip';
+        if( !is_dir( $tmp ) && !mkdir( $tmp, 0700, TRUE ) )
+            throw new ViewerException( 'the folder of the zip can not be made', 500 );
+        // zips of before (cut off while they were made): not kept
+        foreach( (array)glob( $tmp . '/*' ) as $old )
+            if( is_file( $old ) && time() - (int)filemtime( $old ) > 3600 )
+                @unlink( $old );
+        $free = disk_free_space( $tmp );
+        if( $free !== FALSE && $bytes > $free )
+            throw new ViewerException( 'not enough free disk space for the zip', 507 );
+        return $tmp . '/' . bin2hex( random_bytes( 8 ) ) . '.zip';
+    }
+
+    /**
+     * every result file of a finished run as one zip, with the folders of the run - for an SCM import its whole export
+     * (scm-export/<TSG>/<time>/…, usable again with in=scm-export://<folder>), run.log and out.xml. Also for a run of
+     * before: the files stay with the run until it is deleted. The same files as in the list (jobFiles(): nothing
+     * hidden, no key store, no sensitive result), logs / texts without the paths of the server.
+     * @return array{path:string,name:string,files:int}
+     */
+    public function jobZip( array $user, $pid, $jid ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        self::needUnlimited( $p, 'a run' );
+        $j = $this->jobRow( $p, $jid );
+        if( !in_array( $j['state'], array( 'done', 'failed' ), TRUE ) )
+            throw new ViewerException( 'the run is not finished', 409 );
+        $files = $this->jobFiles( $p, $j['jid'] );
+        if( count( $files ) === 0 )
+            throw new ViewerException( 'the run has no result files', 404 );
+        $path = $this->runZipPath( (int)array_sum( array_column( $files, 'size' ) ) );
+        // a large export: thousands of files
+        set_time_limit( 600 );
+        $dir = $this->jobDir( $p, $j['jid'] );
+        $zip = new ZipArchive();
+        $ok = $zip->open( $path, ZipArchive::CREATE | ZipArchive::EXCL ) === TRUE;
+        $left = array();
+        foreach( $ok ? $files : array() as $f )
+        {
+            // as jobFile(): a result as it is, a log / text without the paths of the server
+            if( preg_match( '/\.(xml|html?|json|csv)$/i', $f['name'] ) )
+                $ok = $zip->addFile( $dir . '/' . $f['name'], $f['name'] );
+            elseif( $f['size'] > self::JOB_FILE_MAX )
+                $left[] = $f['name'];
+            else
+                $ok = $zip->addFromString( $f['name'], $this->hidePaths( (string)file_get_contents( $dir . '/' . $f['name'] ) ) );
+            if( !$ok )
+                break;
+        }
+        if( $ok && count( $left ) > 0 )
+            $ok = $zip->addFromString( 'NOT-IN-THIS-ZIP.txt', "too large (more than " . ( self::JOB_FILE_MAX / 1048576 ) . " MB):\n" . implode( "\n", $left ) . "\n" );
+        if( !$ok || !$zip->close() )
+        {
+            if( is_file( $path ) )
+                unlink( $path );
+            throw new ViewerException( 'the zip can not be written', 500 );
+        }
+        // SCM: named by the tenant and the time of the export
+        $name = 'run-' . $j['type'] . '-' . substr( $j['jid'], 0, 8 );
+        foreach( $files as $f )
+            if( preg_match( '#^scm-export/([0-9]{1,20})/([0-9]{8}-[0-9]{6})/#', $f['name'], $m ) )
+                $name = 'scm-export-' . $m[1] . '-' . $m[2];
+        return array( 'path' => $path, 'name' => preg_replace( '/[^A-Za-z0-9._-]/', '_', $name ) . '.zip', 'files' => count( $files ) - count( $left ) );
     }
 
     /** the result file of a stats run with its figures (type=stats … json-to-folder debugapi) */
@@ -1480,5 +1783,46 @@ trait ViewerAppJobs
         // visibility not 100 % in A or B, with the value of both (compare-stats-not-100 of type=playbook-validation)
         return array( 'a' => $a['run'], 'b' => $b['run'], 'not_full' => StatsCompare::notFullBoth( $a['json'], $b['json'] ),
             'not_full_excluded' => StatsCompare::NOT_FULL_EXCLUDE ) + $r;
+    }
+    /**
+     * a run type of a plug-in with 'tenant' (role, write): the role of the project and its tenant, the own SCM key of
+     * the person for that tenant and the network rules - as an import, when the run is queued; the job runner checks
+     * all of it again when the run starts (pluginTenantSteps). A run that writes: only into a role marked 'write', only
+     * started by a person (never an API token), one at a time per project.
+     * @return string[] x-tenant-… arguments of the run (references only, no secret)
+     */
+    private function pluginTenantCheck( array $user, array $p, array $plugin ): array
+    {
+        $t = $plugin['tenant'];
+        $r = self::rolesOf( $p )[$t['role']] ?? null;
+        if( $r === null || $r['kind'] !== 'scm' )
+            throw new ViewerException( 'this run needs a project with the role "' . $t['role'] . '" (an SCM tenant) - the project type of the plug-in', 409 );
+        if( $r['target'] === null || !preg_match( '/^[0-9]{1,20}$/', (string)$r['target'] ) )
+            throw new ViewerException( 'the role ' . $r['title'] . ' is not bound to a tenant yet - import the tenant with this role first', 409 );
+        if( $t['write'] )
+        {
+            if( empty( $r['write'] ) || !self::writeAllowed( $p, 'scm', (string)$r['target'] ) )
+                throw new ViewerException( 'this project does not write into ' . $r['title'] . ' (the role is read only)', 403 );
+            if( isset( $user['token'] ) )
+                throw new ViewerException( 'a run that writes into a tenant is started by a person in the viewer, not by an API token', 403 );
+            if( ( $p['role'] ?? 'read' ) === 'read' )
+                throw new ViewerException( 'a run that writes into a tenant needs write permission in the project', 403 );
+            $busy = $this->q( "SELECT jid FROM jobs WHERE project_id = ? AND state IN ('waiting','queued','running') AND args LIKE '%\"x-tenant-write=yes\"%' ORDER BY id LIMIT 1", array( $p['id'] ) )->fetch();
+            if( $busy )
+                throw new ViewerException( 'a run that writes into a tenant is already queued / running in this project (run ' . substr( $busy['jid'], 0, 8 ) . ')', 409 );
+        }
+        $k = $this->q( "SELECT * FROM user_keys WHERE user_id = ? AND kind = 'scm' AND target = ?", array( $user['id'], (string)$r['target'] ) )->fetch();
+        if( $k === FALSE )
+            throw new ViewerException( 'you have no SCM key of ' . $r['title'] . ' (TSG ' . $r['target'] . ') - the run uses your own key: Account, My API keys', 409 );
+        if( isset( $user['token'] ) )
+            $this->tokenKeyCheck( $user, $k, 'read' );
+        // the order of the reasons as for an import: installation, project, target
+        if( !$this->networkGet()['enabled'] )
+            throw new ViewerException( (string)$this->networkRefusal( 'scm', (string)$r['target'], $user ), 403 );
+        if( empty( $p['network'] ) )
+            throw new ViewerException( 'network is off for this project (the owner turns it on)', 403 );
+        if( ( $why = $this->networkRefusal( 'scm', (string)$r['target'], $user ) ) !== null )
+            throw new ViewerException( $why, 403 );
+        return array( 'x-tenant-key=' . $k['kid'], 'x-tenant-target=scm:' . $r['target'], 'x-tenant-role=' . $t['role'], 'x-tenant-write=' . ( $t['write'] ? 'yes' : 'no' ) );
     }
 }

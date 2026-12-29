@@ -26,6 +26,9 @@
  */
 class SharedGatewayStore extends ObjStore
 {
+    // declared: it was made at run time ("Creation of dynamic property" is deprecated since PHP 8.2, an error in PHP 9)
+    public $fastMemToIndex = array();
+    public $fastNameToIndex = array();
 
     /** @var null|PANConf */
     public $owner;
@@ -95,6 +98,11 @@ class SharedGatewayStore extends ObjStore
      */
     public function newSharedGateway($name)
     {
+        // a shared gateway is a VirtualSystem of this store (load_from_domxml); to make a new one is not built - the
+        // code below names a class SharedGateway that does not exist and the template of a DHCP entry
+        derr( "a shared gateway can not be created: not supported", null, FALSE );
+        return null;
+
         foreach( $this->SharedGateways() as $vr )
         {
             if( $vr->name() == $name )
@@ -155,9 +163,8 @@ class SharedGatewayStore extends ObjStore
     {
         if( $this->xmlroot === null )
         {
-            $xml = DH::findFirstElementOrCreate('devices', $this->owner->xmlroot);
-            $xml = DH::findFirstElementOrCreate('entry', $xml);
-            $xml = DH::findFirstElementOrCreate('network', $xml);
+            // SCM folder / snippet / device: devices/entry[@name='localhost.localdomain']/network (SCMCommon)
+            $xml = SCMCommon::storeNetworkRoot( $this->owner );
 
             $this->xmlroot = DH::findFirstElementOrCreate('shared-gateway', $xml);
         }

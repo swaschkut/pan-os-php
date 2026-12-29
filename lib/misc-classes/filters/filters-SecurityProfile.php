@@ -1079,7 +1079,7 @@ RQuery::$defaultFilters['securityprofile']['dns-security']['operators']['is.best
         if( is_string($object) || ($object->secprof_type != 'spyware' && $object->secprof_type != 'dns-security' ))
             return null;
 
-        return PH::bpCombine( array( $object->spyware_dns_security_best_practice(), $object->spyware_advanced_dns_security_best_practice() ) );
+        return $object->bpCombineRead( function() use ( $object ) { return array( $object->spyware_dns_security_best_practice(), $object->spyware_advanced_dns_security_best_practice() ); } );
     },
     'arg' => false,
     'help' => "'securityprofiletype=spyware' e.g. 'filter=(dns-security is.best-practice)'"
@@ -1092,7 +1092,7 @@ RQuery::$defaultFilters['securityprofile']['dns-security']['operators']['is.visi
         if( is_string($object) || ($object->secprof_type != 'spyware' && $object->secprof_type != 'dns-security' ))
             return null;
 
-        return PH::bpCombine( array( $object->spyware_dns_security_visibility(), $object->spyware_advanced_dns_security_visibility() ) );
+        return $object->bpCombineRead( function() use ( $object ) { return array( $object->spyware_dns_security_visibility(), $object->spyware_advanced_dns_security_visibility() ); } );
     },
     'arg' => false,
     'help' => "'securityprofiletype=spyware' e.g. 'filter=(dns-security is.visibility)'"

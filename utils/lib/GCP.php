@@ -60,7 +60,7 @@ class GCP extends UTIL
         $this->supportedArguments['actions'] = Array('niceName' => 'actions', 'shortHelp' => 'specify the action the script should trigger', 'argDesc' => 'actions=grep');
 
 
-        $this->usageMsg = PH::boldText('USAGE: ')."php ".basename(__FILE__)." cluster=paas-f1 actions=grep tenantid=expedition";
+        $this->usageMsg = PH::boldText('USAGE: ')."php ".basename(__FILE__)." cluster=paas-f1 actions=grep tenantid=XYZ";
 
 
         $this->prepareSupportedArgumentsArray();
@@ -131,7 +131,6 @@ class GCP extends UTIL
 
             $actionArray = array();
             $actionArray[] = "grep";
-            $actionArray[] = "expedition-log";
             $actionArray[] = "upload";
             $actionArray[] = "download";
             $actionArray[] = "validation";
@@ -147,7 +146,6 @@ class GCP extends UTIL
             PH::print_stdout();
             PH::print_stdout( " - possible actions=XYZ");
             PH::print_stdout( "   - actions=grep tenantid=XYZ");
-            PH::print_stdout( "   - actions=expedition-log tenantid=090");
             PH::print_stdout( "   - actions=upload tenantid=FULL");
             PH::print_stdout( "   - actions=download tenantid=FULL");
             PH::print_stdout( "   - actions=validation tenantid=XYZ validation-command='XYZ'");
@@ -208,66 +206,6 @@ class GCP extends UTIL
             #if( count( $kubectlArray ) == 1 )
             #    $this->execCLI( $kubectlArray[0], $output, $retValue);
         }
-        elseif( $action == "expedition-log" )
-        {
-            $tmpArray = $this->createKubectl( "expedition", $namespace, "-- cat /var/log/expedition.log" );
-            $cliArray2[] = $tmpArray[0];
-
-
-            foreach( $cliArray2 as $cli )
-            {
-                $grepStringExpedition = "Done with executing the expedition convertor ";
-                $grepStringExpedition2 = $tenantID;
-
-                $this->execCLI($cli, $output, $retValue);
-
-                $checkCAT = FALSE;
-                if( strpos($cli, "-- cat") !== FALSE )
-                    $checkCAT = TRUE;
-
-                foreach( $output as $line )
-                {
-                    if( !$checkCAT || ($checkCAT && strpos($line, $grepStringExpedition) !== FALSE) )
-                    {
-                        $string = '   ##  ';
-                        $string .= $line;
-
-                        PH::print_stdout($string);
-                        PH::print_stdout();
-
-                        $test = explode($grepStringExpedition, $line);
-                        $test = explode($grepStringExpedition2, $test[1]);
-                        if( isset($test[1]) )
-                        {
-                            $test = explode(":", $test[1]);
-                            $test = explode('"', $test[1]);
-
-                            $tmpTenantid = trim($test[0]);
-
-                            PH::print_stdout( $tmpTenantid );
-
-                            $tenant_exec_array = $this->createKubectl( $tmpTenantid, $namespace );
-                            if( $tenant_exec_array === null )
-                            {
-                                PH::print_stdout( "Tenant: '".$tmpTenantid."' not FOUND as a pod on cluster: ".$cluster );
-                                PH::print_stdout();
-                            }
-                            else
-                            {
-                                foreach($tenant_exec_array as $tenant_exec)
-                                {
-                                    PH::print_stdout();
-                                    PH::print_stdout( $tenant_exec );
-                                    PH::print_stdout();
-                                }
-                            }
-                        }
-                        else
-                            PH::print_stdout( "Tenant: '".$tenantID."' not FOUND for successful migration" );
-                    }
-                }
-            }
-        }
         elseif( $action == "upload" )
         {
             if( $inputconfig === null )
@@ -284,13 +222,7 @@ class GCP extends UTIL
             $tmpArray = explode( "/", $outputfilename );
             if( count( $tmpArray ) > 1 )
                 derr( "argument 'out=FILENAME' is only with FILENAME not a PATH allowed" );
-            if( strpos( $tenantID, "expedition" ) !== False )
-            {
-                $container = "expedition";
-                $this->configPath = "/tmp/";
-            }
-            else
-                $container = substr($tenantID, 0, -2);
+            $container = substr($tenantID, 0, -2);
 
             $cli = "kubectl ".$this->insecureValue." cp ".escapeshellarg( $inputconfig )." -c ".$container." ".escapeshellarg( $tenantID.":".$this->configPath.$outputfilename ). " -n ".$namespace;
             $this->execCLIWithOutput( $cli );
@@ -305,13 +237,7 @@ class GCP extends UTIL
             if( count( $tmpArray ) > 1 )
                 derr( "argument 'in=FILENAME' is only with FILENAME not a PATH allowed" );
 
-            if( strpos( $tenantID, "expedition" ) !== False )
-            {
-                $container = "expedition";
-                $this->configPath = "/tmp/";
-            }
-            else
-                $container = substr($tenantID, 0, -2);
+            $container = substr($tenantID, 0, -2);
 
             $cli = "kubectl ".$this->insecureValue." exec ".$tenantID." -c ".$container." -n ".$namespace." -- cat ".escapeshellarg( $this->configPath.$inputconfig )." > ".escapeshellarg( $outputfilename );
             $this->execCLIWithOutput( $cli );
@@ -323,13 +249,7 @@ class GCP extends UTIL
                 derr( "argument 'validation-command=COMMAND' is not specified" );
 
 
-            if( strpos( $tenantID, "expedition" ) !== False )
-            {
-                $container = "expedition";
-                $this->configPath = "/tmp/";
-            }
-            else
-                $container = substr($tenantID, 0, -2);
+            $container = substr($tenantID, 0, -2);
 
             $cli = "kubectl ".$this->insecureValue." exec ".$tenantID." -c ".$container." -n ".$namespace." -- ".$validation_command;
 
@@ -345,17 +265,9 @@ class GCP extends UTIL
         }
         elseif( $action == "image-validation" )
         {
-            if( strpos( $tenantID, "expedition" ) !== False )
-            {
-                $container = "expedition";
-                $this->configPath = "/tmp/";
-            }
-            else
-                $container = substr($tenantID, 0, -2);
+            $container = substr($tenantID, 0, -2);
 
             $cli = "kubectl ".$this->insecureValue." describe pod ".$tenantID." -n ".$namespace." | grep 'Image: '";
-
-            //describe pod expedition-77b4c645b9-sxqrp | grep Image
 
             $this->execCLI($cli, $output, $retValue);
 
@@ -539,9 +451,7 @@ class GCP extends UTIL
         {
             foreach( $tenantIDarray as $tenantID )
             {
-                if( strpos( $tenantID, "expedition" ) !== FALSE )
-                    $tenant_exec = "kubectl ".$this->insecureValue." exec -it " . $tenantID . " -c expedition -n ".$namespace;
-                elseif( strpos( $tenantID, "mgmtsvc" ) !== FALSE )
+                if( strpos( $tenantID, "mgmtsvc" ) !== FALSE )
                     $tenant_exec = "kubectl ".$this->insecureValue." exec -it " . $tenantID . " -c mgmtsvc -n ".$namespace;
                 elseif( strpos( $tenantID, "togglesvc" ) !== FALSE )
                     $tenant_exec = "kubectl ".$this->insecureValue." exec -it " . $tenantID . " -c togglesvc -n ".$namespace;

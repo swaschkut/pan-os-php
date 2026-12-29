@@ -128,6 +128,9 @@ class DeviceCloud
     /** @var LogProfileStore */
     public $LogProfileStore = null;
 
+    /** @var VariableStore|null the variables defined here (VariableUses::bind, once the configuration is loaded) */
+    public $variableStore = null;
+
     /** @var CertificateStore */
     public $certificateStore = null;
 
@@ -459,7 +462,11 @@ class DeviceCloud
 
                 $snippetObj = $this->owner->findSnippet( $snippetName );
                 if( $snippetObj !== null && !isset($this->attachedSnippets[$snippetObj->name()]) )
+                {
                     $this->attachedSnippets[$snippetObj->name()] = $snippetObj;
+                    // as Container::addSnippet(): the snippet knows where it is attached ( "attached to", "Buckbeak full" )
+                    $snippetObj->addReference($this);
+                }
             }
         }
 
@@ -1181,6 +1188,7 @@ class DeviceCloud
                 DH::createElement($snippetsXMLNode, 'member', $snippetObj->name());
 
             $snippetObj->addReference($this);
+            Snippet::$attachments++;
         }
     }
 

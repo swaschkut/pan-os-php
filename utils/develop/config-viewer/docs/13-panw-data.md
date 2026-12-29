@@ -56,7 +56,138 @@ for a migration. On the command line the lines are below the row (`type=panw-dat
 API has them as a list too (`port_list`: interfaces, from, to, count, physical, types, connector, speed, notes, source
 page / derived).
 
+**Compare, numbers**: a row whose values are all one number of one unit (7.5 Gbps, 2,200,000) shows a bar below each
+value - its share of the largest value of the row. **Check a requirement with growth** above the table: choose a limit
+(a row of plain numbers: rules, objects, sessions …), what you need today and the growth expected - per model what
+remains or how far it is over the limit (calculated in the page, nothing stored). A value that is no single number
+("1/11", a text) stays a text, without bar. The API has the numbers per row: `num` (unit `bps` in Mbps, `B` in MB or
+none; `max`; `p0` …), `short` ("7.5 Gbps", "2.2M") and `figure` (the label of a key figure).
+
 The data ports come with the next **Update** of Hardware.
+
+**Cards of a chassis** (PA-5450, PA-7000 Series, PA-7500): the update also reads the chapter of the cards of the hardware
+reference ("… Module and Interface Card Information", PA-7500: "… Card Descriptions"). In the view of a model every card is a tab of its own next to
+product view / front panel / back panel - the drawing of the card and its components (ports, LEDs, levers), with
+markers where a marker file exists. The API: `cards` (id `card:<key>`, label, title, files) and the components of a
+card as `parts` of panel `card:<key>`. Comes with the next **Update** of Hardware. The cards are shown for the models
+the chapter names (PA-5450 of the PA-5400 Series); a drawing of a card in one chassis (SMC of the PA-7080) for that model.
+
+**AC / DC**: a panel the reference draws with AC and with DC power supplies (PA-7050, PA-7080) shows one drawing at a
+time - buttons **AC power** / **DC power**. The table of components is the one of the AC model.
+
+**Specifications**: the update reads the pages of the specifications of a hardware reference (electrical - power
+supplies, input voltage, power consumption, current -, physical, environmental, miscellaneous, and the power of the
+cards of a chassis). A model shows them as a block **Specifications** (electrical opened); where a value is given per
+model, only the lines of this model. The API: `specs` (kind, title, page, items: name + lines, or columns + rows) and
+`power` ("AC / DC", "AC", "DC" - by the electrical specifications; empty before the first update with them).
+
+**Which drawing belongs to which model**: the reference shows one drawing per group of models and often names only one
+of them. A drawing belongs to the models of the component table of its panel - found by the file name of the picture
+(`pa-5540-5550-front-view`), the title of its page, the text before it. A drawing named after the family is the one of
+every model without a drawing of its own.
+
+**Product pictures**: the vendor shows them on a black background; the update makes the background white and cuts the
+picture to the device. This needs the PHP extension GD (`php -m | grep gd`); without it the pictures stay black and the
+update says so in its warnings.
+
+### Hardware | Explorer
+
+A second tab of the hardware, next to its table: the **same data** (nothing is downloaded twice, no update of its own),
+prepared per model. Address: `#page=panw-data&source=hardware&view=explorer[&model=<key>][&panel=back][&part=front:5]`.
+
+* **Overview**: the families as tiles (picture, number of models, "end of sale announced for some models"), the families
+  at their end of sale below; search by model or family. A click on a model opens its page.
+* **Model page**: life cycle, key figures, the views (product / front / back panel) with the components next to the
+  drawing, the **capacity limits** of the source Compare by group with a filter, **Check a requirement with growth**
+  against one limit, the documents of the vendor; "Change model" at the top.
+* **Markers on a drawing**: buttons over the drawing, one per component or group of components - a click selects the
+  components in the list and shows their description; a click in the list lights the marker. The vendor pages give the
+  drawing with numbered call-outs and the table, not the position of a call-out in the picture: positions are files of
+  our own in `lib/resources/panw-hardware/drawings/` (see its `README.md`), one per drawing, named after the picture of
+  the vendor - a marker sits on the call-out. pan-os-php ships them for the current firewall families; without a file
+  the drawing and the list are shown without markers. Administrators: the button **Marker positions** of a model - every click on the drawing prints one
+  line (x / y in percent) for that file.
+* **Texts of our own, notes, review date** per model: `lib/resources/panw-hardware/models/<key>.json`.
+* **Data check** (administrators): the models with gaps - no front panel drawing, no components, a broken file, a marker
+  without valid position. The rows of the API carry it as `missing`, the markers as `pins`.
+
+### One model: panels and components
+
+A click on a **model** of the table (or a search that finds one model) opens its view above the table:
+
+* **Product view / Front panel / Back panel**: the picture of the family and the drawings of the hardware reference
+  (click: large). A drawing that the reference uses for several models says so (**Shared drawing** · PA-3220 / PA-3250 /
+  PA-3260); a drawing without a model in the reference is the one of the family.
+* next to the drawing its **components**, numbered as in the drawing - every row of the panel table of the reference, not
+  only the data ports: HA1 / HSCI, MGT, console, USB, LEDs on the front; drives, fans, power on the back. Each with a
+  short form (`12 × RJ-45 10M/100M/1G`) where the description names number, connector and speed, and a category (data
+  port, high availability, management, console, USB, status, power, cooling, storage, wireless, other).
+* a click on a component shows the description of the reference below the drawing.
+* end of sale / end of life / last supported OS / replacement of the model, the documents.
+
+* the **key figures** of the model above the views (firewall throughput, threat prevention, IPsec VPN, max sessions,
+  new sessions per second) - the values of the source Compare, when it has data of the model; **Compare** opens the
+  model there.
+
+The numbers are the ones the vendor prints in the drawing; the drawing itself is not changed (no markers of our own).
+The API has the same per row: `back`, `back_exact`, `shared`, `shared_back`, `parts` (panel, item, name, category,
+summary, text). Families with a PDF only and chassis have no components. Back panel and components come with the next
+**Update** of Hardware (more pages are read: the back panel pages of every reference).
+
+## Licences
+
+The group **Licences** shows the part numbers of a public price list of Palo Alto Networks products - prepared so that
+the licences of a model can be read:
+
+* view **overview** (default): one row per licence - what it covers, what it replaced (Threat Prevention ->
+  Advanced Threat Prevention ...), the bundles it is part of (for a bundle: the licences it holds), the models it is
+  sold for and the list price of one year. With the filter **Model** (`PA-440`): the licences of that model. The
+  licences of the firewalls / appliances are one row each for all models; every other product line of the list
+  (Prisma Access, XSIAM, Cortex XDR, CloudGenix ...) has one row per licence (its part number without term, renewal,
+  HA pair, lab) with a short name, the description and its price. The filter **Family** chooses a series of the
+  firewalls (PA-400 Series) or a product line (Prisma Access).
+* view **part numbers**: every part number with model, licence, kind (subscription, bundle, support, hardware, spare,
+  lab, accessory, service), term, renewal, HA pair, lab / NFR, the list prices and its description.
+* view **matrix**: model x licence - per model the price of its main product and of every licence and support level for
+  one year and one device.
+* **Composition**: an offer of your own. Choose the model and its main product (PA-5450: AC or DC system), one device or
+  an **HA pair** (the second device gets the HA part numbers of the list - a licence without one: full price and a
+  warning), how many, the term (1 / 3 / 5 years) and renewal (existing devices: no hardware). The page then lists what
+  can be added to that model - bundles (with what they hold), subscriptions, support levels - with the price of the
+  first device and of the HA device; **Add** puts it into the composition, **Remove** takes it out. The licences of a
+  chosen bundle are not added a second time. Further part numbers (virtual systems, rack kit ...) by their number. Hardware
+  and support count per device, a subscription per firewall / HA pair (first device + HA device). The total in USD and
+  CAD; the address of the page keeps the choice (a link to send). A model the list has no main product for (end of sale)
+  can still be composed with licences and support.
+  **lab unit**: the lab unit of the model (`PAN-PA-410-LAB`) as main product and the lab part numbers of the licences
+  (lab bundle, lab subscriptions); support is the one of the device.
+
+The filter **Model** takes the model itself (`PA-410` is not `PA-410R`); `PA-4*` takes every model that starts so.
+
+In **Hardware | Explorer** the page of a model shows a block **Licences** (bundles, subscriptions and support with the
+price of one year for one device and for the HA device) with the button **Compose an offer**; a model that is not in the
+price list says so.
+
+**Origin of the data**: above the table the page names the price list the data comes from (its address), when it was
+downloaded, its effective date (when the list says it) and the number of part numbers; every row names its list and the
+day of the download in the column **Source**. The prices are list prices of that list - no offer.
+
+What a subscription covers (column **Includes**) is a summary of pan-os-php (`lib/resources/panw-licences/licences.json`);
+what a bundle holds is read from the description of its part number.
+
+The price list is a PDF: the update downloads it and reads it with `pdftotext` (package `poppler-utils`, part of the
+docker image). Nothing of a price list is shipped with pan-os-php. An administrator puts the host of the list
+(`webobjects2.cdw.com`) on the allow list; in offline mode it counts as internet.
+
+**Price lists of the installation** (administrator): the field **Price lists** of the update takes the addresses, one
+per line (`default`: the list of pan-os-php). The first list wins; a second one is compared with it (column / filter
+**Lists**). The next update - also **Update all** - reads the same lists again. Every host has to be on the allow list;
+in offline mode there is no update.
+
+Command line: `pan-os-php type=panw-data source=licences calc model=PA-440 ha=yes term=3 subscriptions=ATP,AWF support=PREM`
+(the composition), `pan-os-php type=panw-data source=licences update`, another list or two lists to compare:
+`update start=<url>[,<url>]` - a part number is then taken from the first list that has it, and the column / filter
+**Lists** says what differs: only in list 1, only in list 2, price changed.
 
 ## Threat Vault website: your Palo Alto Networks sign-in
 

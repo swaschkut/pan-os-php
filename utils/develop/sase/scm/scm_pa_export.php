@@ -21,8 +21,10 @@
 // Mobile Users (GlobalProtect), Prisma Browser, IAM (documentation), config (folders / snippets, objects, security) + migration checklist
 // see utils/develop/sase/scm/README_pa_export.md
 //
-// php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...] [debugapi]
+// php utils/develop/sase/scm/scm_pa_export.php in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam,dlp,cie,tenant] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...] [debugapi]
 
+// the repository root on the include path: the script also starts from another folder and without include_path in php.ini
+set_include_path( dirname(__FILE__) . '/../../../../' . PATH_SEPARATOR . get_include_path() );
 require_once("lib/pan_php_framework.php");
 require_once("utils/lib/UTIL.php");
 require_once(dirname(__FILE__) . "/lib/SCMPrismaAccessExport.php");
@@ -44,14 +46,21 @@ $supportedArguments['mu-folder'] = Array('niceName' => 'mu-folder', 'shortHelp' 
 $supportedArguments['container'] = Array('niceName' => 'container', 'shortHelp' => 'config area: comma separated folder / snippet names to export (default: all containers; the hierarchy is always exported)', 'argDesc' => '[name1,name2]');
 $supportedArguments['config-types'] = Array('niceName' => 'config-types', 'shortHelp' => 'config area: comma separated object types, e.g. addresses,security-rules (default: all)', 'argDesc' => '[type1,type2]');
 $supportedArguments['config-scope'] = Array('niceName' => 'config-scope', 'shortHelp' => 'config area: comma separated groups ' . implode(",", SCMPrismaAccessExport::CONFIG_GROUPS) . ' (default: all)', 'argDesc' => '[group1,group2]');
-$supportedArguments['config-mode'] = Array('niceName' => 'config-mode', 'shortHelp' => 'config area: all (default, every container is queried directly - complete) | leaf (only the deepest folders, faster - not complete: the SCM API may leave out inherited objects of a parent folder in the answer of a child folder)', 'argDesc' => 'leaf|all');
+$supportedArguments['config-sync'] = Array('niceName' => 'config-sync', 'shortHelp' => 'config area: only the SCM types of one list of pan-os-php / the config viewer: ' . implode(",", array_keys(SCMPrismaAccessExport::CONFIG_SYNC_AREAS)) . '; one rule type: rule:security|' . implode("|", array_slice(array_keys(SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES), 1)) . ' - with config-base= a sync', 'argDesc' => '[type]');
+$supportedArguments['config-base'] = Array('niceName' => 'config-base', 'shortHelp' => 'config area, sync: an earlier export folder of the same tenant (<outdir>/<TSG_ID>[/<timestamp>]) - what this run does not read (config-sync= / config-types= / container=) is taken from it, the new export folder holds the whole configuration again', 'argDesc' => '[directory]');
+$supportedArguments['config-mode'] = Array('niceName' => 'config-mode', 'shortHelp' => 'config area: leaf (default: the deepest folders and every snippet are queried, every folder in between is checked by count and queried directly if its count differs - complete) | all (every container is queried directly - slow)', 'argDesc' => 'leaf|all');
 $supportedArguments['config-devices'] = Array('niceName' => 'config-devices', 'shortHelp' => 'config area: also export device folders (type cloud / on-prem)');
-$supportedArguments['config-parallel'] = Array('niceName' => 'config-parallel', 'shortHelp' => 'config area: concurrent API requests (default 8, 1 = sequential)', 'argDesc' => 'N');
-$supportedArguments['config-page-size'] = Array('niceName' => 'config-page-size', 'shortHelp' => 'config area: entries per API page (default 1000; the server may cap it)', 'argDesc' => 'N');
+$supportedArguments['config-parallel'] = Array('niceName' => 'config-parallel', 'shortHelp' => 'config area: concurrent API requests (default 16, lowered to 8 after HTTP 429; 1 = sequential)', 'argDesc' => 'N');
+$supportedArguments['config-page-size'] = Array('niceName' => 'config-page-size', 'shortHelp' => 'config area: entries per API page (default 10000; the server may cap it)', 'argDesc' => 'N');
 $supportedArguments['config-internal'] = Array('niceName' => 'config-internal', 'shortHelp' => 'config area: security profile sections only the internal UI API returns (decoder, inline ML, inline cloud analysis, rule action default, advanced DNS) -> config/internal/<type>.json (default yes; host: ui-api-host=)', 'argDesc' => 'yes|no');
 $supportedArguments['config-heavy-types'] = Array('niceName' => 'config-heavy-types', 'shortHelp' => 'config area: also export types whose answers contain the whole predefined catalog per folder (applications) - very slow');
 $supportedArguments['config-predefined-snippets'] = Array('niceName' => 'config-predefined-snippets', 'shortHelp' => 'config area: also export predefined snippets (large)');
-$supportedArguments['ui-api-host'] = Array('niceName' => 'ui-api-host', 'shortHelp' => 'explicit-proxy area and config-internal: internal UI API host of the tenant region (default ' . SCMPrismaAccessExport::UI_API_HOST_DEFAULT . ', see browser developer tools: requests to /api/config/v9.2/...)', 'argDesc' => '[host]');
+$supportedArguments['dlp-api-host'] = Array('niceName' => 'dlp-api-host', 'shortHelp' => 'dlp area: host of the Enterprise DLP API (default ' . SCMPrismaAccessExport::DLP_API_HOST_DEFAULT . ')', 'argDesc' => '[host]');
+$supportedArguments['dlp-predefined-full'] = Array('niceName' => 'dlp-predefined-full', 'shortHelp' => 'dlp area: store the predefined entries completely (default: compact against the reference dlp_predefined.json of pan-os-php, complete when there is none)');
+$supportedArguments['dlp-predefined-update'] = Array('niceName' => 'dlp-predefined-update', 'shortHelp' => 'dlp area: write the reference dlp_predefined.json of pan-os-php from the predefined entries of this tenant (for the maintainer, on demand)');
+$supportedArguments['dlp-predefined-out'] = Array('niceName' => 'dlp-predefined-out', 'shortHelp' => 'dlp area, with dlp-predefined-update: write the reference into this file instead (the config viewer: the reference of the installation)', 'argDesc' => '[file]');
+$supportedArguments['cie-groups'] = Array('niceName' => 'cie-groups', 'shortHelp' => 'cie area: also read the groups of the directories (cie/05_groups.json) - a large directory takes minutes; default: only how many groups a directory has');
+$supportedArguments['ui-api-host'] = Array('niceName' => 'ui-api-host', 'shortHelp' => 'explicit-proxy area and config-internal: internal UI API host of the tenant (default: the one the Subscription Service names for the tenant, else ' . SCMPrismaAccessExport::UI_API_HOST_DEFAULT . '; see browser developer tools: requests to /api/config/v9.2/...)', 'argDesc' => '[host]');
 $supportedArguments['egressip'] = Array('niceName' => 'egressip', 'shortHelp' => 'also download the egress IPs via the Prisma Access egress-IP API (API key from .panconfkeystore egressip_tsg_id<TSG_ID>, else api_key of shared-infrastructure-settings, else asked for)');
 $supportedArguments['egressip-env'] = Array('niceName' => 'egressip-env', 'shortHelp' => 'egress-IP API host api.<env>.datapath.prismaaccess.com: prod8 (default) | prod6 | prod (older tenants) | another prod<N> | auto (prod8, on HTTP 401 / 403 prod6, then prod)', 'argDesc' => 'prod8|prod6|prod|prod<N>|auto');
 $supportedArguments['egressip-key-out'] = Array('niceName' => 'egressip-key-out', 'shortHelp' => 'write the egress-IP API key the SCM API gives in shared-infrastructure-settings (api_key; area infra) into this file (chmod 600, only the key) - e.g. for the key store of the config viewer; the export files keep it redacted', 'argDesc' => '[file]');
@@ -60,7 +69,7 @@ $supportedArguments['master-key'] = Array('niceName' => 'master-key', 'shortHelp
 $supportedArguments['debugapi'] = Array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls when they happen');
 $supportedArguments['help'] = Array('niceName' => 'help', 'shortHelp' => 'this message');
 
-$usageMsg = PH::boldText("USAGE: ")."php ".basename(__FILE__)." in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...]\n".
+$usageMsg = PH::boldText("USAGE: ")."php ".basename(__FILE__)." in=scm-api://<TSG_ID> [area=infra,config,remote-networks,service-connections,mobile-users,explicit-proxy,prisma-browser,iam,dlp,cie,tenant] [outdir=export] [egressip] [egressip-env=prod8|prod6|prod|prod<N>|auto] [psk-list] [master-key=...]\n".
     "php ".basename(__FILE__)." help          : more help messages\n";
 ##############
 
@@ -106,14 +115,40 @@ $export->configOptions = array(
     'containers' => $listArg('container'),
     'types' => $listArg('config-types'),
     'scope' => $listArg('config-scope'),
-    'mode' => isset(PH::$args['config-mode']) ? PH::$args['config-mode'] : 'all',
+    'mode' => isset(PH::$args['config-mode']) ? PH::$args['config-mode'] : 'leaf',
     'devices' => isset(PH::$args['config-devices']),
     'predefined_snippets' => isset(PH::$args['config-predefined-snippets']),
     'heavy_types' => isset(PH::$args['config-heavy-types']),
     'internal' => !( isset(PH::$args['config-internal']) && in_array(strtolower((string)PH::$args['config-internal']), array('no', 'false', '0'), TRUE) ),
-    'parallel' => isset(PH::$args['config-parallel']) ? (int)PH::$args['config-parallel'] : 8,
-    'page_size' => isset(PH::$args['config-page-size']) ? (int)PH::$args['config-page-size'] : 1000,
+    'parallel' => isset(PH::$args['config-parallel']) ? (int)PH::$args['config-parallel'] : 16,
+    'page_size' => isset(PH::$args['config-page-size']) ? (int)PH::$args['config-page-size'] : 10000,
 );
+// sync: the types of one list (config-sync=), the rest of the configuration from an earlier export (config-base=)
+if( isset(PH::$args['config-sync']) && PH::$args['config-sync'] !== "" )
+{
+    if( $export->configOptions['types'] !== null )
+        derr( "config-sync and config-types: only one of them", null, FALSE );
+    $export->configOptions['types'] = SCMPrismaAccessExport::configSyncTypes( PH::$args['config-sync'] );
+    // then the types the objects read refer to (the address a rule names), see SCMPrismaAccessExport::CONFIG_TYPE_REFERENCES
+    $export->configOptions['follow'] = TRUE;
+    if( $export->configOptions['types'] === null )
+        derr( "config-sync: unknown type '" . PH::$args['config-sync'] . "' - supported: " . implode(",", array_keys(SCMPrismaAccessExport::CONFIG_SYNC_AREAS))
+            . "; rule:" . implode("|", array_keys(SCMPrismaAccessExport::CONFIG_SYNC_RULETYPES)), null, FALSE );
+}
+$configBase = null;
+if( isset(PH::$args['config-base']) && PH::$args['config-base'] !== "" )
+{
+    if( !in_array( SCMPrismaAccessExport::AREA_CONFIG, $areas, TRUE ) )
+        derr( "config-base: needs area=config", null, FALSE );
+    $configBase = SCMPrismaAccessExport::configBaseDir( PH::$args['config-base'] );
+    if( $configBase === null )
+        derr( "config-base: '" . PH::$args['config-base'] . "' is no export folder with a config area (manifest.json, config/)", null, FALSE );
+    $export->configOptions['base'] = $configBase;
+    // some containers only: the security profile sections of the internal UI API are one file for all folders - the
+    // one of the base stays
+    if( $export->configOptions['containers'] !== null )
+        $export->configOptions['internal'] = FALSE;
+}
 if( !in_array($export->configOptions['mode'], array('leaf', 'all'), TRUE) )
     derr( "config-mode must be leaf or all", null, FALSE );
 if( $export->configOptions['scope'] !== null )
@@ -129,6 +164,25 @@ if( $export->configOptions['types'] !== null )
 }
 if( isset(PH::$args['ui-api-host']) && PH::$args['ui-api-host'] !== "" )
     $export->uiApiHost = preg_replace( '#^https?://#', '', rtrim(PH::$args['ui-api-host'], "/") );
+elseif( count(array_intersect( $areas, array( SCMPrismaAccessExport::AREA_EP, SCMPrismaAccessExport::AREA_MU, SCMPrismaAccessExport::AREA_TENANT ) )) > 0
+    || ( in_array( SCMPrismaAccessExport::AREA_CONFIG, $areas, TRUE ) && $export->configOptions['internal'] ) )
+{
+    // the host belongs to the tenant: the Subscription Service names it
+    $export->uiApiHost = $connector->uiApiHost();
+    PH::print_stdout( " * internal UI API host: " . $export->uiApiHost . " (" . $connector->uiApiHostText() . ")"
+        . ( $connector->uiApiHostSource === 'default' ? " - enter it: ui-api-host= / 'UI API host' of the SCM key" : "" ) );
+}
+if( isset(PH::$args['dlp-api-host']) && PH::$args['dlp-api-host'] !== "" )
+{
+    $export->dlpApiHost = preg_replace( '#^https?://#', '', rtrim(PH::$args['dlp-api-host'], "/") );
+    if( !preg_match( '/^[A-Za-z0-9.-]{1,200}$/', $export->dlpApiHost ) )
+        derr( "dlp-api-host: a host name", null, FALSE );
+}
+// the reference of the predefined DLP entries is written from the complete entries
+$export->dlpPredefinedFull = isset(PH::$args['dlp-predefined-full']) || isset(PH::$args['dlp-predefined-update']);
+if( isset(PH::$args['dlp-predefined-out']) && PH::$args['dlp-predefined-out'] !== '' )
+    $export->dlpPredefinedOut = (string)PH::$args['dlp-predefined-out'];
+$export->cieGroups = isset(PH::$args['cie-groups']);
 $dir = $export->prepareDirectory();
 
 PH::print_stdout();
@@ -205,9 +259,26 @@ if( count($secretStats) > 0 )
 
 $manifest = $export->writeManifest( PH::frameworkVersion(), $mappings, $secretStats );
 
+// sync: what this run did not read, from the earlier export - the folder holds the whole configuration again
+$configSync = $configBase !== null ? $export->mergeConfigBase( $configBase ) : null;
+
 ########################################################################################################################
 
 PH::print_stdout();
+if( $configSync !== null )
+{
+    PH::print_stdout( " * sync: read now: " . ( $export->configOptions['types'] !== null ? implode( ", ", $export->configOptions['types'] ) : "every type" )
+        . ( $export->configOptions['containers'] !== null ? " of " . implode( ", ", $export->configOptions['containers'] ) : " of every folder / snippet" )
+        . ( count( $export->configStats['followed'] ) > 0 ? " and what they refer to: " . implode( ", ", $export->configStats['followed'] ) : "" )
+        . " - " . $configSync['from_base'] . " file(s) of the rest from the export " . $configSync['base'] );
+    if( $configSync['inherited_updated'] > 0 )
+        PH::print_stdout( "   - " . $configSync['inherited_updated'] . " inherited object(s) the answers held, changed or new: updated at their owners (" . count( $configSync['inherited_files'] ) . " file(s)); nothing is removed there" );
+    if( count( $configSync['kept_on_error'] ) > 0 )
+        PH::print_stdout( "   ! " . count( $configSync['kept_on_error'] ) . " file(s) answered with an error now - the ones of the export " . $configSync['base'] . " stay: "
+            . implode( ", ", array_slice( $configSync['kept_on_error'], 0, 5 ) ) . ( count( $configSync['kept_on_error'] ) > 5 ? ", …" : "" ) );
+    if( count( $configSync['containers_gone'] ) > 0 )
+        PH::print_stdout( "   ! not in the tenant any more, left out: " . implode( ", ", $configSync['containers_gone'] ) );
+}
 if( $manifest['infra'] !== null )
     PH::print_stdout( " * infra: subnet " . json_encode($manifest['infra']['infrastructure_subnet']) . " | AS " . json_encode($manifest['infra']['infra_bgp_as']) . " | internal DNS servers: " . count($manifest['infra']['internal_dns_servers']) );
 if( isset($manifest['ip_mapping'][SCMPrismaAccessExport::AREA_RN]) )
@@ -228,6 +299,41 @@ if( $manifest['prisma_browser'] !== null )
     PH::print_stdout( " * prisma browser: user groups " . $manifest['prisma_browser']['user_groups'] . " | applications " . $manifest['prisma_browser']['applications'] . " | pending changes " . $manifest['prisma_browser']['pending_changes'] );
 if( $manifest['iam'] !== null )
     PH::print_stdout( " * iam: access policies " . $manifest['iam']['access_policies'] . " | custom roles " . count($manifest['iam']['custom_roles']) . " | service accounts " . count($manifest['iam']['service_accounts']) );
+if( $manifest['dlp'] !== null )
+{
+    $c = 0; $pre = 0; $diff = 0;
+    foreach( $manifest['dlp']['endpoints'] as $e )
+    {
+        $c += isset($e['custom']) ? (int)$e['custom'] : 0;
+        $pre += isset($e['predefined']) ? (int)$e['predefined']['predefined'] : 0;
+        $diff += isset($e['predefined']) ? (int)$e['predefined']['differs'] + (int)$e['predefined']['unknown'] + (int)$e['predefined']['missing_in_tenant'] : 0;
+    }
+    PH::print_stdout( " * dlp: custom objects " . $c . " (data patterns, profiles, DLP rules, ...) | predefined " . $pre . ( $manifest['dlp']['predefined_reference'] === null ? " (no reference dlp_predefined.json - stored completely)"
+        : " (reference of " . $manifest['dlp']['predefined_reference'] . ": " . $diff . " not as the reference)" ) . ( count($manifest['dlp']['incomplete']) > 0 ? " | INCOMPLETE: " . implode(", ", array_keys($manifest['dlp']['incomplete'])) : "" )
+        . " | settings / lists: " . count( isset($manifest['dlp']['settings']) ? $manifest['dlp']['settings'] : array() ) . " endpoint(s)" );
+}
+if( $manifest['cie'] !== null )
+    PH::print_stdout( " * cie: domains " . $manifest['cie']['domains'] . " | groups " . ( $manifest['cie']['groups'] !== null ? $manifest['cie']['groups'] : ( count($manifest['cie']['group_counts']) > 0 ? array_sum($manifest['cie']['group_counts']) . " (their number only - the groups themselves: cie-groups)" : "not read" ) ) . " | cloud dynamic user groups " . ( $manifest['cie']['dug_groups'] === null ? "not read" : $manifest['cie']['dug_groups'] )
+        . " | authentication profiles " . ( ( $manifest['cie']['auth_profiles'] ?? null ) === null ? "not read" : $manifest['cie']['auth_profiles'] . " (authentication types in use: " . (int)( $manifest['cie']['auth_types'] ?? 0 ) . ")" )
+        . " - agents, attributes, CA chains: no API for a service account (not exported)" );
+if( $manifest['tenant'] !== null )
+    PH::print_stdout( " * tenant: " . count($manifest['tenant']['products']) . " product instance(s): " . implode(", ", $manifest['tenant']['products'])
+        . ( $manifest['tenant']['cie'] !== null ? " | Cloud Identity Engine: region " . $manifest['tenant']['cie']['region'] : " | Cloud Identity Engine: none" )
+        . " | Strata Cloud Manager " . ( ( $manifest['tenant']['scm_version'] ?? null ) !== null ? $manifest['tenant']['scm_version'] : "version not read" )
+        . " | Prisma Access " . ( ( $manifest['tenant']['prisma_access'] ?? null ) !== null ? $manifest['tenant']['prisma_access']['version'] . ", dataplane PAN-OS " . $manifest['tenant']['prisma_access']['dataplane_panos']
+            : "version not read (internal UI API, host " . $export->uiApiHost . " - another region: ui-api-host=)" ) );
+if( $export->dlpReferenceOld && !isset(PH::$args['dlp-predefined-update']) )
+    PH::print_stdout( " ! dlp: utils/develop/sase/scm/dlp_predefined.json is of an older format (entries by name - the names of predefined data patterns are not unique) and was NOT used: write it again with dlp-predefined-update" );
+if( isset(PH::$args['dlp-predefined-update']) )
+{
+    $counts = $export->dlpPredefinedUpdate( PH::frameworkVersion() );
+    if( isset($counts['error']) )
+        derr( "dlp-predefined-update: " . $counts['error'], null, FALSE );
+    if( $counts === null )
+        PH::print_stdout( " ! dlp-predefined-update: no predefined entries read (area dlp not exported / not available) - the reference was not written" );
+    else
+        PH::print_stdout( " * dlp-predefined-update: " . ( $export->dlpPredefinedOut !== null ? $export->dlpPredefinedOut : "utils/develop/sase/scm/dlp_predefined.json" ) . " written - " . implode( ", ", array_map( function($k, $v){ return $k . " " . $v; }, array_keys($counts), $counts ) ) );
+}
 if( count($manifest['unavailable']) > 0 )
     PH::print_stdout( " - not available (licence / permission): " . implode(", ", $manifest['unavailable']) );
 $actions = array_filter( $manifest['migration_checklist'], function($i){ return $i['status'] == 'action_required'; } );

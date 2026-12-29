@@ -104,6 +104,79 @@ trait ViewerAppUpdate
      * GET update: what every user sees; an administrator (or a user allowed to update) also whether / how an update can
      * be started, its state and log (the automatic check runs here when the last one is older than 6 hours)
      */
+    /**
+     * The channels of the config viewer ( channels.json: a channel = a branch of pan-os-php and its image tag; 'viewer'
+     * FALSE: the image of that channel does not hold the viewer yet - listed, not selectable ).
+     * @return array[] name, branch, tag, viewer, note
+     */
+    public static function channels(): array
+    {
+        $j = json_decode( (string)@file_get_contents( dirname( __FILE__, 2 ) . '/channels.json' ), TRUE );
+        $out = array();
+        foreach( is_array( $j['channels'] ?? null ) ? $j['channels'] : array() as $c )
+            if( is_array( $c ) && is_string( $c['name'] ?? null ) && preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $c['name'] )
+                && is_string( $c['tag'] ?? null ) && preg_match( '/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/', $c['tag'] ) )
+                $out[] = array( 'name' => $c['name'], 'branch' => is_string( $c['branch'] ?? null ) ? $c['branch'] : $c['name'], 'tag' => $c['tag'],
+                    'viewer' => !empty( $c['viewer'] ), 'note' => is_string( $c['note'] ?? null ) ? $c['note'] : '' );
+        return $out;
+    }
+
+    /**
+     * The channel of this installation and the ones it could change to ( administrator: Account, Version ).
+     *   current   the channel whose tag the image of the installation has ( VIEWER_IMAGE ), null: an image of its own
+     *   channels  every channel with 'current' and 'selectable' ( holds the viewer, is not the current one )
+     *   schema    the data schema number of this viewer and of the data
+     */
+    public function channelInfo(): array
+    {
+        $image = self::updateImageName();
+        $tag = null;
+        // repository[:tag] - a digest ( @sha256:… ) or no tag is no channel
+        if( $image !== '' && strpos( $image, '@' ) === FALSE && preg_match( '#^(.*?)(?::([^:/]+))?$#', $image, $m ) )
+            $tag = $m[2] ?? 'latest';
+        $current = null;
+        $list = array();
+        foreach( self::channels() as $c )
+        {
+            $is = $tag !== null && $c['tag'] === $tag;
+            if( $is )
+                $current = $c['name'];
+            $list[] = $c + array( 'current' => $is, 'selectable' => $c['viewer'] && !$is );
+        }
+        return array( 'current' => $current, 'image' => $image !== '' ? $image : null, 'channels' => $list,
+            'schema' => array( 'viewer' => self::DATA_SCHEMA, 'data' => $this->dataSchema() ) );
+    }
+
+    /**
+     * The change to a channel ( ./panosphp-viewer channel <name>; todo/config-viewer-channel-switch.md ): its image -
+     * the repository of the image of this installation with the tag of the channel - or the reason why not.
+     * @return array name, image, from ( channel now, null: an image of its own ), from_image, schema ( of the data )
+     */
+    public function channelTarget( string $name ): array
+    {
+        $info = $this->channelInfo();
+        $names = array();
+        foreach( $info['channels'] as $c )
+        {
+            $names[] = $c['name'];
+            if( $c['name'] !== $name )
+                continue;
+            if( $c['current'] )
+                throw new ViewerException( 'this installation is on the channel ' . $name . ' already (for a newer version of it: ./panosphp-viewer update)', 409 );
+            if( !$c['viewer'] )
+                throw new ViewerException( 'the channel ' . $name . ' can not be chosen: ' . ( $c['note'] !== '' ? $c['note'] : 'not available yet' ), 409 );
+            if( $this->offlineOn() )
+                throw new ViewerException( 'offline mode: the image of another channel comes from the registry in the internet - turn the offline mode off (Account, Version), or install an air-gap bundle of the channel ' . $name, 409 );
+            $image = (string)$info['image'];
+            // the repository: without the digest, without the tag ( a ":" after the last "/" )
+            $repo = preg_replace( '#:[^:/]+$#', '', preg_replace( '/@.*$/', '', $image ) );
+            if( $repo === '' )
+                $repo = 'swaschkut/pan-os-php';
+            return array( 'name' => $name, 'image' => $repo . ':' . $c['tag'], 'from' => $info['current'], 'from_image' => $image !== '' ? $image : null, 'schema' => $info['schema']['data'] );
+        }
+        throw new ViewerException( 'unknown channel: ' . $name . ' (' . implode( ', ', $names ) . ')', 404 );
+    }
+
     public function updateInfo( bool $admin ): array
     {
         $local = $this->updateRead( 'local.json' );
@@ -130,7 +203,8 @@ trait ViewerAppUpdate
             $state = $this->updateRead( 'state.json' ) ?? array( 'state' => 'idle' );
             $req = $this->updateRead( 'request.json' );
             if( $req !== null && !in_array( $state['state'] ?? '', self::UPDATE_ACTIVE, TRUE ) )
-                $state = array( 'state' => 'requested', 'by' => $req['by'] ?? null, 'at' => $req['at'] ?? null, 'force' => !empty( $req['force'] ) );
+                $state = array( 'state' => 'requested', 'by' => $req['by'] ?? null, 'at' => $req['at'] ?? null, 'force' => !empty( $req['force'] ) )
+                    + ( is_string( $req['channel'] ?? null ) ? array( 'channel' => $req['channel'] ) : array() );
             $fresh = $local !== null && time() - (int)( $local['checked'] ?? 0 ) < 900;
             $out['update'] = array(
                 'possible' => !$offline['on'] && $fresh && !empty( $local['possible'] ),
@@ -393,6 +467,30 @@ trait ViewerAppUpdate
         return $this->updateInfo( TRUE );
     }
 
+    /**
+     * POST update/channel ( an administrator, not with an API token ): the change to another channel - the same request
+     * to the job runner as an update; its helper container runs ./panosphp-viewer channel <name> in the folder of the
+     * installation ( one implementation: the checks, .env, the files, the update and the way back are the ones of the
+     * command line ). Refused here already: unknown / not available / the same channel, offline mode.
+     */
+    public function channelRequest( array $user, string $name ): array
+    {
+        if( empty( $user['is_admin'] ) )
+            throw new ViewerException( 'only an administrator changes the channel', 403 );
+        $t = $this->channelTarget( $name );
+        $info = $this->updateInfo( TRUE );
+        if( !$info['update']['possible'] )
+            throw new ViewerException( 'the change of the channel from the browser is not possible here: ' . $info['update']['why'] . ' - on the computer of the viewer: ./panosphp-viewer channel ' . $name, 409 );
+        $st = $info['update']['state']['state'] ?? 'idle';
+        if( $st === 'requested' || in_array( $st, self::UPDATE_ACTIVE, TRUE ) )
+            throw new ViewerException( 'an update / a change of the channel is already ' . ( $st === 'requested' ? 'requested' : 'running' ), 409 );
+        // maintenance mode ( if it is not on yet ): ended when the change worked, and when it was refused before any change
+        $maint = $this->maintenanceStart( (string)$user['name'], 'change of the channel to ' . $name );
+        $this->updateWrite( 'request.json', array( 'id' => bin2hex( random_bytes( 8 ) ), 'by' => (string)$user['name'], 'at' => time(), 'force' => FALSE,
+            'channel' => $name, 'from' => (string)( $t['from'] ?? '' ), 'image' => $t['image'], 'maint' => $maint ) );
+        return $this->updateInfo( TRUE );
+    }
+
     // ------------------------------------------------------------------ maintenance mode
 
     /** is the viewer in maintenance mode (the job runner asks on every turn: a file, no database) */
@@ -537,6 +635,9 @@ trait ViewerAppUpdate
             @unlink( $this->updateDir() . '/request.json' );
             $s = array( 'state' => 'waiting', 'id' => (string)( $req['id'] ?? '' ), 'by' => (string)( $req['by'] ?? '' ), 'at' => (int)( $req['at'] ?? time() ),
                 'force' => !empty( $req['force'] ), 'started' => time() );
+            // a change of the channel ( channelRequest ): the name, from where, did the request turn the maintenance mode on
+            if( is_string( $req['channel'] ?? null ) && preg_match( '/^[a-z][a-z0-9-]{0,30}$/', $req['channel'] ) )
+                $s += array( 'channel' => $req['channel'], 'from' => substr( (string)( $req['from'] ?? '' ), 0, 31 ), 'image' => substr( (string)( $req['image'] ?? '' ), 0, 255 ), 'maint' => !empty( $req['maint'] ) );
             foreach( array( 'update.log', 'exit' ) as $f )
                 @unlink( $this->updateDir() . '/' . $f );
             if( $container === null || $container->program !== 'docker' || self::updateHostDir() === '' )
@@ -544,7 +645,7 @@ trait ViewerAppUpdate
                 $this->runnerUpdateState( array( 'state' => 'failed', 'message' => 'an update from the browser is not possible here (see Account, Version)' ) + $s );
                 return '';
             }
-            $this->updateLog( 'update requested by ' . $s['by'] . ( $s['force'] ? ' (runs that run are stopped)' : '' ) );
+            $this->updateLog( ( isset( $s['channel'] ) ? 'change to the channel ' . $s['channel'] . ' (' . $s['image'] . ')' : 'update' ) . ' requested by ' . $s['by'] . ( $s['force'] ? ' (runs that run are stopped)' : '' ) );
             $this->runnerUpdateState( $s );
             $state = 'waiting';
         }
@@ -571,6 +672,22 @@ trait ViewerAppUpdate
                 }
                 if( ( $s['runs'] ?? null ) !== $runningRuns )
                     $this->runnerUpdateState( array( 'runs' => $runningRuns ) + $s );
+                return 'hold';
+            }
+            // a change of the channel: the helper is started from the image that runs ( its docker/update.sh belongs to this
+            // job runner ); ./panosphp-viewer channel pulls the image of the channel, checks it and changes - or refuses
+            if( isset( $s['channel'] ) )
+            {
+                unset( $s['runs'] );
+                $err = $container->updateHelper( self::updateHostDir(), '', self::UPDATE_HELPER, $s['channel'] );
+                if( $err !== null )
+                {
+                    $this->updateLog( 'helper: ' . $err );
+                    $this->runnerUpdateState( array( 'state' => 'failed', 'message' => 'the helper container could not be started: ' . substr( $err, 0, 200 ) ) + $s );
+                    return '';
+                }
+                $this->updateLog( 'helper container started: ./panosphp-viewer channel ' . $s['channel'] . ' in ' . self::updateHostDir() . ' (the viewer restarts)' );
+                $this->runnerUpdateState( array( 'state' => 'updating', 'helper_at' => time() ) + $s );
                 return 'hold';
             }
             // the image of the viewer first: the helper is started from the new one (so the old one can be removed)
@@ -636,6 +753,34 @@ trait ViewerAppUpdate
         }
         $rc = trim( (string)file_get_contents( $exitFile ) );
         @unlink( $exitFile );
+        if( isset( $s['channel'] ) )
+        {
+            // exit code of ./panosphp-viewer channel <name>: 0 changed, 3 refused before any change, else failed
+            if( $rc === '0' )
+            {
+                $msg = 'changed to the channel ' . $s['channel'];
+                $this->runnerUpdateState( array( 'state' => 'done', 'message' => $msg, 'finished' => time() ) + $s );
+                if( $this->maintenanceEnd( 'job runner', 'change of the channel done' ) )
+                    $this->updateLog( 'maintenance mode ended - the runs of the queue go on' );
+            }
+            elseif( $rc === '3' )
+            {
+                // nothing was changed: the maintenance mode this request turned on ends ( one that was on before stays )
+                if( !empty( $s['maint'] ) && $this->maintenanceEnd( 'job runner', 'change of the channel refused' ) )
+                    $this->updateLog( 'maintenance mode ended - the runs of the queue go on' );
+                $msg = 'the change to the channel ' . $s['channel'] . ' was refused, nothing was changed - the reason is in the log';
+                $this->runnerUpdateState( array( 'state' => 'failed', 'message' => $msg, 'finished' => time() ) + $s );
+            }
+            else
+            {
+                $msg = './panosphp-viewer channel ' . $s['channel'] . ' ended with exit code ' . substr( preg_replace( '/[^0-9]/', '', $rc ), 0, 5 ) . ' - see the log';
+                $this->runnerUpdateState( array( 'state' => 'failed', 'message' => $msg, 'finished' => time() ) + $s );
+            }
+            $this->auditWrite( (string)( $s['by'] ?? '' ) ?: null, null, 'job runner', null, 'UPDATE', 'update/channel', $rc === '0' ? 200 : ( $rc === '3' ? 409 : 500 ),
+                array( 'source' => (string)( $s['from'] ?? '' ), 'target' => $s['channel'], 'result' => $msg ) );
+            $this->runnerUpdateLocal( $container );
+            return '';
+        }
         if( $rc === '0' )
         {
             $now = $container->imageId( '' );

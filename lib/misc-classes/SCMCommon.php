@@ -35,6 +35,30 @@ class SCMCommon
         'virus-and-wildfire-analysis' => array('decoder', 'mlav-engine-filebased-enabled', 'cloud-inline-analysis', 'mica-engine-wildfire-rules'),
     );
 
+    /**
+     * SCM resource => sections of the profile XML only the internal UI API returns. A profile loaded without its internal
+     * answer (host refused, firewall folder, snippet attached nowhere) names the missing ones in the attribute
+     * scm-not-read of its entry: they are unknown - not PAN-OS default values (SecurityProfile2::isScmNotRead())
+     */
+    const INTERNAL_ONLY_SECTIONS = array(
+        'vulnerability-protection-profiles' => array('mica-engine-vulnerability-enabled'),
+        'anti-spyware-profiles' => array('local-deep-learning'),
+        'dns-security-profiles' => array('advanced-dns-security-categories'),
+        'wildfire-anti-virus-profiles' => array('decoder', 'mlav-engine-filebased-enabled', 'mica-engine-wildfire-rules'),
+    );
+    const NOT_READ_ATTRIBUTE = 'scm-not-read';
+
+    /** marks the sections of INTERNAL_ONLY_SECTIONS the entry does not have */
+    public static function markNotRead( DOMElement $entry, string $resource ): void
+    {
+        $missing = array();
+        foreach( self::INTERNAL_ONLY_SECTIONS[$resource] ?? array() as $section )
+            if( $entry->getElementsByTagName( $section )->length === 0 )
+                $missing[] = $section;
+        if( count( $missing ) > 0 )
+            $entry->setAttribute( self::NOT_READ_ATTRIBUTE, implode( ' ', $missing ) );
+    }
+
     /** XML profile type => SCM resource / internal UI API prefix */
     const INTERNAL_GAP_RESOURCES = array(
         'vulnerability' => 'vulnerability-protection-profiles',
@@ -115,6 +139,7 @@ class SCMCommon
      */
     public static function networkNode( DOMElement $xml )
     {
+        self::repairNetworkDevice( $xml );
         $direct = DH::findFirstElement( 'network', $xml );
         if( $direct !== FALSE )
             return $direct;
@@ -125,6 +150,339 @@ class SCMCommon
             if( $e instanceof DOMElement && $e->nodeName === 'entry' && $e->getAttribute( 'name' ) === self::NETWORK_DEVICE )
                 return DH::findFirstElement( 'network', $e );
         return FALSE;
+    }
+
+    /**
+     * a folder / snippet / device of SCM: its devices/entry without a name (as pan-os-php wrote it before 2.1.63 for a
+     * network object of a folder that had no network part yet - the zone protection profiles of the SCM import) gets
+     * the name SCM uses, localhost.localdomain; is there one of that name already, the content of the entry without a
+     * name is moved into it (an entry of the same tag and name that is there already stays, the other one is dropped).
+     * Done once while loading, so the next save writes the place of SCM. TRUE: something was repaired.
+     */
+    public static function repairNetworkDevice( DOMElement $xml ): bool
+    {
+        $devices = DH::findFirstElement( 'devices', $xml );
+        if( $devices === FALSE )
+            return FALSE;
+        $named = null;
+        $unnamed = array();
+        foreach( $devices->childNodes as $e )
+            if( $e instanceof DOMElement && $e->nodeName === 'entry' )
+            {
+                if( !$e->hasAttribute( 'name' ) )
+                    $unnamed[] = $e;
+                elseif( $named === null && $e->getAttribute( 'name' ) === self::NETWORK_DEVICE )
+                    $named = $e;
+            }
+        if( count( $unnamed ) === 0 )
+            return FALSE;
+        foreach( $unnamed as $e )
+        {
+            if( $named === null )
+            {
+                $e->setAttribute( 'name', self::NETWORK_DEVICE );
+                $named = $e;
+                continue;
+            }
+            self::mergeXml( $named, $e );
+            $devices->removeChild( $e );
+        }
+        $where = $xml->getAttribute( 'name' );
+        mwarning( "SCM '" . $where . "': devices/entry without a name - read as '" . self::NETWORK_DEVICE . "' (written so on the next save)", null, false );
+        return TRUE;
+    }
+
+    /**
+     * the children of $from into $into: an element with a name attribute is added unless $into has one of the same tag and
+     * name (that one stays); an element without a name is merged into the first one of the same tag of $into, or added
+     */
+    private static function mergeXml( DOMElement $into, DOMElement $from ): void
+    {
+        foreach( iterator_to_array( $from->childNodes ) as $c )
+        {
+            if( !$c instanceof DOMElement )
+                continue;
+            $same = null;
+            foreach( $into->childNodes as $t )
+                if( $t instanceof DOMElement && $t->nodeName === $c->nodeName
+                    && ( $c->hasAttribute( 'name' ) ? $t->getAttribute( 'name' ) === $c->getAttribute( 'name' ) : !$t->hasAttribute( 'name' ) ) )
+                {
+                    $same = $t;
+                    break;
+                }
+            if( $same === null )
+                $into->appendChild( $c );
+            elseif( !$c->hasAttribute( 'name' ) )
+                self::mergeXml( $same, $c );
+        }
+    }
+
+    /**
+     * every zone of an SCM configuration (folders, snippets, cloud / on-prem devices) is bound to the zone protection profile
+     * it names (Zone::bindZoneProtectionProfile); a profile that is not found is warned once. Run when the whole
+     * configuration is there: at the end of loading a file, after an import from the SCM API.
+     * @return int zones whose profile is not found
+     */
+    public static function bindZoneProtectionProfiles( $pan ): int
+    {
+        $missing = 0;
+        $places = array();
+        foreach( array( 'getContainers', 'getSnippets', 'getDeviceClouds', 'getDeviceOnPrems' ) as $m )
+            if( method_exists( $pan, $m ) )
+                foreach( (array)$pan->$m() as $l )
+                    $places[] = $l;
+        foreach( $places as $l )
+            if( isset($l->zoneStore) && is_object( $l->zoneStore ) )
+                foreach( $l->zoneStore->zones() as $zone )
+                    if( !$zone->isTmp() && !$zone->bindZoneProtectionProfile( TRUE ) )
+                        $missing++;
+        return $missing;
+    }
+
+    /** a location of an SCM configuration that keeps its own network part: folder, snippet, cloud / on-prem device */
+    /**
+     * The name the pages of Strata Cloud Manager show for a folder / snippet / device (display_name of
+     * /config/setup/v1/folders and /snippets: 'Global' for All, 'Global-Default' for the snippet default, ...). Kept as
+     * attribute display-name of its entry (saved with the configuration); none when it is the name itself.
+     */
+    public static function setDisplayName( $location, $displayName ): void
+    {
+        if( !is_object( $location ) || !isset( $location->xmlroot ) || !( $location->xmlroot instanceof DOMElement ) )
+            return;
+        if( !is_string( $displayName ) || $displayName === '' || $displayName === $location->name() )
+        {
+            if( $location->xmlroot->hasAttribute( 'display-name' ) )
+                $location->xmlroot->removeAttribute( 'display-name' );
+            return;
+        }
+        $location->xmlroot->setAttribute( 'display-name', $displayName );
+    }
+
+    public static function displayName( $location ): ?string
+    {
+        if( !is_object( $location ) || !isset( $location->xmlroot ) || !( $location->xmlroot instanceof DOMElement ) )
+            return null;
+        $d = $location->xmlroot->getAttribute( 'display-name' );
+        return $d !== '' ? $d : null;
+    }
+
+    /**
+     * SCM: the object a rule / group of $sub names, while the configuration is loaded: the object of the name $sub can
+     * use, else a placeholder of $sub itself. Never the placeholder another place made for the same name: the name
+     * would be shown at that place, and a variable ("$name") would get the value it has there. The same for scm-api://,
+     * scm-export:// and sase-api:// as for a file, where every place has its own.
+     * @param string $storeName addressStore, serviceStore, appStore
+     * @param bool $created TRUE: no object of this name, it is a placeholder
+     */
+    public static function memberObject( $sub, string $storeName, $name, &$created = FALSE )
+    {
+        $created = FALSE;
+        $store = $sub->$storeName;
+        $o = $store->find( $name, null, TRUE );
+        if( $o !== null && !PH::isPlaceholder( $o ) )
+            return $o;
+        // a placeholder on the way hides the object of a place further up
+        if( $o !== null )
+            foreach( PH::scmObjectLevels( $sub ) as $level )
+                if( $level !== $sub && isset( $level->$storeName ) && is_object( $level->$storeName )
+                    && ( $real = $level->$storeName->find( $name, null, FALSE ) ) !== null && !PH::isPlaceholder( $real ) )
+                    return $real;
+        $created = TRUE;
+        return $store->find( $name, null, FALSE ) ?? $store->createTmp( $name );
+    }
+
+    /** SCM: the predefined objects are available everywhere: predefined-snippet attached to 'All' in memory only, as a file is loaded (Container::load_from_domxml) */
+    public static function attachPredefinedSnippet( $pan ): void
+    {
+        if( !is_object( $pan ) || !method_exists( $pan, 'findSnippet' ) || !method_exists( $pan, 'findContainer' ) )
+            return;
+        $all = $pan->findContainer( 'All' );
+        $predefined = $pan->findSnippet( 'predefined-snippet' );
+        if( $all !== null && $predefined !== null && !in_array( $predefined, (array)$all->getAttachedSnippets(), TRUE ) )
+            $all->addSnippet( $predefined, FALSE );
+    }
+
+    /**
+     * SCM: the names the snippets use, resolved once the whole configuration is loaded (Snippet::resolveReferences) -
+     * the same for a file, scm-api:// and scm-export://.
+     * @return int TMP objects replaced
+     */
+    public static function resolveSnippetReferences( $pan ): int
+    {
+        if( !is_object( $pan ) || !method_exists( $pan, 'getSnippets' ) )
+            return 0;
+        $places = array();
+        foreach( array( 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems', 'getSnippets' ) as $m )
+            if( method_exists( $pan, $m ) )
+                foreach( $pan->$m() as $h )
+                    $places[] = $h;
+        Snippet::$attachments++;
+        $n = 0;
+        foreach( $pan->getSnippets() as $snippet )
+            $n += $snippet->resolveReferences( $places );
+        self::resolveLogSettings( $places );
+        return $n;
+    }
+
+    /** the log forwarding profiles the rules and zones name - a profile can be loaded after them ( the snippets come first ) */
+    private static function resolveLogSettings( array $places ): void
+    {
+        foreach( $places as $place )
+        {
+            foreach( get_object_vars( $place ) as $store )
+                if( $store instanceof RuleStore )
+                    foreach( $store->rules() as $rule )
+                        if( method_exists( $rule, 'resolveLogSetting' ) )
+                            $rule->resolveLogSetting();
+            if( isset( $place->zoneStore ) && is_object( $place->zoneStore ) )
+                foreach( $place->zoneStore->getAll() as $zone )
+                    $zone->resolveLogSetting();
+        }
+    }
+
+    /** the places a location's objects go to: a folder / device itself, a snippet the places it is attached to */
+    private static function placesOf( $location ): array
+    {
+        return $location instanceof Snippet ? array_values( ReachedDevices::placesOfSnippet( $location ) ) : array( $location );
+    }
+
+    /**
+     * the own line of a location: from where a name can reach the firewalls below it - the folders above with their
+     * snippets, the location with its snippets, and everything below it with its snippets; of a snippet the line of
+     * every place it is attached to, and what its own rules can use (PH::scmObjectLevels)
+     * @return array spl_object_id( location ) => TRUE
+     */
+    public static function ownLine( $location ): array
+    {
+        static $cache = array();
+        $key = spl_object_id( $location ) . '|' . Snippet::$attachments;
+        if( isset( $cache[$key] ) && $cache[$key]['of'] === $location )
+            return $cache[$key]['line'];
+        $line = array();
+        foreach( PH::scmObjectLevels( $location ) as $level )
+            $line[spl_object_id( $level )] = TRUE;
+        foreach( self::placesOf( $location ) as $place )
+        {
+            foreach( PH::scmResolutionLevels( $place ) as $level )
+                $line[spl_object_id( $level )] = TRUE;
+            foreach( method_exists( $place, 'childLocations' ) ? $place->childLocations( TRUE ) : array() as $child )
+            {
+                // the snippets are listed below 'All' as well: only the ones attached to a place count
+                if( $child instanceof Snippet )
+                    continue;
+                foreach( PH::scmResolutionLevels( $child ) as $level )
+                    $line[spl_object_id( $level )] = TRUE;
+            }
+        }
+        $cache[$key] = array( 'of' => $location, 'line' => $line );
+        return $line;
+    }
+
+    /**
+     * SCM: what uses an object of the same name further up in the own line of $object - the firewalls below get $object
+     * for that name (Panorama: usedVia of ReferenceableObject::getSameNameOverrideInfo). Every level, not the nearest
+     * copy only.
+     * @return array the referencers
+     */
+    public static function usesOfUpperCopies( $object ): array
+    {
+        $location = $object::findLocationOwner( $object );
+        if( $location === null || !( self::isNetworkLocation( $location ) ) )
+            return array();
+        $property = null;
+        foreach( get_object_vars( $location ) as $k => $v )
+            if( $v === $object->owner )
+                $property = $k;
+        if( $property === null )
+            return array();
+        $refs = array();
+        foreach( self::placesOf( $location ) as $place )
+        {
+            $line = null;
+            $above = FALSE;
+            foreach( PH::scmResolutionLevels( $place ) as $level )
+            {
+                if( $level === $location )
+                {
+                    $above = TRUE;
+                    continue;
+                }
+                if( !$above || !isset( $level->$property ) || !is_object( $level->$property ) )
+                    continue;
+                $copy = $level->$property->find( $object->name(), null, FALSE );
+                if( !is_object( $copy ) || $copy === $object || !method_exists( $copy, 'getReferences' ) || PH::isPlaceholder( $copy ) )
+                    continue;
+                $line = $line ?? self::ownLine( $place );
+                foreach( $copy->getReferences() as $ref )
+                {
+                    $user = $object::findLocationOwner( $ref );
+                    if( $user !== null && isset( $line[spl_object_id( $user )] ) )
+                        $refs[spl_object_id( $ref )] = $ref;
+                }
+            }
+        }
+        return array_values( $refs );
+    }
+
+    /**
+     * is this object of a folder / device used by a snippet that refers to another object of the same name: the folder
+     * overrides the object of the snippet, of 'All' or of a global snippet (Snippet::effectiveObjects)
+     * @param callable|null $counts (referencer) => bool: does this use count (null: every use)
+     */
+    public static function overridesObjectOfSnippet( $object, ?callable $counts = null ): bool
+    {
+        $location = $object::findLocationOwner( $object );
+        if( $location === null || $location instanceof Snippet || !isset( $location->owner ) || !is_object( $location->owner ) || !method_exists( $location->owner, 'getSnippets' ) )
+            return FALSE;
+        $property = null;
+        foreach( get_object_vars( $location ) as $k => $v )
+            if( $v === $object->owner )
+                $property = $k;
+        if( $property === null )
+            return FALSE;
+
+        $all = $location->owner->findContainer( 'All' );
+        $snippets = array();   // the snippets that refer to an object of this name
+        foreach( array_merge( $all !== null ? array( $all ) : array(), $location->owner->getSnippets() ) as $place )
+        {
+            if( $place === $location || !isset( $place->$property ) || !is_object( $place->$property ) )
+                continue;
+            $base = $place->$property->find( $object->name(), null, FALSE );
+            if( !is_object( $base ) || $base === $object || !method_exists( $base, 'getReferences' ) )
+                continue;
+            foreach( $base->getReferences() as $ref )
+            {
+                $user = $object::findLocationOwner( $ref );
+                if( $user instanceof Snippet && ( $counts === null || $counts( $ref ) ) )
+                    $snippets[spl_object_id( $user )] = $user;
+            }
+        }
+        foreach( $snippets as $snippet )
+        {
+            $e = $snippet->effectiveObjects( $property, $object->name() );
+            if( $e !== null && in_array( $object, $e['at'], TRUE ) )
+                return TRUE;
+        }
+        return FALSE;
+    }
+
+    public static function isNetworkLocation( $owner ): bool
+    {
+        return $owner instanceof Container || $owner instanceof Snippet || $owner instanceof DeviceCloud || $owner instanceof DeviceOnPrem;
+    }
+
+    /**
+     * the <network> a network store of $owner writes into (createXmlRoot of the network stores): SCM folder / snippet /
+     * device - devices/entry[@name='localhost.localdomain']/network (networkNodeOrCreate); else (firewall, template) the
+     * first devices/entry of the configuration, as before
+     */
+    public static function storeNetworkRoot( $owner ): DOMElement
+    {
+        if( self::isNetworkLocation( $owner ) )
+            return self::networkNodeOrCreate( $owner->xmlroot );
+        $xml = DH::findFirstElementOrCreate( 'devices', $owner->xmlroot );
+        $xml = DH::findFirstElementOrCreate( 'entry', $xml );
+        return DH::findFirstElementOrCreate( 'network', $xml );
     }
 
     /** the <network> of a folder / snippet / device to write into (SCM place), created if missing */

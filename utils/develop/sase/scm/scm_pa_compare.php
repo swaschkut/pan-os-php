@@ -24,6 +24,8 @@
 //     [area=a,b] [container=c1,c2] [config-types=t1,t2] [ignore-fields=path1,path2] [name-map=file.csv]
 //     [max-items=50] [fail-on-diff]
 
+// the repository root on the include path: the script also starts from another folder and without include_path in php.ini
+set_include_path( dirname(__FILE__) . '/../../../../' . PATH_SEPARATOR . get_include_path() );
 require_once("lib/pan_php_framework.php");
 require_once(dirname(__FILE__) . "/lib/SCMPrismaAccessCompare.php");
 
@@ -101,6 +103,8 @@ foreach( $diff['summary']['areas'] as $a => $c )
     PH::print_stdout( sprintf( " - %-20s endpoints %3d | with differences %3d | only left %4d | only right %4d | changed %4d | order %2d",
         $a, $c['endpoints'], $c['endpoints_with_differences'], $c['only_left'], $c['only_right'], $c['changed'], $c['order'] ) );
 PH::print_stdout( " - hierarchy differences: " . $diff['summary']['hierarchy_differences'] . " | not comparable: " . $diff['summary']['not_comparable'] . " | warnings: " . count($diff['warnings']) );
+if( isset($diff['not_checked']) && count($diff['not_checked']) > 0 )
+    PH::print_stdout( " - NOT CHECKED (no API for a service account - see the report): " . implode( ", ", array_map( function($a, $l){ return $a . " " . count($l) . " part(s)"; }, array_keys($diff['not_checked']), $diff['not_checked'] ) ) );
 PH::print_stdout();
 PH::print_stdout( $diff['summary']['identical'] ? " * no differences" : " * differences found" );
 PH::print_stdout( " * report: " . $out . "/DIFF_REPORT.md" );

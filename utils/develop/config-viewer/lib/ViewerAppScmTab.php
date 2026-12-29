@@ -355,7 +355,10 @@ trait ViewerAppScmTab
             foreach( $this->keyList( $user ) as $k )
                 if( $k['kind'] === 'scm' && self::bindFits( $p, 'scm', $k['target'] ) )
                     $keys[] = array( 'kid' => $k['kid'], 'target' => $k['target'], 'label' => $k['label'], 'refused' => $this->networkRefusal( 'scm', $k['target'], $user ) );
-        return array( 'page' => $page, 'endpoints' => self::SCM_PA_PAGES[$page]['endpoints'], 'states' => $states, 'keys' => $keys, 'network' => !empty( $p['network'] ) );
+        // what belongs to the area but no API returns to a service account: not in the states, not in their compare
+        self::paLib();
+        return array( 'page' => $page, 'endpoints' => self::SCM_PA_PAGES[$page]['endpoints'], 'states' => $states, 'keys' => $keys, 'network' => !empty( $p['network'] ),
+            'not_checked' => SCMPrismaAccessCompare::NOT_CHECKED[self::SCM_PA_PAGES[$page]['area']] ?? array() );
     }
 
     /**

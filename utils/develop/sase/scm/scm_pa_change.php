@@ -44,7 +44,7 @@ $supportedArguments['yes'] = Array('niceName' => 'yes', 'shortHelp' => 'no confi
 $supportedArguments['push'] = Array('niceName' => 'push', 'shortHelp' => 'push the touched folders after the changes (only folders with a push target)');
 $supportedArguments['continue-on-error'] = Array('niceName' => 'continue-on-error', 'shortHelp' => 'continue after a failed request (dependent requests are skipped)');
 $supportedArguments['config-parallel'] = Array('niceName' => 'config-parallel', 'shortHelp' => 'concurrent API requests of the exports (default 8)', 'argDesc' => 'N');
-$supportedArguments['ui-api-host'] = Array('niceName' => 'ui-api-host', 'shortHelp' => 'internal UI API host of the tenant region (default ' . SCMPrismaAccessExport::UI_API_HOST_DEFAULT . ') - for _internal profile sections', 'argDesc' => '[host]');
+$supportedArguments['ui-api-host'] = Array('niceName' => 'ui-api-host', 'shortHelp' => 'internal UI API host of the tenant (default: the one the Subscription Service names, else ' . SCMPrismaAccessExport::UI_API_HOST_DEFAULT . ') - for _internal profile sections', 'argDesc' => '[host]');
 $supportedArguments['diff'] = Array('niceName' => 'diff', 'shortHelp' => 'write the real differences against the tenant (only objects that change: action, fields before / after, internal UI API sections, blocked) as JSON - e.g. for the CDSS portal; written in dry-run and execute', 'argDesc' => '[file]');
 $supportedArguments['select'] = Array('niceName' => 'select', 'shortHelp' => 'apply only these objects: a diff file (diff=) reduced to the objects to implement, or a JSON list of ids', 'argDesc' => '[file]');
 $supportedArguments['debugapi'] = Array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls when they happen');

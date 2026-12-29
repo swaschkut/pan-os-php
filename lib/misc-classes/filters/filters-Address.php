@@ -82,7 +82,8 @@ RQuery::$defaultFilters['address']['object']['operators']['is.dynamic'] = array(
 );
 RQuery::$defaultFilters['address']['object']['operators']['is.tmp'] = array(
     'Function' => function (AddressRQueryContext $context) {
-        return $context->object->isTmpAddr() == TRUE;
+        // a variable ($name) is no missing object: (object is.variable)
+        return $context->object->isTmpAddr() == TRUE && !VariableUses::isVariablePlaceholder( $context->object );
     },
     'arg' => FALSE,
     'ci' => array(
@@ -1756,10 +1757,8 @@ RQuery::$defaultFilters['address']['ip.count']['operators']['>,<,=,!'] = array(
         }
         elseif( $object->isGroup() )
         {
-            $int = 0;
-            $members = $object->expand(FALSE);
-            foreach( $members as $member )
-                $int += $member->getIPcount();
+            // each address once, also when members overlap
+            $int = Address::countIPs( $object->expand(FALSE) );
         }
         else
             $int = $object->getIPcount();

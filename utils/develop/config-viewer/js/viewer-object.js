@@ -174,6 +174,7 @@ async function openObject(v, r) {
             const q = new URLSearchParams({ type: v.cur.type, location: obj.row.location, name: obj.row.name, kind });
             if (v.cur.type === 'rule') q.set('ruletype', ruletype.value);
             if (v.cur.type === 'securityprofile') q.set('securityprofiletype', spTypeOf(obj.row));
+            if (v.cur.type === 'profile' && v.cur.profiletype) q.set('profiletype', v.cur.profiletype);
             for (const k of ['template', 'profile']) if (obj.row[k]) q.set(k, obj.row[k]);
             candCache[kind] = api('GET', base() + '/candidates?' + q.toString()).then(r => r.groups || []).catch(() => null);
         }
@@ -267,9 +268,9 @@ async function openObject(v, r) {
         const picks = FIELD_PICKS[v.cur.window] || {};
         const fields = windowFields(v.cur.window, obj.row, obj.model, { ruletype, locationInfo }).map(f => f && !f.pick && picks[f.key] ? Object.assign(f, { pick: picks[f.key] }) : f);
         box.replaceChildren(
-            el('div', { class: 'objhead' }, el('h3', { text: (v.cur.one || v.cur.label) + ': ' + obj.row.name }), obj.row.template ? el('span', { class: 'badge', text: 'template ' + obj.row.template }) : null, el('span', { class: 'badge', text: obj.row.location }),
+            el('div', { class: 'objhead' }, el('h3', { text: (v.cur.one || v.cur.label) + ': ' + obj.row.name }), obj.row.template ? el('span', { class: 'badge', text: 'template ' + obj.row.template }) : null, el('span', { class: 'badge', text: locationLabel(locationInfo, obj.row.location) }),
                 el('button', { type: 'button', class: 'objclose', text: '✕', 'aria-label': 'close', onclick: close })),
-            obj.row.readonly ? el('p', { class: 'badge', text: 'read only: ' + obj.row.readonly }) : null,
+            obj.row.readonly ? el('p', { class: 'badge', text: 'read only: ' + obj.row.readonly }) : '',   // replaceChildren writes null as text
             el('table', { class: 'objfields' }, el('tbody', {}, fields.map(f => {
                 const can = f.kind === 'buttons' || (writable && f.kind !== 'ro' && (f.needs || []).every(a => offered[a]));
                 return el('tr', {}, el('th', { text: f.label }), el('td', {}, control(f),
@@ -508,6 +509,10 @@ async function openObject(v, r) {
             for (const k of L.known || []) if (!names.includes(k)) names.push(k);
             const key = 'spd-' + list;
             parts.push(el('h4', { text: list }));
+            if (L.notRead) {
+                parts.push(el('p', { class: 'muted', text: 'not read from SCM: only the internal UI API of SCM returns these settings, and it gave no answer for this profile - the values are unknown (log of the import: "[config internal]"; a new import reads them)' }));
+                continue;
+            }
             const rows = names.map(n => {
                 const e = (L.entries || {})[n] || {};
                 return el('tr', {}, el('td', { text: n }),
@@ -627,6 +632,7 @@ async function openObject(v, r) {
             const q = new URLSearchParams({ type: v.cur.type, location: obj.row.location, name: obj.row.name });
             if (v.cur.type === 'rule') q.set('ruletype', ruletype.value);
             if (v.cur.type === 'securityprofile') q.set('securityprofiletype', spTypeOf(obj.row));
+            if (v.cur.type === 'profile' && v.cur.profiletype) q.set('profiletype', v.cur.profiletype);
             if (v.cur.type === 'device') q.set('devicetype', devtype.value);
             for (const k of ['template', 'profile']) if (obj.row[k]) q.set(k, obj.row[k]);
             api('GET', base() + '/references?' + q.toString()).then(res => {

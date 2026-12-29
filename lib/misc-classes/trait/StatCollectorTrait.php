@@ -906,9 +906,9 @@ trait StatCollectorTrait
 
         //size
         if( $location == "shared" )
-            $this->display_size_NEW($stdoutarray, true );
+            $this->display_size_NEW($stdoutarray, true, $statsArray );
         else
-            $this->display_size_NEW($stdoutarray );
+            $this->display_size_NEW($stdoutarray, false, $statsArray );
 
 
         // --- 5. Output Handling ---
@@ -949,7 +949,13 @@ trait StatCollectorTrait
     }
 
 
-    public function display_size_NEW( & $stdoutarray, $PanoramaShared = false )
+    /**
+     * @param array $stdoutarray
+     * @param bool $PanoramaShared
+     * @param array $statsArray the sums of get_size_statistics() over the vsys / device groups ( "summary mode" ):
+     *     with them the block shows the size of all rules and objects of the device, not only of this object
+     */
+    public function display_size_NEW( & $stdoutarray, $PanoramaShared = false, $statsArray = array() )
     {
         $class = get_class($this);
 
@@ -978,7 +984,8 @@ trait StatCollectorTrait
 
         // Rule Sizes
         foreach ($this->stats_ruleTypes as $label => $conf) {
-            $sizeKey = 'size_' . str_replace('Rules', '', $conf['prop']);
+            // the key get_size_statistics() writes: 'size_securityRules', …
+            $sizeKey = 'size_' . $conf['prop'];
             if ($isSummaryMode && isset($statsArray[$sizeKey])) {
                 $this->sizeArray['kb ' . $label] = $statsArray[$sizeKey];
             } else {
@@ -1129,7 +1136,10 @@ trait StatCollectorTrait
                 return $rules;
             return array_filter( $rules, function( $rule ) { return !PH::scmInPrismaAccess( $rule->owner->owner ); } );
         };
-        $filter_array = array('query' => $generalFilter_allow."!(from is.any) and (from all.has.from.query subquery1)", 'subquery1' => "zpp is.set" );
+        // SCM: there is no first-template-stack reading to keep - a from-zone that is a variable ("$name" in a rule of a
+        // folder / snippet) is the zone the variable names on each firewall that takes the rule, so 'zone protection'
+        // reads per firewall as 'zone protection all-targets' does (before: such a rule was never protected)
+        $filter_array = array('query' => $generalFilter_allow."!(from is.any) and (from ".( $is_SCM ? "all.targets.has.from.query" : "all.has.from.query" )." subquery1)", 'subquery1' => "zpp is.set" );
         $stdoutarray['zone protection'] = count( $notPrismaAccess( $sub_ruleStore->rules( $filter_array ) ) );
         // 'zone protection all-targets': every from-zone protected on every serial/vsys the rule is pushed to (Target honoured)
         $filter_array = array('query' => $generalFilter_allow."!(from is.any) and (from all.targets.has.from.query subquery1)", 'subquery1' => "zpp is.set" );

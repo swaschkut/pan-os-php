@@ -121,6 +121,42 @@ foreach( $containers as $key => $c )
 eq( (int)( $full['security rules'] ?? -1 ), $expected,
     '"Buckbeak full" = the sum of the entries of folders, devices and attached snippets ( each once; the snippet attached nowhere not )' );
 
+// snippets attached to cloud / on-prem devices, loaded from a file: the device is a reference of the snippet as a folder
+// ( "attached to" lists it, the rules of the snippet are counted once in "Buckbeak full" )
+$doc = new DOMDocument();
+$doc->load( $repo . '/tests/input/SCM-import.xml' );
+$xp = new DOMXPath( $doc );
+$snippetRoot = $xp->query( "/config/devices/entry/snippet" )->item( 0 );
+foreach( array( 'dev-shared', 'dev-cloud-only', 'dev-onprem-only' ) as $name )
+{
+    $frag = $doc->createDocumentFragment();
+    $frag->appendXML( '<entry name="' . $name . '"><pre-rulebase><security><rules><entry name="' . $name . '-allow"><from><member>any</member></from>'
+        . '<to><member>any</member></to><source><member>any</member></source><destination><member>any</member></destination>'
+        . '<source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application>'
+        . '<service><member>application-default</member></service><action>allow</action></entry></rules></security></pre-rulebase></entry>' );
+    $snippetRoot->appendChild( $frag );
+}
+$attach = function( string $xpath, array $names ) use ( $doc, $xp ) {
+    $node = $xp->query( $xpath )->item( 0 );
+    $list = $xp->query( 'snippets', $node )->item( 0 );
+    if( $list === null )
+        $list = $node->insertBefore( $doc->createElement( 'snippets' ), $node->firstChild );
+    foreach( $names as $name )
+        $list->appendChild( $doc->createElement( 'member', $name ) );
+};
+$attach( "/config/devices/entry/container/entry[@name='All']", array( 'dev-shared' ) );
+$attach( "/config/devices/entry/device/cloud/entry[@name='Mobile Users Explicit Proxy']", array( 'dev-shared', 'dev-cloud-only' ) );
+$attach( "/config/devices/entry/device/on-prem/entry[@name='000007777']", array( 'dev-onprem-only' ) );
+$doc->save( $dir . '/scm-devices.xml' );
+list( $fullDev, $containersDev ) = $stats( $dir . '/scm-devices.xml' );
+
+eq( array( $containersDev['Snippet:dev-shared']['attached to'] ?? null, $containersDev['Snippet:dev-cloud-only']['attached to'] ?? null,
+    $containersDev['Snippet:dev-onprem-only']['attached to'] ?? null ),
+    array( 'All,Mobile Users Explicit Proxy', 'Mobile Users Explicit Proxy', '000007777' ),
+    '"attached to" of snippets attached to a cloud / on-prem device ( loaded from the file ): folder and device, cloud device only, on-prem device only' );
+eq( (int)( $fullDev['security rules'] ?? -1 ) - (int)( $before['security rules'] ?? 0 ), 3,
+    '"Buckbeak full": the rule of each of the three snippets counted once ( also the snippets attached to a device only )' );
+
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )
     echo $f . "\n";
