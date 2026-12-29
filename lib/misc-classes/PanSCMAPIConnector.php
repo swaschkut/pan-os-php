@@ -408,7 +408,9 @@ class PanSCMAPIConnector
                 $sub = $pan->createSnippet( $folder['name'] );
             $sub->setSaseID(isset($folder['id']) ? $folder['id'] : null);
             SCMCommon::setDisplayName( $sub, $folder['display_name'] ?? null );
-            if( isset($folder['type']) && $folder['type'] == "predefined" )
+            // the snippet "predefined-snippet" (the owner "predefined" of the API) is always predefined: the snippet list
+            // of a tenant names it with id and name only, without type "predefined"
+            if( ( isset($folder['type']) && $folder['type'] == "predefined" ) || $folder['name'] === 'predefined-snippet' )
                 $sub->setPredefined( true );
 
         }

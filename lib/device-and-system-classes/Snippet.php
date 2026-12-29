@@ -723,8 +723,9 @@ class Snippet
             derr("VirtualSystem name not found\n");
 
 
+        // "predefined-snippet" is predefined by its name - also in a file written before it was marked
         $tmp_predefined = DH::findAttribute('predefined', $xml);
-        if( $tmp_predefined !== FALSE && $tmp_predefined == 1 )
+        if( ( $tmp_predefined !== FALSE && $tmp_predefined == 1 ) || $this->name === 'predefined-snippet' )
             $this->predefined = TRUE;
         else
             $this->predefined = False;

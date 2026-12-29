@@ -76,7 +76,8 @@ $write( 'config/01_folders.json', array( 'data' => array(
     array( 'id' => 'd1', 'name' => '001122334455', 'parent' => 'F1', 'type' => 'on-prem', 'serial_number' => '001122334455' ),
     array( 'id' => 'd2', 'name' => '001122334466', 'parent' => 'F2', 'type' => 'on-prem', 'serial_number' => '001122334466' ) ) ) );
 $write( 'config/02_snippets.json', array( 'data' => array( array( 'id' => 's1', 'name' => 'S1' ), array( 'id' => 's2', 'name' => 'S2' ),
-    array( 'id' => 's0', 'name' => 'predefined-snippet', 'type' => 'predefined' ) ) ) );
+    // as the API lists it: id and name, no type
+    array( 'id' => 's0', 'name' => 'predefined-snippet' ) ) ) );
 $write( 'config/03_devices.json', array( 'data' => array() ) );
 $put( 'S1', '20_addresses', array( $address( 'h1', '192.0.2.1/32' ) ) );
 $put( 'S1', '21_address-groups', array( $group( 'IN', array( 'h1' ) ) ) );
