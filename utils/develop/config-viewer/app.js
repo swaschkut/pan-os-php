@@ -200,7 +200,24 @@ async function showViewer(config, preset) {
         get locationInfo() { return locationInfo; }, get location() { return location; }, get devtype() { return devtype; },
         get spTypeOf() { return spTypeOf; }, get fetchObject() { return fetchObject; }, get openLink() { return openLink; },
         get refsTable() { return refsTable; }, get load() { return load; }, get setStatus() { return setStatus; },
+        // the object beside the list: the panel (a narrow window: none - the object opens as a window), the row that is
+        // marked, the object shown now ({ close, refresh })
+        get panel() { return window.innerWidth >= 1200 ? panel : null; }, select, open: null,
     };
+    const panel = el('aside', { class: 'vpanel', hidden: true, 'aria-label': 'the selected object' });
+    // how many objects the version has per type (GET …/counts), null: not known (yet) - the menu shows every entry then
+    let counts = null, menuAll = false;
+    function countOf(e) {
+        if (!counts || counts[e.type] === undefined && !Object.keys(counts).some(k => k.startsWith(e.type + '/'))) return null;
+        const sub = e.ruletype || e.profiletype || (e.classes ? 'group' : '');
+        return counts[e.type + (sub ? '/' + sub : '')] || 0;
+    }
+    async function loadCounts() {
+        const cid = state.config.cid, r = await api('GET', base() + '/counts').catch(() => null);
+        if (!r || !r.counts || state.config.cid !== cid || !menu.isConnected) return;
+        counts = r.counts;
+        drawMenu();
+    }
     const menu = el('nav', { class: 'vmenu', 'aria-label': 'object types' });
     // PAN-OS before 8.0: captive portal rules; from 8.0 on (and SCM): authentication rules - captive portal only for a
     // Panorama / firewall configuration older than 8.0 (until the version is known: authentication)
@@ -212,15 +229,20 @@ async function showViewer(config, preset) {
         return true;
     }
     function drawMenu() {
+        const empty = entries.filter(e => entryOffered(e) && e.id !== cur.id && countOf(e) === 0).length;
         const limitedHere = !!(p.types || p.scope);
         menu.replaceChildren(...[limitedHere ? null : el('div', { class: 'vsec' }, el('div', { class: 'vsechead', text: 'System' }),
             el('button', { type: 'button', class: 'ventry', text: 'System settings', title: 'management, system, administrators, authentication, logging, updates (type=config-section)',
                 onclick: () => run(() => showSystem(viewerContext)) }))].filter(x => x), ...VIEWER_MENU_SECTIONS.map(sec => {
-            const list = entries.filter(e => e.section === sec && (entryOffered(e) || e.id === cur.id));
+            const list = entries.filter(e => e.section === sec && ((entryOffered(e) && (menuAll || countOf(e) !== 0)) || e.id === cur.id));
             return list.length === 0 ? null : el('div', { class: 'vsec' }, el('div', { class: 'vsechead', text: sec }),
-                list.map(e => el('button', { type: 'button', class: 'ventry' + (e.id === cur.id ? ' on' : ''), text: e.label, title: e.type + (e.ruletype ? ' / ' + e.ruletype : '') + (e.profiletype ? ' / ' + e.profiletype : '') + (e.filter ? ' - ' + e.filter : ''),
-                    onclick: () => run(async () => { if (e.id === cur.id && !cur.noBase) return; cur = e; state.viewerEntry[pid] = e.id; filter.value = ''; typeChanged(); drawMenu(); await load(false); }) })));
-        }).filter(x => x));
+                list.map(e => el('button', { type: 'button', class: 'ventry' + (e.id === cur.id ? ' on' : ''), title: e.type + (e.ruletype ? ' / ' + e.ruletype : '') + (e.profiletype ? ' / ' + e.profiletype : '') + (e.filter ? ' - ' + e.filter : '')
+                        + (countOf(e) === null ? '' : ' - ' + countOf(e) + ' in the whole configuration, without predefined ones'),
+                    onclick: () => run(async () => { if (e.id === cur.id && !cur.noBase) return; cur = e; state.viewerEntry[pid] = e.id; filter.value = ''; typeChanged(); drawMenu(); await load(false); }) },
+                    el('span', { text: e.label }), countOf(e) === null ? null : el('span', { class: 'vcount', text: countOf(e).toLocaleString('en-US') }))));
+        }).filter(x => x),
+            ...(empty || menuAll ? [el('button', { type: 'button', class: 'ventry vmore', text: menuAll ? 'Hide empty types' : 'Show ' + empty + ' empty types', 'aria-expanded': menuAll ? 'true' : 'false',
+                title: 'types without an object of this configuration (predefined objects are not counted)', onclick: () => { menuAll = !menuAll; drawMenu(); } })] : []));
     }
     const sptype = el('select', {}, state.meta.securityprofiletypes.map(t => el('option', { value: t, text: t })));
     // the profile type of one profile (its class, the 'type' of its row): its window and references read exactly this
@@ -449,6 +471,20 @@ async function showViewer(config, preset) {
     // on the saved version, its file in the tab "Exports" of the project; not with access limited to locations / types
     const exportEl = exportBox({ pid, cid: () => state.config.cid, type: () => type.value, query: () => query(), dirty: () => !!(lastStatus && lastStatus.dirty), allowed: !p.scope && !p.types });
     const heading = el('h3', { class: 'vheading' });
+    // the filter buttons (js/viewer-list.js): each one a pan-os-php filter, together with the one typed
+    const chipBox = el('div', { class: 'qchips', role: 'group', 'aria-label': 'frequent filters' });
+    function drawChips() {
+        const list = listChips(type.value, ruletype.value, (state.meta.types[type.value] || {}).filters || {});
+        view.chips = (view.chips || []).filter(f => list.some(c => c[1] === f));
+        chipBox.hidden = list.length === 0;
+        chipBox.replaceChildren(...list.map(([text, f, tip]) => el('button', { type: 'button', class: 'qchip' + (view.chips.includes(f) ? ' on' : ''), 'aria-pressed': view.chips.includes(f) ? 'true' : 'false', text,
+            title: (tip ? tip + ' - ' : '') + 'pan-os-php filter: ' + f,
+            onclick: () => { view.chips = view.chips.includes(f) ? view.chips.filter(x => x !== f) : [...view.chips, f]; drawChips(); run(() => load(false)); } })));
+    }
+    // the readable columns or every field of pan-os-php (kept in this browser)
+    const allCols = el('input', { type: 'checkbox' });
+    try { allCols.checked = localStorage.getItem('viewer-all-columns') === '1'; } catch (e) { /* this page only */ }
+    allCols.addEventListener('change', () => { try { localStorage.setItem('viewer-all-columns', allCols.checked ? '1' : '0'); } catch (e) { /* this page only */ } view.cols = null; draw(); });
     // a project of an SCM tenant: the list shown read again from SCM alone - of every location or of the chosen one; the
     // rest of the configuration stays as in the last import; the result is a new version (POST …/import/runs {sync})
     const syncOne = el('input', { type: 'checkbox' });
@@ -521,6 +557,8 @@ async function showViewer(config, preset) {
         }
     }
     function typeChanged() {
+        if (viewerContext.open) viewerContext.open.close();
+        view.chips = [];
         view.template = null;
         // Panorama network types: the chosen template stays; other types: device groups again
         drawTemplates();
@@ -529,6 +567,7 @@ async function showViewer(config, preset) {
         spField.hidden = type.value !== 'securityprofile';
         devField.hidden = type.value !== 'device';
         drawSameName();
+        drawChips();
         drawExtra();
         exportEl.draw();
         heading.textContent = cur.section + ' › ' + cur.label;
@@ -547,7 +586,8 @@ async function showViewer(config, preset) {
             overriding: '(object is.overriding' + sfx + ')' }[sameName.value] || '';
         // both copies of a name next to each other (from the top level down)
         if (eff && sn && !view.sortSet) { view.sort = 'name'; view.desc = false; }
-        const own = sn ? (own0 ? '(' + own0 + ') and (' + sn + ')' : sn) : own0;
+        const parts = [own0, sn, ...(view.chips || [])].filter(x => x);
+        const own = parts.length > 1 ? parts.map(x => '(' + x + ')').join(' and ') : (parts[0] || '');
         const f = cur.filter && !cur.noBase ? (own ? '(' + cur.filter + ') and (' + own + ')' : cur.filter) : own;
         const q = new URLSearchParams({ type: type.value, location: (location.value || 'any') + (dgScope.value && !dgScopeField.hidden ? ':' + dgScope.value : ''), filter: f });
         if (type.value === 'rule') q.set('ruletype', ruletype.value);
@@ -591,8 +631,10 @@ async function showViewer(config, preset) {
         if (r.warning) notes.push(r.warning);
         if (notes.length) alert(notes.join('\n\n'));
     }
-    async function load(force) {
-        const key = query().toString();
+    // keep: the list again after a change of the object beside it - the page of the list and the object stay
+    let loadNo = 0;
+    async function load(force, keep) {
+        const key = query().toString(), no = ++loadNo;
         let data = force ? null : state.cache.get(key);
         const fromCache = !!data;
         if (!data) {
@@ -600,11 +642,13 @@ async function showViewer(config, preset) {
             const t = performance.now();
             data = await api('GET', base() + '/objects?' + key);
             data.ms = Math.round(performance.now() - t);
+            // meanwhile another list was asked for (a click on the next menu entry, a change): that one is shown
+            if (no !== loadNo) return;
             state.cache.set(key, data);
         }
         setStatus(data.status ? Object.assign({ loaded: true }, data.status) : lastStatus);
         // the store of an object (AddressStore, …) says nothing in a list of one menu entry
-        view.rows = data.rows; view.columns = data.columns.filter(c => c !== 'store'); view.page = 1;
+        view.rows = data.rows; view.columns = data.columns.filter(c => c !== 'store'); view.extra = data.extra || []; view.cols = null; if (!keep) view.page = 1;
         view.query = key; view.type = type.value; view.refs.clear();
         if (!view.columns.includes(view.sort)) view.sort = null;
         loadLocations();
@@ -615,6 +659,8 @@ async function showViewer(config, preset) {
                 ? (locationInfo.ancestor ? 'ancestor objects take precedence (the highest copy wins)' : 'the nearest copy wins (ancestor precedence off)')
                 : 'the nearest copy wins') : '');
         draw();
+        if (!counts || force) loadCounts();
+        if (force && !keep && viewerContext.open) viewerContext.open.refresh();
         // a link "Open ↗" of a reference: the window of that object
         const want = view.openAfterLoad;
         view.openAfterLoad = null;
@@ -673,41 +719,68 @@ async function showViewer(config, preset) {
     }
     // a value of a list cell: lists and nested values (e.g. the details of an application) as text - never "[object Object]"
     function cell(v) { return v !== null && typeof v === 'object' ? fmtTree(v) : (v === null || v === undefined ? '' : String(v)); }
+    // one row = one object: the same name in another template / security profile is another row (before the key had
+    // neither - the references of one were shown at every row of that name)
+    const rowKey = r => (r.location || '') + '|' + (r.template || '') + '|' + (r.profile ? r.profile + '/' : '') + r.name;
+    /** marks the row of the object that is open beside the list (null: none) */
+    function select(r) {
+        view.selected = r ? rowKey(r) : null;
+        for (const tr of tableWrap.querySelectorAll('tr[data-key]')) {
+            tr.classList.toggle('selected', tr.dataset.key === view.selected);
+            if (tr.dataset.key === view.selected) tr.setAttribute('aria-current', 'true'); else tr.removeAttribute('aria-current');
+        }
+    }
+    // the rows with the keyboard: up / down to the next one, Enter opens it
+    function rowKeys(ev, r) {
+        if (ev.target !== ev.currentTarget) return;
+        if (ev.key === 'Enter') { ev.preventDefault(); run(() => openObject(viewerContext, r)); return; }
+        if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+        ev.preventDefault();
+        let next = ev.currentTarget;
+        do next = ev.key === 'ArrowDown' ? next.nextElementSibling : next.previousElementSibling; while (next && !next.dataset.key);
+        if (next) next.focus();
+    }
     function draw() {
         let rows = view.rows;
         if (view.quick) rows = rows.filter(r => view.columns.some(c => cell(r[c]).toLowerCase().includes(view.quick)));
         if (view.sort) {
             const c = view.sort, d = view.desc ? -1 : 1;
             rows = rows.slice().sort((a, b) => d * cell(a[c]).localeCompare(cell(b[c]), undefined, { numeric: true, sensitivity: 'base' }));
-        }
+        } else if (!effectiveView() && rows.some(r => r.location === 'predefined'))
+            // the objects of the configuration first, then the predefined ones
+            rows = [...rows.filter(r => r.location !== 'predefined'), ...rows.filter(r => r.location === 'predefined')];
         const pages = Math.max(1, Math.ceil(rows.length / view.size));
         view.page = Math.min(view.page, pages);
         const slice = rows.slice((view.page - 1) * view.size, view.page * view.size);
-        tableWrap.replaceChildren(el('table', {},
-            el('thead', {}, el('tr', {}, view.columns.map(c => el('th', { text: c + (view.sort === c ? (view.desc ? ' ▼' : ' ▲') : ''), onclick: () => {
-                view.sortSet = true; if (view.sort === c) view.desc = !view.desc; else { view.sort = c; view.desc = false; }
-                draw();
-            } })), state.meta.types[view.type] && state.meta.types[view.type].references && !view.columns.includes('refcount') ? el('th', { text: 'references' }) : null)),
+        if (!view.cols) view.cols = listColumns(view.type, ruletype.value, view.columns, view.extra || [], view.rows, allCols.checked);
+        // types with references: the number of users is the button that shows them below the row
+        const refs = !!(state.meta.types[view.type] || {}).references, refLast = refs && !view.columns.includes('refcount');
+        const refButton = (r, key) => r.refcount === 0 ? el('span', { class: 'muted', text: '0', title: 'not used' })
+            : el('button', { type: 'button', class: 'small refbtn' + (view.refs.has(key) ? ' on' : ''), text: (typeof r.refcount === 'number' ? r.refcount : '?') + (view.refs.has(key) ? ' ▾' : ' ▸'),
+                title: (view.refs.has(key) ? 'hide' : 'show') + ' where this object is used (pan-os-php displayreferences)', onclick: () => run(() => toggleRefs(r, key)) });
+        const drawCell = (col, r, key) => {
+            const c = col.sort;
+            if (c === 'refcount' && refs) return el('td', { class: 'refcell' }, typeof r.name === 'string' && r.name !== '' ? refButton(r, key) : null);
+            if (typeof col.cell === 'function') return el('td', { class: 'lcell' }, col.cell(r));
+            const t = c === 'location' ? locationLabel(locationInfo, cell(r[c])) : cell(r[c]);
+            // effective view: the copy a firewall of the location gets, or the one it is hidden by
+            if (c === 'effective' && t) return el('td', {}, el('span', { class: 'badge ' + (t === 'used' ? 'effused' : 'effover'), text: t }));
+            return el('td', { text: t, title: t.length > 40 ? t : null });
+        };
+        const sortBy = c => { view.sortSet = true; if (view.sort === c) view.desc = !view.desc; else { view.sort = c; view.desc = false; } draw(); };
+        if (!view.rows.length) tableWrap.replaceChildren(el('p', { class: 'muted vempty', text: (view.chips || []).length || filter.value.trim() ? 'No object matches the filter.' : 'No objects here.' }));
+        else tableWrap.replaceChildren(el('table', { class: allCols.checked ? 'vlist vall' : 'vlist' },
+            el('thead', {}, el('tr', {}, view.cols.map(c => el('th', { text: c.head + (view.sort === c.sort ? (view.desc ? ' ▼' : ' ▲') : ''), title: 'sort by ' + c.sort, onclick: () => sortBy(c.sort) })),
+                refLast ? el('th', { text: 'Used by' }) : null)),
             el('tbody', {}, slice.flatMap(r => {
-                // refcount (types with references): the number is the button that shows the users below the row;
-                // 0 - nothing to show; no number (not counted) - the button still works
-                const refs = state.meta.types[view.type] && state.meta.types[view.type].references && typeof r.name === 'string' && r.name !== '';
-                // one row = one object: the same name in another template / security profile is another row (before
-                // the key had neither - the references of one were shown at every row of that name)
-                const key = (r.location || '') + '|' + (r.template || '') + '|' + (r.profile ? r.profile + '/' : '') + r.name;
-                const refButton = () => r.refcount === 0 ? el('span', { class: 'muted', text: '0', title: 'not used' })
-                    : el('button', { type: 'button', class: 'small refbtn' + (view.refs.has(key) ? ' on' : ''), text: (typeof r.refcount === 'number' ? r.refcount : '?') + (view.refs.has(key) ? ' ▾' : ' ▸'),
-                        title: (view.refs.has(key) ? 'hide' : 'show') + ' where this object is used (pan-os-php displayreferences)', onclick: () => run(() => toggleRefs(r, key)) });
-                // an object of a type with an object window: a click opens it (as the edit dialog of PAN-OS)
+                const key = rowKey(r);
+                // an object of a type with an object window: a click opens it beside the list
                 const win = cur.window && typeof r.name === 'string' && r.name !== '' && r.location;
-                const row = el('tr', win ? { class: 'clickable' + (typeof r.effective === 'string' && r.effective !== 'used' ? ' overridden' : ''), title: 'open ' + r.name, onclick: (ev) => { if (ev.target.closest('button, a')) return; run(() => openObject(viewerContext, r)); } } : {}, view.columns.map(c => {
-                    if (c === 'refcount' && refs) return el('td', { class: 'refcell' }, refButton());
-                    const t = c === 'location' ? locationLabel(locationInfo, cell(r[c])) : cell(r[c]);
-                    // effective view: the copy a firewall of the location gets, or the one it is hidden by
-                    if (c === 'effective' && t) return el('td', {}, el('span', { class: 'badge ' + (t === 'used' ? 'effused' : 'effover'), text: t }));
-                    return el('td', { text: t, title: t.length > 40 ? t : null });
-                }), refs && !view.columns.includes('refcount') ? el('td', { class: 'refcell' }, refButton()) : null);
-                return view.refs.has(key) ? [row, el('tr', { class: 'refrow' }, el('td', { colspan: view.columns.length + 1 }, refsBox(view.refs.get(key))))] : [row];
+                const cls = [win ? 'clickable' : '', typeof r.effective === 'string' && r.effective !== 'used' ? 'overridden' : '', view.type === 'rule' && String(r.disabled) === 'true' ? 'ruleoff' : '', key === view.selected ? 'selected' : ''].filter(x => x).join(' ');
+                const row = el('tr', win ? { class: cls, 'data-key': key, tabindex: '0', 'aria-current': key === view.selected ? 'true' : null, title: 'open ' + r.name,
+                    onkeydown: ev => rowKeys(ev, r), onclick: (ev) => { if (ev.target.closest('button, a')) return; run(() => openObject(viewerContext, r)); } } : { class: cls },
+                    view.cols.map(c => drawCell(c, r, key)), refLast ? el('td', { class: 'refcell' }, refButton(r, key)) : null);
+                return view.refs.has(key) ? [row, el('tr', { class: 'refrow' }, el('td', { colspan: view.cols.length + 1 }, refsBox(view.refs.get(key))))] : [row];
             }))));
         pager.replaceChildren(
             el('button', { type: 'button', text: '‹ Previous', disabled: view.page <= 1, onclick: () => { view.page--; draw(); } }),
@@ -754,7 +827,7 @@ async function showViewer(config, preset) {
         argHelp.textContent = args.map(a => a.name + (a.help ? ': ' + a.help : '')).join(' | ');
     }
     const changeBox = canWrite ? el('details', { class: 'card' }, el('summary', { text: 'Run a pan-os-php action on all objects of the list' }),
-        el('p', { class: 'muted', text: 'The action runs on all objects that match the menu entry, location and the pan-os-php filter above (not the quick filter). It changes the loaded configuration in memory only - nothing is written until you save.' }),
+        el('p', { class: 'muted', text: 'The action runs on all objects that match the menu entry, location, the pressed filter buttons and the pan-os-php filter above (not the quick filter). It changes the loaded configuration in memory only - nothing is written until you save.' }),
         el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => {
             if (!action.value) throw new Error('choose an action');
             if (!state.meta.types[type.value].actions[action.value]) throw new Error('"' + action.value + '" is no action of ' + type.value + ' here - type part of the name to find one');
@@ -783,9 +856,10 @@ async function showViewer(config, preset) {
             el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(() => load(false)); } },
                 tplField, field('Location', el('div', { class: 'locpick' }, locFilter, location, locCount)), dgScopeField, sameNameField, spField, devField, el('label', { class: 'grow' }, 'pan-os-php filter (runs on the server)', filterBox),
                 el('button', { class: 'primary', type: 'submit', text: 'Show' }), el('button', { type: 'button', text: 'Reload', onclick: () => run(() => load(true)) }), syncBox),
-            heading,
-            el('div', { class: 'row' }, field('Quick filter (in the browser)', quick), extraBox, exportEl, info),
-            tableWrap, pager, changesCard, changeBox)));
+            el('div', { class: 'row vhead' }, heading, info),
+            chipBox,
+            el('div', { class: 'row' }, field('Quick filter (in the browser)', quick), el('label', { class: 'check allcols', title: 'every field of pan-os-php instead of the readable columns' }, allCols, ' All columns'), extraBox, exportEl),
+            tableWrap, pager, changesCard, changeBox), panel));
     // the menu of the version: in the bar on the left (main() empties it for the next page)
     document.getElementById('navsub').replaceChildren(menu);
     // a new location / device group scope / same-name choice / profile or device type: the list at once (no "Show")

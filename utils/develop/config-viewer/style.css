@@ -197,6 +197,38 @@ details.help summary { cursor: pointer; font-weight: 600; }
 .vmenu .ventry.on { background: var(--rail-on); color: var(--rail-strong); }
 .vheading { margin: 4px 0 8px; }
 .vmain { min-width: 0; }
+/* the list and the selected object beside it */
+.viewer.withpanel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 38%); gap: 16px; align-items: start; }
+.vpanel { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); }
+.objwin.objpanel { width: auto; box-shadow: none; border-radius: 0; padding: 14px 16px; }
+.objpanel .objhead { position: sticky; top: 0; z-index: 1; flex-wrap: wrap; background: var(--panel); padding-top: 4px; }
+.objpanel .objhead h3 { overflow-wrap: anywhere; min-width: 120px; }
+.objpanel .objfields th { width: 116px; }
+@media (max-width: 1199px) { .viewer.withpanel { grid-template-columns: minmax(0, 1fr); } }
+.vmenu .ventry { display: flex; justify-content: space-between; gap: 8px; }
+.vcount { color: var(--rail-muted); font-variant-numeric: tabular-nums; font-weight: 400; }
+.vmenu .vmore { color: var(--rail-muted); margin-top: 8px; }
+.row.vhead { align-items: baseline; }
+.vempty { padding: 24px 12px; }
+.qchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.qchips[hidden] { display: none; }
+button.qchip { border-radius: 999px; padding: 3px 12px; }
+button.qchip.on { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
+/* readable list: a cell has up to three lines, nothing is cut without a tooltip */
+.lcell { vertical-align: top; }
+.lcell .lines > div { overflow: hidden; text-overflow: ellipsis; }
+.row label.allcols { display: flex; align-items: center; gap: 6px; align-self: flex-end; margin: 0; font-size: inherit; color: var(--fg); }
+.lname { font-weight: 600; }
+.lname + .badge { margin-left: 6px; }
+.ldesc { overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+.lzones { display: flex; gap: 6px; }
+.ltag { display: inline-block; margin: 2px 4px 0 0; padding: 0 7px; border: 1px solid var(--edge); border-radius: 999px; background: var(--tint); font-size: 12px; }
+.lact { font-weight: 600; }
+.lact.ok { color: var(--ok); }
+.lact.bad { color: var(--warn); }
+tr.ruleoff td { opacity: .6; }
+tr.selected td, tr.clickable.selected:hover td { background: var(--tint); }
+tr.clickable:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover td { background: var(--bg); }
 .objoverlay { position: fixed; inset: 0; background: rgba(20, 30, 40, .45); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; z-index: 50; overflow: auto; }
@@ -205,6 +237,7 @@ tr.clickable:hover td { background: var(--bg); }
    (no spaces: serials, paths) ran out on the right over the edge of the white window */
 .objwin table { table-layout: auto; }
 .objwin td, .objwin th { white-space: normal; overflow-wrap: anywhere; max-width: none; }
+.objwin th { overflow-wrap: break-word; }
 .objwin > * { min-width: 0; max-width: 100%; }
 .objwin .objsection { overflow-x: auto; }
 .objwin td a { white-space: nowrap; }

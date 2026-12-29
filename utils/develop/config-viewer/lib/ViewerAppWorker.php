@@ -276,6 +276,9 @@ trait ViewerAppWorker
                         $o['variables'] = array_keys( $o['effective'] );
                         unset( $o['effective'], $o['devicevariables'] );
                     }
+                    // a group: the names of its members for the list ('members' below: name, class, value, … flat)
+                    if( !$nested && is_array( $o['members'] ?? null ) )
+                        $row['membernames'] = array_values( array_map( function( $m ) { return (string)( is_array( $m ) ? ( $m['name'] ?? '' ) : $m ); }, $o['members'] ) );
                     foreach( $o as $k => $v )
                         // the list: nested values flat (a list of texts); the object window: as they are ($nested)
                         $row[(string)$k] = ( is_array( $v ) && $k !== 'model' && $k !== 'fields' && !$nested ) ? array_map( 'strval', self::flatten( $v ) ) : $v;
@@ -352,6 +355,7 @@ trait ViewerAppWorker
         }
         // "Extra columns" of the list: additional fields of exportToExcel (e.g. NestedMembers, ResolveIP), by name
         $extra = $in['columns'] ?? '';
+        $extraNames = array();
         if( $extra !== '' && $extra !== null && $max !== PHP_INT_MAX )
         {
             $want = is_array( $extra ) ? $extra : explode( '|', (string)$extra );
@@ -360,7 +364,11 @@ trait ViewerAppWorker
                 if( !is_string( $w ) || !in_array( $w, $allowed, TRUE ) )
                     throw new ViewerException( 'columns: ' . ( $allowed ? implode( ', ', $allowed ) : 'none for type ' . $type ), 400 );
             if( $want )
-                $rows = $this->exportExtraColumns( $this->session( $p, $c, $user ), $type, array_merge( $args, $this->bpArg( $p, $in ) ), array_values( array_unique( $want ) ), $rows )['rows'];
+            {
+                $x = $this->exportExtraColumns( $this->session( $p, $c, $user ), $type, array_merge( $args, $this->bpArg( $p, $in ) ), array_values( array_unique( $want ) ), $rows );
+                $rows = $x['rows'];
+                $extraNames = $x['columns'];
+            }
         }
         if( $refcount && is_array( $r['refcounts'] ?? null ) )
         {
@@ -423,8 +431,9 @@ trait ViewerAppWorker
         foreach( $rows as $row )
             foreach( $row as $k => $v )
                 $columns[$k] = TRUE;
+        unset( $columns['membernames'] );
         return array( 'total' => count( $rows ), 'truncated' => count( $rows ) > $max, 'columns' => array_keys( $columns ),
-            'rows' => array_slice( $rows, 0, $max ), 'status' => $r['status'] ?? null ) + ( $nested ? array( 'xml' => is_array( $r['xml'] ?? null ) ? $r['xml'] : array() ) : array() );
+            'rows' => array_slice( $rows, 0, $max ), 'status' => $r['status'] ?? null ) + ( $extraNames ? array( 'extra' => $extraNames ) : array() ) + ( $nested ? array( 'xml' => is_array( $r['xml'] ?? null ) ? $r['xml'] : array() ) : array() );
     }
 
     /**
@@ -938,6 +947,30 @@ trait ViewerAppWorker
         $r = $this->workerCall( $files, array( 'cmd' => 'undo', 'index' => $index, 'note' => array( 'time' => time(), 'user' => (string)$user['name'] ) ) );
         return array( 'undone' => TRUE, 'unresolved' => array_values( array_filter( (array)( $r['unresolved'] ?? array() ), 'is_string' ) ),
             'warning' => is_string( $r['warning'] ?? null ) ? $r['warning'] : null, 'status' => $r['status'] ?? null );
+    }
+
+    /**
+     * How many objects the version has per type, for the menu of the page: 'counts' key => number (address, address/group,
+     * address/region, service, service/group, rule/<ruletype>, profile/<profiletype>, <type>), 'ms'. Without predefined
+     * objects. Only what the member may read (types, locations); a type that is not in the list is not known.
+     */
+    public function counts( array $user, $pid, $cid ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        $c = $this->configGet( $p, $cid );
+        $sets = array();
+        foreach( array_keys( $this->meta()['types'] ) as $type )
+        {
+            // the threat database is predefined as a whole: nothing to count, and slow
+            if( $type === 'threat' || ( $p['types'] !== null && !in_array( $type, $p['types'], TRUE ) ) || ( $p['scope'] !== null && !in_array( $type, self::SCOPE_TYPES, TRUE ) ) )
+                continue;
+            foreach( $p['scope'] ?? array( 'any' ) as $location )
+                $sets[] = array( 'type' => $type, 'args' => array_slice( $this->queryArgs( array( 'type' => $type, 'location' => $location, 'ruletype' => 'any' ), $p ), 1 ) );
+        }
+        $t = microtime( TRUE );
+        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'counts', 'sets' => $sets ) );
+        $counts = array_filter( is_array( $r['counts'] ?? null ) ? $r['counts'] : array(), 'is_int' );
+        return array( 'counts' => (object)$counts, 'ms' => (int)round( ( microtime( TRUE ) - $t ) * 1000 ) );
     }
 
     /**

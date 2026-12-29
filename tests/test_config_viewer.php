@@ -1898,6 +1898,21 @@ eq( array( status( $r ), $r[1]['config'] ?? null, $r[1]['any'] ?? null, array_co
 eq( array_map( function( $l ) { return str_repeat( '>', $l['depth'] ?? 0 ) . $l['name'] . ( isset( $l['parent'] ) ? '<' . $l['parent'] : '' ); }, $r[1]['locations'] ?? array() ),
     array( 'shared', 'Perimeter-FWs', '>DE-Berlin Office<Perimeter-FWs', 'Datacenter-Firewalls', '>FR Datacenter<Datacenter-Firewalls', 'testDG' ),
     'locations: Panorama - the hierarchy of the device groups (depth, parent)' );
+// the numbers of the menu: the same as the lists have (without predefined objects), for every type of the meta
+$n = $alice->call( 'GET', $RC . '/counts' );
+$counts = $n[1]['counts'] ?? array();
+$wrong = array();
+foreach( array( 'address/group' => 'type=address&filter=' . rawurlencode( '(object is.group)' ), 'service/group' => 'type=service&filter=' . rawurlencode( '(object is.group)' ),
+    'address' => 'type=address&filter=' . rawurlencode( '!(object is.group) and !(object is.region)' ), 'service' => 'type=service&filter=' . rawurlencode( '!(object is.group)' ), 'tag' => 'type=tag',
+    'rule/security' => 'type=rule&ruletype=security', 'rule/nat' => 'type=rule&ruletype=nat', 'rule/decryption' => 'type=rule&ruletype=decryption', 'zone' => 'type=zone',
+    'interface' => 'type=interface', 'securityprofilegroup' => 'type=securityprofilegroup', 'device' => 'type=device', 'ssl-tls-service-profile' => 'type=ssl-tls-service-profile', 'zone-protection-profile' => 'type=zone-protection-profile' ) as $k => $q )
+{
+    $l = array_filter( $alice->call( 'GET', $RC . '/objects?location=any&' . $q )[1]['rows'] ?? array( 'no list' ), function( $x ) { return ( $x['location'] ?? '' ) !== 'predefined'; } );
+    if( count( $l ) !== ( $counts[$k] ?? 0 ) )
+        $wrong[] = $k . ': ' . ( $counts[$k] ?? '-' ) . ' / list ' . count( $l );
+}
+$noCount = array_values( array_filter( array_keys( $meta ), function( $t ) use ( $counts ) { return !isset( $counts[$t] ); } ) );
+eq( array( status( $n ), $wrong, $noCount, ( $counts['rule/security'] ?? 0 ) > 0 ), array( 200, array(), array( 'threat' ), TRUE ), 'counts: the numbers of the menu are those of the lists, every type but the threat database' );
 $tk = array_values( array_unique( array_column( $r[1]['templates'] ?? array(), 'kind' ) ) );
 eq( array( is_array( $r[1]['templates'] ?? null ), array_diff( $tk, array( 'template', 'template-stack' ) ),
         count( array_filter( $r[1]['templates'] ?? array(), function( $t ) { return !is_array( $t['vsys'] ?? null ); } ) ) ),
@@ -2083,6 +2098,10 @@ eq( status( $bob->call( 'GET', $RC . '/addresses?location=shared' ) ), 200, 'RES
 $r = $bob->call( 'GET', $RC . '/locations' );
 eq( array( status( $r ), $r[1]['any'] ?? null, array_column( $r[1]['locations'] ?? array(), 'name' ), $r[1]['templates'] ?? null ), array( 200, FALSE, array( 'shared' ), array() ),
     'locations limited: only the granted ones, no any, no templates' );
+$r = $bob->call( 'GET', $RC . '/counts' );
+$all = $alice->call( 'GET', $RC . '/counts' )[1]['counts'] ?? array();
+eq( array( status( $r ), array_values( array_unique( array_map( function( $k ) { return explode( '/', $k )[0]; }, array_keys( $r[1]['counts'] ?? array() ) ) ) ), ( $r[1]['counts']['address'] ?? 0 ) > 0 && $r[1]['counts']['address'] < ( $all['address'] ?? 0 ) ),
+    array( 200, array( 'address' ), TRUE ), 'counts limited: only the types and locations of the member' );
 $r = $bob->call( 'GET', $RC . '/references?type=address&location=shared&name=' . rawurlencode( 'new test 2' ) );
 $o = $r[1]['objects'][0] ?? array();
 eq( array( status( $r ), array_column( $o['references'] ?? array(), 'name' ), $o['hidden'] ?? null ), array( 200, array( 'group-with-duplicate-child' ), 5 ),
@@ -2976,6 +2995,20 @@ eq( array( array_values( array_diff( $colours[''], $colours['[data-theme=dark]']
     'look: dark theme for every colour, no fixed colour in a rule, the theme before the stylesheet' );
 eq( array( preg_match_all( '#<nav id="navareas".*?</nav>#s', $html, $m ) === 1 ? preg_match_all( '/id="(nav-[a-z]+)"/', $m[0][0], $ids ) : 0, strpos( $html, 'id="navsub"' ) !== FALSE, strpos( $html, 'id="theme"' ) !== FALSE ),
     array( 4, TRUE, TRUE ), 'look: the areas, the place for the menu of a page and the button of the theme in the bar' );
+// the filter buttons of the lists (js/viewer-list.js): pan-os-php has every field and operator they use
+preg_match_all( "/'(!?\\([a-z]+ [a-z.-]+\\)[^']*)'/", (string)file_get_contents( $viewer . '/js/viewer-list.js' ), $chips );
+preg_match_all( '/\\(([a-z]+) ([a-z.-]+)\\)/', implode( ' ', $chips[1] ), $terms, PREG_SET_ORDER );
+$filterDefs = json_decode( (string)file_get_contents( dirname( $here ) . '/utils/lib/util_action_filter.json' ), TRUE );
+$unknown = array();
+foreach( $terms as $x )
+{
+    $has = FALSE;
+    foreach( array( 'rule', 'address', 'service', 'zone', 'schedule' ) as $t )
+        $has = $has || isset( $filterDefs[$t]['filter'][$x[1]]['operators'][$x[2]] );
+    if( !$has )
+        $unknown[] = $x[0];
+}
+eq( array( count( $chips[1] ) > 10, $unknown ), array( TRUE, array() ), 'lists: the filter buttons use filters pan-os-php has' );
 // a reload stays where the user is: the address names the place (setPlace) and the start reads it
 $appJs = (string)file_get_contents( $viewer . '/app.js' );
 eq( array( strpos( $appJs, 'function setPlace(' ) !== FALSE, strpos( $appJs, "if (h.get('project'))" ) !== FALSE, strpos( $appJs, "h.get('page') === 'account'" ) !== FALSE,

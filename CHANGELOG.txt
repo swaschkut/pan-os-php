@@ -546,6 +546,13 @@ UTIL:
   - style.css: every colour is a variable with a light and a dark value; the editors (playbook, BP JSON) have the new colours in light
   - small windows (phone): the bar stands on top, a wide table scrolls inside its card
   test: tests/test_config_viewer.php
+* config-viewer | new look, part 2: the lists of a configuration version
+  - menu: only the types the configuration has, with the number of objects (predefined ones not counted); the others behind "Show N empty types". NEW API GET projects/<pid>/configs/<cid>/counts
+  - list: readable columns per type (a rule: name with tags, action, zones from → to, source, destination, application, service, security profiles); "All columns" shows every field as before; objects of the configuration before the predefined ones
+  - filter buttons per type (Unused, Misconfigured, Disabled, Allow without security profile, No log forwarding, …): each one a pan-os-php filter, combined with the one typed - also for "Run a pan-os-php action on all objects of the list" and "Export as file"
+  - a click on a row opens the object beside the list instead of over it (up / down and Enter with the keyboard); a change is in the list at once; "⤢" or a window narrower than 1200 px: as a window. A rule shows the fields that are set, "Show all N fields" the others
+  - NEW js/viewer-list.js: columns and filter buttons of the lists
+  test: tests/test_config_viewer.php
 BUGFIX:
 * address / rule report, display (SCM and Panorama variables) | a variable shows only the values a firewall or a Prisma Access deployment takes - before also what a folder / template without one would give ("differs per firewall: …" with a value no firewall gets, its address also in src_resolved_sum / dst_resolved_sum / "ip resolution")
   - a place no device gets (a folder without a firewall, a template in no stack): as before, the values of its folders

@@ -5,7 +5,16 @@
 Open a version: as in the web interface of Panorama / a firewall, the **menu in the bar on the left** has *Objects* (Addresses,
 Address Groups, Services, Service Groups, Tags, Applications, …), *Policies* (Security, NAT, … - one entry per rule
 type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); types without an entry of their own are under
-*Other*. An entry shows its objects at once.
+*Other*. An entry shows its objects at once. The number beside an entry: how many objects the whole configuration has
+(predefined objects are not counted, *Threats* has no number). Types without an object are behind *Show … empty types*.
+
+- **List**: the columns that are read most - a rule: name with tags and description, action, zones, source,
+  destination, application, service, security profiles; the first names of a field and *+N more* (the tooltip has all).
+  A column without any value is left out. **All columns** shows every field pan-os-php gives (kept in this browser).
+  Click a column to sort by it. Without a sorting the objects of the configuration come first, then the predefined ones.
+- **Filter buttons** above the list: frequent filters of the type (*Unused*, *Misconfigured*, *Disabled*, *Allow without
+  security profile*, …) - each one a pan-os-php filter (the tooltip shows it) and combined with the filter you type: all
+  of them have to match. They also apply to *Run a pan-os-php action on all objects of the list* and to *Export as file*.
 
 - **Location**: *any* or one location of this configuration - Panorama: *shared* and every device group; firewall:
   *shared* and every vsys; SCM: every folder (container), the Prisma Access folders (Mobile Users, Mobile Users
@@ -20,8 +29,10 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
   `actions=exportToExcel:file.html,<fields>` on the command line: pan-os-php gives the export table also as data
   (`shadow-json`: `export-table`). Not offered: *WhereUsed* / *UsedInLocation* (the list has its References), what needs
   a live device (*HitCount*, *ApplicationSeen*) and secrets (*PSKcleartext*). API: `…/objects?…&columns=A|B`.
-- **Object window**: click an address, address group, service, service group or tag - it opens over the list (as the
-  edit dialog of PAN-OS) with its fields. A field is applied **when you leave it after a change** (or press Enter) -
+- **Object window**: click a row (keyboard: up / down, Enter) - the object opens beside the list with its fields; the
+  list stays usable, the next click shows the next object, a change is in the list at once. *⤢* opens it as a large
+  window over the list; a browser window narrower than 1200 px always does. *✕* or Esc closes it. A rule shows the fields
+  that are set or used most, *Show all … fields* the others. A field is applied **when you leave it after a change** (or press Enter) -
   as **one pan-os-php action on exactly this object** (its location, filter `(name eq …)`): e.g. the description →
   `description-set:…`, a tag → `tag-add:…` / ✕ `tag-remove:…`, type and value of an address →
   `value-set:…` (also IPv6), protocol / destination port of a service → `protocol-set:…` / `dstport-set:…`, the name → `name-rename:…` (tags too), a member of an address / service group → `add-member:…` / ✕ `remove-member:…`, the color of a tag →

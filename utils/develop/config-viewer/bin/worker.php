@@ -591,11 +591,15 @@ function viewerSetObjects( $set ): array
  * who uses the objects named $name of a type (in the location of $args): every object found, with its references -
  * the referencing object (type, rule type, location, name, pre / post) and the field (source, destination, member, …)
  */
-/** the objects of a read with this name (location / template / rule type as in $args) - references, candidates */
-function viewerFindObjects( $type, array $args, $name, $profile = null ): array
+/** every object of a read (location / template / rule type as in $args), without showing one: the filter of the display matches nothing */
+function viewerAllObjects( $type, array $args ): array
 {
     global $configFile;
-    $argv = array_merge( array( 'config-viewer', 'in=' . $configFile, 'shadow-json' ), $args, array( 'actions=display', 'filter=(name eq config-viewer-load)' ) );
+    $argv = array_merge( array( 'config-viewer', 'in=' . $configFile, 'shadow-json' ), $args, array( 'actions=display' ) );
+    // a type without this filter (e.g. ssl-tls-service-profile) is displayed, the output is thrown away: pan-os-php ends
+    // the process at an unknown filter
+    if( isset( RQuery::$defaultFilters[$type]['name']['operators']['eq'] ) )
+        $argv[] = 'filter=(name eq config-viewer-load)';
     PH::resetCliArgs( $argv );
     PH::$JSON_OUT = array();
     PH::$JSON_TMP = array();
@@ -606,14 +610,53 @@ function viewerFindObjects( $type, array $args, $name, $profile = null ): array
     $out = array();
     foreach( is_array( $util->objectsToProcess ?? null ) ? $util->objectsToProcess : array() as $set )
         foreach( viewerSetObjects( $set ) as $o )
-        {
-            if( !is_object( $o ) || !method_exists( $o, 'name' ) || $o->name() !== $name )
-                continue;
-            if( $profile !== null && PH::jsonObjectKey( $o ) !== $profile . '/' . $name )
-                continue;
-            $out[] = $o;
-        }
+            if( is_object( $o ) && method_exists( $o, 'name' ) )
+                $out[] = $o;
     return $out;
+}
+
+/** the objects of a read with this name (location / template / rule type as in $args) - references, candidates */
+function viewerFindObjects( $type, array $args, $name, $profile = null ): array
+{
+    $out = array();
+    foreach( viewerAllObjects( $type, $args ) as $o )
+        if( $o->name() === $name && ( $profile === null || PH::jsonObjectKey( $o ) === $profile . '/' . $name ) )
+            $out[] = $o;
+    return $out;
+}
+
+/**
+ * how many objects the configuration has, for the menu of the page: key => number. $sets: type and the arguments of each
+ * read. Predefined and temporary objects are no content of the configuration. A key is the type - with "/" what the menu
+ * lists on its own: rule/<ruletype>, profile/<profiletype>, address/group, address/region, service/group.
+ */
+function viewerCounts( array $sets, array &$counts )
+{
+    foreach( $sets as $set )
+    {
+        $type = (string)$set['type'];
+        $found = array();
+        $seen = array();
+        foreach( viewerAllObjects( $type, $set['args'] ) as $o )
+        {
+            // (a variable of one firewall is in the window of the firewall, not in the list)
+            if( isset( $seen[spl_object_id( $o )] ) || PH::isPredefinedObject( $o ) || ( $type === 'variable' && ( $o->owner->owner ?? null ) instanceof ManagedDevice )
+                || ( method_exists( $o, 'isTmpAddr' ) && $o->isTmpAddr() ) || ( method_exists( $o, 'isTmpSrv' ) && $o->isTmpSrv() ) )
+                continue;
+            $seen[spl_object_id( $o )] = TRUE;
+            $key = $type;
+            $t = $type === 'rule' || $type === 'profile' ? viewerTypeOf( $o ) : null;
+            if( $t !== null )
+                $key .= '/' . ( $t['ruletype'] ?? $t['profiletype'] ?? '' );
+            elseif( ( $type === 'address' || $type === 'service' ) && $o->isGroup() )
+                $key .= '/group';
+            elseif( $type === 'address' && $o->isRegion() )
+                $key .= '/region';
+            $found[$key] = ( $found[$key] ?? 0 ) + 1;
+        }
+        foreach( $found + array( $type => 0 ) as $key => $n )
+            $counts[$key] = ( $counts[$key] ?? 0 ) + $n;
+    }
 }
 
 /**
@@ -1203,7 +1246,7 @@ while( TRUE )
 
     if( $cmd['cmd'] === 'status' )
         viewerSend( $conn, array( 'ok' => TRUE, 'status' => viewerStatus() ) );
-    elseif( $cmd['cmd'] === 'references' || $cmd['cmd'] === 'candidates' || $cmd['cmd'] === 'natsecurity' )
+    elseif( $cmd['cmd'] === 'references' || $cmd['cmd'] === 'candidates' || $cmd['cmd'] === 'natsecurity' || $cmd['cmd'] === 'counts' )
     {
         // in a child, like a read: whatever pan-os-php does on the way can not hurt the loaded configuration
         $name = isset( $cmd['name'] ) && is_string( $cmd['name'] ) ? $cmd['name'] : '';
@@ -1216,17 +1259,25 @@ while( TRUE )
             $GLOBALS['viewerIsChild'] = TRUE;
             pcntl_alarm( 300 );
             $sent = FALSE;
-            register_shutdown_function( function() use ( $conn, &$sent ) {
+            $counts = array();
+            register_shutdown_function( function() use ( $conn, &$sent, &$counts, $cmd ) {
                 while( ob_get_level() > 0 )
                     ob_end_clean();
+                // the counts: a type pan-os-php stops at ends the counting - the ones before it are right
                 if( !$sent )
-                    viewerSend( $conn, array( 'ok' => FALSE, 'error' => 'the ' . $cmd['cmd'] . ' could not be read' ) );
+                    viewerSend( $conn, $cmd['cmd'] === 'counts' ? array( 'ok' => TRUE, 'counts' => $counts ) : array( 'ok' => FALSE, 'error' => 'the ' . $cmd['cmd'] . ' could not be read' ) );
                 posix_kill( getmypid(), SIGKILL );
             } );
             try
             {
                 if( $cmd['cmd'] === 'candidates' )
                     $r = array( 'ok' => TRUE, 'groups' => viewerCandidates( $type, $args, $name, $profile, (string)( $cmd['kind'] ?? '' ) ) );
+                elseif( $cmd['cmd'] === 'counts' )
+                {
+                    foreach( is_array( $cmd['sets'] ?? null ) ? $cmd['sets'] : array() as $set )
+                        try { viewerCounts( array( $set ), $counts ); } catch( Throwable $e ) { viewerLog( 'counts ' . ( $set['type'] ?? '' ) . ': ' . $e->getMessage() ); }
+                    $r = array( 'ok' => TRUE, 'counts' => $counts );
+                }
                 elseif( $cmd['cmd'] === 'natsecurity' )
                     $r = array( 'ok' => TRUE, 'result' => viewerNatSecurity( $type, $args, $name ) );
                 else

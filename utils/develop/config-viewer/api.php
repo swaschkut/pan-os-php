@@ -1221,6 +1221,9 @@ try
             // one object for the object window (fields + structured model)
             if( $n == 5 && $method === 'GET' && $op === 'object' )
                 viewerOut( $app->objectGet( $user, $pid, $cid, $_GET ) );
+            // how many objects per type (the menu of the page)
+            if( $n == 5 && $method === 'GET' && $op === 'counts' )
+                viewerOut( $app->counts( $user, $pid, $cid ) );
             if( $n == 5 && $method === 'GET' && $op === 'locations' )
                 viewerOut( $app->locations( $user, $pid, $cid ) );
             // System: settings of the firewall / Panorama / SCM folder (config sections)
