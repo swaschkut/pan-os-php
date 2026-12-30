@@ -190,6 +190,17 @@ class LDAPQUERY__
     }
 
     /**
+     * a warning before a password goes to a server without TLS (ldap://): the simple bind sends it in clear text. Still done -
+     * many domain controllers have no certificate for LDAPS
+     */
+    public static function warnPlainLdap( string $uri ): void
+    {
+        if( stripos( $uri, 'ldap://' ) === 0 )
+            PH::print_stdout( "WARNING: " . $uri . " is not encrypted - the user name, the password and the answers go over the network in clear text. "
+                . "Use ldaps://" . preg_replace( '#^ldap://([^/:]*).*$#i', '$1', $uri ) . " when the server has a certificate" );
+    }
+
+    /**
      * the domain controllers of an AD domain from DNS: SRV _ldap._tcp.dc._msdcs.<domain>, else _ldap._tcp.<domain>,
      * ordered by priority / weight; none: the domain name itself. 'inDomain': the host is <name>.<domain> - only these
      * are used (the config viewer allows *.<domain>).
@@ -287,6 +298,7 @@ class LDAPQUERY__
             ldap_set_option( $c, LDAP_OPT_PROTOCOL_VERSION, 3 );
             ldap_set_option( $c, LDAP_OPT_REFERRALS, 0 );
             ldap_set_option( $c, LDAP_OPT_NETWORK_TIMEOUT, 15 );
+            self::warnPlainLdap( $uri );
             if( @ldap_bind( $c, $user, $password ) )
             {
                 PH::print_stdout( "LDAP bind successful (" . $user . " at " . $uri . ")" );

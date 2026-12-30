@@ -13,9 +13,11 @@ set -euo pipefail
 IMAGE="${1:-swaschkut/pan-os-php:alpha}"
 PLATFORM="${2:-}"
 PLUGIN_SRC="${3:-}"
-PROXY="caddy:2"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VIEWER="$(dirname "$HERE")"
+# the image of the HTTPS proxy: the version of docker-compose.https.yml
+PROXY="$(sed -n 's/^ *image: *\(caddy:[^ ]*\).*/\1/p' "$VIEWER/docker-compose.https.yml" | head -1)"
+if [ -z "$PROXY" ]; then echo "no image caddy:<version> in $VIEWER/docker-compose.https.yml" >&2; exit 1; fi
 if [ -z "$PLATFORM" ]; then
     case "$(uname -m)" in arm64|aarch64) PLATFORM="linux/arm64" ;; *) PLATFORM="linux/amd64" ;; esac
 fi

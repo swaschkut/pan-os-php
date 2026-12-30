@@ -54,7 +54,6 @@ function updateFilterTable(filterSet) {
     }
 
     filterTableContent.html(html);
-    $('.bs-tooltip').tooltip();
 
     $('.expander').off('click').on('click', function () {
         var html = $(this).html()

@@ -1,0 +1,34 @@
+# Dependabot (GitHub): once a week a look at the versions pan-os-php is built with, a pull request against beta for a newer one.
+# The file works from the default branch of the repository only. Known security holes (Dependabot alerts) are a setting of the
+# repository of its own: Settings, Advanced Security.
+version: 2
+updates:
+  # phpseclib and what it needs (composer.json / composer.lock)
+  - package-ecosystem: "composer"
+    directory: "/"
+    target-branch: "beta"
+    schedule:
+      interval: "weekly"
+  # the base images of the Dockerfiles (composer, docker cli, ubuntu, php)
+  - package-ecosystem: "docker"
+    directory: "/docker"
+    target-branch: "beta"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # another release of Ubuntu / PHP is a decision of its own (php_var in the Dockerfile): one file per release
+      - dependency-name: "ubuntu"
+      - dependency-name: "arm64v8/ubuntu"
+      - dependency-name: "php"
+      - dependency-name: "arm64v8/php"
+    groups:
+      images:
+        patterns: [ "*" ]
+  # the HTTPS proxy of the config viewer (caddy)
+  - package-ecosystem: "docker-compose"
+    directory: "/utils/develop/config-viewer"
+    target-branch: "beta"
+    schedule:
+      interval: "weekly"
+    ignore:
+      - dependency-name: "swaschkut/pan-os-php"

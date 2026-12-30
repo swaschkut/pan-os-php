@@ -19,7 +19,8 @@ services:
       PANOSPHP_VIEWER_TLS_PROXY: "1"
 
   proxy:
-    image: caddy:2
+    # a fixed version (.github/dependabot.yml reports a newer one); panosphp-viewer and airgap/make-bundle.sh read it from here
+    image: caddy:2.11.9
     restart: unless-stopped
     depends_on: [ web ]
     ports:

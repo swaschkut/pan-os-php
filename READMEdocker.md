@@ -112,7 +112,7 @@ Start and re-enter your Docker Container without loosing PAN-OS API Key informat
 Docker build
 ============
 
-There are Dockerfiles available with OS: Ubuntu20/22/24 and CentOS 7
+There are Dockerfiles available with OS: Ubuntu 22 / 24 / 26 (`docker/Dockerfile` is the one of the published image)
 
 For a quick start please use [WIKI docker](https://github.com/swaschkut/pan-os-php/wiki/docker)
 

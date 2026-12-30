@@ -6882,6 +6882,7 @@ RuleCallContext::$supportedActions[] = Array(
                     ldap_set_option($conn, LDAP_OPT_PROTOCOL_VERSION, 3);
                     ldap_set_option($conn, LDAP_OPT_REFERRALS, 0);
 
+                    LDAPQUERY__::warnPlainLdap( $serverUri );
                     $bind = @ldap_bind($conn, $ldapUser, $ldapPassword);
                     if( $bind )
                     {

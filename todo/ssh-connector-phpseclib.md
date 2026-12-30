@@ -108,6 +108,4 @@ API changes for pan-os-php (1.0 → 3.x / 4.x):
 
 - step 6: test against PAN-OS firewall and Panorama (password / keyboard-interactive, private key, op and configure
   commands, `gratuitous-arp`)
-- `composer.lock`: create once with `composer update` and commit it (reproducible images / installs)
-- old images with PHP 7 (`Dockerfile-cli-ubuntu16`, `-ubuntu20`, `Dockerfile-php74`): `paragonie/constant_time_encoding`
-  3.x needs PHP 8 – pan-os-php itself requires PHP >= 8.5
+- done: `composer.lock` is committed; the old images with PHP 7 are deleted (2026-12-30)

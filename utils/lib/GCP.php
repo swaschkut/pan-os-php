@@ -100,8 +100,8 @@ class GCP extends UTIL
         // these values are parts of gcloud / kubectl command lines: names only (no blank, no shell character)
         foreach( array( 'cluster' => $cluster, 'region' => $region, 'project' => $project, 'namespace' => $namespace,
                      'tenantid' => PH::$args['tenantid'] ?? '' ) as $argName => $argValue )
-            if( !is_string( $argValue ) || !preg_match( '/^[A-Za-z0-9._:-]*$/', $argValue ) )
-                derr( "argument '" . $argName . "': only letters, digits and . _ : - are allowed", null, FALSE );
+            if( !is_string( $argValue ) || !preg_match( '/^([A-Za-z0-9._:][A-Za-z0-9._:-]*)?$/D', $argValue ) )
+                derr( "argument '" . $argName . "': only letters, digits and . _ : - are allowed (not '-' at the start)", null, FALSE );
 
         if( isset(PH::$args['tenantid']) )
         {
@@ -251,7 +251,7 @@ class GCP extends UTIL
 
             $container = substr($tenantID, 0, -2);
 
-            $cli = "kubectl ".$this->insecureValue." exec ".$tenantID." -c ".$container." -n ".$namespace." -- ".$validation_command;
+            $cli = "kubectl ".$this->insecureValue." exec ".$tenantID." -c ".$container." -n ".$namespace." -- sh -c ".escapeshellarg( (string)$validation_command );
 
             $this->execCLI($cli, $output, $retValue);
 
@@ -330,7 +330,7 @@ class GCP extends UTIL
             if( !is_numeric($tenantID) )
                 derr( "tenantID: '".$tenantID."' - is not numeric" );
 
-            $drop_database_string = 'mysql -h 127.0.0.1 -P 3310 -u '.$username.' -p'.$mysqlPassword.' drop `'.$database.'`';
+            $drop_database_string = 'mysql -h 127.0.0.1 -P 3310 -u '.$username.' '.escapeshellarg( '-p'.$mysqlPassword ).' '.escapeshellarg( 'drop `'.$database.'`' );
             $this->execCLIWithOutput( $mgmtsvc.$drop_database_string );
         }
         elseif( $action == "mysql-validation" )
@@ -374,7 +374,7 @@ class GCP extends UTIL
                     $DB = $cmd['db'];
                 else
                     $DB = "admin";
-                $drop_database_string = 'mysql -h 127.0.0.1 -P 3310 -u '.$username.' -U '.$DB.' -p'.$mysqlPassword.' -e "'.$cmd['cmd'].'"';
+                $drop_database_string = 'mysql -h 127.0.0.1 -P 3310 -u '.$username.' -U '.escapeshellarg( $DB ).' '.escapeshellarg( '-p'.$mysqlPassword ).' -e '.escapeshellarg( $cmd['cmd'] );
                 $this->execCLIWithOutput( $mgmtsvc.$drop_database_string );
             }
         }
@@ -389,7 +389,8 @@ class GCP extends UTIL
         {
             $connector = PanAPIConnector::findOrCreateConnectorFromHost( 'gcp-mysql-password' );
             $mysqlPassword = $connector->apikey;
-            $cliString = str_replace($mysqlPassword, "**********", $cliString);
+            if( (string)$mysqlPassword !== '' )
+                $cliString = str_replace( array( escapeshellarg( '-p'.$mysqlPassword ), $mysqlPassword ), array( "-p**********", "**********" ), $cliString );
         }
 
         PH::print_stdout( "execute: '".$cliString."'");
@@ -433,6 +434,9 @@ class GCP extends UTIL
     {
         $tmpArray = explode(" ", $line);
         $tmpTenantID = $tmpArray[0];
+        // the name comes from the cluster and becomes a part of the next command lines
+        if( !preg_match( '/^[A-Za-z0-9][A-Za-z0-9._-]*$/D', $tmpTenantID ) )
+            derr( "kubectl: '" . $tmpTenantID . "' is not the name of a pod", null, FALSE );
         PH::print_stdout("'" . $tmpTenantID . "'");
         PH::print_stdout();
 
@@ -469,7 +473,7 @@ class GCP extends UTIL
     private function grepAllPods( $tenantID )
     {
         $returnArray = array();
-        $cli = $this->get_all_pods." | grep ".$tenantID;
+        $cli = $this->get_all_pods." | grep -- ".escapeshellarg( $tenantID );
 
         $this->execCLI($cli, $output, $retValue);
         foreach( $output as $line )
