@@ -96,6 +96,8 @@ td.wrap { white-space: normal; }
 /* the buttons of a row (list of runs): all of them visible - the cell wraps instead of cutting the last ones off */
 td.runactions { white-space: normal; max-width: none; overflow: visible; text-overflow: clip; }
 td.runactions button, td.runactions a.button { margin: 0 0 4px 0; }
+/* the buttons of a run stay visible when the table is wider than the card */
+.card td.runactions { position: sticky; right: -20px; min-width: 150px; background: var(--panel); }
 .muted { color: var(--muted); }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; background: var(--bg); border: 1px solid var(--line); }
 .badge.dirty { background: var(--note-bg); border-color: var(--note-line); color: var(--note); }

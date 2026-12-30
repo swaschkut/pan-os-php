@@ -3068,6 +3068,9 @@ foreach( array_merge( array( $viewer . '/app.js' ), glob( $viewer . '/js/*.js' )
     }
 }
 eq( array( $asks > 50, $noWait, $browser ), array( TRUE, array(), array() ), 'questions: every one is waited for, none of the browser' );
+// Return answers a question with its button, also a deletion; only what can not be repaired has "Cancel" chosen
+$dialogJs = (string)file_get_contents( $viewer . '/js/dialog.js' );
+eq( array( substr_count( $dialogJs, "'data-first': careful," ), substr_count( $dialogJs, "'data-first': !careful," ), substr_count( $dialogJs, "'data-first': danger" ) ), array( 1, 1, 0 ), 'questions: Return answers with the button of the question' );
 // Account: every card has its section in the menu (a card without one would stand above every section)
 $accountJs = (string)file_get_contents( $viewer . '/js/account.js' );
 $sec = substr( $accountJs, strpos( $accountJs, 'const ACCOUNT_SECTIONS' ), strpos( $accountJs, '];', strpos( $accountJs, 'const ACCOUNT_SECTIONS' ) ) - strpos( $accountJs, 'const ACCOUNT_SECTIONS' ) );

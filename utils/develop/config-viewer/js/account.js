@@ -734,7 +734,7 @@ async function showAccount(section) {
                             ev.target.replaceWith(el('span', {}, el('span', { class: 'muted', text: 'new password (shown only now): ' }), el('code', { text: r.password })));
                         }) }),
                         el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
-                            if (!(await ask('Delete user "' + u.name + '" and all projects this user owns?'))) return;
+                            if (!(await ask('Delete user "' + u.name + '" and all projects this user owns?', { careful: true }))) return;
                             await api('DELETE', 'users/' + encodeURIComponent(u.name)); await showAccount();
                         }) })))))))));
     }

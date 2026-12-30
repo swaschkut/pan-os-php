@@ -704,7 +704,7 @@ async function showProject(pid) {
 
     const overview = overviewTab({ pid, base, configs: configs.configs, limited, canWrite, merger: !!mergerCard });
     const deleteCard = owner ? el('div', { class: 'card' }, el('h2', { text: 'Delete this project' }), el('p', { class: 'muted', text: 'With all configurations, runs and files, for every member.' }), el('button', { class: 'danger', type: 'button', text: 'Delete project', onclick: () => run(async () => {
-            if (!(await ask('Delete project "' + p.name + '" with all configurations?'))) return;
+            if (!(await ask('Delete project "' + p.name + '" with all configurations?', { careful: true }))) return;
             await api('DELETE', base); await showProjects();
         }) })) : null;
 

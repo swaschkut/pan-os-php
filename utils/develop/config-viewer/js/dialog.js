@@ -22,7 +22,8 @@ function dialogOpen(title, body, escape) {
         const close = v => { answer = v; box.close(); };
         box.addEventListener('close', () => { box.remove(); resolve(answer); });
         // the keys belong to this window: Esc must not close what is open below it as well
-        box.addEventListener('keydown', ev => ev.stopPropagation());
+        // - and Return that is still held down from the button that opened it is no answer
+        box.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.repeat && ev.key === 'Enter') ev.preventDefault(); });
         box.append(...body(close).filter(x => x));
         document.body.append(box);
         box.showModal();
@@ -30,17 +31,22 @@ function dialogOpen(title, body, escape) {
         if (first) { first.focus(); if (first.select) first.select(); }
     });
 }
-/** await ask('Delete this version? …'): true / false. o: { ok (text of the button), danger } */
+/**
+ * await ask('Delete this version? …'): true / false. o: { ok (text of the button), danger (red button), careful }
+ * Return answers with the button named by the question, as in the window of the browser. careful - what can not be repaired
+ * by doing it again (a whole project, commits without an approval): "Cancel" is chosen, Return does nothing.
+ */
 function ask(text, o = {}) {
     const { question, rest } = askParts(text), word = question.split(' ')[0].replace(/[?!]$/, '');
     // "Cancel this run?" - a button "Cancel" would mean both
     const ok = o.ok || (question.split(' ').length <= 2 && !/^(Sure|Go)\b/.test(question) && word !== 'Cancel' ? question.replace(/\?$/, '') : ASK_VERBS.includes(word) ? word : 'Yes');
     const danger = o.danger !== undefined ? o.danger : ASK_DANGER.includes(word) || /can not be undone|WITHOUT|without your approval/.test(text);
+    const careful = o.careful !== undefined ? o.careful : /can not be undone|WITHOUT|without your approval/.test(text);
     return dialogOpen(question || 'Go on?', close => [
         question ? el('h2', { text: question }) : null,
         ...rest.split(/\n+/).filter(x => x.trim() !== '').map(x => el('p', { text: x })),
-        el('div', { class: 'askbuttons' }, el('button', { type: 'button', text: ok === 'Yes' ? 'No' : 'Cancel', 'data-first': danger, onclick: () => close(false) }),
-            el('button', { type: 'button', class: danger ? 'primary askdanger' : 'primary', text: ok, 'data-first': !danger, onclick: () => close(true) })),
+        el('div', { class: 'askbuttons' }, el('button', { type: 'button', text: ok === 'Yes' ? 'No' : 'Cancel', 'data-first': careful, onclick: () => close(false) }),
+            el('button', { type: 'button', class: danger ? 'primary askdanger' : 'primary', text: ok, 'data-first': !careful, onclick: () => close(true) })),
     ], false);
 }
 /** await askText('New name of the project', 'old'): the text, or null */
