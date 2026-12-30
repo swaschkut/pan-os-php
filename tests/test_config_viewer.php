@@ -3071,6 +3071,8 @@ eq( array( $asks > 50, $noWait, $browser ), array( TRUE, array(), array() ), 'qu
 // Return answers a question with its button, also a deletion; only what can not be repaired has "Cancel" chosen
 $dialogJs = (string)file_get_contents( $viewer . '/js/dialog.js' );
 eq( array( substr_count( $dialogJs, "'data-first': careful," ), substr_count( $dialogJs, "'data-first': !careful," ), substr_count( $dialogJs, "'data-first': danger" ) ), array( 1, 1, 0 ), 'questions: Return answers with the button of the question' );
+// a table in a window of its own (.tablewrap) keeps its header; "table.plain" alone has none that stays
+eq( preg_match( '/^\\.tablewrap table\\.plain thead th \\{ position: sticky; top: 0;/m', (string)file_get_contents( $viewer . '/style.css' ) ), 1, 'tables: the header stays while a long table is scrolled' );
 // Account: every card has its section in the menu (a card without one would stand above every section)
 $accountJs = (string)file_get_contents( $viewer . '/js/account.js' );
 $sec = substr( $accountJs, strpos( $accountJs, 'const ACCOUNT_SECTIONS' ), strpos( $accountJs, '];', strpos( $accountJs, 'const ACCOUNT_SECTIONS' ) ) - strpos( $accountJs, 'const ACCOUNT_SECTIONS' ) );

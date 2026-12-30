@@ -92,6 +92,8 @@ table { border-collapse: collapse; width: 100%; }
 th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: baseline; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
 thead th { position: sticky; top: 0; background: var(--bg); cursor: pointer; user-select: none; z-index: 1; font-size: 12px; color: var(--muted); }
 table.plain thead th { cursor: default; position: static; }
+/* a table that scrolls in its own window (a report of a plug-in with hundreds of rows): the header stays */
+.tablewrap table.plain thead th { position: sticky; top: 0; z-index: 2; }
 td.wrap { white-space: normal; }
 /* the buttons of a row (list of runs): all of them visible - the cell wraps instead of cutting the last ones off */
 td.runactions { white-space: normal; max-width: none; overflow: visible; text-overflow: clip; }

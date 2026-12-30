@@ -577,6 +577,7 @@ UTIL:
   - NEW js/dialog.js
   test: tests/test_config_viewer.php
 BUGFIX:
+* config viewer | tables with their own scroll bar (reports of plug-ins, e.g. the remote networks of tenant A / B; audit log; matrix): the header stays visible while the rows are scrolled
 * config viewer | the questions of the viewer (delete a run, a version, a file, …): Return answers with Delete again - since the windows of the viewer replaced the ones of the browser "Cancel" was chosen first and Return deleted nothing.
   "Cancel" is chosen first only for a whole project, a user with all projects, and commits / pushes of API tokens without an approval
 * config viewer | list of the runs in a narrow window: the buttons of a run (Result files, Delete, …) stay visible - they were cut off at the right edge of the card
