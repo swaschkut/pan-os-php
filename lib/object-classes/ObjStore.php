@@ -276,7 +276,7 @@ class ObjStore
             derr("an object with this name already exists in this store");
         }
 
-        if( isset($this->nameIndex[$oldName]) )
+        if( $oldName !== null && isset($this->nameIndex[$oldName]) )
         {
             $o = $this->nameIndex[$oldName];
             if( $o === $h )
