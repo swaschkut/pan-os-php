@@ -601,8 +601,17 @@ UTIL:
   The version of PHP is not in the answers any more; an upload is received in the data volume; the logins are in /tmp - a restart of the container ends them. Comes with ./panosphp-viewer update; needs a new image.
   A command in the container needs the user: docker compose exec -u ubuntu ... (./panosphp-viewer does it already)
 * type=upload injectUserAdmin2 | documented: superusers with public passwords, for lab devices only (help, KNOWN_ISSUES.md)
+* SECURITY | docker/Dockerfile*, config-viewer: fixed versions of the images the build and the HTTPS proxy use - composer 2.11.4, docker cli 29.10.2, caddy 2.11.9 (before: composer:2, docker:cli, caddy:2 - whatever is on the computer).
+  The version of caddy is in docker-compose.https.yml only; panosphp-viewer and airgap/make-bundle.sh read it from there. Needs a new image, HTTPS installations: ./panosphp-viewer update
+* .github/dependabot.yml | NEW: GitHub looks once a week for newer versions (composer.lock, images, caddy) and opens a pull request against beta. Works when the file is in the default branch
+* docker | deleted: Dockerfiles and install scripts of systems without support - CentOS 7 / 8, Ubuntu 16.04 / 20.04, PHP 7.4 / 8.0 / 8.1. Dockerfile-php_amd / -php_arm64v8: PHP 8.5 (before 8.1)
+* SECURITY | LDAP (type=rule userid actions, type=ldap-query) | a warning when the server is ldap://: user name and password go over the network in clear text. test: tests/test_ldap_query.php
+* utils/develop/power | removed: the pages with electricity prices are in a repository of their own
+* utils/doc/help.html | without the Bootstrap script (5.1.3 next to the styles of 3.3.7), it was used for the tooltips only; bootstrap.min.js deleted
 
 BUGFIX:
+* type=zone actions=exportToExcel / exportToHtml with ResolveIP or NestedMembers | PHP error "Call to undefined method Zone::getIP4Mapping()" - ResolveIP lists the IP addresses of the interfaces of the zone; NestedMembers is gone (a zone has none). test: tests/test_zone_export.php
+* SECURITY | type=gcp: validation-command runs in the container only (a ; | $() in it ran on this computer), the MySQL password is one argument and masked in the output, names of pods and arguments are checked. test: tests/test_gcp_command_lines.php
 * SECURITY | debugapi / shadow-displaycurlrequest and error messages printed the client secret and access token of SCM / SASE and passwords of the key generation (they end up in logs) - only their length is shown now. test: tests/test_api_debug_secrets.php
 * SECURITY | the token request of SCM / SASE does not follow a redirect with the client secret to another server
 * SECURITY | type=chainguard, certificate chain, rule-compare, spiffy, log of the actions: temporary files had fixed names in /tmp - another user of the computer could read or replace them. Now in a folder of the user (<temp>/<name>-<user id>, mode 0700)
