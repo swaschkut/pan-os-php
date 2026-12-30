@@ -64,7 +64,7 @@ class SPIFFY__
         $node = $newdoc->importNode($cursor, true);
         $newdoc->appendChild($node);
         $fileString = $newdoc->saveXML();
-        $filename = "/tmp/spiffy_tmp.xml";
+        $filename = PH::privateTempDir() . "/spiffy_tmp.xml";
         file_put_contents( $filename, $fileString);
 
 
@@ -78,6 +78,8 @@ class SPIFFY__
 
 
         $util = new RULEUTIL( "rule", $argv, $argc, __FILE__ );
+        // the configuration does not stay in the folder for temporary files
+        @unlink( $filename );
 
     }
 

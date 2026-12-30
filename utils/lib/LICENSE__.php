@@ -343,6 +343,7 @@ class LICENSE__
             #if (!file_exists( 'license/'.$folder.$serial_key))
             if (!file_exists( dirname(__FILE__).'/license/'.$folder.$serial_key) || file_exists( dirname(__FILE__).'/license/'.$folder.$serial_key) )
             {
+                PH::needWritableInstallation( dirname(__FILE__).'/license/'.$folder.$serial_key );
                 if (!file_exists( dirname(__FILE__).'/license/'.$folder.$serial_key) )
                     mkdir(dirname(__FILE__).'/license/' . $folder . $serial_key, 0777, TRUE);
 

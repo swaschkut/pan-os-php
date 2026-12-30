@@ -664,16 +664,14 @@ class PanSCMAPIConnector
             {
                 if( PH::$displayCurlRequest )
                 {
-                    print $this->url_token."?".$content."\n";
-                    print "content: '".$content."'\n";
-                    curl_setopt($this->_curl_handle, CURLOPT_FOLLOWLOCATION, TRUE);
-                    curl_setopt($this->_curl_handle, CURLOPT_VERBOSE, TRUE);
+                    print "POST ".$this->url_token." content: '".PH::redactSecrets( $content )."'\n";
+                    PH::curlTrace($this->_curl_handle);
                 }
             }
 
 
 
-            $response = curl_exec($this->_curl_handle);
+            $response = PH::curlExec($this->_curl_handle);
             $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
 
             if( $response === false || $response === '' )
@@ -696,7 +694,7 @@ class PanSCMAPIConnector
             {
                 PH::print_stdout("---------");
                 PH::print_stdout( "TOKEN: ");
-                PH::print_stdout( $jsonArray['access_token'] );
+                PH::print_stdout( PH::hiddenSecret( $jsonArray['access_token'] ) );
                 PH::print_stdout();
             }
 
@@ -1199,7 +1197,7 @@ class PanSCMAPIConnector
             $this->curlRequest( $url, $header );
 
 
-            $response = curl_exec($this->_curl_handle);
+            $response = PH::curlExec($this->_curl_handle);
             $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
             $curlError = $response === false ? curl_error($this->_curl_handle) : null;
 
@@ -3087,7 +3085,7 @@ class PanSCMAPIConnector
             if( PH::$displayCurlRequest )
             {
                 curl_setopt($this->_curl_handle, CURLOPT_FOLLOWLOCATION, TRUE);
-                curl_setopt($this->_curl_handle, CURLOPT_VERBOSE, TRUE);
+                PH::curlTrace($this->_curl_handle);
 
                 curl_setopt($this->_curl_handle, CURLOPT_HEADER, 1);
                 curl_setopt($this->_curl_handle, CURLINFO_HEADER_OUT, true);
@@ -3183,7 +3181,7 @@ class PanSCMAPIConnector
         curl_setopt($this->_curl_handle, CURLOPT_POSTFIELDS,     $body );
 
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         $this->displayCurlResponse( $response, $url );
         */
@@ -3233,7 +3231,7 @@ class PanSCMAPIConnector
         curl_setopt($this->_curl_handle, CURLOPT_POSTFIELDS,     $body );
 
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         $this->displayCurlResponse( $response, $url );
         */
@@ -3276,7 +3274,7 @@ class PanSCMAPIConnector
 
         curl_setopt($this->_curl_handle, CURLOPT_CUSTOMREQUEST, 'DELETE');
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         $this->displayCurlResponse( $response, $url );
         */
@@ -3323,7 +3321,7 @@ class PanSCMAPIConnector
             curl_setopt($this->_curl_handle, CURLOPT_POSTFIELDS,     $body );
         }
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
         $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
         $curlError = $response === false ? curl_error($this->_curl_handle) : null;
         $jsonArray = ( $response !== false && $response !== '' ) ? json_decode($response, TRUE) : null;
@@ -3933,7 +3931,7 @@ class PanSCMAPIConnector
         curl_setopt($this->_curl_handle, CURLOPT_POST, 1 );
         curl_setopt($this->_curl_handle, CURLOPT_POSTFIELDS, $body );
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
         $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
         $json = ( $response !== false && $response !== '' ) ? json_decode($response, TRUE) : null;
 

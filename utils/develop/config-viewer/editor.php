@@ -73,6 +73,7 @@ foreach( isset( $editors[$e]['styles'] ) ? $editors[$e]['styles'] : array() as $
     $css = str_ireplace( '</style', '<\/style', $css );
     $html = str_replace( '<link rel="stylesheet" href="' . $name . '">', '<style>' . $css . '</style>', $html );
 }
+header_remove( 'X-Powered-By' );
 header( 'Content-Type: text/html; charset=utf-8' );
 header( "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; "
     . "form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts" );

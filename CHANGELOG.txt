@@ -593,8 +593,19 @@ UTIL:
   - type=device devicetype=manageddevice actions=display of a file shows Hostname, PAN-OS, Model. type=diff does not compare these attributes. test: tests/test_panorama_firewalls.php
 * composer.json / composer.lock | phpseclib 3.0.60 (SSH; before 3.0.59 - security fixes of the vendor)
 * docker/Dockerfile* | the image gets the versions of composer.lock (before: the newest ones on the day of the build). Needs a new image
+* SECURITY | files a run makes (XML, exports, logs) are for the user who runs it only: mode 0600, folders 0700 (before: readable for every user of the computer). PANOSPHP_UMASK=022 brings back the old rights; an existing file keeps its mode;
+  in a container the rights stay as they are (PANOSPHP_UMASK works there too). test: tests/test_private_files.php
+* SECURITY | docker/Dockerfile*: the code in the image belongs to root and can not be changed by the user "ubuntu" (755, before 777). Types that keep files in the installation (maxmind-update, download-predefined without predefined-out, software-download, software-preparation,
+  license, protocoll-number-download) stop with a message in the image: docker run --user root. Needs a new image
+* SECURITY | config-viewer, docker-compose.yml: web, service, ssh and jobs run with a read-only file system (writable: the data volume, /tmp in memory), without capabilities except the three the start needs (CHOWN, SETUID, SETGID) and with no-new-privileges.
+  The version of PHP is not in the answers any more; an upload is received in the data volume; the logins are in /tmp - a restart of the container ends them. Comes with ./panosphp-viewer update; needs a new image.
+  A command in the container needs the user: docker compose exec -u ubuntu ... (./panosphp-viewer does it already)
+* type=upload injectUserAdmin2 | documented: superusers with public passwords, for lab devices only (help, KNOWN_ISSUES.md)
 
 BUGFIX:
+* SECURITY | debugapi / shadow-displaycurlrequest and error messages printed the client secret and access token of SCM / SASE and passwords of the key generation (they end up in logs) - only their length is shown now. test: tests/test_api_debug_secrets.php
+* SECURITY | the token request of SCM / SASE does not follow a redirect with the client secret to another server
+* SECURITY | type=chainguard, certificate chain, rule-compare, spiffy, log of the actions: temporary files had fixed names in /tmp - another user of the computer could read or replace them. Now in a folder of the user (<temp>/<name>-<user id>, mode 0700)
 * timezone of the system (dates in the output until the timezone of a loaded configuration is used) | it was guessed from the abbreviation, which is not unique: Asia/Kolkata ("IST") became Asia/Jerusalem, Australia/Sydney became Australia/Melbourne, a timezone without a known abbreviation GMT. Now by its name: TZ, /etc/localtime, /etc/timezone (PH::systemTimezoneName()); the abbreviation only when none of them says it (Windows as before)
 * config-viewer | router.php: a path with '..' behind /api.php/ (/api.php/../docker-compose.yml) gave a file of the config-viewer folder without login - now "not found". Data of projects were never reachable this way. test: tests/test_viewer_router.php
 * type=playbook-validation | the name of a configuration in origin/ went into the command lines without protection: a name with ' or $(…) ran as a command. test: tests/test_playbook_validation_names.php

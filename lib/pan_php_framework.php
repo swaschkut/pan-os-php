@@ -1041,5 +1041,5 @@ function &sortArrayByStartValue(&$arrayToSort)
     return $returnMap;
 }
 
-
-
+if( PHP_SAPI === 'cli' )
+    PH::privateFiles();

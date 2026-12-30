@@ -54,6 +54,7 @@ ini_set( 'log_errors', '1' );
 require_once dirname(__FILE__) . '/lib/ViewerApp.php';
 require_once dirname(__FILE__) . '/lib/ViewerMcp.php';
 
+header_remove( 'X-Powered-By' );      // the version of PHP
 header( 'Content-Type: application/json; charset=utf-8' );
 header( 'Cache-Control: no-store' );
 header( 'X-Content-Type-Options: nosniff' );

@@ -46,6 +46,7 @@ class PROTOCOLL_NUMBERS__
 
         // Use basename() function to return the base name of file
         $file_name = $predefined_path.basename($url);
+        PH::needWritableInstallation( $file_name );
 
         try
         {

@@ -59,14 +59,14 @@ RUN apt-get update --fix-missing \
 
 WORKDIR /tools/pan-os-php
 
-# Rechte direkt beim Kopieren setzen statt spaeter mit "chmod -R 777"
-# (ein separates chmod -R dupliziert alle Dateien in einem neuen Layer)
-COPY --chmod=777 lib ./lib
-COPY --chmod=777 --from=vendor /app/vendor ./vendor
-COPY --chmod=777 git-php ./git-php
-COPY --chmod=777 utils ./utils
-COPY --chmod=777 tests ./tests
-COPY --chmod=777 CHANGELOG.txt .
+# the code belongs to root, the runtime user reads and runs it, but can not change it (755). The mode is set while copying:
+# a "chmod -R" of its own would double every file in a further layer
+COPY --chmod=755 lib ./lib
+COPY --chmod=755 --from=vendor /app/vendor ./vendor
+COPY --chmod=755 git-php ./git-php
+COPY --chmod=755 utils ./utils
+COPY --chmod=755 tests ./tests
+COPY --chmod=755 CHANGELOG.txt .
 
 
 # the branch of this image (PH::frameworkRelease(): its version from the table in PH.php - the same in every branch):
@@ -80,7 +80,6 @@ RUN --mount=type=bind,source=.,target=/build-context \
 
 # PHP library of pan-os-php
 RUN echo 'include_path = "/usr/share/php:/tools/pan-os-php"' >> /etc/php/$php_var/cli/php.ini \
-  && chmod 777 /tools/pan-os-php \
   && ln -s /tools/pan-os-php/utils/bash_autocompletion/pan-os-php.sh /usr/share/bash-completion/completions/pan-os-php
 
 # config viewer (utils/develop/config-viewer/docker-compose.yml): docker client, data directory owned by the runtime

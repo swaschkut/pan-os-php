@@ -596,6 +596,108 @@ class PH
         return $frameWorkValue >= $localValue;
     }
 
+    /**
+     * Files and folders this run makes are for the user who runs it only (0600 / 0700, before 0644 / 0755): configurations,
+     * exports and logs have keys, hashes and the rule base in them. A file that exists keeps its mode.
+     *
+     * PANOSPHP_UMASK=022: as before (others on this computer read the result), any other umask likewise. In a container the umask stays as
+     * the container has it - its user is often another one than the owner of the mounted folder, who could not read the
+     * result; PANOSPHP_UMASK=077 there too, if wanted.
+     */
+    public static function privateFiles(): void
+    {
+        $wanted = (string)getenv( 'PANOSPHP_UMASK' );
+        if( preg_match( '/^0?[0-7]{3}$/', $wanted ) )
+            umask( octdec( $wanted ) );
+        elseif( DIRECTORY_SEPARATOR === '/' && !is_file( '/.dockerenv' ) && !is_file( '/run/.containerenv' ) && getenv( 'KUBERNETES_SERVICE_HOST' ) === FALSE )
+            umask( umask() | 0077 );
+    }
+
+    /**
+     * Types that keep files in the installation itself (App-ID, GeoIP, licences, software images): stops with an
+     * explanation when it can not be written. In the docker image the code belongs to root and the user "ubuntu" can not
+     * change it.
+     * @param string $path file or folder that is going to be written; it need not exist
+     */
+    static public function needWritableInstallation( $path )
+    {
+        $p = $path;
+        while( !file_exists( $p ) && dirname( $p ) !== $p )
+            $p = dirname( $p );
+        if( is_writable( $p ) )
+            return;
+        derr( "'" . $path . "' can not be written: the installation of PAN-OS-PHP is read-only for this user. In a container: start it "
+            . "with 'docker run --user root ...' - what is written there is gone with the container, unless the folder is mounted (-v)", null, FALSE );
+    }
+
+    /**
+     * a folder for temporary files of this user: <temp>/<name>-<user id>, mode 0700. A folder of this name that belongs to somebody
+     * else (or is a link) is not used: whoever made it could read the configuration or put another file in its place
+     */
+    public static function privateTempDir( string $name = 'pan-os-php' ): string
+    {
+        $uid = function_exists( 'posix_geteuid' ) ? posix_geteuid() : null;
+        $dir = rtrim( sys_get_temp_dir(), '/' ) . '/' . $name . '-' . ( $uid !== null ? $uid : preg_replace( '/[^A-Za-z0-9_-]/', '_', get_current_user() ) );
+        if( !is_dir( $dir ) )
+            @mkdir( $dir, 0700, TRUE );
+        clearstatcache( TRUE, $dir );
+        if( !is_dir( $dir ) || is_link( $dir ) || ( $uid !== null && @fileowner( $dir ) !== $uid ) )
+            derr( "folder for temporary files can not be used: " . $dir . " - it does not belong to this user (another one: TMPDIR=<folder>)", null, FALSE );
+        if( DIRECTORY_SEPARATOR === '/' && ( fileperms( $dir ) & 0077 ) !== 0 )
+            chmod( $dir, 0700 );
+        return $dir;
+    }
+
+    /** a secret for the debug output: only its length */
+    public static function hiddenSecret( $secret ): string
+    {
+        return '*** (' . strlen( (string)$secret ) . ' characters)';
+    }
+
+    /**
+     * a request, URL or header without its secrets (client secret, tokens, API key, password) - for everything that debugapi,
+     * shadow-displaycurlrequest and error messages print: it ends up in logs and support files
+     */
+    public static function redactSecrets( string $text ): string
+    {
+        return (string)preg_replace( array(
+            '/((?:^|[?&\s\'"])(?:client_secret|access_token|refresh_token|password|passwd|key|apikey|api_key)=)[^&\s\'"]+/i',
+            '/("(?:client_secret|access_token|refresh_token|id_token|password|apikey|api_key)"\s*:\s*")(?:[^"\\\\]|\\\\.)*/i',
+            '/((?:Proxy-)?Authorization:\s*(?:(?:Bearer|Basic)\s+)?)[^\s\'"]+/i',
+            '/((?:X-PAN-KEY|Cookie):\s*)[^\r\n]+/i' ), '$1***', $text );
+    }
+
+    /** @var resource[] traces of curlTrace(), by handle */
+    private static $curlTraces = array();
+
+    /** shadow-displaycurlrequest: curl writes its trace (it has the headers of the request) into a file for curlExec() */
+    public static function curlTrace( $curl ): void
+    {
+        $file = tmpfile();
+        if( $file === FALSE )
+            return;
+        self::$curlTraces[(int)( is_object( $curl ) ? spl_object_id( $curl ) : $curl )] = $file;
+        curl_setopt( $curl, CURLOPT_STDERR, $file );
+        curl_setopt( $curl, CURLOPT_VERBOSE, TRUE );
+    }
+
+    /** curl_exec(); the trace of curlTrace() goes to STDERR as before, but without the secrets */
+    public static function curlExec( $curl )
+    {
+        $answer = curl_exec( $curl );
+        $file = self::$curlTraces[(int)( is_object( $curl ) ? spl_object_id( $curl ) : $curl )] ?? null;
+        if( is_resource( $file ) )
+        {
+            fseek( $file, 0 );
+            $trace = (string)stream_get_contents( $file );
+            ftruncate( $file, 0 );
+            fseek( $file, 0 );
+            if( $trace !== '' )
+                file_put_contents( 'php://stderr', self::redactSecrets( $trace ) );
+        }
+        return $answer;
+    }
+
 
     /**
      * will throw Exceptions instead of print errors (useful for web embeded or scrips that want

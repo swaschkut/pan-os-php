@@ -84,8 +84,8 @@ class RULE_COMPARE extends UTIL
         $path2_parts = pathinfo($file2_name);
 
 
-        $json_file1_name = "/tmp/" . $path1_parts['filename'] . ".json";
-        $json_file2_name = "/tmp/" . $path2_parts['filename'] . ".json";
+        $json_file1_name = PH::privateTempDir() . "/" . $path1_parts['filename'] . ".json";
+        $json_file2_name = PH::privateTempDir() . "/" . $path2_parts['filename'] . ".json";
 
         ############################################################
         //check if file exists

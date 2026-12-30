@@ -1295,7 +1295,7 @@ class PanAPIConnector
             if( PH::$displayCurlRequest )
             {
                 curl_setopt($this->_curl_handle, CURLOPT_FOLLOWLOCATION, TRUE);
-                curl_setopt($this->_curl_handle, CURLOPT_VERBOSE, TRUE);
+                PH::curlTrace($this->_curl_handle);
 
                 curl_setopt($this->_curl_handle, CURLOPT_HEADER, 1);
                 curl_setopt($this->_curl_handle, CURLINFO_HEADER_OUT, true);
@@ -1311,22 +1311,22 @@ class PanAPIConnector
                 foreach( $parameters as $paramIndex => &$param )
                     $paramURl .= '&' . $paramIndex . '=' . str_replace('#', '%23', $param);
 
-                PH::print_stdout("API call through POST: \"" . $finalUrl . $paramURl . "\"");
-                PH::print_stdout("RAW HTTP URL: \"" . $finalUrl . "\"");
+                PH::print_stdout("API call through POST: \"" . PH::redactSecrets( $finalUrl . $paramURl ) . "\"");
+                PH::print_stdout("RAW HTTP URL: \"" . PH::redactSecrets( $finalUrl ) . "\"");
                 // the fields of the POST, never the API key (before: $properParams, a variable that does not exist)
                 $shown = array();
                 foreach( $parameters as $paramIndex => $paramValue )
-                    $shown[] = $paramIndex . '=' . ( $paramIndex === 'key' ? '***' : ( is_scalar( $paramValue ) ? $paramValue : '…' ) );
+                    $shown[] = $paramIndex . '=' . ( $paramIndex === 'key' || $paramIndex === 'password' ? '***' : ( is_scalar( $paramValue ) ? $paramValue : '…' ) );
                 PH::print_stdout( "RAW HTTP POST Content: " . implode( '&', $shown ) );
             }
             else
-                PH::print_stdout("API call: \"" . $finalUrl . "\"" );
+                PH::print_stdout("API call: \"" . PH::redactSecrets( $finalUrl ) . "\"" );
         }
 
-        $httpReplyContent = curl_exec($this->_curl_handle);
+        $httpReplyContent = PH::curlExec($this->_curl_handle);
 
         if( $httpReplyContent === FALSE )
-            derr( 'Could not retrieve URL: ' . $finalUrl . ' because of the following error: ' . curl_error($this->_curl_handle), null, FALSE );
+            derr( 'Could not retrieve URL: ' . PH::redactSecrets( $finalUrl ) . ' because of the following error: ' . curl_error($this->_curl_handle), null, FALSE );
 
 
         $curlHttpStatusCode = curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
@@ -1467,13 +1467,13 @@ class PanAPIConnector
                 $paramURl .= '&' . $paramIndex . '=' . str_replace('#', '%23', $param);
             }
 
-            print("API call through POST: \"" . $finalUrl . '?' . $paramURl . "\"\r\n");
+            print("API call through POST: \"" . PH::redactSecrets( $finalUrl . '?' . $paramURl ) . "\"\r\n");
         }
 
 
-        $httpReplyContent = curl_exec($this->_curl_handle);
+        $httpReplyContent = PH::curlExec($this->_curl_handle);
         if( $httpReplyContent === FALSE )
-            derr('Could not retrieve URL: ' . $finalUrl . ' because of the following error: ' . curl_error($this->_curl_handle));
+            derr('Could not retrieve URL: ' . PH::redactSecrets( $finalUrl ) . ' because of the following error: ' . curl_error($this->_curl_handle));
 
         $curlHttpStatusCode = curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
         if( $curlHttpStatusCode != 200 )

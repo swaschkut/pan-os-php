@@ -304,7 +304,7 @@ foreach( $folderArray as $folder )
 }
 
 
-$util_fawkes->configOutput = "/tmp/test.xml";
+$util_fawkes->configOutput = PH::privateTempDir()."/test.xml";
 
 $util_fawkes->save_our_work();
 

@@ -754,7 +754,7 @@ $r = waitRun( $P . '/runs/' . ( $sy[1]['jid'] ?? '' ) );
 $il = array_map( function( $l ) { return json_decode( $l, TRUE ); }, file( $bin . '/import.log', FILE_IGNORE_NEW_LINES ) ?: array() );
 $sa = $il[0][3] ?? array();
 $vers = call( 'GET', $P . '/configs' )[1]['configs'] ?? array();
-$newest = array_reduce( $vers, function( $c, $v ) { return $c === null || $v['created'] >= $c['created'] ? $v : $c; } );
+$newest = $vers[0] ?? array();       // the list has the newest first (two versions can have the same second)
 eq( array( $sl['follows']['address'] ?? null, in_array( 'addresses', $sl['follows']['rule:nat'] ?? array(), TRUE ), in_array( 'profile-groups', $sl['follows']['rule:nat'] ?? array( 'profile-groups' ), TRUE ),
     in_array( 'profile-groups', $sl['follows']['rule:security'] ?? array(), TRUE ) ), array( array( 'tags' ), TRUE, FALSE, TRUE ),
     'sync: the project names what a sync of a list can read besides it - the lists its objects refer to (shown at the button)' );

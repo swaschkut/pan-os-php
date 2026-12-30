@@ -67,7 +67,9 @@ class UTIL_GET_ACTION_FILTER
         else
         {
             print $JSON_pretty;
-            file_put_contents(__DIR__ . "/util_action_filter.json", $JSON_pretty);
+            // a read-only installation (docker image): only printed
+            if( is_writable( __DIR__ . "/util_action_filter.json" ) )
+                file_put_contents(__DIR__ . "/util_action_filter.json", $JSON_pretty);
         }
 
 
@@ -145,7 +147,8 @@ var migrationVendors = {
 }";
 
         $finalString = $startString.$JSON_pretty.$string;
-        file_put_contents(__DIR__ . "/../common/html/editor/playbook/json_array.js", $finalString);
+        if( is_writable( __DIR__ . "/../common/html/editor/playbook/json_array.js" ) )
+            file_put_contents(__DIR__ . "/../common/html/editor/playbook/json_array.js", $finalString);
     }
 
     function endOfScript()

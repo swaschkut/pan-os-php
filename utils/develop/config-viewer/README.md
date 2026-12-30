@@ -143,7 +143,7 @@ Needs Docker with `docker compose` and the pan-os-php image (`swaschkut/pan-os-p
 
 ```bash
 docker compose -f docker-compose.yml up -d
-docker compose -f docker-compose.yml exec -w /tools/pan-os-php/utils/develop/config-viewer web php bin/user.php first-code   # first start: the one-time code
+docker compose -f docker-compose.yml exec -u ubuntu -w /tools/pan-os-php/utils/develop/config-viewer web php bin/user.php first-code   # first start: the one-time code
 ```
 
 Browser: `http://127.0.0.1:8080/` → create the administrator with the one-time code (first start) → create a project → upload a configuration.
@@ -155,6 +155,7 @@ Browser: `http://127.0.0.1:8080/` → create the administrator with the one-time
 * The page answers on this computer only (`127.0.0.1`), over HTTP, with the built-in web server of PHP. That fits one person on a notebook; for several people see HTTPS below.
 * Only `jobs` gets the Docker socket; `service` and `jobs` have no network. The web part checks workers by their files only (pid file, socket), never by process id - `web` and `service` are separate containers; the service removes the files of a worker that has ended.
 * The containers start as root only to hand over the data volume and (jobs) the group of the Docker socket; the PHP processes run as the user `ubuntu` (`docker/start.sh`).
+* What a container may do: the file system is read-only (writable: the data volume and `/tmp`, 512 MB in memory), `cap_drop: ALL` with only `CHOWN`, `SETUID`, `SETGID` for the start, `no-new-privileges`. An upload is received in `<data>/uploads`; the logins are in `/tmp`, a restart of `web` ends them. A command in the container needs `-u ubuntu` (root has no right to read the data without `DAC_OVERRIDE`).
 
 ## HTTPS (several users, server)
 

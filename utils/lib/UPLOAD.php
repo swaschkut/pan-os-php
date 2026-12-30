@@ -608,6 +608,7 @@ class UPLOAD extends UTIL
 
                 if( isset(PH::$args['injectuseradmin2']) )
                 {
+                    // lab devices only: the passwords are public (KNOWN_ISSUES.md)
                     $usersNode = DH::findXPathSingleEntryOrDie('/config/mgt-config/users', $this->xmlDoc);
                     $newUserNode = DH::importXmlStringOrDie($this->xmlDoc, '<entry name="admin2"><phash>$1$bgnqjgob$HmenJzuuUAYmETzsMcdfJ/</phash><permissions><role-based><superuser>yes</superuser></role-based></permissions></entry>');
 
@@ -823,6 +824,7 @@ class UPLOAD extends UTIL
 
                 if( isset(PH::$args['injectuseradmin2']) )
                 {
+                    // lab devices only: the passwords are public (KNOWN_ISSUES.md)
                     $usersNode = DH::findXPathSingleEntryOrDie('/config/mgt-config/users', $this->xmlDoc);
                     $newUserNode = DH::importXmlStringOrDie($this->xmlDoc, '<entry name="admin2"><phash>$1$bgnqjgob$HmenJzuuUAYmETzsMcdfJ/</phash><permissions><role-based><superuser>yes</superuser></role-based></permissions></entry>');
 
@@ -958,7 +960,7 @@ class UPLOAD extends UTIL
         $this->supportedArguments['preservemgmtusers'] = array('niceName' => 'preserveMgmtUsers', 'shortHelp' => "preserve administrators so they are not overwritten and you don't loose access after a commit");
         $this->supportedArguments['preservemgmtsystem'] = array('niceName' => 'preserveMgmtSystem', 'shortHelp' => 'preserves what is in /config/devices/entry/deviceconfig/system');
         $this->supportedArguments['preserve-xpath-jsonfile'] = array('niceName' => 'preserve-Xpath-jsonfile', 'shortHelp' => 'preserves all Xpath what is in define JSON file');
-        $this->supportedArguments['injectuseradmin2'] = array('niceName' => 'injectUserAdmin2', 'shortHelp' => 'adds user "admin2" with password "admin" in administrators');
+        $this->supportedArguments['injectuseradmin2'] = array('niceName' => 'injectUserAdmin2', 'shortHelp' => 'lab devices only: adds the superuser "admin2" with the password "admin", with out=api:// also "admin3" with the password "Admin123.Admin" - these passwords are public (source code), delete both users before the device is used for anything else');
         $this->supportedArguments['extrafiltersout'] = array('niceName' => 'extraFiltersOut', 'shortHelp' => 'list of xpath separated by | character that will be stripped from the XML before going to output');
     }
 

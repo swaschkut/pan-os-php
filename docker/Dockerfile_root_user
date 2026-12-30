@@ -50,16 +50,15 @@ RUN DEBIAN_FRONTEND=noninteractive apt update --fix-missing \
 
 WORKDIR /tools/pan-os-php
 
-COPY lib ./lib
-COPY --from=vendor /app/vendor ./vendor
-COPY git-php ./git-php
-COPY utils ./utils
-COPY tests ./tests
+COPY --chmod=755 lib ./lib
+COPY --chmod=755 --from=vendor /app/vendor ./vendor
+COPY --chmod=755 git-php ./git-php
+COPY --chmod=755 utils ./utils
+COPY --chmod=755 tests ./tests
 
 
 # PHP library of pan-os-php
-RUN echo 'include_path = "/usr/share/php:/tools/pan-os-php"' >> /etc/php/$php_var/cli/php.ini \
-  && chmod -R 777 /tools/pan-os-php
+RUN echo 'include_path = "/usr/share/php:/tools/pan-os-php"' >> /etc/php/$php_var/cli/php.ini
 
 RUN ln -s /tools/pan-os-php/utils/bash_autocompletion/pan-os-php.sh /usr/share/bash-completion/completions/pan-os-php \
   && git config --global user.email=test@test.com user.name=test

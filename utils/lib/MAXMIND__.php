@@ -58,6 +58,7 @@ class MAXMIND__
 
         // lib/resources/geoip, or PANOSPHP_GEOIP_DIR
         $filepath = PH::geoipPath();
+        PH::needWritableInstallation( $filepath . "/data" );
         if( !is_dir($filepath . "/data") )
             mkdir($filepath . "/data", 0777, TRUE);
 

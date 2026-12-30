@@ -131,6 +131,7 @@ class PREDEFINED extends UTIL
             PH::print_stdout( " - PAN-OS-PHP has an old app-id version '" . $panc_version . "' available. Device App-ID version: " . $exernal_version );
 
             $predefined_path = PH::predefinedXmlPath();
+            PH::needWritableInstallation( $predefined_path );
 
             PH::print_stdout( " *** predefined.xml is saved to '" . $predefined_path . "''" );
             file_put_contents( $predefined_path, $xmlDoc->saveXML());

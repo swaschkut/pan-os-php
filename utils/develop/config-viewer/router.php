@@ -26,6 +26,7 @@
  * files, the documentation files (the help pages come through the API).
  * The files of the page get the headers a page should have (the API and the editors set their own).
  */
+header_remove( 'X-Powered-By' );      // the version of PHP
 $path = (string)parse_url( (string)( $_SERVER['REQUEST_URI'] ?? '/' ), PHP_URL_PATH );
 // a path with '..' as a part, also encoded (%2e%2e, %2f): the server resolves it after this script, so /api.php/../x would be
 // the file x of this folder, without login

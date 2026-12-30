@@ -42,7 +42,7 @@ COPY tests ./tests
 
 # PHP library of pan-os-php
 RUN echo 'include_path = "/usr/share/php:/tools/pan-os-php"' >> /etc/php/$php_var/cli/php.ini
-RUN chmod -R 777 /tools/pan-os-php
+RUN chmod -R 755 /tools/pan-os-php
 
 # UTIL alias for pan-os-php
 RUN cat /tools/pan-os-php/utils/alias.sh >> /$user_var/.bashrc

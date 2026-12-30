@@ -225,37 +225,6 @@ class Certificate
                 //openssl_pkey_get_private
 
                 #$this->privateKeyLen = strlen($this->privateKey);
-
-                /*
-                //openssl x509 -in "cert.pem" -text -noout
-                file_put_contents("/tmp/cert.pem", $this->privateKey);
-                exec('openssl x509 -in "/tmp/cert.pem" -text -noout', $output);
-
-                $string = implode( "\n", $output );
-
-                $pattern = "/Public Key Algorithm: (.*)\n/im";
-                if( preg_match($pattern, $string, $matches) )
-                {
-                    $str = str_replace( "Encryption", "", $matches[1] );
-                    $this->privateKeyAlgorithm = $str;
-                }
-
-                $pattern = "/Public-Key: (.*)\n/im";
-                if( preg_match($pattern, $string, $matches) )
-                {
-                    $str = str_replace( "(", "", $matches[1] );
-                    $str = str_replace( " bit)", "", $str );
-                    $this->privateKeyLen = $str;
-                }
-
-
-                $pattern = "/Signature Algorithm: (.*)\n/im";
-                if( preg_match($pattern, $string, $matches) )
-                {
-                    $str_Array = explode( "With", $matches[1] );
-                    $this->privateKeyHash = $str_Array[0];
-                }
-                */
             }
         }
 

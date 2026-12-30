@@ -48,7 +48,7 @@ COPY tests ./tests
 
 # PHP library of pan-os-php
 RUN echo 'include_path = "/usr/share/php:/tools/pan-os-php"' >> /etc/php/$php_var/cli/php.ini \
-  && chmod -R 777 /tools/pan-os-php
+  && chmod -R 755 /tools/pan-os-php
 
 RUN ln -s /tools/pan-os-php/utils/bash_autocompletion/pan-os-php.sh /usr/share/bash-completion/completions/pan-os-php \
   && git config --global user.email=test@test.com user.name=test

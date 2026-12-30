@@ -53,6 +53,8 @@ The 3rd party parsers are not part of this repository any more (migration plug-i
 | `type=rule-compare` | value comparison only for a subset of fields, no IPv6 / EDL, security rules only | [todo/rule-compare-ruleresolver.md](todo/rule-compare-ruleresolver.md) |
 | `type=panorama-move` | limits of the move (e.g. secrets: same master key or re-enter) | [todo/panorama-move-concept.md](todo/panorama-move-concept.md) |
 | data in the repo | PAN-OS release notes cache (newest 11.2.5) and platform max values (2021) outdated | [todo/develop-areas.md](todo/develop-areas.md) 1.1, 1.4 |
+| `type=upload` argument `injectUserAdmin2` | adds superusers with a fixed, public password: `admin2` / `admin`, with `out=api://` also `admin3` / `Admin123.Admin` (an existing user of that name is not changed). Used by the playbook `NGFW_migration_to_Panorama.json` | **lab devices only.** Before the device is used for anything else or can be reached by others: delete both users (`delete mgt-config users admin2`, `delete mgt-config users admin3`) or give them a new password, then commit. Kept as it is by decision (2026-12-30) |
+| docker image, types that keep files in the installation (`type=download-predefined` without `predefined-out`, `maxmind-update`, `protocoll-number-download`, `software-download`, `software-preparation`, `license`) | the code of the image belongs to root since 2026-12-30: the user `ubuntu` can not write there, these types stop with a message | `docker run --user root …`, or a git clone; App-ID / GeoIP in another folder: `PANOSPHP_PREDEFINED_XML`, `PANOSPHP_GEOIP_DIR` |
 
 ## 3. Known issues of the releases
 
