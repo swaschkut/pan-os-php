@@ -21,7 +21,6 @@ under development.
 | SCM | gap remediation: visibility / best practice fixes as reviewable API change files | draft for discussion | [todo/scm-gap-remediation.md](todo/scm-gap-remediation.md) |
 | SCM / Prisma Access | lifecycle from requirements to maturity report | draft; steps A + B as first version (`type=scm-report`) | [todo/scm-prisma-access-lifecycle.md](todo/scm-prisma-access-lifecycle.md) |
 | SCM / Prisma Access | **licences of the Prisma Access tenant** for the as-built report: Subscription Service / Tenancy API of SCM with the service account (read only) - new area of `scm-export`, table *Subscriptions* (today "not in export") and units in use vs. licensed in `type=scm-report` | wish 2026-11-21, not built | [todo/scm-prisma-access-lifecycle.md](todo/scm-prisma-access-lifecycle.md) (6b) |
-| AppID migration | `type=appid-toolbox` (phases p1-marker … p6-cleaner, process of the PDF in `appid-toolbox/doc/`): **phase 4 (review) is manual** - automated support: review list as data / Excel (rules grouped by the same applications, NTBR reasons), suggestions per NTBR tag (categories / containers / application filter for tooManyApps, ports / IPs → App-Override for unknown apps, hit count for unused, dependencies, application-default check), decisions applied as actions / playbook (`p4-review`, `p4-apply`); config viewer tab AppID migration, offline log import | wish 2026-11-21, documented, not built | [todo/appid-toolbox.md](todo/appid-toolbox.md) |
 | SCM / Prisma Access | `scm_pa_export.php`: next steps, verification against a live tenant | open: live verification | [todo/scm-pa-export-next-steps.md](todo/scm-pa-export-next-steps.md) |
 | SCM | **Cloud Identity Engine, Enterprise DLP, Identity & Access** for the compare of two tenants: what the public API returns, what has to come from the internal UI API, what `scm-export` holds today (IAM: yes; CIE, DLP: no) | DLP, CIE (public API) and the product instances (`area=dlp`, `cie`, `tenant`) exported and compared, "not checked" named - built 2026-12-18 (synthetic tests; first export of a tenant, the reference `dlp_predefined.json` open); CIE authentication / agents / attributes: no API for a service account - proposal: from a HAR of the pages | [todo/scm-cie-dlp-iam-coverage.md](todo/scm-cie-dlp-iam-coverage.md) |
 | SCM | **config import, open points** after the runs of 2026-12-22: internal UI API without entries, certificates and SD-WAN rules not converted, subinterfaces of a firewall (`ethernet-interface param missing`) | documented, not built | [todo/scm-import-open-points.md](todo/scm-import-open-points.md) |
@@ -117,16 +116,6 @@ under development.
   "unsupported Action"
 - `:` separates the action name from its arguments, more than one `:` is "illegal syntax" and there is no escape:
   an IPv6 address cannot be passed, e.g. `actions=find-zone-from-ip:2001:db8::1`
-
-### appid-toolbox
-
-Process, phase 4 (manual review) with automated support, config viewer: [todo/appid-toolbox.md](todo/appid-toolbox.md). Small items:
-
-- `location=` argument help not available / if `location=` is not used, load config and display available DG / vsys
-- p1 with rule filter
-- p2 rule filter
-- p5 rule activation – what about rule renaming and clear of rule hit count? In the past a rule rename cleared
-  hit.count, nowadays not
 
 ### SCM API (former `utils/develop/sase/scm/todo`, `utils/develop/sase/prisma_access/todo`)
 

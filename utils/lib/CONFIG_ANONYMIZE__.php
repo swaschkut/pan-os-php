@@ -103,7 +103,8 @@ class CONFIG_ANONYMIZE__ extends UTIL
         // leak scan over all outputs
         $leaks = array();
         foreach( $results as $r )
-            foreach( $anon->leakScan( $r['text'] ) as $l )
+            // the text and the path of a file below out=
+            foreach( $anon->leakScan( $r['text'] . '"' . ( $r['path'] ?? '' ) . '"' ) as $l )
                 $leaks[$l][] = basename( $r['out'] );
 
         PH::print_stdout();
@@ -211,10 +212,13 @@ class CONFIG_ANONYMIZE__ extends UTIL
         $results = array();
         foreach( $data as $f => $j )
         {
-            $rel = substr( $f, strlen($in) + 1 );
+            $rel = $anon->exportPath( substr( $f, strlen($in) + 1 ) );
             $parts = explode( '/', $rel );
             foreach( $parts as $i => $p )
             {
+                // the folder of a folder / snippet / firewall: exportPath() ( "Prisma_Access" is kept )
+                if( $i > 0 && $i < count( $parts ) - 1 && in_array( $parts[$i - 1], array( 'folders', 'snippets', 'devices' ), TRUE ) )
+                    continue;
                 $base = preg_replace( '/\.json$/i', '', $p );
                 $mapped = $anon->names[$base] ?? null;
                 if( $mapped === null && !$anon->isKept($base) && !preg_match( '/^[0-9a-z_.-]+$/', $base ) )
@@ -223,7 +227,7 @@ class CONFIG_ANONYMIZE__ extends UTIL
                     $parts[$i] = $mapped . ( $base !== $p ? '.json' : '' );
             }
             $text = json_encode( $anon->anonymizeJson( $j ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
-            $results[] = array( 'out' => $out . '/' . implode( '/', $parts ), 'text' => $text . "\n" );
+            $results[] = array( 'out' => $out . '/' . implode( '/', $parts ), 'path' => implode( '/', $parts ), 'text' => $text . "\n" );
         }
         PH::print_stdout( " - SCM export: " . count($results) . " JSON file(s)" . ( $skipped ? ", " . $skipped . " other file(s) not copied" : '' ) );
         return $results;

@@ -67,7 +67,7 @@ class CertificateChain
     /**
      * the CA certificates of the browsers for the issuers that are not in the configuration: 'ccadb' (built from CCADB
      * itself like type=chainguard - Mozilla / Chrome / Apple / Microsoft, roots and intermediates - kept one day in
-     * <tmp>/pan-os-php-chainguard), a certificate archive (.tgz of type=chainguard actions=build-archive), 'content'
+     * <tmp>/pan-os-php-chainguard-<user id>), a certificate archive (.tgz of type=chainguard actions=build-archive), 'content'
      * (only when named: pan-chainguard-content), or null (none)
      */
     public static function useArchive( ?string $spec ): void
@@ -117,10 +117,8 @@ class CertificateChain
             derr( 'ca-archive=: the certificate archive needs lib/misc-classes/ChainGuard.php (type=chainguard)', null, FALSE );
         try
         {
-            $dir = sys_get_temp_dir() . '/pan-os-php-chainguard';
+            $dir = PH::privateTempDir( 'pan-os-php-chainguard' );
             $kind = strtolower( self::$archiveSpec );
-            if( ( $kind === 'ccadb' || $kind === 'content' ) && !is_dir( $dir ) )
-                mkdir( $dir, 0700, TRUE );
             if( $kind === 'ccadb' )
             {
                 // built from CCADB once a day (the records and the PEMs of CCADB), kept as an archive

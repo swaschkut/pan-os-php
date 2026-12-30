@@ -9,7 +9,14 @@ GENERAL:
 
 2.1.63
 UTIL:
+* type=appid-toolbox | REMOVED from pan-os-php and its Docker images (appid-toolbox/, utils/lib/APPIDTOOLBOX.php): it comes from the licensed plug-in appid - package (PANOSPHP_PLUGIN_PACKAGES=<file>.ppp + PANOSPHP_LICENSE) or folder (PANOSPHP_APPID=<folder>), PH::appidToolboxLoad(). Without the plug-in the type says what is missing. Earlier versions keep it. type=rule actions=appid-toolbox-cleanup (removes the tags and marks of the toolbox) stays
+  the timezone of the system, set until now by a file of the toolbox at every start, is set by PH::setSystemTimezone() - no change of any output
+  test: tests/test_appid_plugin.php
+* READMEmigration.md | NEW: the migration functions (other vendors to PAN-OS / Panorama, Panorama to SCM, SCM tenant to tenant), the vendors, and that they need a licence; linked from README.md
 * type=address / service actions=exportToExcel / exportToHtml | NEW option ReachedDevices: columns reached_devices and reached_devices_count - the firewalls / Prisma Access deployments reached by the rules that use the object, directly or through a group (SCM and Panorama; empty on a firewall). As ReachedDevices of type=rule
+* ReachedDevices (columns reached_devices / reached_devices_count of type=rule / address / service / device; filters folder is.unused, snippet is.unused, location is.unused) | SCM: a Prisma Access deployment (Remote Networks, Service Connections, Mobile Users, Mobile Users Explicit Proxy, Colo Connect) counts only when it is set up. An export with the Prisma Access areas (type=scm-export area=…,mobile-users,explicit-proxy,remote-networks,service-connections) says it; type=scm-export-xml keeps it in the XML file (attribute scm-deployed of the deployment, never sent to SCM). An area that was not exported or did not answer: "(not known)" and counted, as before - also in=scm-api:// and older XML files. The filters is.unused can list more than before with such an export
+  test: tests/test_scm_deployed.php
+* SCM | the snippets Auto-VPN-Default-Snippet and hip-default are predefined (the API lists them with the type "readonly"): "snippet (predefined)" in type=device exportToExcel, their objects are (object is.predefined) and read only in the config viewer. An XML file written before: write it again (type=scm-export-xml)
 * type=device actions=exportToExcel / exportToHtml | SCM / Prisma Access: a folder, snippet, deployment or firewall in a folder has columns of its own (type, parent, snippets, attached to, reached_devices, reached_devices_count) instead of the empty ones of Panorama; the predefined objects of SCM are marked "snippet (predefined)". Panorama: columns unchanged
 * type=rule / address / service actions=exportToExcel / exportToHtml | NEW option ResolveGroupPath: line for line beside the members the groups they come from - rule: ..._resolved_nested_group (G-ALL > G-WEB) beside ..._resolved_nested_name (with ResolveAddressSummary / ResolveServiceSummary); address / service: "member type" beside the members, "parent of nested member" beside the nested members (with NestedMembers). Without the option the columns are as before; also as extra columns of the list in the config viewer
 * type=rule actions=exportToExcel / exportToHtml | the column application also for application override, PBF, QoS, tunnel inspection, SD-WAN and network packet broker rules (before: empty)
@@ -544,7 +551,97 @@ UTIL:
   test: tests/test_config_viewer.php
 * SCM sync (SCMPrismaAccessSync): the secret lists of a plan can be kept outside of the source export - option 'secrets_dir' (never written into plan.json)
   - the apply log never holds the cleartext of a secret of an operation, also not inside an error text of the API
+* filter | NEW (object is.misconfigured) for service and address: the correct spelling of (object is.missconfigured) - same result
+  - (object is.missconfigured) is deprecated: it still works, with a warning; the config-viewer does not suggest it any more
+  - the warning about a deprecated filter is shown once per run
+  test: tests/test_misconfigured.php
+* config-viewer | new look, part 1: the areas (Projects, PANW data, SSH, Account) in a bar on the left, below them the menu of an opened configuration version; new colours, cards, tables, fields, buttons and tabs on every page, also on the pages of plug-ins
+  - dark view: button in the bar, kept in this browser; without a choice what the system of the user prefers (NEW js/theme.js)
+  - style.css: every colour is a variable with a light and a dark value; the editors (playbook, BP JSON) have the new colours in light
+  - small windows (phone): the bar stands on top, a wide table scrolls inside its card
+  test: tests/test_config_viewer.php
+* config-viewer | new look, part 2: the lists of a configuration version
+  - menu: only the types the configuration has, with the number of objects (predefined ones not counted); the others behind "Show N empty types". NEW API GET projects/<pid>/configs/<cid>/counts
+  - list: readable columns per type (a rule: name with tags, action, zones from → to, source, destination, application, service, security profiles); "All columns" shows every field as before; objects of the configuration before the predefined ones
+  - filter buttons per type (Unused, Misconfigured, Disabled, Allow without security profile, No log forwarding, …): each one a pan-os-php filter, combined with the one typed - also for "Run a pan-os-php action on all objects of the list" and "Export as file"
+  - a click on a row opens the object beside the list instead of over it (up / down and Enter with the keyboard); a change is in the list at once; "⤢" or a window narrower than 1200 px: as a window. A rule shows the fields that are set, "Show all N fields" the others
+  - NEW js/viewer-list.js: columns and filter buttons of the lists
+  test: tests/test_config_viewer.php
+* config-viewer | new look, part 3: the page of a project starts with an overview
+  - current version with Open, "Compare with the version before" (a diff run) and Download, the versions before, the latest runs
+  - "Worth a look": allow rules without a security profile / without log forwarding / with any source, destination and application, disabled rules, misconfigured and unused addresses and services - each line opens its list with the pan-os-php filter. A version of more than 5 MB is checked only on request, the numbers are kept with the version. NEW API GET projects/<pid>/configs/<cid>/findings
+  - Import and Upload in the head of the project; "Delete project" is in the tab "Members, API tokens, audit log" now
+  - NEW js/project-overview.js
+  test: tests/test_config_viewer.php
+* config-viewer | new look, part 4: search over everything and a review before saving
+  - Search (Ctrl+K, Mac: Cmd+K; button in the bar): projects, pages, the menu of a version and its objects by name, value or description - an IP address also finds the objects that contain it. NEW API GET projects/<pid>/configs/<cid>/search?q=
+  - "Review and save …" instead of "Save as new version": every unsaved change with the configuration before and after; a change that is not ticked is taken back before the version is saved; an optional text says what the version is about. NEW API GET projects/<pid>/configs/<cid>/review, POST …/save takes "comment"
+  - "Worth a look": addresses used without an object (object is.tmp), security profiles without full visibility !(object is.visibility) - both also as filter buttons of the lists
+  - NEW js/search.js, js/viewer-review.js
+  test: tests/test_config_viewer.php
+* config-viewer | new look, part 5: the other pages and own questions
+  - Account: one section at a time, the sections (My API keys, Version, Users, Licence, Network for runs, …) in the bar on the left; the address keeps the section; approvals that wait stay above every section
+  - the questions of the viewer (delete, discard, run, update, …) are windows of the viewer instead of the ones of the browser: a button named by what it does, Return answers with it, Esc closes only the question
+  - list of projects: number of versions and the last one, the ones worked on last first, a filter from 8 projects on. API GET projects: "versions", "updated"
+  - Config merger, SSH console, PANW data: settings and texts needed now and then are folded ("More settings", "How it works", "Import an export"); Search (Ctrl+K) finds the sections of Account
+  - NEW js/dialog.js
+  test: tests/test_config_viewer.php
+* type=device devicetype=snippet actions=exportToExcel / exportToHtml | SCM: a snippet the API lists with the type "readonly" is shown as "snippet (readonly)" (Auto-VPN-Default-Snippet and hip-default stay "snippet (predefined)"); its objects are not predefined.
+  The type is kept in the XML file (attribute scm-type of the snippet) - write the file again with type=scm-export-xml; it is never sent to SCM
+* type=scm-export-xml in=scm-export:// | the XML file holds model and PAN-OS version of a firewall: attributes model and software-version of device/on-prem/entry (beside display-name, the host name), from config/03_devices.json of the export.
+  With in=scm-api:// the model only (the folder list has no version). Part of the file only, never sent to SCM. test: tests/test_scm_firewalls.php
+* type=device devicetype=container actions=exportToExcel / exportToHtml | SCM / Prisma Access: the rows stand in the order of the folder tree (a folder, then what is in it; the ones of a parent by name), the name indented for the eye only (filters, .xls and JSON have the plain name).
+  New columns at the end: folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model, firewalls_software_version (line for line), path (All > ngfw-shared > …)
+  - devicetype=container,devicecloud,deviceonprem: the deployments and firewalls stand below their folder. test: tests/test_scm_folder_tree.php
+* type=device actions=exportToExcel / exportToHtml | Panorama: the device groups stand in the order of their tree as the folders of SCM (a device group, then the ones below it; the ones of a parent by name), the name indented for the eye only.
+  New first row 'shared' (child-devicegroup: the top level only; not with a filter=), new columns at the end: parent, dg_level (as the filter level: shared = 1, top device group = 2, …), path (shared > EMEA > …). test: tests/test_devicegroup_tree.php
+* type=upload in=api://<Panorama> out=file.xml (also the import of the config viewer) | the XML file holds host name, model and PAN-OS version of the managed firewalls, as the file of SCM does: attributes display-name, model and software-version of mgt-config/devices/entry.
+  From "show devices all", so also of firewalls that are not connected now; Panorama does not answer: a warning, the file is saved without them. type=config-download-all: the connected firewalls
+  - type=device devicetype=manageddevice actions=display of a file shows Hostname, PAN-OS, Model. type=diff does not compare these attributes. test: tests/test_panorama_firewalls.php
+* composer.json / composer.lock | phpseclib 3.0.60 (SSH; before 3.0.59 - security fixes of the vendor)
+* docker/Dockerfile* | the image gets the versions of composer.lock (before: the newest ones on the day of the build). Needs a new image
+* SECURITY | files a run makes (XML, exports, logs) are for the user who runs it only: mode 0600, folders 0700 (before: readable for every user of the computer). PANOSPHP_UMASK=022 brings back the old rights; an existing file keeps its mode;
+  in a container the rights stay as they are (PANOSPHP_UMASK works there too). test: tests/test_private_files.php
+* SECURITY | docker/Dockerfile*: the code in the image belongs to root and can not be changed by the user "ubuntu" (755, before 777). Types that keep files in the installation (maxmind-update, download-predefined without predefined-out, software-download, software-preparation,
+  license, protocoll-number-download) stop with a message in the image: docker run --user root. Needs a new image
+* SECURITY | config-viewer, docker-compose.yml: web, service, ssh and jobs run with a read-only file system (writable: the data volume, /tmp in memory), without capabilities except the three the start needs (CHOWN, SETUID, SETGID) and with no-new-privileges.
+  The version of PHP is not in the answers any more; an upload is received in the data volume; the logins are in /tmp - a restart of the container ends them. Comes with ./panosphp-viewer update; needs a new image.
+  A command in the container needs the user: docker compose exec -u ubuntu ... (./panosphp-viewer does it already)
+* type=upload injectUserAdmin2 | documented: superusers with public passwords, for lab devices only (help, KNOWN_ISSUES.md)
+* SECURITY | docker/Dockerfile*, config-viewer: fixed versions of the images the build and the HTTPS proxy use - composer 2.11.4, docker cli 29.10.2, caddy 2.11.9 (before: composer:2, docker:cli, caddy:2 - whatever is on the computer).
+  The version of caddy is in docker-compose.https.yml only; panosphp-viewer and airgap/make-bundle.sh read it from there. Needs a new image, HTTPS installations: ./panosphp-viewer update
+* .github/dependabot.yml | NEW: GitHub looks once a week for newer versions (composer.lock, images, caddy) and opens a pull request against beta. Works when the file is in the default branch
+* docker | deleted: Dockerfiles and install scripts of systems without support - CentOS 7 / 8, Ubuntu 16.04 / 20.04, PHP 7.4 / 8.0 / 8.1. Dockerfile-php_amd / -php_arm64v8: PHP 8.5 (before 8.1)
+* docker | only images with PHP 8.5 (what composer.json asks for): deleted Dockerfile-cli-ubuntu22 / 24 / 24_10 / 25 and Dockerfile-php82 / 83 / 84; Dockerfile-main_amd, -main_arm64v8 and Dockerfile_UID_GUI use Ubuntu 26.04 with PHP 8.5
+* SECURITY | LDAP (type=rule userid actions, type=ldap-query) | a warning when the server is ldap://: user name and password go over the network in clear text. test: tests/test_ldap_query.php
+* utils/develop/power | removed: the pages with electricity prices are in a repository of their own
+* utils/doc/help.html | without the Bootstrap script (5.1.3 next to the styles of 3.3.7), it was used for the tooltips only; bootstrap.min.js deleted
+* SECURITY | install_script_ubuntu22.sh / install_script_ubuntu24.sh deleted (PHP older than 8.5, git clone without a check of the certificate). utils/develop/install_script_mac*.sh: git clone checks the certificate, the folder is not writable for everybody any more
+* utils/develop/install_script_mac_ventura.sh | macOS without Docker: PHP 8.5 (before 8.2), Apple silicon and Intel, pan-os-php in ~/pan-os-php or a folder of your choice (/tools can not be made on macOS), composer, command and completion for zsh and bash; can run again.
+  utils/develop/install_script_macos.sh (PHP 8.0) deleted. test: tests/test_install_script_mac.php
+
 BUGFIX:
+* docker/Dockerfile_UID_GUI | could not be built (commands for the user inside of apt install, paths of two folders). Now: an image with the user id / group id of the host (--build-arg UID, GID), the code belongs to root, no sudo - how to use it is at the top of the file
+* type=zone actions=exportToExcel / exportToHtml with ResolveIP or NestedMembers | PHP error "Call to undefined method Zone::getIP4Mapping()" - ResolveIP lists the IP addresses of the interfaces of the zone; NestedMembers is gone (a zone has none). test: tests/test_zone_export.php
+* SECURITY | type=gcp: validation-command runs in the container only (a ; | $() in it ran on this computer), the MySQL password is one argument and masked in the output, names of pods and arguments are checked. test: tests/test_gcp_command_lines.php
+* SECURITY | debugapi / shadow-displaycurlrequest and error messages printed the client secret and access token of SCM / SASE and passwords of the key generation (they end up in logs) - only their length is shown now. test: tests/test_api_debug_secrets.php
+* SECURITY | the token request of SCM / SASE does not follow a redirect with the client secret to another server
+* SECURITY | type=chainguard, certificate chain, rule-compare, spiffy, log of the actions: temporary files had fixed names in /tmp - another user of the computer could read or replace them. Now in a folder of the user (<temp>/<name>-<user id>, mode 0700)
+* timezone of the system (dates in the output until the timezone of a loaded configuration is used) | it was guessed from the abbreviation, which is not unique: Asia/Kolkata ("IST") became Asia/Jerusalem, Australia/Sydney became Australia/Melbourne, a timezone without a known abbreviation GMT. Now by its name: TZ, /etc/localtime, /etc/timezone (PH::systemTimezoneName()); the abbreviation only when none of them says it (Windows as before)
+* config-viewer | router.php: a path with '..' behind /api.php/ (/api.php/../docker-compose.yml) gave a file of the config-viewer folder without login - now "not found". Data of projects were never reachable this way. test: tests/test_viewer_router.php
+* type=playbook-validation | the name of a configuration in origin/ went into the command lines without protection: a name with ' or $(…) ran as a command. test: tests/test_playbook_validation_names.php
+* in=api://<Panorama> | a connected firewall that is not in the loaded configuration (e.g. a saved or running configuration that is older) stopped the run with a PHP error
+* exportToExcel / exportToHtml opened with Excel | a cell that is only a serial number (e.g. reached_devices with one firewall) lost its leading zeros; a PAN-OS version (12.1.2) became a date with German settings - both are marked as text now
+* type=config-anonymize | names that stayed in clear text in the output and were not reported by the leak scan - files anonymised before should be made again:
+  - SCM XML: the attribute display-name - the host name of a firewall, the display name of a folder / snippet; pushed configurations: the attributes loc (device group) and ptpl (template)
+  - SCM export (JSON): labels, tenant name, a tag that is not defined in the export, the folder of a file for a name with a blank in small letters ("site berlin" -> site_berlin), such paths in manifest.json
+  - display names are part of the leak scan and of mapping= (also used by type=support-file anonymize)
+* type=config-anonymize | SCM XML: "leak scan failed" for paloaltonetworks.com (urldb of every such file) - nothing was written without allow-leaks; SCM export: the folder Prisma_Access was renamed, its objects were not found any more
+* config viewer | tables with their own scroll bar (reports of plug-ins, e.g. the remote networks of tenant A / B; audit log; matrix): the header stays visible while the rows are scrolled
+* config viewer | the questions of the viewer (delete a run, a version, a file, …): Return answers with Delete again - since the windows of the viewer replaced the ones of the browser "Cancel" was chosen first and Return deleted nothing.
+  "Cancel" is chosen first only for a whole project, a user with all projects, and commits / pushes of API tokens without an approval
+* config viewer | list of the runs in a narrow window: the buttons of a run (Result files, Delete, …) stay visible - they were cut off at the right edge of the card
+* PHP 8.5 | "Using null as an array offset is deprecated" (ObjStore::referencedObjectRenamed()) when a new object gets its first name
 * address / rule report, display (SCM and Panorama variables) | a variable shows only the values a firewall or a Prisma Access deployment takes - before also what a folder / template without one would give ("differs per firewall: …" with a value no firewall gets, its address also in src_resolved_sum / dst_resolved_sum / "ip resolution")
   - a place no device gets (a folder without a firewall, a template in no stack): as before, the values of its folders
   - a variable only a folder without a firewall defines, used where firewalls take it: UNDEFINED, also for filter (object is.variable.undefined)

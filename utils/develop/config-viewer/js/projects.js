@@ -11,13 +11,22 @@ async function showProjects() {
     setPlace(null);
     const list = (await api('GET', 'projects')).projects;
     const name = el('input', { required: true, maxlength: 80 });
+    // many projects: a filter, the ones worked on last first
+    const find = el('input', { type: 'search', placeholder: 'part of the name or owner', oninput: () => draw() });
+    const body = el('div', {});
+    function draw() {
+        const w = find.value.trim().toLowerCase(), shown = list.filter(p => (p.name + ' ' + p.owner).toLowerCase().includes(w));
+        shown.sort((a, b) => (b.updated || b.created) - (a.updated || a.created));
+        body.replaceChildren(shown.length === 0 ? el('p', { class: 'muted', text: 'No project has "' + find.value.trim() + '".' }) :
+            table(['Project', 'Versions', 'Last version', 'Owner', 'Your permission'], shown.map(p => el('tr', { title: 'created ' + fmtTime(p.created) },
+                el('td', {}, el('button', { class: 'link', type: 'button', text: p.name, onclick: () => run(() => showProject(p.pid)) })),
+                el('td', { text: String(p.versions ?? '') }), el('td', { text: p.updated ? fmtTime(p.updated) : '-' }), el('td', { text: p.owner }), el('td', {}, el('span', { class: 'badge', text: p.role }))))));
+    }
     main(el('div', { class: 'card' }, el('h2', { text: 'Projects' }),
         el('form', { class: 'row', onsubmit: (ev) => { ev.preventDefault(); run(async () => { await api('POST', 'projects', { name: name.value }); await showProjects(); }); } },
-            field('New project', name), el('button', { class: 'primary', type: 'submit', text: 'Create' })),
-        list.length === 0 ? el('p', { class: 'muted', text: 'No projects yet. A project you create is visible only to you until you add members.' }) :
-        el('table', { class: 'plain' }, el('thead', {}, el('tr', {}, el('th', { text: 'Project' }), el('th', { text: 'Owner' }), el('th', { text: 'Your permission' }), el('th', { text: 'Created' }))),
-            el('tbody', {}, list.map(p => el('tr', {}, el('td', {}, el('button', { class: 'link', type: 'button', text: p.name, onclick: () => run(() => showProject(p.pid)) })),
-                el('td', { text: p.owner }), el('td', {}, el('span', { class: 'badge', text: p.role })), el('td', { text: fmtTime(p.created) })))))));
+            field('New project', name), el('button', { class: 'primary', type: 'submit', text: 'Create' }), list.length > 7 ? field('Find', find) : null),
+        list.length === 0 ? el('p', { class: 'muted', text: 'No projects yet. A project you create is visible only to you until you add members.' }) : body));
+    if (list.length) draw();
 }
 
 function names(text) { return text.split(',').map(t => t.trim()).filter(t => t !== ''); }
@@ -76,7 +85,7 @@ async function showProject(pid) {
                 c.playbook && !limited ? el('button', { type: 'button', text: 'Playbook', title: 'the changes this version was saved from, as a pan-os-php playbook',
                     onclick: () => run(() => exportPlaybook(pid, c.cid, 'version', canWrite)) }) : null, ' ',
                 canWrite && !limited ? el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
-                    if (!confirm('Delete this version? Unsaved changes on it are lost.')) return;
+                    if (!(await ask('Delete this version? Unsaved changes on it are lost.'))) return;
                     await api('DELETE', base + '/configs/' + c.cid); await showProject(pid);
                 }) }) : null)))));
 
@@ -300,7 +309,7 @@ async function showProject(pid) {
             el('td', { text: fmtTime(t.created) }),
             el('td', { text: fmtTime(t.expires) + (t.expires * 1000 < Date.now() ? ' (expired)' : '') }), el('td', { text: fmtTime(t.last_used) }),
             el('td', {}, el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
-                if (!confirm('Delete the token "' + t.label + '"? Scripts that use it stop working.')) return;
+                if (!(await ask('Delete the token "' + t.label + '"? Scripts that use it stop working.'))) return;
                 await api('DELETE', base + '/tokens/' + t.tid); await showProject(pid);
             }) }))))));
 
@@ -318,7 +327,7 @@ async function showProject(pid) {
                 el('tr', {}, el('td', { text: 'Runs (' + s.runs_count + ')' }), el('td', { text: fmtSize(s.runs) }), el('td', { class: 'muted', text: 'Delete runs in the list above (a page of a plug-in may offer it for many)' })),
                 el('tr', {}, el('td', { text: '… of that: stage files of finished runs (' + s.stage_runs + ')' }), el('td', { text: fmtSize(s.stage) }),
                     el('td', {}, canWrite && s.stage_runs ? el('button', { type: 'button', class: 'danger', text: 'Remove stage files', onclick: () => run(async () => {
-                        if (!confirm('Remove the stage files of ' + s.stage_runs + ' finished run(s) (' + fmtSize(s.stage) + ')? The results of the runs stay.')) return;
+                        if (!(await ask('Remove the stage files of ' + s.stage_runs + ' finished run(s) (' + fmtSize(s.stage) + ')? The results of the runs stay.'))) return;
                         const r = await api('POST', base + '/storage/stage-files');
                         message('stage files of ' + r.runs + ' run(s) removed (' + fmtSize(r.bytes) + ')'); await drawStorage();
                     }) }) : null))]));
@@ -351,7 +360,7 @@ async function showProject(pid) {
                 canWrite && !limited && (f.kind === 'playbook' || f.kind === 'bp' || f.kind === 'validation') ? el('button', { type: 'button', text: 'Edit', title: 'open a copy in the editor - saving makes a new file',
                     onclick: () => openEditor(f.kind, pid, f, () => showProject(pid)) }) : null, ' ',
                 canWrite && !limited ? el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
-                    if (!confirm('Delete the file "' + f.name + '"?')) return;
+                    if (!(await ask('Delete the file "' + f.name + '"?'))) return;
                     await api('DELETE', base + '/files/' + f.fid); await showProject(pid);
                 }) }) : null)))));
 
@@ -553,12 +562,12 @@ async function showProject(pid) {
                                 }) }), ' in ', el('select', { 'aria-label': 'project for the result' }, targets.map(x => { const o = el('option', { value: x.pid, text: x.pid === pid ? 'this project' : x.name }); o.selected = x.pid === pid; return o; })));
                             })() : null, ' ',
                             canWrite && r.type === 'import' && (r.state === 'failed' || r.state === 'done') && (r.args || []).some(a => a.startsWith('x-import-target=scm:')) ? el('button', { type: 'button', text: 'Convert again', title: 'only the conversion to XML (scm-export-xml) on the export this run has already downloaded - no download, no network; a new version (e.g. after an update of pan-os-php that converts more)', onclick: () => run(async () => {
-                                if (r.state === 'done' && !confirm('Convert the export of this import again? The result becomes a new version (no download, no network).')) return;
+                                if (r.state === 'done' && !(await ask('Convert the export of this import again? The result becomes a new version (no download, no network).'))) return;
                                 await api('POST', base + '/runs/' + r.jid + '/convert');
                                 message('conversion queued - the configuration becomes a new version when it is done'); await refreshRuns();
                             }) }) : null, ' ',
                             el('button', { class: 'danger', type: 'button', text: open ? 'Cancel' : 'Delete', onclick: () => run(async () => {
-                                if (!open && !confirm('Delete this run with its result files' + (r.type === 'import' && r.state === 'failed' ? ' (also a downloaded SCM export: Convert again is then not possible)' : '') + '?')) return;
+                                if (!open && !(await ask('Delete this run with its result files' + (r.type === 'import' && r.state === 'failed' ? ' (also a downloaded SCM export: Convert again is then not possible)' : '') + '?'))) return;
                                 await api('DELETE', base + '/runs/' + r.jid); openFiles.delete(r.jid); await refreshRuns();
                             }) })));
                     if (!details.has(r.jid)) return [row];
@@ -567,7 +576,11 @@ async function showProject(pid) {
                     const sl = sensitive.get(r.jid) || [];
                     const sens = sl.length ? el('div', { class: 'sensitive' }, el('strong', { text: 'Sensitive - download once: ' }),
                         sl.map(f => el('span', { class: 'filelink' }, el('a', { href: API + '/' + base + '/runs/' + r.jid + '/sensitive/' + encodeURIComponent(f.name), text: f.name,
-                            onclick: (ev) => { if (!confirm(f.name + ' can be downloaded ONCE - it is removed afterwards. Keep it safe. Download now?')) { ev.preventDefault(); return; } setTimeout(() => refreshRuns(), 1500); } }),
+                            onclick: (ev) => {
+                                ev.preventDefault();
+                                const href = ev.currentTarget.href;
+                                run(async () => { if (!(await ask(f.name + ' can be downloaded ONCE - it is removed afterwards. Keep it safe. Download now?'))) return; location.assign(href); setTimeout(() => refreshRuns(), 1500); });
+                            } }),
                             el('span', { class: 'muted', text: ' ' + fmtSize(f.size) + ', until ' + fmtTime(f.expires) })))) : null;
                     return [row, el('tr', {}, el('td', { colspan: 7, class: 'wrap' }, sens,
                         fl.length > 1 ? el('p', {}, el('a', { class: 'button', href: API + '/' + base + '/runs/' + r.jid + '/zip', text: 'Download all as zip' }),
@@ -689,9 +702,15 @@ async function showProject(pid) {
         fourEyesCard = el('div', { class: 'card' }, el('label', { class: 'chk' }, fe, ' Approvals of plug-in pages: four eyes - an area of a plan is approved by another person than the one who made the plan'));
     }
 
-    main(el('div', { class: 'row' }, el('h2', { text: 'Project: ' + p.name }),
+    const overview = overviewTab({ pid, base, configs: configs.configs, limited, canWrite, merger: !!mergerCard });
+    const deleteCard = owner ? el('div', { class: 'card' }, el('h2', { text: 'Delete this project' }), el('p', { class: 'muted', text: 'With all configurations, runs and files, for every member.' }), el('button', { class: 'danger', type: 'button', text: 'Delete project', onclick: () => run(async () => {
+            if (!(await ask('Delete project "' + p.name + '" with all configurations?', { careful: true }))) return;
+            await api('DELETE', base); await showProjects();
+        }) })) : null;
+
+    main(el('div', { class: 'row projecthead' }, el('h2', { text: p.name }),
         owner ? el('button', { type: 'button', class: 'small', text: 'Rename', title: 'give the project another name', onclick: () => run(async () => {
-            const name = prompt('New name of the project:', p.name);
+            const name = await askText('New name of the project', p.name);
             if (name === null || name.trim() === '' || name.trim() === p.name) return;
             await api('PUT', base, { name: name.trim() }); await showProject(pid); message('project renamed');
         }) }) : null,
@@ -710,12 +729,13 @@ async function showProject(pid) {
                 await api('PUT', base + '/type', { type: sel.value || null }); await showProject(pid); }) }));
         })() : null,
         (p.binding || (p.type && p.type.roles.some(r => r.target))) && state.admin ? el('button', { type: 'button', text: 'Release binding', title: 'administrator: the next import / read binds the project again', onclick: () => run(async () => {
-            if (!confirm('Release the binding of this project (' + (p.binding ? (p.binding.kind === 'scm' ? 'TSG ' + p.binding.target : 'PAN-OS') : 'all roles') + ')?')) return;
+            if (!(await ask('Release the binding of this project (' + (p.binding ? (p.binding.kind === 'scm' ? 'TSG ' + p.binding.target : 'PAN-OS') : 'all roles') + ')?'))) return;
             await api('DELETE', base + '/binding'); await showProject(pid); }) }) : null,
-        owner ? el('button', { class: 'danger', type: 'button', text: 'Delete project', onclick: () => run(async () => {
-            if (!confirm('Delete project "' + p.name + '" with all configurations?')) return;
-            await api('DELETE', base); await showProjects();
-        }) }) : null), projectTabs(pid, [
+        canWrite && !limited ? el('span', { class: 'row projectactions' }, el('button', { type: 'button', text: 'Import from a device', onclick: () => { openProjectTab('versions'); if (importCard) importCard.scrollIntoView(); } }),
+            el('button', { type: 'button', text: 'Upload XML', onclick: () => { openProjectTab('versions'); file.click(); } })) : null),
+        el('p', { class: 'muted projectsub', text: configs.configs.length + (configs.configs.length === 1 ? ' version, ' : ' versions, ') + members.members.length + (members.members.length === 1 ? ' member' : ' members') }),
+        projectTabs(pid, [
+            ['overview', 'Overview', overview.cards],
             ['versions', 'Configuration versions (' + configs.configs.length + ')', [versions, importCard, deviceCard, appidCard]],
             ['runs', 'Runs and project files', [runsCard, filesCard, storageCard]],
             exportsCard ? ['exports', 'Exports', [exportsCard]] : null,
@@ -724,9 +744,12 @@ async function showProject(pid) {
             ldapCard ? ['ldap', 'LDAP', [ldapCard]] : null,
             ...pluginTabs,
             supportCardEl ? ['support', 'Support file', [supportCardEl]] : null,
-            ['access', 'Members, API tokens' + (owner ? ', audit log' : ''), [memberCard, fourEyesCard, tokenCard, owner ? auditCard(base + '/audit', 'Audit log of this project') : null]]]));
+            ['access', 'Members, API tokens' + (owner ? ', audit log' : ''), [memberCard, fourEyesCard, tokenCard, owner ? auditCard(base + '/audit', 'Audit log of this project') : null, deleteCard]]],
+            // a project without a configuration starts where one is uploaded
+            configs.configs.length ? 'overview' : 'versions'));
     // main() clears the timers of the page before - the ones of this page start now
     if (state.pendingTimers) { state.timers.push(...state.pendingTimers); state.pendingTimers = null; }
+    overview.start();
 }
 
 // ---- write to a firewall / Panorama with my own API key (todo/mcp-server.md, step 4a): the changes of a version saved from
@@ -785,8 +808,8 @@ function deviceWriteCard(o) {
         }, 2000);
         state.timers.push(t);
     };
-    const start = (what, path, body, ask) => run(async () => {
-        if (ask && !confirm(ask)) return;
+    const start = (what, path, body, question) => run(async () => {
+        if (question && !(await ask(question))) return;
         status.className = 'muted'; status.textContent = 'starting …';
         let job;
         try { job = await api('POST', base + path, Object.assign({ kid: dKey.value }, body)); }
@@ -815,7 +838,7 @@ function deviceWriteCard(o) {
         const fileOf = (jid, f) => el('a', { href: runFileLink(pid, jid, f), target: '_blank', rel: 'noopener', text: f });
         const file = (r, f) => fileOf(r.jid, f);
         const decide = (r, decision) => run(async () => {
-            if (decision === 'approve' && !confirm('Approve: ' + what(r) + ' on ' + (xArg(r, 'target') || '').replace(/^panos:/, '') + ' now?')) return;
+            if (decision === 'approve' && !(await ask('Approve: ' + what(r) + ' on ' + (xArg(r, 'target') || '').replace(/^panos:/, '') + ' now?'))) return;
             await api('POST', base + '/runs/' + r.jid + '/approval', { decision }); await showProject(pid);
         });
         return el('div', {}, el('h3', { text: 'Runs on devices' }), table(['When', 'What', 'Device', 'Version', 'By', 'State', 'Results', ''], devRuns.slice(0, 15).map(r => el('tr', {},

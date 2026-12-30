@@ -25,6 +25,6 @@
       "ext-openssl": "*",
       "ext-libxml": "*",
       "ext-ldap": "*",
-      "phpseclib/phpseclib": "^3.0.59"
+      "phpseclib/phpseclib": "^3.0.60"
     }
 }

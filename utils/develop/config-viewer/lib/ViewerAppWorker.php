@@ -276,6 +276,9 @@ trait ViewerAppWorker
                         $o['variables'] = array_keys( $o['effective'] );
                         unset( $o['effective'], $o['devicevariables'] );
                     }
+                    // a group: the names of its members for the list ('members' below: name, class, value, … flat)
+                    if( !$nested && is_array( $o['members'] ?? null ) )
+                        $row['membernames'] = array_values( array_map( function( $m ) { return (string)( is_array( $m ) ? ( $m['name'] ?? '' ) : $m ); }, $o['members'] ) );
                     foreach( $o as $k => $v )
                         // the list: nested values flat (a list of texts); the object window: as they are ($nested)
                         $row[(string)$k] = ( is_array( $v ) && $k !== 'model' && $k !== 'fields' && !$nested ) ? array_map( 'strval', self::flatten( $v ) ) : $v;
@@ -352,6 +355,7 @@ trait ViewerAppWorker
         }
         // "Extra columns" of the list: additional fields of exportToExcel (e.g. NestedMembers, ResolveIP), by name
         $extra = $in['columns'] ?? '';
+        $extraNames = array();
         if( $extra !== '' && $extra !== null && $max !== PHP_INT_MAX )
         {
             $want = is_array( $extra ) ? $extra : explode( '|', (string)$extra );
@@ -360,7 +364,11 @@ trait ViewerAppWorker
                 if( !is_string( $w ) || !in_array( $w, $allowed, TRUE ) )
                     throw new ViewerException( 'columns: ' . ( $allowed ? implode( ', ', $allowed ) : 'none for type ' . $type ), 400 );
             if( $want )
-                $rows = $this->exportExtraColumns( $this->session( $p, $c, $user ), $type, array_merge( $args, $this->bpArg( $p, $in ) ), array_values( array_unique( $want ) ), $rows )['rows'];
+            {
+                $x = $this->exportExtraColumns( $this->session( $p, $c, $user ), $type, array_merge( $args, $this->bpArg( $p, $in ) ), array_values( array_unique( $want ) ), $rows );
+                $rows = $x['rows'];
+                $extraNames = $x['columns'];
+            }
         }
         if( $refcount && is_array( $r['refcounts'] ?? null ) )
         {
@@ -423,8 +431,9 @@ trait ViewerAppWorker
         foreach( $rows as $row )
             foreach( $row as $k => $v )
                 $columns[$k] = TRUE;
+        unset( $columns['membernames'] );
         return array( 'total' => count( $rows ), 'truncated' => count( $rows ) > $max, 'columns' => array_keys( $columns ),
-            'rows' => array_slice( $rows, 0, $max ), 'status' => $r['status'] ?? null ) + ( $nested ? array( 'xml' => is_array( $r['xml'] ?? null ) ? $r['xml'] : array() ) : array() );
+            'rows' => array_slice( $rows, 0, $max ), 'status' => $r['status'] ?? null ) + ( $extraNames ? array( 'extra' => $extraNames ) : array() ) + ( $nested ? array( 'xml' => is_array( $r['xml'] ?? null ) ? $r['xml'] : array() ) : array() );
     }
 
     /**
@@ -938,6 +947,138 @@ trait ViewerAppWorker
         $r = $this->workerCall( $files, array( 'cmd' => 'undo', 'index' => $index, 'note' => array( 'time' => time(), 'user' => (string)$user['name'] ) ) );
         return array( 'undone' => TRUE, 'unresolved' => array_values( array_filter( (array)( $r['unresolved'] ?? array() ), 'is_string' ) ),
             'warning' => is_string( $r['warning'] ?? null ) ? $r['warning'] : null, 'status' => $r['status'] ?? null );
+    }
+
+    /**
+     * "Worth a look" of a project: what is often wrong or forgotten in a configuration, each one a pan-os-php filter of the
+     * list it opens ('entry': the menu entry of the page, 'filter' together with 'base', the filter of that entry)
+     */
+    const FINDINGS = array(
+        array( 'id' => 'allow-no-profile', 'label' => 'Allow rules without a security profile', 'type' => 'rule', 'ruletype' => 'security', 'entry' => 'rule-security',
+            'filter' => '(action is.allow) and (secprof not.set) and !(rule is.disabled)' ),
+        array( 'id' => 'allow-no-log', 'label' => 'Allow rules without log forwarding', 'type' => 'rule', 'ruletype' => 'security', 'entry' => 'rule-security',
+            'filter' => '(action is.allow) and !(logprof is.set) and !(rule is.disabled)' ),
+        array( 'id' => 'allow-any', 'label' => 'Allow rules with any source, destination and application', 'type' => 'rule', 'ruletype' => 'security', 'entry' => 'rule-security',
+            'filter' => '(action is.allow) and (src is.any) and (dst is.any) and (app is.any) and !(rule is.disabled)' ),
+        array( 'id' => 'rules-disabled', 'label' => 'Disabled security rules', 'type' => 'rule', 'ruletype' => 'security', 'entry' => 'rule-security', 'filter' => '(rule is.disabled)' ),
+        array( 'id' => 'service-misconfigured', 'label' => 'Misconfigured services', 'type' => 'service', 'entry' => 'services', 'base' => '!(object is.group)',
+            'filter' => '(object is.misconfigured) and !(object is.predefined)' ),
+        array( 'id' => 'address-misconfigured', 'label' => 'Misconfigured addresses', 'type' => 'address', 'entry' => 'addresses', 'base' => '!(object is.group) and !(object is.region)',
+            'filter' => '(object is.misconfigured)' ),
+        array( 'id' => 'address-unused', 'label' => 'Unused addresses', 'type' => 'address', 'entry' => 'addresses', 'base' => '!(object is.group) and !(object is.region)',
+            'filter' => '(object is.unused)' ),
+        array( 'id' => 'service-unused', 'label' => 'Unused services', 'type' => 'service', 'entry' => 'services', 'base' => '!(object is.group)',
+            'filter' => '(object is.unused) and !(object is.predefined)' ),
+        // 'tmp': a value a rule / group uses without an address object
+        array( 'id' => 'address-tmp', 'label' => 'Addresses used without an object', 'type' => 'address', 'entry' => 'addresses', 'base' => '!(object is.group) and !(object is.region)',
+            'filter' => '(object is.tmp)', 'tmp' => TRUE ),
+        // (custom URL categories have no visibility: neither yes nor no)
+        array( 'id' => 'profile-no-visibility', 'label' => 'Security profiles without full visibility', 'type' => 'securityprofile', 'entry' => 'security-profiles',
+            'filter' => '!(object is.visibility) and !(object is.predefined)' ),
+    );
+    /** a version up to this size is checked without being asked; a larger one (loading takes time and memory) on request */
+    const FINDINGS_AUTO_SIZE = 5242880;
+
+    /**
+     * "Worth a look" of a version: 'findings' (FINDINGS with 'count', null: could not be counted), 'state' checked /
+     * not-checked (a large version that is not loaded: asked for with check=1), 'checked' (time), 'unsaved' (the numbers
+     * have the unsaved changes in them). The result is kept with the version; a loaded version is always counted new, it
+     * may have unsaved changes. A member limited to types / locations: only these, nothing kept.
+     */
+    public function findings( array $user, $pid, $cid, array $in ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        $c = $this->configGet( $p, $cid );
+        $limited = $p['types'] !== null || $p['scope'] !== null;
+        $list = array_values( array_filter( self::FINDINGS, function( $f ) use ( $p ) { return $p['types'] === null || in_array( $f['type'], $p['types'], TRUE ); } ) );
+        $public = function( array $counts, $at, bool $unsaved ) use ( $list, $c ) {
+            foreach( $list as $i => $f )
+                $list[$i]['count'] = isset( $counts[$f['id']] ) ? (int)$counts[$f['id']] : null;
+            return array( 'state' => $at === null ? 'not-checked' : 'checked', 'checked' => $at, 'unsaved' => $unsaved, 'size' => (int)$c['size'], 'findings' => $list );
+        };
+        // kept: of this version of pan-os-php and of these filters
+        $key = md5( json_encode( self::FINDINGS ) . PH::frameworkVersion() );
+        $kept = json_decode( (string)$c['findings'], TRUE );
+        $row = $this->q( 'SELECT sid FROM sessions WHERE project_id = ? AND config_id = ?', array( $p['id'], $c['id'] ) )->fetch();
+        if( !$row || !self::workerAlive( $this->sessionFiles( $this->workDir( $p ), $row['sid'] ) ) )
+        {
+            if( !$limited && is_array( $kept ) && ( $kept['key'] ?? null ) === $key )
+                return $public( (array)$kept['counts'], (int)$kept['at'], FALSE );
+            if( ( $in['check'] ?? '' ) !== '1' && (int)$c['size'] > self::FINDINGS_AUTO_SIZE )
+                return $public( array(), null, FALSE );
+        }
+        $sets = array();
+        foreach( $list as $f )
+            foreach( $p['scope'] ?? array( 'any' ) as $location )
+                $sets[] = array( 'id' => $f['id'], 'type' => $f['type'], 'tmp' => !empty( $f['tmp'] ), 'filter' => isset( $f['base'] ) ? '(' . $f['base'] . ') and (' . $f['filter'] . ')' : $f['filter'],
+                    'args' => array_slice( $this->queryArgs( array( 'type' => $f['type'], 'location' => $location ) + ( isset( $f['ruletype'] ) ? array( 'ruletype' => $f['ruletype'] ) : array() ), $p ), 1 ) );
+        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'findings', 'sets' => $sets ) );
+        $counts = array_filter( is_array( $r['counts'] ?? null ) ? $r['counts'] : array(), 'is_int' );
+        $dirty = !empty( $r['dirty'] );
+        if( !$limited && !$dirty && empty( $r['broken'] ) )
+            $this->q( 'UPDATE configs SET findings = ? WHERE id = ?', array( json_encode( array( 'key' => $key, 'at' => time(), 'counts' => $counts ) ), $c['id'] ) );
+        return $public( $counts, time(), $dirty );
+    }
+
+    /** one read per type (and location of a limited member) over everything the member may read */
+    private function allTypesSets( array $p ): array
+    {
+        $sets = array();
+        foreach( array_keys( $this->meta()['types'] ) as $type )
+        {
+            // the threat database is predefined as a whole: nothing to count, and slow
+            if( $type === 'threat' || ( $p['types'] !== null && !in_array( $type, $p['types'], TRUE ) ) || ( $p['scope'] !== null && !in_array( $type, self::SCOPE_TYPES, TRUE ) ) )
+                continue;
+            foreach( $p['scope'] ?? array( 'any' ) as $location )
+                $sets[] = array( 'type' => $type, 'args' => array_slice( $this->queryArgs( array( 'type' => $type, 'location' => $location, 'ruletype' => 'any' ), $p ), 1 ) );
+        }
+        return $sets;
+    }
+
+    /**
+     * The search over a version (Ctrl+K of the page): 'q' - a part of a name, a value (address, service), a description, or
+     * an IP address (also the objects that contain it). 'rows' (at most 50, the best first): type, ruletype, location,
+     * template, name, class, value; 'total'. Without predefined objects, only what the member may read.
+     */
+    public function search( array $user, $pid, $cid, array $in ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        $c = $this->configGet( $p, $cid );
+        $q = trim( self::str( $in['q'] ?? '' ) );
+        if( strlen( $q ) < 2 || strlen( $q ) > 100 || preg_match( '/[\x00-\x1F\x7F]/', $q ) )
+            throw new ViewerException( 'q: 2 to 100 characters', 400 );
+        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'search', 'text' => $q, 'sets' => $this->allTypesSets( $p ) ) );
+        return array( 'total' => (int)( $r['total'] ?? 0 ), 'rows' => array_values( (array)( $r['rows'] ?? array() ) ) );
+    }
+
+    /**
+     * The unsaved changes for the review before saving: 'changes' - per change its number in the change list and what it did
+     * ('files': path of the entry, status A / M / D, its XML before and after). Only with access to the whole
+     * configuration: a change can touch entries outside of the types / locations of a member.
+     */
+    public function review( array $user, $pid, $cid ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'write' );
+        $c = $this->configGet( $p, $cid );
+        self::needUnlimited( $p, 'the review of the changes' );
+        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'review' ) );
+        return array( 'changes' => array_values( (array)( $r['review'] ?? array() ) ), 'status' => $r['status'] ?? null );
+    }
+
+    /**
+     * How many objects the version has per type, for the menu of the page: 'counts' key => number (address, address/group,
+     * address/region, service, service/group, rule/<ruletype>, profile/<profiletype>, <type>), 'ms'. Without predefined
+     * objects. Only what the member may read (types, locations); a type that is not in the list is not known.
+     */
+    public function counts( array $user, $pid, $cid ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        $c = $this->configGet( $p, $cid );
+        $sets = $this->allTypesSets( $p );
+        $t = microtime( TRUE );
+        $r = $this->workerCall( $this->session( $p, $c, $user ), array( 'cmd' => 'counts', 'sets' => $sets ) );
+        $counts = array_filter( is_array( $r['counts'] ?? null ) ? $r['counts'] : array(), 'is_int' );
+        return array( 'counts' => (object)$counts, 'ms' => (int)round( ( microtime( TRUE ) - $t ) * 1000 ) );
     }
 
     /**

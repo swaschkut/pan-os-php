@@ -54,6 +54,7 @@ ini_set( 'log_errors', '1' );
 require_once dirname(__FILE__) . '/lib/ViewerApp.php';
 require_once dirname(__FILE__) . '/lib/ViewerMcp.php';
 
+header_remove( 'X-Powered-By' );      // the version of PHP
 header( 'Content-Type: application/json; charset=utf-8' );
 header( 'Cache-Control: no-store' );
 header( 'X-Content-Type-Options: nosniff' );
@@ -1221,6 +1222,15 @@ try
             // one object for the object window (fields + structured model)
             if( $n == 5 && $method === 'GET' && $op === 'object' )
                 viewerOut( $app->objectGet( $user, $pid, $cid, $_GET ) );
+            // the search over the version (Ctrl+K)
+            if( $n == 5 && $method === 'GET' && $op === 'search' )
+                viewerOut( $app->search( $user, $pid, $cid, $_GET ) );
+            // "Worth a look" of the project page (?check=1: also a large version that is not loaded)
+            if( $n == 5 && $method === 'GET' && $op === 'findings' )
+                viewerOut( $app->findings( $user, $pid, $cid, $_GET ) );
+            // how many objects per type (the menu of the page)
+            if( $n == 5 && $method === 'GET' && $op === 'counts' )
+                viewerOut( $app->counts( $user, $pid, $cid ) );
             if( $n == 5 && $method === 'GET' && $op === 'locations' )
                 viewerOut( $app->locations( $user, $pid, $cid ) );
             // System: settings of the firewall / Panorama / SCM folder (config sections)
@@ -1232,11 +1242,14 @@ try
                 viewerOut( $app->status( $user, $pid, $cid ) );
             if( $n == 5 && $method === 'POST' && $op === 'change' )
                 viewerOut( $app->change( $user, $pid, $cid, viewerBody() ) );
+            // what each unsaved change did (the review before saving)
+            if( $n == 5 && $method === 'GET' && $op === 'review' )
+                viewerOut( $app->review( $user, $pid, $cid ) );
             // undo of one unsaved change (body: index in the change list) - git history of the version
             if( $n == 5 && $method === 'POST' && $op === 'undo' )
                 viewerOut( $app->undo( $user, $pid, $cid, viewerBody() ) );
             if( $n == 5 && $method === 'POST' && $op === 'save' )
-                viewerOut( $app->save( $user, $pid, $cid ) );
+                viewerOut( $app->save( $user, $pid, $cid, viewerBody() ) );
             if( $n == 5 && $method === 'POST' && $op === 'discard' )
             {
                 $app->discard( $user, $pid, $cid );

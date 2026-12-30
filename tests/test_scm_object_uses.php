@@ -77,9 +77,13 @@ $write( 'config/01_folders.json', array( 'data' => array(
     array( 'id' => 'd2', 'name' => '001122334466', 'parent' => 'F2', 'type' => 'on-prem', 'serial_number' => '001122334466' ) ) ) );
 $write( 'config/02_snippets.json', array( 'data' => array( array( 'id' => 's1', 'name' => 'S1' ), array( 'id' => 's2', 'name' => 'S2' ),
     // as the API lists it: id and name, no type
-    array( 'id' => 's0', 'name' => 'predefined-snippet' ) ) ) );
+    array( 'id' => 's0', 'name' => 'predefined-snippet' ),
+    // predefined ones with the type "readonly"; another snippet with that type / that name is not predefined
+    array( 'id' => 's3', 'name' => 'hip-default', 'type' => 'readonly' ), array( 'id' => 's4', 'name' => 'Auto-VPN-Default-Snippet', 'type' => 'readonly' ),
+    array( 'id' => 's5', 'name' => 'S-SHARED', 'type' => 'readonly' ) ) ) );
 $write( 'config/03_devices.json', array( 'data' => array() ) );
 $put( 'S1', '20_addresses', array( $address( 'h1', '192.0.2.1/32' ) ) );
+$put( 'S-SHARED', '20_addresses', array( $address( 'h-shared', '192.0.2.9/32' ) ) );
 $put( 'S1', '21_address-groups', array( $group( 'IN', array( 'h1' ) ) ) );
 $put( 'S1', '41_application-groups', array( $applicationGroup( 'AP', array( 'ssl' ) ) ) );
 $put( 'All', '20_addresses', array( $address( 'x-idle-group', '198.51.100.1/32' ), $address( 'x-other-branch', '198.51.100.2/32' ), $address( 'x-own-branch', '198.51.100.3/32' ),
@@ -183,10 +187,30 @@ eq( trim( (string)shell_exec( 'cd ' . escapeshellarg( $dir ) . ' && ' . escapesh
 $t = $table( 'type=device in=scm.xml devicetype=container,snippet', '' );
 eq( array( array_keys( $t['F1'] ?? array() ), array_values( array_slice( $t['F1'] ?? array(), 2 ) ), array_values( array_slice( $t['S2'] ?? array(), 2 ) ),
         $t['predefined-snippet']['type'] ?? null, $t['predefined-snippet']['attached to'] ?? null, $t['All']['snippets'] ?? null ),
-    array( array( 'ID', 'name', 'type', 'parent', 'snippets', 'attached to', 'reached_devices', 'reached_devices_count' ),
-        array( 'folder', 'All', 'S2', '---', '001122334455', '1' ), array( 'snippet', '---', '---', 'F1', '001122334455', '1' ),
+    array( array( 'ID', 'name', 'type', 'parent', 'snippets', 'attached to', 'reached_devices', 'reached_devices_count', 'folder_level', 'firewalls', 'firewalls_model', 'firewalls_software_version', 'path' ),
+        array( 'folder', 'All', 'S2', '---', '001122334455', '1', '---', '001122334455', '---', '---', 'All > F1' ), array( 'snippet', '---', '---', 'F1', '001122334455', '1', '---', '---', '---', '---', '---' ),
         'snippet (predefined)', 'available everywhere', 'S1' ),
     'type=device exportToHtml: columns of a folder / snippet, the predefined objects marked' );
+foreach( array( 'scm-export://scm', 'scm.xml' ) as $in )
+{
+    $t = $table( 'type=device in=' . $in . ' devicetype=snippet', '' );
+    $types = array();
+    foreach( array( 'hip-default', 'Auto-VPN-Default-Snippet', 'S-SHARED', 'S1' ) as $n )
+        $types[] = $t[$n]['type'] ?? null;
+    eq( $types, array( 'snippet (predefined)', 'snippet (predefined)', 'snippet (readonly)', 'snippet' ), "in=$in: the two read-only snippets of Palo Alto Networks are predefined, another read-only one is shown as read-only" );
+    eq( count( $table( 'type=address in=' . $in . ' location=S-SHARED ' . escapeshellarg( 'filter=!(object is.predefined)' ), '' ) ), 1, "in=$in: the objects of a read-only snippet are not predefined" );
+}
+$xml = (string)file_get_contents( $dir . '/scm.xml' );
+preg_match_all( '/<entry name="([^"]+)"[^>]* scm-type="readonly"/', $xml, $m );
+sort( $m[1] );
+eq( $m[1], array( 'Auto-VPN-Default-Snippet', 'S-SHARED', 'hip-default' ), 'the type "readonly" of a snippet is in the file' );
+file_put_contents( $dir . '/no-type.xml', str_replace( ' scm-type="readonly"', '', $xml ) );
+$load = function( $file ) { $d = new DOMDocument(); $d->load( $file ); return $d; };
+set_include_path( $repo . PATH_SEPARATOR . get_include_path() );
+require_once $repo . '/lib/pan_php_framework.php';
+$g = new SCMChangeGenerator();
+$g->run( $load( $dir . '/no-type.xml' ), $load( $dir . '/scm.xml' ) );
+eq( array( array_sum( $g->result()['summary'] ), $g->result()['warnings'] ), array( 0, array() ), 'no change request for the type of a snippet' );
 eq( $table( 'type=device in=scm.xml devicetype=any', 'WhereUsed|UsedInLocation' )['error'] ?? '', '', 'type=device exportToHtml of every kind of place with WhereUsed' );
 $panorama = '<config version="10.1.0"><mgt-config><devices><entry name="001122334455"/></devices></mgt-config><readonly><devices><entry name="localhost.localdomain"><device-group><entry name="P"/><entry name="C"><parent-dg>P</parent-dg></entry></device-group></entry></devices></readonly>'
     . '<shared/><devices><entry name="localhost.localdomain"><device-group><entry name="P"><devices/><address><entry name="h"><ip-netmask>192.0.2.1</ip-netmask></entry></address></entry>'
@@ -195,7 +219,7 @@ $panorama = '<config version="10.1.0"><mgt-config><devices><entry name="00112233
     . '</entry></device-group></entry></devices></config>';
 file_put_contents( $dir . '/panorama.xml', $panorama );
 eq( array_keys( $table( 'type=device in=panorama.xml', '' )['C'] ?? array() ),
-    array( 'ID', 'name', 'managed-device', 'device-group', 'template-stack', 'template', 'log-collector', 'child-devicegroup' ), 'type=device exportToHtml on Panorama: columns as before' );
+    array( 'ID', 'name', 'managed-device', 'device-group', 'template-stack', 'template', 'log-collector', 'child-devicegroup', 'parent', 'dg_level', 'path' ), 'type=device exportToHtml on Panorama: its own columns, none of SCM' );
 $t = $table( 'type=address in=panorama.xml location=any', 'UsedInLocation|ReachedDevices' );
 eq( array( $cells( $t, array( 'P/h', 'C/G' ), 'location used' ), $cells( $t, array( 'P/h', 'C/G' ), 'reached_devices' ) ), array( array( 'C', 'C' ), array( '001122334455', '001122334455' ) ),
     'Panorama: location used is the device group of the group that holds the address; ReachedDevices through the group' );

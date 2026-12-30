@@ -147,6 +147,47 @@ check( $a->leakScan( '<a><member>addr-000000</member></a>' ) === array(), 'leak 
 
 check( md5_file($in) === $md5in, 'input file unchanged' );
 
+// ---- names in attributes: SCM display names (host name of a firewall), device group / template of a pushed configuration
+$scm = $work . '/scm.xml';
+file_put_contents( $scm, '<config buckbeak="3" version="11.1.0" urldb="paloaltonetworks.com"><devices><entry name="localhost.localdomain"><container>'
+    . '<entry name="All" uuid="u1" display-name="Global"/><entry name="Acme Site" uuid="u2" display-name="Acme Berlin"/></container>'
+    . '<device><on-prem><entry name="001122334455" display-name="acmehost" model="PA-440" software-version="11.1.4-h7"><parent>Acme Site</parent></entry></on-prem></device>'
+    . '<deviceconfig><system><update-server>updates.paloaltonetworks.com</update-server></system></deviceconfig>'
+    . '<address><entry name="h" loc="Acme-DG"><ip-netmask ptpl="Acme-TPL" src="tpl">192.0.2.1</ip-netmask><tag><member>acmetag</member></tag></entry></address>'
+    . '</entry></devices></config>' );
+list( $rc, $t ) = run( 'type=config-anonymize in=' . escapeshellarg($scm) . ' out=' . escapeshellarg($work . '/scm-out.xml') . ' salt=test mapping=' . escapeshellarg($work . '/map.json') );
+check( $rc == 0 && strpos( $t, 'no original value found' ) !== FALSE, 'the domain of the vendor in urldb is no leak: ' . $t );
+$out = (string)@file_get_contents( $work . '/scm-out.xml' );
+check( $out !== '' && stripos( $out, 'acme' ) === FALSE && strpos( $out, '001122334455' ) === FALSE, 'no name in an attribute: ' . $out );
+$d = new DOMDocument();
+$d->loadXML( $out );
+$x = new DOMXPath( $d );
+$fw = $x->query( '//on-prem/entry' )->item( 0 );
+check( array( $fw->getAttribute('model'), $fw->getAttribute('software-version'), $x->query('//ip-netmask')->item( 0 )->getAttribute('src'), $x->query('//container/entry')->item( 1 )->getAttribute('uuid') ) === array( 'PA-440', '11.1.4-h7', 'tpl', 'u2' ), 'the other attributes are kept' );
+$map = json_decode( (string)@file_get_contents( $work . '/map.json' ), TRUE );
+check( ( $map['display-names']['acmehost'] ?? null ) === $fw->getAttribute('display-name'), 'the mapping holds the display names' );
+$a = new ConfigAnonymizer( 'x' );
+$a->elementText( 'display-name', 'acmehost' );
+check( $a->leakScan( '<entry display-name="acmehost"/>' ) === array( 'acmehost' ), 'leak scan finds a display name' );
+
+// ---- an SCM export: labels, tags, tenant, paths, manifest
+$exp = $work . '/export';
+$json = function( $file, $o ) use ( $exp ) { if( !is_dir( dirname( "$exp/$file" ) ) ) mkdir( dirname( "$exp/$file" ), 0700, TRUE ); file_put_contents( "$exp/$file", json_encode( $o ) ); };
+$json( 'manifest.json', array( 'tsg_id' => '1234567890', 'tenant_name' => 'acmetenant', 'endpoints' => array( array( 'file' => 'config/folders/acme_site/20_addresses.json',
+    'url' => '/config/objects/v1/addresses?folder=acme%20site&limit=200' ) ) ) );
+$json( 'config/01_folders.json', array( 'data' => array( array( 'id' => 'f0', 'name' => 'All', 'parent' => '', 'type' => 'container' ), array( 'id' => 'f3', 'name' => 'Prisma Access', 'parent' => 'All', 'type' => 'container' ),
+    array( 'id' => 'f1', 'name' => 'acme site', 'parent' => 'All', 'type' => 'container', 'display_name' => 'acmeshown', 'labels' => array( 'acmelabel' ), 'snippets' => array( 'acmesnip' ) ) ) ) );
+$json( 'config/02_snippets.json', array( 'data' => array( array( 'id' => 's1', 'name' => 'acmesnip' ) ) ) );
+$json( 'config/03_devices.json', array( 'data' => array( array( 'serial_number' => '001122334455', 'hostname' => 'acmehost', 'display_name' => 'acmehost', 'model' => 'PA-440' ) ) ) );
+$address = function( $n, $f ) { return array( 'data' => array( array( 'id' => 'a' . $n, 'name' => $n, 'folder' => $f, 'ip_netmask' => '192.0.2.1/32', 'tag' => array( 'acmetag' ) ) ) ); };
+$json( 'config/folders/acme_site/20_addresses.json', $address( 'h1', 'acme site' ) );
+$json( 'config/folders/Prisma_Access/20_addresses.json', $address( 'h2', 'Prisma Access' ) );
+list( $rc, $t ) = run( 'type=config-anonymize in=' . escapeshellarg( 'scm-export://' . $exp ) . ' out=' . escapeshellarg($work . '/export-out') . ' salt=test' );
+exec( 'cd ' . escapeshellarg( $work . '/export-out' ) . ' && find . -type f && find . -type f -exec cat {} +', $all );
+check( $rc == 0 && count( $all ) > 20 && !preg_grep( '/acme/i', $all ), 'SCM export: no name in a file or a path: ' . implode( ' ', preg_grep( '/acme/i', $all ) ) );
+list( $rc, $t ) = run( 'type=address in=' . escapeshellarg( 'scm-export://' . $work . '/export-out' ) . ' location=any actions=display' );
+check( substr_count( $t, "* AddressHost" ) + substr_count( $t, "object '" ) >= 2, 'the anonymised export can be read, with the objects of every folder: ' . $t );
+
 exec( 'rm -rf ' . escapeshellarg($work) );
 print "\n" . $checks . " checks, " . count($failed) . " failed\n";
 if( count($failed) )

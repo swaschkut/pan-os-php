@@ -158,9 +158,10 @@ async function showSsh(sid) {
     setPlace(sid ? { page: 'ssh', sid } : { page: 'ssh' });
     const head = el('div', { class: 'card' }, el('h2', { text: 'SSH console' }),
         el('p', { class: 'muted', text: 'An SSH session on a firewall / Panorama, in the browser: every key goes to the CLI of the device (Tab and ? complete, configure, commit, Ctrl-C). '
-            + 'The viewer connects (not your computer) - the device must be allowed by the network rules of the viewer (administrator). '
-            + 'What you change in configure mode and commit is changed on the device at once. A session ends after ' + info.idle_min + ' minutes without a key, when the device ends it, or with "Close". '
-            + 'Copy: select the text (Ctrl+Shift+C / Cmd+C); paste: Ctrl+Shift+V / Cmd+V.' }));
+            + 'What you change in configure mode and commit is changed on the device at once.' }),
+        el('details', { class: 'moreopts' }, el('summary', { text: 'How it works' }), el('p', { class: 'muted', text: 'The viewer connects (not your computer) - the device must be allowed by the network rules of the viewer (administrator). '
+            + 'A session ends after ' + info.idle_min + ' minutes without a key, when the device ends it, or with "Close". '
+            + 'Copy: select the text (Ctrl+Shift+C / Cmd+C); paste: Ctrl+Shift+V / Cmd+V.' })));
     if (!info.allowed) { main(head, el('div', { class: 'card' }, el('p', { class: 'error', text: info.why }))); return; }
 
     // ---- connect: a saved login or one typed in
@@ -205,14 +206,14 @@ async function showSsh(sid) {
                 el('td', {}, el('div', { class: 'row' },
                     el('a', { href: API + '/ssh/transcripts/' + t.sid, text: 'Download' }),
                     t.ended ? el('button', { type: 'button', class: 'danger small', text: 'Delete', onclick: () => run(async () => {
-                        if (!confirm('Delete this transcript?')) return;
+                        if (!(await ask('Delete this transcript?'))) return;
                         await api('DELETE', 'ssh/transcripts/' + t.sid); await showSsh(sid);
                     }) }) : null))))))) : null;
     const hkCard = info.hostkeys.length ? el('details', { class: 'card' }, el('summary', { text: 'Known host keys (' + info.hostkeys.length + ')' }),
         el('table', { class: 'plain' }, el('tbody', {}, info.hostkeys.map(h => el('tr', {}, el('td', { text: h.host + ':' + h.port }), el('td', {}, el('code', { text: h.fingerprint })),
             el('td', { text: fmtTime(h.created) }),
             el('td', {}, el('button', { type: 'button', class: 'small', text: 'Forget', title: 'the device was replaced on purpose: the next login keeps its new host key', onclick: () => run(async () => {
-                if (!confirm('Forget the host key of ' + h.host + ':' + h.port + '? The next login trusts the key the device shows then.')) return;
+                if (!(await ask('Forget the host key of ' + h.host + ':' + h.port + '? The next login trusts the key the device shows then.'))) return;
                 await api('DELETE', 'ssh/hostkeys?host=' + encodeURIComponent(h.host) + '&port=' + h.port); await showSsh(sid);
             }) }))))))) : null;
 
@@ -240,7 +241,7 @@ function sshAttach(s, box) {
     const status = el('span', { class: 'muted', text: s.user + '@' + s.host + ':' + s.port + (s.transcript ? ' - transcript on' : '') + ' - click into the terminal to type' });
     let ended = false, pos = 0, sending = false, pending = '';
     const closeBtn = el('button', { type: 'button', class: 'danger', text: 'Close session', onclick: () => run(async () => {
-        if (!ended && !confirm('Close the SSH session to ' + s.host + '?')) return;
+        if (!ended && !(await ask('Close the SSH session to ' + s.host + '?'))) return;
         try { await api('DELETE', 'ssh/sessions/' + s.sid); } catch (e) { /* ended already */ }
         await showSsh();
     }) });

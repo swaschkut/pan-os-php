@@ -1,8 +1,8 @@
 ARG IMAGE=ubuntu:26.04
 # the composer dependencies of composer.json (phpseclib 3 for SSH) - copied to vendor/ below
-FROM composer:2 AS vendor
+FROM composer:2.11.4 AS vendor
 WORKDIR /app
-COPY composer.json ./
+COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-interaction --no-progress --ignore-platform-reqs --optimize-autoloader
 
 FROM ${IMAGE}
@@ -49,7 +49,6 @@ RUN DEBIAN_FRONTEND=noninteractive apt update --fix-missing \
 
 WORKDIR /tools/pan-os-php
 
-COPY appid-toolbox ./appid-toolbox
 COPY lib ./lib
 COPY --from=vendor /app/vendor ./vendor
 COPY git-php ./git-php
@@ -59,7 +58,7 @@ COPY tests ./tests
 
 # PHP library of pan-os-php
 RUN echo 'include_path = "/usr/share/php:/tools/pan-os-php"' >> /etc/php/$php_var/cli/php.ini \
-  && chmod -R 777 /tools/pan-os-php
+  && chmod -R 755 /tools/pan-os-php
 
 RUN ln -s /tools/pan-os-php/utils/bash_autocompletion/pan-os-php.sh /usr/share/bash-completion/completions/pan-os-php \
   && git config --global user.email=test@test.com user.name=test

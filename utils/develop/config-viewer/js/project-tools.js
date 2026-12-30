@@ -78,7 +78,7 @@ async function supportCard(base, configs, preset) {
         el('form', { onsubmit: (ev) => { ev.preventDefault(); run(async () => {
             const body = { run: caseRun.value, names: names.value.trim(), note: note.value.trim(), rules: rules.checked, full: full.checked, anonymize: anon.checked,
                 ip: keepPriv.checked ? 'keep-private' : 'remap', browser: browserErrors.slice(-100) };
-            if (full.checked && !anon.checked && !confirm('The whole configuration goes into the support file - not anonymised (secrets are replaced). Go on?')) return;
+            if (full.checked && !anon.checked && !(await ask('The whole configuration goes into the support file - not anonymised (secrets are replaced). Go on?'))) return;
             const r = await api('POST', base + '/configs/' + ver.value + '/support-file/runs', body);
             message('support file is being made - it appears below'); runs.unshift(r); drawList();
             const t = setInterval(async () => { const x = await api('GET', base + '/runs/' + r.jid).catch(() => null);
@@ -96,7 +96,7 @@ async function supportCard(base, configs, preset) {
 }
 
 // ---------------------------------------------------------------- tabs of a project (the chosen one is kept per project)
-function projectTabs(pid, tabs) {
+function projectTabs(pid, tabs, first) {
     tabs = tabs.filter(t => t);
     state.projectTab = state.projectTab || {};
     const panel = el('div', { class: 'tabpanel', role: 'tabpanel' });
@@ -109,7 +109,7 @@ function projectTabs(pid, tabs) {
         for (const b of bar.children) { b.classList.toggle('on', b.dataset.tab === t[0]); b.setAttribute('aria-selected', b.dataset.tab === t[0] ? 'true' : 'false'); }
         panel.replaceChildren(...t[2].filter(x => x));
     }
-    show(state.projectTab[pid] || tabs[0][0]);
+    show(state.projectTab[pid] || first || tabs[0][0]);
     return el('div', { class: 'projecttabs' }, bar, panel);
 }
 

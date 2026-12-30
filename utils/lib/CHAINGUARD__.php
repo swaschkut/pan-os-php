@@ -49,7 +49,7 @@ class CHAINGUARD__ extends UTIL
         $this->supportedArguments['skipdefault'] = array( 'niceName' => 'skipDefault', 'shortHelp' => 'PAN-OS: do not import roots which are already Default Trusted CAs (exports the default CAs once, cached)' );
         $this->supportedArguments['nointermediates'] = array( 'niceName' => 'noIntermediates', 'shortHelp' => 'certs=ccadb / build-archive: roots only' );
         $this->supportedArguments['nocrtsh'] = array( 'niceName' => 'noCrtSh', 'shortHelp' => 'certs=ccadb / build-archive: no download from crt.sh of a certificate whose PEM CCADB does not have' );
-        $this->supportedArguments['cachedir'] = array( 'niceName' => 'cacheDir', 'shortHelp' => 'folder for CCADB / archive downloads (default: <tmp>/pan-os-php-chainguard)', 'argDesc' => '[folder]' );
+        $this->supportedArguments['cachedir'] = array( 'niceName' => 'cacheDir', 'shortHelp' => 'folder for CCADB / archive downloads (default: <tmp>/pan-os-php-chainguard-<user id>)', 'argDesc' => '[folder]' );
         $this->supportedArguments['out'] = array( 'niceName' => 'out', 'shortHelp' => 'build-archive: file of the new archive (.tgz)', 'argDesc' => '[file.tgz]' );
         $this->supportedArguments['dryrun'] = array( 'niceName' => 'dryRun', 'shortHelp' => 'show what would change, change nothing' );
         $this->supportedArguments['commit'] = array( 'niceName' => 'commit', 'shortHelp' => 'commit after update / delete / update-trusted (PAN-OS: partial commit, SCM: snippet description)' );
@@ -100,7 +100,7 @@ class CHAINGUARD__ extends UTIL
         if( !in_array( $action, self::ACTIONS, TRUE ) )
             $this->display_error_usage_exit( 'actions=' . $action . ' is not supported - ' . implode( '|', self::ACTIONS ) );
         $this->cgDryRun = $this->flag( 'dryrun' );
-        $this->cacheDir = $this->arg( 'cachedir' ) !== null ? $this->arg( 'cachedir' ) : sys_get_temp_dir() . '/pan-os-php-chainguard';
+        $this->cacheDir = $this->arg( 'cachedir' ) !== null ? $this->arg( 'cachedir' ) : PH::privateTempDir( 'pan-os-php-chainguard' );
         $log = $this->log();
 
         try

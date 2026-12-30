@@ -87,10 +87,12 @@ class ExportToHtmlHelper
      * read there as a formula (formula injection through an object name or a description of the configuration).
      * These cells are marked as text for Excel (mso-number-format "@") and for LibreOffice (sdnum "@"); in a browser
      * nothing changes.
+     * The same for a cell that is only a serial number (001122334455: the zeros were lost, a long one shown as 1.1E+11)
+     * or a version (12.1.2: a date in Excel with German settings).
      */
     public static function textCells(string $lines): string
     {
-        $out = preg_replace_callback( '/<td(?: style="([^"]*)")?>(?=\s*[=+\-@])(?!\s*-+\s*<)/', function( $m ) {
+        $out = preg_replace_callback( '/<td(?: style="([^"]*)")?>(?:(?=\s*[=+\-@])(?!\s*-+\s*<)|(?=\s*(?:<span[^>]*>)?(?:0\d+|\d{12,}|\d{1,2}\.\d{1,2}\.\d{1,4})\s*(?:<\/span>)?<\/td>))/', function( $m ) {
             $style = isset( $m[1] ) && $m[1] !== '' ? rtrim( $m[1], '; ' ) . '; ' : '';
             return '<td sdnum="1033;0;@" style="' . $style . 'mso-number-format:\'\@\'">';
         }, $lines );

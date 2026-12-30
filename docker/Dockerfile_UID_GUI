@@ -1,23 +1,27 @@
-ARG IMAGE=ubuntu:24.04
+# pan-os-php with a user that has the user id and group id of the person on the host: files written to /share belong to him,
+# also on Linux, where a mounted folder keeps the ids. From the root folder of pan-os-php:
+#
+#   docker build -t pan-os-php-uid --build-arg UID=$(id -u) --build-arg GID=$(id -g) -f docker/Dockerfile_UID_GUI .
+#   docker run --name panosphp --rm -v ${PWD}:/share -v ~/.panconfkeystore:/home/nonroot/.panconfkeystore -it pan-os-php-uid
+#
+# Something as root in the container: docker run --user root ...
+ARG IMAGE=ubuntu:26.04
 # the composer dependencies of composer.json (phpseclib 3 for SSH) - copied to vendor/ below
-FROM composer:2 AS vendor
+FROM composer:2.11.4 AS vendor
 WORKDIR /app
-COPY composer.json ./
+COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-interaction --no-progress --ignore-platform-reqs --optimize-autoloader
 
 FROM ${IMAGE}
 
-ARG php_var="8.3"
-ARG user_var="root"
+ARG php_var="8.5"
+ARG user_var="nonroot"
+ARG UID=1000
+ARG GID=1000
+ARG DEBIAN_FRONTEND=noninteractive
 
-ARG UID
-ARG GID
-
-SHELL ["/bin/bash", "-c"]
-
-RUN DEBIAN_FRONTEND=noninteractive apt-get update --fix-missing
-RUN DEBIAN_FRONTEND=noninteractive apt update --fix-missing
-RUN DEBIAN_FRONTEND=noninteractive apt install -y --fix-missing \
+RUN apt-get update --fix-missing \
+  && apt-get install -y --fix-missing \
     tzdata \
     git \
     bash-completion \
@@ -27,42 +31,50 @@ RUN DEBIAN_FRONTEND=noninteractive apt install -y --fix-missing \
     php$php_var-dom \
     php$php_var-mbstring \
     php$php_var-bcmath \
-    php$php_var-yaml
-RUN DEBIAN_FRONTEND=noninteractive apt install -y --fix-missing \
+    php$php_var-yaml \
     python3 \
     python3-pandas \
     python3-bs4 \
     python3-xlsxwriter \
     python3-netaddr \
     python3-requests \
-	jq
-RUN DEBIAN_FRONTEND=noninteractive apt install -y --fix-missing \
-    addgroup --gid $GID nonroot \
-    adduser --uid $UID --gid $GID --disabled-password --gecos "" nonroot \
-    echo 'nonroot ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers
+    jq \
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /home/nonroot/pan-os-php
+# the user: the image of Ubuntu has the user "ubuntu" with the id 1000 (the first user of most Linux computers) - it makes
+# room. The group id may exist in the image (macOS: 20) - then this group is used. No SHELL bash in this file: bash has a
+# variable UID of its own, the build argument would not be seen
+RUN set -e; \
+    case "$UID$GID" in *[!0-9]*) echo "UID and GID: numbers, --build-arg UID=\$(id -u) --build-arg GID=\$(id -g)" >&2; exit 1;; esac; \
+    if [ "$UID" = 0 ]; then echo "UID 0 is root - for that there is docker/Dockerfile_root_user" >&2; exit 1; fi; \
+    old="$(getent passwd "$UID" | cut -d: -f1)"; \
+    if [ -n "$old" ]; then userdel "$old"; fi; \
+    if ! getent group "$GID" >/dev/null; then groupadd --gid "$GID" $user_var; fi; \
+    useradd --uid "$UID" --gid "$GID" --create-home --shell /bin/bash $user_var; \
+    mkdir -p /share && chown "$UID:$GID" /share
 
-COPY appid-toolbox ./appid-toolbox
-COPY lib ./lib
-COPY --from=vendor /app/vendor ./vendor
-COPY git-php ./git-php
-COPY utils ./utils
-COPY tests ./tests
+WORKDIR /tools/pan-os-php
 
+# the code belongs to root, the user reads and runs it, but can not change it
+COPY --chmod=755 lib ./lib
+COPY --chmod=755 --from=vendor /app/vendor ./vendor
+COPY --chmod=755 git-php ./git-php
+COPY --chmod=755 utils ./utils
+COPY --chmod=755 tests ./tests
 
 # PHP library of pan-os-php
-RUN echo 'include_path = "/usr/share/php:/home/nonroot/pan-os-php"' >> /etc/php/$php_var/cli/php.ini
-RUN chmod -R 775 /home/nonroot/pan-os-php
+RUN echo 'include_path = "/usr/share/php:/tools/pan-os-php"' >> /etc/php/$php_var/cli/php.ini \
+  && ln -sf /tools/pan-os-php/utils/bash_autocompletion/pan-os-php.sh /usr/share/bash-completion/completions/pan-os-php
+
+USER $user_var
+
+RUN git config --global user.email "test@test.com" \
+  && git config --global user.name "test"
 
 # UTIL alias for pan-os-php
-RUN cat /tools/pan-os-php/utils/alias.sh >> /$user_var/.bashrc
-RUN cat /tools/pan-os-php/utils/bash_autocompletion/enable_bash.txt >> /$user_var/.bashrc
-
-
-RUN ln -s /tools/pan-os-php/utils/bash_autocompletion/pan-os-php.sh /usr/share/bash-completion/completions/pan-os-php
-
-RUN git config --global user.email=test@test.com user.name=test
+RUN cat /tools/pan-os-php/utils/alias.sh >> ~/.bashrc \
+  && cat /tools/pan-os-php/utils/bash_autocompletion/enable_bash.txt >> ~/.bashrc
 
 # Entrypoint script
 WORKDIR /scripts
@@ -71,7 +83,5 @@ COPY docker/entrypoint.sh .
 # Working dir for the app
 VOLUME /share
 WORKDIR /share
-
-USER nonroot
 
 ENTRYPOINT [ "/bin/bash", "/scripts/entrypoint.sh" ]

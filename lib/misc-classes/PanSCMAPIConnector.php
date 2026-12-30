@@ -332,6 +332,9 @@ class PanSCMAPIConnector
             }
             $sub->setSaseID(isset($folder['id']) ? $folder['id'] : null);
             SCMCommon::setDisplayName( $sub, $folder['display_name'] ?? null );
+            // the folder list says the model, the version is in the device list only (an export has it)
+            if( $folder['type'] == "on-prem" )
+                SCMCommon::setFirewallFacts( $sub, $folder );
 
             $this->Connector_addSnippet($pan, $sub, $folder);
         }
@@ -377,6 +380,12 @@ class PanSCMAPIConnector
         }
     }
 
+    /**
+     * snippets of Palo Alto Networks with the type "readonly" instead of "predefined" in the snippet list. By name, not
+     * every "readonly" one: a snippet the tenant got from somewhere else (own rules, not predefined) has that type as well
+     */
+    const READONLY_PREDEFINED_SNIPPETS = array( 'Auto-VPN-Default-Snippet', 'hip-default' );
+
     public function getSnippetsavailable( BuckbeakConf $pan)
     {
         $url_config = "/config/setup/v1/snippets";
@@ -410,8 +419,11 @@ class PanSCMAPIConnector
             SCMCommon::setDisplayName( $sub, $folder['display_name'] ?? null );
             // the snippet "predefined-snippet" (the owner "predefined" of the API) is always predefined: the snippet list
             // of a tenant names it with id and name only, without type "predefined"
-            if( ( isset($folder['type']) && $folder['type'] == "predefined" ) || $folder['name'] === 'predefined-snippet' )
+            // READONLY_PREDEFINED_SNIPPETS: the API gives them the type "readonly"
+            if( ( isset($folder['type']) && $folder['type'] == "predefined" ) || $folder['name'] === 'predefined-snippet'
+                || ( ( $folder['type'] ?? null ) === 'readonly' && in_array( $folder['name'], self::READONLY_PREDEFINED_SNIPPETS, TRUE ) ) )
                 $sub->setPredefined( true );
+            SCMCommon::setSnippetType( $sub, $folder['type'] ?? null );
 
         }
 
@@ -652,16 +664,14 @@ class PanSCMAPIConnector
             {
                 if( PH::$displayCurlRequest )
                 {
-                    print $this->url_token."?".$content."\n";
-                    print "content: '".$content."'\n";
-                    curl_setopt($this->_curl_handle, CURLOPT_FOLLOWLOCATION, TRUE);
-                    curl_setopt($this->_curl_handle, CURLOPT_VERBOSE, TRUE);
+                    print "POST ".$this->url_token." content: '".PH::redactSecrets( $content )."'\n";
+                    PH::curlTrace($this->_curl_handle);
                 }
             }
 
 
 
-            $response = curl_exec($this->_curl_handle);
+            $response = PH::curlExec($this->_curl_handle);
             $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
 
             if( $response === false || $response === '' )
@@ -684,7 +694,7 @@ class PanSCMAPIConnector
             {
                 PH::print_stdout("---------");
                 PH::print_stdout( "TOKEN: ");
-                PH::print_stdout( $jsonArray['access_token'] );
+                PH::print_stdout( PH::hiddenSecret( $jsonArray['access_token'] ) );
                 PH::print_stdout();
             }
 
@@ -1187,7 +1197,7 @@ class PanSCMAPIConnector
             $this->curlRequest( $url, $header );
 
 
-            $response = curl_exec($this->_curl_handle);
+            $response = PH::curlExec($this->_curl_handle);
             $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
             $curlError = $response === false ? curl_error($this->_curl_handle) : null;
 
@@ -3075,7 +3085,7 @@ class PanSCMAPIConnector
             if( PH::$displayCurlRequest )
             {
                 curl_setopt($this->_curl_handle, CURLOPT_FOLLOWLOCATION, TRUE);
-                curl_setopt($this->_curl_handle, CURLOPT_VERBOSE, TRUE);
+                PH::curlTrace($this->_curl_handle);
 
                 curl_setopt($this->_curl_handle, CURLOPT_HEADER, 1);
                 curl_setopt($this->_curl_handle, CURLINFO_HEADER_OUT, true);
@@ -3171,7 +3181,7 @@ class PanSCMAPIConnector
         curl_setopt($this->_curl_handle, CURLOPT_POSTFIELDS,     $body );
 
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         $this->displayCurlResponse( $response, $url );
         */
@@ -3221,7 +3231,7 @@ class PanSCMAPIConnector
         curl_setopt($this->_curl_handle, CURLOPT_POSTFIELDS,     $body );
 
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         $this->displayCurlResponse( $response, $url );
         */
@@ -3264,7 +3274,7 @@ class PanSCMAPIConnector
 
         curl_setopt($this->_curl_handle, CURLOPT_CUSTOMREQUEST, 'DELETE');
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         $this->displayCurlResponse( $response, $url );
         */
@@ -3311,7 +3321,7 @@ class PanSCMAPIConnector
             curl_setopt($this->_curl_handle, CURLOPT_POSTFIELDS,     $body );
         }
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
         $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
         $curlError = $response === false ? curl_error($this->_curl_handle) : null;
         $jsonArray = ( $response !== false && $response !== '' ) ? json_decode($response, TRUE) : null;
@@ -3921,7 +3931,7 @@ class PanSCMAPIConnector
         curl_setopt($this->_curl_handle, CURLOPT_POST, 1 );
         curl_setopt($this->_curl_handle, CURLOPT_POSTFIELDS, $body );
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
         $httpCode = (int)curl_getinfo($this->_curl_handle, CURLINFO_HTTP_CODE);
         $json = ( $response !== false && $response !== '' ) ? json_decode($response, TRUE) : null;
 

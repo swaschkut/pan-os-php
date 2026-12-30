@@ -56,7 +56,7 @@ setting() {
 our_images() {
     local image one
     image="$(setting VIEWER_IMAGE)"; say "${image:-${VIEWER_IMAGE:-swaschkut/pan-os-php:alpha}}"
-    if [ "$(setting VIEWER_HTTPS)" = yes ]; then say "caddy:2"; fi
+    if [ "$(setting VIEWER_HTTPS)" = yes ]; then sed -n 's/^ *image: *\(caddy:[^ ]*\).*/\1/p' "$HERE/docker-compose.https.yml" 2>/dev/null || true; fi
     image="$(setting VIEWER_RUN_IMAGES)"
     for one in ${image//,/ }; do say "${one#*=}"; done
     return 0

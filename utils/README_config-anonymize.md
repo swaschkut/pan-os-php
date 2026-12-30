@@ -39,17 +39,18 @@ pan-os-php type=config-anonymize in=scm-export://<export folder> out=<folder>
 | FQDN / URL / email | `a.b.customer.com` → `l<hash>.l<hash>.d<hash>.example` (label structure kept, reserved TLD `.example`); URL paths hashed |
 | users / groups / LDAP DN | `user-…`, `domain\user` and DN structure kept |
 | serial numbers, MAC addresses, host names | same format, other value |
-| free text | descriptions, comments, banners, display names, SNMP contact / location → `anonymized`; timezone → `UTC` |
+| names a person gave | display names (vsys, SCM folder / snippet, host name of an SCM firewall), labels, tenant name → `name-…`; also in attributes (`display-name`, `loc`, `ptpl`) |
+| free text | descriptions, comments, banners, SNMP contact / location → `anonymized`; timezone → `UTC` |
 | response pages / logos / images | neutral HTML page / 1×1 PNG |
 | match patterns | custom application / threat / data pattern values → `pattern<hash>` |
 
 SCM export: the JSON files are anonymised the same way (keys like `addresses|folder|<folder>|pre` included); other
-files of the export folder (reports) are **not** copied; folder names in paths are replaced.
+files of the export folder (reports) are **not** copied; folder names in paths are replaced, also in `manifest.json`.
 
 ## Checks
 
-- **Leak scan:** every replaced original value (names, FQDNs, domains, public IPs, users, serials, free text) is
-  searched in the output. A hit stops the run (nothing written) unless `allow-leaks` is given.
+- **Leak scan:** every replaced original value (names, FQDNs, domains, public IPs, users, serials, host and display names, free text) is
+  searched in the output, for an SCM export also in the paths of the files. A hit stops the run (nothing written) unless `allow-leaks` is given.
 - **Structure:** element paths and counts before / after must be the same.
 - Recommended after a run: `type=stats` on input and output – the figures must be the same (names in the keys differ).
   Tested: `baseconfigpano-11_2-test-vcp5.xml` (1,100 figures) and a Panorama with templates / stacks (1,782 figures):

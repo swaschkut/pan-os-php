@@ -55,7 +55,12 @@ $addressMisconfigured = array(
         'input' => 'input/panorama-8.0.xml'
     )
 );
-RQuery::$defaultFilters['address']['object']['operators']['is.missconfigured'] = $addressMisconfigured;
+RQuery::$defaultFilters['address']['object']['operators']['is.misconfigured'] = $addressMisconfigured;
+// the former spelling: same result, with a warning
+RQuery::$defaultFilters['address']['object']['operators']['is.missconfigured'] = array(
+        'deprecated' => 'this filter "object is.missconfigured" is deprecated, you should use "object is.misconfigured" instead!',
+        'help' => 'deprecated, use is.misconfigured'
+    ) + $addressMisconfigured;
 
 RQuery::$defaultFilters['address']['object']['operators']['is.region'] = array(
     'Function' => function (AddressRQueryContext $context) {

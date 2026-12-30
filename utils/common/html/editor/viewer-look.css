@@ -4,12 +4,12 @@
  * editor: it only changes how the editor looks, nothing of what it does. The colours of the diagram stay the ones of
  * the BPA charts.
  */
-:root { --fg: #1c2530; --muted: #5d6b7a; --line: #d5dbe1; --bg: #f6f8fa; --accent: #0b62a8; --warn: #b3261e; --ok: #1b6e3c;
-    --excellent: #25B197; --poor: #E8121C; --nav-bg: #f6f8fa; --sidebar-bg: #f6f8fa; }
+:root { --fg: #16242e; --muted: #52636f; --line: #dae2e7; --bg: #f3f6f8; --accent: #0b6583; --warn: #a9241c; --ok: #1a6a47;
+    --excellent: #25B197; --poor: #E8121C; --nav-bg: #f3f6f8; --sidebar-bg: #f3f6f8; }
 body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: #fff; }
 button, input, select, textarea { font: inherit; }
 input[type=text], input[type=search], input:not([type]), select, textarea { border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--fg); }
-input[type=text]:focus, input[type=search]:focus, input:not([type]):focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(11, 98, 168, 0.15); }
+input[type=text]:focus, input[type=search]:focus, input:not([type]):focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(11, 101, 131, 0.18); }
 
 /* ---- BP JSON editor */
 .mode-sidebar { background: var(--bg); color: var(--fg); border-right: 1px solid var(--line); }

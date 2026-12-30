@@ -132,6 +132,11 @@ foreach( array( 'nohost.example.com' => 'DNS: the name nohost.example.com is not
     q( array( 'mode=validation', 'users=bob', 'ldapServer=ldaps://' . $h . ':636' ), $o );
     eq( array( strpos( $o, $want ) !== FALSE, strpos( $o, 'Died on user notice' ) ), array( TRUE, FALSE ), 'server ' . $h . ': says why (' . $want . ')' );
 }
+q( array( 'mode=validation', 'users=bob', 'ldapServer=ldap://dc1.example.com:389' ), $o );
+eq( array( substr_count( $o, 'WARNING: ldap://dc1.example.com:389 is not encrypted' ), strpos( $o, 'Use ldaps://dc1.example.com when' ) !== FALSE, strpos( $o, 'LDAP bind successful' ) !== FALSE ),
+    array( 1, TRUE, TRUE ), 'ldap://: works, with a warning that the password goes in clear text' );
+q( array( 'mode=validation', 'users=bob', 'ldapServer=ldaps://dc1.example.com:636' ), $o );
+eq( strpos( $o, 'is not encrypted' ), FALSE, 'ldaps://: no warning' );
 q( array( 'mode=validation', 'users=bob', 'ldapUser=al:ice' ), $o );
 eq( strpos( $o, "no spaces, ':'" ) !== FALSE, TRUE, 'a bind user with ":" can not be an entry name' );
 

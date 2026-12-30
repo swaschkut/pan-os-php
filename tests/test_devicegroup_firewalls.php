@@ -57,7 +57,7 @@ eq( $serialsOf( $out ), array( '001100000010', '001100000011', '001100000012', '
 eq( strpos( $out, '[shared > IDMZ > EMEA]' ) !== FALSE, TRUE, 'IDMZ: the hierarchy path of each firewall' );
 
 $html = (string)@file_get_contents( $tmp . '/idmz.html' );
-preg_match_all( '/<td>(\d{12})<\/td>/', $html, $m );
+preg_match_all( '/<td[^>]*>(\d{12})<\/td>/', $html, $m );
 eq( $m[1], array( '001100000010', '001100000011', '001100000012', '001100000013' ), 'HTML table: one row per firewall' );
 eq( array( substr_count( $html, '<td>shared &gt; IDMZ &gt; NAM</td>' ), strpos( $html, '001100000099' ) ), array( 1, FALSE ), 'HTML table: hierarchy column, nothing of another branch' );
 

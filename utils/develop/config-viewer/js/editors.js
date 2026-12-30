@@ -19,7 +19,7 @@ function openEditor(kind, pid, file, done, area) {
     const overlay = el('div', { class: 'editoroverlay' },
         el('div', { class: 'editorbar' }, el('strong', { text: title + ' editor' }),
             el('span', { class: 'muted', text: file ? 'a copy of ' + file.name + ' - ' + (bpEditor ? '"Save as new project file"' : 'SAVE') + ' stores it as a new project file; ' + file.name + ' stays as it is (the runs that used it keep it)' : 'new file - ' + (kind === 'bp' ? 'starts with the BP JSON shipped with pan-os-php; "Save as new project file"' : 'SAVE') + ' stores it in the project' }),
-            el('span', { class: 'spacer' }), el('button', { type: 'button', text: 'Close', onclick: () => { if (confirm('Close the editor? What is not saved is lost.')) close(); } })),
+            el('span', { class: 'spacer' }), el('button', { type: 'button', text: 'Close', onclick: async () => { if (await ask('Close the editor? What is not saved is lost.', { danger: true })) close(); } })),
         frame);
     async function onMsg(e) {
         if (e.source !== frame.contentWindow || !e.data || typeof e.data.type !== 'string') return;
@@ -31,7 +31,7 @@ function openEditor(kind, pid, file, done, area) {
         }
         if (e.data.type === 'panosphp-editor-save' && typeof e.data.json === 'string') {
             const def = file ? file.name.replace(/\.json$/i, '') + '-edited.json' : (kind === 'bp' ? 'bp.json' : (kind === 'validation' ? 'validation-' + (area === 'network' ? 'network' : 'device') + '-rules.json' : 'playbook.json'));
-            let name = prompt('Name of the new project file', def);
+            let name = await askText('Name of the new project file', def);
             if (!name) return;
             name = name.trim().endsWith('.json') ? name.trim() : name.trim() + '.json';
             run(async () => {

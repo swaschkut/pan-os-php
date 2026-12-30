@@ -9,7 +9,7 @@ Open points of the viewer, all in one list: [TODO.md](TODO.md). Background: [tod
 
 | Part | File | Function |
 |---|---|---|
-| browser | `index.html`, `app.js` (helpers, viewer / editor, start), `js/*.js` (the other pages: declarations only, loaded before `app.js`), `style.css` | login, projects, members, versions, object table, change box. Every loaded list is kept in the browser (cache per query); sort, paging and the quick filter run there |
+| browser | `index.html`, `app.js` (helpers, viewer / editor, start), `js/*.js` (the other pages: declarations only, loaded before `app.js`), `js/theme.js` (light / dark, in the head), `js/dialog.js` (the questions: `await ask(…)` instead of `confirm`), `style.css` (every colour is a variable with a light and a dark value) | bar on the left with the areas and the menu of an opened version; login, projects, members, versions, object table, change box. Every loaded list is kept in the browser (cache per query); sort, paging and the quick filter run there |
 | API | `api.php` → `lib/ViewerApp.php` (parts of the class in `lib/ViewerApp<Part>.php`, traits) | JSON API; users / projects / members / versions in SQLite; every request is checked against the project permission |
 | service | `bin/service.php` | the one long running process; starts a worker when a version is opened |
 | worker | `bin/worker.php` | one per opened version: loads the configuration **once** and keeps it in memory (`UTIL::$sharedConfig`); reads and changes run on that memory |
@@ -112,7 +112,7 @@ cd utils/develop/config-viewer          # or the unpacked air-gap bundle
 | `plugin <file.ppp>` / `plugin` | add a licensed plug-in package to `plugins/` / list them |
 | `update` | newer images (`images.tar.gz` next to the script = air gap, else from Docker Hub), restart; an image the update replaced (viewer, proxy, `VIEWER_RUN_IMAGES`) is removed by its old id - no other image of the computer, no `image prune`; one still in use stays (the script names the command for later); `VIEWER_KEEP_OLD_IMAGES=yes` in `.env` keeps them. The same from the browser: Account, Version, **Update now** (administrators) |
 
-**Version and update in the browser:** every user sees the version in the header and under Account, Version, and a
+**Version and update in the browser:** every user sees the version in the bar on the left and under Account, Version, and a
 **new version** when the registry has a newer image of the same name (read-only check of the digest every 6 hours,
 `VIEWER_UPDATE_CHECK=no`: only "Check now"; without internet: the button **online** / **offline** at the top - offline mode, nothing to the internet, firewalls as before; `VIEWER_OFFLINE=yes`: always). An administrator starts the update there: the job runner waits for the
 runs that run (or stops them), pulls the image of the viewer and starts a helper container from it
@@ -143,7 +143,7 @@ Needs Docker with `docker compose` and the pan-os-php image (`swaschkut/pan-os-p
 
 ```bash
 docker compose -f docker-compose.yml up -d
-docker compose -f docker-compose.yml exec -w /tools/pan-os-php/utils/develop/config-viewer web php bin/user.php first-code   # first start: the one-time code
+docker compose -f docker-compose.yml exec -u ubuntu -w /tools/pan-os-php/utils/develop/config-viewer web php bin/user.php first-code   # first start: the one-time code
 ```
 
 Browser: `http://127.0.0.1:8080/` → create the administrator with the one-time code (first start) → create a project → upload a configuration.
@@ -155,6 +155,7 @@ Browser: `http://127.0.0.1:8080/` → create the administrator with the one-time
 * The page answers on this computer only (`127.0.0.1`), over HTTP, with the built-in web server of PHP. That fits one person on a notebook; for several people see HTTPS below.
 * Only `jobs` gets the Docker socket; `service` and `jobs` have no network. The web part checks workers by their files only (pid file, socket), never by process id - `web` and `service` are separate containers; the service removes the files of a worker that has ended.
 * The containers start as root only to hand over the data volume and (jobs) the group of the Docker socket; the PHP processes run as the user `ubuntu` (`docker/start.sh`).
+* What a container may do: the file system is read-only (writable: the data volume and `/tmp`, 512 MB in memory), `cap_drop: ALL` with only `CHOWN`, `SETUID`, `SETGID` for the start, `no-new-privileges`. An upload is received in `<data>/uploads`; the logins are in `/tmp`, a restart of `web` ends them. A command in the container needs `-u ubuntu` (root has no right to read the data without `DAC_OVERRIDE`).
 
 ## HTTPS (several users, server)
 
@@ -235,11 +236,12 @@ server **and** the service, run the service as the web server user. With TLS at 
 4. **Viewer** (click a version) – choose type (and rule type / profile type), location, optionally a pan-os-php
    filter, "Show". The first "Show" of a version loads it; after that lists come back in milliseconds, and a list
    that was shown before comes from the browser cache ("Reload" asks the server again). Click a column to sort; the
-   quick filter searches the shown list in the browser.
+   quick filter searches the shown list in the browser. The filter buttons and the readable columns of a type:
+   `js/viewer-list.js` (a button is offered only when pan-os-php has its filter for the type).
 5. **Change** (`write`) – choose an action and its arguments, "Run on loaded configuration". The action runs on **all**
-   objects of the current type + location + pan-os-php filter (not the quick filter). The badge shows the number of
+   objects of the current type + location + pressed filter buttons + pan-os-php filter (not the quick filter). The badge shows the number of
    unsaved changes, the list below shows them, the log shows the pan-os-php output.
-6. **Save as new version** writes the loaded configuration to a new version and continues on it. **Discard changes**
+6. **Review and save …** shows what changed; **Save as new version** there writes the loaded configuration to a new version and continues on it. **Discard changes**
    drops them. "Auto save as version" (off / 5 / 10 min) saves by itself while there are unsaved changes.
 
 ### Troubleshooting
@@ -351,6 +353,10 @@ A self-signed certificate: switch off "SSL certificate verification" in the Post
 | `…/<cid>/references` | GET | read | who uses an object (pan-os-php `displayreferences`): query `type` (one with `references` in `meta`), `location`, `name` (+ `ruletype` / `securityprofiletype`) ; the list of the page (`…/<cid>/objects`) has a `refcount` column after `name` for these types (the same users, counted; not in REST items) → `objects` (every object of that name: `location`, `class`, `references`: `type`, `ruletype`, `securityprofiletype`, `location`, `name`, `class`, `rulebase`, `fields`, `open`; `hidden`: users outside the types / locations of a limited member) |
 | `…/<cid>/natsecurity` | GET | read | NAT rule → the security rules its traffic meets (pan-os-php `display-nat-security`, `NatSecurityMatch`): query `location`, `name` of the NAT rule → `nat`, `kind`, `notes`, `directions` (`direction` forward / reverse, `summary`, `hiddenContexts`, `contexts`: `context`, `deviceGroup`, `devices`, `postNatZones`, `zoneNotes`, `summary` (full / partial / missing / blocked / unknown), `matches`: `rule`, `location`, `locationName`, `position`, `state`, `coverage`, `details`, `action`, `notes`; `blockedBy`; `mismatches` (allow rules to adapt: `rule`, `location`, `locationName`, `position`, `patterns`, `scope`, `fix`, `target`, `notes`, `covered`); `hidden`) - a member limited to types / locations: the others counted only |
 | `…/<cid>/candidates` | GET | read | what a field of an object can take (drop down of the object window; pan-os-php `ObjectCandidates`): query `type`, `location`, `name`, `kind` (address, service, tag, schedule, application, url-category, securityprofilegroup, log-profile, zone, interface, tunnel-interface, ike-crypto-profile, ipsec-crypto-profile, ike-gateway, interface-management-profile, zone-protection-profile, virtual-router) (+ `template` / `ruletype` / `securityprofiletype` / `profile`) → `groups`: `location`, `names` - the location of the object and the ones above it, nearest first, without what its action would refuse; a member limited to locations gets only those |
+| `…/<cid>/search?q=` | GET | read | the search of the page: objects with this text in the name, value (address, service) or description; an IP address: also the address objects that contain it. `rows` (at most 50, the best first: `type`, `ruletype`, `location`, `template`, `name`, `class`, `value`), `total`; without predefined objects, only the types / locations of the member |
+| `…/<cid>/review` | GET | write | what each unsaved change did: `changes` (`index` in the change list, `files`: `path`, `status` A / M / D, XML `before` / `after`; `more`: entries left out), `status`; needs access to the whole configuration |
+| `…/<cid>/findings` | GET | read | "Worth a look" of the project page: `state` (`checked` / `not-checked`: a version of more than 5 MB that is not loaded - with `?check=1` it is loaded and checked), `checked` (time), `unsaved`, `findings` (`id`, `label`, `type`, `ruletype`, `filter` - the pan-os-php filter, `base` - the filter of the menu entry, `count` or null); kept with the version |
+| `…/<cid>/counts` | GET | read | how many objects the version has per type (loads it), for the menu of the page: `counts` (`address`, `address/group`, `service`, `service/group`, `rule/<ruletype>`, `profile/<profiletype>`, `<type>` → number; without predefined objects, no number for `threat`; only the types / locations of the member), `ms` |
 | `…/<cid>/locations` | GET | read | locations of the version (loads it): `config` (`panorama` / `firewall` / `scm`), `any`, `locations` (`name`, `kind`: `shared`, `device-group`, `vsys`, `shared-gateway`, `container`, `snippet`), Panorama also `templates` (`name`, `kind`: `template` / `template-stack`, `vsys`) for the network types; Panorama / firewall `version` (PAN-OS, e.g. `101` = 10.1); limited members: only theirs, `any` false, no `templates` |
 | `…/<cid>/<resource>` | GET | read | REST per type, e.g. `addresses`, `rules`, `security-profiles` (names: `meta` → `resource`). Query `location`, `filter`, `ruletype`, `securityprofiletype`, `limit` (1–5000, default 1000), `offset` → `type`, `model`, `total`, `offset`, `limit`, `items` |
 | `…/<cid>/<resource>/<name>` | GET | read | the object(s) with this name (all locations, or `?location=`); `404` when there is none |
@@ -376,7 +382,7 @@ A self-signed certificate: switch off "SSL certificate verification" in the Post
 | `…/<cid>/objects` | GET | read | query `type`, `location`, `filter`, `ruletype`, `securityprofiletype` → `total`, `columns`, `rows`, `status` (`changes`: the unsaved changes, each `time`, `user`, `type`, `location`, `filter`, `actions`, `field`); starts the worker if needed |
 | `…/<cid>/status` | GET | read | `loaded`, `dirty`, `changes`, `saved`, `autosaved` (does not start a worker) |
 | `…/<cid>/change` | POST | write | body like `objects` plus `actions` → `processed`, `log`, `status` |
-| `…/<cid>/save` | POST | write | → `saved`, `cid` of the new version, `status` |
+| `…/<cid>/save` | POST | write | optional `comment` (what the version is about, at most 300 characters) → `saved`, `cid` of the new version, `status` |
 | `…/<cid>/discard` | POST | write | drops unsaved changes (stops the worker) |
 
 **Object model.** `tags`, `addresses`, `address-groups`, `services`, `service-groups`, `schedules`, `url-categories`,
@@ -517,7 +523,7 @@ more than its name, arguments and the scanned calls show – that is what the re
 
 ### Extending
 
-* `utils/lib/util_action_filter.json` (in the repository and the image) is written by `pan-os-php type=util_action-filter`
+* `utils/lib/util_action_filter.json` (in the repository and the image) is written by `pan-os-php type=util_get-action-filter`
   (`utils/lib/UTIL_GET_ACTION_FILTER.php`): per type the actions with their arguments and the filter fields with their
   operators (`arg`, test string `ci.fString`, `help`). The viewer reads it for `meta` - actions (with the allow list),
   and the filter suggestions of the page; run it again after new actions / filters, then `bin/action-classes.php`.

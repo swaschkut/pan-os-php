@@ -609,9 +609,13 @@ trait ViewerAppScmTab
     }
 
     /** save: writes the configuration in memory into a NEW version; the loaded configuration continues as that version */
-    public function save( array $user, $pid, $cid ): array
+    public function save( array $user, $pid, $cid, array $in = array() ): array
     {
         $p = $this->projectGet( $user, $pid, 'write' );
+        // 'comment': what the version is about, before the list of its changes
+        $comment = trim( preg_replace( '/[\x00-\x1F\x7F]+/', ' ', self::str( $in['comment'] ?? '' ) ) );
+        if( strlen( $comment ) > 300 )
+            throw new ViewerException( 'comment: at most 300 characters', 400 );
         $c = $this->configGet( $p, $cid );
         $files = $this->session( $p, $c, $user );
         $file = self::randomId() . '.xml';
@@ -626,7 +630,7 @@ trait ViewerAppScmTab
         }
         @chmod( $target, 0600 );
         $note = implode( "\n", array_map( array( self::class, 'changeText' ), (array)( $r['changes'] ?? array() ) ) );
-        $new = $this->configInsert( $p, $user, $c['name'], $file, (int)$c['id'], substr( $note, 0, 4000 ) );
+        $new = $this->configInsert( $p, $user, $c['name'], $file, (int)$c['id'], substr( $comment !== '' ? $comment . "\n" . $note : $note, 0, 4000 ) );
         $this->q( 'UPDATE configs SET changes = ? WHERE cid = ?', array( json_encode( array_values( (array)( $r['changes'] ?? array() ) ) ), $new['cid'] ) );
         $newId = (int)$this->q( 'SELECT id FROM configs WHERE cid = ?', array( $new['cid'] ) )->fetch()['id'];
         $this->q( 'UPDATE sessions SET config_id = ? WHERE project_id = ? AND config_id = ?', array( $newId, $p['id'], $c['id'] ) );

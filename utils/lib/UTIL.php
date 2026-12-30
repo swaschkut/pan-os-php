@@ -110,7 +110,9 @@ require_once(dirname(__FILE__)."/GCP.php");
 // type=vendor-migration: the 3rd party parsers (CONVERTER, PARSER, SHAREDNEW, vendor parsers) are not part of pan-os-php -
 // they come from a migration plug-in and are loaded when the type is used (PH::migrationLoad)
 
-require_once dirname(__FILE__)."/APPIDTOOLBOX.php";
+// type=appid-toolbox: not part of pan-os-php - from the plug-in appid, loaded when the type is used (PH::appidToolboxLoad)
+
+PH::setSystemTimezone();
 
 require_once dirname(__FILE__)."/RULE_COMPARE.php";
 

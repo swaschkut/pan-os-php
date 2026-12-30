@@ -206,16 +206,14 @@ class PanSaseAPIConnector
         {
             if( PH::$displayCurlRequest )
             {
-                print $this->url_token."?".$content."\n";
-                print "content: '".$content."'\n";
-                curl_setopt($this->_curl_handle, CURLOPT_FOLLOWLOCATION, TRUE);
-                curl_setopt($this->_curl_handle, CURLOPT_VERBOSE, TRUE);
+                print "POST ".$this->url_token." content: '".PH::redactSecrets( $content )."'\n";
+                PH::curlTrace($this->_curl_handle);
             }
         }
 
 
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         if( empty($response) )
             derr("something went wrong - check internet connection", null, FALSE);
@@ -233,7 +231,7 @@ class PanSaseAPIConnector
             derr( "problem with SASE API connection - not possible to get 'access_token'", null, FALSE );
         }
         elseif( $debugAPI )
-            PH::print_stdout( "TOKEN: ".$jsonArray['access_token'] );
+            PH::print_stdout( "TOKEN: ".PH::hiddenSecret( $jsonArray['access_token'] ) );
 
         $this->access_token = $jsonArray['access_token'];
     }
@@ -489,12 +487,12 @@ class PanSaseAPIConnector
             if( PH::$displayCurlRequest )
             {
                 curl_setopt($this->_curl_handle, CURLOPT_FOLLOWLOCATION, TRUE);
-                curl_setopt($this->_curl_handle, CURLOPT_VERBOSE, TRUE);
+                PH::curlTrace($this->_curl_handle);
             }
         }
 
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         $jsonArray = json_decode($response, TRUE);
 
@@ -1513,7 +1511,7 @@ class PanSaseAPIConnector
             if( PH::$displayCurlRequest )
             {
                 curl_setopt($this->_curl_handle, CURLOPT_FOLLOWLOCATION, TRUE);
-                curl_setopt($this->_curl_handle, CURLOPT_VERBOSE, TRUE);
+                PH::curlTrace($this->_curl_handle);
 
                 curl_setopt($this->_curl_handle, CURLOPT_HEADER, 1);
                 curl_setopt($this->_curl_handle, CURLINFO_HEADER_OUT, true);
@@ -1559,7 +1557,7 @@ class PanSaseAPIConnector
         curl_setopt($this->_curl_handle, CURLOPT_POSTFIELDS,     $body );
 
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         $this->displayCurlResponse( $response );
     }
@@ -1604,7 +1602,7 @@ class PanSaseAPIConnector
         curl_setopt($this->_curl_handle, CURLOPT_POSTFIELDS,     $body );
 
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         $this->displayCurlResponse( $response );
     }
@@ -1633,7 +1631,7 @@ class PanSaseAPIConnector
         $this->curlRequest( $url, $header );
         curl_setopt($this->_curl_handle, CURLOPT_CUSTOMREQUEST, 'DELETE');
 
-        $response = curl_exec($this->_curl_handle);
+        $response = PH::curlExec($this->_curl_handle);
 
         $this->displayCurlResponse( $response );
     }

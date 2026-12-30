@@ -23,7 +23,7 @@ function updateActionTable(actionSet) {
                 first = false;
                 var help = (arg.help !== undefined) ? arg.help : 'description not available';
 
-                html += '<span class="bs-tooltip" "data-toggle="tooltip" data-placement="top" title="' + help + '">#' + (argIndex + 1) + ' ' + arg.name + '</span>'
+                html += '<span title="' + String(help).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '">#' + (argIndex + 1) + ' ' + arg.name + '</span>'
 
             }
         }
@@ -99,7 +99,6 @@ function updateActionTable(actionSet) {
     }
 
     actionTableContent.html(html);
-    $('.bs-tooltip').tooltip();
 
     $('.expander').off('click').on('click', function () {
         var html = $(this).html()

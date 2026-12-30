@@ -77,6 +77,7 @@ class SOFTWARE_DOWNLOAD extends UTIL
 
         $this->folder = dirname(__FILE__)."/software";
         $this->folder_latest = "latest";
+        PH::needWritableInstallation( $this->folder );
 
         $input_file_name = dirname(__FILE__)."/software/software_downloader_devices.txt";
 

@@ -419,6 +419,9 @@ class ViewerApp
         // the platform of a version (configPlatform(): panorama, firewall, scm, unknown) - found once, when it is asked for
         if( !in_array( 'platform', array_column( $this->db->query( 'PRAGMA table_info(configs)' )->fetchAll(), 'name' ), TRUE ) )
             $this->db->exec( 'ALTER TABLE configs ADD COLUMN platform TEXT' );
+        // "Worth a look" of a version (ViewerAppWorker::findings()): the numbers of the last check, JSON
+        if( !in_array( 'findings', array_column( $this->db->query( 'PRAGMA table_info(configs)' )->fetchAll(), 'name' ), TRUE ) )
+            $this->db->exec( 'ALTER TABLE configs ADD COLUMN findings TEXT' );
         // the server of a query: given, or automatic (server '') - the domain controllers of 'domain' from DNS
         $cols = array_column( $this->db->query( 'PRAGMA table_info(ldap_queries)' )->fetchAll(), 'name' );
         if( !in_array( 'domain', $cols, TRUE ) )
@@ -1021,7 +1024,9 @@ class ViewerApp
 
     public function projectList( array $user ): array
     {
+        // 'versions': how many configuration versions, 'updated': when the newest one was made (null: none)
         $rows = $this->q( 'SELECT p.pid, p.name, p.created, o.name AS owner,
+                ( SELECT COUNT(*) FROM configs c WHERE c.project_id = p.id ) AS versions, ( SELECT MAX(c.created) FROM configs c WHERE c.project_id = p.id ) AS updated,
                 CASE WHEN p.owner_id = :u THEN \'owner\' ELSE m.role END AS role
             FROM projects p JOIN users o ON o.id = p.owner_id
             LEFT JOIN members m ON m.project_id = p.id AND m.user_id = :u
@@ -3641,7 +3646,8 @@ class ViewerApp
 
     /**
      * filters of a type for the page: field => operator => arg (needs a value), example (from the test of the operator,
-     * e.g. "(name eq new test 1)"), help. Operators that read a file are left out.
+     * e.g. "(name eq new test 1)"), help. Operators that read a file are left out,
+     * deprecated ones too (not suggested any more - typed they still work).
      */
     private static function filterMeta( array $def ): array
     {
@@ -3652,6 +3658,8 @@ class ViewerApp
             foreach( (array)( $f['operators'] ?? array() ) as $op => $o )
             {
                 if( preg_match( '/\.file$|\.file\./', (string)$op ) || self::filterTouchesFile( 'x ' . $op . ' y' ) )
+                    continue;
+                if( is_array( $o ) && !empty( $o['deprecated'] ) )
                     continue;
                 $fs = is_array( $o ) && is_string( $o['ci']['fString'] ?? null ) ? $o['ci']['fString'] : null;
                 $ops[(string)$op] = array( 'arg' => is_array( $o ) && !empty( $o['arg'] ),

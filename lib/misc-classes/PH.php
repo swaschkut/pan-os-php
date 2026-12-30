@@ -596,6 +596,108 @@ class PH
         return $frameWorkValue >= $localValue;
     }
 
+    /**
+     * Files and folders this run makes are for the user who runs it only (0600 / 0700, before 0644 / 0755): configurations,
+     * exports and logs have keys, hashes and the rule base in them. A file that exists keeps its mode.
+     *
+     * PANOSPHP_UMASK=022: as before (others on this computer read the result), any other umask likewise. In a container the umask stays as
+     * the container has it - its user is often another one than the owner of the mounted folder, who could not read the
+     * result; PANOSPHP_UMASK=077 there too, if wanted.
+     */
+    public static function privateFiles(): void
+    {
+        $wanted = (string)getenv( 'PANOSPHP_UMASK' );
+        if( preg_match( '/^0?[0-7]{3}$/', $wanted ) )
+            umask( octdec( $wanted ) );
+        elseif( DIRECTORY_SEPARATOR === '/' && !is_file( '/.dockerenv' ) && !is_file( '/run/.containerenv' ) && getenv( 'KUBERNETES_SERVICE_HOST' ) === FALSE )
+            umask( umask() | 0077 );
+    }
+
+    /**
+     * Types that keep files in the installation itself (App-ID, GeoIP, licences, software images): stops with an
+     * explanation when it can not be written. In the docker image the code belongs to root and the user "ubuntu" can not
+     * change it.
+     * @param string $path file or folder that is going to be written; it need not exist
+     */
+    static public function needWritableInstallation( $path )
+    {
+        $p = $path;
+        while( !file_exists( $p ) && dirname( $p ) !== $p )
+            $p = dirname( $p );
+        if( is_writable( $p ) )
+            return;
+        derr( "'" . $path . "' can not be written: the installation of PAN-OS-PHP is read-only for this user. In a container: start it "
+            . "with 'docker run --user root ...' - what is written there is gone with the container, unless the folder is mounted (-v)", null, FALSE );
+    }
+
+    /**
+     * a folder for temporary files of this user: <temp>/<name>-<user id>, mode 0700. A folder of this name that belongs to somebody
+     * else (or is a link) is not used: whoever made it could read the configuration or put another file in its place
+     */
+    public static function privateTempDir( string $name = 'pan-os-php' ): string
+    {
+        $uid = function_exists( 'posix_geteuid' ) ? posix_geteuid() : null;
+        $dir = rtrim( sys_get_temp_dir(), '/' ) . '/' . $name . '-' . ( $uid !== null ? $uid : preg_replace( '/[^A-Za-z0-9_-]/', '_', get_current_user() ) );
+        if( !is_dir( $dir ) )
+            @mkdir( $dir, 0700, TRUE );
+        clearstatcache( TRUE, $dir );
+        if( !is_dir( $dir ) || is_link( $dir ) || ( $uid !== null && @fileowner( $dir ) !== $uid ) )
+            derr( "folder for temporary files can not be used: " . $dir . " - it does not belong to this user (another one: TMPDIR=<folder>)", null, FALSE );
+        if( DIRECTORY_SEPARATOR === '/' && ( fileperms( $dir ) & 0077 ) !== 0 )
+            chmod( $dir, 0700 );
+        return $dir;
+    }
+
+    /** a secret for the debug output: only its length */
+    public static function hiddenSecret( $secret ): string
+    {
+        return '*** (' . strlen( (string)$secret ) . ' characters)';
+    }
+
+    /**
+     * a request, URL or header without its secrets (client secret, tokens, API key, password) - for everything that debugapi,
+     * shadow-displaycurlrequest and error messages print: it ends up in logs and support files
+     */
+    public static function redactSecrets( string $text ): string
+    {
+        return (string)preg_replace( array(
+            '/((?:^|[?&\s\'"])(?:client_secret|access_token|refresh_token|password|passwd|key|apikey|api_key)=)[^&\s\'"]+/i',
+            '/("(?:client_secret|access_token|refresh_token|id_token|password|apikey|api_key)"\s*:\s*")(?:[^"\\\\]|\\\\.)*/i',
+            '/((?:Proxy-)?Authorization:\s*(?:(?:Bearer|Basic)\s+)?)[^\s\'"]+/i',
+            '/((?:X-PAN-KEY|Cookie):\s*)[^\r\n]+/i' ), '$1***', $text );
+    }
+
+    /** @var resource[] traces of curlTrace(), by handle */
+    private static $curlTraces = array();
+
+    /** shadow-displaycurlrequest: curl writes its trace (it has the headers of the request) into a file for curlExec() */
+    public static function curlTrace( $curl ): void
+    {
+        $file = tmpfile();
+        if( $file === FALSE )
+            return;
+        self::$curlTraces[(int)( is_object( $curl ) ? spl_object_id( $curl ) : $curl )] = $file;
+        curl_setopt( $curl, CURLOPT_STDERR, $file );
+        curl_setopt( $curl, CURLOPT_VERBOSE, TRUE );
+    }
+
+    /** curl_exec(); the trace of curlTrace() goes to STDERR as before, but without the secrets */
+    public static function curlExec( $curl )
+    {
+        $answer = curl_exec( $curl );
+        $file = self::$curlTraces[(int)( is_object( $curl ) ? spl_object_id( $curl ) : $curl )] ?? null;
+        if( is_resource( $file ) )
+        {
+            fseek( $file, 0 );
+            $trace = (string)stream_get_contents( $file );
+            ftruncate( $file, 0 );
+            fseek( $file, 0 );
+            if( $trace !== '' )
+                file_put_contents( 'php://stderr', self::redactSecrets( $trace ) );
+        }
+        return $answer;
+    }
+
 
     /**
      * will throw Exceptions instead of print errors (useful for web embeded or scrips that want
@@ -2702,6 +2804,35 @@ class PH
         return $out;
     }
 
+    /**
+     * the device groups of a Panorama as a tree: 'shared', then a device group followed by the ones below it, the ones of the
+     * same parent by name ( SCM: SCMCommon::folderTree() )
+     * @return array spl_object_id => array( 'depth' => 0 for shared, 'path' => names from shared to this one ), in the order of
+     *               the tree; the level of deviceLevels() is the length of the path
+     */
+    public static function deviceGroupTree( PanoramaConf $panorama ): array
+    {
+        $children = array();
+        foreach( $panorama->getDeviceGroups() as $dg )
+            $children[$dg->parentDeviceGroup !== null ? spl_object_id( $dg->parentDeviceGroup ) : 0][] = $dg;
+        $tree = array( spl_object_id( $panorama ) => array( 'depth' => 0, 'path' => array( 'shared' ) ) );
+        $add = function( int $parent, array $path ) use ( &$add, &$tree, $children ) {
+            $below = $children[$parent] ?? array();
+            usort( $below, function( $a, $b ) { return strnatcasecmp( $a->name(), $b->name() ) ?: strcmp( $a->name(), $b->name() ); } );
+            foreach( $below as $dg )
+            {
+                $id = spl_object_id( $dg );
+                if( isset( $tree[$id] ) )
+                    continue;
+                $here = array_merge( $path, array( $dg->name() ) );
+                $tree[$id] = array( 'depth' => count( $path ), 'path' => $here );
+                $add( $id, $here );
+            }
+        };
+        $add( 0, array( 'shared' ) );
+        return $tree;
+    }
+
     /** filter (level >,<,=,! n): one of the levels of the device (deviceLevels) */
     public static function deviceLevelMatch( $object, string $op, $value ): bool
     {
@@ -3418,6 +3549,29 @@ class PH
             . ( count( $roots ) ? " (no migration base in: " . implode( ', ', $roots ) . ")" : "" );
     }
 
+    /**
+     * type=appid-toolbox: loads the class APPIDTOOLBOX from the plug-in appid
+     *   PANOSPHP_APPID=<folder of the plug-in>   not set: the mounted plug-in package appid
+     *                                            (PANOSPHP_PLUGIN_PACKAGES + PANOSPHP_LICENSE)
+     * @return string|null null: loaded; else why not
+     */
+    public static function appidToolboxLoad(): ?string
+    {
+        if( class_exists( 'APPIDTOOLBOX', FALSE ) )
+            return null;
+        $root = rtrim( trim( (string)getenv( 'PANOSPHP_APPID' ) ), '/' );
+        if( $root === '' && isset( PluginPackage::$files['appid'] ) )
+            $root = 'ppp://appid';
+        // ppp://<name> without a mounted package (no licence / PANOSPHP_PLUGIN_PACKAGES): not there
+        $scheme = preg_match( '#^([A-Za-z][A-Za-z0-9+.-]*)://#', $root, $m ) ? $m[1] : null;
+        if( $root === '' || ( $scheme !== null && !in_array( $scheme, stream_get_wrappers(), TRUE ) ) || !is_file( $root . '/lib/APPIDTOOLBOX.php' ) )
+            return "type=appid-toolbox needs the plug-in appid - it is not part of pan-os-php any more. "
+                . "Licensed package: PANOSPHP_PLUGIN_PACKAGES=<file>.ppp[:<file>.ppp] and PANOSPHP_LICENSE=<licence text>; "
+                . "or a folder: PANOSPHP_APPID=<folder of the plug-in>";
+        require_once $root . '/lib/APPIDTOOLBOX.php';
+        return null;
+    }
+
     public static function scmMigrationFile( string $relative ): ?string
     {
         $dir = getenv( 'PANOSPHP_SCM_MIGRATION' );
@@ -3712,7 +3866,12 @@ class PH
         }
 
         elseif( $type == "appid-toolbox" )
+        {
+            $why = self::appidToolboxLoad();
+            if( $why !== null )
+                derr( $why, null, FALSE );
             $util = new AppIDToolbox($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+        }
 
         elseif( $type == "rule-compare" )
             $util = new RULE_COMPARE($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
@@ -3747,6 +3906,70 @@ class PH
         $finding = substr($line, $pos1 + $needle_length, $pos2 - ($pos1 + $needle_length));
 
         return $finding;
+    }
+
+    /**
+     * the name of the timezone of the system, e.g. Europe/Berlin: environment TZ, else the link /etc/localtime ( Linux,
+     * macOS ), else /etc/timezone. Null: none of them says it ( Windows, TZ as a rule like CET-1CEST )
+     */
+    public static function systemTimezoneName(): ?string
+    {
+        $names = array( ltrim( (string)getenv( 'TZ' ), ':' ) );
+        if( $names[0] === '' && DIRECTORY_SEPARATOR === '/' )
+        {
+            $link = is_link( '/etc/localtime' ) ? (string)readlink( '/etc/localtime' ) : '';
+            if( preg_match( '#/zoneinfo[^/]*/(?:posix/|right/)?(.+)$#', $link, $m ) )
+                $names[] = $m[1];
+            if( is_file( '/etc/timezone' ) && is_readable( '/etc/timezone' ) )
+                $names[] = trim( (string)file_get_contents( '/etc/timezone' ) );
+        }
+        foreach( $names as $name )
+            // an abbreviation ( IST, CST ) is not a name: more than one timezone can have it
+            if( $name === 'UTC' || $name === 'Etc/UTC' )
+                return 'UTC';
+            elseif( strpos( $name, '/' ) !== FALSE && in_array( $name, timezone_identifiers_list( DateTimeZone::ALL_WITH_BC ), TRUE ) )
+                return $name;
+        return null;
+    }
+
+    /**
+     * the timezone of the system for every date of a run ( pan_php_framework.php starts with UTC ); the timezone of a
+     * loaded configuration replaces it later. The name of the timezone, else a guess from its abbreviation, else GMT
+     */
+    public static function setSystemTimezone(): void
+    {
+        $name = self::systemTimezoneName();
+        if( $name !== null )
+        {
+            date_default_timezone_set( $name );
+            return;
+        }
+
+        if( strtoupper( substr( PHP_OS, 0, 3 ) ) === 'WIN' )
+        {
+            $system_timezone = '';
+            foreach( explode( ' ', (string)exec( 'tzutil /g' ) ) as $t )
+                $system_timezone .= substr( $t, 0, 1 );
+            $system_timezone = strtoupper( $system_timezone );
+        }
+        else
+            $system_timezone = (string)exec( 'date +%Z' );
+
+        $timezone_name = timezone_name_from_abbr( $system_timezone );
+        if( !$timezone_name )
+            $timezone_name = "GMT";
+        self::enableExceptionSupport();
+        try
+        {
+            date_default_timezone_set( $timezone_name );
+        }
+        catch( Exception $e )
+        {
+            $timezone_backward = self::timezone_backward_migration( $timezone_name );
+            if( $timezone_backward !== null )
+                date_default_timezone_set( $timezone_backward );
+        }
+        self::disableExceptionSupport();
     }
 
     public static function timezone_backward_migration( $timezoneID )

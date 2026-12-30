@@ -1,11 +1,41 @@
 # Runs and scripts
 
+## The overview of a project
+
+The first tab of a project:
+
+- **Current version**: the newest one - *Open*, *Compare with the version before* (a diff run with set commands; *Diff
+  view* appears under *Latest runs* when it is done), *Download*. Below it the versions before.
+- **Worth a look**: what is often wrong or forgotten - allow rules without a security profile / without log forwarding /
+  with any source, destination and application, disabled rules, misconfigured and unused addresses and services,
+  addresses a rule or group uses without an address object, security profiles without full visibility. A click
+  opens the list with the pan-os-php filter of the line (the tooltip shows it). Predefined objects are not counted. These are
+  hints, not a rating. The numbers are kept with the version; a version that is loaded is counted new, with its unsaved
+  changes. A version of more than 5 MB is loaded for it only when you press *Check now*.
+- **Latest runs**: the last five, with their state.
+
+## Search (Ctrl+K)
+
+**Search** in the bar on the left, or Ctrl+K (Mac: ⌘ K), on every page: projects, pages and the tabs of a project. With an
+opened version also its menu and its objects - by a part of the name, a value (IP address, port), or a description. An
+IP address also finds the address objects that contain it (a network, a range). Predefined objects are not searched. Up / down
+and Enter open a hit, Esc closes the search.
+
 ## Looking at a version
 
-Open a version: as in the web interface of Panorama / a firewall, the **menu on the left** has *Objects* (Addresses,
+Open a version: as in the web interface of Panorama / a firewall, the **menu in the bar on the left** has *Objects* (Addresses,
 Address Groups, Services, Service Groups, Tags, Applications, …), *Policies* (Security, NAT, … - one entry per rule
 type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); types without an entry of their own are under
-*Other*. An entry shows its objects at once.
+*Other*. An entry shows its objects at once. The number beside an entry: how many objects the whole configuration has
+(predefined objects are not counted, *Threats* has no number). Types without an object are behind *Show … empty types*.
+
+- **List**: the columns that are read most - a rule: name with tags and description, action, zones, source,
+  destination, application, service, security profiles; the first names of a field and *+N more* (the tooltip has all).
+  A column without any value is left out. **All columns** shows every field pan-os-php gives (kept in this browser).
+  Click a column to sort by it. Without a sorting the objects of the configuration come first, then the predefined ones.
+- **Filter buttons** above the list: frequent filters of the type (*Unused*, *Misconfigured*, *Disabled*, *Allow without
+  security profile*, …) - each one a pan-os-php filter (the tooltip shows it) and combined with the filter you type: all
+  of them have to match. They also apply to *Run a pan-os-php action on all objects of the list* and to *Export as file*.
 
 - **Location**: *any* or one location of this configuration - Panorama: *shared* and every device group; firewall:
   *shared* and every vsys; SCM: every folder (container), the Prisma Access folders (Mobile Users, Mobile Users
@@ -20,8 +50,10 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
   `actions=exportToExcel:file.html,<fields>` on the command line: pan-os-php gives the export table also as data
   (`shadow-json`: `export-table`). Not offered: *WhereUsed* / *UsedInLocation* (the list has its References), what needs
   a live device (*HitCount*, *ApplicationSeen*) and secrets (*PSKcleartext*). API: `…/objects?…&columns=A|B`.
-- **Object window**: click an address, address group, service, service group or tag - it opens over the list (as the
-  edit dialog of PAN-OS) with its fields. A field is applied **when you leave it after a change** (or press Enter) -
+- **Object window**: click a row (keyboard: up / down, Enter) - the object opens beside the list with its fields; the
+  list stays usable, the next click shows the next object, a change is in the list at once. *⤢* opens it as a large
+  window over the list; a browser window narrower than 1200 px always does. *✕* or Esc closes it. A rule shows the fields
+  that are set or used most, *Show all … fields* the others. A field is applied **when you leave it after a change** (or press Enter) -
   as **one pan-os-php action on exactly this object** (its location, filter `(name eq …)`): e.g. the description →
   `description-set:…`, a tag → `tag-add:…` / ✕ `tag-remove:…`, type and value of an address →
   `value-set:…` (also IPv6), protocol / destination port of a service → `protocol-set:…` / `dstport-set:…`, the name → `name-rename:…` (tags too), a member of an address / service group → `add-member:…` / ✕ `remove-member:…`, the color of a tag →
@@ -150,6 +182,10 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
   show the template (column and window); a change names it.
 - **Unsaved changes**: every change as one line - when, who, type, location, filter → action (and the field of the
   window). Nothing is written until **Save as new version**; **Discard changes** drops them all.
+- **Review and save …**: every unsaved change with what it did - the lines of the configuration before and after. Untick
+  a change that should not be in the new version: it is taken back (as *Undo*) before the version is saved. When a later
+  change touched the same lines, only both can be left out - then nothing is saved and the change says why. The text
+  *What it is about* stands first in "How it was created" of the version. The automatic save saves without the review.
 - **History on object level** (git, being built - 2026-11-21 step 2): every project has a git repository
   (`history.git` in its folder, no working tree) with one entry per object (`shared/address/web01.xml`, rules by their
   UUID, the rest of the configuration as `_rest.xml`). The first load of a version is its first commit; every change
@@ -204,7 +240,7 @@ type), *Network* (Zones, Interfaces, …) and *Device* (Certificates, …); type
 ## Runs
 
 A run works on a copy of one version in its own folder and container (no network). The project page has the tabs
-**Configuration versions**, **Runs and project files**, **Exports** (see below), **Merger** (see below), **LDAP**, **Members, API tokens, audit log**. Under **Runs**:
+**Overview**, **Configuration versions**, **Runs and project files**, **Exports** (see below), **Merger** (see below), **LDAP**, **Members, API tokens, audit log**. Under **Runs**:
 
 | Run | What it does |
 |---|---|

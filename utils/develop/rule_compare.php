@@ -82,12 +82,12 @@ $path2_parts = pathinfo($file2_name);
 
 
 
-$json_file1_name = "/tmp/".$path1_parts['filename'].".json";
-$json_file2_name = "/tmp/".$path2_parts['filename'].".json";
+$json_file1_name = PH::privateTempDir()."/".$path1_parts['filename'].".json";
+$json_file2_name = PH::privateTempDir()."/".$path2_parts['filename'].".json";
 
 ############################################################
 $shadow_json = "shadow-json";
-$cli1 = "php ".dirname(__FILE__)."/../../utils/pan-os-php.php type=rule 'actions=display:ResolveAddressSummary|ResolveServiceSummary' location=any in=".$file1_name." ".$shadow_json." shadow-ignoreinvalidaddressobjects | tee ".$json_file1_name;
+$cli1 = "php ".dirname(__FILE__)."/../../utils/pan-os-php.php type=rule 'actions=display:ResolveAddressSummary|ResolveServiceSummary' location=any ".escapeshellarg("in=".$file1_name)." ".$shadow_json." shadow-ignoreinvalidaddressobjects | tee ".escapeshellarg($json_file1_name);
 PH::print_stdout( "run command: '".$cli1."'" );
 PH::print_stdout();
 PH::print_stdout("running this command will take some time");
@@ -107,7 +107,7 @@ PH::print_stdout();
 
 ############################################################
 $shadow_json = "shadow-json";
-$cli2 = "php ".dirname(__FILE__)."/../../utils/pan-os-php.php type=rule 'actions=display:ResolveAddressSummary|ResolveServiceSummary' location=any in=".$file2_name." ".$shadow_json." shadow-ignoreinvalidaddressobjects | tee ".$json_file2_name;
+$cli2 = "php ".dirname(__FILE__)."/../../utils/pan-os-php.php type=rule 'actions=display:ResolveAddressSummary|ResolveServiceSummary' location=any ".escapeshellarg("in=".$file2_name)." ".$shadow_json." shadow-ignoreinvalidaddressobjects | tee ".escapeshellarg($json_file2_name);
 PH::print_stdout( "run command: '".$cli2."'" );
 PH::print_stdout();
 PH::print_stdout("running this command will take some time");

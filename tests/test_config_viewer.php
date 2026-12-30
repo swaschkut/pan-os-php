@@ -508,7 +508,7 @@ eq( count( $stored ) === 1 && (bool)preg_match( '/^[0-9a-f]{32}\.xml$/', basenam
 // ---- 4. full separation: bob has no access and can not tell the project exists
 eq( $bob->call( 'GET', 'projects' )[1], array( 'projects' => array() ), 'bob: project list is empty' );
 foreach( array( array( 'GET', $P ), array( 'GET', $P . '/members' ), array( 'GET', $P . '/configs' ), array( 'GET', $C . '/objects?type=address' ),
-             array( 'GET', $C . '/download' ), array( 'GET', $C . '/status' ), array( 'POST', $C . '/change', array( 'type' => 'address', 'actions' => 'delete' ) ),
+             array( 'GET', $C . '/download' ), array( 'GET', $C . '/status' ), array( 'GET', $C . '/search?q=shared' ), array( 'GET', $C . '/review' ), array( 'GET', $C . '/findings' ), array( 'POST', $C . '/change', array( 'type' => 'address', 'actions' => 'delete' ) ),
              array( 'POST', $C . '/save' ), array( 'POST', $C . '/discard' ), array( 'DELETE', $C ), array( 'DELETE', $P ),
              array( 'PUT', $P . '/members', array( 'user' => 'bob', 'role' => 'write' ) ) ) as $t )
     eq( status( $bob->call( $t[0], $t[1], $t[2] ?? null ) ), 404, 'bob without access: ' . $t[0] . ' ' . preg_replace( '/[0-9a-f]{32}/', '…', $t[1] ) . ' -> 404' );
@@ -554,6 +554,8 @@ eq( status( $alice->call( 'GET', $C . '/objects?type=tag' ) ), 200, 'the loaded 
 eq( status( $alice->call( 'PUT', $P . '/members', array( 'user' => 'bob', 'role' => 'owner' ) ) ), 400, 'role outside read / write' );
 eq( status( $alice->call( 'PUT', $P . '/members', array( 'user' => 'bob', 'role' => 'read' ) ) ), 200, 'alice gives bob read' );
 eq( count( $bob->call( 'GET', 'projects' )[1]['projects'] ), 1, 'bob sees the project now' );
+$pl = $bob->call( 'GET', 'projects' )[1]['projects'][0] ?? array();
+eq( array( $pl['versions'] ?? null, abs( (int)( $pl['updated'] ?? 0 ) - time() ) < 3600 ), array( 1, TRUE ), 'list of projects: number of versions and the last one' );
 eq( $bob->call( 'GET', $C . '/objects?type=address&location=any' )[1]['total'] ?? null, 27, 'bob (read) reads addresses' );
 eq( status( $bob->call( 'GET', $C . '/download' ) ), 200, 'bob (read) downloads' );
 $change = array( 'type' => 'address', 'location' => 'shared', 'filter' => '(name eq shared-host1)', 'actions' => 'description-append:VIEWERTEST' );
@@ -754,7 +756,7 @@ eq( count( glob( $data . '/projects/' . $pid . '/*.xml' ) ), 1, 'no new file bef
 eq( status( $bob->call( 'DELETE', $P ) ), 403, 'bob (write) can not delete the project' );
 
 // ---- 9. save = new version, old version unchanged
-$r = $bob->call( 'POST', $C . '/save' );
+$r = $bob->call( 'POST', $C . '/save', array( 'comment' => "cleaned\nup" ) );
 eq( status( $r ) === 200 && $r[1]['saved'] === TRUE, TRUE, 'bob saves' );
 $cid2 = $r[1]['cid'] ?? '';
 $C2 = $P . '/configs/' . $cid2;
@@ -762,8 +764,9 @@ eq( $cid2 !== '' && $cid2 !== $cid, TRUE, 'save creates a new version' );
 eq( strpos( (string)$alice->call( 'GET', $C2 . '/download' )[1], 'VIEWERTEST' ) !== FALSE, TRUE, 'new version contains the change' );
 eq( strpos( (string)$alice->call( 'GET', $C . '/download' )[1], 'VIEWERTEST' ), FALSE, 'old version is unchanged' );
 $list = $alice->call( 'GET', $P . '/configs' )[1]['configs'];
-eq( count( $list ) === 2 && $list[0]['parent'] === $cid && strpos( $list[0]['note'], 'description-append:VIEWERTEST [bob]' ) !== FALSE, TRUE, 'version history: parent, action and user' );
+eq( count( $list ) === 2 && $list[0]['parent'] === $cid && strpos( $list[0]['note'], "cleaned up\n" ) === 0 && strpos( $list[0]['note'], 'description-append:VIEWERTEST [bob]' ) !== FALSE, TRUE, 'version history: parent, action and user' );
 eq( $bob->call( 'POST', $C2 . '/save' )[1]['saved'] ?? null, FALSE, 'save without changes writes nothing' );
+eq( status( $bob->call( 'POST', $C2 . '/save', array( 'comment' => str_repeat( 'x', 301 ) ) ) ), 400, 'save: the comment is checked' );
 $vl = array_column( $alice->call( 'GET', $P . '/configs' )[1]['configs'] ?? array(), 'playbook', 'cid' );
 $r = $alice->call( 'GET', $C2 . '/playbook?source=version' );
 eq( array( $vl[$cid2] ?? null, $vl[$cid] ?? null, status( $r ), count( $r[1]['command'] ?? array() ) >= 6 ), array( TRUE, FALSE, 200, TRUE ), 'playbook of a version saved from changes (the list offers it)' );
@@ -822,6 +825,12 @@ $chg( 'shared-host1', 'description-append:UNDO-B' );
 $r = $chg( 'shared-host2', 'description-append:UNDO-C' );
 $n0 = count( $r[1]['status']['changes'] ?? array() ) - 3;
 eq( array( is_string( $r[1]['status']['changes'][$n0]['commit'] ?? null ), $r[1]['status']['history']['commits'] ?? null ), array( TRUE, 3 ), 'undo: every change carries its commit' );
+$r = $bob->call( 'GET', $C2 . '/review' );
+$rv = array_column( $r[1]['changes'] ?? array(), null, 'index' );
+$f0 = $rv[$n0]['files'][0] ?? array();
+eq( array( status( $r ), $f0['path'] ?? null, $f0['status'] ?? null, strpos( (string)( $f0['before'] ?? '' ), 'UNDO-A' ), strpos( (string)( $f0['after'] ?? '' ), 'UNDO-A' ) !== FALSE, strpos( (string)( $f0['after'] ?? '' ), 'UNDO-C' ),
+        $rv[$n0 + 1]['paths'] ?? null, strpos( (string)( $rv[$n0 + 2]['files'][0]['before'] ?? '' ), 'UNDO-A' ) !== FALSE ),
+    array( 200, 'shared/address/shared-host2.xml', 'M', FALSE, TRUE, FALSE, array( 'shared/address/shared-host1.xml' ), TRUE ), 'review: every change with its entry before and after' );
 $r = $bob->call( 'POST', $C2 . '/undo', array( 'index' => $n0 ) );
 eq( array( status( $r ), strpos( (string)( $r[1]['error'] ?? '' ), 'shared/address/shared-host2.xml' ) !== FALSE, $desc( 'shared-host2' ) ), array( 400, TRUE, trim( $d2 . ' UNDO-A UNDO-C' ) ),
     'undo: refused when a later change touched the same object (nothing changed)' );
@@ -1898,6 +1907,33 @@ eq( array( status( $r ), $r[1]['config'] ?? null, $r[1]['any'] ?? null, array_co
 eq( array_map( function( $l ) { return str_repeat( '>', $l['depth'] ?? 0 ) . $l['name'] . ( isset( $l['parent'] ) ? '<' . $l['parent'] : '' ); }, $r[1]['locations'] ?? array() ),
     array( 'shared', 'Perimeter-FWs', '>DE-Berlin Office<Perimeter-FWs', 'Datacenter-Firewalls', '>FR Datacenter<Datacenter-Firewalls', 'testDG' ),
     'locations: Panorama - the hierarchy of the device groups (depth, parent)' );
+// the numbers of the menu: the same as the lists have (without predefined objects), for every type of the meta
+$n = $alice->call( 'GET', $RC . '/counts' );
+$counts = $n[1]['counts'] ?? array();
+$wrong = array();
+foreach( array( 'address/group' => 'type=address&filter=' . rawurlencode( '(object is.group)' ), 'service/group' => 'type=service&filter=' . rawurlencode( '(object is.group)' ),
+    'address' => 'type=address&filter=' . rawurlencode( '!(object is.group) and !(object is.region)' ), 'service' => 'type=service&filter=' . rawurlencode( '!(object is.group)' ), 'tag' => 'type=tag',
+    'rule/security' => 'type=rule&ruletype=security', 'rule/nat' => 'type=rule&ruletype=nat', 'rule/decryption' => 'type=rule&ruletype=decryption', 'zone' => 'type=zone',
+    'interface' => 'type=interface', 'securityprofilegroup' => 'type=securityprofilegroup', 'device' => 'type=device', 'ssl-tls-service-profile' => 'type=ssl-tls-service-profile', 'zone-protection-profile' => 'type=zone-protection-profile' ) as $k => $q )
+{
+    $l = array_filter( $alice->call( 'GET', $RC . '/objects?location=any&' . $q )[1]['rows'] ?? array( 'no list' ), function( $x ) { return ( $x['location'] ?? '' ) !== 'predefined'; } );
+    if( count( $l ) !== ( $counts[$k] ?? 0 ) )
+        $wrong[] = $k . ': ' . ( $counts[$k] ?? '-' ) . ' / list ' . count( $l );
+}
+// "Worth a look" of the project page: every line counts what its list shows; kept with the version, new with unsaved changes
+$n2 = $alice->call( 'GET', $RC . '/findings' );
+$wrong2 = array();
+foreach( $n2[1]['findings'] ?? array() as $f )
+{
+    $q = array( 'type' => $f['type'], 'location' => 'any', 'filter' => isset( $f['base'] ) ? '(' . $f['base'] . ') and (' . $f['filter'] . ')' : $f['filter'] ) + ( isset( $f['ruletype'] ) ? array( 'ruletype' => $f['ruletype'] ) : array() );
+    $l = $alice->call( 'GET', $RC . '/objects?' . http_build_query( $q ) )[1]['total'] ?? 'no list';
+    if( $l !== $f['count'] )
+        $wrong2[] = $f['id'] . ': ' . json_encode( $f['count'] ) . ' / list ' . json_encode( $l );
+}
+eq( array( status( $n2 ), $n2[1]['state'] ?? null, count( $n2[1]['findings'] ?? array() ) > 5, $wrong2, array_sum( array_column( $n2[1]['findings'] ?? array(), 'count' ) ) > 0 ), array( 200, 'checked', TRUE, array(), TRUE ),
+    'findings: every number is the one of the list it opens' );
+$noCount = array_values( array_filter( array_keys( $meta ), function( $t ) use ( $counts ) { return !isset( $counts[$t] ); } ) );
+eq( array( status( $n ), $wrong, $noCount, ( $counts['rule/security'] ?? 0 ) > 0 ), array( 200, array(), array( 'threat' ), TRUE ), 'counts: the numbers of the menu are those of the lists, every type but the threat database' );
 $tk = array_values( array_unique( array_column( $r[1]['templates'] ?? array(), 'kind' ) ) );
 eq( array( is_array( $r[1]['templates'] ?? null ), array_diff( $tk, array( 'template', 'template-stack' ) ),
         count( array_filter( $r[1]['templates'] ?? array(), function( $t ) { return !is_array( $t['vsys'] ?? null ); } ) ) ),
@@ -1948,6 +1984,9 @@ $nf = $meta['address']['filters'] ?? array();
 eq( array( $nf['name']['eq'] ?? null, $nf['object']['is.unused']['arg'] ?? null, isset( $nf['name']['is.in.file'] ), isset( $nf['value']['ip4.match.exact.from.file'] ) ),
     array( array( 'arg' => TRUE, 'example' => '(name eq new test 1)', 'help' => 'returns TRUE if object name matches the one specified in argument' ), FALSE, FALSE, FALSE ),
     'meta: filters with operators - needs a value, example, help; no operators that read a file' );
+$sf = $meta['service']['filters']['object'] ?? array();
+eq( array( isset( $nf['object']['is.misconfigured'], $sf['is.misconfigured'] ), isset( $nf['object']['is.missconfigured'] ), isset( $sf['is.missconfigured'] ) ), array( TRUE, FALSE, FALSE ),
+    'meta: a deprecated filter is not suggested (is.missconfigured), the new one is' );
 // who uses an object (actions=displayreferences): the page shows it below the object and opens the user
 eq( array( $meta['address']['references'] ?? null, $meta['service']['references'] ?? null, $meta['rule']['references'] ?? null ), array( TRUE, TRUE, FALSE ),
     'meta: which types have references' );
@@ -2080,6 +2119,30 @@ eq( status( $bob->call( 'GET', $RC . '/addresses?location=shared' ) ), 200, 'RES
 $r = $bob->call( 'GET', $RC . '/locations' );
 eq( array( status( $r ), $r[1]['any'] ?? null, array_column( $r[1]['locations'] ?? array(), 'name' ), $r[1]['templates'] ?? null ), array( 200, FALSE, array( 'shared' ), array() ),
     'locations limited: only the granted ones, no any, no templates' );
+$r = $bob->call( 'GET', $RC . '/counts' );
+$all = $alice->call( 'GET', $RC . '/counts' )[1]['counts'] ?? array();
+eq( array( status( $r ), array_values( array_unique( array_map( function( $k ) { return explode( '/', $k )[0]; }, array_keys( $r[1]['counts'] ?? array() ) ) ) ), ( $r[1]['counts']['address'] ?? 0 ) > 0 && $r[1]['counts']['address'] < ( $all['address'] ?? 0 ) ),
+    array( 200, array( 'address' ), TRUE ), 'counts limited: only the types and locations of the member' );
+// the search: only what the member may read (types, locations); an IP address finds the objects that contain it
+$sr = $alice->call( 'GET', $RC . '/search?q=SHARED-host1' );
+$sb = $bob->call( 'GET', $RC . '/search?q=host' );
+$sip = $alice->call( 'GET', $RC . '/search?q=10.0.7.7' );
+eq( array( status( $sr ), $sr[1]['rows'][0]['name'] ?? null, $sr[1]['rows'][0]['type'] ?? null, $sr[1]['rows'][0]['location'] ?? null, in_array( 'Datacenter Subnet', array_column( $sip[1]['rows'] ?? array(), 'name' ), TRUE ) ),
+    array( 200, 'shared-host1', 'address', 'shared', TRUE ), 'search: by name without case, an IP address finds its network' );
+eq( array( status( $sb ), array_values( array_unique( array_column( $sb[1]['rows'] ?? array(), 'type' ) ) ), array_values( array_unique( array_column( $sb[1]['rows'] ?? array(), 'location' ) ) ) ),
+    array( 200, array( 'address' ), array( 'shared' ) ), 'search limited: only the types and locations of the member' );
+eq( array( status( $alice->call( 'GET', $RC . '/search?q=x' ) ), status( $alice->call( 'GET', $RC . '/search?q=' . str_repeat( 'x', 101 ) ) ) ), array( 400, 400 ), 'search: the text is checked' );
+eq( status( $bob->call( 'GET', $RC . '/review' ) ), 403, 'review: a member limited to types / locations gets none' );
+$r = $bob->call( 'GET', $RC . '/findings' );
+eq( array( status( $r ), array_values( array_unique( array_column( $r[1]['findings'] ?? array(), 'type' ) ) ), in_array( null, array_column( $r[1]['findings'] ?? array( array( 'count' => null ) ), 'count' ), TRUE ) ),
+    array( 200, array( 'address' ), FALSE ), 'findings limited: only the types of the member' );
+// a large version that is not loaded: not without being asked, then kept with the version
+$big = $alice->call( 'POST', $R . '/configs', null, array( 'big.xml', str_replace( '<mgt-config/>', '<mgt-config/><!--' . str_repeat( 'x', 5300000 ) . '-->', $fw ) ) )[1]['cid'] ?? '';
+$b1 = $alice->call( 'GET', $R . '/configs/' . $big . '/findings' );
+$b2 = $alice->call( 'GET', $R . '/configs/' . $big . '/findings?check=1' );
+eq( array( $b1[1]['state'] ?? null, $b2[1]['state'] ?? null, array_column( $b2[1]['findings'] ?? array(), 'count', 'id' )['address-unused'] ?? null, $b2[1]['unsaved'] ?? null ), array( 'not-checked', 'checked', 1, FALSE ),
+    'findings: a large version only on request' );
+eq( status( $alice->call( 'DELETE', $R . '/configs/' . $big ) ), 200, 'findings: the large version removed' );
 $r = $bob->call( 'GET', $RC . '/references?type=address&location=shared&name=' . rawurlencode( 'new test 2' ) );
 $o = $r[1]['objects'][0] ?? array();
 eq( array( status( $r ), array_column( $o['references'] ?? array(), 'name' ), $o['hidden'] ?? null ), array( 200, array( 'group-with-duplicate-child' ), 5 ),
@@ -2924,7 +2987,7 @@ $look = array();
 foreach( array( 'playbook', 'bp' ) as $which )
 {
     $page = (string)@file_get_contents( $base . 'editor.php?e=' . $which, FALSE, stream_context_create( array( 'http' => array( 'ignore_errors' => TRUE ) ) ) );
-    $look[$which] = array( strpos( $page, '<link rel="stylesheet"' ), strpos( $page, '--accent: #0b62a8' ) !== FALSE );
+    $look[$which] = array( strpos( $page, '<link rel="stylesheet"' ), strpos( $page, '--accent: #0b6583' ) !== FALSE );
 }
 preg_match( '/:root \{([^}]*)\}/', (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/style.css' ), $viewerRoot );
 preg_match( '/:root \{([^}]*)\}/', (string)file_get_contents( dirname( __DIR__ ) . '/utils/common/html/editor/viewer-look.css' ), $editorRoot );
@@ -2955,6 +3018,69 @@ foreach( $jsParts as $file )
     $strict = $strict && preg_match( "#^/\\*.*?\\*/\\s*'use strict';#s", (string)file_get_contents( $viewer . '/' . $file ) ) === 1;
 eq( array( $last, $sortedLoaded, count( $jsParts ) > 0, $strict ), array( 'app.js', $jsParts, TRUE, TRUE ),
     'app.js: every part js/<part>.js is loaded by index.html before app.js, in strict mode' );
+// the look: light and dark theme from one set of colours (style.css) - every colour of the light theme that is not the same
+// in both has its dark one, a rule uses the variables (fixed: the pins on the white drawings, the terminal, charts); the
+// theme is set in the head before the stylesheet; the areas are in the bar on the left
+$css = (string)file_get_contents( $viewer . '/style.css' );
+preg_match_all( '/^:root(\[data-theme=dark\])? \{([^}]*)\}/m', $css, $roots, PREG_SET_ORDER );
+$colours = array( '' => array(), '[data-theme=dark]' => array() );
+foreach( $roots as $x )
+    if( preg_match_all( '/(--[a-z-]+):/', $x[2], $v ) )
+        $colours[$x[1]] = array_merge( $colours[$x[1]], $v[1] );
+$rules = preg_replace( array( '/^:root[^}]*\}/m', '#/\* the SSH console.*#s', '/^button\.panw-model-pin \{[^}]*\}/m', '/^progress\.panw-bar.*$/m', '#/\*.*?\*/#s' ), '', $css );
+preg_match_all( '/(?:color|background|border[a-z-]*): *(#[0-9a-f]{3,6})\b/i', $rules, $fixed );
+preg_match_all( '/var\((--[a-z-]+)/', $rules, $used );
+eq( array( array_values( array_diff( $colours[''], $colours['[data-theme=dark]'] ) ), $fixed[1], array_values( array_diff( array_unique( $used[1] ), $colours[''], array( '--mono' ) ) ),
+        strpos( $html, 'js/theme.js' ) !== FALSE && strpos( $html, 'js/theme.js' ) < strpos( $html, 'style.css' ) ),
+    array( array( '--paper', '--rail-fg', '--rail-strong', '--rail-muted', '--rail-brand' ), array(), array(), TRUE ),
+    'look: dark theme for every colour, no fixed colour in a rule, the theme before the stylesheet' );
+eq( array( preg_match_all( '#<nav id="navareas".*?</nav>#s', $html, $m ) === 1 ? preg_match_all( '/id="(nav-[a-z]+)"/', $m[0][0], $ids ) : 0, strpos( $html, 'id="navsub"' ) !== FALSE, strpos( $html, 'id="theme"' ) !== FALSE ),
+    array( 4, TRUE, TRUE ), 'look: the areas, the place for the menu of a page and the button of the theme in the bar' );
+// the filter buttons of the lists (js/viewer-list.js): pan-os-php has every field and operator they use
+preg_match_all( "/'(!?\\([a-z]+ [a-z.-]+\\)[^']*)'/", (string)file_get_contents( $viewer . '/js/viewer-list.js' ), $chips );
+preg_match_all( '/\\(([a-z]+) ([a-z.-]+)\\)/', implode( ' ', $chips[1] ), $terms, PREG_SET_ORDER );
+$filterDefs = json_decode( (string)file_get_contents( dirname( $here ) . '/utils/lib/util_action_filter.json' ), TRUE );
+$unknown = array();
+foreach( $terms as $x )
+{
+    $has = FALSE;
+    foreach( array( 'rule', 'address', 'service', 'zone', 'schedule', 'securityprofile' ) as $t )
+        $has = $has || isset( $filterDefs[$t]['filter'][$x[1]]['operators'][$x[2]] );
+    if( !$has )
+        $unknown[] = $x[0];
+}
+eq( array( count( $chips[1] ) > 10, $unknown ), array( TRUE, array() ), 'lists: the filter buttons use filters pan-os-php has' );
+// the questions of the page (js/dialog.js) wait for the answer: a call without "await" would go on without asking - and no
+// window of the browser (confirm, prompt, alert) is left
+$noWait = array(); $asks = 0; $browser = array();
+foreach( array_merge( array( $viewer . '/app.js' ), glob( $viewer . '/js/*.js' ) ) as $file )
+{
+    if( basename( $file ) === 'dialog.js' )
+        continue;
+    foreach( file( $file ) as $n => $line )
+    {
+        $asks += preg_match_all( '/(?<![\w.$])(ask|askText|askChoice)\(/', $line, $m, PREG_OFFSET_CAPTURE );
+        foreach( $m[0] as $x )
+            if( substr( $line, max( 0, $x[1] - 6 ), 6 ) !== 'await ' )
+                $noWait[] = basename( $file ) . ':' . ( $n + 1 );
+        if( preg_match( '/(?<![\w.$])(confirm|prompt|alert)\(/', $line ) )
+            $browser[] = basename( $file ) . ':' . ( $n + 1 );
+    }
+}
+eq( array( $asks > 50, $noWait, $browser ), array( TRUE, array(), array() ), 'questions: every one is waited for, none of the browser' );
+// Return answers a question with its button, also a deletion; only what can not be repaired has "Cancel" chosen
+$dialogJs = (string)file_get_contents( $viewer . '/js/dialog.js' );
+eq( array( substr_count( $dialogJs, "'data-first': careful," ), substr_count( $dialogJs, "'data-first': !careful," ), substr_count( $dialogJs, "'data-first': danger" ) ), array( 1, 1, 0 ), 'questions: Return answers with the button of the question' );
+// a table in a window of its own (.tablewrap) keeps its header; "table.plain" alone has none that stays
+eq( preg_match( '/^\\.tablewrap table\\.plain thead th \\{ position: sticky; top: 0;/m', (string)file_get_contents( $viewer . '/style.css' ) ), 1, 'tables: the header stays while a long table is scrolled' );
+// Account: every card has its section in the menu (a card without one would stand above every section)
+$accountJs = (string)file_get_contents( $viewer . '/js/account.js' );
+$sec = substr( $accountJs, strpos( $accountJs, 'const ACCOUNT_SECTIONS' ), strpos( $accountJs, '];', strpos( $accountJs, 'const ACCOUNT_SECTIONS' ) ) - strpos( $accountJs, 'const ACCOUNT_SECTIONS' ) );
+preg_match_all( "/\\['[a-z-]+', '([^']+)', '[^']+'\\]/", $sec, $titles );
+$page = substr( $accountJs, strpos( $accountJs, 'async function showAccount(' ) );
+preg_match_all( "/nodes\\.push\\(.*?(?:el\\('h2', \\{ text: |auditCard\\('audit', )'([^']+)'/s", $page, $cards );
+$missing = array_values( array_filter( $cards[1], function( $t ) use ( $titles ) { foreach( $titles[1] as $x ) if( $t === $x || strpos( $t, $x . ' (' ) === 0 ) return FALSE; return TRUE; } ) );
+eq( array( count( $titles[1] ), count( $cards[1] ) >= 10, $missing ), array( 15, TRUE, array() ), 'account: every card has its section in the menu' );
 // a reload stays where the user is: the address names the place (setPlace) and the start reads it
 $appJs = (string)file_get_contents( $viewer . '/app.js' );
 eq( array( strpos( $appJs, 'function setPlace(' ) !== FALSE, strpos( $appJs, "if (h.get('project'))" ) !== FALSE, strpos( $appJs, "h.get('page') === 'account'" ) !== FALSE,

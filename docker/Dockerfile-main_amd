@@ -1,13 +1,13 @@
-ARG IMAGE=ubuntu:22.04
+ARG IMAGE=ubuntu:26.04
 # the composer dependencies of composer.json (phpseclib 3 for SSH) - copied to vendor/ below
-FROM composer:2 AS vendor
+FROM composer:2.11.4 AS vendor
 WORKDIR /app
-COPY composer.json ./
+COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-interaction --no-progress --ignore-platform-reqs --optimize-autoloader
 
 FROM ${IMAGE}
 
-ARG php_var="8.1"
+ARG php_var="8.5"
 ARG user_var="root"
 
 SHELL ["/bin/bash", "-c"]
@@ -37,7 +37,6 @@ RUN DEBIAN_FRONTEND=noninteractive apt install -y \
 
 WORKDIR /tools/pan-os-php
 
-COPY appid-toolbox ./appid-toolbox
 COPY lib ./lib
 COPY --from=vendor /app/vendor ./vendor
 COPY git-php ./git-php
@@ -47,7 +46,7 @@ COPY tests ./tests
 
 # PHP library of pan-os-php
 RUN echo 'include_path = "/usr/share/php:/tools/pan-os-php"' >> /etc/php/$php_var/cli/php.ini
-RUN chmod -R 777 /tools/pan-os-php
+RUN chmod -R 755 /tools/pan-os-php
 
 # UTIL alias for pan-os-php
 RUN cat /tools/pan-os-php/utils/alias.sh >> /$user_var/.bashrc

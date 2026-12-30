@@ -29,6 +29,8 @@
  * state folder:
  *   config.xml      the configuration it starts with ( Panorama or firewall - <devices><entry><device-group> decides )
  *   key             the API key it accepts ( X-PAN-KEY header or key= )
+ *   devices.xml     Panorama, optional: the answer <devices>…</devices> of "show devices all"; "connected" holds the entries with
+ *                   <connected>yes</connected> only
  *   candidate.xml   written after every changing request: the candidate configuration now
  *   requests.jsonl  every request: type, action, xpath, cmd, answer status, message of an error
  *   reset           when this file exists, the next request starts again from config.xml ( and the file is removed )
@@ -180,7 +182,16 @@ function mockAnswer( DOMDocument $doc, array $p, array $headers, string $state )
         if( strpos( $cmd, '<show><config>' ) === 0 )
             return $ok( $doc->saveXML( $doc->documentElement ) );
         if( strpos( $cmd, '<show><devices>' ) === 0 )
-            return $ok( '<devices/>' );
+        {
+            $devices = new DOMDocument();
+            if( !is_file( $state . '/devices.xml' ) )
+                return $ok( '<devices/>' );
+            $devices->load( $state . '/devices.xml' );
+            if( strpos( $cmd, '<connected' ) !== FALSE )
+                foreach( iterator_to_array( ( new DOMXPath( $devices ) )->query( '/devices/entry[not(connected="yes")]' ) ) as $n )
+                    $n->parentNode->removeChild( $n );
+            return $ok( $devices->saveXML( $devices->documentElement ) );
+        }
         // every other operational command: an empty answer ( logged - the test lists them )
         return array( 'success', '<response status="success"><result/></response>', 'op not simulated: ' . substr( $cmd, 0, 120 ), FALSE );
     }

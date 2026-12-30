@@ -258,6 +258,123 @@ class SCMCommon
         $location->xmlroot->setAttribute( 'display-name', $displayName );
     }
 
+    /**
+     * attribute of the entry of a Prisma Access deployment ( device/cloud/entry ): "yes" set up, "no" not set up; without
+     * it nothing says it. Part of the file only, never sent to SCM ( as scm-not-read )
+     */
+    const DEPLOYED_ATTRIBUTE = 'scm-deployed';
+
+    /** @param bool|null $deployed null: not known */
+    public static function setDeployed( DeviceCloud $cloud, ?bool $deployed ): void
+    {
+        if( $deployed === null )
+            $cloud->xmlroot->removeAttribute( self::DEPLOYED_ATTRIBUTE );
+        else
+            $cloud->xmlroot->setAttribute( self::DEPLOYED_ATTRIBUTE, $deployed ? 'yes' : 'no' );
+    }
+
+    /** is a Prisma Access deployment set up? null: nothing says it */
+    public static function deployed( DeviceCloud $cloud ): ?bool
+    {
+        return array( 'yes' => TRUE, 'no' => FALSE )[$cloud->xmlroot->getAttribute( self::DEPLOYED_ATTRIBUTE )] ?? null;
+    }
+
+    /** the folder below 'All' that holds the firewalls: folder_level 0 */
+    const NGFW_FOLDER = 'ngfw-shared';
+
+    /**
+     * the folders, Prisma Access deployments and firewalls of an SCM configuration as a tree: a folder, then what is in it,
+     * the ones of the same parent by name
+     * @return array spl_object_id => array( 'depth' => 0 for 'All', 'path' => names from the top to this one,
+     *               'folder_level' => 0 for ngfw-shared, 1 for a folder in it, …; null: any other place,
+     *               'firewalls' => list of DeviceOnPrem directly in this folder ( a firewall: itself ) ), in the order of the tree
+     */
+    public static function folderTree( $pan ): array
+    {
+        $children = array();
+        $roots = array();
+        foreach( array( 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems' ) as $m )
+            if( is_object( $pan ) && method_exists( $pan, $m ) )
+                foreach( $pan->$m() as $place )
+                {
+                    $parent = $place->parentContainer ?? null;
+                    if( is_object( $parent ) && $parent !== $place )
+                        $children[spl_object_id( $parent )][] = $place;
+                    else
+                        $roots[] = $place;
+                }
+        $byName = function( $a, $b ) { return strnatcasecmp( $a->name(), $b->name() ) ?: strcmp( $a->name(), $b->name() ); };
+        $tree = array();
+        $add = function( $place, array $path, ?int $level ) use ( &$add, &$tree, $children, $byName ) {
+            $id = spl_object_id( $place );
+            if( isset( $tree[$id] ) )
+                return;
+            $below = $children[$id] ?? array();
+            usort( $below, $byName );
+            $isFolder = $place instanceof Container;
+            $level = !$isFolder ? null : ( $place->name() === self::NGFW_FOLDER ? 0 : ( $level === null ? null : $level + 1 ) );
+            $path[] = $place->name();
+            $tree[$id] = array( 'depth' => count( $path ) - 1, 'path' => $path, 'folder_level' => $level,
+                'firewalls' => $place instanceof DeviceOnPrem ? array( $place ) : array_values( array_filter( $below, function( $p ) { return $p instanceof DeviceOnPrem; } ) ) );
+            foreach( $below as $p )
+                $add( $p, $path, $level );
+        };
+        usort( $roots, $byName );
+        foreach( $roots as $place )
+            $add( $place, array(), null );
+        return $tree;
+    }
+
+    /**
+     * attributes of the entry of a firewall ( device/on-prem/entry ), as SCM lists the device: model and PAN-OS version it
+     * runs. Without them nothing says it. Part of the file only, never sent to SCM
+     */
+    const MODEL_ATTRIBUTE = 'model';
+    const SOFTWARE_VERSION_ATTRIBUTE = 'software-version';
+
+    /** @param array $entry the firewall in the folder / device list of SCM: what it does not say stays as it is */
+    public static function setFirewallFacts( DeviceOnPrem $firewall, array $entry ): void
+    {
+        foreach( array( 'model' => self::MODEL_ATTRIBUTE, 'software_version' => self::SOFTWARE_VERSION_ATTRIBUTE ) as $field => $attribute )
+            if( is_string( $entry[$field] ?? null ) && trim( $entry[$field] ) !== '' )
+                $firewall->xmlroot->setAttribute( $attribute, trim( $entry[$field] ) );
+    }
+
+    /** the model of a firewall ( PA-440 ); null: nothing says it */
+    public static function firewallModel( DeviceOnPrem $firewall ): ?string
+    {
+        $v = $firewall->xmlroot->getAttribute( self::MODEL_ATTRIBUTE );
+        return $v !== '' ? $v : null;
+    }
+
+    /** the PAN-OS version a firewall runs; null: nothing says it */
+    public static function firewallSoftwareVersion( DeviceOnPrem $firewall ): ?string
+    {
+        $v = $firewall->xmlroot->getAttribute( self::SOFTWARE_VERSION_ATTRIBUTE );
+        return $v !== '' ? $v : null;
+    }
+
+    /**
+     * attribute of the entry of a snippet: "readonly", the type the snippet list of SCM gives it - the tenant can not edit it,
+     * e.g. a snippet another tenant shares. Its objects are not predefined. Part of the file only, never sent to SCM
+     */
+    const SNIPPET_TYPE_ATTRIBUTE = 'scm-type';
+
+    /** @param mixed $type the type of the snippet list; only "readonly" is kept ( predefined: Snippet::setPredefined() ) */
+    public static function setSnippetType( Snippet $snippet, $type ): void
+    {
+        if( $type === 'readonly' )
+            $snippet->xmlroot->setAttribute( self::SNIPPET_TYPE_ATTRIBUTE, $type );
+        else
+            $snippet->xmlroot->removeAttribute( self::SNIPPET_TYPE_ATTRIBUTE );
+    }
+
+    /** can the tenant not edit this snippet, as the snippet list of SCM says? */
+    public static function isReadonlySnippet( Snippet $snippet ): bool
+    {
+        return $snippet->xmlroot->getAttribute( self::SNIPPET_TYPE_ATTRIBUTE ) === 'readonly';
+    }
+
     public static function displayName( $location ): ?string
     {
         if( !is_object( $location ) || !isset( $location->xmlroot ) || !( $location->xmlroot instanceof DOMElement ) )

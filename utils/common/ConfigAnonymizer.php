@@ -66,6 +66,16 @@ class ConfigAnonymizer
     /** element names with a host name */
     const HOST_TAGS = array( 'hostname', 'host-name', 'device-name', 'devicename', 'system-name' );
 
+    /** element names / keys with a name a person gave: a tenant, a label, the display name of a vsys, folder, firewall */
+    const DISPLAY_TAGS = array( 'display-name', 'tenant-name', 'labels' );
+
+    /** attributes that hold a name: display-name (SCM: folder, snippet, host name of a firewall), loc (device group), ptpl (template) */
+    const NAME_ATTRIBUTES = array( 'loc' => 'device-group', 'ptpl' => 'template' );
+
+    /** attributes that hold nothing of the customer; any other one is replaced like an entry name */
+    const KEEP_ATTRIBUTES = array( 'uuid', 'id', 'version', 'detail-version', 'urldb', 'dirtyId', 'time', 'src', 'buckbeak', 'fawkes',
+        'predefined', 'model', 'software-version', 'scm-type', 'scm-deployed', 'scm-not-read' );
+
     /** names / values that are kept (PAN-OS keywords, predefined objects that are not in predefined.xml, SCM containers) */
     const KEEP = array( 'any', 'all', 'none', 'yes', 'no', 'default', 'shared', 'predefined', 'panorama', 'localhost.localdomain',
         'enable', 'disable', 'alert', 'allow', 'deny', 'drop', 'block', 'continue', 'override', 'sinkhole', 'reset-both',
@@ -101,7 +111,9 @@ class ConfigAnonymizer
     private $nameKinds = array();
     /** caches */
     private $map = array( 'fqdn' => array(), 'label' => array(), 'ip' => array(), 'mac' => array(), 'serial' => array(),
-        'text' => array(), 'user' => array() );
+        'host' => array(), 'display' => array(), 'user' => array() );
+    /** folder name of the export of a named folder / snippet / firewall ("Site_Berlin") => the one of its pseudonym */
+    private $slugs = null;
     private $bitCache = array();
     private $used = array();
     private $keep = array();
@@ -338,6 +350,32 @@ class ConfigAnonymizer
         return $this->map['user'][$u];
     }
 
+    /** the name shown for something ( display name, label, name of the tenant ): the pseudonym of the name when it is one */
+    private function displayName( $d ): ?string
+    {
+        if( isset($this->names[$d]) )
+            return $this->names[$d];
+        if( $this->isKept($d) )
+            return null;
+        if( !isset($this->map['display'][$d]) )
+        {
+            $this->remember( $d );
+            $this->count( 'display-names' );
+            $this->map['display'][$d] = $this->pseudo( 'name-', 'display', $d );
+        }
+        return $this->map['display'][$d];
+    }
+
+    private function host( $t ): string
+    {
+        if( !isset($this->map['host'][$t]) )
+        {
+            $this->remember( $t );
+            $this->map['host'][$t] = $this->pseudo( 'host-', 'host', strtolower($t) );
+        }
+        return $this->map['host'][$t];
+    }
+
     private function label( $l )
     {
         $k = strtolower( $l );
@@ -373,7 +411,9 @@ class ConfigAnonymizer
             $out = ( $labels[$i] === '*' ? '*' : 'l' . $this->h( 'fqdn', $parent, 6 ) ) . '.' . $out;
         }
         $this->remember( $f );
-        $this->remember( $labels[$n - 2] . '.' . $labels[$n - 1] );
+        // the domain of the vendor is in every configuration ( urldb="paloaltonetworks.com" ): nothing of the customer
+        if( $labels[$n - 2] . '.' . $labels[$n - 1] !== 'paloaltonetworks.com' )
+            $this->remember( $labels[$n - 2] . '.' . $labels[$n - 1] );
         $this->count( 'fqdn' );
         return $this->map['fqdn'][$f] = $out;
     }
@@ -606,7 +646,20 @@ class ConfigAnonymizer
             elseif( in_array( $a->name, array( 'serial', 'hostname', 'ip-address', 'tsg_id', 'tenant' ), TRUE ) )
             {
                 $v = $this->value( $a->value, TRUE );
+                if( $v === null && $a->name === 'hostname' && !$this->isKept( $a->value ) )
+                    $v = $this->host( $a->value );
                 $e->setAttribute( $a->name, $v === null ? $a->value : $v );
+            }
+            elseif( trim( $a->value ) !== '' && !in_array( $a->name, self::KEEP_ATTRIBUTES, TRUE ) )
+            {
+                if( $a->name === 'display-name' )
+                    $v = $this->displayName( trim( $a->value ) );
+                elseif( isset(self::NAME_ATTRIBUTES[$a->name]) )
+                    $v = $this->name( $a->value, self::NAME_ATTRIBUTES[$a->name] );
+                else
+                    $v = $this->names[$a->value] ?? $this->value( $a->value, TRUE );
+                if( $v !== null )
+                    $e->setAttribute( $a->name, $v );
             }
         }
 
@@ -624,7 +677,9 @@ class ConfigAnonymizer
             $text = $e->textContent;
             if( $text === '' )
                 return;
-            $new = $this->elementText( $e->nodeName, $text );
+            // the tag of an object, also one no <tag> defines
+            $isTag = $e->nodeName === 'member' && $e->parentNode instanceof DOMElement && $e->parentNode->nodeName === 'tag';
+            $new = $isTag ? $this->name( trim( $text ), 'tag' ) : $this->elementText( $e->nodeName, $text );
             if( $new !== null && $new !== $text )
             {
                 while( $e->firstChild )
@@ -678,8 +733,8 @@ class ConfigAnonymizer
         }
         if( $tag === 'timezone' )
             return 'UTC';
-        if( $tag === 'display-name' )
-            return $this->names[$t] ?? ( $this->isKept($t) ? null : $this->pseudo( 'name-', 'display', $t ) );
+        if( in_array( $tag, self::DISPLAY_TAGS, TRUE ) )
+            return $this->displayName( $t );
         if( in_array( $tag, self::HOST_TAGS, TRUE ) )
         {
             if( $this->isKept($t) )
@@ -687,8 +742,7 @@ class ConfigAnonymizer
             $v = $this->value( $t, TRUE );
             if( $v !== null )
                 return $v;
-            $this->remember( $t );
-            return $this->pseudo( 'host-', 'host', strtolower($t) );
+            return $this->host( $t );
         }
         if( $tag === 'domain' || $tag === 'search-domain' || $tag === 'dns-suffix' || $tag === 'realm' )
         {
@@ -835,8 +889,45 @@ class ConfigAnonymizer
         $k = strtolower( (string)$key );
         if( in_array( $k, self::JSON_KEEP_KEYS, TRUE ) && !isset($this->names[$data]) )
             return $data;
+        // the tags of an object, also one the export does not define
+        if( $k === 'tag' && trim( $data ) !== '' )
+            return $this->name( trim( $data ), 'tag' ) ?? $data;
+        // a file of the export / a request of it ( manifest.json ): "config/folders/<folder>/…", "…?snippet=<snippet>"
+        if( preg_match( '#(^|/)(folders|snippets|devices)/.#', $data ) && !preg_match( '#^[a-z]+://#i', $data ) )
+            return $this->exportPath( $data );
+        if( preg_match( '#^/\S*\?#', $data ) )
+            return preg_replace_callback( '#([?&](?:folder|snippet|device)=)([^&]+)#', function( $m ) {
+                $n = $this->name( urldecode( $m[2] ), 'folder' );
+                return $m[1] . ( $n === null ? $m[2] : $n );
+            }, $data );
         $new = $this->elementText( str_replace( '_', '-', $k ), $data );
         return $new === null ? $data : $new;
+    }
+
+    /** the path of a file of an SCM export: the folder of a folder / snippet / firewall gets the one of its pseudonym */
+    public function exportPath( string $path ): string
+    {
+        if( $this->slugs === null )
+        {
+            $this->slugs = array();
+            foreach( $this->names as $n => $p )
+            {
+                $slug = PanSCMExportConnector::slug( (string)$n );
+                if( $slug !== '_' && !$this->isKept( $n ) )
+                    $this->slugs[$slug] = PanSCMExportConnector::slug( $p );
+            }
+        }
+        $parts = explode( '/', $path );
+        foreach( $parts as $i => $part )
+        {
+            // a file name is the kind of the objects in it ( 20_addresses.json )
+            $isPlace = $i > 0 && in_array( $parts[$i - 1], array( 'folders', 'snippets', 'devices' ), TRUE ) && ( $i < count( $parts ) - 1 || strpos( $part, '.' ) === FALSE );
+            if( !$isPlace || $this->isKept( str_replace( '_', ' ', $part ) ) || $this->isKept( $part ) )
+                continue;
+            $this->remember( $part );
+            $parts[$i] = $this->slugs[$part] ?? $this->pseudo( 'c-', 'slug', $part );
+        }
+        return implode( '/', $parts );
     }
 
     // ------------------------------------------------------------------ checks
@@ -901,6 +992,6 @@ class ConfigAnonymizer
     public function mapping()
     {
         return array( 'names' => $this->names, 'fqdn' => $this->map['fqdn'], 'ip' => $this->map['ip'],
-            'users' => $this->map['user'], 'serials' => $this->map['serial'], 'mac' => $this->map['mac'] );
+            'users' => $this->map['user'], 'hosts' => $this->map['host'], 'display-names' => $this->map['display'], 'serials' => $this->map['serial'], 'mac' => $this->map['mac'] );
     }
 }

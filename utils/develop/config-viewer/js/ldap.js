@@ -118,12 +118,12 @@ async function ldapTab(base, pid, p, owner, versions) {
                         await api('POST', base + '/ldap/runs', { qid: q.qid }); await redraw(); message('LDAP query queued');
                     }) }),
                     why || noAccount || versions.length === 0 ? null : el('span', {}, el('button', { type: 'button', text: 'Check the users of the rules', title: 'type=rule actions=user-check-ldap with the server, bind user, base DN and attribute of this query', onclick: () => run(async () => {
-                        if (act.value === 'remove' && !confirm('Remove the users that are not in the LDAP any more from the security rules? The result is a new configuration (Result as new version) - the version itself stays.')) return;
+                        if (act.value === 'remove' && !(await ask('Remove the users that are not in the LDAP any more from the security rules? The result is a new configuration (Result as new version) - the version itself stays.'))) return;
                         await api('POST', base + '/configs/' + v.value + '/ldap-users/runs', { qid: q.qid, action: act.value }); await redraw(); message('check queued');
                     }) }), ' of ', v, ' ', act),
                     el('button', { type: 'button', text: 'Edit', onclick: () => { fill(q); f.name.focus(); } }),
                     el('button', { class: 'danger', type: 'button', text: 'Delete', onclick: () => run(async () => {
-                        if (!confirm('Delete the LDAP query ' + q.name + '?')) return;
+                        if (!(await ask('Delete the LDAP query ' + q.name + '?'))) return;
                         await api('DELETE', 'ldap/' + q.qid); await redraw();
                     }) }))));
         }));

@@ -166,12 +166,8 @@ These UTIL scripts can help to manipulate/improve PAN-OS config files or help au
 
 APP-ID ToolBox
 ---
-These script are available since 2016 and were the first automatic Palo Alto Networks APP-id migration tools.
-- pan-os-php type=appid-toolbox phase=rule-marker
-- pan-os-php type=appid-toolbox phase=report-generator
-- pan-os-php type=appid-toolbox phase=rule-activation
-- pan-os-php type=appid-toolbox phase=rule-cleaner
-- pan-os-php type=appid-toolbox phase=rule-cloner
+`type=appid-toolbox` (from port based rules to App-ID rules) is not part of pan-os-php any more. It is a licensed plug-in:
+[Licences and plug-ins](utils/develop/config-viewer/docs/4-licences-and-plug-ins.md).
 
 
 UTIL scripts under Development

@@ -45,14 +45,16 @@ async function mergerTab(base, pid, canWrite, versions) {
         filter: el('input', { placeholder: '(from has trust)', autocomplete: 'off', spellcheck: false }), additional: multi(RULEMERGER_ADDITIONAL),
         reportTypes: el('input', { value: 'any', placeholder: 'any or address,service,…', autocomplete: 'off', spellcheck: false }), mergecheck: el('input', { type: 'checkbox', checked: true }),
     };
+    // settings that are needed now and then: folded
+    const more = (...x) => el('details', { class: 'moreopts' }, el('summary', { text: 'More settings' }), ...x);
     const groups = {
         // first the settings in one row (as rule-merger), then the object types over the whole width, left to right
-        'object-merger': el('div', {}, el('div', { class: 'row' }, field('Location', f.location), field('DupAlgorithm', f.dup),
-            field('pickFilter', f.pick), field('excludeFilter', f.exclude), field('mergeCountLimit', f.limit), field('allowMergingWithUpperLevel', f.upper)),
-            el('div', { class: 'row wide' }, groupField('Object types (none ticked = any)', f.objecttype))),
-        'rule-merger': el('div', {}, el('div', { class: 'row' }, field('Location', f.rlocation), field('Method', f.method), field('Rule base', f.rulebase), field('mergeDenyRules', f.deny),
-            field('stopMergingIfDenySeen', f.stopDeny), field('mergeAdjacentOnly', f.adjacent), field('filter', f.filter)),
-            el('div', { class: 'row wide' }, groupField('additionalMatch (none ticked = none)', f.additional))),
+        'object-merger': el('div', {}, el('div', { class: 'row' }, field('Location', f.location), field('DupAlgorithm', f.dup)),
+            el('div', { class: 'row wide' }, groupField('Object types (none ticked = any)', f.objecttype)),
+            more(el('div', { class: 'row' }, field('pickFilter', f.pick), field('excludeFilter', f.exclude), field('mergeCountLimit', f.limit), field('allowMergingWithUpperLevel', f.upper)))),
+        'rule-merger': el('div', {}, el('div', { class: 'row' }, field('Location', f.rlocation), field('Method', f.method), field('Rule base', f.rulebase), field('filter', f.filter)),
+            more(el('div', { class: 'row' }, field('mergeDenyRules', f.deny), field('stopMergingIfDenySeen', f.stopDeny), field('mergeAdjacentOnly', f.adjacent)),
+                el('div', { class: 'row wide' }, groupField('additionalMatch (none ticked = none)', f.additional)))),
         'merger-possible-report': el('div', { class: 'row' }, field('Object types', f.reportTypes), field('mergecheck (would the merge change what a firewall receives)', f.mergecheck)),
     };
     const opts = el('div', {});
@@ -89,7 +91,7 @@ async function mergerTab(base, pid, canWrite, versions) {
             el('td', {}, el('div', { class: 'row' },
                 r.state === 'done' ? el('button', { type: 'button', class: 'primary', text: 'Show report', onclick: () => run(() => showMergerReport(base, r, out)) }) : null,
                 r.state === 'done' && canWrite && r.type !== 'merger-possible-report' ? el('button', { type: 'button', text: 'Result as new version', onclick: () => run(async () => {
-                    if (!confirm('Save the result configuration of this ' + r.type + ' run as a new version? The version it ran on stays.')) return;
+                    if (!(await ask('Save the result configuration of this ' + r.type + ' run as a new version? The version it ran on stays.'))) return;
                     await api('POST', base + '/runs/' + r.jid + '/save', {}); await showProject(pid); message('the result of the merger is a new version');
                 }) }) : null,
                 r.state === 'done' ? fileLink(r, 'merger.html', 'HTML') : null,
@@ -101,7 +103,7 @@ async function mergerTab(base, pid, canWrite, versions) {
                 canWrite || r.user === state.user ? el('button', { type: 'button', class: 'danger', text: r.state === 'queued' || r.state === 'running' ? 'Cancel' : 'Delete',
                     onclick: () => run(async () => {
                         const open = r.state === 'queued' || r.state === 'running';
-                        if (!confirm(open ? 'Cancel this ' + r.type + ' run?' : 'Delete this ' + r.type + ' run with its report and result configuration? A version saved from it stays.')) return;
+                        if (!(await ask(open ? 'Cancel this ' + r.type + ' run?' : 'Delete this ' + r.type + ' run with its report and result configuration? A version saved from it stays.'))) return;
                         await api('DELETE', base + '/runs/' + r.jid);
                         if (out.dataset.jid === r.jid) out.replaceChildren();
                         message(open ? 'run cancelled' : 'run deleted'); await redraw();

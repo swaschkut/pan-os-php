@@ -97,7 +97,7 @@ async function showSystem(v) {
                     });
                     return el('div', { class: 'sysentry' },
                         x.kind === 'settings' ? null : el('div', { class: 'sysname' }, e.name, ed ? el('button', { type: 'button', class: 'small danger', text: 'Delete', style: 'margin-left:.6em',
-                            onclick: () => { if (confirm('Delete ' + e.name + ' of ' + x.name + '?')) sysChange(x, 'delete', e.name, '', ''); } }) : null),
+                            onclick: async () => { if (await ask('Delete ' + e.name + ' of ' + x.name + '?')) sysChange(x, 'delete', e.name, '', ''); } }) : null),
                         rows.length ? el('table', { class: 'objfields' }, el('tbody', {}, rows)) : el('p', { class: 'muted', text: '(empty)' }),
                         ed ? addField(x, ent) : null,
                         (e.references || []).length ? el('p', { class: 'muted', text: 'references: ' + e.references.map(rf => rf.kind + ' ' + rf.name).join(', ') }) : null);
@@ -124,21 +124,54 @@ async function showSystem(v) {
     await draw();
 }
 
-async function openObject(v, r) {
+// the fields of a rule that are shown only when they are set (or with "Show all fields"): the form of a rule has more than 30
+const RULE_RARE = ['tag', 'disabled', 'move', 'before', 'after', 'sourcenegated', 'destinationnegated', 'source_user', 'category', 'logstart', 'schedule', 'ruletype', 'hip', 'qos', 'dsri', 'target', 'tnegate', 'uuid'];
+function ruleFieldSet(f) {
+    if (!RULE_RARE.includes(f.key) && !f.key.startsWith('sp-')) return true;
+    if (['move', 'before', 'after', 'uuid'].includes(f.key)) return false;
+    if (Array.isArray(f.value)) return f.value.length > 0;
+    if (f.value && typeof f.value === 'object') return Object.values(f.value).some(x => x !== '');
+    return !['', 'no', 'any', 'universal', undefined, null].includes(f.value);
+}
+/**
+ * one object with its fields, references, XML and history: beside the list (v.panel), or as a window - a narrow browser
+ * window, or asWindow (button of the panel)
+ */
+async function openObject(v, r, asWindow) {
     const { base, canWrite, devtype, fetchObject, load, locationInfo, openLink, refsTable, ruletype, setStatus, spTypeOf } = v;
+    const host = asWindow ? null : v.panel;
+    const no = v.openNo = (v.openNo || 0) + 1;
+    v.select(r);
     // the generic window shows the list row when the object can not be read on its own (e.g. a type without a name filter)
     let obj = v.cur.window === 'generic' ? await fetchObject(r.name, r.location, r.template, r.profile, r.type).catch(() => ({ row: r, model: null }))
         : await fetchObject(r.name, r.location, r.template, r.profile, r.type);
+    if (no !== v.openNo) return;   // meanwhile another row was clicked
+    if (v.open) v.open.close();
+    v.select(r);
     // a read-only object (temporary, predefined, GlobalProtect gateway tunnel - pan-os-php CallContext::readOnlyReason):
     // every field read only, also for a member with write
     const writable = canWrite && !obj.row.readonly;
     const offered = state.meta.types[v.cur.type].actions || {};
     const done = {}, errors = {}, pending = {}, hints = {};
-    const box = el('div', { class: 'objwin', role: 'dialog', 'aria-modal': 'true', 'aria-label': v.cur.label + ' ' + r.name });
-    const overlay = el('div', { class: 'objoverlay', onclick: (ev) => { if (ev.target === overlay) close(); } }, box);
-    const onKey = (ev) => { if (ev.key === 'Escape') close(); };
-    let changed = false;
-    function close() { document.removeEventListener('keydown', onKey); overlay.remove(); if (changed) run(() => load(true)); }
+    const box = el('div', host ? { class: 'objwin objpanel' } : { class: 'objwin', role: 'dialog', 'aria-modal': 'true', 'aria-label': v.cur.label + ' ' + r.name });
+    const overlay = host ? null : el('div', { class: 'objoverlay', onclick: (ev) => { if (ev.target === overlay) close(); } }, box);
+    // the panel: not while a window (multi-edit, system settings, …) is open above it
+    const onKey = (ev) => { if (!box.isConnected) document.removeEventListener('keydown', onKey); else if (ev.key === 'Escape' && !(host && document.querySelector('.objoverlay'))) close(); };
+    let changed = false, reload = null;
+    function close() {
+        document.removeEventListener('keydown', onKey);
+        clearTimeout(reload);
+        if (v.open === handle) v.open = null;
+        v.select(null);
+        if (host) { host.replaceChildren(); host.hidden = true; host.parentElement.classList.remove('withpanel'); } else overlay.remove();
+        if (changed) run(() => load(true, true));
+    }
+    // the object again after a change made elsewhere (undo, an action on the list)
+    async function refresh() {
+        try { obj = await fetchObject(obj.row.name, obj.row.location, obj.row.template, obj.row.profile, obj.row.type); } catch (e) { if (v.cur.window !== 'generic') close(); return; }
+        if (box.isConnected) render();
+    }
+    const handle = { close, refresh };
     async function apply(f, actions) {
         const body = { type: v.cur.type, location: obj.row.location, filter: '(name eq ' + obj.row.name + ')', actions, field: f.key };
         if (obj.row.template) {
@@ -153,6 +186,8 @@ async function openObject(v, r) {
         const res = await api('POST', base() + '/change', body);
         setStatus(Object.assign({ loaded: true }, res.status));
         state.cache.clear(); changed = true;
+        // beside the list: the list shows the change at once (several quick changes: once)
+        if (host) { clearTimeout(reload); reload = setTimeout(() => { changed = false; run(() => load(true, true)); }, 400); }
         done[f.key] = actions;
         return res;
     }
@@ -267,18 +302,24 @@ async function openObject(v, r) {
     function render() {
         const picks = FIELD_PICKS[v.cur.window] || {};
         const fields = windowFields(v.cur.window, obj.row, obj.model, { ruletype, locationInfo }).map(f => f && !f.pick && picks[f.key] ? Object.assign(f, { pick: picks[f.key] }) : f);
+        v.select(obj.row);
+        const isRule = v.cur.type === 'rule';
+        const shown = isRule && !state.ruleAllFields ? fields.filter(f => ruleFieldSet(f) || done[f.key] || errors[f.key] || pending[f.key]) : fields;
+        const more = isRule && (state.ruleAllFields || shown.length < fields.length) ? el('button', { type: 'button', class: 'small', text: state.ruleAllFields ? 'Show only the fields that are set' : 'Show all ' + fields.length + ' fields',
+            onclick: () => { state.ruleAllFields = !state.ruleAllFields; render(); } }) : '';
         box.replaceChildren(
             el('div', { class: 'objhead' }, el('h3', { text: (v.cur.one || v.cur.label) + ': ' + obj.row.name }), obj.row.template ? el('span', { class: 'badge', text: 'template ' + obj.row.template }) : null, el('span', { class: 'badge', text: locationLabel(locationInfo, obj.row.location) }),
+                host ? el('button', { type: 'button', class: 'objclose', text: '⤢', title: 'as a large window', 'aria-label': 'as a large window', onclick: () => run(() => openObject(v, obj.row, true)) }) : null,
                 el('button', { type: 'button', class: 'objclose', text: '✕', 'aria-label': 'close', onclick: close })),
             obj.row.readonly ? el('p', { class: 'badge', text: 'read only: ' + obj.row.readonly }) : '',   // replaceChildren writes null as text
-            el('table', { class: 'objfields' }, el('tbody', {}, fields.map(f => {
+            el('table', { class: 'objfields' }, el('tbody', {}, shown.map(f => {
                 const can = f.kind === 'buttons' || (writable && f.kind !== 'ro' && (f.needs || []).every(a => offered[a]));
                 return el('tr', {}, el('th', { text: f.label }), el('td', {}, control(f),
                     errors[f.key] ? el('div', { class: 'error', text: errors[f.key] }) : null,
                     done[f.key] ? el('div', { class: 'muted objact' }, '✓ ', el('code', { text: done[f.key] })) : null,
                     f.note && (f.kind === 'ro' || f.kind === 'list' || !can) ? el('div', { class: 'muted', text: f.note }) : null,
                     !writable || f.kind === 'ro' || can ? null : el('div', { class: 'muted', text: 'read only: no pan-os-php action for it here (' + (f.needs || []).filter(a => !offered[a]).join(', ') + ')' })));
-            }))),
+            }))), more,
             el('p', { class: 'muted', text: writable ? 'A field is applied when you leave it after a change (or press Enter) - as one pan-os-php action on this object; nothing is written until "Save as new version".' : 'read only' }),
             // replaceChildren() writes null as the text "null" - only the sections there are
             ...[objDetails(), objHierarchy(), objLinks(), objVariables(), objNatSecurity(), objRefs(), objXml(), objHistory()].filter(x => x),
@@ -758,6 +799,12 @@ async function openObject(v, r) {
     }
     render();
     document.addEventListener('keydown', onKey);
+    v.open = handle;
+    if (host) {
+        // the keyboard stays in the list (up / down, Enter: the next object)
+        host.replaceChildren(box); host.hidden = false; host.scrollTop = 0; host.parentElement.classList.add('withpanel');
+        return;
+    }
     document.body.append(overlay);
     const first = box.querySelector('input, select');
     if (first) first.focus();
@@ -814,7 +861,7 @@ async function openMultiEdit(v, c) {
         const a = act.value.trim();
         if (/^name-rename:/i.test(a) && !a.includes('$$')) throw new Error('renaming many objects needs a formula with $$current.name$$ (otherwise all get the same name)');
         const f = filterText();
-        if (!confirm('Run "' + a + '" on ' + matched + ' object(s)?' + (f ? '' : '\nNo filter: all objects of this type in the location.'))) return;
+        if (!(await ask('Run "' + a + '" on ' + matched + ' object(s)?' + (f ? '' : '\nNo filter: all objects of this type in the location.')))) return;
         const body = { type: c.type, location: loc.value || 'any', filter: f, actions: a, field: 'multi-edit' };
         if (c.ruletype) body.ruletype = c.ruletype;
         if (c.template) body.template = c.template;

@@ -192,6 +192,7 @@ class SOFTWARE_PREPARATION__
 
 
         $input_file_name = dirname(__FILE__)."/software/software_downloader_devices.txt";
+        PH::needWritableInstallation( $input_file_name );
         if( !file_exists($input_file_name) )
         {
             file_put_contents($input_file_name, $stringStart.$string.$stringEnd);

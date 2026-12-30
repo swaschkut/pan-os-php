@@ -1073,6 +1073,106 @@
           "response": []
         },
         {
+          "name": "search",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/search?q=web",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "web"
+                }
+              ]
+            },
+            "description": "Objects with this text in the name, value or description (an IP address: also the objects that contain it): `rows`, `total`."
+          },
+          "response": []
+        },
+        {
+          "name": "review (what the unsaved changes did)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "review"
+              ]
+            },
+            "description": "Write. Per unsaved change its entries before and after (XML)."
+          },
+          "response": []
+        },
+        {
+          "name": "findings (worth a look)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/findings?check=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "findings"
+              ],
+              "query": [
+                {
+                  "key": "check",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "What is often wrong or forgotten: `findings` (label, type, pan-os-php filter, count). check=1: also a large version that is not loaded yet."
+          },
+          "response": []
+        },
+        {
+          "name": "counts (objects per type)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/configs/{{cid}}/counts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "configs",
+                "{{cid}}",
+                "counts"
+              ]
+            },
+            "description": "Loads the version: `counts` (type, address/group, rule/<ruletype>, … → number of objects without predefined ones), `ms`."
+          },
+          "response": []
+        },
+        {
           "name": "locations",
           "request": {
             "method": "GET",
@@ -1450,7 +1550,7 @@
                 "save"
               ]
             },
-            "description": "Write. → the new version (its `cid` is stored in `cid`).",
+            "description": "Write. Optional `comment`: what the version is about. → the new version (its `cid` is stored in `cid`).",
             "body": {
               "mode": "raw",
               "raw": "{}",

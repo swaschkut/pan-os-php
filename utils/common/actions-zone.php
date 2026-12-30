@@ -722,7 +722,6 @@ ZoneCallContext::$supportedActions['exportToExcel'] = array(
         $addWhereUsed = FALSE;
         $addUsedInLocation = FALSE;
         $addResolveGroupIPCoverage = FALSE;
-        $addNestedMembers = FALSE;
 
         $optionalFields = &$context->arguments['additionalFields'];
 
@@ -735,9 +734,6 @@ ZoneCallContext::$supportedActions['exportToExcel'] = array(
         if( isset($optionalFields['ResolveIP']) )
             $addResolveGroupIPCoverage = TRUE;
 
-        if( isset($optionalFields['NestedMembers']) )
-            $addNestedMembers = TRUE;
-
         $headers = '<th>ID</th><th>template</th><th>template-stack</th><th>location</th><th>name</th><th>type</th><th>interfaces</th><th>log-setting</th><th>lfp-location</th><th>zone-protection-profile</th><th>zpp-template-stack</th><th>zpp-template</th>';
 
         if( $addWhereUsed )
@@ -746,8 +742,6 @@ ZoneCallContext::$supportedActions['exportToExcel'] = array(
             $headers .= '<th>location used</th>';
         if( $addResolveGroupIPCoverage )
             $headers .= '<th>ip resolution</th>';
-        if( $addNestedMembers )
-            $headers .= '<th>nested members</th>';
 
         $lines = '';
 
@@ -880,23 +874,20 @@ ZoneCallContext::$supportedActions['exportToExcel'] = array(
                 }
                 if( $addResolveGroupIPCoverage )
                 {
-                    $mapping = $object->getIP4Mapping();
-                    $strMapping = explode(',', $mapping->dumpToString());
-
-                    foreach( array_keys($mapping->unresolved) as $unresolved )
-                        $strMapping[] = $unresolved;
-
-                    $lines .= $context->encloseFunction($strMapping);
-                }
-                if( $addNestedMembers )
-                {
-                    if( $object->isGroup() )
+                    // the IP addresses of the interfaces of the zone (only a layer3 interface has some)
+                    $addresses = array();
+                    foreach( $object->attachedInterfaces !== null ? $object->attachedInterfaces->getAll() : array() as $interface )
                     {
-                        $members = $object->expand(TRUE);
-                        $lines .= $context->encloseFunction($members);
+                        if( method_exists( $interface, 'getLayer3IPv4Addresses' ) )
+                            $ips = $interface->type() === 'layer3' ? array_merge( $interface->getLayer3IPv4Addresses(), $interface->getLayer3IPv6Addresses() ) : array();
+                        elseif( method_exists( $interface, 'getIPv4Addresses' ) )
+                            $ips = array_merge( (array)$interface->getIPv4Addresses(), (array)$interface->getIPv6Addresses() );
+                        else
+                            $ips = array();
+                        foreach( $ips as $ip )
+                            $addresses[] = $interface->name() . ': ' . $ip;
                     }
-                    else
-                        $lines .= $context->encloseFunction('');
+                    $lines .= $context->encloseFunction( $addresses );
                 }
 
                 $lines .= "</tr>\n";
@@ -912,11 +903,10 @@ ZoneCallContext::$supportedActions['exportToExcel'] = array(
             array('type' => 'pipeSeparatedList',
                 'subtype' => 'string',
                 'default' => '*NONE*',
-                'choices' => array('WhereUsed', 'UsedInLocation', 'ResolveIP', 'NestedMembers'),
+                'choices' => array('WhereUsed', 'UsedInLocation', 'ResolveIP'),
                 'help' =>
                     "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n" .
-                    "  - NestedMembers: lists all members, even the ones that may be included in nested groups\n" .
-                    "  - ResolveIP\n" .
+                    "  - ResolveIP : list the IP addresses of the interfaces of the zone\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n"
             )

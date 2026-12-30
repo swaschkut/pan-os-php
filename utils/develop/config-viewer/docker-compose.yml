@@ -23,6 +23,16 @@ x-viewer: &viewer
   # run as the user "ubuntu" (docker/start.sh)
   user: "0:0"
   entrypoint: [ "/bin/bash", "/tools/pan-os-php/utils/develop/config-viewer/docker/start.sh" ]
+  # nothing of the image can be changed while it runs: only the data volume and /tmp (memory) can be written
+  read_only: true
+  tmpfs:
+    - "/tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777"
+    # an image before 2026-12-30 keeps the logins (PHP sessions) here
+    - "/var/lib/php/sessions:rw,noexec,nosuid,nodev,size=32m,mode=1733"
+  # what root needs in start.sh to hand over the volume and to become "ubuntu" - no other right; the PHP processes have none
+  cap_drop: [ "ALL" ]
+  cap_add: [ "CHOWN", "SETUID", "SETGID" ]
+  security_opt: [ "no-new-privileges" ]
   volumes:
     - data:/data
     # plug-ins that are not part of the image: VIEWER_PLUGINS_DIR = absolute path of the folder that holds them
@@ -88,7 +98,7 @@ services:
     # SELinux (Podman Desktop / Podman machine, Fedora, RHEL) does not let a container open the socket of the host
     # ("permission denied while trying to connect to the docker API") - not for this one: it is the only part with the
     # socket (whoever has it can start containers anyway); ignored where there is no SELinux (Docker Desktop, Colima)
-    security_opt: [ "label=disable" ]
+    security_opt: [ "no-new-privileges", "label=disable" ]
     environment:
       PANOSPHP_VIEWER_DATA: "/data"
       PANOSPHP_VIEWER_PLUGINS: "/plugins"

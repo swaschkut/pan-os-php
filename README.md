@@ -90,10 +90,18 @@ Use around 50 different predefined entry parts [e.g. address / service / tag / r
  
 
 
+MIGRATION
+============
+
+From another vendor to PAN-OS, from Panorama to Strata Cloud Manager, or from one SCM tenant to another:
+
+[README migration](READMEmigration.md)
+
+
 Docker build
 ============
 
-There are Dockerfiles available with OS: Ubuntu20/22 and CentOS 7/8
+The image uses Ubuntu 26.04 with PHP 8.5
 
 [README docker](https://github.com/swaschkut/pan-os-php/blob/main/READMEdocker.md)
 

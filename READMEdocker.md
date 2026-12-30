@@ -103,11 +103,16 @@ Start and re-enter your Docker Container without loosing PAN-OS API Key informat
 ```
 
 
+- files in the image: the code (`/tools/pan-os-php`) belongs to root, the user `ubuntu` reads and runs it, but can not change it. The few types that
+  keep files in the installation itself (`type=maxmind-update`, `type=download-predefined` without `predefined-out=`, `type=software-download`,
+  `type=software-preparation`, `type=license`, `type=protocoll-number-download`) say so and need `docker run --user root ...`
+- results in `/share` have the rights the container gives them; `-e PANOSPHP_UMASK=077`: only their owner can read them
+
 
 Docker build
 ============
 
-There are Dockerfiles available with OS: Ubuntu20/22/24 and CentOS 7
+The Dockerfiles use Ubuntu 26.04 or the PHP 8.5 image, pan-os-php needs PHP 8.5 (`docker/Dockerfile` is the one of the published image)
 
 For a quick start please use [WIKI docker](https://github.com/swaschkut/pan-os-php/wiki/docker)
 

@@ -28,8 +28,9 @@
  * Strata Cloud Manager / Prisma Access ( BuckbeakConf, FawkesConf ):
  *  - a firewall ( DeviceOnPrem ) reaches itself
  *  - a Prisma Access deployment ( DeviceCloud: Remote Networks, Service Connections, Mobile Users, … ) reaches
- *    itself. Every tenant holds these, deployed or not, and the configuration does not say which one is in use: it
- *    is counted as reached and marked "(not known)"
+ *    itself when it is set up. Every tenant holds these folders, set up or not; an export with the Prisma Access areas
+ *    says it ( PanSCMExportConnector::deploymentStates(), kept in the XML: SCMCommon::deployed() ): set up - reached,
+ *    not set up - nothing is reached, not said - counted as reached and marked "(not known)"
  *  - a folder ( Container ) reaches the firewalls and deployments in it and in the folders below it
  *  - a snippet reaches what the folders and devices reach that it is attached to
  * Panorama:
@@ -40,13 +41,13 @@
  */
 class ReachedDevices
 {
-    /** the mark of a Prisma Access deployment: the configuration does not say whether it is deployed */
+    /** the mark of a Prisma Access deployment: the configuration does not say whether it is set up */
     const NOT_KNOWN = ' (not known)';
 
     /**
      * @param object|null $location Container, DeviceCloud, DeviceOnPrem, Snippet, DeviceGroup, PanoramaConf ( shared ), …
      * @return array key => array( 'name' => text for a report, 'serial' => serial number or null, 'vsys' => array of
-     *               vsys names ( Panorama ) , 'known' => FALSE for a Prisma Access deployment ), sorted by key
+     *               vsys names ( Panorama ) , 'known' => FALSE for a Prisma Access deployment nothing says it is set up ), sorted by key
      */
     public static function ofLocation( $location ): array
     {
@@ -58,7 +59,11 @@ class ReachedDevices
         if( $class === 'DeviceOnPrem' )
             $result[$location->name()] = array( 'name' => $location->name(), 'serial' => $location->name(), 'vsys' => array(), 'known' => TRUE );
         elseif( $class === 'DeviceCloud' )
-            $result[$location->name()] = array( 'name' => $location->name() . self::NOT_KNOWN, 'serial' => null, 'vsys' => array(), 'known' => FALSE );
+        {
+            $deployed = SCMCommon::deployed( $location );
+            if( $deployed !== FALSE )
+                $result[$location->name()] = array( 'name' => $location->name() . ( $deployed === null ? self::NOT_KNOWN : '' ), 'serial' => null, 'vsys' => array(), 'known' => $deployed === TRUE );
+        }
         elseif( $class === 'Container' )
         {
             // ( the snippets are listed below 'All' as well: they are no place a configuration is pushed to )
@@ -231,8 +236,8 @@ class ReachedDevices
     /**
      * @param object|null $location
      * @return bool|null TRUE: nothing is reached ( a folder with no firewall and no Prisma Access deployment in it or
-     *                   below it, a snippet attached to no such place, a device group with no firewall in it or
-     *                   below it ); null: a location that is pushed nowhere by its nature ( firewall, template )
+     *                   below it - one that is not set up does not count -, a snippet attached to no such place, a
+     *                   device group with no firewall in it or below it ); null: a location that is pushed nowhere by its nature ( firewall, template )
      */
     public static function isUnused( $location )
     {
