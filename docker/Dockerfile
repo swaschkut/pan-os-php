@@ -61,7 +61,6 @@ WORKDIR /tools/pan-os-php
 
 # Rechte direkt beim Kopieren setzen statt spaeter mit "chmod -R 777"
 # (ein separates chmod -R dupliziert alle Dateien in einem neuen Layer)
-COPY --chmod=777 appid-toolbox ./appid-toolbox
 COPY --chmod=777 lib ./lib
 COPY --chmod=777 --from=vendor /app/vendor ./vendor
 COPY --chmod=777 git-php ./git-php

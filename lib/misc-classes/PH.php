@@ -3447,6 +3447,29 @@ class PH
             . ( count( $roots ) ? " (no migration base in: " . implode( ', ', $roots ) . ")" : "" );
     }
 
+    /**
+     * type=appid-toolbox: loads the class APPIDTOOLBOX from the plug-in appid
+     *   PANOSPHP_APPID=<folder of the plug-in>   not set: the mounted plug-in package appid
+     *                                            (PANOSPHP_PLUGIN_PACKAGES + PANOSPHP_LICENSE)
+     * @return string|null null: loaded; else why not
+     */
+    public static function appidToolboxLoad(): ?string
+    {
+        if( class_exists( 'APPIDTOOLBOX', FALSE ) )
+            return null;
+        $root = rtrim( trim( (string)getenv( 'PANOSPHP_APPID' ) ), '/' );
+        if( $root === '' && isset( PluginPackage::$files['appid'] ) )
+            $root = 'ppp://appid';
+        // ppp://<name> without a mounted package (no licence / PANOSPHP_PLUGIN_PACKAGES): not there
+        $scheme = preg_match( '#^([A-Za-z][A-Za-z0-9+.-]*)://#', $root, $m ) ? $m[1] : null;
+        if( $root === '' || ( $scheme !== null && !in_array( $scheme, stream_get_wrappers(), TRUE ) ) || !is_file( $root . '/lib/APPIDTOOLBOX.php' ) )
+            return "type=appid-toolbox needs the plug-in appid - it is not part of pan-os-php any more. "
+                . "Licensed package: PANOSPHP_PLUGIN_PACKAGES=<file>.ppp[:<file>.ppp] and PANOSPHP_LICENSE=<licence text>; "
+                . "or a folder: PANOSPHP_APPID=<folder of the plug-in>";
+        require_once $root . '/lib/APPIDTOOLBOX.php';
+        return null;
+    }
+
     public static function scmMigrationFile( string $relative ): ?string
     {
         $dir = getenv( 'PANOSPHP_SCM_MIGRATION' );
@@ -3741,7 +3764,12 @@ class PH
         }
 
         elseif( $type == "appid-toolbox" )
+        {
+            $why = self::appidToolboxLoad();
+            if( $why !== null )
+                derr( $why, null, FALSE );
             $util = new AppIDToolbox($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
+        }
 
         elseif( $type == "rule-compare" )
             $util = new RULE_COMPARE($type, $argv, $argc,$PHP_FILE." type=".$type, $_supportedArguments, $_usageMsg, $projectfolder);
@@ -3776,6 +3804,39 @@ class PH
         $finding = substr($line, $pos1 + $needle_length, $pos2 - ($pos1 + $needle_length));
 
         return $finding;
+    }
+
+    /**
+     * the timezone of the system for every date of a run ( pan_php_framework.php starts with UTC ); the timezone of a
+     * loaded configuration replaces it later. Not known: GMT
+     */
+    public static function setSystemTimezone(): void
+    {
+        if( strtoupper( substr( PHP_OS, 0, 3 ) ) === 'WIN' )
+        {
+            $system_timezone = '';
+            foreach( explode( ' ', (string)exec( 'tzutil /g' ) ) as $t )
+                $system_timezone .= substr( $t, 0, 1 );
+            $system_timezone = strtoupper( $system_timezone );
+        }
+        else
+            $system_timezone = (string)exec( 'date +%Z' );
+
+        $timezone_name = timezone_name_from_abbr( $system_timezone );
+        if( !$timezone_name )
+            $timezone_name = "GMT";
+        self::enableExceptionSupport();
+        try
+        {
+            date_default_timezone_set( $timezone_name );
+        }
+        catch( Exception $e )
+        {
+            $timezone_backward = self::timezone_backward_migration( $timezone_name );
+            if( $timezone_backward !== null )
+                date_default_timezone_set( $timezone_backward );
+        }
+        self::disableExceptionSupport();
     }
 
     public static function timezone_backward_migration( $timezoneID )

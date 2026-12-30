@@ -33,7 +33,6 @@ RUN DEBIAN_FRONTEND=noninteractive apt update --fix-missing \
 
 WORKDIR /tools/pan-os-php
 
-COPY appid-toolbox ./appid-toolbox
 COPY lib ./lib
 COPY --from=vendor /app/vendor ./vendor
 COPY git-php ./git-php

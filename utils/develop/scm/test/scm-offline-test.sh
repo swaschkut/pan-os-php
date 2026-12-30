@@ -8,7 +8,7 @@
 # 2. run the visibility playbook on it with outputformatscmjson=
 # 3. single util changes (zone, rule, rename, delete, snippet) and type=scm-changes
 # 4. type=scm-apply dry-run, then against a local SCM mock server (scm-mock-server.php)
-# 5. type=scm-import of a Panorama (tests/input) and a firewall configuration (appid-toolbox), sent to the mock
+# 5. type=scm-import of a Panorama (tests/input) and a firewall configuration (input/firewall.xml), sent to the mock
 # Each step checks its result; the script exits non-zero on the first failed check.
 
 set -u
@@ -102,15 +102,15 @@ check "Panorama import sent: nothing failed, 7 firewalls not onboarded" "grep -q
 check "All keeps its predefined snippet below the new one" "[ \"\$(jq_ $W/mock-state.json \"[f['snippets'] for f in d['folders'].values() if f['name']=='All'][0]\")\" = \"['Panorama-Shared', 'predefined-snippet']\" ]"
 check "onboarded firewall moved to its folder with its snippets" "[ \"\$(jq_ $W/mock-state.json \"[(x['folder'], len(x['snippets'])) for x in d['devices'].values() if x['name']=='007100000290'][0]\")\" = \"('testDG', 3)\" ]"
 
-(cd "$REPO" && $P type=scm-import in=appid-toolbox/tests/orig/stage00.xml target=folder serial=0111222333 scm="$W/scm.xml" out="$W/fw-import.xml" changes="$W/fw-import.json" > "$W/fw-import.log" 2>&1)
+(cd "$REPO" && $P type=scm-import in=utils/develop/scm/test/input/firewall.xml target=folder serial=0111222333 scm="$W/scm.xml" out="$W/fw-import.xml" changes="$W/fw-import.json" > "$W/fw-import.log" 2>&1)
 F="$W/fw-import.json"
 check "firewall: folder PA-200 below the firewall folder" "[ \"\$(jq_ $F \"[r['body']['parent'] for r in d['requests'] if r['object']['resource']=='folders'][0]\")\" = ngfw-shared ]"
 check "firewall: zone protection profile translated (no review)" "[ \"\$(jq_ $F \"[r['review'] for r in d['requests'] if r['object']['resource']=='zone-protection-profiles'][0]\")\" = False ]"
-check "firewall: rules keep their order" "[ \"\$(jq_ $F \"[r['object']['name'] for r in d['requests'] if r['object']['resource']=='security-rules'][:2]\")\" = \"\$(python3 -c \"import xml.etree.ElementTree as E; r=E.parse('$REPO/appid-toolbox/tests/orig/stage00.xml').getroot(); print([e.get('name') for e in r.findall('./devices/entry/vsys/entry/rulebase/security/rules/entry')][:2])\")\" ]"
+check "firewall: rules keep their order" "[ \"\$(jq_ $F \"[r['object']['name'] for r in d['requests'] if r['object']['resource']=='security-rules'][:2]\")\" = \"\$(python3 -c \"import xml.etree.ElementTree as E; r=E.parse('$REPO/utils/develop/scm/test/input/firewall.xml').getroot(); print([e.get('name') for e in r.findall('./devices/entry/vsys/entry/rulebase/security/rules/entry')][:2])\")\" ]"
 (cd "$REPO" && HOME="$W/home" $P $A changes="$F" > "$W/apply-fw.log" 2>&1)
 check "firewall import sent: nothing failed" "grep -qE 'ok [0-9]+, failed 0' '$W/apply-fw.log'"
 check "firewall attached to folder PA-200" "[ \"\$(jq_ $W/mock-state.json \"[x['folder'] for x in d['devices'].values() if x['name']=='0111222333'][0]\")\" = PA-200 ]"
-(cd "$REPO" && $P type=scm-import in=appid-toolbox/tests/orig/stage00.xml target=snippet name=PA-200-snippet scm="$W/scm.xml" out="$W/fw-snippet.xml" changes="$W/fw-snippet.json" > "$W/fw-snippet.log" 2>&1)
+(cd "$REPO" && $P type=scm-import in=utils/develop/scm/test/input/firewall.xml target=snippet name=PA-200-snippet scm="$W/scm.xml" out="$W/fw-snippet.xml" changes="$W/fw-snippet.json" > "$W/fw-snippet.log" 2>&1)
 check "firewall as snippet: objects in snippet PA-200-snippet" "[ \"\$(jq_ $W/fw-snippet.json \"sorted(set(r['body'].get('snippet','-') for r in d['requests'] if r['method']=='POST' and r['object']['scope_type']!='setup'))\")\" = \"['PA-200-snippet']\" ]"
 
 echo

@@ -22,7 +22,6 @@ RUN docker-php-ext-install -j$(nproc) curl dom mbstring bcmath zip
 
 
 RUN mkdir /tools; mkdir /tools/pan-os-php; mkdir /tools/pan-os-php/log;
-COPY appid-toolbox /tools/pan-os-php/appid-toolbox
 COPY lib /tools/pan-os-php/lib
 COPY --from=vendor /app/vendor /tools/pan-os-php/vendor
 COPY git-php /tools/pan-os-php/git-php
