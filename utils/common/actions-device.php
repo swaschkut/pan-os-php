@@ -1867,6 +1867,30 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
             asort( $order );
             $objectList = array_map( function( $i ) use ( $objectList ) { return $objectList[$i]; }, array_keys( $order ) );
         }
+
+        // Panorama: the device groups in the order of their tree, then the rest ( templates, … ) as before
+        $dgTree = array();
+        $panorama = null;
+        foreach( $objectList as $object )
+            if( get_class($object) == "DeviceGroup" )
+            {
+                $panorama = $object->owner;
+                break;
+            }
+        if( $panorama !== null )
+        {
+            $dgTree = PH::deviceGroupTree( $panorama );
+            $position = array_flip( array_keys( $dgTree ) );
+            $order = array();
+            foreach( $objectList as $i => $object )
+                $order[$i] = $position[spl_object_id($object)] ?? count($position);
+            asort( $order );
+            $objectList = array_map( function( $i ) use ( $objectList ) { return $objectList[$i]; }, array_keys( $order ) );
+            // 'shared' is the top of the tree and holds rules as a device group does, but it is no object of type=device: its
+            // row is added here, not when a filter asks for something else
+            if( $context->util->objectsFilter === null )
+                array_unshift( $objectList, $panorama );
+        }
         $headers = '<th>ID</th><th>name</th>';
         if( $addPanorama )
             $headers .= '<th>managed-device</th><th>device-group</th><th>template-stack</th><th>template</th><th>log-collector</th><th>child-devicegroup</th>';
@@ -1880,6 +1904,8 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
         // at the end: the columns before keep their place
         if( $addScm )
             $headers .= '<th>folder_level</th><th>firewalls</th><th>firewalls_model</th><th>firewalls_software_version</th><th>path</th>';
+        if( $panorama !== null )
+            $headers .= '<th>parent</th><th>dg_level</th><th>path</th>';
 
         $count = 0;
         if( isset($context->objectList) )
@@ -1899,14 +1925,24 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 #$lines .= $context->encloseFunction(PH::getLocationString($object));
 
                 // a place in the folder tree: indented for the eye only, the text of the cell is the name
-                $place = $tree[spl_object_id($object)] ?? null;
+                $place = $tree[spl_object_id($object)] ?? $dgTree[spl_object_id($object)] ?? null;
                 if( $place !== null && $place['depth'] > 0 )
                     $lines .= '<td style="white-space: nowrap"><span style="padding-left: ' . ( 1.5 * $place['depth'] ) . 'em">' . PH::panosphp_htmlspecialchars( $object->name() ) . '</span></td>';
                 else
-                    $lines .= $context->encloseFunction($object->name());
+                    $lines .= $context->encloseFunction( $object === $panorama ? 'shared' : $object->name() );
 
 
-                if( get_class($object) == "ManagedDevice" )
+                if( $object === $panorama && $panorama !== null )
+                {
+                    // the device groups of the top level only: the ones below them stand in the tree
+                    $names = array();
+                    foreach( $dgTree as $dg )
+                        if( count($dg['path']) == 2 )
+                            $names[] = $dg['path'][1];
+                    foreach( array( '---', '-SELF-', '---', '---', '[log-collector]', $names ) as $cell )
+                        $lines .= $context->encloseFunction( $cell );
+                }
+                elseif( get_class($object) == "ManagedDevice" )
                 {
                     //serial
                     $lines .= $context->encloseFunction( "-SELF-" );
@@ -2228,6 +2264,13 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                         $lines .= $context->encloseFunction( count($cell) == 0 ? '---' : $cell );
                     $lines .= $context->encloseFunction( $place === null ? '---' : implode( ' > ', $place['path'] ) );
                 }
+                if( $panorama !== null )
+                {
+                    $path = $place['path'] ?? array();
+                    $lines .= $context->encloseFunction( count($path) > 1 ? $path[count($path) - 2] : '---' );
+                    $lines .= $context->encloseFunction( count($path) > 0 ? (string)count($path) : '---' );
+                    $lines .= $context->encloseFunction( count($path) > 0 ? implode( ' > ', $path ) : '---' );
+                }
 
                 $lines .= "</tr>\n";
             }
@@ -2243,6 +2286,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 'default' => '*NONE*',
                 'choices' => array('WhereUsed', 'UsedInLocation'),
                 'help' =>
+                    "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (as the filter level: shared = 1, top device group = 2, …) and path.\n" .
                     "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree, by name, the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder.\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .

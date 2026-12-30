@@ -2702,6 +2702,35 @@ class PH
         return $out;
     }
 
+    /**
+     * the device groups of a Panorama as a tree: 'shared', then a device group followed by the ones below it, the ones of the
+     * same parent by name ( SCM: SCMCommon::folderTree() )
+     * @return array spl_object_id => array( 'depth' => 0 for shared, 'path' => names from shared to this one ), in the order of
+     *               the tree; the level of deviceLevels() is the length of the path
+     */
+    public static function deviceGroupTree( PanoramaConf $panorama ): array
+    {
+        $children = array();
+        foreach( $panorama->getDeviceGroups() as $dg )
+            $children[$dg->parentDeviceGroup !== null ? spl_object_id( $dg->parentDeviceGroup ) : 0][] = $dg;
+        $tree = array( spl_object_id( $panorama ) => array( 'depth' => 0, 'path' => array( 'shared' ) ) );
+        $add = function( int $parent, array $path ) use ( &$add, &$tree, $children ) {
+            $below = $children[$parent] ?? array();
+            usort( $below, function( $a, $b ) { return strnatcasecmp( $a->name(), $b->name() ) ?: strcmp( $a->name(), $b->name() ); } );
+            foreach( $below as $dg )
+            {
+                $id = spl_object_id( $dg );
+                if( isset( $tree[$id] ) )
+                    continue;
+                $here = array_merge( $path, array( $dg->name() ) );
+                $tree[$id] = array( 'depth' => count( $path ), 'path' => $here );
+                $add( $id, $here );
+            }
+        };
+        $add( 0, array( 'shared' ) );
+        return $tree;
+    }
+
     /** filter (level >,<,=,! n): one of the levels of the device (deviceLevels) */
     public static function deviceLevelMatch( $object, string $op, $value ): bool
     {

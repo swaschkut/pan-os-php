@@ -219,7 +219,7 @@ $panorama = '<config version="10.1.0"><mgt-config><devices><entry name="00112233
     . '</entry></device-group></entry></devices></config>';
 file_put_contents( $dir . '/panorama.xml', $panorama );
 eq( array_keys( $table( 'type=device in=panorama.xml', '' )['C'] ?? array() ),
-    array( 'ID', 'name', 'managed-device', 'device-group', 'template-stack', 'template', 'log-collector', 'child-devicegroup' ), 'type=device exportToHtml on Panorama: columns as before' );
+    array( 'ID', 'name', 'managed-device', 'device-group', 'template-stack', 'template', 'log-collector', 'child-devicegroup', 'parent', 'dg_level', 'path' ), 'type=device exportToHtml on Panorama: its own columns, none of SCM' );
 $t = $table( 'type=address in=panorama.xml location=any', 'UsedInLocation|ReachedDevices' );
 eq( array( $cells( $t, array( 'P/h', 'C/G' ), 'location used' ), $cells( $t, array( 'P/h', 'C/G' ), 'reached_devices' ) ), array( array( 'C', 'C' ), array( '001122334455', '001122334455' ) ),
     'Panorama: location used is the device group of the group that holds the address; ReachedDevices through the group' );
