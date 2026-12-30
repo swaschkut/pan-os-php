@@ -612,6 +612,7 @@ UTIL:
 * SECURITY | install_script_ubuntu22.sh / install_script_ubuntu24.sh deleted (PHP older than 8.5, git clone without a check of the certificate). utils/develop/install_script_mac*.sh: git clone checks the certificate, the folder is not writable for everybody any more
 * utils/develop/install_script_mac_ventura.sh | macOS without Docker: PHP 8.5 (before 8.2), Apple silicon and Intel, pan-os-php in ~/pan-os-php or a folder of your choice (/tools can not be made on macOS), composer, command and completion for zsh and bash; can run again.
   utils/develop/install_script_macos.sh (PHP 8.0) deleted. test: tests/test_install_script_mac.php
+* SECURITY | update_pan-os-php.sh checks the certificate of GitHub (before: http.sslVerify=false) and stops when its folder can not be opened or the update fails. A proxy with TLS inspection: git config --global http.sslCAInfo <CA file>
 
 BUGFIX:
 * docker/Dockerfile_UID_GUI | could not be built (commands for the user inside of apt install, paths of two folders). Now: an image with the user id / group id of the host (--build-arg UID, GID), the code belongs to root, no sudo - how to use it is at the top of the file
