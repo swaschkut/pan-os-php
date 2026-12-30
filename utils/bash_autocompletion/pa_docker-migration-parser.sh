@@ -69,7 +69,7 @@ __pa_docker-migration-parser_scripts()
 		declare -a checkArray
 
 		arguments=('vendor=' 'file=' 'out=' 'in=' 'print' 'debug' 'help' 'reducexml')
-		vendor=('ciscoasa' 'netscreen' 'sonicwall' 'sophos' 'ciscoswitch' 'ciscoisr' 'fortinet' 'srx' 'cp-r80' 'cp' 'cp-beta' 'huawei' 'stonesoft' 'sidewinder')
+		vendor=('ciscoasa' 'netscreen' 'sonicwall' 'sophos' 'ciscoswitch' 'ciscoisr' 'fortinet' 'srx' 'cp-r80' 'cp' 'huawei' 'stonesoft' 'sidewinder')
 
 		checkArray=('file' 'in' 'out')
 
@@ -170,7 +170,7 @@ __pa_docker-migration-parser_scripts()
 		declare -a arguments
 		arguments=('vendor=' 'file=' 'out=' 'in=' 'print ' 'debug ' 'help ' 'reducexml ' 'routetable= ' 'testing ')
 
-		vendor=('ciscoasa' 'netscreen' 'sonicwall' 'sophos' 'ciscoswitch' 'ciscoisr' 'fortinet' 'srx' 'cp-r80' 'cp' 'cp-beta' 'huawei' 'stonesoft' 'sidewinder' )
+		vendor=('ciscoasa' 'netscreen' 'sonicwall' 'sophos' 'ciscoswitch' 'ciscoisr' 'fortinet' 'srx' 'cp-r80' 'cp' 'huawei' 'stonesoft' 'sidewinder' )
 
 
 		if [[ "${cur}" =~ "vendor=" ]] ; then

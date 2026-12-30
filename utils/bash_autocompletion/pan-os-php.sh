@@ -71,7 +71,7 @@ _pan_os_php() {
 # ── Vendor and phase option lists ──────────────────────────────────────
     local -a vendors phases
     vendors=(ciscoasa netscreen sonicwall sophos ciscoswitch ciscoisr fortinet
-    srx cp-r80 cp cp-beta huawei stonesoft sidewinder sophosxg)
+    srx cp-r80 cp huawei stonesoft sidewinder sophosxg)
     phases=(p1-marker rule-marker p2-generator report-generator p3-cloner
     rule-cloner p5-activation rule-activation p6-cleaner rule-cleaner)
 
@@ -284,7 +284,7 @@ elif [[ -n "${BASH_VERSION}" ]]; then
                     'rule-cloner' 'p5-activation' 'rule-activation' 'p6-cleaner' 'rule-cleaner' )
 
             local vendor=(ciscoasa netscreen sonicwall sophos ciscoswitch ciscoisr fortinet srx
-            cp-r80 cp cp-beta huawei stonesoft sidewinder sophosxg)
+            cp-r80 cp huawei stonesoft sidewinder sophosxg)
 
             local jsonFILE="${_pan_os_php_json}"
 
