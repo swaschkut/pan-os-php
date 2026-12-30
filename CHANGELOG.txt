@@ -586,6 +586,11 @@ UTIL:
 
 BUGFIX:
 * exportToExcel / exportToHtml opened with Excel | a cell that is only a serial number (e.g. reached_devices with one firewall) lost its leading zeros; a PAN-OS version (12.1.2) became a date with German settings - both are marked as text now
+* type=config-anonymize | names that stayed in clear text in the output and were not reported by the leak scan - files anonymised before should be made again:
+  - SCM XML: the attribute display-name - the host name of a firewall, the display name of a folder / snippet; pushed configurations: the attributes loc (device group) and ptpl (template)
+  - SCM export (JSON): labels, tenant name, a tag that is not defined in the export, the folder of a file for a name with a blank in small letters ("site berlin" -> site_berlin), such paths in manifest.json
+  - display names are part of the leak scan and of mapping= (also used by type=support-file anonymize)
+* type=config-anonymize | SCM XML: "leak scan failed" for paloaltonetworks.com (urldb of every such file) - nothing was written without allow-leaks; SCM export: the folder Prisma_Access was renamed, its objects were not found any more
 * config viewer | tables with their own scroll bar (reports of plug-ins, e.g. the remote networks of tenant A / B; audit log; matrix): the header stays visible while the rows are scrolled
 * config viewer | the questions of the viewer (delete a run, a version, a file, …): Return answers with Delete again - since the windows of the viewer replaced the ones of the browser "Cancel" was chosen first and Return deleted nothing.
   "Cancel" is chosen first only for a whole project, a user with all projects, and commits / pushes of API tokens without an approval
