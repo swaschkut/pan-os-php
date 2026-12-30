@@ -2198,7 +2198,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 'default' => '*NONE*',
                 'choices' => array('WhereUsed', 'UsedInLocation'),
                 'help' =>
-                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment is marked '(not known)') and reached_devices_count.\n" .
+                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count.\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n")

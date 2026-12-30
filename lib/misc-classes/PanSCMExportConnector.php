@@ -381,6 +381,65 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         return $r === null ? array( 'data' => array() ) : $r;
     }
 
+    /** the folders of the tenant, and which Prisma Access deployments are set up, as far as the export says it */
+    public function getFolderavailable( BuckbeakConf $pan )
+    {
+        $folders = parent::getFolderavailable( $pan );
+        foreach( $this->deploymentStates() as $name => $deployed )
+            if( ( $cloud = $pan->findDeviceCloud( $name ) ) !== null )
+                SCMCommon::setDeployed( $cloud, $deployed );
+        return $folders;
+    }
+
+    /**
+     * which Prisma Access deployments of the tenant are set up - from the Prisma Access areas of the export. An area that
+     * was not exported or an endpoint that did not answer (or not completely) says nothing: null, never "not set up"
+     *  - Remote Networks, Service Connections, Mobile Users Explicit Proxy: there is an entry (the crypto profiles, … of
+     *    the area are there without one)
+     *  - Mobile Users: enabled and with a portal
+     *  - Colo Connect: no API says that it is set up; not set up when the configuration API does not know its folder
+     * @return array name of the deployment => bool|null
+     */
+    public function deploymentStates(): array
+    {
+        $has = function( $area, $endpoint ) {
+            $data = $this->areaData( $area, $endpoint );
+            return $data === null ? null : count( $data ) > 0;
+        };
+
+        $enable = $this->areaData( 'mobile-users', 'mobile-agent-enable' );
+        $enabled = is_bool( $enable[0]['enabled'] ?? null ) ? $enable[0]['enabled'] : null;
+        $portal = $this->areaData( 'mobile-users', 'mobile-agent-infrastructure-settings' );
+        if( $portal !== null )
+            $portal = count( array_filter( $portal, function( $e ) { return !empty( $e['name'] ) || !empty( $e['portal_hostname'] ); } ) ) > 0;
+
+        $without = $this->manifest['config']['folders_without_configuration'] ?? null;
+        return array(
+            'Mobile Users' => $enabled === FALSE || $portal === FALSE ? FALSE : ( $enabled === TRUE && $portal === TRUE ? TRUE : null ),
+            'Mobile Users Explicit Proxy' => $has( 'explicit-proxy', 'ep-settings' ),
+            'Remote Networks' => $has( 'remote-networks', 'remote-networks' ),
+            'Service Connections' => $has( 'service-connections', 'service-connections' ),
+            'Colo Connect' => is_array( $without ) && in_array( 'Colo Connect', $without, TRUE ) ? FALSE : null,
+        );
+    }
+
+    /** the entries of an endpoint of a Prisma Access area ( a single object: a list of one ); null: not exported, no (complete) answer */
+    private function areaData( string $area, string $endpoint ): ?array
+    {
+        // NN_<endpoint>.json
+        $file = glob( $this->exportDir . '/' . $area . '/[0-9][0-9]_' . $endpoint . '.json' )[0] ?? null;
+        $json = $file !== null && is_file( $file ) ? json_decode( (string)file_get_contents( $file ), TRUE ) : null;
+        if( !is_array( $json ) || ( $json['status'] ?? null ) !== 'ok' || !is_array( $json['data'] ?? null ) )
+            return null;
+        foreach( is_array( $this->manifest['endpoints'] ?? null ) ? $this->manifest['endpoints'] : array() as $e )
+            if( is_array( $e ) && ( $e['area'] ?? null ) === $area && ( $e['name'] ?? null ) === $endpoint && isset( $e['incomplete'] ) )
+                return null;
+        $data = $json['data'];
+        if( count( $data ) > 0 && !array_is_list( $data ) )
+            $data = array( $data );
+        return array_values( array_filter( $data, function( $e ) { return is_array( $e ) && count( $e ) > 0; } ) );
+    }
+
     /** the folder name of a container as scm_pa_export.php writes it (SCMPrismaAccessExport::slug: "Prisma Access" -> "Prisma_Access") */
     public static function slug( $name )
     {

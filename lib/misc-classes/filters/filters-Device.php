@@ -456,7 +456,7 @@ RQuery::$defaultFilters['device']['folder']['operators']['is.unused'] = array(
         return ReachedDevices::isUnused( $context->object );
     },
     'arg' => FALSE,
-    'help' => "SCM / Prisma Access (devicetype=container): TRUE for a folder with no firewall and no Prisma Access deployment in it or in the folders below it - what it holds is pushed nowhere. A Prisma Access deployment (Remote Networks, Mobile Users, …) counts as used: the configuration does not say whether it is deployed. e.g. 'filter=(folder is.unused)'"
+    'help' => "SCM / Prisma Access (devicetype=container): TRUE for a folder with no firewall and no Prisma Access deployment in it or in the folders below it - what it holds is pushed nowhere. A Prisma Access deployment (Remote Networks, Mobile Users, …) counts as used, except one that is not set up: an export with the Prisma Access areas says it. e.g. 'filter=(folder is.unused)'"
 );
 RQuery::$defaultFilters['device']['snippet']['operators']['is.unused'] = array(
     'Function' => function (DeviceRQueryContext $context) {

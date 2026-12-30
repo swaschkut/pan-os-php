@@ -258,6 +258,27 @@ class SCMCommon
         $location->xmlroot->setAttribute( 'display-name', $displayName );
     }
 
+    /**
+     * attribute of the entry of a Prisma Access deployment ( device/cloud/entry ): "yes" set up, "no" not set up; without
+     * it nothing says it. Part of the file only, never sent to SCM ( as scm-not-read )
+     */
+    const DEPLOYED_ATTRIBUTE = 'scm-deployed';
+
+    /** @param bool|null $deployed null: not known */
+    public static function setDeployed( DeviceCloud $cloud, ?bool $deployed ): void
+    {
+        if( $deployed === null )
+            $cloud->xmlroot->removeAttribute( self::DEPLOYED_ATTRIBUTE );
+        else
+            $cloud->xmlroot->setAttribute( self::DEPLOYED_ATTRIBUTE, $deployed ? 'yes' : 'no' );
+    }
+
+    /** is a Prisma Access deployment set up? null: nothing says it */
+    public static function deployed( DeviceCloud $cloud ): ?bool
+    {
+        return array( 'yes' => TRUE, 'no' => FALSE )[$cloud->xmlroot->getAttribute( self::DEPLOYED_ATTRIBUTE )] ?? null;
+    }
+
     public static function displayName( $location ): ?string
     {
         if( !is_object( $location ) || !isset( $location->xmlroot ) || !( $location->xmlroot instanceof DOMElement ) )
