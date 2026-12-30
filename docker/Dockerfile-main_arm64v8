@@ -1,4 +1,4 @@
-ARG IMAGE=arm64v8/ubuntu:22.04
+ARG IMAGE=arm64v8/ubuntu:26.04
 # the composer dependencies of composer.json (phpseclib 3 for SSH) - copied to vendor/ below
 FROM composer:2.11.4 AS vendor
 WORKDIR /app
@@ -8,7 +8,7 @@ RUN composer install --no-dev --no-interaction --no-progress --ignore-platform-r
 FROM ${IMAGE}
 
 
-ARG php_var="8.1"
+ARG php_var="8.5"
 ARG user_var="root"
 
 SHELL ["/bin/bash", "-c"]
