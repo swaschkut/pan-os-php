@@ -3807,11 +3807,42 @@ class PH
     }
 
     /**
+     * the name of the timezone of the system, e.g. Europe/Berlin: environment TZ, else the link /etc/localtime ( Linux,
+     * macOS ), else /etc/timezone. Null: none of them says it ( Windows, TZ as a rule like CET-1CEST )
+     */
+    public static function systemTimezoneName(): ?string
+    {
+        $names = array( ltrim( (string)getenv( 'TZ' ), ':' ) );
+        if( $names[0] === '' && DIRECTORY_SEPARATOR === '/' )
+        {
+            $link = is_link( '/etc/localtime' ) ? (string)readlink( '/etc/localtime' ) : '';
+            if( preg_match( '#/zoneinfo[^/]*/(?:posix/|right/)?(.+)$#', $link, $m ) )
+                $names[] = $m[1];
+            if( is_file( '/etc/timezone' ) && is_readable( '/etc/timezone' ) )
+                $names[] = trim( (string)file_get_contents( '/etc/timezone' ) );
+        }
+        foreach( $names as $name )
+            // an abbreviation ( IST, CST ) is not a name: more than one timezone can have it
+            if( $name === 'UTC' || $name === 'Etc/UTC' )
+                return 'UTC';
+            elseif( strpos( $name, '/' ) !== FALSE && in_array( $name, timezone_identifiers_list( DateTimeZone::ALL_WITH_BC ), TRUE ) )
+                return $name;
+        return null;
+    }
+
+    /**
      * the timezone of the system for every date of a run ( pan_php_framework.php starts with UTC ); the timezone of a
-     * loaded configuration replaces it later. Not known: GMT
+     * loaded configuration replaces it later. The name of the timezone, else a guess from its abbreviation, else GMT
      */
     public static function setSystemTimezone(): void
     {
+        $name = self::systemTimezoneName();
+        if( $name !== null )
+        {
+            date_default_timezone_set( $name );
+            return;
+        }
+
         if( strtoupper( substr( PHP_OS, 0, 3 ) ) === 'WIN' )
         {
             $system_timezone = '';

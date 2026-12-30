@@ -61,9 +61,15 @@ eq( array( $r[0] !== 0, strpos( $r[1], 'not licensed' ) !== FALSE, strpos( $r[1]
 
 // ---- the timezone: set when UTIL is loaded, not known: GMT
 $got = array();
-foreach( array( 'Europe/Berlin', 'America/New_York', 'UTC', 'Etc/GMT-14' ) as $tz )
+foreach( array( 'Europe/Berlin', 'America/New_York', 'UTC', 'Asia/Kolkata', 'Asia/Jerusalem', 'Australia/Sydney', 'Etc/GMT-14', ':Europe/Berlin', 'JST-9', 'Nothing/There' ) as $tz )
     $got[$tz] = trim( $run( array( '-r', 'require "lib/pan_php_framework.php"; require "utils/lib/UTIL.php"; echo date_default_timezone_get();' ), array( 'TZ' => $tz ) )[1] );
-eq( array( $got['Europe/Berlin'], $got['America/New_York'], $got['UTC'], $got['Etc/GMT-14'] ), array( 'Europe/Berlin', 'America/New_York', 'UTC', 'GMT' ), 'the timezone of the system' );
+eq( $got, array( 'Europe/Berlin' => 'Europe/Berlin', 'America/New_York' => 'America/New_York', 'UTC' => 'UTC', 'Asia/Kolkata' => 'Asia/Kolkata', 'Asia/Jerusalem' => 'Asia/Jerusalem',
+    'Australia/Sydney' => 'Australia/Sydney', 'Etc/GMT-14' => 'Etc/GMT-14', ':Europe/Berlin' => 'Europe/Berlin', 'JST-9' => 'Asia/Tokyo', 'Nothing/There' => 'GMT' ),
+    'the timezone of the system: by its name (India and Israel are both "IST"); a rule without a name: from the abbreviation; not known: GMT' );
+$r = trim( $run( array( '-r', 'require "lib/pan_php_framework.php"; echo json_encode( PH::systemTimezoneName() );' ), array() )[1] );
+$link = is_link( '/etc/localtime' ) ? (string)readlink( '/etc/localtime' ) : '';
+if( preg_match( '#/zoneinfo[^/]*/([A-Z][A-Za-z_]+/[A-Za-z_/]+)$#', $link, $m ) )
+    eq( json_decode( $r ), $m[1] === 'Etc/UTC' ? 'UTC' : $m[1], 'without TZ: the timezone /etc/localtime links to' );
 
 echo "\n" . $checks . " checks, " . $failed . " failed\n";
 exit( $failed > 0 ? 1 : 0 );

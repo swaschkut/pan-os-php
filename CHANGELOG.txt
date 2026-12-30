@@ -595,6 +595,7 @@ UTIL:
 * docker/Dockerfile* | the image gets the versions of composer.lock (before: the newest ones on the day of the build). Needs a new image
 
 BUGFIX:
+* timezone of the system (dates in the output until the timezone of a loaded configuration is used) | it was guessed from the abbreviation, which is not unique: Asia/Kolkata ("IST") became Asia/Jerusalem, Australia/Sydney became Australia/Melbourne, a timezone without a known abbreviation GMT. Now by its name: TZ, /etc/localtime, /etc/timezone (PH::systemTimezoneName()); the abbreviation only when none of them says it (Windows as before)
 * config-viewer | router.php: a path with '..' behind /api.php/ (/api.php/../docker-compose.yml) gave a file of the config-viewer folder without login - now "not found". Data of projects were never reachable this way. test: tests/test_viewer_router.php
 * type=playbook-validation | the name of a configuration in origin/ went into the command lines without protection: a name with ' or $(…) ran as a command. test: tests/test_playbook_validation_names.php
 * in=api://<Panorama> | a connected firewall that is not in the loaded configuration (e.g. a saved or running configuration that is older) stopped the run with a PHP error
