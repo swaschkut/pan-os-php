@@ -87,7 +87,7 @@ API changes for pan-os-php (1.0 → 3.x / 4.x):
 
 1. Delivery: **`composer install`** – `vendor/` is not in git (`.gitignore`); `composer.json` requires
    `phpseclib/phpseclib` `^3.0.59`. Docker: a `composer:2` stage builds `vendor/` and every Dockerfile copies it;
-   `install_script_*.sh`, `install.sh` and `update_pan-os-php.sh` run `composer install --no-dev` when composer is there.
+   `install.sh` and `update_pan-os-php.sh` run `composer install --no-dev` when composer is there.
 2. Version: **3.0** (the long-running line).
 
 ## Done
