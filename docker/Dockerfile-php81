@@ -1,7 +1,7 @@
 # the composer dependencies of composer.json (phpseclib 3 for SSH) - copied to vendor/ below
 FROM composer:2 AS vendor
 WORKDIR /app
-COPY composer.json ./
+COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-interaction --no-progress --ignore-platform-reqs --optimize-autoloader
 
 FROM php:8.1-cli

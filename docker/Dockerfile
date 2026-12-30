@@ -1,9 +1,9 @@
 ARG IMAGE=ubuntu:26.04
 # docker client (no daemon) for the config viewer: its job runner starts one container per run
-# the composer dependencies of composer.json (phpseclib 3 for SSH) - copied to vendor/ below
+# the composer dependencies in the versions of composer.lock (phpseclib 3 for SSH) - copied to vendor/ below
 FROM composer:2 AS vendor
 WORKDIR /app
-COPY composer.json ./
+COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-interaction --no-progress --ignore-platform-reqs --optimize-autoloader
 
 FROM docker:cli AS dockercli

@@ -218,6 +218,9 @@ class UPLOAD extends UTIL
 
         if( $this->configOutput['type'] == 'file' )
         {
+            if( $this->configInput['type'] == 'api' )
+                $this->managedDeviceFacts();
+
             if( isset($toXpath) )
             {
                 mwarning( "this is BETA code - please handle carefully", null, FALSE );
@@ -900,6 +903,44 @@ class UPLOAD extends UTIL
                 }
             }
         }
+    }
+
+    /**
+     * a configuration downloaded from Panorama: host name, model and PAN-OS version of the managed firewalls as attributes
+     * of mgt-config/devices/entry (ManagedDevice::setFacts()), also of the ones that are not connected now. Panorama does not
+     * answer: a warning, the configuration is saved without them
+     */
+    private function managedDeviceFacts(): void
+    {
+        $entries = DH::findXPath( '/config/mgt-config/devices/entry', $this->xmlDoc );
+        if( $entries === FALSE || $entries->length == 0 )
+            return;
+
+        $firewalls = null;
+        $error = '';
+        // not enable/disableExceptionSupport(): the request calls them itself, the second call would leave them on
+        $exceptions = PH::$useExceptions;
+        PH::$useExceptions = TRUE;
+        try
+        {
+            $firewalls = $this->configInput['connector']->panorama_getAllFirewallsSerials();
+        }
+        catch( Exception $e )
+        {
+            $error = strtok( $e->getMessage(), "\n" );
+        }
+        finally
+        {
+            PH::$useExceptions = $exceptions;
+        }
+        if( $firewalls === null )
+        {
+            mwarning( 'Panorama did not list its firewalls - saved without host name, model and PAN-OS version of the firewalls: ' . $error, null, FALSE );
+            return;
+        }
+
+        $known = ManagedDevice::setFactsOfConfig( $this->xmlDoc, $firewalls );
+        PH::print_stdout( " - host name, model and PAN-OS version of " . $known . " of " . $entries->length . " managed firewalls added" );
     }
 
     public function supportedArguments()

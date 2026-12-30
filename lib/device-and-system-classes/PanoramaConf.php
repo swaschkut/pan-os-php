@@ -614,12 +614,15 @@ class PanoramaConf
             foreach( $this->managedFirewallsSerialsModel as $serial => $fw )
             {
                 $managedFirewall = $this->managedFirewallsStore->find($serial);
+                // connected, but not in this configuration (e.g. a saved or running one that is older)
+                if( $managedFirewall === null )
+                    continue;
                 $managedFirewall->isConnected = true;
 
-                $managedFirewall->mgmtIP = $fw[ 'ip-address' ];
-                $managedFirewall->version = $fw[ 'sw-version' ];
-                $managedFirewall->model = $fw[ 'model' ];
-                $managedFirewall->hostname = $fw[ 'hostname' ];
+                $managedFirewall->mgmtIP = $fw[ 'ip-address' ] ?? null;
+                $managedFirewall->version = $fw[ 'sw-version' ] ?? $managedFirewall->version;
+                $managedFirewall->model = $fw[ 'model' ] ?? $managedFirewall->model;
+                $managedFirewall->hostname = $fw[ 'hostname' ] ?? $managedFirewall->hostname;
             }
         }
 

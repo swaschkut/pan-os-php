@@ -65,11 +65,11 @@ class CONFIG_DOWNLOAD_ALL__ extends UTIL
 
 
             $config_pan_candidate = $inputConnector->getCandidateConfig();
-            $config_pan_candidate->save( $inputConnector->info_serial."_PANORAMA.xml" );
-
 
 ########################################################################################################################
             $device_serials = $inputConnector->panorama_getConnectedFirewallsSerials();
+            ManagedDevice::setFactsOfConfig( $config_pan_candidate, $device_serials );
+            $config_pan_candidate->save( $inputConnector->info_serial."_PANORAMA.xml" );
 
             foreach( $device_serials as $child )
             {

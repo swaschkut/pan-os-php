@@ -585,8 +585,16 @@ UTIL:
   - devicetype=container,devicecloud,deviceonprem: the deployments and firewalls stand below their folder. test: tests/test_scm_folder_tree.php
 * type=device actions=exportToExcel / exportToHtml | Panorama: the device groups stand in the order of their tree as the folders of SCM (a device group, then the ones below it; the ones of a parent by name), the name indented for the eye only.
   New first row 'shared' (child-devicegroup: the top level only; not with a filter=), new columns at the end: parent, dg_level (as the filter level: shared = 1, top device group = 2, …), path (shared > EMEA > …). test: tests/test_devicegroup_tree.php
+* type=upload in=api://<Panorama> out=file.xml (also the import of the config viewer) | the XML file holds host name, model and PAN-OS version of the managed firewalls, as the file of SCM does: attributes display-name, model and software-version of mgt-config/devices/entry.
+  From "show devices all", so also of firewalls that are not connected now; Panorama does not answer: a warning, the file is saved without them. type=config-download-all: the connected firewalls
+  - type=device devicetype=manageddevice actions=display of a file shows Hostname, PAN-OS, Model. type=diff does not compare these attributes. test: tests/test_panorama_firewalls.php
+* composer.json / composer.lock | phpseclib 3.0.60 (SSH; before 3.0.59 - security fixes of the vendor)
+* docker/Dockerfile* | the image gets the versions of composer.lock (before: the newest ones on the day of the build). Needs a new image
 
 BUGFIX:
+* config-viewer | router.php: a path with '..' behind /api.php/ (/api.php/../docker-compose.yml) gave a file of the config-viewer folder without login - now "not found". Data of projects were never reachable this way. test: tests/test_viewer_router.php
+* type=playbook-validation | the name of a configuration in origin/ went into the command lines without protection: a name with ' or $(…) ran as a command. test: tests/test_playbook_validation_names.php
+* in=api://<Panorama> | a connected firewall that is not in the loaded configuration (e.g. a saved or running configuration that is older) stopped the run with a PHP error
 * exportToExcel / exportToHtml opened with Excel | a cell that is only a serial number (e.g. reached_devices with one firewall) lost its leading zeros; a PAN-OS version (12.1.2) became a date with German settings - both are marked as text now
 * type=config-anonymize | names that stayed in clear text in the output and were not reported by the leak scan - files anonymised before should be made again:
   - SCM XML: the attribute display-name - the host name of a firewall, the display name of a folder / snippet; pushed configurations: the attributes loc (device group) and ptpl (template)

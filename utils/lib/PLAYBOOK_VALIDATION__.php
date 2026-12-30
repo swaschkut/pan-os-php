@@ -319,7 +319,7 @@ class PLAYBOOK_VALIDATION__
                 elseif( $tool == "local" )
                     $panosphp_tool = "pan-os-php";
 
-                $command = $panosphp_tool." type=playbook 'json={$playbook_file}' shadow-bpjsonfile={$bp_setting_file} 'out={$folder}/{$config}' 'in=origin/{$config}' subprocess projectfolder=delete/validation_{$folder}";
+                $command = $panosphp_tool." type=playbook " . escapeshellarg( "json={$playbook_file}" ) . " " . escapeshellarg( "shadow-bpjsonfile={$bp_setting_file}" ) . " " . escapeshellarg( "out={$folder}/{$config}" ) . " " . escapeshellarg( "in=origin/{$config}" ) . " subprocess projectfolder=delete/validation_{$folder}";
                 $commands[] = $command;
                 $command_array[] = $command;
 
@@ -363,7 +363,7 @@ class PLAYBOOK_VALIDATION__
                 elseif( $tool == "local" )
                     $panosphp_tool = "pan-os-php";
 
-                $command = $panosphp_tool . " type=playbook 'json={$playbook_file}' shadow-bpjsonfile={$bp_setting_file} 'out={$folder}/{$config}' 'in=origin/{$config}' subprocess projectfolder=delete/validation_{$folder}";
+                $command = $panosphp_tool . " type=playbook " . escapeshellarg( "json={$playbook_file}" ) . " " . escapeshellarg( "shadow-bpjsonfile={$bp_setting_file}" ) . " " . escapeshellarg( "out={$folder}/{$config}" ) . " " . escapeshellarg( "in=origin/{$config}" ) . " subprocess projectfolder=delete/validation_{$folder}";
                 $commands[] = $command;
                 $command_array[] = $command;
 
@@ -407,7 +407,7 @@ class PLAYBOOK_VALIDATION__
                 elseif( $tool == "local" )
                     $panosphp_tool = "pan-os-php";
 
-                $command = $panosphp_tool . " type=playbook 'json={$playbook_file}' shadow-bpjsonfile={$bp_setting_file} 'out={$folder}/{$config}' 'in=origin/{$config}' subprocess projectfolder=delete/validation_{$folder}";
+                $command = $panosphp_tool . " type=playbook " . escapeshellarg( "json={$playbook_file}" ) . " " . escapeshellarg( "shadow-bpjsonfile={$bp_setting_file}" ) . " " . escapeshellarg( "out={$folder}/{$config}" ) . " " . escapeshellarg( "in=origin/{$config}" ) . " subprocess projectfolder=delete/validation_{$folder}";
                 $commands[] = $command;
                 $command_array[] = $command;
 
@@ -445,7 +445,7 @@ class PLAYBOOK_VALIDATION__
                 elseif( $tool == "local" )
                     $panosphp_tool = "pan-os-php";
 
-                $command = $panosphp_tool . " type=playbook 'json={$playbook_file}' shadow-bpjsonfile={$bp_setting_file} 'out={$folder}/{$config}' 'in=origin/{$config}' subprocess projectfolder=delete/validation_{$folder}";
+                $command = $panosphp_tool . " type=playbook " . escapeshellarg( "json={$playbook_file}" ) . " " . escapeshellarg( "shadow-bpjsonfile={$bp_setting_file}" ) . " " . escapeshellarg( "out={$folder}/{$config}" ) . " " . escapeshellarg( "in=origin/{$config}" ) . " subprocess projectfolder=delete/validation_{$folder}";
                 $commands[] = $command;
                 $command_array[] = $command;
 
@@ -488,11 +488,11 @@ class PLAYBOOK_VALIDATION__
                     if( $tool == "docker-outside" )
                         $panosphp_tool = 'docker run --name panosphp-beta-val --rm -v $PWD:/share -v ~/.panconfkeystore:/home/ubuntu/.panconfkeystore -it swaschkut/pan-os-php:beta';
 
-                    $command = $panosphp_tool." type=securityprofile 'in=beta/{$config}' 'actions=exportSPtoHTML:{$configname}_sp.html' location=any projectfolder=beta 'filter=!(object is.unused) and !(object is.unused.recursive)'";
+                    $command = $panosphp_tool." type=securityprofile " . escapeshellarg( "in=beta/{$config}" ) . " " . escapeshellarg( "actions=exportSPtoHTML:{$configname}_sp.html" ) . " location=any projectfolder=beta 'filter=!(object is.unused) and !(object is.unused.recursive)'";
                     $command_array[] = $command;
                     $commands[] = $command;
 
-                    $command = $panosphp_tool." type=securityprofile 'in=beta/{$config}' 'actions=exporttoHTML:{$configname}_sp_all.html,visibility|bestpractice' location=any projectfolder=beta 'filter=!(object is.unused) and !(object is.unused.recursive)'";
+                    $command = $panosphp_tool." type=securityprofile " . escapeshellarg( "in=beta/{$config}" ) . " " . escapeshellarg( "actions=exporttoHTML:{$configname}_sp_all.html,visibility|bestpractice" ) . " location=any projectfolder=beta 'filter=!(object is.unused) and !(object is.unused.recursive)'";
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
@@ -502,11 +502,11 @@ class PLAYBOOK_VALIDATION__
                 {
                     if( $tool == "docker-outside" )
                         $panosphp_tool = 'docker run --name panosphp-develop-val --rm -v $PWD:/share -v ~/.panconfkeystore:/home/ubuntu/.panconfkeystore -it swaschkut/pan-os-php:develop';
-                    $command = $panosphp_tool." type=securityprofile 'in=dev/{$config}' 'actions=exportSPtoHTML:{$configname}_sp.html' location=any projectfolder=dev 'filter=!(object is.unused) and !(object is.unused.recursive)'";
+                    $command = $panosphp_tool." type=securityprofile " . escapeshellarg( "in=dev/{$config}" ) . " " . escapeshellarg( "actions=exportSPtoHTML:{$configname}_sp.html" ) . " location=any projectfolder=dev 'filter=!(object is.unused) and !(object is.unused.recursive)'";
                     $command_array[] = $command;
                     $commands[] = $command;
 
-                    $command = $panosphp_tool." type=securityprofile 'in=dev/{$config}' 'actions=exporttoHTML:{$configname}_sp_all.html,visibility|bestpractice' location=any projectfolder=dev 'filter=!(object is.unused) and !(object is.unused.recursive)'";
+                    $command = $panosphp_tool." type=securityprofile " . escapeshellarg( "in=dev/{$config}" ) . " " . escapeshellarg( "actions=exporttoHTML:{$configname}_sp_all.html,visibility|bestpractice" ) . " location=any projectfolder=dev 'filter=!(object is.unused) and !(object is.unused.recursive)'";
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
@@ -516,11 +516,11 @@ class PLAYBOOK_VALIDATION__
                 {
                     if( $tool == "docker-outside" )
                         $panosphp_tool = 'docker run --name panosphp-latest-val --rm -v $PWD:/share -v ~/.panconfkeystore:/home/ubuntu/.panconfkeystore -it swaschkut/pan-os-php:latest';
-                    $command = $panosphp_tool." type=securityprofile 'in=latest/{$config}' 'actions=exportSPtoHTML:{$configname}_sp.html' location=any projectfolder=latest 'filter=!(object is.unused) and !(object is.unused.recursive)'";
+                    $command = $panosphp_tool." type=securityprofile " . escapeshellarg( "in=latest/{$config}" ) . " " . escapeshellarg( "actions=exportSPtoHTML:{$configname}_sp.html" ) . " location=any projectfolder=latest 'filter=!(object is.unused) and !(object is.unused.recursive)'";
                     $command_array[] = $command;
                     $commands[] = $command;
 
-                    $command = $panosphp_tool." type=securityprofile 'in=latest/{$config}' 'actions=exporttoHTML:{$configname}_sp_all.html,visibility|bestpractice' location=any projectfolder=latest 'filter=!(object is.unused) and !(object is.unused.recursive)'";
+                    $command = $panosphp_tool." type=securityprofile " . escapeshellarg( "in=latest/{$config}" ) . " " . escapeshellarg( "actions=exporttoHTML:{$configname}_sp_all.html,visibility|bestpractice" ) . " location=any projectfolder=latest 'filter=!(object is.unused) and !(object is.unused.recursive)'";
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
@@ -530,11 +530,11 @@ class PLAYBOOK_VALIDATION__
                 {
                     if( $tool == "docker-outside" )
                         $panosphp_tool = 'docker run --name panosphp-alpha-val --rm -v $PWD:/share -v ~/.panconfkeystore:/home/ubuntu/.panconfkeystore -it swaschkut/pan-os-php:alpha';
-                    $command = $panosphp_tool." type=securityprofile 'in=alpha/{$config}' 'actions=exportSPtoHTML:{$configname}_sp.html' location=any projectfolder=alpha 'filter=!(object is.unused) and !(object is.unused.recursive)'";
+                    $command = $panosphp_tool." type=securityprofile " . escapeshellarg( "in=alpha/{$config}" ) . " " . escapeshellarg( "actions=exportSPtoHTML:{$configname}_sp.html" ) . " location=any projectfolder=alpha 'filter=!(object is.unused) and !(object is.unused.recursive)'";
                     $command_array[] = $command;
                     $commands[] = $command;
 
-                    $command = $panosphp_tool." type=securityprofile 'in=alpha/{$config}' 'actions=exporttoHTML:{$configname}_sp_all.html,visibility|bestpractice' location=any projectfolder=alpha 'filter=!(object is.unused) and !(object is.unused.recursive)'";
+                    $command = $panosphp_tool." type=securityprofile " . escapeshellarg( "in=alpha/{$config}" ) . " " . escapeshellarg( "actions=exporttoHTML:{$configname}_sp_all.html,visibility|bestpractice" ) . " location=any projectfolder=alpha 'filter=!(object is.unused) and !(object is.unused.recursive)'";
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
@@ -587,7 +587,7 @@ class PLAYBOOK_VALIDATION__
                         $panosphp_tool = 'docker run --name panosphp-beta-val --rm -v $PWD:/share -v ~/.panconfkeystore:/home/ubuntu/.panconfkeystore -it swaschkut/pan-os-php:beta';
 
 
-                    $command = $panosphp_tool . " type=stats shadow-bpjsonfile={$bp_setting_file} actions=display-bpa 'in={$folder}/{$config}' shadow-json 2>&1 | tee {$folder}/{$configname}_stats.txt";
+                    $command = $panosphp_tool . " type=stats " . escapeshellarg( "shadow-bpjsonfile={$bp_setting_file}" ) . " actions=display-bpa " . escapeshellarg( "in={$folder}/{$config}" ) . " shadow-json 2>&1 | tee " . escapeshellarg( "{$folder}/{$configname}_stats.txt" );
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
@@ -601,7 +601,7 @@ class PLAYBOOK_VALIDATION__
                         $panosphp_tool = 'docker run --name panosphp-develop-val --rm -v $PWD:/share -v ~/.panconfkeystore:/home/ubuntu/.panconfkeystore -it swaschkut/pan-os-php:develop';
 
 
-                    $command = $panosphp_tool . " type=stats shadow-bpjsonfile={$bp_setting_file} actions=display-bpa 'in={$folder}/{$config}' shadow-json 2>&1 | tee {$folder}/{$configname}_stats.txt";
+                    $command = $panosphp_tool . " type=stats " . escapeshellarg( "shadow-bpjsonfile={$bp_setting_file}" ) . " actions=display-bpa " . escapeshellarg( "in={$folder}/{$config}" ) . " shadow-json 2>&1 | tee " . escapeshellarg( "{$folder}/{$configname}_stats.txt" );
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
@@ -614,7 +614,7 @@ class PLAYBOOK_VALIDATION__
                         $panosphp_tool = 'docker run --name panosphp-latest-val --rm -v $PWD:/share -v ~/.panconfkeystore:/home/ubuntu/.panconfkeystore -it swaschkut/pan-os-php:latest';
 
 
-                    $command = $panosphp_tool . " type=stats shadow-bpjsonfile={$bp_setting_file} actions=display-bpa 'in={$folder}/{$config}' shadow-json 2>&1 | tee {$folder}/{$configname}_stats.txt";
+                    $command = $panosphp_tool . " type=stats " . escapeshellarg( "shadow-bpjsonfile={$bp_setting_file}" ) . " actions=display-bpa " . escapeshellarg( "in={$folder}/{$config}" ) . " shadow-json 2>&1 | tee " . escapeshellarg( "{$folder}/{$configname}_stats.txt" );
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
@@ -626,7 +626,7 @@ class PLAYBOOK_VALIDATION__
                     if( $tool == "docker-outside" )
                         $panosphp_tool = 'docker run --name panosphp-alpha-val --rm -v $PWD:/share -v ~/.panconfkeystore:/home/ubuntu/.panconfkeystore -it swaschkut/pan-os-php:alpha';
 
-                    $command = $panosphp_tool . " type=stats shadow-bpjsonfile={$bp_setting_file} actions=display-bpa 'in={$folder}/{$config}' shadow-json 2>&1 | tee {$folder}/{$configname}_stats.txt";
+                    $command = $panosphp_tool . " type=stats " . escapeshellarg( "shadow-bpjsonfile={$bp_setting_file}" ) . " actions=display-bpa " . escapeshellarg( "in={$folder}/{$config}" ) . " shadow-json 2>&1 | tee " . escapeshellarg( "{$folder}/{$configname}_stats.txt" );
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
@@ -673,28 +673,28 @@ class PLAYBOOK_VALIDATION__
                 if( $compare_dev_beta )
                 {
                     //compare_dev_beta
-                    $command = $panosphp_tool." type=diff 'file1=dev/{$config}' 'file2=beta/{$config}'";
+                    $command = $panosphp_tool." type=diff " . escapeshellarg( "file1=dev/{$config}" ) . " " . escapeshellarg( "file2=beta/{$config}" );
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
 
                 if( $compare_latest_dev )
                 {
-                    $command = $panosphp_tool." type=diff 'file1=latest/{$config}' 'file2=dev/{$config}'";
+                    $command = $panosphp_tool." type=diff " . escapeshellarg( "file1=latest/{$config}" ) . " " . escapeshellarg( "file2=dev/{$config}" );
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
 
                 if( $compare_dev_alpha )
                 {
-                    $command = $panosphp_tool." type=diff 'file1=dev/{$config}' 'file2=alpha/{$config}'";
+                    $command = $panosphp_tool." type=diff " . escapeshellarg( "file1=dev/{$config}" ) . " " . escapeshellarg( "file2=alpha/{$config}" );
                     $command_array[] = $command;
                     $commands[] = $command;
                 }
 
                 if( $compare_beta_alpha )
                 {
-                    $command = $panosphp_tool." type=diff 'file1=beta/{$config}' 'file2=alpha/{$config}'";
+                    $command = $panosphp_tool." type=diff " . escapeshellarg( "file1=beta/{$config}" ) . " " . escapeshellarg( "file2=alpha/{$config}" );
                     $command_array[] = $command;
                     $commands[] = $command;
                 }

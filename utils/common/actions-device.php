@@ -270,6 +270,17 @@ DeviceCallContext::$supportedActions['display'] = array(
                     PH::$JSON_TMP['sub']['object'][$object->name()]['sw-version'] = $managedDevice->version;
                     PH::$JSON_TMP['sub']['object'][$object->name()]['model'] = $managedDevice->model;
                 }
+                else
+                {
+                    // not connected / a file: what the configuration holds (attributes of the entry)
+                    foreach( array( 'hostname' => array( 'Hostname', $managedDevice->hostname ), 'sw-version' => array( 'PAN-OS', $managedDevice->version ),
+                                 'model' => array( 'Model', $managedDevice->model ) ) as $key => $fact )
+                        if( $fact[1] !== null && $fact[1] !== '' )
+                        {
+                            PH::print_stdout( $padding . $fact[0] . ": " . $fact[1] );
+                            PH::$JSON_TMP['sub']['object'][$object->name()][$key] = $fact[1];
+                        }
+                }
             }
             elseif( $device->isFawkes() || $device->isBuckbeak() )
             {

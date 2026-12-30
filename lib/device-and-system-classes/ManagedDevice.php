@@ -47,6 +47,36 @@ class ManagedDevice
     public $model;
     public $hostname;
 
+    /**
+     * attributes of the entry of a firewall ( mgt-config/devices/entry ): host name, model and PAN-OS version, as Panorama
+     * lists the device - the same attributes as a firewall of SCM has ( SCMCommon::setFirewallFacts() ). Nothing else in the
+     * configuration of Panorama says them. attribute => field of "show devices"
+     */
+    const FACT_ATTRIBUTES = array( 'display-name' => 'hostname', SCMCommon::MODEL_ATTRIBUTE => 'model', SCMCommon::SOFTWARE_VERSION_ATTRIBUTE => 'sw-version' );
+    /** attribute => property of this class */
+    const FACT_PROPERTIES = array( 'display-name' => 'hostname', SCMCommon::MODEL_ATTRIBUTE => 'model', SCMCommon::SOFTWARE_VERSION_ATTRIBUTE => 'version' );
+
+    /** @param array $fw one firewall of PanAPIConnector::panorama_get…FirewallsSerials(): what it does not say stays as it is */
+    public static function setFacts( DOMElement $entry, array $fw ): void
+    {
+        foreach( self::FACT_ATTRIBUTES as $attribute => $field )
+            if( is_string( $fw[$field] ?? null ) && trim( $fw[$field] ) !== '' )
+                $entry->setAttribute( $attribute, trim( $fw[$field] ) );
+    }
+
+    /** setFacts() for every managed firewall of a downloaded configuration of Panorama; @return int firewalls that were found */
+    public static function setFactsOfConfig( DOMDocument $config, array $firewalls ): int
+    {
+        $known = 0;
+        foreach( DH::findXPath( '/config/mgt-config/devices/entry', $config ) as $entry )
+            if( isset( $firewalls[$entry->getAttribute( 'name' )] ) )
+            {
+                self::setFacts( $entry, $firewalls[$entry->getAttribute( 'name' )] );
+                $known++;
+            }
+        return $known;
+    }
+
     function __construct($name, $owner )
     {
         $this->owner = $owner;
@@ -56,6 +86,9 @@ class ManagedDevice
     public function load_from_domxml(DOMElement $xml)
     {
         $this->xmlroot = $xml;
+        foreach( self::FACT_ATTRIBUTES as $attribute => $field )
+            if( $xml->getAttribute( $attribute ) !== '' )
+                $this->{ self::FACT_PROPERTIES[$attribute] } = $xml->getAttribute( $attribute );
 
         if( $this->owner->owner->isFawkes() || $this->owner->owner->isBuckbeak() )
         {
