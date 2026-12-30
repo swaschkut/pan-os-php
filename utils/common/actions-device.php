@@ -2138,6 +2138,8 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                     $type = $types[get_class($object)] ?? get_class($object);
                     if( $isSnippet && $object->isPredefined() )
                         $type .= ' (predefined)';
+                    elseif( $isSnippet && SCMCommon::isReadonlySnippet( $object ) )
+                        $type .= ' (readonly)';
                     $lines .= $context->encloseFunction( $type );
 
                     $parent = $isScm && !$isSnippet ? ( $object->parentContainer ?? null ) : null;

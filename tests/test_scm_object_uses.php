@@ -83,6 +83,7 @@ $write( 'config/02_snippets.json', array( 'data' => array( array( 'id' => 's1', 
     array( 'id' => 's5', 'name' => 'S-SHARED', 'type' => 'readonly' ) ) ) );
 $write( 'config/03_devices.json', array( 'data' => array() ) );
 $put( 'S1', '20_addresses', array( $address( 'h1', '192.0.2.1/32' ) ) );
+$put( 'S-SHARED', '20_addresses', array( $address( 'h-shared', '192.0.2.9/32' ) ) );
 $put( 'S1', '21_address-groups', array( $group( 'IN', array( 'h1' ) ) ) );
 $put( 'S1', '41_application-groups', array( $applicationGroup( 'AP', array( 'ssl' ) ) ) );
 $put( 'All', '20_addresses', array( $address( 'x-idle-group', '198.51.100.1/32' ), $address( 'x-other-branch', '198.51.100.2/32' ), $address( 'x-own-branch', '198.51.100.3/32' ),
@@ -196,8 +197,20 @@ foreach( array( 'scm-export://scm', 'scm.xml' ) as $in )
     $types = array();
     foreach( array( 'hip-default', 'Auto-VPN-Default-Snippet', 'S-SHARED', 'S1' ) as $n )
         $types[] = $t[$n]['type'] ?? null;
-    eq( $types, array( 'snippet (predefined)', 'snippet (predefined)', 'snippet', 'snippet' ), "in=$in: the two read-only snippets of Palo Alto Networks are predefined, another read-only one is not" );
+    eq( $types, array( 'snippet (predefined)', 'snippet (predefined)', 'snippet (readonly)', 'snippet' ), "in=$in: the two read-only snippets of Palo Alto Networks are predefined, another read-only one is shown as read-only" );
+    eq( count( $table( 'type=address in=' . $in . ' location=S-SHARED ' . escapeshellarg( 'filter=!(object is.predefined)' ), '' ) ), 1, "in=$in: the objects of a read-only snippet are not predefined" );
 }
+$xml = (string)file_get_contents( $dir . '/scm.xml' );
+preg_match_all( '/<entry name="([^"]+)"[^>]* scm-type="readonly"/', $xml, $m );
+sort( $m[1] );
+eq( $m[1], array( 'Auto-VPN-Default-Snippet', 'S-SHARED', 'hip-default' ), 'the type "readonly" of a snippet is in the file' );
+file_put_contents( $dir . '/no-type.xml', str_replace( ' scm-type="readonly"', '', $xml ) );
+$load = function( $file ) { $d = new DOMDocument(); $d->load( $file ); return $d; };
+set_include_path( $repo . PATH_SEPARATOR . get_include_path() );
+require_once $repo . '/lib/pan_php_framework.php';
+$g = new SCMChangeGenerator();
+$g->run( $load( $dir . '/no-type.xml' ), $load( $dir . '/scm.xml' ) );
+eq( array( array_sum( $g->result()['summary'] ), $g->result()['warnings'] ), array( 0, array() ), 'no change request for the type of a snippet' );
 eq( $table( 'type=device in=scm.xml devicetype=any', 'WhereUsed|UsedInLocation' )['error'] ?? '', '', 'type=device exportToHtml of every kind of place with WhereUsed' );
 $panorama = '<config version="10.1.0"><mgt-config><devices><entry name="001122334455"/></devices></mgt-config><readonly><devices><entry name="localhost.localdomain"><device-group><entry name="P"/><entry name="C"><parent-dg>P</parent-dg></entry></device-group></entry></devices></readonly>'
     . '<shared/><devices><entry name="localhost.localdomain"><device-group><entry name="P"><devices/><address><entry name="h"><ip-netmask>192.0.2.1</ip-netmask></entry></address></entry>'

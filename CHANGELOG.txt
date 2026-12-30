@@ -576,6 +576,9 @@ UTIL:
   - Config merger, SSH console, PANW data: settings and texts needed now and then are folded ("More settings", "How it works", "Import an export"); Search (Ctrl+K) finds the sections of Account
   - NEW js/dialog.js
   test: tests/test_config_viewer.php
+* type=device devicetype=snippet actions=exportToExcel / exportToHtml | SCM: a snippet the API lists with the type "readonly" is shown as "snippet (readonly)" (Auto-VPN-Default-Snippet and hip-default stay "snippet (predefined)"); its objects are not predefined.
+  The type is kept in the XML file (attribute scm-type of the snippet) - write the file again with type=scm-export-xml; it is never sent to SCM
+
 BUGFIX:
 * config viewer | tables with their own scroll bar (reports of plug-ins, e.g. the remote networks of tenant A / B; audit log; matrix): the header stays visible while the rows are scrolled
 * config viewer | the questions of the viewer (delete a run, a version, a file, …): Return answers with Delete again - since the windows of the viewer replaced the ones of the browser "Cancel" was chosen first and Return deleted nothing.

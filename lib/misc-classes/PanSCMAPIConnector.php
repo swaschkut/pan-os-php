@@ -379,7 +379,7 @@ class PanSCMAPIConnector
 
     /**
      * snippets of Palo Alto Networks with the type "readonly" instead of "predefined" in the snippet list. By name, not
-     * every "readonly" one: which type the API gives a snippet shared by another tenant is not known
+     * every "readonly" one: a snippet the tenant got from somewhere else (own rules, not predefined) has that type as well
      */
     const READONLY_PREDEFINED_SNIPPETS = array( 'Auto-VPN-Default-Snippet', 'hip-default' );
 
@@ -420,6 +420,7 @@ class PanSCMAPIConnector
             if( ( isset($folder['type']) && $folder['type'] == "predefined" ) || $folder['name'] === 'predefined-snippet'
                 || ( ( $folder['type'] ?? null ) === 'readonly' && in_array( $folder['name'], self::READONLY_PREDEFINED_SNIPPETS, TRUE ) ) )
                 $sub->setPredefined( true );
+            SCMCommon::setSnippetType( $sub, $folder['type'] ?? null );
 
         }
 

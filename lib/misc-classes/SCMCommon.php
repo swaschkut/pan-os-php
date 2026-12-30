@@ -279,6 +279,27 @@ class SCMCommon
         return array( 'yes' => TRUE, 'no' => FALSE )[$cloud->xmlroot->getAttribute( self::DEPLOYED_ATTRIBUTE )] ?? null;
     }
 
+    /**
+     * attribute of the entry of a snippet: "readonly", the type the snippet list of SCM gives it - the tenant can not edit it,
+     * e.g. a snippet another tenant shares. Its objects are not predefined. Part of the file only, never sent to SCM
+     */
+    const SNIPPET_TYPE_ATTRIBUTE = 'scm-type';
+
+    /** @param mixed $type the type of the snippet list; only "readonly" is kept ( predefined: Snippet::setPredefined() ) */
+    public static function setSnippetType( Snippet $snippet, $type ): void
+    {
+        if( $type === 'readonly' )
+            $snippet->xmlroot->setAttribute( self::SNIPPET_TYPE_ATTRIBUTE, $type );
+        else
+            $snippet->xmlroot->removeAttribute( self::SNIPPET_TYPE_ATTRIBUTE );
+    }
+
+    /** can the tenant not edit this snippet, as the snippet list of SCM says? */
+    public static function isReadonlySnippet( Snippet $snippet ): bool
+    {
+        return $snippet->xmlroot->getAttribute( self::SNIPPET_TYPE_ATTRIBUTE ) === 'readonly';
+    }
+
     public static function displayName( $location ): ?string
     {
         if( !is_object( $location ) || !isset( $location->xmlroot ) || !( $location->xmlroot instanceof DOMElement ) )
