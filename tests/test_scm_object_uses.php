@@ -77,7 +77,10 @@ $write( 'config/01_folders.json', array( 'data' => array(
     array( 'id' => 'd2', 'name' => '001122334466', 'parent' => 'F2', 'type' => 'on-prem', 'serial_number' => '001122334466' ) ) ) );
 $write( 'config/02_snippets.json', array( 'data' => array( array( 'id' => 's1', 'name' => 'S1' ), array( 'id' => 's2', 'name' => 'S2' ),
     // as the API lists it: id and name, no type
-    array( 'id' => 's0', 'name' => 'predefined-snippet' ) ) ) );
+    array( 'id' => 's0', 'name' => 'predefined-snippet' ),
+    // predefined ones with the type "readonly"; another snippet with that type / that name is not predefined
+    array( 'id' => 's3', 'name' => 'hip-default', 'type' => 'readonly' ), array( 'id' => 's4', 'name' => 'Auto-VPN-Default-Snippet', 'type' => 'readonly' ),
+    array( 'id' => 's5', 'name' => 'S-SHARED', 'type' => 'readonly' ) ) ) );
 $write( 'config/03_devices.json', array( 'data' => array() ) );
 $put( 'S1', '20_addresses', array( $address( 'h1', '192.0.2.1/32' ) ) );
 $put( 'S1', '21_address-groups', array( $group( 'IN', array( 'h1' ) ) ) );
@@ -187,6 +190,14 @@ eq( array( array_keys( $t['F1'] ?? array() ), array_values( array_slice( $t['F1'
         array( 'folder', 'All', 'S2', '---', '001122334455', '1' ), array( 'snippet', '---', '---', 'F1', '001122334455', '1' ),
         'snippet (predefined)', 'available everywhere', 'S1' ),
     'type=device exportToHtml: columns of a folder / snippet, the predefined objects marked' );
+foreach( array( 'scm-export://scm', 'scm.xml' ) as $in )
+{
+    $t = $table( 'type=device in=' . $in . ' devicetype=snippet', '' );
+    $types = array();
+    foreach( array( 'hip-default', 'Auto-VPN-Default-Snippet', 'S-SHARED', 'S1' ) as $n )
+        $types[] = $t[$n]['type'] ?? null;
+    eq( $types, array( 'snippet (predefined)', 'snippet (predefined)', 'snippet', 'snippet' ), "in=$in: the two read-only snippets of Palo Alto Networks are predefined, another read-only one is not" );
+}
 eq( $table( 'type=device in=scm.xml devicetype=any', 'WhereUsed|UsedInLocation' )['error'] ?? '', '', 'type=device exportToHtml of every kind of place with WhereUsed' );
 $panorama = '<config version="10.1.0"><mgt-config><devices><entry name="001122334455"/></devices></mgt-config><readonly><devices><entry name="localhost.localdomain"><device-group><entry name="P"/><entry name="C"><parent-dg>P</parent-dg></entry></device-group></entry></devices></readonly>'
     . '<shared/><devices><entry name="localhost.localdomain"><device-group><entry name="P"><devices/><address><entry name="h"><ip-netmask>192.0.2.1</ip-netmask></entry></address></entry>'

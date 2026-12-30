@@ -377,6 +377,12 @@ class PanSCMAPIConnector
         }
     }
 
+    /**
+     * snippets of Palo Alto Networks with the type "readonly" instead of "predefined" in the snippet list. By name, not
+     * every "readonly" one: which type the API gives a snippet shared by another tenant is not known
+     */
+    const READONLY_PREDEFINED_SNIPPETS = array( 'Auto-VPN-Default-Snippet', 'hip-default' );
+
     public function getSnippetsavailable( BuckbeakConf $pan)
     {
         $url_config = "/config/setup/v1/snippets";
@@ -410,7 +416,9 @@ class PanSCMAPIConnector
             SCMCommon::setDisplayName( $sub, $folder['display_name'] ?? null );
             // the snippet "predefined-snippet" (the owner "predefined" of the API) is always predefined: the snippet list
             // of a tenant names it with id and name only, without type "predefined"
-            if( ( isset($folder['type']) && $folder['type'] == "predefined" ) || $folder['name'] === 'predefined-snippet' )
+            // READONLY_PREDEFINED_SNIPPETS: the API gives them the type "readonly"
+            if( ( isset($folder['type']) && $folder['type'] == "predefined" ) || $folder['name'] === 'predefined-snippet'
+                || ( ( $folder['type'] ?? null ) === 'readonly' && in_array( $folder['name'], self::READONLY_PREDEFINED_SNIPPETS, TRUE ) ) )
                 $sub->setPredefined( true );
 
         }
