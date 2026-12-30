@@ -1848,6 +1848,25 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 $scmObjects++;
         $addScm = $scmObjects > 0;
         $addPanorama = $scmObjects == 0 || $scmObjects < count($context->objectList);
+
+        // folders, deployments and firewalls of SCM in the order of the folder tree, then the rest ( snippets, … ) as before
+        $tree = array();
+        $objectList = $context->objectList;
+        if( $addScm )
+        {
+            foreach( $objectList as $object )
+                if( in_array( get_class($object), $scmClasses, TRUE ) && is_object( $object->owner ?? null ) && !isset( $tree[spl_object_id($object->owner)] ) )
+                    $tree[spl_object_id($object->owner)] = SCMCommon::folderTree( $object->owner );
+            // the id of an object is unique, of a configuration as well
+            $tree = array_replace( array(), ...array_values( $tree ) );
+            $position = array_flip( array_keys( $tree ) );
+            $order = array();
+            foreach( $objectList as $i => $object )
+                $order[$i] = $position[spl_object_id($object)] ?? count($position);
+            // ( the ones that are not in the tree have the same number: they keep their order )
+            asort( $order );
+            $objectList = array_map( function( $i ) use ( $objectList ) { return $objectList[$i]; }, array_keys( $order ) );
+        }
         $headers = '<th>ID</th><th>name</th>';
         if( $addPanorama )
             $headers .= '<th>managed-device</th><th>device-group</th><th>template-stack</th><th>template</th><th>log-collector</th><th>child-devicegroup</th>';
@@ -1858,11 +1877,14 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
             $headers .= '<th>where used</th>';
         if( $addUsedInLocation )
             $headers .= '<th>location used</th>';
+        // at the end: the columns before keep their place
+        if( $addScm )
+            $headers .= '<th>folder_level</th><th>firewalls</th><th>firewalls_model</th><th>firewalls_software_version</th><th>path</th>';
 
         $count = 0;
         if( isset($context->objectList) )
         {
-            foreach( $context->objectList as $object )
+            foreach( $objectList as $object )
             {
                 $count++;
 
@@ -1876,7 +1898,12 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
 
                 #$lines .= $context->encloseFunction(PH::getLocationString($object));
 
-                $lines .= $context->encloseFunction($object->name());
+                // a place in the folder tree: indented for the eye only, the text of the cell is the name
+                $place = $tree[spl_object_id($object)] ?? null;
+                if( $place !== null && $place['depth'] > 0 )
+                    $lines .= '<td style="white-space: nowrap"><span style="padding-left: ' . ( 1.5 * $place['depth'] ) . 'em">' . PH::panosphp_htmlspecialchars( $object->name() ) . '</span></td>';
+                else
+                    $lines .= $context->encloseFunction($object->name());
 
 
                 if( get_class($object) == "ManagedDevice" )
@@ -2185,6 +2212,22 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                     else
                         $lines .= $context->encloseFunction("");
                 }
+                if( $addScm )
+                {
+                    $lines .= $context->encloseFunction( isset( $place['folder_level'] ) ? (string)$place['folder_level'] : '---' );
+                    // line for line the same firewall
+                    $firewalls = array( array(), array(), array() );
+                    foreach( $place['firewalls'] ?? array() as $firewall )
+                    {
+                        $host = SCMCommon::displayName( $firewall );
+                        $firewalls[0][] = $host === null ? $firewall->name() : $host . ' (' . $firewall->name() . ')';
+                        $firewalls[1][] = SCMCommon::firewallModel( $firewall ) ?? '---';
+                        $firewalls[2][] = SCMCommon::firewallSoftwareVersion( $firewall ) ?? '---';
+                    }
+                    foreach( $firewalls as $cell )
+                        $lines .= $context->encloseFunction( count($cell) == 0 ? '---' : $cell );
+                    $lines .= $context->encloseFunction( $place === null ? '---' : implode( ' > ', $place['path'] ) );
+                }
 
                 $lines .= "</tr>\n";
             }
@@ -2200,7 +2243,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 'default' => '*NONE*',
                 'choices' => array('WhereUsed', 'UsedInLocation'),
                 'help' =>
-                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count.\n" .
+                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree, by name, the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder.\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n")

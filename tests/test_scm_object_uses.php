@@ -187,8 +187,8 @@ eq( trim( (string)shell_exec( 'cd ' . escapeshellarg( $dir ) . ' && ' . escapesh
 $t = $table( 'type=device in=scm.xml devicetype=container,snippet', '' );
 eq( array( array_keys( $t['F1'] ?? array() ), array_values( array_slice( $t['F1'] ?? array(), 2 ) ), array_values( array_slice( $t['S2'] ?? array(), 2 ) ),
         $t['predefined-snippet']['type'] ?? null, $t['predefined-snippet']['attached to'] ?? null, $t['All']['snippets'] ?? null ),
-    array( array( 'ID', 'name', 'type', 'parent', 'snippets', 'attached to', 'reached_devices', 'reached_devices_count' ),
-        array( 'folder', 'All', 'S2', '---', '001122334455', '1' ), array( 'snippet', '---', '---', 'F1', '001122334455', '1' ),
+    array( array( 'ID', 'name', 'type', 'parent', 'snippets', 'attached to', 'reached_devices', 'reached_devices_count', 'folder_level', 'firewalls', 'firewalls_model', 'firewalls_software_version', 'path' ),
+        array( 'folder', 'All', 'S2', '---', '001122334455', '1', '---', '001122334455', '---', '---', 'All > F1' ), array( 'snippet', '---', '---', 'F1', '001122334455', '1', '---', '---', '---', '---', '---' ),
         'snippet (predefined)', 'available everywhere', 'S1' ),
     'type=device exportToHtml: columns of a folder / snippet, the predefined objects marked' );
 foreach( array( 'scm-export://scm', 'scm.xml' ) as $in )

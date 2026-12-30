@@ -580,8 +580,12 @@ UTIL:
   The type is kept in the XML file (attribute scm-type of the snippet) - write the file again with type=scm-export-xml; it is never sent to SCM
 * type=scm-export-xml in=scm-export:// | the XML file holds model and PAN-OS version of a firewall: attributes model and software-version of device/on-prem/entry (beside display-name, the host name), from config/03_devices.json of the export.
   With in=scm-api:// the model only (the folder list has no version). Part of the file only, never sent to SCM. test: tests/test_scm_firewalls.php
+* type=device devicetype=container actions=exportToExcel / exportToHtml | SCM / Prisma Access: the rows stand in the order of the folder tree (a folder, then what is in it; the ones of a parent by name), the name indented for the eye only (filters, .xls and JSON have the plain name).
+  New columns at the end: folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model, firewalls_software_version (line for line), path (All > ngfw-shared > …)
+  - devicetype=container,devicecloud,deviceonprem: the deployments and firewalls stand below their folder. Panorama: unchanged. test: tests/test_scm_folder_tree.php
 
 BUGFIX:
+* exportToExcel / exportToHtml opened with Excel | a cell that is only a serial number (e.g. reached_devices with one firewall) lost its leading zeros; a PAN-OS version (12.1.2) became a date with German settings - both are marked as text now
 * config viewer | tables with their own scroll bar (reports of plug-ins, e.g. the remote networks of tenant A / B; audit log; matrix): the header stays visible while the rows are scrolled
 * config viewer | the questions of the viewer (delete a run, a version, a file, …): Return answers with Delete again - since the windows of the viewer replaced the ones of the browser "Cancel" was chosen first and Return deleted nothing.
   "Cancel" is chosen first only for a whole project, a user with all projects, and commits / pushes of API tokens without an approval

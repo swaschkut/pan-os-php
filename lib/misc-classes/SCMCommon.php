@@ -279,6 +279,52 @@ class SCMCommon
         return array( 'yes' => TRUE, 'no' => FALSE )[$cloud->xmlroot->getAttribute( self::DEPLOYED_ATTRIBUTE )] ?? null;
     }
 
+    /** the folder below 'All' that holds the firewalls: folder_level 0 */
+    const NGFW_FOLDER = 'ngfw-shared';
+
+    /**
+     * the folders, Prisma Access deployments and firewalls of an SCM configuration as a tree: a folder, then what is in it,
+     * the ones of the same parent by name
+     * @return array spl_object_id => array( 'depth' => 0 for 'All', 'path' => names from the top to this one,
+     *               'folder_level' => 0 for ngfw-shared, 1 for a folder in it, …; null: any other place,
+     *               'firewalls' => list of DeviceOnPrem directly in this folder ( a firewall: itself ) ), in the order of the tree
+     */
+    public static function folderTree( $pan ): array
+    {
+        $children = array();
+        $roots = array();
+        foreach( array( 'getContainers', 'getDeviceClouds', 'getDeviceOnPrems' ) as $m )
+            if( is_object( $pan ) && method_exists( $pan, $m ) )
+                foreach( $pan->$m() as $place )
+                {
+                    $parent = $place->parentContainer ?? null;
+                    if( is_object( $parent ) && $parent !== $place )
+                        $children[spl_object_id( $parent )][] = $place;
+                    else
+                        $roots[] = $place;
+                }
+        $byName = function( $a, $b ) { return strnatcasecmp( $a->name(), $b->name() ) ?: strcmp( $a->name(), $b->name() ); };
+        $tree = array();
+        $add = function( $place, array $path, ?int $level ) use ( &$add, &$tree, $children, $byName ) {
+            $id = spl_object_id( $place );
+            if( isset( $tree[$id] ) )
+                return;
+            $below = $children[$id] ?? array();
+            usort( $below, $byName );
+            $isFolder = $place instanceof Container;
+            $level = !$isFolder ? null : ( $place->name() === self::NGFW_FOLDER ? 0 : ( $level === null ? null : $level + 1 ) );
+            $path[] = $place->name();
+            $tree[$id] = array( 'depth' => count( $path ) - 1, 'path' => $path, 'folder_level' => $level,
+                'firewalls' => $place instanceof DeviceOnPrem ? array( $place ) : array_values( array_filter( $below, function( $p ) { return $p instanceof DeviceOnPrem; } ) ) );
+            foreach( $below as $p )
+                $add( $p, $path, $level );
+        };
+        usort( $roots, $byName );
+        foreach( $roots as $place )
+            $add( $place, array(), null );
+        return $tree;
+    }
+
     /**
      * attributes of the entry of a firewall ( device/on-prem/entry ), as SCM lists the device: model and PAN-OS version it
      * runs. Without them nothing says it. Part of the file only, never sent to SCM

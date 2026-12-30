@@ -522,7 +522,7 @@ more than its name, arguments and the scanned calls show – that is what the re
 
 ### Extending
 
-* `utils/lib/util_action_filter.json` (in the repository and the image) is written by `pan-os-php type=util_action-filter`
+* `utils/lib/util_action_filter.json` (in the repository and the image) is written by `pan-os-php type=util_get-action-filter`
   (`utils/lib/UTIL_GET_ACTION_FILTER.php`): per type the actions with their arguments and the filter fields with their
   operators (`arg`, test string `ci.fString`, `help`). The viewer reads it for `meta` - actions (with the allow list),
   and the filter suggestions of the page; run it again after new actions / filters, then `bin/action-classes.php`.
