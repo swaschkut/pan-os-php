@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.63
 UTIL:
+* READMEmigration.md | NEW: the migration functions (other vendors to PAN-OS / Panorama, Panorama to SCM, SCM tenant to tenant), the vendors, and that they need a licence; linked from README.md
 * type=address / service actions=exportToExcel / exportToHtml | NEW option ReachedDevices: columns reached_devices and reached_devices_count - the firewalls / Prisma Access deployments reached by the rules that use the object, directly or through a group (SCM and Panorama; empty on a firewall). As ReachedDevices of type=rule
 * ReachedDevices (columns reached_devices / reached_devices_count of type=rule / address / service / device; filters folder is.unused, snippet is.unused, location is.unused) | SCM: a Prisma Access deployment (Remote Networks, Service Connections, Mobile Users, Mobile Users Explicit Proxy, Colo Connect) counts only when it is set up. An export with the Prisma Access areas (type=scm-export area=…,mobile-users,explicit-proxy,remote-networks,service-connections) says it; type=scm-export-xml keeps it in the XML file (attribute scm-deployed of the deployment, never sent to SCM). An area that was not exported or did not answer: "(not known)" and counted, as before - also in=scm-api:// and older XML files. The filters is.unused can list more than before with such an export
   test: tests/test_scm_deployed.php

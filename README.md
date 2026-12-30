@@ -90,6 +90,14 @@ Use around 50 different predefined entry parts [e.g. address / service / tag / r
  
 
 
+MIGRATION
+============
+
+From another vendor to PAN-OS, from Panorama to Strata Cloud Manager, or from one SCM tenant to another:
+
+[README migration](READMEmigration.md)
+
+
 Docker build
 ============
 
