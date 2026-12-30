@@ -578,6 +578,8 @@ UTIL:
   test: tests/test_config_viewer.php
 * type=device devicetype=snippet actions=exportToExcel / exportToHtml | SCM: a snippet the API lists with the type "readonly" is shown as "snippet (readonly)" (Auto-VPN-Default-Snippet and hip-default stay "snippet (predefined)"); its objects are not predefined.
   The type is kept in the XML file (attribute scm-type of the snippet) - write the file again with type=scm-export-xml; it is never sent to SCM
+* type=scm-export-xml in=scm-export:// | the XML file holds model and PAN-OS version of a firewall: attributes model and software-version of device/on-prem/entry (beside display-name, the host name), from config/03_devices.json of the export.
+  With in=scm-api:// the model only (the folder list has no version). Part of the file only, never sent to SCM. test: tests/test_scm_firewalls.php
 
 BUGFIX:
 * config viewer | tables with their own scroll bar (reports of plug-ins, e.g. the remote networks of tenant A / B; audit log; matrix): the header stays visible while the rows are scrolled

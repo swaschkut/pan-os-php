@@ -280,6 +280,35 @@ class SCMCommon
     }
 
     /**
+     * attributes of the entry of a firewall ( device/on-prem/entry ), as SCM lists the device: model and PAN-OS version it
+     * runs. Without them nothing says it. Part of the file only, never sent to SCM
+     */
+    const MODEL_ATTRIBUTE = 'model';
+    const SOFTWARE_VERSION_ATTRIBUTE = 'software-version';
+
+    /** @param array $entry the firewall in the folder / device list of SCM: what it does not say stays as it is */
+    public static function setFirewallFacts( DeviceOnPrem $firewall, array $entry ): void
+    {
+        foreach( array( 'model' => self::MODEL_ATTRIBUTE, 'software_version' => self::SOFTWARE_VERSION_ATTRIBUTE ) as $field => $attribute )
+            if( is_string( $entry[$field] ?? null ) && trim( $entry[$field] ) !== '' )
+                $firewall->xmlroot->setAttribute( $attribute, trim( $entry[$field] ) );
+    }
+
+    /** the model of a firewall ( PA-440 ); null: nothing says it */
+    public static function firewallModel( DeviceOnPrem $firewall ): ?string
+    {
+        $v = $firewall->xmlroot->getAttribute( self::MODEL_ATTRIBUTE );
+        return $v !== '' ? $v : null;
+    }
+
+    /** the PAN-OS version a firewall runs; null: nothing says it */
+    public static function firewallSoftwareVersion( DeviceOnPrem $firewall ): ?string
+    {
+        $v = $firewall->xmlroot->getAttribute( self::SOFTWARE_VERSION_ATTRIBUTE );
+        return $v !== '' ? $v : null;
+    }
+
+    /**
      * attribute of the entry of a snippet: "readonly", the type the snippet list of SCM gives it - the tenant can not edit it,
      * e.g. a snippet another tenant shares. Its objects are not predefined. Part of the file only, never sent to SCM
      */

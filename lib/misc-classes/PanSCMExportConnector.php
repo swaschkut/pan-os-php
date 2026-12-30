@@ -381,13 +381,29 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         return $r === null ? array( 'data' => array() ) : $r;
     }
 
-    /** the folders of the tenant, and which Prisma Access deployments are set up, as far as the export says it */
+    /** the folders of the tenant, which Prisma Access deployments are set up, model and version of the firewalls, as far as the export says it */
     public function getFolderavailable( BuckbeakConf $pan )
     {
         $folders = parent::getFolderavailable( $pan );
         foreach( $this->deploymentStates() as $name => $deployed )
             if( ( $cloud = $pan->findDeviceCloud( $name ) ) !== null )
                 SCMCommon::setDeployed( $cloud, $deployed );
+        // config/03_devices.json: optional in an export, and an entry of it may have no name (the serial number counts)
+        $file = $this->exportDir . '/config/03_devices.json';
+        $firewalls = array();
+        foreach( $pan->getDeviceOnPrems() as $firewall )
+            $firewalls[$firewall->name()] = $firewall;
+        foreach( is_file( $file ) ? ( $this->readFile( $file )['data'] ?? array() ) : array() as $device )
+        {
+            // the folder of a firewall is named after its serial number
+            $serial = is_array( $device ) ? ( $device['serial_number'] ?? $device['name'] ?? null ) : null;
+            $firewall = is_string( $serial ) ? ( $firewalls[$serial] ?? null ) : null;
+            if( $firewall === null )
+                continue;
+            SCMCommon::setFirewallFacts( $firewall, $device );
+            if( SCMCommon::displayName( $firewall ) === null )
+                SCMCommon::setDisplayName( $firewall, $device['display_name'] ?? null );
+        }
         return $folders;
     }
 

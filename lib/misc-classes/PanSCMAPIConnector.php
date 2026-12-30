@@ -332,6 +332,9 @@ class PanSCMAPIConnector
             }
             $sub->setSaseID(isset($folder['id']) ? $folder['id'] : null);
             SCMCommon::setDisplayName( $sub, $folder['display_name'] ?? null );
+            // the folder list says the model, the version is in the device list only (an export has it)
+            if( $folder['type'] == "on-prem" )
+                SCMCommon::setFirewallFacts( $sub, $folder );
 
             $this->Connector_addSnippet($pan, $sub, $folder);
         }
