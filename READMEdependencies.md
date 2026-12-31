@@ -33,17 +33,19 @@ config viewer. A plug-in needs no other extension than these (migration plug-in:
 
 ## Python
 
-Only `type=html-merger` starts Python:
+Two types start Python, `type=html-merger` and `type=panw-data`:
 
 | Script | Started by | Modules (Ubuntu package) |
 |---|---|---|
 | `utils/common/html/HTMLExcelMerge.py` | `type=html-merger` - also as a step of `type=playbook` (visibility, best practice …) and of the config viewer: one Excel file from the HTML exports | `lxml` (`python3-lxml`), `xlsxwriter` (`python3-xlsxwriter`) |
 | `utils/common/html/HTML_introduction.py` | `type=html-merger`: the page with the overview | `lxml` |
+| `lib/misc-classes/panw-data/pdf-text.py` | `type=panw-data source=licences`, tab PANW data of the config viewer: the text of the price list (PDF) | `pypdf` (`python3-pypdf`) |
 
 For development only, by hand: `utils/develop/scm/build-scm-schema.py` (`yaml`; makes `lib/resources/scm/scm-ngfw-config-schema.json`), `build-scm-ui-schema.py`, `scm/test/*.py` (nothing
 besides Python).
 
-**Not used, not in the image any more:** `bs4` (BeautifulSoup, brought `soupsieve`; `lxml` reads the tables alone), `pandas` (was imported, never called), `numpy`, `requests`, `netaddr`, `plotly`, `pip`.
+**Not used, not in the image any more:** `bs4` (BeautifulSoup, brought `soupsieve`; `lxml` reads the tables alone), `pandas` (was imported, never called), `numpy`, `requests`, `netaddr`, `plotly`, `pip`, the program
+`pdftotext` (`poppler-utils`, 25 packages: `pypdf` reads the price list).
 Ubuntu installed about 70 further Python packages with them (matplotlib, scipy, pillow, tables, …), a C compiler and - with the package
 `php8.5` instead of `php8.5-cli` - the Apache web server.
 
@@ -52,7 +54,6 @@ Ubuntu installed about 70 further Python packages with them (matplotlib, scipy, 
 | Program | Ubuntu package | Used for |
 |---|---|---|
 | `jq` | `jq` | `type=stats exportcsv=…`, completion of the command line |
-| `pdftotext` | `poppler-utils` | `type=panw-data`: the price list |
 | `git` | `git` | argument `git` (versions of a configuration), git-php |
 | `tar` | in Ubuntu | `type=tsf`, `device-config-bundle` |
 | `docker`, `docker compose` | copied from the image `docker:cli` | config viewer: one container per run, update from the browser |
@@ -74,15 +75,14 @@ new version of docker compose), the Ubuntu base image, `pypi / lxml` 6.0.2 (corr
 
 ## Weight of the packages
 
-`docker/Dockerfile` installs 130 packages (about 200 MB) on top of Ubuntu 26.04. How many go away without one entry of the list, measured
+`docker/Dockerfile` installs 106 packages (about 185 MB) on top of Ubuntu 26.04. How many go away without one entry of the list, measured
 on 2026-12-31 (amd64). Packages two entries need together are not in the table:
 
 | Entry | Packages | Size | Brings |
 |---|---|---|---|
-| `git` | 8 | 76 MB | Perl |
-| `poppler-utils` | 25 | 18 MB | Cairo, NSS, GnuPG |
-| `php8.5-cli` | 4 | 12 MB | |
-| `php8.5-gd` | 7 | 8 MB | picture formats (HEIF, AVIF, XPM) |
+| `git` | 9 | 77 MB | Perl |
+| `php8.5-gd` | 26 | 19 MB | picture formats (HEIF, AVIF, TIFF, XPM), fonts |
+| `php8.5-cli` | 5 | 12 MB | |
 | `python3-lxml` | 1 | 6 MB | |
 | `vim-tiny` | 2 | 4 MB | instead of `vim` (5 packages, 52 MB) |
 | `ca-certificates` | 2 | 3 MB | `openssl` |
@@ -95,7 +95,7 @@ on 2026-12-31 (amd64). Packages two entries need together are not in the table:
 
 | Image | Without |
 |---|---|
-| `Dockerfile_root_user` | `sqlite3`, `gd`, `pdftotext`, `docker` |
+| `Dockerfile_root_user` | `sqlite3`, `gd`, `pypdf`, `docker` |
 | `Dockerfile-cli-ubuntu26`, `-main_amd`, `-main_arm64v8`, `Dockerfile_UID_GUI` | the same and `ldap` |
 | `Dockerfile-php`, `-php85`, `-php_amd`, `-php_arm64v8` | the same, Python (`type=html-merger`) and `jq`; `ldap` only in `Dockerfile-php` |
 
@@ -136,6 +136,7 @@ A new package goes into this file and into the Dockerfile, with `--no-install-re
 | Module | Files |
 |---|---|
 | `lxml` | `utils/common/html/HTMLExcelMerge.py`, `utils/common/html/HTML_introduction.py` |
+| `pypdf` | `lib/misc-classes/panw-data/pdf-text.py` |
 | `xlsxwriter` | `utils/common/html/HTMLExcelMerge.py` |
 | `yaml` | `utils/develop/scm/build-scm-schema.py` |
 

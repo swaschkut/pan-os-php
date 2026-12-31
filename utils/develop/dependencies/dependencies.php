@@ -22,7 +22,7 @@ class PanosphpDependencies
     /** the extensions the tables need loaded (the docker image has them) */
     const WANTED = array( 'bcmath', 'curl', 'dom', 'ffi', 'gd', 'iconv', 'ldap', 'libxml', 'mbstring', 'openssl', 'pcntl', 'pdo', 'pdo_sqlite', 'posix', 'session', 'simplexml', 'sodium', 'xmlreader', 'zip', 'zlib' );
     /** Python modules that come with Python */
-    const PYTHON_OWN = array( 'os', 're', 'sys', 'io', 'json', 'time', 'base64', 'gzip', 'hashlib', 'subprocess', 'datetime', 'collections', 'pathlib', 'argparse', 'csv', 'math' );
+    const PYTHON_OWN = array( 'os', 're', 'sys', 'io', 'json', 'logging', 'time', 'base64', 'gzip', 'hashlib', 'subprocess', 'datetime', 'collections', 'pathlib', 'argparse', 'csv', 'math' );
 
     /** @return string[] wanted extensions this PHP does not have */
     public static function missing(): array
