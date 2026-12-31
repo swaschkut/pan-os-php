@@ -90,6 +90,14 @@ Use around 50 different predefined entry parts [e.g. address / service / tag / r
  
 
 
+SECURITY PROFILES
+============
+
+Which security profiles are off or only partly on, and which rules have none:
+
+[README security profiles](READMEsecurityprofile.md)
+
+
 MIGRATION
 ============
 
