@@ -458,6 +458,13 @@ RQuery::$defaultFilters['device']['folder']['operators']['is.unused'] = array(
     'arg' => FALSE,
     'help' => "SCM / Prisma Access (devicetype=container): TRUE for a folder with no firewall and no Prisma Access deployment in it or in the folders below it - what it holds is pushed nowhere. A Prisma Access deployment (Remote Networks, Mobile Users, …) counts as used, except one that is not set up: an export with the Prisma Access areas says it. e.g. 'filter=(folder is.unused)'"
 );
+RQuery::$defaultFilters['device']['folder']['operators']['is.not.deployed'] = array(
+    'Function' => function (DeviceRQueryContext $context) {
+        return SCMCommon::isNotDeployed( $context->object );
+    },
+    'arg' => FALSE,
+    'help' => "SCM / Prisma Access (devicetype=container,devicecloud): TRUE for a Prisma Access deployment that is not set up, and for a folder of the Prisma Access part with no deployment in it or below it that is set up. FALSE for every other folder, and when the configuration does not say it (an export with the Prisma Access areas does). e.g. the folders with the deployments that are set up: 'devicetype=container,devicecloud' 'filter=!(folder is.not.deployed)'"
+);
 RQuery::$defaultFilters['device']['snippet']['operators']['is.unused'] = array(
     'Function' => function (DeviceRQueryContext $context) {
         if( get_class( $context->object ) !== "Snippet" )

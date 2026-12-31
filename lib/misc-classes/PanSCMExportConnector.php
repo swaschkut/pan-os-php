@@ -408,7 +408,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
     }
 
     /**
-     * which Prisma Access deployments of the tenant are set up - from the Prisma Access areas of the export. An area that
+     * which Prisma Access deployments of the tenant are set up - from the Prisma Access areas of the export or its deployment-state. An area that
      * was not exported or an endpoint that did not answer (or not completely) says nothing: null, never "not set up"
      *  - Remote Networks, Service Connections, Mobile Users Explicit Proxy: there is an entry (the crypto profiles, … of
      *    the area are there without one)
@@ -439,9 +439,14 @@ class PanSCMExportConnector extends PanSCMAPIConnector
         );
     }
 
-    /** the entries of an endpoint of a Prisma Access area ( a single object: a list of one ); null: not exported, no (complete) answer */
+    /**
+     * the entries of an endpoint of a Prisma Access area ( a single object: a list of one ); null: not exported, no (complete)
+     * answer. An area that was not exported: what type=scm-export deployment-state read of it ( folder deployment-state/ )
+     */
     private function areaData( string $area, string $endpoint ): ?array
     {
+        if( $area !== 'deployment-state' && count( glob( $this->exportDir . '/' . $area . '/[0-9][0-9]_' . $endpoint . '.json' ) ?: array() ) === 0 )
+            return $this->areaData( 'deployment-state', $endpoint );
         // NN_<endpoint>.json
         $file = glob( $this->exportDir . '/' . $area . '/[0-9][0-9]_' . $endpoint . '.json' )[0] ?? null;
         $json = $file !== null && is_file( $file ) ? json_decode( (string)file_get_contents( $file ), TRUE ) : null;

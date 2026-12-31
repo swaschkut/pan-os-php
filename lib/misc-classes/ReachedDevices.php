@@ -47,7 +47,7 @@ class ReachedDevices
     /**
      * @param object|null $location Container, DeviceCloud, DeviceOnPrem, Snippet, DeviceGroup, PanoramaConf ( shared ), …
      * @return array key => array( 'name' => text for a report, 'serial' => serial number or null, 'vsys' => array of
-     *               vsys names ( Panorama ) , 'known' => FALSE for a Prisma Access deployment nothing says it is set up ), sorted by key
+     *               vsys names ( Panorama ) , 'screen' => SCM: 'name' with the host name of a firewall / the name the screen shows, 'known' => FALSE for a Prisma Access deployment nothing says it is set up ), sorted by key
      */
     public static function ofLocation( $location ): array
     {
@@ -57,12 +57,13 @@ class ReachedDevices
         $class = get_class( $location );
 
         if( $class === 'DeviceOnPrem' )
-            $result[$location->name()] = array( 'name' => $location->name(), 'serial' => $location->name(), 'vsys' => array(), 'known' => TRUE );
+            $result[$location->name()] = array( 'name' => $location->name(), 'serial' => $location->name(), 'vsys' => array(), 'screen' => SCMCommon::screenName( $location ), 'known' => TRUE );
         elseif( $class === 'DeviceCloud' )
         {
             $deployed = SCMCommon::deployed( $location );
+            $mark = $deployed === null ? self::NOT_KNOWN : '';
             if( $deployed !== FALSE )
-                $result[$location->name()] = array( 'name' => $location->name() . ( $deployed === null ? self::NOT_KNOWN : '' ), 'serial' => null, 'vsys' => array(), 'known' => $deployed === TRUE );
+                $result[$location->name()] = array( 'name' => $location->name() . $mark, 'serial' => null, 'vsys' => array(), 'screen' => SCMCommon::screenName( $location ) . $mark, 'known' => $deployed === TRUE );
         }
         elseif( $class === 'Container' )
         {
@@ -255,6 +256,20 @@ class ReachedDevices
         $names = array();
         foreach( $reached as $device )
             $names[] = $device['name'];
+        return $names;
+    }
+
+    /**
+     * SCM: the same entries as names(), line for line, a firewall by its host name ( without one: the serial number ), a
+     * deployment by the name the screen of Strata Cloud Manager shows - column "reached_devices_resolved"
+     * @param array $reached the result of ofLocation() / ofRule() / ofObject()
+     * @return string[]
+     */
+    public static function screenNames( array $reached ): array
+    {
+        $names = array();
+        foreach( $reached as $device )
+            $names[] = $device['screen'] ?? $device['name'];
         return $names;
     }
 

@@ -39,6 +39,7 @@ PH::print_stdout( "PAN-OS-PHP version: ".PH::frameworkVersion() );
 $supportedArguments = Array();
 $supportedArguments['in'] = Array('niceName' => 'in', 'shortHelp' => 'SCM tenant. ie: in=scm-api://<TSG_ID>', 'argDesc' => 'scm-api://[TSG_ID]');
 $supportedArguments['area'] = Array('niceName' => 'area', 'shortHelp' => 'comma separated areas to export: ' . implode(",", SCMPrismaAccessExport::AREAS) . ' (default: all)', 'argDesc' => '[area1,area2]');
+$supportedArguments['deployment-state'] = Array('niceName' => 'deployment-state', 'shortHelp' => 'also read which Prisma Access deployments are set up (Mobile Users, Explicit Proxy, Remote Networks, Service Connections), without exporting their areas: five requests, of every entry only id, name, folder, enabled, portal host name are written - for the reports (reached_devices, filter is.unused / is.not.deployed) with area=config');
 $supportedArguments['outdir'] = Array('niceName' => 'outdir', 'shortHelp' => 'base directory for the export; files go to <outdir>/<TSG_ID>/<timestamp>/ (default: export)', 'argDesc' => '[directory]');
 $supportedArguments['folder'] = Array('niceName' => 'folder', 'shortHelp' => 'SCM folder for the Remote Network IKE/IPsec objects (default: "Remote Networks")', 'argDesc' => '[folder]');
 $supportedArguments['sc-folder'] = Array('niceName' => 'sc-folder', 'shortHelp' => 'SCM folder for the Service Connection IKE/IPsec/QoS objects (default: "Service Connections")', 'argDesc' => '[folder]');
@@ -105,6 +106,7 @@ if( isset(PH::$args['sc-folder']) && PH::$args['sc-folder'] !== "" )
     $export->folders[SCMPrismaAccessExport::AREA_SC] = PH::$args['sc-folder'];
 if( isset(PH::$args['mu-folder']) && PH::$args['mu-folder'] !== "" )
     $export->folders[SCMPrismaAccessExport::AREA_MU] = PH::$args['mu-folder'];
+$export->deploymentState = isset(PH::$args['deployment-state']);
 
 $listArg = function( $name ){
     if( !isset(PH::$args[$name]) || PH::$args[$name] === "" )
@@ -165,6 +167,7 @@ if( $export->configOptions['types'] !== null )
 if( isset(PH::$args['ui-api-host']) && PH::$args['ui-api-host'] !== "" )
     $export->uiApiHost = preg_replace( '#^https?://#', '', rtrim(PH::$args['ui-api-host'], "/") );
 elseif( count(array_intersect( $areas, array( SCMPrismaAccessExport::AREA_EP, SCMPrismaAccessExport::AREA_MU, SCMPrismaAccessExport::AREA_TENANT ) )) > 0
+    || $export->deploymentState
     || ( in_array( SCMPrismaAccessExport::AREA_CONFIG, $areas, TRUE ) && $export->configOptions['internal'] ) )
 {
     // the host belongs to the tenant: the Subscription Service names it

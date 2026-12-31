@@ -87,7 +87,7 @@ RQuery::$defaultFilters['variable']['object']['operators']['is.serving.no.device
         return count( VariableUses::devicesServedBy( $context->object ) ) === 0;
     },
     'arg' => FALSE,
-    'help' => 'no firewall / deployment takes its value from this definition (another one is nearer, or no device below)',
+    'help' => 'no firewall / deployment takes its value from this definition (another one is nearer, or no device below; a Prisma Access deployment that is not set up does not count)',
 );
 
 // address / zone / service: the placeholder of a "$…" used in a rule or group, an address object with a variable as value

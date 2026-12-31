@@ -1903,10 +1903,12 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 array_unshift( $objectList, $panorama );
         }
         $headers = '<th>ID</th><th>name</th>';
+        if( $addScm )
+            $headers .= '<th>display_name</th>';
         if( $addPanorama )
             $headers .= '<th>managed-device</th><th>device-group</th><th>template-stack</th><th>template</th><th>log-collector</th><th>child-devicegroup</th>';
         if( $addScm )
-            $headers .= '<th>type</th><th>parent</th><th>snippets</th><th>attached to</th><th>reached_devices</th><th>reached_devices_count</th>';
+            $headers .= '<th>type</th><th>parent</th><th>snippets</th><th>attached to</th><th>reached_devices</th><th>reached_devices_resolved</th><th>reached_devices_count</th>';
 
         if( $addWhereUsed )
             $headers .= '<th>where used</th>';
@@ -1941,6 +1943,8 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                     $lines .= '<td style="white-space: nowrap"><span style="padding-left: ' . ( 1.5 * $place['depth'] ) . 'em">' . PH::panosphp_htmlspecialchars( $object->name() ) . '</span></td>';
                 else
                     $lines .= $context->encloseFunction( $object === $panorama ? 'shared' : $object->name() );
+                if( $addScm )
+                    $lines .= $context->encloseFunction( in_array( get_class($object), $scmClasses, TRUE ) ? SCMCommon::screenName( $object ) : '---' );
 
 
                 if( $object === $panorama && $panorama !== null )
@@ -2232,6 +2236,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
 
                     $reached = $isScm ? ReachedDevices::ofLocation($object) : array();
                     $lines .= $context->encloseFunction( count($reached) == 0 ? '---' : ReachedDevices::names($reached) );
+                    $lines .= $context->encloseFunction( count($reached) == 0 ? '---' : ReachedDevices::screenNames($reached) );
                     $lines .= $context->encloseFunction( $isScm ? (string)count($reached) : '---' );
                 }
 
@@ -2299,7 +2304,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 'choices' => array('WhereUsed', 'UsedInLocation'),
                 'help' =>
                     "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, …; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\n" .
-                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree, by name, the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder.\n" .
+                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: display_name (the name Strata Cloud Manager shows: Global for All, All Firewalls for ngfw-shared, GlobalProtect for Mobile Users, the host name of a firewall; name stays the name of the API, for filters and commands), type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it), reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment: GlobalProtect for Mobile Users) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree as Strata Cloud Manager shows it (Prisma Access first, the firewalls of a folder by host name, folders by name), the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder, 'filter=!(folder is.not.deployed)' leaves out the deployments that are not set up.\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n")

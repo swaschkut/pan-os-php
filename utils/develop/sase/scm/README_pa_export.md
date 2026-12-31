@@ -51,6 +51,7 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
 |---|---|
 | `in=scm-api://<TSG_ID>` | tenant; service account `client_id` / `client_secret` are taken from `~/.panconfkeystore` (`tsg_id<TSG_ID>`) or asked for and stored |
 | `area=` | comma separated: `infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`, `dlp`, `cie`, `tenant`; default: all |
+| `deployment-state` | also read which Prisma Access deployments are set up, without exporting their areas: `area=config deployment-state` instead of `area=config,mobile-users,explicit-proxy,remote-networks,service-connections`. Five requests (`mobile-agent-enable`, `mobile-agent-infrastructure-settings`, `ep-settings` - internal UI API -, `remote-networks`, `service-connections`); of every entry only `id`, `name`, `folder`, `enabled`, `portal_hostname` are written (`_reduced`) into the folder `deployment-state/`, no secrets and certificates. For the reports (`reached_devices`, `is.unused`, `is.not.deployed`), not for a compare or a migration of these areas. An area that is exported anyway stays complete |
 | `cie-groups` | cie area: also read the groups of the directories (`cie/05_groups.json`, slow); default: only their number |
 | `dlp-api-host=` | dlp area: host of the Enterprise DLP API (default `api.dlp.paloaltonetworks.com`) |
 | `dlp-predefined-full` | dlp area: store the predefined entries completely (default: compact against the reference, see [dlp](#dlp)) |

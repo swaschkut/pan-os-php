@@ -129,6 +129,38 @@ foreach( array( 'full', 'none' ) as $n )
 }
 eq( $unused, array( 'full' => array( 'snippet' => TRUE, 'rule' => TRUE ), 'none' => array( 'snippet' => FALSE, 'rule' => FALSE ) ), 'the filters is.unused: a snippet / rule that reaches only a deployment that is not set up' );
 
+// ---- the folder report with the deployments that are set up: filter is.not.deployed
+$shown = function( string $in ) use ( $run, $dir ) {
+    $run( "type=device in=$in devicetype=container,devicecloud 'filter=!(folder is.not.deployed)' actions=exportToHtml:s.html" );
+    preg_match_all( '#<tr[^>]*>\s*<td[^>]*>\d+</td>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>#s', (string)@file_get_contents( $dir . '/s.html' ), $m );
+    return array( array_map( 'strip_tags', $m[1] ), $m[2] );
+};
+eq( $shown( 'full.xml' ), array( array( 'All', 'Prisma Access', 'Mobile Users Container', 'Mobile Users', 'Service Connections', 'ngfw-shared' ),
+    array( 'Global', 'Prisma Access', 'Mobile Users Container', 'GlobalProtect', 'Service Connections', 'All Firewalls' ) ), 'filter is.not.deployed: only the deployments that are set up, and the names of the screen' );
+eq( count( $shown( 'none.xml' )[0] ), 9, 'nothing says it: every deployment stays' );
+$export( 'nothing-set-up', array( $mu => array( array( 'enabled' => FALSE ) ), $infra => array(), 'explicit-proxy/01_ep-settings' => array(), 'remote-networks/07_remote-networks' => array(), 'service-connections/06_service-connections' => array() ),
+    array( 'config' => array( 'folders_without_configuration' => array( 'Colo Connect' ) ) ) );
+eq( $shown( 'scm-export://nothing-set-up' )[0], array( 'All', 'ngfw-shared' ), 'no deployment set up: no folder of the Prisma Access part' );
+
+// ---- type=variable: the deployments that take a value, by the same rule
+$variables = function( string $in ) use ( $run ) {
+    return preg_match( '/value of the firewalls \/ deployments: (.*)/', $run( "type=variable in=$in location=any 'filter=(name eq \$v)' actions=display" ), $m ) ? $m[1] : null;
+};
+$serving = function( string $in ) use ( $run ) {
+    return strpos( $run( "type=variable in=$in location=any 'filter=(object is.serving.no.device)' actions=display" ), "Variable '\$rn'" ) !== FALSE;
+};
+foreach( array( 'full', 'none' ) as $n )
+{
+    mkdir( "$dir/$n/config/folders/All", 0700, TRUE );
+    file_put_contents( "$dir/$n/config/folders/All/10_variables.json", json_encode( array( 'data' => array( array( 'id' => 'v1', 'name' => '$v', 'type' => 'ip-netmask', 'value' => '192.0.2.1', 'folder' => 'All' ) ) ) ) );
+    file_put_contents( "$dir/$n/config/folders/Remote_Networks/10_variables.json", json_encode( array( 'data' => array( array( 'id' => 'v2', 'name' => '$rn', 'type' => 'ip-netmask', 'value' => '192.0.2.2', 'folder' => 'Remote Networks' ) ) ) ) );
+    $run( "type=scm-export-xml in=scm-export://$n out=v-$n.xml" );
+}
+$sorted = function( ?string $names ) { $l = explode( ', ', (string)$names ); sort( $l ); return $l; };
+eq( array( $sorted( $variables( 'scm-export://full' ) ), $sorted( $variables( 'v-full.xml' ) ) ), array_fill( 0, 2, array( '001122334455', 'Mobile Users', 'Service Connections' ) ), 'type=variable: a deployment that is not set up takes no value' );
+eq( $sorted( $variables( 'v-none.xml' ) ), array( '001122334455', 'Colo Connect (not known)', 'Mobile Users (not known)', 'Mobile Users Explicit Proxy (not known)', 'Remote Networks (not known)', 'Service Connections (not known)' ), 'type=variable: marked when the export does not say it' );
+eq( array( $serving( 'v-full.xml' ), $serving( 'v-none.xml' ) ), array( TRUE, FALSE ), 'filter is.serving.no.device: a definition only a deployment that is not set up would take' );
+
 // ---- the attribute is no change of the configuration
 $xml = (string)file_get_contents( $dir . '/full.xml' );
 file_put_contents( $dir . '/plain.xml', preg_replace( '/ scm-deployed="[a-z]+"/', '', $xml ) );

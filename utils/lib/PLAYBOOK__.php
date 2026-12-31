@@ -449,6 +449,8 @@ class PLAYBOOK__
         $out_counter = 0;
         // every stage file this run writes (stagename<N>.xml) — only these are ever removed by 'removestagefiles'
         $stageFiles = array();
+        // of the playbook: a step sets the value of its own run
+        $hideEmptyColumns = PH::$shadow_hideemptycolumns;
         foreach( $command_array as $key => $command )
         {
             if( isset( $command['pie_slice'] ) )
@@ -542,6 +544,9 @@ class PLAYBOOK__
 
             if( PH::$shadow_loadreduce )
                 $arguments[] = "shadow-loadreduce";
+
+            if( $hideEmptyColumns && !in_array( "shadow-hideemptycolumns", $arguments, TRUE ) )
+                $arguments[] = "shadow-hideemptycolumns";
 
             if( PH::$shadow_multivsys )
                 $arguments[] = "shadow-multivsys";

@@ -1,0 +1,1650 @@
+diff --git a/CHANGELOG.txt b/CHANGELOG.txt
+index 9dd38a9e9..850b6da19 100755
+--- a/CHANGELOG.txt
++++ b/CHANGELOG.txt
+@@ -2,8 +2,21 @@ CHANGELOG
+ 
+ 2.1.64
+ UTIL:
+-
+-BUGFIX:
++* type=scm-device-probe | NEW, read-only: the device list of Strata Cloud Manager can hold fewer firewalls than the folder list (no software version in the reports). Asks for the ones left out one by one - device by id, device by name, folder by id - and prints which query gives them. No host name, no tenant, of a serial number the last four digits only
++  test: tests/test_scm_device_probe.php
++* type=scm-export deployment-state | NEW argument: which Prisma Access deployments are set up, without exporting their areas - area=config deployment-state instead of area=config,mobile-users,explicit-proxy,remote-networks,service-connections. Five requests, of every entry only id, name, folder, enabled and the portal host name are written: no certificates, no encrypted fields. For the reports (reached_devices, is.unused, is.not.deployed), not for a compare or migration
++  test: tests/test_scm_export_deployment_state.php
++* shadow-hideemptycolumns | NEW argument for actions=exportToExcel / exportToHtml of every type (.html and .xls): the columns that are empty or '---' in every row are left out, the output names them. For one step of a playbook, or at type=playbook for every step. Not the default: without it every export is unchanged
++  test: tests/test_hide_empty_columns.php
++* type=device devicetype=container / devicecloud / deviceonprem / snippet actions=exportToExcel / exportToHtml | SCM: the report as Strata Cloud Manager shows the folders. NEW column display_name beside name: the name of the screen (Global for All, All Firewalls for ngfw-shared, GlobalProtect for Mobile Users, the host name of a firewall) - name, parent, path, filters and commands keep the name of the API. Order: Prisma Access before ngfw-shared; the firewalls of a folder by host name, also in the columns firewalls…
++  NEW filter (folder is.not.deployed): a Prisma Access deployment that is not set up, or a folder of the Prisma Access part without one that is - the folder report with the deployments in use: devicetype=container,devicecloud 'filter=!(folder is.not.deployed)'
++  test: tests/test_scm_folder_tree.php, tests/test_scm_deployed.php
++* ReachedDevices of type=rule / address / service exportToExcel / exportToHtml, type=device devicetype=container / snippet / … | SCM: NEW column reached_devices_resolved beside reached_devices - the same lines, a firewall with its host name (without one: the serial number), a deployment with the name Strata Cloud Manager shows (GlobalProtect for Mobile Users). Panorama and firewall: columns unchanged
++  test: tests/test_reached_devices.php, tests/test_scm_folder_tree.php
++
++BUGFIX:
++* type=variable actions=display / exportToExcel / exportToHtml, filter is.serving.no.device | SCM: a Prisma Access deployment that is not set up was named as one that takes the value. As in reached_devices: it is left out, and marked "(not known)" when the configuration does not say it. is.serving.no.device can find more. Panorama unchanged
++  test: tests/test_scm_deployed.php, tests/test_variables_scm.php
+ 
+ GENERAL:
+ 
+diff --git a/lib/misc-classes/PH.php b/lib/misc-classes/PH.php
+index 7e131017b..de98bbfcf 100644
+--- a/lib/misc-classes/PH.php
++++ b/lib/misc-classes/PH.php
+@@ -147,6 +147,14 @@ class PH
+                     $argc--;
+                 continue;
+             }
++            elseif( $arg == 'shadow-hideemptycolumns' )
++            {
++                PH::$shadow_hideemptycolumns = TRUE;
++                unset(PH::$argv[$argIndex]);
++                if( !isset( $_SERVER['REQUEST_METHOD'] ) )
++                    $argc--;
++                continue;
++            }
+             elseif( $arg == 'shadow-loaddghierarchy' )
+             {
+                 PH::$shadow_loaddghierarchy = TRUE;
+@@ -277,6 +285,8 @@ class PH
+     public static $shadow_displayxmlnode = FALSE;
+ 
+     public static $shadow_loadreduce = FALSE;
++    /** shadow-hideemptycolumns: an export leaves out the columns that are empty or '---' in every row ( ExportToHtmlHelper ) */
++    public static $shadow_hideemptycolumns = FALSE;
+     public static $shadow_loaddghierarchy = FALSE;
+     public static $shadow_multivsys = FALSE;
+ 
+@@ -767,6 +777,8 @@ class PH
+         $argv = $arguments;
+         PH::$args = array();
+         PH::$argv = array();
++        // of one run only: the steps of a playbook run one after the other in one process
++        PH::$shadow_hideemptycolumns = FALSE;
+ 
+         PH::$argv = $argv;
+ 
+@@ -3313,7 +3325,7 @@ class PH
+         "scm-changes",
+         "scm-apply",
+         "scm-export-xml",
+-        "scm-export", "scm-egress-ip", "scm-local-config-probe", "scm-ngfw-psk-list", "scm-xml-to-change", "scm-change", "scm-panorama-to-change", "scm-compare", "scm-sync", "scm-report", "panorama-move",
++        "scm-export", "scm-egress-ip", "scm-local-config-probe", "scm-device-probe", "scm-ngfw-psk-list", "scm-xml-to-change", "scm-change", "scm-panorama-to-change", "scm-compare", "scm-sync", "scm-report", "panorama-move",
+         "scm-import",
+         "upload",
+         "xml-issue",
+@@ -3434,6 +3446,7 @@ class PH
+         'scm-report' => 'scm_pa_report.php',
+         'scm-egress-ip' => 'scm_egress_ip.php',
+         'scm-local-config-probe' => 'scm_local_config_probe.php',
++        'scm-device-probe' => 'scm_device_probe.php',
+         'scm-ngfw-psk-list' => 'scm_ngfw_psk_list.php',
+         // path relative to utils/develop/ when it contains a '/'
+         'panorama-move' => 'panorama_move/panorama_to_panorama_move.php',
+diff --git a/lib/misc-classes/PanSCMExportConnector.php b/lib/misc-classes/PanSCMExportConnector.php
+index 556d2069a..fb7d65c3b 100644
+--- a/lib/misc-classes/PanSCMExportConnector.php
++++ b/lib/misc-classes/PanSCMExportConnector.php
+@@ -408,7 +408,7 @@ class PanSCMExportConnector extends PanSCMAPIConnector
+     }
+ 
+     /**
+-     * which Prisma Access deployments of the tenant are set up - from the Prisma Access areas of the export. An area that
++     * which Prisma Access deployments of the tenant are set up - from the Prisma Access areas of the export or its deployment-state. An area that
+      * was not exported or an endpoint that did not answer (or not completely) says nothing: null, never "not set up"
+      *  - Remote Networks, Service Connections, Mobile Users Explicit Proxy: there is an entry (the crypto profiles, … of
+      *    the area are there without one)
+@@ -439,9 +439,14 @@ class PanSCMExportConnector extends PanSCMAPIConnector
+         );
+     }
+ 
+-    /** the entries of an endpoint of a Prisma Access area ( a single object: a list of one ); null: not exported, no (complete) answer */
++    /**
++     * the entries of an endpoint of a Prisma Access area ( a single object: a list of one ); null: not exported, no (complete)
++     * answer. An area that was not exported: what type=scm-export deployment-state read of it ( folder deployment-state/ )
++     */
+     private function areaData( string $area, string $endpoint ): ?array
+     {
++        if( $area !== 'deployment-state' && count( glob( $this->exportDir . '/' . $area . '/[0-9][0-9]_' . $endpoint . '.json' ) ?: array() ) === 0 )
++            return $this->areaData( 'deployment-state', $endpoint );
+         // NN_<endpoint>.json
+         $file = glob( $this->exportDir . '/' . $area . '/[0-9][0-9]_' . $endpoint . '.json' )[0] ?? null;
+         $json = $file !== null && is_file( $file ) ? json_decode( (string)file_get_contents( $file ), TRUE ) : null;
+diff --git a/lib/misc-classes/ReachedDevices.php b/lib/misc-classes/ReachedDevices.php
+index d93857050..ffd04f744 100644
+--- a/lib/misc-classes/ReachedDevices.php
++++ b/lib/misc-classes/ReachedDevices.php
+@@ -47,7 +47,7 @@ class ReachedDevices
+     /**
+      * @param object|null $location Container, DeviceCloud, DeviceOnPrem, Snippet, DeviceGroup, PanoramaConf ( shared ), …
+      * @return array key => array( 'name' => text for a report, 'serial' => serial number or null, 'vsys' => array of
+-     *               vsys names ( Panorama ) , 'known' => FALSE for a Prisma Access deployment nothing says it is set up ), sorted by key
++     *               vsys names ( Panorama ) , 'screen' => SCM: 'name' with the host name of a firewall / the name the screen shows, 'known' => FALSE for a Prisma Access deployment nothing says it is set up ), sorted by key
+      */
+     public static function ofLocation( $location ): array
+     {
+@@ -57,12 +57,13 @@ class ReachedDevices
+         $class = get_class( $location );
+ 
+         if( $class === 'DeviceOnPrem' )
+-            $result[$location->name()] = array( 'name' => $location->name(), 'serial' => $location->name(), 'vsys' => array(), 'known' => TRUE );
++            $result[$location->name()] = array( 'name' => $location->name(), 'serial' => $location->name(), 'vsys' => array(), 'screen' => SCMCommon::screenName( $location ), 'known' => TRUE );
+         elseif( $class === 'DeviceCloud' )
+         {
+             $deployed = SCMCommon::deployed( $location );
++            $mark = $deployed === null ? self::NOT_KNOWN : '';
+             if( $deployed !== FALSE )
+-                $result[$location->name()] = array( 'name' => $location->name() . ( $deployed === null ? self::NOT_KNOWN : '' ), 'serial' => null, 'vsys' => array(), 'known' => $deployed === TRUE );
++                $result[$location->name()] = array( 'name' => $location->name() . $mark, 'serial' => null, 'vsys' => array(), 'screen' => SCMCommon::screenName( $location ) . $mark, 'known' => $deployed === TRUE );
+         }
+         elseif( $class === 'Container' )
+         {
+@@ -258,6 +259,20 @@ class ReachedDevices
+         return $names;
+     }
+ 
++    /**
++     * SCM: the same entries as names(), line for line, a firewall by its host name ( without one: the serial number ), a
++     * deployment by the name the screen of Strata Cloud Manager shows - column "reached_devices_resolved"
++     * @param array $reached the result of ofLocation() / ofRule() / ofObject()
++     * @return string[]
++     */
++    public static function screenNames( array $reached ): array
++    {
++        $names = array();
++        foreach( $reached as $device )
++            $names[] = $device['screen'] ?? $device['name'];
++        return $names;
++    }
++
+     /**
+      * @param array $devices serial => array( 'serial' =>, 'vsyslist' => array ) as DeviceGroup::getDevicesInGroup() gives it
+      */
+diff --git a/lib/misc-classes/SCMCommon.php b/lib/misc-classes/SCMCommon.php
+index 33e5eab77..ee1c5413c 100644
+--- a/lib/misc-classes/SCMCommon.php
++++ b/lib/misc-classes/SCMCommon.php
+@@ -281,10 +281,36 @@ class SCMCommon
+ 
+     /** the folder below 'All' that holds the firewalls: folder_level 0 */
+     const NGFW_FOLDER = 'ngfw-shared';
++    /** the folder below 'All' that holds the Prisma Access deployments */
++    const PRISMA_ACCESS_FOLDER = 'Prisma Access';
+ 
+     /**
+-     * the folders, Prisma Access deployments and firewalls of an SCM configuration as a tree: a folder, then what is in it,
+-     * the ones of the same parent by name
++     * a Prisma Access deployment that is not set up, or a folder of the Prisma Access part with none in it or below it that
++     * is. FALSE when nothing says it ( deployed() is null ), and for every other place
++     */
++    public static function isNotDeployed( $location ): bool
++    {
++        if( $location instanceof DeviceCloud )
++            return self::deployed( $location ) === FALSE;
++        if( !( $location instanceof Container ) )
++            return FALSE;
++        $top = $location;
++        for( $i = 0; $i < 100 && $top->name() !== self::PRISMA_ACCESS_FOLDER; $i++ )
++        {
++            $top = $top->parentContainer ?? null;
++            if( !is_object( $top ) )
++                return FALSE;
++        }
++        foreach( $location->childLocations( TRUE ) as $child )
++            if( $child instanceof DeviceCloud && self::deployed( $child ) !== FALSE )
++                return FALSE;
++        return TRUE;
++    }
++
++    /**
++     * the folders, Prisma Access deployments and firewalls of an SCM configuration as a tree, in the order of the
++     * Configuration Scope of Strata Cloud Manager: a folder, then what is in it - below the top Prisma Access first, then
++     * the firewalls by host name ( without one: the serial number ), then the folders and deployments by name
+      * @return array spl_object_id => array( 'depth' => 0 for 'All', 'path' => names from the top to this one,
+      *               'folder_level' => 0 for ngfw-shared, 1 for a folder in it, …; null: any other place,
+      *               'firewalls' => list of DeviceOnPrem directly in this folder ( a firewall: itself ) ), in the order of the tree
+@@ -303,7 +329,11 @@ class SCMCommon
+                     else
+                         $roots[] = $place;
+                 }
+-        $byName = function( $a, $b ) { return strnatcasecmp( $a->name(), $b->name() ) ?: strcmp( $a->name(), $b->name() ); };
++        $rank = function( $p ) { return $p instanceof DeviceOnPrem ? 0 : ( $p instanceof Container && $p->name() === self::PRISMA_ACCESS_FOLDER ? 1 : 2 ); };
++        $sortName = function( $p ) { return $p instanceof DeviceOnPrem ? self::screenName( $p ) : $p->name(); };
++        $byName = function( $a, $b ) use ( $rank, $sortName ) {
++            return $rank( $a ) <=> $rank( $b ) ?: strnatcasecmp( $sortName( $a ), $sortName( $b ) ) ?: strcmp( $a->name(), $b->name() );
++        };
+         $tree = array();
+         $add = function( $place, array $path, ?int $level ) use ( &$add, &$tree, $children, $byName ) {
+             $id = spl_object_id( $place );
+@@ -383,6 +413,24 @@ class SCMCommon
+         return $d !== '' ? $d : null;
+     }
+ 
++    /** names of the Configuration Scope of Strata Cloud Manager the API does not give: class and API name => name on the screen */
++    const SCREEN_NAMES = array(
++        'Container' => array( 'All' => 'Global', self::NGFW_FOLDER => 'All Firewalls' ),
++        'DeviceCloud' => array( 'Mobile Users' => 'GlobalProtect' ),
++    );
++
++    /** the name Strata Cloud Manager shows for a folder, deployment, firewall ( host name ) or snippet; without one its name */
++    public static function screenName( $location ): string
++    {
++        return self::displayName( $location ) ?? self::SCREEN_NAMES[get_class( $location )][$location->name()] ?? $location->name();
++    }
++
++    /** a configuration of Strata Cloud Manager / Prisma Access? */
++    public static function isSCM( $pan ): bool
++    {
++        return $pan instanceof BuckbeakConf || $pan instanceof FawkesConf;
++    }
++
+     /**
+      * SCM: the object a rule / group of $sub names, while the configuration is loaded: the object of the name $sub can
+      * use, else a placeholder of $sub itself. Never the placeholder another place made for the same name: the name
+diff --git a/lib/misc-classes/VariableUses.php b/lib/misc-classes/VariableUses.php
+index 568c97ef1..3e2f6fd44 100644
+--- a/lib/misc-classes/VariableUses.php
++++ b/lib/misc-classes/VariableUses.php
+@@ -259,7 +259,8 @@ class VariableUses
+ 
+     /**
+      * the devices (firewalls / deployments) that take the value of $variable, and for each the definition it uses:
+-     * array( array( 'device' => name, 'variable' => Variable ), … ) - for the definitions of a folder / snippet
++     * array( array( 'device' => name, 'variable' => Variable ), … ) - for the definitions of a folder / snippet.
++     * A Prisma Access deployment as in ReachedDevices: left out when it is not set up, "(not known)" when nothing says it
+      */
+     public static function devicesServedBy( Variable $variable ): array
+     {
+@@ -274,7 +275,11 @@ class VariableUses
+             if( !self::isDevice( $h ) )
+                 continue;
+             $def = self::nearest( self::$scope[$pan]['chains'][spl_object_id( $h )], $variable->name() );
+-            if( $def === $variable )
++            if( $def !== $variable )
++                continue;
++            if( $h instanceof DeviceCloud )
++                array_push( $out, ...ReachedDevices::names( ReachedDevices::ofLocation( $h ) ) );
++            else
+                 $out[] = $h->name();
+         }
+         return $out;
+diff --git a/lib/misc-classes/filters/filters-Device.php b/lib/misc-classes/filters/filters-Device.php
+index 30d19dedd..8ae393000 100644
+--- a/lib/misc-classes/filters/filters-Device.php
++++ b/lib/misc-classes/filters/filters-Device.php
+@@ -458,6 +458,13 @@ RQuery::$defaultFilters['device']['folder']['operators']['is.unused'] = array(
+     'arg' => FALSE,
+     'help' => "SCM / Prisma Access (devicetype=container): TRUE for a folder with no firewall and no Prisma Access deployment in it or in the folders below it - what it holds is pushed nowhere. A Prisma Access deployment (Remote Networks, Mobile Users, …) counts as used, except one that is not set up: an export with the Prisma Access areas says it. e.g. 'filter=(folder is.unused)'"
+ );
++RQuery::$defaultFilters['device']['folder']['operators']['is.not.deployed'] = array(
++    'Function' => function (DeviceRQueryContext $context) {
++        return SCMCommon::isNotDeployed( $context->object );
++    },
++    'arg' => FALSE,
++    'help' => "SCM / Prisma Access (devicetype=container,devicecloud): TRUE for a Prisma Access deployment that is not set up, and for a folder of the Prisma Access part with no deployment in it or below it that is set up. FALSE for every other folder, and when the configuration does not say it (an export with the Prisma Access areas does). e.g. the folders with the deployments that are set up: 'devicetype=container,devicecloud' 'filter=!(folder is.not.deployed)'"
++);
+ RQuery::$defaultFilters['device']['snippet']['operators']['is.unused'] = array(
+     'Function' => function (DeviceRQueryContext $context) {
+         if( get_class( $context->object ) !== "Snippet" )
+diff --git a/lib/misc-classes/filters/filters-Variable.php b/lib/misc-classes/filters/filters-Variable.php
+index 6279e6136..a7478d6b8 100644
+--- a/lib/misc-classes/filters/filters-Variable.php
++++ b/lib/misc-classes/filters/filters-Variable.php
+@@ -87,7 +87,7 @@ RQuery::$defaultFilters['variable']['object']['operators']['is.serving.no.device
+         return count( VariableUses::devicesServedBy( $context->object ) ) === 0;
+     },
+     'arg' => FALSE,
+-    'help' => 'no firewall / deployment takes its value from this definition (another one is nearer, or no device below)',
++    'help' => 'no firewall / deployment takes its value from this definition (another one is nearer, or no device below; a Prisma Access deployment that is not set up does not count)',
+ );
+ 
+ // address / zone / service: the placeholder of a "$…" used in a rule or group, an address object with a variable as value
+diff --git a/tests/test_hide_empty_columns.php b/tests/test_hide_empty_columns.php
+new file mode 100644
+index 000000000..78263711d
+--- /dev/null
++++ b/tests/test_hide_empty_columns.php
+@@ -0,0 +1,105 @@
++<?php
++/**
++ * shadow-hideemptycolumns: actions=exportToExcel / exportToHtml leave out the columns that are empty or '---' in every
++ * row. Without the argument every export is as before. Synthetic data.
++ *
++ *   php tests/test_hide_empty_columns.php
++ */
++$repo = dirname( __DIR__ );
++set_include_path( $repo . PATH_SEPARATOR . get_include_path() );
++require_once $repo . '/lib/pan_php_framework.php';
++require_once $repo . '/utils/lib/UTIL.php';
++require_once $repo . '/utils/lib/ExportToHtmlHelper.php';
++require_once $repo . '/tests/platform_test_configs.php';
++require_once $repo . '/tests/cli_test_runner.php';
++
++$checks = 0;
++$failed = 0;
++function eq( $got, $want, $what )
++{
++    global $checks, $failed;
++    $checks++;
++    echo ( $got === $want ? "ok   " : "FAIL " ) . $what . "\n";
++    if( $got !== $want )
++    {
++        $failed++;
++        echo "      expected " . json_encode( $want ) . "\n      got      " . json_encode( $got ) . "\n";
++    }
++}
++$dir = sys_get_temp_dir() . '/pan-os-php-hide-columns-' . getmypid();
++mkdir( $dir, 0700, TRUE );
++register_shutdown_function( function() use ( $dir ) { exec( 'rm -rf ' . escapeshellarg( $dir ) ); } );
++
++// ---- the table
++$build = function( string $headers, string $lines, bool $hide ) {
++    PH::$shadow_hideemptycolumns = $hide;
++    ob_start();
++    $html = ExportToHtmlHelper::buildHtmlExport( $headers, $lines );
++    ob_end_clean();
++    PH::$shadow_hideemptycolumns = FALSE;
++    return $html;
++};
++$table = function( string $html ) {
++    preg_match( '#<thead.*?</thead>#s', $html, $h );
++    preg_match( '#<tbody.*?</tbody>#s', $html, $b );
++    return ExportToHtmlHelper::tableData( preg_replace( '#</?(thead|tr)[^>]*>#', '', $h[0] ?? '' ), preg_replace( '#</?tbody[^>]*>#', '', $b[0] ?? '' ) );
++};
++$headers = "<th>ID</th><th>name</th><th>empty</th>\n<th>dashes</th><th>one value</th><th>zero</th><th>blank &nbsp;</th>";
++$lines = '<tr><td>1</td><td>a &lt;b&gt;</td><td></td><td style="white-space: nowrap">---</td><td>---</td><td>0</td><td>&nbsp;</td></tr>' . "\n"
++    . '<tr bgcolor="#DDDDDD"><td>2</td><td>c<br />d</td><td> </td><td><span style="x">---</span></td><td>v</td><td>0</td><td></td></tr>';
++eq( $table( $build( $headers, $lines, TRUE ) ), array( 'columns' => array( 'ID', 'name', 'one value', 'zero' ), 'rows' => array( array( '1', 'a <b>', '---', '0' ), array( '2', array( 'c', 'd' ), 'v', '0' ) ) ),
++    'columns that are empty or --- in every row are left out; a column with one value and a column of 0 stay' );
++eq( count( $table( $build( $headers, $lines, FALSE ) )['columns'] ), 7, 'without the argument: every column' );
++eq( $build( $headers, '', TRUE ) === $build( $headers, '', FALSE ), TRUE, 'no row: every column stays' );
++$short = '<tr><td>1</td><td></td></tr><tr><td>2</td><td></td><td></td><td></td></tr>';
++eq( $build( '<th>a</th><th>b</th><th>c</th>', $short, TRUE ) === $build( '<th>a</th><th>b</th><th>c</th>', $short, FALSE ), TRUE, 'rows with another number of cells: unchanged' );
++
++// ---- the reports: firewall, Panorama
++platformTestConfigs( $dir );
++$run = function( string $arguments ) use ( $repo, $dir ) {
++    $out = array();
++    exec( 'cd ' . escapeshellarg( $dir ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' ' . $arguments . ' 2>&1 < /dev/null', $out );
++    return implode( "\n", $out );
++};
++$read = function( string $file ) use ( $dir, $table ) { return is_file( $dir . '/' . $file ) ? $table( file_get_contents( $dir . '/' . $file ) ) : array( 'columns' => array(), 'rows' => array() ); };
++/** the full table without its empty columns, made here in another way */
++$reduced = function( array $t ) {
++    $keep = array();
++    foreach( $t['rows'] as $row )
++        foreach( $row as $i => $cell )
++            if( !in_array( is_array( $cell ) ? implode( '', $cell ) : $cell, array( '', '---' ), TRUE ) )
++                $keep[$i] = TRUE;
++    ksort( $keep );
++    $pick = function( $row ) use ( $keep ) { return array_values( array_intersect_key( $row, $keep ) ); };
++    return array( 'columns' => $pick( $t['columns'] ), 'rows' => array_map( $pick, $t['rows'] ) );
++};
++foreach( array( 'firewall', 'panorama' ) as $config )
++    foreach( array( 'rule', 'address', 'service', 'zone' ) as $type )
++    {
++        $run( "type=$type in=$config.xml location=any actions=exportToExcel:full.html" );
++        $log = $run( "type=$type in=$config.xml location=any actions=exportToExcel:hidden.html shadow-hideemptycolumns" );
++        $full = $read( 'full.html' );
++        $hidden = $read( 'hidden.html' );
++        if( count( $full['rows'] ) > 0 )
++            eq( array( $hidden === $reduced( $full ), preg_match( '/^(PHP )?(Warning|Notice|Deprecated|Fatal error)/m', $log ) ), array( TRUE, 0 ),
++                "$config type=$type: " . count( $full['columns'] ) . ' columns, ' . count( $hidden['columns'] ) . ' with the argument' );
++        foreach( array( 'full.html', 'hidden.html' ) as $f )
++            @unlink( $dir . '/' . $f );
++    }
++$run( 'type=rule in=firewall.xml location=any actions=exportToExcel:full.html' );
++$run( 'type=rule in=firewall.xml location=any actions=exportToExcel:hidden.xls shadow-hideemptycolumns' );
++eq( $read( 'hidden.xls' )['columns'], $reduced( $read( 'full.html' ) )['columns'], 'a .xls name: the same columns' );
++
++// ---- a playbook: for every step, or for one step only
++$step = function( string $file, array $more = array() ) { return array( 'type' => 'rule', 'location' => 'location=any', 'actions' => 'actions=exportToExcel:' . $file ) + $more; };
++file_put_contents( $dir . '/one.json', json_encode( array( 'stagename' => 'stage-', 'command' => array( $step( 'p1.html', array( 'x' => 'shadow-hideemptycolumns' ) ), $step( 'p2.html' ) ) ) ) );
++file_put_contents( $dir . '/all.json', json_encode( array( 'stagename' => 'stage-', 'command' => array( $step( 'p3.html' ), $step( 'p4.html' ) ) ) ) );
++$run( 'type=playbook in=firewall.xml out=/dev/null json=one.json' );
++$run( 'type=playbook in=firewall.xml out=/dev/null json=all.json shadow-hideemptycolumns' );
++$n = array_map( function( $f ) use ( $read ) { return count( $read( $f )['columns'] ); }, array( 'p1.html', 'p2.html', 'p3.html', 'p4.html' ) );
++$all = count( $read( 'full.html' )['columns'] );
++$few = count( $reduced( $read( 'full.html' ) )['columns'] );
++eq( $n, array( $few, $all, $few, $few ), 'playbook: the argument at one step counts for this step only, at the playbook for every step' );
++
++echo "\n" . $checks . " checks, " . $failed . " failed\n";
++exit( $failed > 0 ? 1 : 0 );
+diff --git a/tests/test_reached_devices.php b/tests/test_reached_devices.php
+index 91dfc64f6..0507d0879 100644
+--- a/tests/test_reached_devices.php
++++ b/tests/test_reached_devices.php
+@@ -81,7 +81,7 @@ $setup = array(
+         array( 'id' => 'f-1b', 'name' => 'F1b', 'parent' => 'F1', 'type' => 'container' ),
+         array( 'id' => 'f-2', 'name' => 'F2', 'parent' => 'ngfw-shared', 'type' => 'container', 'snippets' => array( 'E' ) ),
+         array( 'id' => 'f-2b', 'name' => 'F2b', 'parent' => 'F2', 'type' => 'container' ),
+-        array( 'id' => 'd-1', 'name' => '001122334455', 'parent' => 'F1', 'type' => 'on-prem', 'serial_number' => '001122334455', 'snippets' => array( 'D' ) ),
++        array( 'id' => 'd-1', 'name' => '001122334455', 'parent' => 'F1', 'type' => 'on-prem', 'serial_number' => '001122334455', 'display_name' => 'fw-east-1', 'snippets' => array( 'D' ) ),
+         array( 'id' => 'd-2', 'name' => '001122334466', 'parent' => 'F1b', 'type' => 'on-prem', 'serial_number' => '001122334466' ),
+     ),
+     'snippets' => array( array( 'id' => 's-1', 'name' => 'S' ), array( 'id' => 's-2', 'name' => 'U' ), array( 'id' => 's-3', 'name' => 'D' ), array( 'id' => 's-4', 'name' => 'E' ) ),
+@@ -233,9 +233,12 @@ eq( array( $bad, $column( $t, array( 'r-all', 'r-pa', 'r-f1', 'r-f1b', 'r-f2', '
+         'd-f1' => '001122334455 ; 001122334466 [2]',
+         'd-f2' => '--- [0]' ) ),
+     'type=rule exportToExcel ReachedDevices on SCM: firewalls, Prisma Access "(not known)", --- for a rule that reaches nothing; decryption rules as well' );
++eq( array( $t['r-all']['reached_devices_resolved'] ?? null, $t['r-f1']['reached_devices_resolved'] ?? null, $t['r-f2']['reached_devices_resolved'] ?? null ),
++    array( 'fw-east-1 ; 001122334466 ; GlobalProtect (not known) ; ' . implode( ' ; ', array_slice( $cloud, 1 ) ), 'fw-east-1 ; 001122334466', '---' ),
++    'reached_devices_resolved: line for line the host name ( without one: the serial number ), a deployment as the screen names it' );
+ list( $bad ) = $run( 'type=rule in=' . escapeshellarg( $scm ) . ' location=any ' . escapeshellarg( 'actions=exportToExcel:scm-plain.html' ) );
+ $t = $table( $dir . '/scm-plain.html' );
+-eq( array( $bad, isset( $t['r-f1'] ), isset( $t['r-f1']['reached_devices'] ), isset( $t['r-f1']['reached_devices_count'] ) ), array( '', TRUE, FALSE, FALSE ),
++eq( array( $bad, isset( $t['r-f1'] ), isset( $t['r-f1']['reached_devices'] ), isset( $t['r-f1']['reached_devices_resolved'] ), isset( $t['r-f1']['reached_devices_count'] ) ), array( '', TRUE, FALSE, FALSE, FALSE ),
+     'without the option the export has no such column' );
+ 
+ // ---- Panorama
+@@ -274,6 +277,8 @@ eq( array( $bad, $column( $t, array( 'r-shared', 'r-a', 'r-a1', 'r-a-target', 'r
+         'r-b1' => '--- [0]' ) ),
+     'Panorama: ReachedDevices - the firewalls of the device group and below it ( vsys when not only vsys1 ), narrowed by the target of the rule, also negated' );
+ 
++eq( isset( $t['r-a']['reached_devices_resolved'] ), FALSE, 'Panorama: no column reached_devices_resolved' );
++
+ // ---- a firewall: nothing is pushed from there
+ platformTestConfigs( $dir );
+ eq( $run( 'type=rule in=' . escapeshellarg( $dir . '/firewall.xml' ) . ' location=any actions=display ' . escapeshellarg( 'filter=(location is.unused)' ) ), array( '', array() ),
+diff --git a/tests/test_scm_deployed.php b/tests/test_scm_deployed.php
+index 72dc97856..08c7454fc 100644
+--- a/tests/test_scm_deployed.php
++++ b/tests/test_scm_deployed.php
+@@ -129,6 +129,38 @@ foreach( array( 'full', 'none' ) as $n )
+ }
+ eq( $unused, array( 'full' => array( 'snippet' => TRUE, 'rule' => TRUE ), 'none' => array( 'snippet' => FALSE, 'rule' => FALSE ) ), 'the filters is.unused: a snippet / rule that reaches only a deployment that is not set up' );
+ 
++// ---- the folder report with the deployments that are set up: filter is.not.deployed
++$shown = function( string $in ) use ( $run, $dir ) {
++    $run( "type=device in=$in devicetype=container,devicecloud 'filter=!(folder is.not.deployed)' actions=exportToHtml:s.html" );
++    preg_match_all( '#<tr[^>]*>\s*<td[^>]*>\d+</td>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>#s', (string)@file_get_contents( $dir . '/s.html' ), $m );
++    return array( array_map( 'strip_tags', $m[1] ), $m[2] );
++};
++eq( $shown( 'full.xml' ), array( array( 'All', 'Prisma Access', 'Mobile Users Container', 'Mobile Users', 'Service Connections', 'ngfw-shared' ),
++    array( 'Global', 'Prisma Access', 'Mobile Users Container', 'GlobalProtect', 'Service Connections', 'All Firewalls' ) ), 'filter is.not.deployed: only the deployments that are set up, and the names of the screen' );
++eq( count( $shown( 'none.xml' )[0] ), 9, 'nothing says it: every deployment stays' );
++$export( 'nothing-set-up', array( $mu => array( array( 'enabled' => FALSE ) ), $infra => array(), 'explicit-proxy/01_ep-settings' => array(), 'remote-networks/07_remote-networks' => array(), 'service-connections/06_service-connections' => array() ),
++    array( 'config' => array( 'folders_without_configuration' => array( 'Colo Connect' ) ) ) );
++eq( $shown( 'scm-export://nothing-set-up' )[0], array( 'All', 'ngfw-shared' ), 'no deployment set up: no folder of the Prisma Access part' );
++
++// ---- type=variable: the deployments that take a value, by the same rule
++$variables = function( string $in ) use ( $run ) {
++    return preg_match( '/value of the firewalls \/ deployments: (.*)/', $run( "type=variable in=$in location=any 'filter=(name eq \$v)' actions=display" ), $m ) ? $m[1] : null;
++};
++$serving = function( string $in ) use ( $run ) {
++    return strpos( $run( "type=variable in=$in location=any 'filter=(object is.serving.no.device)' actions=display" ), "Variable '\$rn'" ) !== FALSE;
++};
++foreach( array( 'full', 'none' ) as $n )
++{
++    mkdir( "$dir/$n/config/folders/All", 0700, TRUE );
++    file_put_contents( "$dir/$n/config/folders/All/10_variables.json", json_encode( array( 'data' => array( array( 'id' => 'v1', 'name' => '$v', 'type' => 'ip-netmask', 'value' => '192.0.2.1', 'folder' => 'All' ) ) ) ) );
++    file_put_contents( "$dir/$n/config/folders/Remote_Networks/10_variables.json", json_encode( array( 'data' => array( array( 'id' => 'v2', 'name' => '$rn', 'type' => 'ip-netmask', 'value' => '192.0.2.2', 'folder' => 'Remote Networks' ) ) ) ) );
++    $run( "type=scm-export-xml in=scm-export://$n out=v-$n.xml" );
++}
++$sorted = function( ?string $names ) { $l = explode( ', ', (string)$names ); sort( $l ); return $l; };
++eq( array( $sorted( $variables( 'scm-export://full' ) ), $sorted( $variables( 'v-full.xml' ) ) ), array_fill( 0, 2, array( '001122334455', 'Mobile Users', 'Service Connections' ) ), 'type=variable: a deployment that is not set up takes no value' );
++eq( $sorted( $variables( 'v-none.xml' ) ), array( '001122334455', 'Colo Connect (not known)', 'Mobile Users (not known)', 'Mobile Users Explicit Proxy (not known)', 'Remote Networks (not known)', 'Service Connections (not known)' ), 'type=variable: marked when the export does not say it' );
++eq( array( $serving( 'v-full.xml' ), $serving( 'v-none.xml' ) ), array( TRUE, FALSE ), 'filter is.serving.no.device: a definition only a deployment that is not set up would take' );
++
+ // ---- the attribute is no change of the configuration
+ $xml = (string)file_get_contents( $dir . '/full.xml' );
+ file_put_contents( $dir . '/plain.xml', preg_replace( '/ scm-deployed="[a-z]+"/', '', $xml ) );
+diff --git a/tests/test_scm_device_probe.php b/tests/test_scm_device_probe.php
+new file mode 100644
+index 000000000..9e2217c07
+--- /dev/null
++++ b/tests/test_scm_device_probe.php
+@@ -0,0 +1,78 @@
++<?php
++/**
++ * type=scm-device-probe (SCMDeviceProbe): firewalls the device list of SCM leaves out are asked for one by one; the
++ * output names no firewall. Stand-in API, synthetic data.
++ *
++ *   php tests/test_scm_device_probe.php
++ */
++$repo = dirname( __DIR__ );
++require_once $repo . '/lib/pan_php_framework.php';
++require_once $repo . '/utils/develop/sase/scm/lib/SCMDeviceProbe.php';
++
++class StandInDeviceConnector
++{
++    public $url_api = 'https://api.example.test/';
++    public $urls = array();
++    public $methods = array();
++    public $deviceError = FALSE;
++    private function folders() { return array(
++        array( 'id' => 'f-0', 'name' => 'All', 'type' => 'container' ),
++        array( 'id' => 'i-1', 'name' => '001122334401', 'type' => 'on-prem', 'model' => 'PA-440', 'display_name' => 'fw-secret-name' ),
++        array( 'id' => 'i-2', 'name' => '001122334402', 'type' => 'on-prem', 'model' => 'PA-VM' ),
++        array( 'id' => 'i-3', 'name' => '001122334403', 'type' => 'on-prem' ) ); }
++    public function getSCMResourceAll( $url, $limit = 200 )
++    {
++        if( $this->deviceError && basename( $url ) === 'devices' )
++            return array( 'http_code' => 403, 'data' => null, 'errors' => array( array( 'message' => 'x' ) ) );
++        return array( 'http_code' => 200, 'errors' => null, 'data' => basename( $url ) === 'folders' ? $this->folders()
++            : array( array( 'id' => 'i-1', 'name' => '001122334401', 'model' => 'PA-440', 'software_version' => '11.1.4' ) ) );
++    }
++    public function sendSCMAPIRequest( $method, $url, $body = false, $exitOnError = TRUE, array $extraHeaders = array() )
++    {
++        $this->methods[$method] = TRUE;
++        $url = substr( $url, strlen( 'https://api.example.test/config/setup/v1/' ) );
++        $this->urls[] = $url;
++        $answers = array(
++            'devices?pagination=false' => array( 200, array( 'data' => array( array( 'name' => '001122334401' ) ) ) ),
++            'devices/i-1' => array( 200, array( 'id' => 'i-1', 'name' => '001122334401', 'model' => 'PA-440', 'software_version' => '11.1.4' ) ),
++            'devices/i-2' => array( 200, array( 'data' => array( array( 'id' => 'i-2', 'name' => '001122334402', 'model' => 'PA-VM', 'software_version' => '11.2.3' ) ) ) ),
++            // the API answers with another firewall: not the one asked for
++            'devices?name=001122334402' => array( 200, array( 'data' => array( array( 'name' => '001122334401', 'software_version' => '11.1.4' ) ) ) ),
++            'folders/i-2' => array( 200, array( 'id' => 'i-2', 'name' => '001122334402', 'model' => 'PA-VM' ) ) );
++        $a = $answers[$url] ?? array( 404, null );
++        return array( 'http_code' => $a[0], 'response' => '', 'json' => $a[1], 'errors' => null );
++    }
++}
++$checks = 0;
++$failed = 0;
++function eq( $got, $want, $what )
++{
++    global $checks, $failed;
++    $checks++;
++    echo ( $got === $want ? "ok   " : "FAIL " ) . $what . "\n";
++    if( $got !== $want )
++    {
++        $failed++;
++        echo "      expected " . json_encode( $want ) . "\n      got      " . json_encode( $got ) . "\n";
++    }
++}
++$c = new StandInDeviceConnector();
++$r = ( new SCMDeviceProbe( $c ) )->run();
++eq( array( $r['folders'], $r['devices'], $r['missing'], $r['unpaged'], array_keys( $c->methods ) ), array( 3, 1, 2, array( 200, 1 ), array( 'GET' ) ), 'the firewalls of the two lists; only GET' );
++eq( array( $r['rows'][0]['listed'], $r['rows'][0]['same_id'], $r['rows'][1]['listed'], $r['rows'][1]['same_id'], count( $r['rows'] ) ), array( TRUE, TRUE, FALSE, null, 3 ), 'one firewall of the device list to compare, then the ones left out' );
++eq( $r['rows'][1]['answers'], array( 'device by id' => array( 'http' => 200, 'found' => TRUE, 'model' => 'PA-VM', 'software_version' => '11.2.3' ),
++    'device by name' => array( 'http' => 200, 'found' => FALSE, 'model' => '', 'software_version' => '' ),
++    'folder by id' => array( 'http' => 200, 'found' => TRUE, 'model' => 'PA-VM', 'software_version' => '' ) ), 'the answers per query; the answer of another firewall is not the one asked for' );
++$text = implode( "\n", SCMDeviceProbe::text( $r ) );
++eq( array( strpos( $text, '00112233' ), strpos( $text, 'fw-secret-name' ), strpos( $text, '…4402 PA-VM - left out of the device list' ) !== FALSE, strpos( $text, 'software version 11.2.3' ) !== FALSE ), array( FALSE, FALSE, TRUE, TRUE ), 'the output: no host name, no whole serial number' );
++$r = ( new SCMDeviceProbe( new StandInDeviceConnector() ) )->run( 1 );
++eq( array( count( $r['rows'] ), strpos( implode( "\n", SCMDeviceProbe::text( $r ) ), 'max=2' ) !== FALSE ), array( 2, TRUE ), 'max=: the rest is said' );
++$c->deviceError = TRUE;
++$message = '';
++try { ( new SCMDeviceProbe( $c ) )->run(); } catch( Exception $e ) { $message = $e->getMessage(); }
++eq( $message, 'GET /config/setup/v1/devices: HTTP 403', 'a list that does not answer' );
++exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=scm-device-probe help 2>&1', $out );
++eq( strpos( implode( "\n", $out ), 'scm_device_probe.php in=scm-api://' ) !== FALSE, TRUE, 'pan-os-php type=scm-device-probe reaches the script' );
++
++echo "\n" . $checks . " checks, " . $failed . " failed\n";
++exit( $failed > 0 ? 1 : 0 );
+diff --git a/tests/test_scm_export_deployment_state.php b/tests/test_scm_export_deployment_state.php
+new file mode 100644
+index 000000000..b239d25be
+--- /dev/null
++++ b/tests/test_scm_export_deployment_state.php
+@@ -0,0 +1,102 @@
++<?php
++/**
++ * scm_pa_export.php area=config deployment-state: the five answers that say which Prisma Access deployments are set up,
++ * without the rest of their areas (stand-in API, synthetic data): which endpoints are read, what is written of them, and
++ * that PanSCMExportConnector::deploymentStates() says the same as with the whole areas.
++ *
++ *   php tests/test_scm_export_deployment_state.php
++ */
++$repo = dirname( __DIR__ );
++require_once $repo . '/lib/pan_php_framework.php';
++require_once $repo . '/utils/lib/UTIL.php';
++require_once $repo . '/utils/develop/sase/scm/lib/SCMPrismaAccessExport.php';
++PH::$args = array(); PH::$argv = array();
++
++class StandInDeploymentConnector
++{
++    public $url_api = 'https://api.example.test';
++    public $lists = array();
++    public $internal = array();
++    /** paths that answer HTTP 500 */
++    public $broken = array();
++
++    public function getSCMResourceAll( $url, $limit = 200 )
++    {
++        $name = basename( (string)parse_url( $url, PHP_URL_PATH ) );
++        if( in_array( $name, $this->broken, TRUE ) )
++            return array( 'http_code' => 500, 'data' => null, 'total' => null, 'is_list' => false, 'raw' => null, 'errors' => array( array( 'message' => 'HTTP 500' ) ) );
++        $data = $this->lists[$name] ?? array();
++        return array( 'http_code' => 200, 'data' => $data, 'total' => count( $data ), 'is_list' => array_is_list( $data ), 'raw' => $data, 'errors' => null );
++    }
++    public function sendSCMAPIRequest( $method, $url, $body = false, $exitOnError = TRUE, array $extraHeaders = array() )
++    {
++        $name = basename( (string)parse_url( $url, PHP_URL_PATH ) );
++        return array( 'http_code' => 200, 'response' => '', 'json' => array( '@status' => 'success', 'result' => $this->internal[$name] ?? array() ), 'errors' => null );
++    }
++}
++$checks = 0;
++$failed = 0;
++function eq( $got, $want, $what )
++{
++    global $checks, $failed;
++    $checks++;
++    echo ( $got === $want ? "ok   " : "FAIL " ) . $what . "\n";
++    if( $got !== $want )
++    {
++        $failed++;
++        echo "      expected " . json_encode( $want ) . "\n      got      " . json_encode( $got ) . "\n";
++    }
++}
++$dir = sys_get_temp_dir() . '/pan-os-php-deployment-state-' . getmypid();
++register_shutdown_function( function() use ( $dir ) { exec( 'rm -rf ' . escapeshellarg( $dir ) ); } );
++
++/** an export: array( folder, "area/endpoint" read, states ) */
++$run = 0;
++$export = function( $connector, array $areas, bool $state ) use ( $dir, &$run ) {
++    $e = new SCMPrismaAccessExport( $connector, '1234567890', $dir, null, $areas );
++    $e->deploymentState = $state;
++    ob_start();
++    $to = $e->prepareDirectory( sprintf( '20260101-%06d', ++$run ) );
++    $e->exportEndpoints();
++    $e->writeManifest( 'test' );
++    ob_end_clean();
++    $read = array_map( function( $m ) { return $m['area'] . '/' . $m['name']; }, $e->manifest['endpoints'] );
++    sort( $read );
++    return array( $to, $read, array_values( ( new PanSCMExportConnector( $to ) )->deploymentStates() ), $e->manifest );
++};
++$connector = new StandInDeploymentConnector();
++$connector->lists = array(
++    'enable' => array( 'enabled' => TRUE ),
++    'infrastructure-settings' => array( array( 'name' => 'GlobalProtect', 'portal_hostname' => array( 'custom_domain' => array( 'hostname' => 'vpn.example.com' ) ), 'dns_servers' => array( '192.0.2.53' ) ) ),
++    'remote-networks' => array( array( 'id' => 'r1', 'name' => 'RN1', 'folder' => 'Remote Networks', 'protocol' => array( 'bgp' => array( 'secret' => '-AQ==not-for-the-file' ) ) ) ),
++    'service-connections' => array(),
++);
++$connector->internal = array( 'MobileUsersExplicitProxy' => array( 'entry' => array( array( '@name' => 'ep', 'kerberos' => '-AQ==not-for-the-file' ) ) ) );
++$five = array_map( function( $e ) { return 'deployment-state/' . basename( $e ); }, SCMPrismaAccessExport::DEPLOYMENT_STATE_ENDPOINTS );
++sort( $five );
++
++$areas = array( 'mobile-users', 'explicit-proxy', 'remote-networks', 'service-connections' );
++$full = $export( $connector, $areas, FALSE );
++$small = $export( $connector, array(), TRUE );
++eq( $small[1], $five, 'deployment-state: the five endpoints in a folder of their own, nothing in the folders of their areas' );
++eq( array( $small[2], $full[2] ), array_fill( 0, 2, array( TRUE, TRUE, TRUE, FALSE, null ) ), 'the states are the ones of an export with the whole areas' );
++exec( 'grep -rl ' . escapeshellarg( 'not-for-the-file' ) . ' ' . escapeshellarg( $small[0] ), $inSmall );
++exec( 'grep -rl ' . escapeshellarg( 'not-for-the-file' ) . ' ' . escapeshellarg( $full[0] ), $inFull );
++eq( array( count( $inSmall ), count( $inFull ) > 0 ), array( 0, TRUE ), 'encrypted fields are not in the small export' );
++$rn = json_decode( (string)file_get_contents( $small[0] . '/deployment-state/07_remote-networks.json' ), TRUE );
++eq( $rn['data'], array( array( 'id' => 'r1', 'name' => 'RN1', 'folder' => 'Remote Networks', '_reduced' => TRUE ) ), 'an entry: id, name, folder, marked as reduced' );
++eq( array_values( array_filter( $areas, function( $a ) use ( $small ) { return is_dir( $small[0] . '/' . $a ); } ) ), array(), 'no folder of the areas: nothing takes the short answers for the whole area' );
++eq( array( $small[3]['areas'], $small[3]['deployment_state'], $small[3]['import_order'], $full[3]['deployment_state'] ), array( array(), TRUE, array(), FALSE ), 'manifest: no area exported, nothing to import' );
++
++$mixed = $export( $connector, array( 'remote-networks' ), TRUE );
++$rn = json_decode( (string)file_get_contents( $mixed[0] . '/remote-networks/07_remote-networks.json' ), TRUE );
++eq( array( isset( $rn['data'][0]['protocol'] ), isset( $rn['data'][0]['_reduced'] ), $mixed[2] ), array( TRUE, FALSE, $full[2] ), 'an area that is exported stays complete' );
++
++$connector->broken = array( 'remote-networks' );
++$connector->lists['enable'] = array( 'enabled' => FALSE );
++$connector->internal = array();
++eq( $export( $connector, array(), TRUE )[2], array( FALSE, FALSE, null, FALSE, null ), 'off / nothing configured: not set up; an endpoint with an error: not known' );
++eq( $export( $connector, array(), FALSE )[1], array(), 'without the argument: nothing of it is read' );
++
++echo "\n" . $checks . " checks, " . $failed . " failed\n";
++exit( $failed > 0 ? 1 : 0 );
+diff --git a/tests/test_scm_folder_tree.php b/tests/test_scm_folder_tree.php
+index 9e89d0232..f2856763c 100644
+--- a/tests/test_scm_folder_tree.php
++++ b/tests/test_scm_folder_tree.php
+@@ -31,7 +31,7 @@ $folder = function( $name, $parent, $type = 'container', array $more = array() )
+ // not in the order of the tree; a name with characters of HTML. pan-os-php adds the folders of Prisma Access every tenant has
+ $folders = array( $folder( 'All', '', 'container', array( 'snippets' => array( 'S1' ) ) ), $folder( 'Prisma Access', 'All' ), $folder( 'ngfw-shared', 'All' ), $folder( 'West', 'ngfw-shared' ), $folder( 'East', 'ngfw-shared' ),
+     $folder( 'East-10', 'East' ), $folder( 'East-2 <a> & b', 'East' ), $folder( 'Lab', 'East-10' ), $folder( 'Service Connections', 'Prisma Access', 'cloud' ), $folder( 'Remote Networks', 'Prisma Access', 'cloud' ),
+-    $folder( '001122334402', 'East-10', 'on-prem', array( 'display_name' => 'fw-2', 'model' => 'PA-440' ) ), $folder( '001122334401', 'East-10', 'on-prem' ), $folder( '001122334403', 'East', 'on-prem', array( 'display_name' => 'fw-3' ) ) );
++    $folder( '001122334402', 'East-10', 'on-prem', array( 'display_name' => 'fw-2', 'model' => 'PA-440' ) ), $folder( '001122334401', 'East-10', 'on-prem', array( 'display_name' => 'fw-1' ) ), $folder( '001122334404', 'East-10', 'on-prem' ), $folder( '001122334403', 'East', 'on-prem', array( 'display_name' => 'fw-3' ) ) );
+ file_put_contents( $dir . '/export/manifest.json', json_encode( array( 'tsg_id' => '1234567890' ) ) );
+ file_put_contents( $dir . '/export/config/01_folders.json', json_encode( array( 'data' => $folders ) ) );
+ file_put_contents( $dir . '/export/config/02_snippets.json', json_encode( array( 'data' => array( array( 'id' => 's1', 'name' => 'S1' ) ) ) ) );
+@@ -67,23 +67,24 @@ $run( 'type=scm-export-xml in=scm-export://export out=scm.xml' );
+ foreach( array( 'export' => 'in=scm-export://export', 'file' => 'in=scm.xml' ) as $what => $in )
+ {
+     $r = $rows( $in . ' devicetype=container' );
+-    eq( $column( $r, 'name' ), array( 'All', 'ngfw-shared', 'East', 'East-2 <a> & b', 'East-10', 'Lab', 'West', 'Prisma Access', 'Mobile Users Container' ), "$what: folders only, each one after its parent, the ones of a parent by name" );
++    eq( $column( $r, 'name' ), array( 'All', 'Prisma Access', 'Mobile Users Container', 'ngfw-shared', 'East', 'East-2 <a> & b', 'East-10', 'Lab', 'West' ), "$what: folders only, each one after its parent, Prisma Access first, the others by name" );
+     eq( $column( $r, 'ID' ), array( '1', '2', '3', '4', '5', '6', '7', '8', '9' ), "$what: numbered in this order" );
+-    eq( $column( $r, 'folder_level' ), array( '---', '0', '1', '2', '2', '3', '1', '---', '---' ), "$what: folder_level - ngfw-shared is 0, no level outside of it" );
+-    eq( array( $r[2]['firewalls'], $r[4]['firewalls'], $r[4]['firewalls_model'], $r[4]['firewalls_software_version'], $r[5]['firewalls'] ),
+-        array( 'fw-3 (001122334403)', '001122334401|fw-2 (001122334402)', '---|PA-440', '---|11.1.4-h7', '---' ), "$what: the firewalls directly in a folder, model and version line for line" );
+-    eq( array( $r[0]['path'], $r[3]['path'], $r[5]['path'] ), array( 'All', 'All > ngfw-shared > East > East-2 <a> & b', 'All > ngfw-shared > East > East-10 > Lab' ), "$what: path" );
++    eq( $column( $r, 'folder_level' ), array( '---', '---', '---', '0', '1', '2', '2', '3', '1' ), "$what: folder_level - ngfw-shared is 0, no level outside of it" );
++    eq( array( $r[4]['firewalls'], $r[6]['firewalls'], $r[6]['firewalls_model'], $r[6]['firewalls_software_version'], $r[7]['firewalls'] ),
++        array( 'fw-3 (001122334403)', '001122334404|fw-1 (001122334401)|fw-2 (001122334402)', '---|---|PA-440', '---|---|11.1.4-h7', '---' ), "$what: the firewalls directly in a folder, model and version line for line" );
++    eq( array( $r[0]['path'], $r[5]['path'], $r[7]['path'] ), array( 'All', 'All > ngfw-shared > East > East-2 <a> & b', 'All > ngfw-shared > East > East-10 > Lab' ), "$what: path" );
+ }
+-eq( array_slice( array_keys( $r[0] ), 0, 13 ), array( 'ID', 'name', 'type', 'parent', 'snippets', 'attached to', 'reached_devices', 'reached_devices_count', 'folder_level', 'firewalls', 'firewalls_model', 'firewalls_software_version', 'path' ), 'the new columns are the last ones' );
++eq( array_slice( array_keys( $r[0] ), 0, 15 ), array( 'ID', 'name', 'display_name', 'type', 'parent', 'snippets', 'attached to', 'reached_devices', 'reached_devices_resolved', 'reached_devices_count', 'folder_level', 'firewalls', 'firewalls_model', 'firewalls_software_version', 'path' ), 'the new columns are the last ones' );
+ preg_match_all( '/padding-left: ([0-9.]+)em/', implode( '', $column( $r, 'html' ) ), $m );
+-eq( $m[1], array( '1.5', '3', '4.5', '4.5', '6', '3', '1.5', '3' ), 'the name is indented by its depth' );
++eq( $m[1], array( '1.5', '3', '1.5', '3', '4.5', '4.5', '6', '3' ), 'the name is indented by its depth' );
++eq( array_slice( $column( $r, 'display_name' ), 0, 5 ), array( 'Global', 'Prisma Access', 'Mobile Users Container', 'All Firewalls', 'East' ), 'display_name: the names of the screen, name stays the name of the API' );
+ $f = $rows( 'in=scm.xml devicetype=container,devicecloud,deviceonprem', 'o.html', ',WhereUsed|UsedInLocation' );
+-eq( $column( $f, 'name' ), array( 'All', 'ngfw-shared', 'East', '001122334403', 'East-2 <a> & b', 'East-10', '001122334401', '001122334402', 'Lab', 'West', 'Prisma Access', 'Mobile Users Container', 'Mobile Users', 'Mobile Users Explicit Proxy', 'Remote Networks', 'Service Connections' ), 'deployments and firewalls below their folder' );
+-eq( array( $f[7]['firewalls'], $f[7]['folder_level'], $f[7]['path'], $f[14]['firewalls'], array_slice( array_keys( $f[0] ), 8, 3 ) ),
++eq( $column( $f, 'name' ), array( 'All', 'Prisma Access', 'Mobile Users Container', 'Mobile Users', 'Mobile Users Explicit Proxy', 'Remote Networks', 'Service Connections', 'ngfw-shared', 'East', '001122334403', 'East-2 <a> & b', 'East-10', '001122334404', '001122334401', '001122334402', 'Lab', 'West' ), 'deployments and firewalls below their folder' );
++eq( array( $f[14]['firewalls'], $f[14]['folder_level'], $f[14]['path'], $f[5]['firewalls'], array_slice( array_keys( $f[0] ), 10, 3 ) ),
+     array( 'fw-2 (001122334402)', '---', 'All > ngfw-shared > East > East-10 > 001122334402', '---', array( 'where used', 'location used', 'folder_level' ) ), 'the row of a firewall and of a deployment; the additional fields keep their place' );
+ eq( $column( $rows( 'in=scm.xml devicetype=container ' . escapeshellarg( 'filter=(name regex /East-|West/)' ) ), 'name' ), array( 'East-2 <a> & b', 'East-10', 'West' ), 'with a filter: the same order' );
+ $s = $rows( 'in=scm.xml devicetype=any' );
+-eq( array( $s[0]['name'], array_slice( $column( $s, 'type' ), -2 ), end( $s )['path'] ), array( 'All', array( 'prisma access', 'snippet' ), '---' ), 'every kind: the tree first, then the snippets' );
++eq( array( $s[0]['name'], array_slice( $column( $s, 'type' ), -2 ), end( $s )['path'] ), array( 'All', array( 'folder', 'snippet' ), '---' ), 'every kind: the tree first, then the snippets' );
+ $x = $rows( 'in=scm.xml devicetype=container', 'o.xls' );
+ eq( array( $column( $x, 'name' ), count( preg_grep( '/nowrap/', $column( $x, 'html' ) ) ) ), array( $column( $r, 'name' ), 0 ), 'a .xls name: the same rows and names' );
+ 
+diff --git a/tests/test_scm_object_uses.php b/tests/test_scm_object_uses.php
+index 645b37d4e..912e48b14 100644
+--- a/tests/test_scm_object_uses.php
++++ b/tests/test_scm_object_uses.php
+@@ -185,10 +185,10 @@ eq( trim( (string)shell_exec( 'cd ' . escapeshellarg( $dir ) . ' && ' . escapesh
+ 
+ // ---- type=device: folders and snippets
+ $t = $table( 'type=device in=scm.xml devicetype=container,snippet', '' );
+-eq( array( array_keys( $t['F1'] ?? array() ), array_values( array_slice( $t['F1'] ?? array(), 2 ) ), array_values( array_slice( $t['S2'] ?? array(), 2 ) ),
++eq( array( array_keys( $t['F1'] ?? array() ), array_values( array_slice( $t['F1'] ?? array(), 3 ) ), array_values( array_slice( $t['S2'] ?? array(), 3 ) ),
+         $t['predefined-snippet']['type'] ?? null, $t['predefined-snippet']['attached to'] ?? null, $t['All']['snippets'] ?? null ),
+-    array( array( 'ID', 'name', 'type', 'parent', 'snippets', 'attached to', 'reached_devices', 'reached_devices_count', 'folder_level', 'firewalls', 'firewalls_model', 'firewalls_software_version', 'path' ),
+-        array( 'folder', 'All', 'S2', '---', '001122334455', '1', '---', '001122334455', '---', '---', 'All > F1' ), array( 'snippet', '---', '---', 'F1', '001122334455', '1', '---', '---', '---', '---', '---' ),
++    array( array( 'ID', 'name', 'display_name', 'type', 'parent', 'snippets', 'attached to', 'reached_devices', 'reached_devices_resolved', 'reached_devices_count', 'folder_level', 'firewalls', 'firewalls_model', 'firewalls_software_version', 'path' ),
++        array( 'folder', 'All', 'S2', '---', '001122334455', '001122334455', '1', '---', '001122334455', '---', '---', 'All > F1' ), array( 'snippet', '---', '---', 'F1', '001122334455', '001122334455', '1', '---', '---', '---', '---', '---' ),
+         'snippet (predefined)', 'available everywhere', 'S1' ),
+     'type=device exportToHtml: columns of a folder / snippet, the predefined objects marked' );
+ foreach( array( 'scm-export://scm', 'scm.xml' ) as $in )
+diff --git a/tests/test_variables_scm.php b/tests/test_variables_scm.php
+index a530cc71a..6f1a10cb0 100644
+--- a/tests/test_variables_scm.php
++++ b/tests/test_variables_scm.php
+@@ -165,8 +165,8 @@ eq( $refs( $def( 'All', '$h' ) ), array( "Address 'a-var' [F1]", "SecurityRule '
+     'All $h: folder F1 (no own value) and F2 take it from All' );
+ // (the base configuration brings the Prisma Access deployments - they take $h from All)
+ eq( array( in_array( '001122334455', VariableUses::devicesServedBy( $def( 'All', '$h' ) ), TRUE ), VariableUses::devicesServedBy( $def( '001122334455', '$h' ) ),
+-    in_array( 'Mobile Users', VariableUses::devicesServedBy( $def( 'All', '$h' ) ), TRUE ) ),
+-    array( FALSE, array( '001122334455' ), TRUE ), 'the firewall takes $h from its own definition, the deployments below All from All' );
++    in_array( 'Mobile Users (not known)', VariableUses::devicesServedBy( $def( 'All', '$h' ) ), TRUE ) ),
++    array( FALSE, array( '001122334455' ), TRUE ), 'the firewall takes $h from its own definition, the deployments below All from All - nothing says whether they are set up' );
+ 
+ $ph = function( $place, $store, $name ) use ( $cfg ) {
+     $l = $cfg->findContainer( $place ) ?? $cfg->findSnippet( $place );
+diff --git a/utils/bash_autocompletion/pan-os-php.sh b/utils/bash_autocompletion/pan-os-php.sh
+index 4f28f2207..35b45710f 100644
+--- a/utils/bash_autocompletion/pan-os-php.sh
++++ b/utils/bash_autocompletion/pan-os-php.sh
+@@ -59,6 +59,7 @@ _pan_os_php() {
+     shadow-enablexmlduplicatesdeletion shadow-ignoreinvalidaddressobjects
+     shadow-reducexml shadow-bpjsonfile shadow-displayxmlnode
+     shadow-loaddghierarchy shadow-loadreduce shadow-nojson shadow-saseapiqa shadow-multivsys
++    shadow-hideemptycolumns
+ )
+ 
+ # Remove already-used args from default suggestion list
+@@ -266,6 +267,7 @@ elif [[ -n "${BASH_VERSION}" ]]; then
+             'shadow-ignoreinvalidaddressobjects' 'shadow-json' 'shadow-reducexml'
+             'shadow-bpjsonfile' 'shadow-displayxmlnode' 'shadow-loaddghierarchy'
+             'shadow-loadreduce' 'shadow-nojson' 'shadow-saseapiqa' 'shadow-multivsys'
++            'shadow-hideemptycolumns'
+             'outputformatset='
+             'stats' 'template=' 'version' 'changelog'
+             'ruletype=' 'securityprofiletype=' 'devicetype='
+diff --git a/utils/common/RuleCallContext.php b/utils/common/RuleCallContext.php
+index d0e173e53..3253d3747 100755
+--- a/utils/common/RuleCallContext.php
++++ b/utils/common/RuleCallContext.php
+@@ -464,7 +464,7 @@ class RuleCallContext extends CallContext
+         }
+ 
+         // ReachedDevices: the firewalls / Prisma Access deployments the rule reaches, line for line, and how many
+-        if( $fieldName == 'reached_devices' || $fieldName == 'reached_devices_count' )
++        if( $fieldName == 'reached_devices' || $fieldName == 'reached_devices_resolved' || $fieldName == 'reached_devices_count' )
+         {
+             $location = ReachedDevices::locationOfRule( $rule );
+             // ( a firewall configuration, a template: nothing is pushed from there )
+@@ -473,7 +473,9 @@ class RuleCallContext extends CallContext
+             $reached = ReachedDevices::ofRule( $rule );
+             if( $fieldName == 'reached_devices_count' )
+                 return self::enclose( (string)count( $reached ) );
+-            return self::enclose( count( $reached ) == 0 ? '---' : ReachedDevices::names( $reached ) );
++            if( count( $reached ) == 0 )
++                return self::enclose( '---' );
++            return self::enclose( $fieldName == 'reached_devices' ? ReachedDevices::names( $reached ) : ReachedDevices::screenNames( $reached ) );
+         }
+ 
+         // ResolveZoneSummary: line for line beside from / to the zone each entry is - the zone itself, or for a zone
+diff --git a/utils/common/actions-address.php b/utils/common/actions-address.php
+index 8a2c8e431..ecce0913b 100644
+--- a/utils/common/actions-address.php
++++ b/utils/common/actions-address.php
+@@ -701,6 +701,7 @@ AddressCallContext::$supportedActions[] = array(
+         $addWhereUsed = FALSE;
+         // the firewalls / Prisma Access deployments the rules reach that use the object
+         $addReachedDevices = isset($context->arguments['additionalFields']['ReachedDevices']);
++        $isSCM = SCMCommon::isSCM( $context->baseObject );
+         $addUsedInLocation = FALSE;
+         $addResolveGroupIPCoverage = FALSE;
+         $addNestedMembers = FALSE;
+@@ -736,7 +737,7 @@ AddressCallContext::$supportedActions[] = array(
+         if( $addWhereUsed )
+             $headers .= '<th>where used</th>';
+         if( $addReachedDevices )
+-            $headers .= '<th>reached_devices</th><th>reached_devices_count</th>';
++            $headers .= '<th>reached_devices</th>' . ( $isSCM ? '<th>reached_devices_resolved</th>' : '' ) . '<th>reached_devices_count</th>';
+         if( $addUsedInLocation )
+             $headers .= '<th>location used</th>';
+         if( $addResolveGroupIPCoverage )
+@@ -864,6 +865,8 @@ AddressCallContext::$supportedActions[] = array(
+                 {
+                     $reached = ReachedDevices::ofObject( $object );
+                     $lines .= $context->encloseFunction( $reached === null ? ' ' : ( count( $reached ) == 0 ? '---' : ReachedDevices::names( $reached ) ) );
++                    if( $isSCM )
++                        $lines .= $context->encloseFunction( $reached === null ? ' ' : ( count( $reached ) == 0 ? '---' : ReachedDevices::screenNames( $reached ) ) );
+                     $lines .= $context->encloseFunction( $reached === null ? ' ' : (string)count( $reached ) );
+                 }
+                 if( $addUsedInLocation )
+@@ -996,7 +999,7 @@ AddressCallContext::$supportedActions[] = array(
+                 'help' =>
+                     "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n" .
+                     "  - NestedMembers: lists all members, even the ones that may be included in nested groups\n" .
+-                    "  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls / Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' / 0: the object reaches nothing. Empty on a firewall\n" .
++                    "  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls / Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' / 0: the object reaches nothing. Empty on a firewall\n" .
+                     "  - ResolveGroupPath : beside the members a column 'member type' (address / address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n" .
+                     "  - ResolveIP\n" .
+                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n" .
+diff --git a/utils/common/actions-device.php b/utils/common/actions-device.php
+index 49bb08e62..b3b14bb3c 100644
+--- a/utils/common/actions-device.php
++++ b/utils/common/actions-device.php
+@@ -1903,10 +1903,12 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
+                 array_unshift( $objectList, $panorama );
+         }
+         $headers = '<th>ID</th><th>name</th>';
++        if( $addScm )
++            $headers .= '<th>display_name</th>';
+         if( $addPanorama )
+             $headers .= '<th>managed-device</th><th>device-group</th><th>template-stack</th><th>template</th><th>log-collector</th><th>child-devicegroup</th>';
+         if( $addScm )
+-            $headers .= '<th>type</th><th>parent</th><th>snippets</th><th>attached to</th><th>reached_devices</th><th>reached_devices_count</th>';
++            $headers .= '<th>type</th><th>parent</th><th>snippets</th><th>attached to</th><th>reached_devices</th><th>reached_devices_resolved</th><th>reached_devices_count</th>';
+ 
+         if( $addWhereUsed )
+             $headers .= '<th>where used</th>';
+@@ -1941,6 +1943,8 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
+                     $lines .= '<td style="white-space: nowrap"><span style="padding-left: ' . ( 1.5 * $place['depth'] ) . 'em">' . PH::panosphp_htmlspecialchars( $object->name() ) . '</span></td>';
+                 else
+                     $lines .= $context->encloseFunction( $object === $panorama ? 'shared' : $object->name() );
++                if( $addScm )
++                    $lines .= $context->encloseFunction( in_array( get_class($object), $scmClasses, TRUE ) ? SCMCommon::screenName( $object ) : '---' );
+ 
+ 
+                 if( $object === $panorama && $panorama !== null )
+@@ -2232,6 +2236,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
+ 
+                     $reached = $isScm ? ReachedDevices::ofLocation($object) : array();
+                     $lines .= $context->encloseFunction( count($reached) == 0 ? '---' : ReachedDevices::names($reached) );
++                    $lines .= $context->encloseFunction( count($reached) == 0 ? '---' : ReachedDevices::screenNames($reached) );
+                     $lines .= $context->encloseFunction( $isScm ? (string)count($reached) : '---' );
+                 }
+ 
+@@ -2299,7 +2304,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
+                 'choices' => array('WhereUsed', 'UsedInLocation'),
+                 'help' =>
+                     "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, …; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\n" .
+-                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree, by name, the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder.\n" .
++                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: display_name (the name Strata Cloud Manager shows: Global for All, All Firewalls for ngfw-shared, GlobalProtect for Mobile Users, the host name of a firewall; name stays the name of the API, for filters and commands), type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it), reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment: GlobalProtect for Mobile Users) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree as Strata Cloud Manager shows it (Prisma Access first, the firewalls of a folder by host name, folders by name), the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder, 'filter=!(folder is.not.deployed)' leaves out the deployments that are not set up.\n" .
+                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
+                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .
+                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n")
+diff --git a/utils/common/actions-rule.php b/utils/common/actions-rule.php
+index 5d422335b..b34594679 100755
+--- a/utils/common/actions-rule.php
++++ b/utils/common/actions-rule.php
+@@ -5555,6 +5555,7 @@ RuleCallContext::$supportedActions[] = array(
+             'target_negated' => 'target_negated',
+             'target' => 'target',
+             'reached_devices' => 'reached_devices',
++            'reached_devices_resolved' => 'reached_devices_resolved',
+             'reached_devices_count' => 'reached_devices_count',
+             'first-hit' => 'first-hit',
+             'last-hit' => 'last-hit',
+@@ -5583,7 +5584,9 @@ RuleCallContext::$supportedActions[] = array(
+             unset( $fields['from_resolved_value'], $fields['to_resolved_value'] );
+         // ReachedDevices: the firewalls / Prisma Access deployments the rule reaches, and how many
+         if( !isset($optionalFields['ReachedDevices']) )
+-            unset( $fields['reached_devices'], $fields['reached_devices_count'] );
++            unset( $fields['reached_devices'], $fields['reached_devices_resolved'], $fields['reached_devices_count'] );
++        elseif( !SCMCommon::isSCM( $context->baseObject ) )
++            unset( $fields['reached_devices_resolved'] );
+ 
+         $hitCountFields = array( 'first-hit', 'last-hit', 'hit-count', 'rule-creation', 'rule-modification', 'last-reset', 'hit-count-per-firewall' );
+ 
+@@ -6179,7 +6182,7 @@ RuleCallContext::$supportedActions[] = array(
+                     "  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n" .
+                     "  - ResolveGroupPath : with ResolveAddressSummary / ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n" .
+                     "  - ResolveZoneSummary : beside from / to a column from_resolved_value / to_resolved_value, line for line the zone of each entry - for a zone variable (\$name) the zone it gets and where from\n" .
+-                    "  - ReachedDevices : a column reached_devices, line for line the firewalls / Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment that is not set up is left out (an export with the Prisma Access areas says it), it is marked '(not known)' when the configuration does not say it. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' / 0: the rule reaches nothing. Empty on a firewall\n" .
++                    "  - ReachedDevices : a column reached_devices, line for line the firewalls / Prisma Access deployments the rule reaches, and reached_devices_count. SCM: also reached_devices_resolved, the same lines with the host name of a firewall and the name SCM shows for a deployment; the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment that is not set up is left out (an export with the Prisma Access areas says it), it is marked '(not known)' when the configuration does not say it. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' / 0: the rule reaches nothing. Empty on a firewall\n" .
+                     "  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n" .
+                     "  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n" .
+                     "               and 'hit-count-per-firewall' (one line per firewall/vsys) will be listed\n" .
+diff --git a/utils/common/actions-service.php b/utils/common/actions-service.php
+index a7e38d6c1..a0a1db03d 100644
+--- a/utils/common/actions-service.php
++++ b/utils/common/actions-service.php
+@@ -343,6 +343,7 @@ ServiceCallContext::$supportedActions[] = array(
+         $addWhereUsed = FALSE;
+         // the firewalls / Prisma Access deployments the rules reach that use the object
+         $addReachedDevices = isset($context->arguments['additionalFields']['ReachedDevices']);
++        $isSCM = SCMCommon::isSCM( $context->baseObject );
+         $addUsedInLocation = FALSE;
+         $addResolveGroupSRVCoverage = FALSE;
+         $addNestedMembers = FALSE;
+@@ -378,7 +379,7 @@ ServiceCallContext::$supportedActions[] = array(
+         if( $addWhereUsed )
+             $headers .= '<th>where used</th>';
+         if( $addReachedDevices )
+-            $headers .= '<th>reached_devices</th><th>reached_devices_count</th>';
++            $headers .= '<th>reached_devices</th>' . ( $isSCM ? '<th>reached_devices_resolved</th>' : '' ) . '<th>reached_devices_count</th>';
+         if( $addUsedInLocation )
+             $headers .= '<th>location used</th>';
+         if( $addResolveGroupSRVCoverage )
+@@ -504,6 +505,8 @@ ServiceCallContext::$supportedActions[] = array(
+                 {
+                     $reached = ReachedDevices::ofObject( $object );
+                     $lines .= $context->encloseFunction( $reached === null ? ' ' : ( count( $reached ) == 0 ? '---' : ReachedDevices::names( $reached ) ) );
++                    if( $isSCM )
++                        $lines .= $context->encloseFunction( $reached === null ? ' ' : ( count( $reached ) == 0 ? '---' : ReachedDevices::screenNames( $reached ) ) );
+                     $lines .= $context->encloseFunction( $reached === null ? ' ' : (string)count( $reached ) );
+                 }
+                 if( $addUsedInLocation )
+@@ -647,7 +650,7 @@ ServiceCallContext::$supportedActions[] = array(
+                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .
+                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n".
+                     "  - NestedMembers: lists all members, even the ones that may be included in nested groups\n" .
+-                    "  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls / Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' / 0: the object reaches nothing. Empty on a firewall\n" .
++                    "  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls / Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' / 0: the object reaches nothing. Empty on a firewall\n" .
+                     "  - ResolveGroupPath : beside the members a column 'member type' (service / service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n" .
+                     "  - ResolveSRV\n"
+ 
+diff --git a/utils/common/html/editor/playbook/json_array.js b/utils/common/html/editor/playbook/json_array.js
+index 5972edb2f..629c23c3e 100644
+--- a/utils/common/html/editor/playbook/json_array.js
++++ b/utils/common/html/editor/playbook/json_array.js
+@@ -245,7 +245,7 @@ var subjectObject =
+                             "ResolveGroupPath",
+                             "ReachedDevices"
+                         ],
+-                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
++                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                     }
+                 }
+             },
+@@ -271,7 +271,7 @@ var subjectObject =
+                             "ResolveGroupPath",
+                             "ReachedDevices"
+                         ],
+-                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
++                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                     }
+                 }
+             },
+@@ -2892,7 +2892,7 @@ var subjectObject =
+                             "WhereUsed",
+                             "UsedInLocation"
+                         ],
+-                        "help": "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, \u2026; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\nSCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, \u2026), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree, by name, the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
++                        "help": "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, \u2026; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\nSCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: display_name (the name Strata Cloud Manager shows: Global for All, All Firewalls for ngfw-shared, GlobalProtect for Mobile Users, the host name of a firewall; name stays the name of the API, for filters and commands), type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it), reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment: GlobalProtect for Mobile Users) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, \u2026), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree as Strata Cloud Manager shows it (Prisma Access first, the firewalls of a folder by host name, folders by name), the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder, 'filter=!(folder is.not.deployed)' leaves out the deployments that are not set up.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                     }
+                 }
+             },
+@@ -2914,7 +2914,7 @@ var subjectObject =
+                             "WhereUsed",
+                             "UsedInLocation"
+                         ],
+-                        "help": "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, \u2026; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\nSCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, \u2026), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree, by name, the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
++                        "help": "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, \u2026; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\nSCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: display_name (the name Strata Cloud Manager shows: Global for All, All Firewalls for ngfw-shared, GlobalProtect for Mobile Users, the host name of a firewall; name stays the name of the API, for filters and commands), type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it), reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment: GlobalProtect for Mobile Users) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, \u2026), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree as Strata Cloud Manager shows it (Prisma Access first, the firewalls of a folder by host name, folders by name), the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder, 'filter=!(folder is.not.deployed)' leaves out the deployments that are not set up.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                     }
+                 }
+             },
+@@ -3363,6 +3363,11 @@ var subjectObject =
+                         "Function": {},
+                         "arg": false,
+                         "help": "SCM \/ Prisma Access (devicetype=container): TRUE for a folder with no firewall and no Prisma Access deployment in it or in the folders below it - what it holds is pushed nowhere. A Prisma Access deployment (Remote Networks, Mobile Users, \u2026) counts as used, except one that is not set up: an export with the Prisma Access areas says it. e.g. 'filter=(folder is.unused)'"
++                    },
++                    "is.not.deployed": {
++                        "Function": {},
++                        "arg": false,
++                        "help": "SCM \/ Prisma Access (devicetype=container,devicecloud): TRUE for a Prisma Access deployment that is not set up, and for a folder of the Prisma Access part with no deployment in it or below it that is set up. FALSE for every other folder, and when the configuration does not say it (an export with the Prisma Access areas does). e.g. the folders with the deployments that are set up: 'devicetype=container,devicecloud' 'filter=!(folder is.not.deployed)'"
+                     }
+                 }
+             },
+@@ -9265,7 +9270,7 @@ var subjectObject =
+                             "Visibility-from-ZPP",
+                             "Visibility-from-LFP"
+                         ],
+-                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment that is not set up is left out (an export with the Prisma Access areas says it), it is marked '(not known)' when the configuration does not say it. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
++                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: also reached_devices_resolved, the same lines with the host name of a firewall and the name SCM shows for a deployment; the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment that is not set up is left out (an export with the Prisma Access areas says it), it is marked '(not known)' when the configuration does not say it. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
+                     }
+                 }
+             },
+@@ -9301,7 +9306,7 @@ var subjectObject =
+                             "Visibility-from-ZPP",
+                             "Visibility-from-LFP"
+                         ],
+-                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment that is not set up is left out (an export with the Prisma Access areas says it), it is marked '(not known)' when the configuration does not say it. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
++                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: also reached_devices_resolved, the same lines with the host name of a firewall and the name SCM shows for a deployment; the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment that is not set up is left out (an export with the Prisma Access areas says it), it is marked '(not known)' when the configuration does not say it. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
+                     }
+                 }
+             },
+@@ -13004,6 +13009,11 @@ var subjectObject =
+         "action": [],
+         "filter": []
+     },
++    "scm-device-probe": {
++        "name": "scm-device-probe",
++        "action": [],
++        "filter": []
++    },
+     "scm-egress-ip": {
+         "name": "scm-egress-ip",
+         "action": [],
+@@ -15969,7 +15979,7 @@ var subjectObject =
+                             "ResolveGroupPath",
+                             "ReachedDevices"
+                         ],
+-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
++                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
+                     }
+                 }
+             },
+@@ -15995,7 +16005,7 @@ var subjectObject =
+                             "ResolveGroupPath",
+                             "ReachedDevices"
+                         ],
+-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
++                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
+                     }
+                 }
+             },
+@@ -18711,7 +18721,7 @@ var subjectObject =
+                     "is.serving.no.device": {
+                         "Function": {},
+                         "arg": false,
+-                        "help": "no firewall \/ deployment takes its value from this definition (another one is nearer, or no device below)"
++                        "help": "no firewall \/ deployment takes its value from this definition (another one is nearer, or no device below; a Prisma Access deployment that is not set up does not count)"
+                     }
+                 }
+             },
+diff --git a/utils/develop/sase/scm/README_pa_export.md b/utils/develop/sase/scm/README_pa_export.md
+index ddad5c95b..dc0bcf3ea 100644
+--- a/utils/develop/sase/scm/README_pa_export.md
++++ b/utils/develop/sase/scm/README_pa_export.md
+@@ -51,6 +51,7 @@ php utils/develop/sase/scm/scm_config_export.php in=scm-api://<TSG_ID> container
+ |---|---|
+ | `in=scm-api://<TSG_ID>` | tenant; service account `client_id` / `client_secret` are taken from `~/.panconfkeystore` (`tsg_id<TSG_ID>`) or asked for and stored |
+ | `area=` | comma separated: `infra`, `config`, `remote-networks`, `service-connections`, `mobile-users`, `prisma-browser`, `iam`, `dlp`, `cie`, `tenant`; default: all |
++| `deployment-state` | also read which Prisma Access deployments are set up, without exporting their areas: `area=config deployment-state` instead of `area=config,mobile-users,explicit-proxy,remote-networks,service-connections`. Five requests (`mobile-agent-enable`, `mobile-agent-infrastructure-settings`, `ep-settings` - internal UI API -, `remote-networks`, `service-connections`); of every entry only `id`, `name`, `folder`, `enabled`, `portal_hostname` are written (`_reduced`) into the folder `deployment-state/`, no secrets and certificates. For the reports (`reached_devices`, `is.unused`, `is.not.deployed`), not for a compare or a migration of these areas. An area that is exported anyway stays complete |
+ | `cie-groups` | cie area: also read the groups of the directories (`cie/05_groups.json`, slow); default: only their number |
+ | `dlp-api-host=` | dlp area: host of the Enterprise DLP API (default `api.dlp.paloaltonetworks.com`) |
+ | `dlp-predefined-full` | dlp area: store the predefined entries completely (default: compact against the reference, see [dlp](#dlp)) |
+diff --git a/utils/develop/sase/scm/lib/SCMDeviceProbe.php b/utils/develop/sase/scm/lib/SCMDeviceProbe.php
+new file mode 100644
+index 000000000..498cc62c9
+--- /dev/null
++++ b/utils/develop/sase/scm/lib/SCMDeviceProbe.php
+@@ -0,0 +1,124 @@
++<?php
++/**
++ * ISC License
++ *
++ * Copyright (c) 2026, Sven Waschkut - pan-os-php@waschkut.net
++ *
++ * Permission to use, copy, modify, and/or distribute this software for any
++ * purpose with or without fee is hereby granted, provided that the above
++ * copyright notice and this permission notice appear in all copies.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
++ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
++ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
++ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
++ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
++ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
++ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
++ */
++
++/**
++ * The firewalls the folder list of a tenant holds and the device list ( GET /config/setup/v1/devices ) leaves out: which
++ * other query gives them, with their software version. Read-only; used by scm_device_probe.php.
++ */
++class SCMDeviceProbe
++{
++    /** the queries of one firewall: label => URL; {id} the id of its folder, {name} its serial number */
++    const QUERIES = array(
++        'device by id' => '/config/setup/v1/devices/{id}',
++        'device by name' => '/config/setup/v1/devices?name={name}',
++        'folder by id' => '/config/setup/v1/folders/{id}',
++    );
++
++    /** @var object PanSCMAPIConnector (or an object with sendSCMAPIRequest(), getSCMResourceAll() and $url_api) */
++    private $connector;
++
++    public function __construct( $connector )
++    {
++        $this->connector = $connector;
++    }
++
++    /** the entry of the firewall $name in an answer: the object itself, or in a list; null: not in it */
++    public static function entryOf( $json, string $name ): ?array
++    {
++        if( !is_array( $json ) )
++            return null;
++        $list = isset( $json['data'] ) && is_array( $json['data'] ) ? $json['data'] : $json;
++        foreach( array_is_list( $list ) ? $list : array( $list ) as $e )
++            if( is_array( $e ) && in_array( $name, array( $e['name'] ?? null, $e['serial_number'] ?? null ), TRUE ) )
++                return $e;
++        return null;
++    }
++
++    /**
++     * @param int $max firewalls left out that are asked for one by one
++     * @return array 'folders' / 'devices' => number of firewalls in the two lists, 'unpaged' => array( HTTP code, number of
++     *               firewalls ) of the device list with pagination=false, 'missing' => number left out, 'rows' => per firewall
++     *               asked for: 'listed' => in the device list ( one of these, to compare ), 'serial', 'model', 'same_id' => the id
++     *               of the folder is the one of the device list ( null: not in it ), 'answers' => query => array( 'http' =>,
++     *               'found' =>, 'model' =>, 'software_version' => )
++     */
++    public function run( int $max = 20 ): array
++    {
++        $lists = array();
++        foreach( array( 'folders', 'devices' ) as $what )
++        {
++            $r = $this->connector->getSCMResourceAll( '/config/setup/v1/' . $what );
++            if( $r['errors'] !== null || !is_array( $r['data'] ) )
++                throw new Exception( 'GET /config/setup/v1/' . $what . ': HTTP ' . $r['http_code'] );
++            $lists[$what] = array();
++            foreach( $r['data'] as $e )
++                if( is_array( $e ) && ( $what === 'devices' || ( $e['type'] ?? '' ) === 'on-prem' ) )
++                    $lists[$what][(string)( $what === 'devices' ? ( $e['serial_number'] ?? $e['name'] ?? '' ) : ( $e['name'] ?? '' ) )] = $e;
++        }
++        $r = $this->get( '/config/setup/v1/devices?pagination=false' );
++        $data = is_array( $r['json'] ) ? ( $r['json']['data'] ?? $r['json'] ) : null;
++        $result = array( 'folders' => count( $lists['folders'] ), 'devices' => count( $lists['devices'] ),
++            'unpaged' => array( $r['http_code'], is_array( $data ) && array_is_list( $data ) ? count( $data ) : null ), 'rows' => array() );
++
++        $missing = array_diff_key( $lists['folders'], $lists['devices'] );
++        $result['missing'] = count( $missing );
++        // one firewall both lists hold, to compare: does the query work at all?
++        $ask = array_slice( array_intersect_key( $lists['folders'], $lists['devices'] ), 0, 1, TRUE ) + array_slice( $missing, 0, $max, TRUE );
++        foreach( $ask as $serial => $folder )
++        {
++            $serial = (string)$serial;
++            $device = $lists['devices'][$serial] ?? null;
++            $row = array( 'listed' => $device !== null, 'serial' => $serial, 'model' => (string)( $folder['model'] ?? $device['model'] ?? '' ),
++                'same_id' => $device === null ? null : ( $device['id'] ?? null ) === ( $folder['id'] ?? null ), 'answers' => array() );
++            foreach( self::QUERIES as $label => $url )
++            {
++                $r = $this->get( strtr( $url, array( '{id}' => rawurlencode( (string)( $folder['id'] ?? '' ) ), '{name}' => rawurlencode( $serial ) ) ) );
++                $e = $r['http_code'] == 200 ? self::entryOf( $r['json'], $serial ) : null;
++                $row['answers'][$label] = array( 'http' => $r['http_code'], 'found' => $e !== null, 'model' => (string)( $e['model'] ?? '' ), 'software_version' => (string)( $e['software_version'] ?? '' ) );
++            }
++            $result['rows'][] = $row;
++        }
++        return $result;
++    }
++
++    private function get( string $url ): array
++    {
++        return $this->connector->sendSCMAPIRequest( 'GET', rtrim( (string)$this->connector->url_api, '/' ) . $url, false, FALSE );
++    }
++
++    /** the result as text: of a serial number the last four digits only, no name, no tenant - it can be passed on */
++    public static function text( array $result ): array
++    {
++        $lines = array(
++            'firewalls in the folder list: ' . $result['folders'] . ', in the device list: ' . $result['devices'] . ', left out: ' . $result['missing'],
++            'device list with pagination=false: HTTP ' . $result['unpaged'][0] . ', ' . ( $result['unpaged'][1] === null ? 'no list' : $result['unpaged'][1] . ' entries' ),
++        );
++        foreach( $result['rows'] as $row )
++        {
++            $lines[] = '* …' . substr( $row['serial'], -4 ) . ' ' . ( $row['model'] !== '' ? $row['model'] : '(no model)' ) . ' - '
++                . ( $row['listed'] ? 'in the device list, to compare; id of the folder ' . ( $row['same_id'] ? '=' : 'is not' ) . ' id of the device' : 'left out of the device list' );
++            foreach( $row['answers'] as $label => $a )
++                $lines[] = '    ' . str_pad( $label, 15 ) . 'HTTP ' . $a['http'] . ', '
++                    . ( $a['found'] ? 'found, model ' . ( $a['model'] !== '' ? $a['model'] : '-' ) . ', software version ' . ( $a['software_version'] !== '' ? $a['software_version'] : '-' ) : 'not found' );
++        }
++        if( $result['missing'] > count( array_filter( $result['rows'], function( $r ) { return !$r['listed']; } ) ) )
++            $lines[] = '( more firewalls are left out: max=' . $result['missing'] . ' asks for all of them )';
++        return $lines;
++    }
++}
+diff --git a/utils/develop/sase/scm/lib/SCMPrismaAccessExport.php b/utils/develop/sase/scm/lib/SCMPrismaAccessExport.php
+index e0fbaf287..132b1dfed 100644
+--- a/utils/develop/sase/scm/lib/SCMPrismaAccessExport.php
++++ b/utils/develop/sase/scm/lib/SCMPrismaAccessExport.php
+@@ -134,6 +134,16 @@ class SCMPrismaAccessExport
+     /** @var array folder per connection area, see CONNECTION_AREAS */
+     public $folders = array();
+ 
++    /**
++     * the endpoints that say which Prisma Access deployments are set up ( PanSCMExportConnector::deploymentStates() ).
++     * TRUE ( argument deployment-state ): also read when their area is not exported, only DEPLOYMENT_STATE_FIELDS of them
++     */
++    const DEPLOYMENT_STATE = 'deployment-state';
++    const DEPLOYMENT_STATE_ENDPOINTS = array( 'mobile-users/mobile-agent-enable', 'mobile-users/mobile-agent-infrastructure-settings',
++        'explicit-proxy/ep-settings', 'remote-networks/remote-networks', 'service-connections/service-connections' );
++    const DEPLOYMENT_STATE_FIELDS = array( 'id', 'name', '@name', 'folder', 'enabled', 'portal_hostname' );
++    public $deploymentState = FALSE;
++
+     /** @var array endpoint result per "area/endpoint": ['meta' => ..., 'data' => ...] */
+     public $results = array();
+     public $manifest = array();
+@@ -413,7 +423,8 @@ class SCMPrismaAccessExport
+ 
+     /**
+      * endpoints of the selected areas; endpoints of other areas which are needed as context
+-     * (remote-networks / service-connections -> infra/locations for the IP mapping) are added with 'fetched_as' => 'context'
++     * (remote-networks / service-connections -> infra/locations for the IP mapping) are added with 'fetched_as' => 'context',
++     * the ones of deployment-state as an area of this name: nothing that reads the real area takes them for all of it
+      */
+     public function getEndpoints()
+     {
+@@ -442,6 +453,11 @@ class SCMPrismaAccessExport
+             return $ai == $bi ? $a['order'] - $b['order'] : $ai - $bi;
+         } );
+ 
++        if( $this->deploymentState )
++            foreach( $this->getAllEndpoints() as $endpoint )
++                if( !$this->hasArea($endpoint['area']) && in_array(self::key($endpoint['area'], $endpoint['name']), self::DEPLOYMENT_STATE_ENDPOINTS, TRUE) )
++                    $endpoints[] = array( 'area' => self::DEPLOYMENT_STATE, 'fetched_as' => self::DEPLOYMENT_STATE ) + $endpoint;
++
+         return $endpoints;
+     }
+ 
+@@ -488,6 +504,18 @@ class SCMPrismaAccessExport
+         $this->areaTiming[$area]['endpoints']++;
+     }
+ 
++    /** the answer of an endpoint of deployment-state: of every entry only what says that it is there ( no secrets, no addresses ) */
++    private static function deploymentStateData( $data )
++    {
++        if( !is_array($data) )
++            return $data;
++        $short = function( $entry ) {
++            // an entry with none of the fields is an entry as well
++            return is_array($entry) && count($entry) > 0 ? array_intersect_key( $entry, array_flip(self::DEPLOYMENT_STATE_FIELDS) ) + array( '_reduced' => TRUE ) : $entry;
++        };
++        return array_is_list($data) ? array_map( $short, $data ) : $short( $data );
++    }
++
+     public function exportEndpoints()
+     {
+         $endpointStart = null;
+@@ -510,6 +538,9 @@ class SCMPrismaAccessExport
+             else
+                 $result = $this->connector->getSCMResourceAll( $endpoint['url'] );
+ 
++            if( $endpoint['fetched_as'] == self::DEPLOYMENT_STATE )
++                $result['data'] = self::deploymentStateData( $result['data'] );
++
+             // Enterprise DLP: the references by id get their names ('_refs'); the predefined entries go to a file of their own
+             $predefined = null;
+             if( $endpoint['area'] == self::AREA_DLP && $result['errors'] === null && $result['is_list'] )
+@@ -2149,6 +2180,7 @@ class SCMPrismaAccessExport
+             'tool' => 'pan-os-php scm_pa_export.php',
+             'areas' => $this->areas,
+             'pan_os_php_version' => $frameworkVersion,
++            'deployment_state' => $this->deploymentState,
+             'tsg_id' => $this->tsg,
+             'api_url' => $this->connector->url_api,
+             'ui_api_host' => $this->hasArea(self::AREA_EP) ? $this->uiApiHost : null,
+diff --git a/utils/develop/sase/scm/scm_device_probe.php b/utils/develop/sase/scm/scm_device_probe.php
+new file mode 100644
+index 000000000..c8367815c
+--- /dev/null
++++ b/utils/develop/sase/scm/scm_device_probe.php
+@@ -0,0 +1,75 @@
++<?php
++/**
++ * ISC License
++ *
++ * Copyright (c) 2026, Sven Waschkut - pan-os-php@waschkut.net
++ *
++ * Permission to use, copy, modify, and/or distribute this software for any
++ * purpose with or without fee is hereby granted, provided that the above
++ * copyright notice and this permission notice appear in all copies.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
++ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
++ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
++ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
++ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
++ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
++ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
++ */
++
++/**
++ * scm_device_probe.php
++ *
++ * Read-only: the device list of Strata Cloud Manager ( GET /config/setup/v1/devices ) can hold fewer firewalls than the
++ * folder list. Asks for the ones it leaves out one by one, in other ways, and prints which way gives them with their
++ * software version (SCMDeviceProbe::QUERIES). The output holds no name, no tenant and only the last four digits of a serial.
++ *
++ * pan-os-php type=scm-device-probe in=scm-api://<TSG> [max=20] [debugapi]
++ */
++set_include_path(dirname(__FILE__) . '/../../../../' . PATH_SEPARATOR . get_include_path());
++require_once("lib/pan_php_framework.php");
++require_once("utils/lib/UTIL.php");
++require_once(dirname(__FILE__) . "/lib/SCMDeviceProbe.php");
++
++PH::print_stdout();
++PH::print_stdout("*********** " . basename(__FILE__) . " **************");
++PH::print_stdout();
++
++$supportedArguments = array();
++$supportedArguments['in'] = array('niceName' => 'in', 'shortHelp' => 'in=scm-api://<TSG>', 'argDesc' => 'scm-api://[TSG]');
++$supportedArguments['max'] = array('niceName' => 'max', 'shortHelp' => 'how many of the firewalls the device list leaves out are asked for one by one (default 20)', 'argDesc' => 'N');
++$supportedArguments['debugapi'] = array('niceName' => 'DebugAPI', 'shortHelp' => 'prints API calls (with ids and serials)');
++$supportedArguments['help'] = array('niceName' => 'help', 'shortHelp' => 'this message');
++$usage = "php " . basename(__FILE__) . " in=scm-api://<TSG> [max=20]";
++
++$util = new UTIL("custom", $argv, $argc, __FILE__, $supportedArguments, $usage);
++$util->utilInit();
++
++/* @var PanSCMAPIConnector $connector */
++$connector = $util->pan->connector;
++if( !is_object($connector) || get_class($connector) !== "PanSCMAPIConnector" )
++    derr("argument in=scm-api://<TSG> is required", null, FALSE);
++if( isset(PH::$args['debugapi']) )
++    $connector->setShowApiCalls(TRUE);
++$max = 20;
++if( isset(PH::$args['max']) )
++{
++    if( !is_string(PH::$args['max']) || !preg_match('/^[0-9]{1,4}$/', PH::$args['max']) )
++        derr("max: a number", null, FALSE);
++    $max = (int)PH::$args['max'];
++}
++
++try
++{
++    $result = ( new SCMDeviceProbe( $connector ) )->run( $max );
++}
++catch( Exception $e )
++{
++    derr($e->getMessage(), null, FALSE);
++}
++foreach( SCMDeviceProbe::text( $result ) as $line )
++    PH::print_stdout(" " . $line);
++
++PH::print_stdout();
++PH::print_stdout("************* END OF SCRIPT " . basename(__FILE__) . " ************");
++PH::print_stdout();
+diff --git a/utils/develop/sase/scm/scm_pa_export.php b/utils/develop/sase/scm/scm_pa_export.php
+index 008cc45c7..1908893f7 100644
+--- a/utils/develop/sase/scm/scm_pa_export.php
++++ b/utils/develop/sase/scm/scm_pa_export.php
+@@ -39,6 +39,7 @@ PH::print_stdout( "PAN-OS-PHP version: ".PH::frameworkVersion() );
+ $supportedArguments = Array();
+ $supportedArguments['in'] = Array('niceName' => 'in', 'shortHelp' => 'SCM tenant. ie: in=scm-api://<TSG_ID>', 'argDesc' => 'scm-api://[TSG_ID]');
+ $supportedArguments['area'] = Array('niceName' => 'area', 'shortHelp' => 'comma separated areas to export: ' . implode(",", SCMPrismaAccessExport::AREAS) . ' (default: all)', 'argDesc' => '[area1,area2]');
++$supportedArguments['deployment-state'] = Array('niceName' => 'deployment-state', 'shortHelp' => 'also read which Prisma Access deployments are set up (Mobile Users, Explicit Proxy, Remote Networks, Service Connections), without exporting their areas: five requests, of every entry only id, name, folder, enabled, portal host name are written - for the reports (reached_devices, filter is.unused / is.not.deployed) with area=config');
+ $supportedArguments['outdir'] = Array('niceName' => 'outdir', 'shortHelp' => 'base directory for the export; files go to <outdir>/<TSG_ID>/<timestamp>/ (default: export)', 'argDesc' => '[directory]');
+ $supportedArguments['folder'] = Array('niceName' => 'folder', 'shortHelp' => 'SCM folder for the Remote Network IKE/IPsec objects (default: "Remote Networks")', 'argDesc' => '[folder]');
+ $supportedArguments['sc-folder'] = Array('niceName' => 'sc-folder', 'shortHelp' => 'SCM folder for the Service Connection IKE/IPsec/QoS objects (default: "Service Connections")', 'argDesc' => '[folder]');
+@@ -105,6 +106,7 @@ if( isset(PH::$args['sc-folder']) && PH::$args['sc-folder'] !== "" )
+     $export->folders[SCMPrismaAccessExport::AREA_SC] = PH::$args['sc-folder'];
+ if( isset(PH::$args['mu-folder']) && PH::$args['mu-folder'] !== "" )
+     $export->folders[SCMPrismaAccessExport::AREA_MU] = PH::$args['mu-folder'];
++$export->deploymentState = isset(PH::$args['deployment-state']);
+ 
+ $listArg = function( $name ){
+     if( !isset(PH::$args[$name]) || PH::$args[$name] === "" )
+@@ -165,6 +167,7 @@ if( $export->configOptions['types'] !== null )
+ if( isset(PH::$args['ui-api-host']) && PH::$args['ui-api-host'] !== "" )
+     $export->uiApiHost = preg_replace( '#^https?://#', '', rtrim(PH::$args['ui-api-host'], "/") );
+ elseif( count(array_intersect( $areas, array( SCMPrismaAccessExport::AREA_EP, SCMPrismaAccessExport::AREA_MU, SCMPrismaAccessExport::AREA_TENANT ) )) > 0
++    || $export->deploymentState
+     || ( in_array( SCMPrismaAccessExport::AREA_CONFIG, $areas, TRUE ) && $export->configOptions['internal'] ) )
+ {
+     // the host belongs to the tenant: the Subscription Service names it
+diff --git a/utils/lib/ExportToHtmlHelper.php b/utils/lib/ExportToHtmlHelper.php
+index 86de9a831..ee252e0d7 100644
+--- a/utils/lib/ExportToHtmlHelper.php
++++ b/utils/lib/ExportToHtmlHelper.php
+@@ -57,6 +57,8 @@ class ExportToHtmlHelper
+      */
+     public static function buildHtmlExport(string $headers, string $lines, string $extraJs = ''): string
+     {
++        list( $headers, $lines ) = self::withoutEmptyColumns( $headers, $lines );
++
+         // the same table as data for the JSON output (shadow-json: "export-table") - e.g. the config viewer shows
+         // the additional fields of exportToExcel as columns of its list, from this one code path
+         if( class_exists( 'PH', FALSE ) && PH::$shadow_json )
+@@ -82,6 +84,83 @@ class ExportToHtmlHelper
+         return $content;
+     }
+ 
++    /**
++     * shadow-hideemptycolumns: the table without the columns that are empty or '---' in every row, as the check box of the
++     * page type=html-merger writes hides them. Unchanged: without the argument, without a row, and when a row does not
++     * have a cell for every column.
++     * @return array array( headers, lines )
++     */
++    private static function withoutEmptyColumns(string $headers, string $lines): array
++    {
++        if( !class_exists( 'PH', FALSE ) || !PH::$shadow_hideemptycolumns )
++            return array( $headers, $lines );
++        $heads = self::cellsOf( $headers, 'th' );
++        // the cells of all rows one after the other, and where a row starts
++        $cells = self::cellsOf( $lines, 'td' );
++        $columns = count( $heads );
++        $rows = preg_match_all( '/<tr\b/i', $lines );
++        if( $columns === 0 || count( $cells ) === 0 || count( $cells ) !== $rows * $columns )
++            return array( $headers, $lines );
++        // a row that is one cell short and one that has one too many: the number of all cells would not show it
++        for( $i = 0; $i < count( $cells ); $i++ )
++        {
++            $before = $i === 0 ? 0 : $cells[$i - 1][1];
++            if( ( stripos( substr( $lines, $before, $cells[$i][0] - $before ), '<tr' ) !== FALSE ) !== ( $i % $columns === 0 ) )
++                return array( $headers, $lines );
++        }
++
++        $used = array();
++        foreach( $cells as $i => $cell )
++            if( !isset( $used[$i % $columns] ) )
++            {
++                $text = html_entity_decode( strip_tags( substr( $lines, $cell[0], $cell[1] - $cell[0] ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
++                if( !in_array( trim( $text, " \t\n\r\0\x0B\u{A0}" ), array( '', '---' ), TRUE ) )
++                    $used[$i % $columns] = TRUE;
++            }
++        if( count( $used ) === 0 || count( $used ) === $columns )
++            return array( $headers, $lines );
++
++        $keep = function( string $html, array $list ) use ( $used, $columns ): string {
++            $out = '';
++            $last = 0;
++            foreach( $list as $i => $cell )
++                if( !isset( $used[$i % $columns] ) )
++                {
++                    $out .= substr( $html, $last, $cell[0] - $last );
++                    $last = $cell[1];
++                }
++            return $out . substr( $html, $last );
++        };
++        $names = array();
++        foreach( $heads as $i => $head )
++            if( !isset( $used[$i] ) )
++                $names[] = trim( html_entity_decode( strip_tags( substr( $headers, $head[0], $head[1] - $head[0] ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
++        PH::print_stdout( " - shadow-hideemptycolumns: " . count( $names ) . " empty column(s) left out: " . implode( ", ", $names ) );
++        return array( $keep( $headers, $heads ), $keep( $lines, $cells ) );
++    }
++
++    /** @return array list of array( start, end ): the position of every <$tag …>…</$tag> in $html */
++    private static function cellsOf(string $html, string $tag): array
++    {
++        $cells = array();
++        $pos = 0;
++        while( ( $start = stripos( $html, '<' . $tag, $pos ) ) !== FALSE )
++        {
++            // <thead> is no <th>
++            if( !in_array( $html[$start + strlen( $tag ) + 1] ?? '', array( '>', ' ', "\t", "\n", "\r" ), TRUE ) )
++            {
++                $pos = $start + 1;
++                continue;
++            }
++            $end = stripos( $html, '</' . $tag . '>', $start );
++            if( $end === FALSE )
++                break;
++            $pos = $end + strlen( $tag ) + 3;
++            $cells[] = array( $start, $pos );
++        }
++        return $cells;
++    }
++
+     /**
+      * The export file is opened with Excel as well ("exportToExcel"): a cell whose text starts with = + - or @ would be
+      * read there as a formula (formula injection through an object name or a description of the configuration).
+@@ -164,6 +243,7 @@ class ExportToHtmlHelper
+     public static function writeHtmlExport(string $filename, string $headers, string $lines, string $extraJs = ''): void
+     {
+         #file_put_contents($filename, self::buildHtmlExport($headers, $lines, $extraJs));
++        list( $headers, $lines ) = self::withoutEmptyColumns( $headers, $lines );
+ 
+         // Excel opens a .xls name as a sheet: with nowrap it shows only the first line of a cell and the row cannot be
+         // resized (the lines stay in one cell: "br { mso-data-placement: same-cell; }" of the template)
+diff --git a/utils/lib/PLAYBOOK__.php b/utils/lib/PLAYBOOK__.php
+index 352c19390..86d4a32f4 100644
+--- a/utils/lib/PLAYBOOK__.php
++++ b/utils/lib/PLAYBOOK__.php
+@@ -449,6 +449,8 @@ class PLAYBOOK__
+         $out_counter = 0;
+         // every stage file this run writes (stagename<N>.xml) — only these are ever removed by 'removestagefiles'
+         $stageFiles = array();
++        // of the playbook: a step sets the value of its own run
++        $hideEmptyColumns = PH::$shadow_hideemptycolumns;
+         foreach( $command_array as $key => $command )
+         {
+             if( isset( $command['pie_slice'] ) )
+@@ -543,6 +545,9 @@ class PLAYBOOK__
+             if( PH::$shadow_loadreduce )
+                 $arguments[] = "shadow-loadreduce";
+ 
++            if( $hideEmptyColumns && !in_array( "shadow-hideemptycolumns", $arguments, TRUE ) )
++                $arguments[] = "shadow-hideemptycolumns";
++
+             if( PH::$shadow_multivsys )
+                 $arguments[] = "shadow-multivsys";
+ 
+diff --git a/utils/lib/UTIL.php b/utils/lib/UTIL.php
+index 104fa846b..ba715c742 100644
+--- a/utils/lib/UTIL.php
++++ b/utils/lib/UTIL.php
+@@ -342,6 +342,7 @@ class UTIL
+         $this->supportedArguments['shadow-displayxmlnode']= array('niceName' => 'shadow-displayxmlnode', 'shortHelp' => 'command to display XML node in addition to for actions=display');
+         $this->supportedArguments['shadow-saseapiqa']= array('niceName' => 'shadow-saseapiqa', 'shortHelp' => 'command to use QA URLs for SASE API');
+         $this->supportedArguments['shadow-loadreduce']= array('niceName' => 'shadow-loadreduce', 'shortHelp' => 'during config load do NOT load dynamic-addressgroup information from address objects TAG based part');
++        $this->supportedArguments['shadow-hideemptycolumns']= array('niceName' => 'shadow-hideemptycolumns', 'shortHelp' => 'actions=exportToExcel / exportToHtml: leave out the columns that are empty or \'---\' in every row; type=playbook: for every step');
+         $this->supportedArguments['shadow-loaddghierarchy']= array('niceName' => 'shadow-loaddghierarchy', 'shortHelp' => 'load for location=DG the full hierarchy');
+         $this->supportedArguments['shadow-bpjsonfile']= array('niceName' => 'shadow-bpjsonfile', 'shortHelp' => 'use custom defined bestpractice and visibility to validate the configuration');
+         $this->supportedArguments['shadow-multivsys']= array('niceName' => 'shadow-multivsys', 'shortHelp' => 'this argument is needed if only VSYS1 is configured, but multi-vsys is enabled');
+diff --git a/utils/lib/util_action_filter.json b/utils/lib/util_action_filter.json
+index 92e74dcb1..500e4cef9 100644
+--- a/utils/lib/util_action_filter.json
++++ b/utils/lib/util_action_filter.json
+@@ -244,7 +244,7 @@
+                             "ResolveGroupPath",
+                             "ReachedDevices"
+                         ],
+-                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
++                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                     }
+                 }
+             },
+@@ -270,7 +270,7 @@
+                             "ResolveGroupPath",
+                             "ReachedDevices"
+                         ],
+-                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
++                        "help": "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (address \/ address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveIP\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - WhereUsed : list places where object is used (rules, groups ...)\n"
+                     }
+                 }
+             },
+@@ -2891,7 +2891,7 @@
+                             "WhereUsed",
+                             "UsedInLocation"
+                         ],
+-                        "help": "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, \u2026; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\nSCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, \u2026), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree, by name, the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
++                        "help": "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, \u2026; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\nSCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: display_name (the name Strata Cloud Manager shows: Global for All, All Firewalls for ngfw-shared, GlobalProtect for Mobile Users, the host name of a firewall; name stays the name of the API, for filters and commands), type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it), reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment: GlobalProtect for Mobile Users) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, \u2026), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree as Strata Cloud Manager shows it (Prisma Access first, the firewalls of a folder by host name, folders by name), the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder, 'filter=!(folder is.not.deployed)' leaves out the deployments that are not set up.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                     }
+                 }
+             },
+@@ -2913,7 +2913,7 @@
+                             "WhereUsed",
+                             "UsedInLocation"
+                         ],
+-                        "help": "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, \u2026; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\nSCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, \u2026), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree, by name, the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
++                        "help": "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, \u2026; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\nSCM \/ Prisma Access (devicetype=container \/ snippet \/ devicecloud \/ deviceonprem): columns of their own instead of the Panorama ones: display_name (the name Strata Cloud Manager shows: Global for All, All Firewalls for ngfw-shared, GlobalProtect for Mobile Users, the host name of a firewall; name stays the name of the API, for filters and commands), type, parent, snippets, attached to, reached_devices (the firewalls \/ Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it), reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment: GlobalProtect for Mobile Users) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, \u2026), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree as Strata Cloud Manager shows it (Prisma Access first, the firewalls of a folder by host name, folders by name), the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder, 'filter=!(folder is.not.deployed)' leaves out the deployments that are not set up.\npipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n"
+                     }
+                 }
+             },
+@@ -3362,6 +3362,11 @@
+                         "Function": {},
+                         "arg": false,
+                         "help": "SCM \/ Prisma Access (devicetype=container): TRUE for a folder with no firewall and no Prisma Access deployment in it or in the folders below it - what it holds is pushed nowhere. A Prisma Access deployment (Remote Networks, Mobile Users, \u2026) counts as used, except one that is not set up: an export with the Prisma Access areas says it. e.g. 'filter=(folder is.unused)'"
++                    },
++                    "is.not.deployed": {
++                        "Function": {},
++                        "arg": false,
++                        "help": "SCM \/ Prisma Access (devicetype=container,devicecloud): TRUE for a Prisma Access deployment that is not set up, and for a folder of the Prisma Access part with no deployment in it or below it that is set up. FALSE for every other folder, and when the configuration does not say it (an export with the Prisma Access areas does). e.g. the folders with the deployments that are set up: 'devicetype=container,devicecloud' 'filter=!(folder is.not.deployed)'"
+                     }
+                 }
+             },
+@@ -9264,7 +9269,7 @@
+                             "Visibility-from-ZPP",
+                             "Visibility-from-LFP"
+                         ],
+-                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment that is not set up is left out (an export with the Prisma Access areas says it), it is marked '(not known)' when the configuration does not say it. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
++                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: also reached_devices_resolved, the same lines with the host name of a firewall and the name SCM shows for a deployment; the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment that is not set up is left out (an export with the Prisma Access areas says it), it is marked '(not known)' when the configuration does not say it. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
+                     }
+                 }
+             },
+@@ -9300,7 +9305,7 @@
+                             "Visibility-from-ZPP",
+                             "Visibility-from-LFP"
+                         ],
+-                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment that is not set up is left out (an export with the Prisma Access areas says it), it is marked '(not known)' when the configuration does not say it. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
++                        "help": "example: 'actions=exporttoexcel:file.html,HitCount|ApplicationSeen'\npipe(|) separated list of additional field to include in the report. The following is available:\n  - ResolveAddressSummary : fields with address objects will be resolved to IP addressed and summarized in a new column\n  - ResolveAddressSummaryOLD : as ResolveAddressSummary, plus the former summary (src\/dst_resolved_sumOLD: the objects as the rule references them) - for comparing\n  - ResolveServiceSummary : fields with service objects will be resolved to their value and summarized in a new column\n  - ResolveServiceAppDefaultSummary : fields with application objects will be resolved to their service default value and summarized in a new column\n  - ResolveApplicationSummary : fields with application objects will be resolved to their category and risk\n  - ResolveScheduleSummary : fields with schedule objects will be resolved to their expire time\n  - ResolveGroupPath : with ResolveAddressSummary \/ ResolveServiceSummary: beside each ..._resolved_nested_name a column ..._resolved_nested_group, line for line the groups the object comes from (G-ALL > G-WEB); empty: named by the rule itself\n  - ResolveZoneSummary : beside from \/ to a column from_resolved_value \/ to_resolved_value, line for line the zone of each entry - for a zone variable ($name) the zone it gets and where from\n  - ReachedDevices : a column reached_devices, line for line the firewalls \/ Prisma Access deployments the rule reaches, and reached_devices_count. SCM: also reached_devices_resolved, the same lines with the host name of a firewall and the name SCM shows for a deployment; the firewalls and deployments in the folder of the rule and below it, for a rule of a snippet those of the places the snippet is attached to; a Prisma Access deployment that is not set up is left out (an export with the Prisma Access areas says it), it is marked '(not known)' when the configuration does not say it. Panorama: the firewalls (serial, with the vsys when not only vsys1) in the device group of the rule and below it, narrowed by the target of the rule. '---' \/ 0: the rule reaches nothing. Empty on a firewall\n  - ApplicationSeen : all App-ID seen on the Device SecurityRule will be listed\n  - HitCount : Rule - 'first-hit' - 'last-hit' - 'hit-count' - 'rule-creation' - 'rule-modification' - 'last-reset' (aggregated over all firewalls)\n               and 'hit-count-per-firewall' (one line per firewall\/vsys) will be listed\n  - BestPractice : show if BestPractice is configured\n  - Visibility : show if Visibility is configured\n  - Adoption : show if Adoption is configured\n"
+                     }
+                 }
+             },
+@@ -13003,6 +13008,11 @@
+         "action": [],
+         "filter": []
+     },
++    "scm-device-probe": {
++        "name": "scm-device-probe",
++        "action": [],
++        "filter": []
++    },
+     "scm-egress-ip": {
+         "name": "scm-egress-ip",
+         "action": [],
+@@ -15968,7 +15978,7 @@
+                             "ResolveGroupPath",
+                             "ReachedDevices"
+                         ],
+-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
++                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
+                     }
+                 }
+             },
+@@ -15994,7 +16004,7 @@
+                             "ResolveGroupPath",
+                             "ReachedDevices"
+                         ],
+-                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
++                        "help": "pipe(|) separated list of additional field to include in the report. The following is available:\n  - WhereUsed : list places where object is used (rules, groups ...)\n  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n  - NestedMembers: lists all members, even the ones that may be included in nested groups\n  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls \/ Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' \/ 0: the object reaches nothing. Empty on a firewall\n  - ResolveGroupPath : beside the members a column 'member type' (service \/ service-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n  - ResolveSRV\n"
+                     }
+                 }
+             },
+@@ -18710,7 +18720,7 @@
+                     "is.serving.no.device": {
+                         "Function": {},
+                         "arg": false,
+-                        "help": "no firewall \/ deployment takes its value from this definition (another one is nearer, or no device below)"
++                        "help": "no firewall \/ deployment takes its value from this definition (another one is nearer, or no device below; a Prisma Access deployment that is not set up does not count)"
+                     }
+                 }
+             },

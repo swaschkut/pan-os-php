@@ -147,6 +147,14 @@ class PH
                     $argc--;
                 continue;
             }
+            elseif( $arg == 'shadow-hideemptycolumns' )
+            {
+                PH::$shadow_hideemptycolumns = TRUE;
+                unset(PH::$argv[$argIndex]);
+                if( !isset( $_SERVER['REQUEST_METHOD'] ) )
+                    $argc--;
+                continue;
+            }
             elseif( $arg == 'shadow-loaddghierarchy' )
             {
                 PH::$shadow_loaddghierarchy = TRUE;
@@ -277,6 +285,8 @@ class PH
     public static $shadow_displayxmlnode = FALSE;
 
     public static $shadow_loadreduce = FALSE;
+    /** shadow-hideemptycolumns: an export leaves out the columns that are empty or '---' in every row ( ExportToHtmlHelper ) */
+    public static $shadow_hideemptycolumns = FALSE;
     public static $shadow_loaddghierarchy = FALSE;
     public static $shadow_multivsys = FALSE;
 
@@ -767,6 +777,8 @@ class PH
         $argv = $arguments;
         PH::$args = array();
         PH::$argv = array();
+        // of one run only: the steps of a playbook run one after the other in one process
+        PH::$shadow_hideemptycolumns = FALSE;
 
         PH::$argv = $argv;
 
@@ -3313,7 +3325,7 @@ class PH
         "scm-changes",
         "scm-apply",
         "scm-export-xml",
-        "scm-export", "scm-egress-ip", "scm-local-config-probe", "scm-ngfw-psk-list", "scm-xml-to-change", "scm-change", "scm-panorama-to-change", "scm-compare", "scm-sync", "scm-report", "panorama-move",
+        "scm-export", "scm-egress-ip", "scm-local-config-probe", "scm-device-probe", "scm-ngfw-psk-list", "scm-xml-to-change", "scm-change", "scm-panorama-to-change", "scm-compare", "scm-sync", "scm-report", "panorama-move",
         "scm-import",
         "upload",
         "xml-issue",
@@ -3434,6 +3446,7 @@ class PH
         'scm-report' => 'scm_pa_report.php',
         'scm-egress-ip' => 'scm_egress_ip.php',
         'scm-local-config-probe' => 'scm_local_config_probe.php',
+        'scm-device-probe' => 'scm_device_probe.php',
         'scm-ngfw-psk-list' => 'scm_ngfw_psk_list.php',
         // path relative to utils/develop/ when it contains a '/'
         'panorama-move' => 'panorama_move/panorama_to_panorama_move.php',

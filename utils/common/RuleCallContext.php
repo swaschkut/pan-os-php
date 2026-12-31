@@ -464,7 +464,7 @@ class RuleCallContext extends CallContext
         }
 
         // ReachedDevices: the firewalls / Prisma Access deployments the rule reaches, line for line, and how many
-        if( $fieldName == 'reached_devices' || $fieldName == 'reached_devices_count' )
+        if( $fieldName == 'reached_devices' || $fieldName == 'reached_devices_resolved' || $fieldName == 'reached_devices_count' )
         {
             $location = ReachedDevices::locationOfRule( $rule );
             // ( a firewall configuration, a template: nothing is pushed from there )
@@ -473,7 +473,9 @@ class RuleCallContext extends CallContext
             $reached = ReachedDevices::ofRule( $rule );
             if( $fieldName == 'reached_devices_count' )
                 return self::enclose( (string)count( $reached ) );
-            return self::enclose( count( $reached ) == 0 ? '---' : ReachedDevices::names( $reached ) );
+            if( count( $reached ) == 0 )
+                return self::enclose( '---' );
+            return self::enclose( $fieldName == 'reached_devices' ? ReachedDevices::names( $reached ) : ReachedDevices::screenNames( $reached ) );
         }
 
         // ResolveZoneSummary: line for line beside from / to the zone each entry is - the zone itself, or for a zone

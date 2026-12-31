@@ -701,6 +701,7 @@ AddressCallContext::$supportedActions[] = array(
         $addWhereUsed = FALSE;
         // the firewalls / Prisma Access deployments the rules reach that use the object
         $addReachedDevices = isset($context->arguments['additionalFields']['ReachedDevices']);
+        $isSCM = SCMCommon::isSCM( $context->baseObject );
         $addUsedInLocation = FALSE;
         $addResolveGroupIPCoverage = FALSE;
         $addNestedMembers = FALSE;
@@ -736,7 +737,7 @@ AddressCallContext::$supportedActions[] = array(
         if( $addWhereUsed )
             $headers .= '<th>where used</th>';
         if( $addReachedDevices )
-            $headers .= '<th>reached_devices</th><th>reached_devices_count</th>';
+            $headers .= '<th>reached_devices</th>' . ( $isSCM ? '<th>reached_devices_resolved</th>' : '' ) . '<th>reached_devices_count</th>';
         if( $addUsedInLocation )
             $headers .= '<th>location used</th>';
         if( $addResolveGroupIPCoverage )
@@ -864,6 +865,8 @@ AddressCallContext::$supportedActions[] = array(
                 {
                     $reached = ReachedDevices::ofObject( $object );
                     $lines .= $context->encloseFunction( $reached === null ? ' ' : ( count( $reached ) == 0 ? '---' : ReachedDevices::names( $reached ) ) );
+                    if( $isSCM )
+                        $lines .= $context->encloseFunction( $reached === null ? ' ' : ( count( $reached ) == 0 ? '---' : ReachedDevices::screenNames( $reached ) ) );
                     $lines .= $context->encloseFunction( $reached === null ? ' ' : (string)count( $reached ) );
                 }
                 if( $addUsedInLocation )
@@ -996,7 +999,7 @@ AddressCallContext::$supportedActions[] = array(
                 'help' =>
                     "pipe(|) separated list of additional fields (ie: Arg1|Arg2|Arg3...) to include in the report. The following is available:\n" .
                     "  - NestedMembers: lists all members, even the ones that may be included in nested groups\n" .
-                    "  - ReachedDevices : columns reached_devices (line for line) and reached_devices_count: the firewalls / Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' / 0: the object reaches nothing. Empty on a firewall\n" .
+                    "  - ReachedDevices : columns reached_devices (line for line), SCM: reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment), and reached_devices_count: the firewalls / Prisma Access deployments reached by the rules that use the object, directly or through a group that holds it - every rule, also a disabled one. As ReachedDevices of type=rule: SCM a Prisma Access deployment is marked '(not known)' when the configuration does not say whether it is set up, Panorama with the target of the rule. '---' / 0: the object reaches nothing. Empty on a firewall\n" .
                     "  - ResolveGroupPath : beside the members a column 'member type' (address / address-group); with NestedMembers beside the nested members a column 'parent of nested member' (the group that holds the object)\n" .
                     "  - ResolveIP\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n" .

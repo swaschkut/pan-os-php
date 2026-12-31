@@ -259,7 +259,8 @@ class VariableUses
 
     /**
      * the devices (firewalls / deployments) that take the value of $variable, and for each the definition it uses:
-     * array( array( 'device' => name, 'variable' => Variable ), … ) - for the definitions of a folder / snippet
+     * array( array( 'device' => name, 'variable' => Variable ), … ) - for the definitions of a folder / snippet.
+     * A Prisma Access deployment as in ReachedDevices: left out when it is not set up, "(not known)" when nothing says it
      */
     public static function devicesServedBy( Variable $variable ): array
     {
@@ -274,7 +275,11 @@ class VariableUses
             if( !self::isDevice( $h ) )
                 continue;
             $def = self::nearest( self::$scope[$pan]['chains'][spl_object_id( $h )], $variable->name() );
-            if( $def === $variable )
+            if( $def !== $variable )
+                continue;
+            if( $h instanceof DeviceCloud )
+                array_push( $out, ...ReachedDevices::names( ReachedDevices::ofLocation( $h ) ) );
+            else
                 $out[] = $h->name();
         }
         return $out;

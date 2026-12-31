@@ -81,7 +81,7 @@ $setup = array(
         array( 'id' => 'f-1b', 'name' => 'F1b', 'parent' => 'F1', 'type' => 'container' ),
         array( 'id' => 'f-2', 'name' => 'F2', 'parent' => 'ngfw-shared', 'type' => 'container', 'snippets' => array( 'E' ) ),
         array( 'id' => 'f-2b', 'name' => 'F2b', 'parent' => 'F2', 'type' => 'container' ),
-        array( 'id' => 'd-1', 'name' => '001122334455', 'parent' => 'F1', 'type' => 'on-prem', 'serial_number' => '001122334455', 'snippets' => array( 'D' ) ),
+        array( 'id' => 'd-1', 'name' => '001122334455', 'parent' => 'F1', 'type' => 'on-prem', 'serial_number' => '001122334455', 'display_name' => 'fw-east-1', 'snippets' => array( 'D' ) ),
         array( 'id' => 'd-2', 'name' => '001122334466', 'parent' => 'F1b', 'type' => 'on-prem', 'serial_number' => '001122334466' ),
     ),
     'snippets' => array( array( 'id' => 's-1', 'name' => 'S' ), array( 'id' => 's-2', 'name' => 'U' ), array( 'id' => 's-3', 'name' => 'D' ), array( 'id' => 's-4', 'name' => 'E' ) ),
@@ -233,9 +233,12 @@ eq( array( $bad, $column( $t, array( 'r-all', 'r-pa', 'r-f1', 'r-f1b', 'r-f2', '
         'd-f1' => '001122334455 ; 001122334466 [2]',
         'd-f2' => '--- [0]' ) ),
     'type=rule exportToExcel ReachedDevices on SCM: firewalls, Prisma Access "(not known)", --- for a rule that reaches nothing; decryption rules as well' );
+eq( array( $t['r-all']['reached_devices_resolved'] ?? null, $t['r-f1']['reached_devices_resolved'] ?? null, $t['r-f2']['reached_devices_resolved'] ?? null ),
+    array( 'fw-east-1 ; 001122334466 ; GlobalProtect (not known) ; ' . implode( ' ; ', array_slice( $cloud, 1 ) ), 'fw-east-1 ; 001122334466', '---' ),
+    'reached_devices_resolved: line for line the host name ( without one: the serial number ), a deployment as the screen names it' );
 list( $bad ) = $run( 'type=rule in=' . escapeshellarg( $scm ) . ' location=any ' . escapeshellarg( 'actions=exportToExcel:scm-plain.html' ) );
 $t = $table( $dir . '/scm-plain.html' );
-eq( array( $bad, isset( $t['r-f1'] ), isset( $t['r-f1']['reached_devices'] ), isset( $t['r-f1']['reached_devices_count'] ) ), array( '', TRUE, FALSE, FALSE ),
+eq( array( $bad, isset( $t['r-f1'] ), isset( $t['r-f1']['reached_devices'] ), isset( $t['r-f1']['reached_devices_resolved'] ), isset( $t['r-f1']['reached_devices_count'] ) ), array( '', TRUE, FALSE, FALSE, FALSE ),
     'without the option the export has no such column' );
 
 // ---- Panorama
@@ -273,6 +276,8 @@ eq( array( $bad, $column( $t, array( 'r-shared', 'r-a', 'r-a1', 'r-a-target', 'r
         'r-b' => '--- [0]',
         'r-b1' => '--- [0]' ) ),
     'Panorama: ReachedDevices - the firewalls of the device group and below it ( vsys when not only vsys1 ), narrowed by the target of the rule, also negated' );
+
+eq( isset( $t['r-a']['reached_devices_resolved'] ), FALSE, 'Panorama: no column reached_devices_resolved' );
 
 // ---- a firewall: nothing is pushed from there
 platformTestConfigs( $dir );

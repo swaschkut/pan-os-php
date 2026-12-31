@@ -134,6 +134,16 @@ class SCMPrismaAccessExport
     /** @var array folder per connection area, see CONNECTION_AREAS */
     public $folders = array();
 
+    /**
+     * the endpoints that say which Prisma Access deployments are set up ( PanSCMExportConnector::deploymentStates() ).
+     * TRUE ( argument deployment-state ): also read when their area is not exported, only DEPLOYMENT_STATE_FIELDS of them
+     */
+    const DEPLOYMENT_STATE = 'deployment-state';
+    const DEPLOYMENT_STATE_ENDPOINTS = array( 'mobile-users/mobile-agent-enable', 'mobile-users/mobile-agent-infrastructure-settings',
+        'explicit-proxy/ep-settings', 'remote-networks/remote-networks', 'service-connections/service-connections' );
+    const DEPLOYMENT_STATE_FIELDS = array( 'id', 'name', '@name', 'folder', 'enabled', 'portal_hostname' );
+    public $deploymentState = FALSE;
+
     /** @var array endpoint result per "area/endpoint": ['meta' => ..., 'data' => ...] */
     public $results = array();
     public $manifest = array();
@@ -413,7 +423,8 @@ class SCMPrismaAccessExport
 
     /**
      * endpoints of the selected areas; endpoints of other areas which are needed as context
-     * (remote-networks / service-connections -> infra/locations for the IP mapping) are added with 'fetched_as' => 'context'
+     * (remote-networks / service-connections -> infra/locations for the IP mapping) are added with 'fetched_as' => 'context',
+     * the ones of deployment-state as an area of this name: nothing that reads the real area takes them for all of it
      */
     public function getEndpoints()
     {
@@ -441,6 +452,11 @@ class SCMPrismaAccessExport
             $ai = array_search($a['area'], self::AREAS); $bi = array_search($b['area'], self::AREAS);
             return $ai == $bi ? $a['order'] - $b['order'] : $ai - $bi;
         } );
+
+        if( $this->deploymentState )
+            foreach( $this->getAllEndpoints() as $endpoint )
+                if( !$this->hasArea($endpoint['area']) && in_array(self::key($endpoint['area'], $endpoint['name']), self::DEPLOYMENT_STATE_ENDPOINTS, TRUE) )
+                    $endpoints[] = array( 'area' => self::DEPLOYMENT_STATE, 'fetched_as' => self::DEPLOYMENT_STATE ) + $endpoint;
 
         return $endpoints;
     }
@@ -488,6 +504,18 @@ class SCMPrismaAccessExport
         $this->areaTiming[$area]['endpoints']++;
     }
 
+    /** the answer of an endpoint of deployment-state: of every entry only what says that it is there ( no secrets, no addresses ) */
+    private static function deploymentStateData( $data )
+    {
+        if( !is_array($data) )
+            return $data;
+        $short = function( $entry ) {
+            // an entry with none of the fields is an entry as well
+            return is_array($entry) && count($entry) > 0 ? array_intersect_key( $entry, array_flip(self::DEPLOYMENT_STATE_FIELDS) ) + array( '_reduced' => TRUE ) : $entry;
+        };
+        return array_is_list($data) ? array_map( $short, $data ) : $short( $data );
+    }
+
     public function exportEndpoints()
     {
         $endpointStart = null;
@@ -509,6 +537,9 @@ class SCMPrismaAccessExport
                 $result = $this->fetchInternal( $endpoint['url'] );
             else
                 $result = $this->connector->getSCMResourceAll( $endpoint['url'] );
+
+            if( $endpoint['fetched_as'] == self::DEPLOYMENT_STATE )
+                $result['data'] = self::deploymentStateData( $result['data'] );
 
             // Enterprise DLP: the references by id get their names ('_refs'); the predefined entries go to a file of their own
             $predefined = null;
@@ -2149,6 +2180,7 @@ class SCMPrismaAccessExport
             'tool' => 'pan-os-php scm_pa_export.php',
             'areas' => $this->areas,
             'pan_os_php_version' => $frameworkVersion,
+            'deployment_state' => $this->deploymentState,
             'tsg_id' => $this->tsg,
             'api_url' => $this->connector->url_api,
             'ui_api_host' => $this->hasArea(self::AREA_EP) ? $this->uiApiHost : null,

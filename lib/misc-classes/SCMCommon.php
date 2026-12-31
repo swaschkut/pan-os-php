@@ -281,10 +281,36 @@ class SCMCommon
 
     /** the folder below 'All' that holds the firewalls: folder_level 0 */
     const NGFW_FOLDER = 'ngfw-shared';
+    /** the folder below 'All' that holds the Prisma Access deployments */
+    const PRISMA_ACCESS_FOLDER = 'Prisma Access';
 
     /**
-     * the folders, Prisma Access deployments and firewalls of an SCM configuration as a tree: a folder, then what is in it,
-     * the ones of the same parent by name
+     * a Prisma Access deployment that is not set up, or a folder of the Prisma Access part with none in it or below it that
+     * is. FALSE when nothing says it ( deployed() is null ), and for every other place
+     */
+    public static function isNotDeployed( $location ): bool
+    {
+        if( $location instanceof DeviceCloud )
+            return self::deployed( $location ) === FALSE;
+        if( !( $location instanceof Container ) )
+            return FALSE;
+        $top = $location;
+        for( $i = 0; $i < 100 && $top->name() !== self::PRISMA_ACCESS_FOLDER; $i++ )
+        {
+            $top = $top->parentContainer ?? null;
+            if( !is_object( $top ) )
+                return FALSE;
+        }
+        foreach( $location->childLocations( TRUE ) as $child )
+            if( $child instanceof DeviceCloud && self::deployed( $child ) !== FALSE )
+                return FALSE;
+        return TRUE;
+    }
+
+    /**
+     * the folders, Prisma Access deployments and firewalls of an SCM configuration as a tree, in the order of the
+     * Configuration Scope of Strata Cloud Manager: a folder, then what is in it - below the top Prisma Access first, then
+     * the firewalls by host name ( without one: the serial number ), then the folders and deployments by name
      * @return array spl_object_id => array( 'depth' => 0 for 'All', 'path' => names from the top to this one,
      *               'folder_level' => 0 for ngfw-shared, 1 for a folder in it, …; null: any other place,
      *               'firewalls' => list of DeviceOnPrem directly in this folder ( a firewall: itself ) ), in the order of the tree
@@ -303,7 +329,11 @@ class SCMCommon
                     else
                         $roots[] = $place;
                 }
-        $byName = function( $a, $b ) { return strnatcasecmp( $a->name(), $b->name() ) ?: strcmp( $a->name(), $b->name() ); };
+        $rank = function( $p ) { return $p instanceof DeviceOnPrem ? 0 : ( $p instanceof Container && $p->name() === self::PRISMA_ACCESS_FOLDER ? 1 : 2 ); };
+        $sortName = function( $p ) { return $p instanceof DeviceOnPrem ? self::screenName( $p ) : $p->name(); };
+        $byName = function( $a, $b ) use ( $rank, $sortName ) {
+            return $rank( $a ) <=> $rank( $b ) ?: strnatcasecmp( $sortName( $a ), $sortName( $b ) ) ?: strcmp( $a->name(), $b->name() );
+        };
         $tree = array();
         $add = function( $place, array $path, ?int $level ) use ( &$add, &$tree, $children, $byName ) {
             $id = spl_object_id( $place );
@@ -381,6 +411,24 @@ class SCMCommon
             return null;
         $d = $location->xmlroot->getAttribute( 'display-name' );
         return $d !== '' ? $d : null;
+    }
+
+    /** names of the Configuration Scope of Strata Cloud Manager the API does not give: class and API name => name on the screen */
+    const SCREEN_NAMES = array(
+        'Container' => array( 'All' => 'Global', self::NGFW_FOLDER => 'All Firewalls' ),
+        'DeviceCloud' => array( 'Mobile Users' => 'GlobalProtect' ),
+    );
+
+    /** the name Strata Cloud Manager shows for a folder, deployment, firewall ( host name ) or snippet; without one its name */
+    public static function screenName( $location ): string
+    {
+        return self::displayName( $location ) ?? self::SCREEN_NAMES[get_class( $location )][$location->name()] ?? $location->name();
+    }
+
+    /** a configuration of Strata Cloud Manager / Prisma Access? */
+    public static function isSCM( $pan ): bool
+    {
+        return $pan instanceof BuckbeakConf || $pan instanceof FawkesConf;
     }
 
     /**

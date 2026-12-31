@@ -57,6 +57,8 @@ class ExportToHtmlHelper
      */
     public static function buildHtmlExport(string $headers, string $lines, string $extraJs = ''): string
     {
+        list( $headers, $lines ) = self::withoutEmptyColumns( $headers, $lines );
+
         // the same table as data for the JSON output (shadow-json: "export-table") - e.g. the config viewer shows
         // the additional fields of exportToExcel as columns of its list, from this one code path
         if( class_exists( 'PH', FALSE ) && PH::$shadow_json )
@@ -80,6 +82,83 @@ class ExportToHtmlHelper
         $content = str_replace('%JSCONTENT%', $jscontent, $content);
 
         return $content;
+    }
+
+    /**
+     * shadow-hideemptycolumns: the table without the columns that are empty or '---' in every row, as the check box of the
+     * page type=html-merger writes hides them. Unchanged: without the argument, without a row, and when a row does not
+     * have a cell for every column.
+     * @return array array( headers, lines )
+     */
+    private static function withoutEmptyColumns(string $headers, string $lines): array
+    {
+        if( !class_exists( 'PH', FALSE ) || !PH::$shadow_hideemptycolumns )
+            return array( $headers, $lines );
+        $heads = self::cellsOf( $headers, 'th' );
+        // the cells of all rows one after the other, and where a row starts
+        $cells = self::cellsOf( $lines, 'td' );
+        $columns = count( $heads );
+        $rows = preg_match_all( '/<tr\b/i', $lines );
+        if( $columns === 0 || count( $cells ) === 0 || count( $cells ) !== $rows * $columns )
+            return array( $headers, $lines );
+        // a row that is one cell short and one that has one too many: the number of all cells would not show it
+        for( $i = 0; $i < count( $cells ); $i++ )
+        {
+            $before = $i === 0 ? 0 : $cells[$i - 1][1];
+            if( ( stripos( substr( $lines, $before, $cells[$i][0] - $before ), '<tr' ) !== FALSE ) !== ( $i % $columns === 0 ) )
+                return array( $headers, $lines );
+        }
+
+        $used = array();
+        foreach( $cells as $i => $cell )
+            if( !isset( $used[$i % $columns] ) )
+            {
+                $text = html_entity_decode( strip_tags( substr( $lines, $cell[0], $cell[1] - $cell[0] ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+                if( !in_array( trim( $text, " \t\n\r\0\x0B\u{A0}" ), array( '', '---' ), TRUE ) )
+                    $used[$i % $columns] = TRUE;
+            }
+        if( count( $used ) === 0 || count( $used ) === $columns )
+            return array( $headers, $lines );
+
+        $keep = function( string $html, array $list ) use ( $used, $columns ): string {
+            $out = '';
+            $last = 0;
+            foreach( $list as $i => $cell )
+                if( !isset( $used[$i % $columns] ) )
+                {
+                    $out .= substr( $html, $last, $cell[0] - $last );
+                    $last = $cell[1];
+                }
+            return $out . substr( $html, $last );
+        };
+        $names = array();
+        foreach( $heads as $i => $head )
+            if( !isset( $used[$i] ) )
+                $names[] = trim( html_entity_decode( strip_tags( substr( $headers, $head[0], $head[1] - $head[0] ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+        PH::print_stdout( " - shadow-hideemptycolumns: " . count( $names ) . " empty column(s) left out: " . implode( ", ", $names ) );
+        return array( $keep( $headers, $heads ), $keep( $lines, $cells ) );
+    }
+
+    /** @return array list of array( start, end ): the position of every <$tag …>…</$tag> in $html */
+    private static function cellsOf(string $html, string $tag): array
+    {
+        $cells = array();
+        $pos = 0;
+        while( ( $start = stripos( $html, '<' . $tag, $pos ) ) !== FALSE )
+        {
+            // <thead> is no <th>
+            if( !in_array( $html[$start + strlen( $tag ) + 1] ?? '', array( '>', ' ', "\t", "\n", "\r" ), TRUE ) )
+            {
+                $pos = $start + 1;
+                continue;
+            }
+            $end = stripos( $html, '</' . $tag . '>', $start );
+            if( $end === FALSE )
+                break;
+            $pos = $end + strlen( $tag ) + 3;
+            $cells[] = array( $start, $pos );
+        }
+        return $cells;
     }
 
     /**
@@ -164,6 +243,7 @@ class ExportToHtmlHelper
     public static function writeHtmlExport(string $filename, string $headers, string $lines, string $extraJs = ''): void
     {
         #file_put_contents($filename, self::buildHtmlExport($headers, $lines, $extraJs));
+        list( $headers, $lines ) = self::withoutEmptyColumns( $headers, $lines );
 
         // Excel opens a .xls name as a sheet: with nowrap it shows only the first line of a cell and the row cannot be
         // resized (the lines stay in one cell: "br { mso-data-placement: same-cell; }" of the template)

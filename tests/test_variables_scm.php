@@ -165,8 +165,8 @@ eq( $refs( $def( 'All', '$h' ) ), array( "Address 'a-var' [F1]", "SecurityRule '
     'All $h: folder F1 (no own value) and F2 take it from All' );
 // (the base configuration brings the Prisma Access deployments - they take $h from All)
 eq( array( in_array( '001122334455', VariableUses::devicesServedBy( $def( 'All', '$h' ) ), TRUE ), VariableUses::devicesServedBy( $def( '001122334455', '$h' ) ),
-    in_array( 'Mobile Users', VariableUses::devicesServedBy( $def( 'All', '$h' ) ), TRUE ) ),
-    array( FALSE, array( '001122334455' ), TRUE ), 'the firewall takes $h from its own definition, the deployments below All from All' );
+    in_array( 'Mobile Users (not known)', VariableUses::devicesServedBy( $def( 'All', '$h' ) ), TRUE ) ),
+    array( FALSE, array( '001122334455' ), TRUE ), 'the firewall takes $h from its own definition, the deployments below All from All - nothing says whether they are set up' );
 
 $ph = function( $place, $store, $name ) use ( $cfg ) {
     $l = $cfg->findContainer( $place ) ?? $cfg->findSnippet( $place );

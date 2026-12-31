@@ -1,14 +1,18 @@
 CHANGELOG
 
-2.1.64
-UTIL:
-
-BUGFIX:
-
-GENERAL:
-
 2.1.63
 UTIL:
+* type=scm-device-probe | NEW, read-only: the device list of Strata Cloud Manager can hold fewer firewalls than the folder list (no software version in the reports). Asks for the ones left out one by one - device by id, device by name, folder by id - and prints which query gives them. No host name, no tenant, of a serial number the last four digits only
+  test: tests/test_scm_device_probe.php
+* type=scm-export deployment-state | NEW argument: which Prisma Access deployments are set up, without exporting their areas - area=config deployment-state instead of area=config,mobile-users,explicit-proxy,remote-networks,service-connections. Five requests, of every entry only id, name, folder, enabled and the portal host name are written: no certificates, no encrypted fields. For the reports (reached_devices, is.unused, is.not.deployed), not for a compare or migration
+  test: tests/test_scm_export_deployment_state.php
+* shadow-hideemptycolumns | NEW argument for actions=exportToExcel / exportToHtml of every type (.html and .xls): the columns that are empty or '---' in every row are left out, the output names them. For one step of a playbook, or at type=playbook for every step. Not the default: without it every export is unchanged
+  test: tests/test_hide_empty_columns.php
+* type=device devicetype=container / devicecloud / deviceonprem / snippet actions=exportToExcel / exportToHtml | SCM: the report as Strata Cloud Manager shows the folders. NEW column display_name beside name: the name of the screen (Global for All, All Firewalls for ngfw-shared, GlobalProtect for Mobile Users, the host name of a firewall) - name, parent, path, filters and commands keep the name of the API. Order: Prisma Access before ngfw-shared; the firewalls of a folder by host name, also in the columns firewalls…
+  NEW filter (folder is.not.deployed): a Prisma Access deployment that is not set up, or a folder of the Prisma Access part without one that is - the folder report with the deployments in use: devicetype=container,devicecloud 'filter=!(folder is.not.deployed)'
+  test: tests/test_scm_folder_tree.php, tests/test_scm_deployed.php
+* ReachedDevices of type=rule / address / service exportToExcel / exportToHtml, type=device devicetype=container / snippet / … | SCM: NEW column reached_devices_resolved beside reached_devices - the same lines, a firewall with its host name (without one: the serial number), a deployment with the name Strata Cloud Manager shows (GlobalProtect for Mobile Users). Panorama and firewall: columns unchanged
+  test: tests/test_reached_devices.php, tests/test_scm_folder_tree.php
 * type=device devicetype=devicegroup actions=exportToExcel / exportToHtml | the column dg_level counts the device groups only: top device group = 1 (before: 2), shared ---, as folder_level of SCM. The filter level is unchanged (shared = 1): dg_level 1 is (level = 2)
 * type=appid-toolbox | REMOVED from pan-os-php and its Docker images (appid-toolbox/, utils/lib/APPIDTOOLBOX.php): it comes from the licensed plug-in appid - package (PANOSPHP_PLUGIN_PACKAGES=<file>.ppp + PANOSPHP_LICENSE) or folder (PANOSPHP_APPID=<folder>), PH::appidToolboxLoad(). Without the plug-in the type says what is missing. Earlier versions keep it. type=rule actions=appid-toolbox-cleanup (removes the tags and marks of the toolbox) stays
   the timezone of the system, set until now by a file of the toolbox at every start, is set by PH::setSystemTimezone() - no change of any output
@@ -637,6 +641,8 @@ UTIL:
   Reading a list of 400 pages takes about 10 seconds. test: tests/test_pdf_text.php. Needs a new image
 
 BUGFIX:
+* type=variable actions=display / exportToExcel / exportToHtml, filter is.serving.no.device | SCM: a Prisma Access deployment that is not set up was named as one that takes the value. As in reached_devices: it is left out, and marked "(not known)" when the configuration does not say it. is.serving.no.device can find more. Panorama unchanged
+  test: tests/test_scm_deployed.php, tests/test_variables_scm.php
 * SECURITY | type=xml-issue | xml_issue_report.html: names of the configuration were written as HTML - script code in a name ran when the file was opened in a browser. Now text
 * type=panw-data source=licences | group and product were one text when the group fills its column ("HW Accessory Accessories"): 63 part numbers of the default list
 * type=stats bp-create-diagram | did not work: called a script that needs selenium (not in the docker image) and that did not use the figures of the run
