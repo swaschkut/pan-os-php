@@ -621,6 +621,8 @@ UTIL:
 * type=stats bp-create-diagram | writes diagram.html: the diagrams adoption, visibility and best practice of every location in one page, drawn by the browser as in the security profile report and the config viewer; stores them as JPG (one or all). Needs no Python,
   no Chrome on the computer of the run, no network; json-to-folder is set by itself. Allowed in a playbook of the config viewer. test: tests/test_diagram_page.php
 * removed: create_jpg.py, Dockerfile_selenium, temp_diagram.html, html2canvas, sample data and pictures in utils/common/html/diagram, the alias pa_docker-create-jpg
+* SECURITY | docker images, type=html-merger: without BeautifulSoup (python3-bs4) and the packages it needs (soupsieve, typing-extensions) - lxml reads the tables of the reports alone, the Excel file is the same. An image needs python3-lxml and python3-xlsxwriter only.
+  READMEdependencies.md: how many packages each entry of the image brings. Needs a new image
 
 BUGFIX:
 * type=stats bp-create-diagram | did not work: called a script that needs selenium (not in the docker image) and that did not use the figures of the run

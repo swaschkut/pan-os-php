@@ -1,6 +1,6 @@
 # What pan-os-php needs - and what for
 
-PHP extensions, Python modules and programs, with the part of pan-os-php that uses them. State 2026-12-30. The two tables at the
+PHP extensions, Python modules and programs, with the part of pan-os-php that uses them. State 2026-12-31. The two tables at the
 end are made from the code; `tests/test_dependencies.php` fails when they and the code differ.
 
 ## PHP extensions
@@ -37,13 +37,13 @@ Only `type=html-merger` starts Python:
 
 | Script | Started by | Modules (Ubuntu package) |
 |---|---|---|
-| `utils/common/html/HTMLExcelMerge.py` | `type=html-merger` - also as a step of `type=playbook` (visibility, best practice …) and of the config viewer: one Excel file from the HTML exports | `bs4` (`python3-bs4`), its parser `lxml` (`python3-lxml`), `xlsxwriter` (`python3-xlsxwriter`) |
-| `utils/common/html/HTML_introduction.py` | `type=html-merger`: the page with the overview | `bs4` |
+| `utils/common/html/HTMLExcelMerge.py` | `type=html-merger` - also as a step of `type=playbook` (visibility, best practice …) and of the config viewer: one Excel file from the HTML exports | `lxml` (`python3-lxml`), `xlsxwriter` (`python3-xlsxwriter`) |
+| `utils/common/html/HTML_introduction.py` | `type=html-merger`: the page with the overview | `lxml` |
 
 For development only, by hand: `utils/develop/scm/build-scm-schema.py` (`yaml`; makes `lib/resources/scm/scm-ngfw-config-schema.json`), `build-scm-ui-schema.py`, `scm/test/*.py` (nothing
 besides Python).
 
-**Not used, not in the image any more:** `pandas` (was imported, never called), `numpy`, `requests`, `netaddr`, `plotly`, `pip`.
+**Not used, not in the image any more:** `bs4` (BeautifulSoup, brought `soupsieve`; `lxml` reads the tables alone), `pandas` (was imported, never called), `numpy`, `requests`, `netaddr`, `plotly`, `pip`.
 Ubuntu installed about 70 further Python packages with them (matplotlib, scipy, pillow, tables, …), a C compiler and - with the package
 `php8.5` instead of `php8.5-cli` - the Apache web server.
 
@@ -68,6 +68,26 @@ A scanner takes the version a Python package names itself (`pypi / pillow / 12.1
 Ubuntu puts the correction into its own package and keeps the number (`12.1.1-2ubuntu1.6`): the scanner still reports the hole. What
 Ubuntu says about a CVE: `https://ubuntu.com/security/<CVE>`. In the container: `dpkg -s python3-<name>` for the version of Ubuntu.
 Best is a package that is not there: every new one needs a reason in this file.
+
+What a scan of `docker/Dockerfile` can still report (2026-12-31): the Go libraries inside `docker compose` (`golang …`; corrected only by a
+new version of docker compose), the Ubuntu base image, `pypi / lxml` 6.0.2 (corrected by Ubuntu in `6.0.2-1ubuntu0.1`).
+
+## Weight of the packages
+
+`docker/Dockerfile` installs 133 packages (about 250 MB) on top of Ubuntu 26.04. How many go away without one entry of the list, measured
+on 2026-12-31 (amd64). Packages two entries need together are not in the table:
+
+| Entry | Packages | Size | Brings |
+|---|---|---|---|
+| `git` | 8 | 76 MB | Perl |
+| `vim` | 5 | 52 MB | its help and syntax files, `libpython3.14` |
+| `poppler-utils` | 25 | 18 MB | Cairo, NSS, GnuPG |
+| `php8.5-cli` | 4 | 12 MB | |
+| `php8.5-gd` | 7 | 8 MB | picture formats (HEIF, AVIF, XPM) |
+| `python3-lxml` | 1 | 6 MB | |
+| `ca-certificates` | 2 | 3 MB | `openssl` |
+| `bash-completion` | 1 | 2 MB | |
+| every other entry | 0 - 2 | 0 - 1 MB | |
 
 ## Docker images
 
@@ -115,7 +135,7 @@ A new package goes into this file and into the Dockerfile, with `--no-install-re
 
 | Module | Files |
 |---|---|
-| `bs4` | `utils/common/html/HTMLExcelMerge.py`, `utils/common/html/HTML_introduction.py` |
+| `lxml` | `utils/common/html/HTMLExcelMerge.py`, `utils/common/html/HTML_introduction.py` |
 | `xlsxwriter` | `utils/common/html/HTMLExcelMerge.py` |
 | `yaml` | `utils/develop/scm/build-scm-schema.py` |
 

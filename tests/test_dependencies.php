@@ -33,7 +33,7 @@ $byHand = substr( $doc, 0, (int)strpos( $doc, PanosphpDependencies::BEGIN ) );
 $php = array_diff( array_keys( PanosphpDependencies::php( $root ) ), array( 'tokenizer' ) );
 eq( array_values( array_filter( $php, function( $e ) use ( $byHand ) { return strpos( $byHand, '`' . $e . '`' ) === FALSE; } ) ), array(), 'every PHP extension the code uses is explained' );
 $py = array_keys( PanosphpDependencies::python( $root ) );
-eq( $py, array( 'bs4', 'xlsxwriter', 'yaml' ), 'the Python modules the code imports - a new one: into READMEdependencies.md and the Dockerfile' );
+eq( $py, array( 'lxml', 'xlsxwriter', 'yaml' ), 'the Python modules the code imports - a new one: into READMEdependencies.md and the Dockerfile' );
 
 // ---- the images: only what is needed
 $need = array( 'dom', 'curl', 'mbstring', 'bcmath', 'zip', 'ldap', 'gd', 'sqlite3' );
@@ -48,8 +48,8 @@ foreach( glob( $root . '/docker/Dockerfile*' ) as $f )
     if( strpos( $s, 'python3' ) === FALSE )
         continue;
     preg_match_all( '/^\s+(python3-[a-z0-9]+)/m', $s, $m );
-    eq( array( $m[1], strpos( $s, '--no-install-recommends' ) !== FALSE, preg_match( '/^\s+php\$php_var \\\\$/m', $s ) ), array( array( 'python3-bs4', 'python3-lxml', 'python3-xlsxwriter' ), TRUE, 0 ),
-        basename( $f ) . ': three Python packages, nothing recommended, no web server (php instead of php-cli)' );
+    eq( array( $m[1], strpos( $s, '--no-install-recommends' ) !== FALSE, preg_match( '/^\s+php\$php_var \\\\$/m', $s ) ), array( array( 'python3-lxml', 'python3-xlsxwriter' ), TRUE, 0 ),
+        basename( $f ) . ': two Python packages, nothing recommended, no web server (php instead of php-cli)' );
 }
 $c = json_decode( (string)file_get_contents( $root . '/composer.json' ), TRUE );
 $ext = array_map( function( $e ) { return substr( $e, 4 ); }, array_values( preg_grep( '/^ext-/', array_keys( $c['require'] ) ) ) );

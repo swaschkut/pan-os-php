@@ -2,7 +2,7 @@ import json
 import re
 import os
 import sys
-from bs4 import BeautifulSoup
+from lxml import html
 
 def extract_filename(action_string):
     """Extracts 'FILENAME.html' from 'actions=exportToExcel:FILENAME.html'"""
@@ -16,10 +16,9 @@ def count_instances_in_file(folder_path, filename):
         return 0
 
     try:
-        with open(file_path, 'r', encoding='utf-8') as f:
-            soup = BeautifulSoup(f, 'html.parser')
-            rows = soup.find_all('tr')
-            return max(0, len(rows) - 1)
+        with open(file_path, 'rb') as f:
+            page = html.document_fromstring(f.read(), parser=html.HTMLParser(encoding='utf-8', huge_tree=True))
+            return max(0, sum(1 for row in page.iter('tr')) - 1)
     except Exception:
         return 0
 
