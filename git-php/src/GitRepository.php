@@ -351,14 +351,12 @@
 		 */
 		public function commit($message, array|null $options = NULL)
 		{
-            if( $this->hasChanges() )
-            {
-                /*
-                $this->run('commit', $params, [
+            // only what is added counts: another file next to it is no change to commit
+            $this->run('update-index', '-q', '--refresh');
+            if( $this->run('diff', '--cached', '--name-only')->hasOutput() )
+                $this->run('commit', $options, [
                     '-m' => $message,
                 ]);
-                */
-            }
             else
                 print "nothing to commit, working tree clean\n";
 
