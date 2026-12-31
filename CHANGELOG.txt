@@ -637,6 +637,7 @@ UTIL:
   Reading a list of 400 pages takes about 10 seconds. test: tests/test_pdf_text.php. Needs a new image
 
 BUGFIX:
+* SECURITY | type=xml-issue | xml_issue_report.html: names of the configuration were written as HTML - script code in a name ran when the file was opened in a browser. Now text
 * type=panw-data source=licences | group and product were one text when the group fills its column ("HW Accessory Accessories"): 63 part numbers of the default list
 * type=stats bp-create-diagram | did not work: called a script that needs selenium (not in the docker image) and that did not use the figures of the run
 * type=maxmind-update, GeoIP update of the config viewer | the docker image has no program unzip, the download was not unpacked - PHP does it now

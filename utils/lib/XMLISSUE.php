@@ -2944,6 +2944,8 @@ class XMLISSUE extends UTIL
             $html .= "<tr><td colspan='4'>No misconfigurations found.</td></tr>";
         } else {
             foreach ($this->htmlOutput as $row) {
+                // names of the configuration are text, never HTML
+                $row = array_map( function( $v ) { return htmlspecialchars( (string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ); }, $row );
                 $class = ($row['status'] == 'Fixed') ? 'fixed' : 'manual';
                 $html .= "<tr>
                     <td>{$row['location']}</td>
@@ -3007,6 +3009,8 @@ class XMLISSUE extends UTIL
         $html .= "<h2>Detailed Misconfigurations</h2>";
         $html .= "<table><tr><th>Location</th><th>Object</th><th>ObjectType</th><th>Issue</th><th>Status</th></tr>";
         foreach ($this->htmlOutput as $row) {
+            // names of the configuration are text, never HTML
+            $row = array_map( function( $v ) { return htmlspecialchars( (string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ); }, $row );
             $statusClass = ($row['status'] == 'Fixed') ? 'fixed' : 'manual';
             $html .= "<tr><td>{$row['location']}</td><td>{$row['object']}</td><td>{$row['objecttype']}</td><td>{$row['issue']}</td><td class='{$statusClass}'>{$row['status']}</td></tr>";
         }
