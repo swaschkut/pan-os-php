@@ -623,6 +623,8 @@ UTIL:
 * removed: create_jpg.py, Dockerfile_selenium, temp_diagram.html, html2canvas, sample data and pictures in utils/common/html/diagram, the alias pa_docker-create-jpg
 * SECURITY | docker images, type=html-merger: without BeautifulSoup (python3-bs4) and the packages it needs (soupsieve, typing-extensions) - lxml reads the tables of the reports alone, the Excel file is the same. An image needs python3-lxml and python3-xlsxwriter only.
   READMEdependencies.md: how many packages each entry of the image brings. Needs a new image
+* docker images | vim-tiny instead of vim (about 48 MB less): the command vim stays, without syntax colours and help. Needs a new image
+* install.sh deleted (Arch Linux with PHP 8.3 - pan-os-php needs PHP 8.5): use the docker image, on macOS utils/develop/install_script_mac_ventura.sh
 
 BUGFIX:
 * type=stats bp-create-diagram | did not work: called a script that needs selenium (not in the docker image) and that did not use the figures of the run

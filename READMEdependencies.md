@@ -60,7 +60,7 @@ Ubuntu installed about 70 further Python packages with them (matplotlib, scipy, 
 | certificates | `ca-certificates` | https |
 | `date` | in Ubuntu, `tzdata` | time zone |
 | `bash-completion` | `bash-completion` | completion of `pan-os-php` |
-| `vim`, `ping`, `traceroute` | `vim`, `inetutils-ping`, `inetutils-traceroute` | **not used by pan-os-php**, for people who work in the container |
+| `vim` (small: without syntax colours and help), `ping`, `traceroute` | `vim-tiny`, `inetutils-ping`, `inetutils-traceroute` | **not used by pan-os-php**, for people who work in the container |
 
 ## Scan of the image (Docker Scout, Docker Hub)
 
@@ -74,17 +74,17 @@ new version of docker compose), the Ubuntu base image, `pypi / lxml` 6.0.2 (corr
 
 ## Weight of the packages
 
-`docker/Dockerfile` installs 133 packages (about 250 MB) on top of Ubuntu 26.04. How many go away without one entry of the list, measured
+`docker/Dockerfile` installs 130 packages (about 200 MB) on top of Ubuntu 26.04. How many go away without one entry of the list, measured
 on 2026-12-31 (amd64). Packages two entries need together are not in the table:
 
 | Entry | Packages | Size | Brings |
 |---|---|---|---|
 | `git` | 8 | 76 MB | Perl |
-| `vim` | 5 | 52 MB | its help and syntax files, `libpython3.14` |
 | `poppler-utils` | 25 | 18 MB | Cairo, NSS, GnuPG |
 | `php8.5-cli` | 4 | 12 MB | |
 | `php8.5-gd` | 7 | 8 MB | picture formats (HEIF, AVIF, XPM) |
 | `python3-lxml` | 1 | 6 MB | |
+| `vim-tiny` | 2 | 4 MB | instead of `vim` (5 packages, 52 MB) |
 | `ca-certificates` | 2 | 3 MB | `openssl` |
 | `bash-completion` | 1 | 2 MB | |
 | every other entry | 0 - 2 | 0 - 1 MB | |

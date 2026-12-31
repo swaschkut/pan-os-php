@@ -27,7 +27,7 @@ RUN export DEBIAN_FRONTEND=noninteractive \
     tzdata \
     git \
     bash-completion \
-    vim \
+    vim-tiny \
     inetutils-ping \
     inetutils-traceroute \
     php$php_var-cli \
@@ -44,6 +44,7 @@ RUN export DEBIAN_FRONTEND=noninteractive \
     python3-lxml \
     python3-xlsxwriter \
     jq \
+  && ln -s vim.tiny /usr/bin/vim \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/*
 

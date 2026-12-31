@@ -34,7 +34,7 @@ Notes:
 | `utils/lib/SSH_CONNECTOR__.php` (`type=ssh-connector`) | `RUNSSH`; `Crypt_RSA::loadKey()` for login with private key |
 | `utils/lib/GARPSEND.php` (`type=gratuitous-arp`) | `RUNSSH` |
 | `utils/lib/UTIL.php` | `require_once` `Net/SSH2.php`, `Crypt/RSA.php` for all types |
-| `lib/pan_php_framework.php` → `lib/helper-classes/cidr.php` | `Math_BigInteger` in `inet_ptoi()` / `inet_itop()` – only fallback when `bcadd()` is missing; `ext-bcmath` is required in `composer.json` and `install.sh` |
+| `lib/pan_php_framework.php` → `lib/helper-classes/cidr.php` | `Math_BigInteger` in `inet_ptoi()` / `inet_itop()` – only fallback when `bcadd()` is missing; `ext-bcmath` is required in `composer.json` |
 | `utils/develop/cyclePanorama_ssh.php` | ssh to all firewalls of a Panorama (see [TODO-develop-scripts.md](../TODO-develop-scripts.md)) |
 | `docker/Dockerfile*` | `COPY phpseclib …` |
 
@@ -87,7 +87,7 @@ API changes for pan-os-php (1.0 → 3.x / 4.x):
 
 1. Delivery: **`composer install`** – `vendor/` is not in git (`.gitignore`); `composer.json` requires
    `phpseclib/phpseclib` `^3.0.59`. Docker: a `composer:2` stage builds `vendor/` and every Dockerfile copies it;
-   `install.sh` and `update_pan-os-php.sh` run `composer install --no-dev` when composer is there.
+   `update_pan-os-php.sh` runs `composer install --no-dev` when composer is there.
 2. Version: **3.0** (the long-running line).
 
 ## Done
